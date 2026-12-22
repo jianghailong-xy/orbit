@@ -8,7 +8,7 @@ import type { TranscriptInsert } from './Transcript';
 import { api } from '../api';
 import { projectCrossingsQuery, sessionTaskMovesQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import { CROSSING_STATE_LABEL, labelFor, type ProjectCrossingRow } from '../lib/attribution';
 import {
   CROSSING_HIDE_DETAILS,
@@ -268,6 +268,10 @@ export interface CrossingPointer {
   id: string;
   label: string;
   ageSeconds: number | null;
+  /** Whether its card sits above the reader's current transcript window. */
+  above?: boolean;
+  /** When the batch was first asked, used to tell whether an unmounted pre-window card sits above. */
+  moment?: string;
 }
 
 /** Answer a batch of task moves in one call, every move with its crossing key. */
@@ -295,7 +299,7 @@ export function decideTaskMoveBatch(
 export function useCrossingDecisionCards(
   sessionId: string | null | undefined,
   projectId: string | null | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
   moveSignal = '',
   conversationCreatedAt?: string | null,
 ): { inserts: TranscriptInsert[]; pointers: CrossingPointer[] } {
@@ -391,10 +395,16 @@ export function useCrossingDecisionCards(
   const inserts = useMemo(() => {
     return batches.flatMap((batch): TranscriptInsert[] => {
       const live = isLive(batch);
-      const anchor = decisionReceiptAnchor(
-        events,
-        batch.moment,
-        live ? null : conversationCreatedAt,
+      const anchor = placeTimelineMarker(
+        placement,
+        'crossing_batch',
+        batch.id,
+        {
+          at: batch.moment,
+          historical: !live,
+          live,
+          createdAt: live ? null : conversationCreatedAt,
+        },
       );
       if (anchor === null) return [];
       let receipt: CrossingReceipt | null = null;
@@ -424,7 +434,7 @@ export function useCrossingDecisionCards(
     });
     // `answer.mutate` is stable; the mutation object itself is not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batches, events, conversationCreatedAt, pressed, seenLive, refusals, batchRefusals, busy]);
+  }, [batches, placement, conversationCreatedAt, pressed, seenLive, refusals, batchRefusals, busy]);
 
   const pointers = useMemo(
     () =>
@@ -434,6 +444,7 @@ export function useCrossingDecisionCards(
           id: batch.id,
           label: crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out),
           ageSeconds: Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : null,
+          moment: batch.moment,
         };
       }),
     [batches],

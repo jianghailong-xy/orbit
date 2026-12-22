@@ -18,6 +18,7 @@ import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import './ui/Typography.css';
 import { streamPoll } from '../lib/listBudget';
 import type { CrossingPointer } from './CrossingDecisionCard';
+import { canonicalTimelineMarkerId } from '../lib/decisionReceipt';
 import { EvidenceRestartAction, RESTART_TASK_OWNER_ACTION } from './EvidenceRestartAction';
 import { NeedsYouWord } from './SessionStateDisplay';
 import { Tooltip } from './ui/Tooltip';
@@ -438,10 +439,20 @@ export function revealOpenItemCard(
 export function revealOwnerItemCard(itemId: string, scope: ParentNode = document): boolean {
   return revealCard(findOwnerItemCard(itemId, scope));
 }
-function findOwnerItemCard(itemId: string, scope: ParentNode = document): HTMLElement | null {
+export function findOwnerItemCard(itemId: string, scope: ParentNode = document): HTMLElement | null {
   return scope.querySelector<HTMLElement>(`#fuse-${itemId}`)
     ?? scope.querySelector<HTMLElement>(`[data-open-item="${itemId}"]`)
     ?? scope.querySelector<HTMLElement>(`[data-owner-item-id="${itemId}"]`);
+}
+
+/** Build the `?around=` target for an owner-exception pointer when its card lies outside the loaded window. */
+export function exceptionAroundTarget(
+  row: ExceptionCardPointer['row'],
+): string {
+  if (row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId)) {
+    return row.escalatedAt ?? row.waitingSince ?? canonicalTimelineMarkerId('open_item', row.itemId);
+  }
+  return canonicalTimelineMarkerId('open_item', row.itemId);
 }
 
 /** A transcript pauses following its tail before a pinned bar opens one of its previews. */
@@ -976,6 +987,7 @@ export function DecisionStrip({
         key: `crossing:${pointer.id}`,
         label: pointer.label,
         ageSeconds: pointer.ageSeconds,
+        ...(pointer.above !== undefined ? { above: pointer.above } : {}),
         go: () => onRevealCrossing(pointer.id),
         locate: () => document.getElementById(pointer.id),
       })),
@@ -1123,6 +1135,7 @@ export function SessionDecisionStrip({
   questions = [],
   ownerRequests = [],
   scheduleCards = [],
+  onJumpAround,
   part,
   onWaiting,
 }: {
@@ -1153,6 +1166,8 @@ export function SessionDecisionStrip({
   ownerRequests?: ReadonlyArray<OwnerRequestCardPointer>;
   /** The schedule cards this conversation draws, still waiting on Create or Allow. */
   scheduleCards?: ReadonlyArray<ScheduleCardStripPointer>;
+  /** Open the transcript window around `<markerId|timestamp>` when a pressed card sits outside the loaded window. */
+  onJumpAround?: (aroundTarget: string, reveal: () => boolean) => void;
   /** Which half to draw, as `DecisionStrip` takes it. */
   part?: StripPart;
   /** As `DecisionStrip` takes it; a queue that could not be read counts as something to say. */
@@ -1203,7 +1218,10 @@ export function SessionDecisionStrip({
       confirmation={confirmation}
       onOpenCriteria={onOpenCriteria}
       crossings={crossings}
-      onRevealCrossing={(id) => revealCard(document.getElementById(id))}
+      onRevealCrossing={(id) => {
+        const go = () => revealCard(document.getElementById(id));
+        if (!go()) onJumpAround?.(canonicalTimelineMarkerId('crossing_batch', id), go);
+      }}
       open={open}
       phone={phone}
       hasCard={(row) => cards?.has(decisionRowKey(row)) ?? false}
@@ -1213,13 +1231,22 @@ export function SessionDecisionStrip({
       ownerConfirmation={ownerConfirmation}
       onRevealOwnerConfirmation={() => revealOwnerConfirmationCard()}
       needsYou={ownerExceptions}
-      onRevealException={(row) => revealOwnerItemCard(row.itemId)}
+      onRevealException={(row) => {
+        const go = () => revealOwnerItemCard(row.itemId);
+        if (!go()) onJumpAround?.(exceptionAroundTarget(row), go);
+      }}
       questions={questions}
       onRevealQuestion={(itemId) => revealQuestionCard(itemId)}
       ownerRequests={ownerRequests}
-      onRevealOwnerRequest={(id) => revealCard(document.getElementById(`owner-request-${id}`))}
+      onRevealOwnerRequest={(id) => {
+        const go = () => revealCard(document.getElementById(`owner-request-${id}`));
+        if (!go()) onJumpAround?.(canonicalTimelineMarkerId('owner_request', id), go);
+      }}
       scheduleCards={scheduleCards}
-      onRevealScheduleCard={(id) => revealCard(document.getElementById(`schedule-card-${id}`))}
+      onRevealScheduleCard={(id) => {
+        const go = () => revealCard(document.getElementById(`schedule-card-${id}`));
+        if (!go()) onJumpAround?.(canonicalTimelineMarkerId('schedule_card', id), go);
+      }}
       part={part}
       onWaiting={onWaiting}
     />

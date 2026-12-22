@@ -2418,11 +2418,18 @@ export const Transcript = memo(function Transcript({
       },
     };
   }, [activity, ended, subagentRuns, delegateStatuses]);
-  // Where each insert goes: after the last top-level card at or before its seq, keyed by that
-  // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
-  // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
-  // is the record whose moment is above this whole window: it leads, above everything.
+  // Where each insert goes: strictly by its server-projected `afterSeq` (`anchor: number | 'head'`),
+  // placed after the last top-level card at or before `anchor`. Whichever half of the streaming split
+  // holds the card draws it, so nothing is drawn twice. An insert at a seq within the loaded `events`
+  // slice that precedes the first rendered top-level `Node` (e.g. a leading non-rendering `system`
+  // event) leads at `head` rather than being dropped.
   const { head, at: placed } = useMemo(() => {
+    let minEventSeq: number | null = null;
+    for (const ev of events) {
+      if (Number.isFinite(ev.seq) && (minEventSeq === null || ev.seq < minEventSeq)) {
+        minEventSeq = ev.seq;
+      }
+    }
     const at = new Map<number, TranscriptInsert[]>();
     const head: TranscriptInsert[] = [];
     for (const insert of inserts ?? []) {
@@ -2434,13 +2441,26 @@ export const Transcript = memo(function Transcript({
       for (const node of nodes) {
         if (Number.isFinite(node.seq) && node.seq <= insert.anchor) seq = node.seq;
       }
-      if (seq !== null) at.set(seq, [...(at.get(seq) ?? []), insert]);
+      if (seq !== null) {
+        at.set(seq, [...(at.get(seq) ?? []), insert]);
+      } else if (minEventSeq !== null && insert.anchor >= minEventSeq) {
+        head.push(insert);
+      }
     }
-    // Oldest first, because the head of a conversation reads top-down in the order things
-    // happened, and these are its oldest rows (native: `ReceiptAnchor.ascending`).
-    head.sort((a, b) => Date.parse(a.moment) - Date.parse(b.moment));
+    // Prologue inserts (`moment === ''`) lead in insertion order, followed by timestamped `'head'`
+    // markers ordered oldest-first so page 1's head reads top-down in chronological order.
+    head.sort((a, b) => {
+      const timeA = Date.parse(a.moment);
+      const timeB = Date.parse(b.moment);
+      const validA = Number.isFinite(timeA);
+      const validB = Number.isFinite(timeB);
+      if (!validA && !validB) return 0;
+      if (!validA) return -1;
+      if (!validB) return 1;
+      return timeA - timeB;
+    });
     return { head, at };
-  }, [nodes, inserts]);
+  }, [events, nodes, inserts]);
   const artifactResolve = useMemo(
     () =>
       artifactSessionId ? (artifactPath: string) => fetchSessionArtifactObjectUrl(artifactSessionId, artifactPath) : null,
@@ -2543,12 +2563,11 @@ function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
 }
 
 /**
- * Something drawn into the conversation that is not an event: it has a moment but no seq of its
- * own, like a decision recorded from this session.
+ * Something drawn into the conversation that is not a `run_event`: a server-projected timeline
+ * marker (`page.markers`) or session prologue row.
  *
- * `anchor` is where it goes — after the row holding that seq, or `'head'` when the moment is older
- * than every loaded row, which `decisionReceiptAnchor` answers for `moment`. The caller works both
- * out from the events' clocks; this component only draws the answer.
+ * `anchor` is the server-computed `afterSeq` (`number | 'head'`) — after the row holding that seq,
+ * or `'head'` on page 1 when the marker precedes the first event.
  */
 export interface TranscriptInsert {
   anchor: number | 'head';

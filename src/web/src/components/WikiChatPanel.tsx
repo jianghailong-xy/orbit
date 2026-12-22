@@ -65,6 +65,7 @@ import { ApprovalPanel } from './ApprovalPanel';
 import { useModeCapsule } from './ModeCapsule';
 import { PendingTray } from './PendingTray';
 import { modeChangeInserts } from './PermissionModeLine';
+import { createTimelinePlacementSource } from '../lib/decisionReceipt';
 import { SessionConversation } from './SessionConversation';
 import { useRunNowInserts } from './ScheduleChatExtras';
 import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
@@ -1933,7 +1934,18 @@ export function WikiChatSession({
   const scheduleSession = scheduleRun || schedules ? sessionId : null;
   const scheduleCards = useSessionScheduleCards(scheduleSession);
   const scheduleRunOf = useScheduleRunOfSession(scheduleRun ? sessionId : null, scheduleCards);
-  const scheduleInserts = useSessionScheduleInserts(scheduleSession, scheduleCards, stream.transcriptEvents, scheduleRunOf, {
+  const timelinePlacement = useMemo(
+    () =>
+      createTimelinePlacementSource({
+        markers: stream.markers,
+        markersSupported: stream.markersSupported,
+        hasMoreOlder: stream.hasOlderNow(),
+        detached: stream.detached,
+        fallbackEvents: stream.transcriptEvents,
+      }),
+    [stream.markers, stream.markersSupported, stream.hasOlderNow, stream.detached, stream.transcriptEvents],
+  );
+  const scheduleInserts = useSessionScheduleInserts(scheduleSession, scheduleCards, timelinePlacement, scheduleRunOf, {
     runner: runner ? machineNameOf(runner) : '',
     engine: ENGINE_CLI_NAMES[engine],
   });
@@ -1972,11 +1984,11 @@ export function WikiChatSession({
         ? modeChangeInserts(
             modeChanges,
             { intent, actual: recordedMode, engine, modelHasAuto, modelLabel, runsAsRoot, refusals: modeRefusals, pickPending: modePickPending },
-            stream.transcriptEvents,
+            timelinePlacement,
           )
         : []),
     ],
-    [headCard, scheduleInserts, driveCards.inserts, runNowInserts, modeChanges, intent, recordedMode, modePickPending, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, stream.transcriptEvents],
+    [headCard, scheduleInserts, driveCards.inserts, runNowInserts, modeChanges, intent, recordedMode, modePickPending, engine, modelHasAuto, modelLabel, runsAsRoot, modeRefusals, timelinePlacement],
   );
 
   // The card the chat was opened at: one named, or the first that needs the owner (design §3).

@@ -4,7 +4,6 @@ import { ArrowRightOutlined } from '@ant-design/icons';
 import { Alert } from './ui/Alert';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
 import { citesFiles } from '../lib/evidenceFiles';
 import { pendingDecisionsQuery, taskEvidenceQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
