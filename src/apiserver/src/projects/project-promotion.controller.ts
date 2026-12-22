@@ -53,7 +53,7 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/confirm')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   confirm(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
@@ -62,7 +62,7 @@ export class ProjectPromotionController {
     @Body() dto: ConfirmPromotionDto,
   ) {
     return this.promotions.confirm(
-      { userId: user.ownerId, actingSessionId },
+      { userId: user.ownerId, actorId: user.actorId, actingSessionId },
       projectId,
       promotionId,
       dto?.sourceSha ?? null,
@@ -73,27 +73,27 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/decline')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.decline({ userId: user.ownerId, actingSessionId }, projectId, promotionId);
+    return this.promotions.decline({ userId: user.ownerId, actorId: user.actorId, actingSessionId }, projectId, promotionId);
   }
 
   /** M-T10: call back a confirmed merge, while its job has not reached the push. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/cancel')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   cancel(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.cancel({ userId: user.ownerId, actingSessionId }, projectId, promotionId);
+    return this.promotions.cancel({ userId: user.ownerId, actorId: user.actorId, actingSessionId }, projectId, promotionId);
   }
 }

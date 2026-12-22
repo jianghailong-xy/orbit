@@ -453,6 +453,8 @@ export interface LandTreeGatePreconditions {
           ownerApproved: boolean;
         }>;
         childRiskLevel: string;
+        /** The person whose approval it is. */
+        approvedById?: string | null;
       };
   /** Overrides `candidate.gateVerdict` when called inside `recordVerdict` as `'PASS'` is being written. */
   effectiveGateVerdict?: string | null;

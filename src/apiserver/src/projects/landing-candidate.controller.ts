@@ -83,7 +83,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/approve')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   approve(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -93,6 +93,7 @@ export class LandingCandidateController {
   ) {
     return this.candidates.approveCandidate({
       ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -105,7 +106,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/decline')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -115,6 +116,7 @@ export class LandingCandidateController {
   ) {
     return this.candidates.declineCandidate({
       ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -130,7 +132,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/clear-injection')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   clearInjection(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -139,6 +141,7 @@ export class LandingCandidateController {
   ) {
     return this.candidates.clearInjection({
       ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -149,7 +152,7 @@ export class LandingCandidateController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':candidateId/cancel')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   cancel(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -159,6 +162,7 @@ export class LandingCandidateController {
   ) {
     return this.candidates.cancelCandidateForOwner({
       ownerId: user.ownerId,
+      actorId: user.actorId,
       projectId: id,
       candidateId,
       actingSessionId,

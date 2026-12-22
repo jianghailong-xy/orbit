@@ -216,6 +216,8 @@ export type LandingApprovalOutcome =
 /** The door the owner's bound answer approves through: `LandingCandidateService.approveCandidate`. */
 export type LandingApprovalDoor = (input: {
   ownerId: string;
+  /** The person who answered. */
+  actorId?: string;
   projectId: string;
   binding: LandingApprovalBinding;
 }) => Promise<LandingApprovalOutcome>;
