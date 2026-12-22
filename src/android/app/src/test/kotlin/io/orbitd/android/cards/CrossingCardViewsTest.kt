@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -85,16 +87,10 @@ class CrossingCardViewsTest {
     /** The conversation's place for the cards, as the reader draws them. */
     @Composable private fun Conversation(project: String? = PROJECT, session: String = SESSION) {
         val state by store.state.collectAsState()
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            state.batches(project, session).forEach { CrossingCardView(it, state) { store.open(it.id) } }
-        }
-    }
-
-    /** The review page the card opens, at a phone's height (the sheet's content, without the sheet's window). */
-    @Composable private fun Review(project: String? = PROJECT, session: String = SESSION) {
-        val state by store.state.collectAsState()
-        state.batches(project, session).firstOrNull()?.let { batch ->
-            Box(Modifier.fillMaxSize().padding(top = 24.dp)) { CrossingReview(batch, state, close = {}) { store.decide(project, session, batch, it) } }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            state.batches(project, session).forEach { batch ->
+                CrossingCardView(batch, state) { approve -> store.decide(project, session, batch, approve) }
+            }
         }
     }
 
@@ -120,49 +116,40 @@ class CrossingCardViewsTest {
         show { Conversation() }
         loaded { store.state.value.rows[PROJECT]?.size == 8 }
         compose.onNodeWithText("Move these tasks here?", useUnmergedTree = true).assertExists()
-        assertEquals("8 tasks from Runner v1: control plane · for criteria 4–11", textOf("$batchId:summary"))
-        assertEquals("move", textOf("$batchId:badge"))
-        compose.onNodeWithText("View details & act", useUnmergedTree = true).assertExists()
-        shot("crossing-pending-card")
-
-        show { Review() }
-        assertEquals("move · 8 waiting", textOf("$batchId:review:waiting"))
+        assertEquals("move · 8 waiting", textOf("$batchId:badge"))
         compose.onNodeWithText("Written by Orbit — not the requesting agent.", useUnmergedTree = true).assertExists()
-        assertEquals("Reason given by the requesting agent", textOf("$batchId:review:reasons-head"))
-        assertEquals("From Runner v1: control plane", textOf("$batchId:review:from"))
+        assertEquals("Reason given by the requesting agent", textOf("$batchId:reasons-head"))
+        assertEquals("From Runner v1: control plane", textOf("$batchId:from"))
         compose.onNodeWithText("To this project", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Tasks to move", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Target criterion requested: Criterion 4", useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText("2wnd", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("Task m7", useUnmergedTree = true).assertCountEquals(0)
-        assertEquals("Show 5 more", textOf("$batchId:review:more"))
+        assertEquals("Show 5 more", textOf("$batchId:more"))
         compose.onNodeWithText("“These tasks serve criteria 4–11 here; their old project is done.”", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(io.orbitd.android.projects.CrossingCards.batchMoveConsequence, useUnmergedTree = true).assertExists()
-        shot("crossing-review")
-        tag("$batchId:review:more").performClick()
+        shot("crossing-pending-card")
+        tag("$batchId:more").performClick()
         compose.onNodeWithText("Task m11", useUnmergedTree = true).assertExists()
 
         // A key that no longer names its crossing: the batch door refuses the whole answer, nothing is written, and the card keeps
         // asking with the door's code and words.
         fixture.mismatch = "the crossing key of Pm5 names another crossing; nothing was written"
-        tag("$batchId:review:approve").performClick()
+        tag("$batchId:approve").performScrollTo().performClick()
         compose.waitUntil(10_000) { store.state.value.batchRefusals.isNotEmpty() && batchId !in store.state.value.sending }
         assertEquals(1, fixture.batchDecisions().size)
         assertTrue("no per-row door for a move", fixture.decisions().none { it.path.contains("/handoffs/") })
-        assertEquals("That answer was not recorded APPROVAL_TARGET_MISMATCH", textOf("$batchId:review:refused:head"))
+        assertEquals("That answer was not recorded APPROVAL_TARGET_MISMATCH", textOf("$batchId:refused:head"))
         compose.onNodeWithText("the crossing key of Pm5 names another crossing; nothing was written", useUnmergedTree = true).assertExists()
         assertTrue(fixture.held.values.all { it["state"]!!.jsonPrimitive.content == "PENDING" })
-        tag("$batchId:review:approve").assertIsEnabled()
-        shot("crossing-review-refused-batch")
-
-        show { Conversation() }
-        assertEquals("That answer was not recorded APPROVAL_TARGET_MISMATCH", textOf("$batchId:refused:head"))
+        tag("$batchId:approve").assertIsEnabled()
         compose.onAllNodesWithTag("$batchId:receipt", useUnmergedTree = true).assertCountEquals(0)
+        shot("crossing-refused-batch")
 
-        // Pressed again: ONE answer with every move and the crossing key the card read; answered, the card is dimmed and says so.
+        // Pressed again: ONE answer with every move and the crossing key the card read; answered, the card folds into a neutral record
+        // with its receipt inside, and tapping unfolds/folds it in place with no sheet.
         fixture.mismatch = null
-        show { Review() }
-        tag("$batchId:review:approve").performClick()
+        tag("$batchId:approve").performScrollTo().performClick()
         compose.waitUntil(10_000) { shows("Approved by you") }
         assertEquals(2, fixture.batchDecisions().size)
         val sent = Json.parseToJsonElement(fixture.batchDecisions().last().body).jsonObject
@@ -171,19 +158,27 @@ class CrossingCardViewsTest {
         assertEquals((4..11).map { "Pm$it" to "key-m$it" }, sent["moves"]!!.jsonArray.map {
             it.jsonObject["handoffId"]!!.jsonPrimitive.content to it.jsonObject["crossingKey"]!!.jsonPrimitive.content })
         assertTrue(fixture.decisions().none { it.path.contains("/handoffs/") })
-        show { Conversation() }
-        compose.waitUntil(10_000) { shows("Approved by you") }
         assertTrue(textOf("$batchId:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", textOf("$batchId:badge"))
         compose.onNodeWithText("View details", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("$batchId:unfolded", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithTag("$batchId:refused", useUnmergedTree = true).assertCountEquals(0)
         shot("crossing-answered-card")
+
+        tag("$batchId:preview").performClick()
+        compose.onNodeWithTag("$batchId:unfolded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Hide details", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("$batchId:details", useUnmergedTree = true).assertCountEquals(0)
+        shot("crossing-answered-unfolded")
+        tag("$batchId:hide").performClick()
+        compose.onAllNodesWithTag("$batchId:unfolded", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("View details", useUnmergedTree = true).assertExists()
     }
 
     @Test fun refuseIsOneDenyForTheWholeBatch() {
-        show { Review() }
+        show { Conversation() }
         loaded { store.state.value.rows[PROJECT]?.size == 8 }
-        tag("$batchId:review:refuse").performClick()
+        tag("$batchId:refuse").performClick()
         compose.waitUntil(10_000) { shows("Refused by you") }
         val sent = Json.parseToJsonElement(fixture.batchDecisions().single().body).jsonObject
         assertEquals("DENY", sent["decision"]!!.jsonPrimitive.content)
@@ -191,20 +186,17 @@ class CrossingCardViewsTest {
         assertTrue(fixture.held.values.all { it["state"]!!.jsonPrimitive.content == "DENIED" })
     }
 
-    /** The session that ASKED for the moves draws the same card from its own read, in words that name where the tasks go, and answers
-     * it through its own batch door. */
+    /** The session that ASKED for the moves draws the same card inline from its own read, in words that name where the tasks go,
+     * and answers it through its own batch door. */
     @Test fun theAskingSessionDrawsTheSameCardAndAnswersIt() {
         fixture.drawnAs = "REQUESTER"
         show { Conversation(project = null, session = ASKER) }
         store.loadMoves(ASKER)
         compose.waitUntil(10_000) { shows("Move these tasks into Runner hardening?") }
-        assertEquals("8 tasks from Runner v1: control plane · for criteria 4–11", textOf("$batchId:summary"))
+        assertEquals("To Runner hardening", textOf("$batchId:to"))
         compose.onAllNodesWithText("here?", substring = true, useUnmergedTree = true).assertCountEquals(0)
         shot("crossing-asking-session-card")
-        show { Review(project = null, session = ASKER) }
-        assertEquals("To Runner hardening", textOf("$batchId:review:to"))
-        shot("crossing-asking-session-review")
-        tag("$batchId:review:approve").performClick()
+        tag("$batchId:approve").performClick()
         compose.waitUntil(10_000) { shows("Approved by you") }
         assertEquals("/api/sessions/$ASKER/task-moves/decision", fixture.batchDecisions().single().path)
     }
@@ -214,7 +206,7 @@ class CrossingCardViewsTest {
         fixture.drawnAs = "REQUESTER"
         show { Conversation(project = null, session = ASKER) }
         store.loadMoves(ASKER)
-        compose.waitUntil(10_000) { shows("View details & act") }
+        compose.waitUntil(10_000) { shows("move · 8 waiting") }
         fixture.answerAll("APPLIED")
         store.loadMoves(ASKER)
         compose.waitUntil(10_000) { shows("at another end") }
@@ -233,7 +225,7 @@ class CrossingCardViewsTest {
 
     @Test fun aCardSeenWaitingThenAnsweredElsewhereSaysSo() {
         show { Conversation() }
-        loaded { shows("View details & act") }
+        loaded { shows("move · 8 waiting") }
         fixture.answerAll("DENIED")
         store.load(PROJECT)
         compose.waitUntil(10_000) { shows("at another end") }
@@ -257,10 +249,8 @@ class CrossingCardViewsTest {
             move("d1", 3, kind = "DEPEND_ON_TASK", minute = 2), move("d2", 3, kind = "DEPEND_ON_TASK", minute = 3)))
         show { Conversation() }
         loaded { shows("Allow these dependencies?") }
-        assertEquals("1 task from Runner v1: control plane · for criterion 2", textOf("crossing-batch-Pf1:summary"))
-        assertEquals("file", textOf("crossing-batch-Pf1:badge"))
-        assertEquals("2 dependencies from Runner v1: control plane · for criterion 3", textOf("crossing-batch-Pd1:summary"))
-        assertEquals("depend", textOf("crossing-batch-Pd1:badge"))
+        assertEquals("file · 1 waiting", textOf("crossing-batch-Pf1:badge"))
+        assertEquals("depend · 2 waiting", textOf("crossing-batch-Pd1:badge"))
         compose.onNodeWithText("File this task here?", useUnmergedTree = true).assertExists()
     }
 
@@ -277,27 +267,29 @@ class CrossingCardViewsTest {
 
     @Test fun aTakeOutBatchShots() {
         fixture.held.clear(); fixture.hold(listOf(outMove("o1")))
-        show { Review(project = null) }
+        show { Conversation(project = null) }
         store.loadMoves(SESSION)
         compose.waitUntil(10_000) { shows("Main checkout bar") }
-        shot("crossing-take-out-review")
-        // Waiting, it asks to take the task out of its project, to no project, in buttons that say so.
+        shot("crossing-take-out-live")
+        // Waiting, it asks inline to take the task out of its project, to no project, in buttons that say so.
         compose.onNodeWithText("Take this task out of the project?", useUnmergedTree = true).assertExists()
-        assertEquals("To No project", textOf("crossing-batch-Po1:review:to"))
+        assertEquals("To No project", textOf("crossing-batch-Po1:to"))
         assertEquals("Tasks to take out", compose.onNodeWithText("Tasks to take out", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(""))
         compose.onNodeWithText("Take it out", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Keep it here", useUnmergedTree = true).assertExists()
-        assertEquals(io.orbitd.android.projects.ProjectCrossings.moveOutApproveConsequence, textOf("crossing-batch-Po1:review:consequence"))
+        assertEquals(io.orbitd.android.projects.ProjectCrossings.moveOutApproveConsequence, textOf("crossing-batch-Po1:consequence"))
         fixture.answerAll("APPLIED")
         store.loadMoves(SESSION)
         compose.waitUntil(10_000) { shows("Approved") }
-        shot("crossing-take-out-answered-review")
-        // Answered, it says what happened: a past-tense heading, no "Confirming…", no per-row state, the reason labelled as the agent's.
+        shot("crossing-take-out-answered-collapsed")
+        // Answered, tapping unfolds in place: a past-tense heading, no "Confirming…", no per-row state, the reason labelled as the agent's.
         compose.onNodeWithText("Task taken out of the project", useUnmergedTree = true).assertExists()
-        assertEquals(0, compose.onAllNodesWithTag("crossing-batch-Po1:review:consequence", useUnmergedTree = true).fetchSemanticsNodes().size)
+        tag("crossing-batch-Po1:preview").performClick()
+        shot("crossing-take-out-answered-expanded")
+        assertEquals(0, compose.onAllNodesWithTag("crossing-batch-Po1:consequence", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onAllNodesWithText(io.orbitd.android.projects.ProjectCrossings.label("APPLIED"), useUnmergedTree = true).assertCountEquals(0)
-        assertEquals("Reason given by the requesting agent", textOf("crossing-batch-Po1:review:reasons-head"))
-        assertEquals("To No project", textOf("crossing-batch-Po1:review:to"))
+        assertEquals("Reason given by the requesting agent", textOf("crossing-batch-Po1:reasons-head"))
+        assertEquals("To No project", textOf("crossing-batch-Po1:to"))
     }
 
     private fun move(id: String, criterion: Int, kind: String = "MOVE_TASK", minute: Int = criterion) = buildJsonObject {
