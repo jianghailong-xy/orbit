@@ -26,6 +26,8 @@ import type {
   SubagentRoutingReport,
   SubagentRunUpdateResponse,
   SubagentRunView,
+  TimelineMarker,
+  TimelineMarkerPlacement,
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
@@ -429,10 +431,14 @@ export interface EventPageEvent {
 }
 
 /** A page of a session's persisted events, chronological (seq asc). `hasMore` = older
- *  events remain before this page. */
+ *  events remain before this page. `markers` carries server-projected timeline markers
+ *  for this page's time slice ("pointer-from-page, state-from-door"). */
 export interface EventPage {
   events: EventPageEvent[];
+  markers?: TimelineMarker[];
   hasMore: boolean;
+  before?: number | null;
+  after?: number | null;
 }
 
 /** Fetch a page of a session's history for tail-first lazy loading: `tail` gets the newest N
@@ -461,10 +467,18 @@ export interface TranscriptWindowPage extends EventPage {
   after: number | null;
 }
 
-/** The page around one record, and where the record resolved to: an event is itself, a turn the
- *  `user` event its message entered the transcript as, a tool call its `tool_use`. */
+/** The record or timeline target a page was read around, and where it resolved to in the transcript. */
+export interface TranscriptAroundAnchor {
+  kind: 'turn' | 'event' | 'tool_call' | 'marker' | 'timestamp';
+  id: string;
+  seq: number | null;
+  afterSeq?: TimelineMarkerPlacement;
+  at?: string;
+}
+
+/** The page around one record or timeline marker/timestamp, and where it resolved to. */
 export interface TranscriptAroundPage extends TranscriptWindowPage {
-  anchor: { kind: 'turn' | 'event' | 'tool_call'; id: string; seq: number };
+  anchor: TranscriptAroundAnchor;
 }
 
 /** The page of a session's history around one record — a turn, an event or a tool call, named by

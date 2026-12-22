@@ -1,4 +1,10 @@
-import type { SessionTurnPlacement, TurnTranslation } from '@orbit/shared';
+import {
+  PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE,
+  timelineMarkerId,
+  type SessionTurnPlacement,
+  type TimelineMarker,
+  type TurnTranslation,
+} from '@orbit/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionReach } from './sessionReach';
@@ -14,6 +20,7 @@ import {
   listApprovals,
   listQueuedTurns,
   sessionEventsUrl,
+  type TranscriptAroundAnchor,
   type TranscriptAroundPage,
   type TranscriptWindowPage,
   type TurnCards,
@@ -33,6 +40,7 @@ import {
 } from './acceptedUserTurn';
 import type { BgShell } from './backgroundShells';
 import { deriveBackgroundShells, mergeBackgroundShells } from './backgroundShells';
+import { mergeTimelineMarkers, trimTimelineMarkersForWindow } from './decisionReceipt';
 import { memoizeEventFull } from './eventFull';
 import { streamStaleTime } from './listBudget';
 import {
@@ -191,6 +199,7 @@ export const sessionBackgroundQuery = (sessionId: string) =>
 
 interface TranscriptCacheEntry {
   events: RunEvent[];
+  markers?: TimelineMarker[];
   oldestSeq: number | null; // seq of the earliest loaded event (null = nothing loaded)
   hasMoreOlder: boolean; // older events exist before oldestSeq on the server
 }
@@ -203,11 +212,19 @@ interface TranscriptCacheEntry {
  * up pages the dropped events back in (loadOlder) rather than ending at a hole.
  */
 export function reopenWindow<E extends { seq: number }>(
-  entry: { events: E[]; oldestSeq: number | null; hasMoreOlder: boolean },
-): { events: E[]; oldestSeq: number | null; hasMoreOlder: boolean } {
+  entry: { events: E[]; markers?: TimelineMarker[]; oldestSeq: number | null; hasMoreOlder: boolean },
+): { events: E[]; markers?: TimelineMarker[]; oldestSeq: number | null; hasMoreOlder: boolean } {
   if (entry.events.length <= TAIL_PAGE) return entry;
   const events = entry.events.slice(-TAIL_PAGE);
-  return { events, oldestSeq: events[0].seq, hasMoreOlder: true };
+  const oldestSeq = events[0].seq;
+  return {
+    events,
+    ...(entry.markers !== undefined
+      ? { markers: trimTimelineMarkersForWindow(entry.markers, oldestSeq, true) }
+      : {}),
+    oldestSeq,
+    hasMoreOlder: true,
+  };
 }
 
 export interface SessionStreamOptions {
@@ -225,9 +242,10 @@ export interface SessionStreamOptions {
    *  stream's turn_end or `final` was missed. */
   runStatus: string | undefined;
   runTerminal: boolean;
-  /** Bring the record at `seq` of `sessionId` into view once its row has rendered: a window was
-   *  opened at it, or a link named one already loaded. */
-  revealRecord?: (sessionId: string, seq: number) => void;
+  /** Bring the record or timeline marker at `seq` of `sessionId` into view once its row has rendered:
+   *  a window was opened at it, or a link named one already loaded. `seq` is null when a timeline
+   *  marker resolves to `'head'` on page 1. */
+  revealRecord?: (sessionId: string, seq: number | null, anchor?: TranscriptAroundAnchor) => void;
   /** A window opened at a record is being traded for the tail: no record is waiting to be revealed. */
   forgetRecord?: () => void;
   /** Called just before older events are put above the loaded ones, so the host can hold its scroll
@@ -284,6 +302,8 @@ export function useSessionStream({
   const host = useRef({ revealRecord, forgetRecord, beforePrepend, readerAtTail });
   host.current = { revealRecord, forgetRecord, beforePrepend, readerAtTail };
   const [events, setEvents] = useState<RunEvent[]>([]);
+  const [markers, setMarkers] = useState<TimelineMarker[]>([]);
+  const [markersSupported, setMarkersSupported] = useState(false);
   // `events` is replaced in an effect after navigation. Keep its owner explicit so a render in
   // between cannot treat the previous session's transcript as the newly selected session's.
   const [eventsSessionId, setEventsSessionId] = useState<string | null>(selectedId);
@@ -338,6 +358,9 @@ export function useSessionStream({
   // Live mirror of `events`, so the SSE handler (append) and loadOlder (prepend) both mutate
   // one source of truth without racing stale closures — see the load effect below.
   const accRef = useRef<RunEvent[]>([]);
+  const markersRef = useRef<TimelineMarker[]>([]);
+  const markersSupportedRef = useRef(false);
+  const refreshedMarkerSigRef = useRef<string | null>(null);
   // Tail-first lazy loading state for the open session. Refs drive the (deps-free) scroll
   // handler; loadingOlder (state) drives the top "loading earlier" spinner.
   const oldestSeqRef = useRef<number | null>(null); // earliest loaded seq
@@ -361,6 +384,7 @@ export function useSessionStream({
   // the live stream once a detached window reaches the latest event, and trade a detached window for
   // the tail.
   const openRecordRef = useRef<((recordId: string) => void) | null>(null);
+  const refreshTailMarkersRef = useRef<((signature: string) => void) | null>(null);
   const joinLiveRef = useRef<(() => void) | null>(null);
   const backToLatestRef = useRef<(() => void) | null>(null);
   // True from the moment a session with no cached transcript is selected until its tail page
@@ -395,6 +419,15 @@ export function useSessionStream({
         if (selectedIdRef.current !== selectedId) return false; // user switched sessions mid-fetch
         const fresh = page.events.filter((e) => !seen.current.has(e.seq));
         for (const e of fresh) if (typeof e.seq === 'number') seen.current.add(e.seq);
+        if (Array.isArray(page.markers)) {
+          markersSupportedRef.current = true;
+          setMarkersSupported(true);
+          const nextMarkers = mergeTimelineMarkers(markersRef.current, page.markers);
+          if (nextMarkers !== markersRef.current) {
+            markersRef.current = nextMarkers;
+            setMarkers(nextMarkers);
+          }
+        }
         if (fresh.length) {
           host.current.beforePrepend?.();
           accRef.current = [...fresh, ...accRef.current];
@@ -407,6 +440,7 @@ export function useSessionStream({
         if (newerCursorRef.current === null) {
           transcriptCache.current.set(selectedId, {
             events: accRef.current,
+            ...(markersSupportedRef.current ? { markers: markersRef.current } : {}),
             oldestSeq: oldestSeqRef.current,
             hasMoreOlder: page.hasMore,
           });
@@ -436,6 +470,15 @@ export function useSessionStream({
         if (selectedIdRef.current !== selectedId || newerCursorRef.current !== after) return false;
         const fresh = page.events.filter((e) => !seen.current.has(e.seq));
         for (const e of fresh) if (typeof e.seq === 'number') seen.current.add(e.seq);
+        if (Array.isArray(page.markers)) {
+          markersSupportedRef.current = true;
+          setMarkersSupported(true);
+          const nextMarkers = mergeTimelineMarkers(markersRef.current, page.markers);
+          if (nextMarkers !== markersRef.current) {
+            markersRef.current = nextMarkers;
+            setMarkers(nextMarkers);
+          }
+        }
         if (fresh.length) {
           accRef.current = [...accRef.current, ...fresh];
           setEvents(accRef.current);
@@ -474,6 +517,11 @@ export function useSessionStream({
     () => (eventsSessionId === selectedId ? events : []),
     [events, eventsSessionId, selectedId],
   );
+  const scopedMarkers = useMemo(
+    () => (eventsSessionId === selectedId ? markers : []),
+    [markers, eventsSessionId, selectedId],
+  );
+  const scopedMarkersSupported = eventsSessionId === selectedId ? markersSupported : false;
   const scopedLiveToolOutputs =
     liveToolOutputState.sessionId === selectedId
       ? liveToolOutputState.outputs
@@ -622,7 +670,12 @@ export function useSessionStream({
     setLoadingNewer(false);
     if (!selectedId || landingSession) {
       accRef.current = [];
+      markersRef.current = [];
+      markersSupportedRef.current = false;
+      refreshedMarkerSigRef.current = null;
       setEvents([]);
+      setMarkers([]);
+      setMarkersSupported(false);
       seen.current = new Set();
       oldestSeqRef.current = null;
       hasMoreOlderRef.current = false;
@@ -647,12 +700,18 @@ export function useSessionStream({
     const stored = openAt ? undefined : cache.get(selectedId);
     const entry = stored && reopenWindow(stored);
     const cached = entry?.events ?? [];
+    const cachedMarkers = entry?.markers;
     if (entry) {
       cache.delete(selectedId);
       cache.set(selectedId, entry);
     }
     accRef.current = cached;
+    markersRef.current = cachedMarkers ?? [];
+    markersSupportedRef.current = Array.isArray(cachedMarkers);
+    refreshedMarkerSigRef.current = null;
     setEvents(cached);
+    setMarkers(markersRef.current);
+    setMarkersSupported(markersSupportedRef.current);
     setSeeding(cached.length === 0); // nothing to paint yet — show the skeleton, not a blank pane
     setSettling(cached.length === 0);
     // This session's held list, not the previous one's, until the fetch below answers: its row is drawn
@@ -796,6 +855,7 @@ export function useSessionStream({
       if (newerCursorRef.current !== null) return;
       const snapshot = {
         events: accRef.current,
+        ...(markersSupportedRef.current ? { markers: markersRef.current } : {}),
         oldestSeq: oldestSeqRef.current,
         hasMoreOlder: hasMoreOlderRef.current,
       };
@@ -831,6 +891,20 @@ export function useSessionStream({
       // flight instead of a burst the user will never look at.
       seedAbort.abort();
     };
+    const adoptPageMarkers = (incoming: readonly TimelineMarker[] | undefined, mode: 'replace' | 'merge'): void => {
+      if (!Array.isArray(incoming)) return;
+      if (!markersSupportedRef.current) {
+        markersSupportedRef.current = true;
+        setMarkersSupported(true);
+      }
+      const next = mode === 'replace'
+        ? mergeTimelineMarkers([], incoming)
+        : mergeTimelineMarkers(markersRef.current, incoming);
+      if (mode === 'replace' || next !== markersRef.current) {
+        markersRef.current = next;
+        setMarkers(next);
+      }
+    };
     const push = (ev: RunEvent): void => {
       if (olderEdgeUnknown && isSeq(ev.seq)) {
         olderEdgeUnknown = false;
@@ -838,6 +912,26 @@ export function useSessionStream({
         hasMoreOlderRef.current = ev.seq > 1; // seqs start at 1; a page before it answers the rest
       }
       accRef.current = [...accRef.current, ev];
+      if (
+        markersSupportedRef.current
+        && isSeq(ev.seq)
+        && ev.type === 'system'
+        && (ev.payload as { subtype?: unknown; mode?: unknown } | undefined)?.subtype === PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE
+        && typeof (ev.payload as { mode?: unknown } | undefined)?.mode === 'string'
+      ) {
+        const refId = String(ev.seq);
+        const nextMarkers = mergeTimelineMarkers(markersRef.current, [{
+          id: timelineMarkerId('permission_mode_refusal', refId),
+          kind: 'permission_mode_refusal',
+          refId,
+          at: ev.ts ?? new Date().toISOString(),
+          afterSeq: ev.seq,
+        }]);
+        if (nextMarkers !== markersRef.current) {
+          markersRef.current = nextMarkers;
+          setMarkers(nextMarkers);
+        }
+      }
       writeCache();
       setEvents(accRef.current);
     };
@@ -895,6 +989,7 @@ export function useSessionStream({
         oldestSeqRef.current = page.events.length ? page.events[0].seq : null;
         hasMoreOlderRef.current = page.hasMore;
         lastSeq = page.events.reduce((m, e) => (isSeq(e.seq) ? Math.max(m, e.seq) : m), 0);
+        adoptPageMarkers(page.markers, 'replace');
         setEvents(accRef.current);
         writeCache();
       } catch {
@@ -1270,13 +1365,14 @@ export function useSessionStream({
       lastSeq = maxSeqOf(page.events);
       newerCursorRef.current = page.after;
       setDetached(page.after !== null);
+      adoptPageMarkers(page.markers, 'replace');
       // Drafts streamed into the window being replaced are not this window's to show.
       setStreamingText('');
       setStreamingThink('');
       setThinkStartedAt(null);
       streamAnchorRef.current = null;
-      // The reader came for this record, not the latest message.
-      host.current.revealRecord?.(selectedId, page.anchor.seq);
+      // The reader came for this record or timeline marker, not the latest message.
+      host.current.revealRecord?.(selectedId, page.anchor.seq, page.anchor);
       setEvents(accRef.current);
       setSeeding(false);
       writeCache(); // only a page that reaches the tail is a window a reopen may resume from
@@ -1318,8 +1414,14 @@ export function useSessionStream({
         if (closed) return;
         const seq = page.anchor.seq;
         const oldest = oldestSeqRef.current;
-        if (oldest !== null && seq >= oldest && seq <= maxSeqOf(accRef.current)) {
-          host.current.revealRecord?.(selectedId, seq);
+        const inLoadedEvents = seq !== null && oldest !== null && seq >= oldest && seq <= maxSeqOf(accRef.current);
+        const anchorAlreadyInWindow =
+          page.anchor.kind === 'marker'
+            ? (seq !== null ? inLoadedEvents : !hasMoreOlderRef.current)
+            : inLoadedEvents;
+        if (anchorAlreadyInWindow) {
+          adoptPageMarkers(page.markers, 'merge');
+          host.current.revealRecord?.(selectedId, seq, page.anchor);
           return;
         }
         es?.close();
@@ -1328,6 +1430,32 @@ export function useSessionStream({
         applyRecordPage(page);
         if (page.after === null && !paused) connect();
       })();
+    };
+    // Refresh the live tail's server-projected `page.markers` once per distinct unplaced post-boot
+    // door signature while attached to the tail (`newerCursorRef.current === null`), so control-plane
+    // mutations made while the tab is open receive their authoritative server `afterSeq` without
+    // client-side timestamp joins or duplicate polling.
+    refreshTailMarkersRef.current = (signature: string): void => {
+      if (
+        closed
+        || !markersSupportedRef.current
+        || newerCursorRef.current !== null
+        || !signature
+        || refreshedMarkerSigRef.current === signature
+      ) {
+        return;
+      }
+      refreshedMarkerSigRef.current = signature;
+      void getSessionEventPage(selectedId, {
+        tail: TAIL_PAGE,
+        signal: seedAbort.signal,
+      })
+        .then((page) => {
+          if (closed || selectedIdRef.current !== selectedId || newerCursorRef.current !== null) return;
+          adoptPageMarkers(page.markers, 'merge');
+          writeCache();
+        })
+        .catch(() => undefined);
     };
     // A cached window ends where the session stood when it was last open. What happened since comes in
     // as one page in one commit, before the stream opens past it. Replaying it over the stream instead
@@ -1350,6 +1478,7 @@ export function useSessionStream({
       if (closed) return;
       if (page.after !== null) {
         accRef.current = [];
+        markersRef.current = [];
         seen.current = new Set();
         oldestSeqRef.current = null;
         hasMoreOlderRef.current = false;
@@ -1357,8 +1486,12 @@ export function useSessionStream({
         await seedTail(false);
         return;
       }
+      adoptPageMarkers(page.markers, 'merge');
       const fresh = page.events.filter((e) => isSeq(e.seq) && !seen.current.has(e.seq));
-      if (fresh.length === 0) return;
+      if (fresh.length === 0) {
+        writeCache();
+        return;
+      }
       for (const e of fresh) seen.current.add(e.seq);
       accRef.current = [...accRef.current, ...fresh];
       lastSeq = Math.max(lastSeq, maxSeqOf(fresh));
@@ -1386,6 +1519,9 @@ export function useSessionStream({
         oldestSeqRef.current = stored.oldestSeq;
         hasMoreOlderRef.current = stored.hasMoreOlder;
         lastSeq = stored.events.reduce((m, e) => (isSeq(e.seq) ? Math.max(m, e.seq) : m), lastSeq);
+        if (Array.isArray(stored.markers)) {
+          adoptPageMarkers(stored.markers, 'replace');
+        }
         const { now, deferred } = firstPaintSlice(stored.events);
         setEvents(now);
         setSeeding(false);
@@ -1413,6 +1549,7 @@ export function useSessionStream({
           oldestSeqRef.current = page.events.length ? page.events[0].seq : null;
           hasMoreOlderRef.current = page.hasMore;
           lastSeq = page.events.reduce((m, e) => (isSeq(e.seq) ? Math.max(m, e.seq) : m), lastSeq);
+          adoptPageMarkers(page.markers, 'replace');
           // Paint the newest slice first and release the rest after the browser has drawn it:
           // a full page is a few hundred Markdown bodies to parse and highlight in one
           // synchronous burst, which the user would otherwise spend staring at the skeleton.
@@ -1523,6 +1660,7 @@ export function useSessionStream({
     return () => {
       resumeStreamRef.current = null;
       openRecordRef.current = null;
+      refreshTailMarkersRef.current = null;
       joinLiveRef.current = null;
       backToLatestRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);
@@ -1577,9 +1715,18 @@ export function useSessionStream({
 
   // "Jump to the latest" from a detached window: the window is traded for a tail page.
   const backToLatest = useCallback(() => backToLatestRef.current?.(), []);
+  // Open or jump to the transcript page around a record, `<kind>:<refId>` timeline marker, or ISO timestamp.
+  const openAround = useCallback((target: string) => openRecordRef.current?.(target), []);
+  // Refresh tail `page.markers` once per new live door signature while attached to the live tail.
+  const refreshTailMarkers = useCallback(
+    (signature: string) => refreshTailMarkersRef.current?.(signature),
+    [],
+  );
 
   return {
     events,
+    markers: scopedMarkers,
+    markersSupported: scopedMarkersSupported,
     eventsSessionId,
     transcriptEvents,
     visibleQueuedTurns,
@@ -1613,6 +1760,8 @@ export function useSessionStream({
     oldestSeqNow,
     detachedNow,
     backToLatest,
+    openAround,
+    refreshTailMarkers,
     fetchEventFull,
   };
 }
