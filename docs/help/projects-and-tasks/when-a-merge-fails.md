@@ -20,9 +20,16 @@ Before a candidate reaches `main`, Orbit prepares the combined tree and an indep
 | **Step stalled** | A shell check produced no output past the idle ceiling and was stopped. |
 | **Landing error** ("Stopped with an error") | Something else stopped it, such as the runner going offline. |
 
+<!-- why: landing.error -->
 The landing receipt also confirms whether anything was pushed. "Nothing was pushed" means `main` is untouched.
 
 ## What to do
+
+<!-- why: landing.checks-failed -->
+A landing check failed. Open the receipt and inspect the failing log or the Policy Agent’s notes.
+
+<!-- why: landing.conflict -->
+The candidate and the target branch changed the same lines. Open the landing receipt to find the conflicting files.
 
 1. Open the landing from the coordinator chat, the task, or the project's **Landings** window, and inspect the Policy Agent's notes, failing log tail, or verifier screenshots.
 2. For single-task failures, Orbit automatically routes the failure back to the author task's session to fix on its own branch.

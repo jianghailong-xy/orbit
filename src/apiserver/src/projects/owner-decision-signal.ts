@@ -21,6 +21,7 @@ import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-o
 import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
+import { FILED_BY_A_SESSION, filedBySession } from '../owner-requests/owner-request-origin';
 import {
   projectsAwaitingStandardSetConfirmation,
   projectsReadyToStart,
@@ -613,10 +614,12 @@ async function readOwnerRequestSignals(
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
   const now = new Date();
-  const rows = await tx.ownerRequest.findMany({
+  const rows = (await tx.ownerRequest.findMany({
     where: {
       ownerId,
       state: 'PENDING',
+      // A card the guide filed waits in its Ask, on no session's row (owner-requests/owner-request-origin.ts).
+      ...FILED_BY_A_SESSION,
       // A scheduled run's card is counted once, as the pending approval it is on the run's session; its Waiting on you
       // item (SCHEDULE_APPROVAL, schedules/schedule-attention.ts) points at that same card and adds nothing.
       kind: { not: 'SCHEDULE_APPROVAL' },
@@ -625,7 +628,7 @@ async function readOwnerRequestSignals(
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, kind: true, title: true, createdAt: true, askedBySessionId: true, projectId: true },
-  });
+  })).filter(filedBySession);
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId), sessionIds);
 
