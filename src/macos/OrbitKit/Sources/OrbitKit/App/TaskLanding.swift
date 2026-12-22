@@ -271,7 +271,7 @@ public enum TaskLandingLogic {
         let words = TaskLandingCopy.Words(l10n)
         func time(_ iso: String?) -> String {
             guard let iso, let date = RelativeTime.parse(iso) else { return "—" }
-            return l10n.language == .en ? instant.string(from: date) : l10n.formatDate(date, template: "MMMdjmmss")
+            return l10n.formatDate(date, template: "MMMdjmmss")
         }
         let wait = job.waitMs.map { $0 < 1_000 ? "0s" : RelativeTime.span(Double($0) / 1_000) } ?? "0s"
         return [
@@ -288,12 +288,4 @@ public enum TaskLandingLogic {
     public static func branch(_ ref: String) -> String {
         ref.replacingOccurrences(of: "refs/heads/", with: "")
     }
-
-    /// One formatter for every fact instant, built once: the section redraws on each read.
-    private static let instant: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.dateFormat = "MMM d, h:mm:ss a"
-        return f
-    }()
 }

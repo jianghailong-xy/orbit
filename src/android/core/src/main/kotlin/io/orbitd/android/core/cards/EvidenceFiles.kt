@@ -146,9 +146,9 @@ open class EvidenceFileWords(val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
     fun expiryDate(at: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? =
         EvidenceFiles.instant(at)?.atZone(zone)?.let { date ->
             val thisYear = date.year == now.atZone(zone).year
-            if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern(if (thisYear) "MMM d" else "MMM d, yyyy", Locale.US).format(date)
+            val ui = Locale.forLanguageTag(l10n.language.tag)
+            if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern(if (thisYear) "MMM d" else "MMM d, yyyy", ui).format(date)
             else {
-                val ui = Locale.forLanguageTag(l10n.language.tag)
                 val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.MEDIUM, null, IsoChronology.INSTANCE, ui)
                 DateTimeFormatter.ofPattern(if (thisYear) pattern.replace(Regex("y+[^Md]*"), "").trim() else pattern, ui).format(date)
             }

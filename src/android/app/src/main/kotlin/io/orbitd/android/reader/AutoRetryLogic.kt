@@ -225,7 +225,7 @@ internal object AutoRetryLogic {
     /** "Oct 24": the day a plan's usage comes back. */
     private fun day(iso: String, zone: ZoneId, l10n: OrbitL10n) = runCatching {
         val at = Instant.parse(iso)
-        if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(zone).format(at)
+        if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(at)
         else l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone))
     }.getOrNull()
 

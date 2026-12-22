@@ -471,25 +471,10 @@ public enum EvidenceFiles {
 
     // MARK: the lines
 
-    /// In English whatever the device reads, for an English reader; another language reads its own.
-    private static let englishDay: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
-        return f
-    }()
-    private static let englishDayOfYear: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d, y"
-        return f
-    }()
-
     /// `Dec 2`, with the year when it is not this one.
     public static func expiryDate(_ at: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let date = RelativeTime.parse(at) else { return at }
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
-        guard l10n.language != .en else { return (sameYear ? englishDay : englishDayOfYear).string(from: date) }
         return l10n.formatDate(date, template: sameYear ? "MMMd" : "yMMMd")
     }
 

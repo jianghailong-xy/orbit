@@ -134,7 +134,7 @@ internal object ShareCopy {
     fun shortDate(iso: String?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? =
         isoMs(iso)?.let { ms ->
             if (l10n.language == UiLanguage.EN) {
-                DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(zone).format(Instant.ofEpochMilli(ms))
+                DateTimeFormatter.ofPattern("MMM d", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(ms))
             } else {
                 l10n.formatDate(Date(ms), TimeZone.getTimeZone(zone))
             }

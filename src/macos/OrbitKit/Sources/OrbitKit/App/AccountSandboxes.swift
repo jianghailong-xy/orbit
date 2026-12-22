@@ -427,18 +427,14 @@ public enum AccountSandboxes {
         return word
     }
 
-    private static func clock(_ iso: String, timeZone: TimeZone = .current) -> String? {
+    private static func clock(_ iso: String, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let date = RelativeTime.parse(iso) else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
+        return l10n.formatDate(date, template: "Hm", timeZone: timeZone)
     }
 
     public static func timeLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current, withStart: Bool = true, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if row.state == "QUEUED" {
-            let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone) }.map {
+            let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone, l10n: l10n) }.map {
                 l10n.t(OrbitL10n.Settings.sandboxesSinceClock, ["time": .text($0)])
             }
             return [
@@ -448,7 +444,7 @@ public enum AccountSandboxes {
             ].compactMap { $0 }.joined(separator: " · ")
         }
         if row.state == "RUNNING", let at = row.stopsAt.flatMap(RelativeTime.parse) {
-            let started = withStart ? row.runStartedAt.flatMap { clock($0, timeZone: timeZone) }.map {
+            let started = withStart ? row.runStartedAt.flatMap { clock($0, timeZone: timeZone, l10n: l10n) }.map {
                 l10n.t(OrbitL10n.Settings.sandboxesStartedClock, ["time": .text($0)])
             } : nil
             let minutes = max(0, Int(ceil(at.timeIntervalSince(now) / 60)))
@@ -474,16 +470,13 @@ public enum AccountSandboxes {
     private static func when(_ date: Date, now: Date, timeZone: TimeZone, l10n: OrbitL10n) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "HH:mm"
+        let time = l10n.formatDate(date, template: "Hm", timeZone: timeZone)
         if calendar.isDate(date, inSameDayAs: now) {
-            return f.string(from: date)
+            return time
         }
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
         let dayText = sameYear ? formatShortDay(date, timeZone: timeZone, l10n: l10n) : formatDay(date, timeZone: timeZone, l10n: l10n)
-        return "\(dayText), \(f.string(from: date))"
+        return "\(dayText), \(time)"
     }
 
     private static let historyStartingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING"]
@@ -564,14 +557,7 @@ public enum AccountSandboxes {
 
     public static func historyTime(_ iso: String, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let date = RelativeTime.parse(iso) else { return iso }
-        if l10n.language == .en {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US")
-            f.timeZone = timeZone
-            f.dateFormat = "MMM d, yyyy, h:mm a"
-            return f.string(from: date)
-        }
-        return l10n.formatDate(date, template: "yMMMdjm", timeZone: timeZone)
+        return "\(l10n.formatDate(date, template: "yMMMd", timeZone: timeZone)), \(l10n.formatDate(date, template: "jm", timeZone: timeZone))"
     }
 
     private static func waitLine(_ ms: Int, l10n: OrbitL10n) -> String {
@@ -803,13 +789,6 @@ public enum AccountSandboxes {
 
     public static func monthLabel(_ month: String, l10n: OrbitL10n) -> String {
         guard let date = utcMonthDate(month) else { return month }
-        if l10n.language == .en {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US")
-            f.timeZone = TimeZone(secondsFromGMT: 0)
-            f.dateFormat = "MMMM yyyy"
-            return f.string(from: date)
-        }
         return l10n.formatDate(date, template: "yMMMM", timeZone: TimeZone(secondsFromGMT: 0)!)
     }
 
@@ -881,30 +860,16 @@ public enum AccountSandboxes {
     }
 
     private static func formatDay(_ date: Date, timeZone: TimeZone, l10n: OrbitL10n) -> String {
-        if l10n.language == .en {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US")
-            f.timeZone = timeZone
-            f.dateFormat = "MMM d, yyyy"
-            return f.string(from: date)
-        }
-        return l10n.formatDate(date, template: "yMMMd", timeZone: timeZone)
+        l10n.formatDate(date, template: "yMMMd", timeZone: timeZone)
     }
 
     private static func formatShortDay(_ date: Date, timeZone: TimeZone, l10n: OrbitL10n) -> String {
-        if l10n.language == .en {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US")
-            f.timeZone = timeZone
-            f.dateFormat = "MMM d"
-            return f.string(from: date)
-        }
-        return l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
+        l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
     }
 
     private static func formatNumber(_ value: Double, maxDecimals: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let nf = NumberFormatter()
-        nf.locale = Locale(identifier: l10n.language == .en ? "en_US" : l10n.language.rawValue)
+        nf.locale = Locale(identifier: l10n.language.rawValue)
         nf.numberStyle = .decimal
         nf.minimumFractionDigits = 0
         nf.maximumFractionDigits = maxDecimals
@@ -958,7 +923,7 @@ public enum AccountSandboxes {
         stateKeys[state].map { l10n.t($0) } ?? state
     }
 
-    private static func stopWord(_ reason: String, l10n: OrbitL10n) -> String {
+    static func stopWord(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         stopKeys[reason].map { l10n.t($0) } ?? reason
     }
 

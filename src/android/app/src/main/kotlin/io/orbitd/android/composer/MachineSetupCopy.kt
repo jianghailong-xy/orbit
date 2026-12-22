@@ -107,7 +107,7 @@ object MachineSetupCopy {
         val date = at.atZone(zone)
         val sameYear = date.year == Instant.ofEpochMilli(nowMs).atZone(zone).year
         val pattern = l10n.t(if (sameYear) Settings.machineSetupDateSameYearPattern else Settings.machineSetupDateOtherYearPattern)
-        val locale = if (l10n.language == UiLanguage.ZH_HANS) Locale.SIMPLIFIED_CHINESE else Locale.US
+        val locale = Locale.forLanguageTag(l10n.language.tag)
         val formatted = DateTimeFormatter.ofPattern(pattern, locale).format(date)
         return l10n.t(Settings.machineSetupPushedOnDate, mapOf("date" to formatted))
     }

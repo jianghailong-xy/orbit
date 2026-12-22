@@ -140,116 +140,49 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return "\(size) of \(diskGiB) GB"
     }
 
-    /// "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that sends no start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
-    /// "Disk kept until Jan 3, 2027" for a stopped one; nil when it has none of these.
-    public func timeLine(now: Date) -> String? {
-        if state == "QUEUED" {
-            var since: String?
-            if let at = queuedAt.flatMap(RelativeTime.parse) {
-                let format = DateFormatter()
-                format.locale = Locale(identifier: "en_US_POSIX")
-                format.dateFormat = "HH:mm"
-                since = "since " + format.string(from: at)
-            }
-            return ["Waiting for room", queuePosition.map { "position \($0)" }, since]
-                .compactMap { $0 }.joined(separator: " · ")
-        }
-        if state == "RUNNING", let at = stopsAt.flatMap(RelativeTime.parse) {
-            var started: String?
-            if let start = runStartedAt.flatMap(RelativeTime.parse) {
-                let format = DateFormatter()
-                format.locale = Locale(identifier: "en_US_POSIX")
-                format.dateFormat = "HH:mm"
-                started = "started " + format.string(from: start)
-            }
-            let minutes = Int(ceil(at.timeIntervalSince(now) / 60))
-            let left = minutes > 0 ? (minutes >= 60 ? "\(minutes / 60)h " : "") + "\(minutes % 60)m left"
-                : (started == nil ? "Stops now" : "stops now")
-            return [started, left].compactMap { $0 }.joined(separator: " · ")
-        }
-        if !isEphemeral, state == "STOPPED", let at = purgeAt.flatMap(RelativeTime.parse) {
-            let format = DateFormatter()
-            format.locale = Locale(identifier: "en_US")
-            format.dateFormat = "MMM d, yyyy"
-            return "Disk kept until " + format.string(from: at)
-        }
-        return nil
+    public func timeLine(now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        AccountSandboxes.timeLine(accountSnapshot, now: now, l10n: l10n)
     }
 
-    public func stateLine(now: Date) -> String {
+    public func stateLine(now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if deleted, isEphemeral {
-            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
-            let gone = kind == "WINDOWS" ? "Files deleted" : "Device discarded"
-            let what = stopReason.map { "Stopped: \(Self.stopWords[$0] ?? $0) · \(gone)" }
-                ?? (kind == "WINDOWS" ? "Stopped · Files deleted" : gone)
-            guard let at = purgedAt.flatMap(RelativeTime.parse) else { return what }
+            let base = AccountSandboxes.stateLine(accountSnapshot, l10n: l10n)
+            guard let at = purgedAt.flatMap(RelativeTime.parse) else { return base }
             let seconds = now.timeIntervalSince(at)
-            return seconds < 10 ? "\(what) just now" : "\(what) \(WatchProjection.duration(seconds)) ago"
+            let when = seconds < 10
+                ? l10n.t(OrbitL10n.Sessions.ownerRequestJustNow)
+                : l10n.agoWords("\(WatchProjection.duration(seconds)) ago")
+            return "\(base) \(when)"
         }
         if deleted, let at = purgedAt.flatMap(RelativeTime.parse) {
             let seconds = now.timeIntervalSince(at)
-            return seconds < 10 ? "Deleted just now" : "Deleted \(WatchProjection.duration(seconds)) ago"
+            let base = AccountSandboxes.stateLine(accountSnapshot, l10n: l10n)
+            let when = seconds < 10
+                ? l10n.t(OrbitL10n.Sessions.ownerRequestJustNow)
+                : l10n.agoWords("\(WatchProjection.duration(seconds)) ago")
+            return "\(base) \(when)"
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
-        // (docs/windows-sandbox-design.md §D2).
-        if isEphemeral, state == "STOPPING", stopReason == nil { return "Resetting" }
-        if (state == "STOPPED" || state == "CANCELLED"), let reason = stopReason {
-            return "\(Self.stateWords[state] ?? state): \(Self.stopWords[reason] ?? reason)"
-        }
-        return Self.stateWords[state] ?? state
+        return AccountSandboxes.stateLine(accountSnapshot, l10n: l10n)
     }
 
-    public var deletionDetail: String? {
-        guard deleted, let at = purgedAt.flatMap(RelativeTime.parse) else { return nil }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US")
-        format.dateFormat = "MMM d, yyyy, h:mm a"
-        let timestamp = format.string(from: at)
-        guard let reason = purgeReason else { return timestamp }
-        return timestamp + ": " + (Self.purgeWords[reason] ?? reason)
-    }
+    public var deletionDetail: String? { deletionDetail(l10n: OrbitL10n(.en)) }
 
-    private static let stateWords = [
-        "RESOLVING": "Starting",
-        "PROVISIONING": "Starting",
-        "UNPACKING": "Starting",
-        "STARTING": "Starting",
-        "SEEDING": "Copying checkout",
-        "RUNNING": "Running",
-        "STOPPING": "Stopping",
-        "STOPPED": "Stopped",
-        "CANCELLED": "Cancelled",
-        "WAKING": "Waking",
-        "FAILED": "Failed",
-        "PURGED": "Deleted",
-        "QUEUED": "Queued",
-    ]
+    public func deletionDetail(l10n: OrbitL10n) -> String? {
+        AccountSandboxes.deletedLine(accountSnapshot, l10n: l10n)
+    }
 
     public static func stopReasonWord(_ reason: String) -> String {
-        stopWords[reason] ?? reason
+        AccountSandboxes.stopWord(reason, l10n: OrbitL10n(.en))
     }
 
-    private static let stopWords = [
-        "AGENT": "stopped by an agent",
-        "OWNER": "stopped by you",
-        "ADMIN": "stopped by an administrator",
-        "SESSION_ENDED": "its session ended",
-        "TTL": "its time ran out",
-        "IDLE": "idle for 15 minutes",
-        "ACCOUNT_DISABLED": "the account is disabled",
-        "SWITCHED_OFF": "sandboxes were switched off",
-        "LOST": "its Pod was lost",
-        "OUT_OF_MEMORY": "it ran out of memory",
-        "NETWORK_UNCONFINED": "its network was not confined",
-        "NO_CAPACITY": "no room to wake it right now",
-        "TURNED_OFF_IN_SETTINGS": "turned off in Settings",
-    ]
+    public static func stopReasonWord(_ reason: String, l10n: OrbitL10n) -> String {
+        AccountSandboxes.stopWord(reason, l10n: l10n)
+    }
 
-    private static let purgeWords = [
-        "EXPIRED": "30 days after its last stop",
-        "AGENT": "by an agent",
-        "OWNER": "by you",
-        "ACCOUNT_DELETED": "the account was deleted",
-        "RECYCLED": "recycled to make room for a new sandbox",
-    ]
+    private var accountSnapshot: AccountSandbox {
+        AccountSandbox(id: id, kind: kind, state: state, imageRef: imageRef, diskGiB: diskGiB,
+                       createdAt: createdAt, stopsAt: stopsAt, stopReason: stopReason, purgeAt: purgeAt,
+                       purgedAt: purgedAt, purgeReason: purgeReason, diskUsedBytes: diskUsedBytes,
+                       queuePosition: queuePosition, queuedAt: queuedAt, runStartedAt: runStartedAt)
+    }
 }

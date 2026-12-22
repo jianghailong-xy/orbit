@@ -87,16 +87,10 @@ public enum ProjectReopenCopy {
     }
 
     private static func monthDay(_ date: Date, _ l10n: OrbitL10n) -> String {
-        l10n.language == .en ? format("MMM d", date) : l10n.formatDate(date, template: "MMMd")
+        l10n.formatDate(date, template: "MMMd")
     }
     private static func clock(_ date: Date, _ l10n: OrbitL10n) -> String {
-        l10n.language == .en ? format("HH:mm", date) : l10n.formatDate(date, template: "Hm")
-    }
-    private static func format(_ pattern: String, _ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = pattern
-        return f.string(from: date)
+        l10n.formatDate(date, template: "Hm")
     }
 }
 

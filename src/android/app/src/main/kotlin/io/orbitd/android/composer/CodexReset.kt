@@ -102,7 +102,7 @@ internal object CodexReset {
     }
 
     private fun formatDate(iso: String, zone: ZoneId, l10n: OrbitL10n) = date(iso)?.let {
-        DateTimeFormatter.ofPattern(l10n.t(Sessions.composerResetDatePattern), Locale.US).format(Instant.ofEpochMilli(it).atZone(zone))
+        DateTimeFormatter.ofPattern(l10n.t(Sessions.composerResetDatePattern), Locale.forLanguageTag(l10n.language.tag)).format(Instant.ofEpochMilli(it).atZone(zone))
     } ?: iso
 
     /** The web contract's fence: a snapshot fifteen minutes old at most, five minutes ahead of this clock at most. */

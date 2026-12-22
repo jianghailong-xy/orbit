@@ -66,8 +66,9 @@ data class RecapCard(val text: String, val whenWritten: String?) {
 
 // Built once and reused: "5:38 PM" and "Wed, Aug 6", the shapes the web's `toLocaleTimeString`/`toLocaleDateString` produce
 // in its default locale. US English because the words are English (RunnerPage's rule for its own dates).
-private val recapClock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
-private val recapDay = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val recapEnLocale = Locale.forLanguageTag("en")
+private val recapClock = DateTimeFormatter.ofPattern("h:mm a", recapEnLocale)
+private val recapDay = DateTimeFormatter.ofPattern("EEE, MMM d", recapEnLocale)
 
 /** The card's words (RecapCardTest). */
 internal object RecapCardCopy {

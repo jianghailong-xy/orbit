@@ -2263,5 +2263,17 @@
   "storageFilesOrderLargest": "Largest",
   "storageFilesOrderNewest": "Newest",
   "storageFilesShowMore": "Show more",
-  "storageFilesEmpty": "Nothing here is kept any more."
+  "storageFilesEmpty": "Nothing here is kept any more.",
+  "guestPeopleWhoCanReply": "People who can reply",
+  "guestEmailPlaceholder": "Email of an Orbit account",
+  "guestInvite": "Invite",
+  "guestRemove": "Remove",
+  "guestAcknowledge": "I understand the agent won’t ask before acting on their messages",
+  "guestPrivateDetail": "No public link. People you invite below can still open and reply.",
+  "guestCouldNotRemove": "Couldn't remove them",
+  "guestInvitedBefore": "People you’ve invited before",
+  "guestMessagesToday": "{count, plural, one {# message today} other {# messages today}}",
+  "guestConsequenceRuns": "They can send messages to this session. The agent runs them on {runner} as {mode}, using your accounts",
+  "guestConsequenceWontAsk": "{runs} — it won’t ask before acting.",
+  "guestConsequenceOwnerOnly": "{runs}. Approvals and the agent’s questions still come only to you."
 }

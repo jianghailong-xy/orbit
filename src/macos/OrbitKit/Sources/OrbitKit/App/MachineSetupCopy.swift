@@ -107,12 +107,10 @@ public enum MachineSetupCopy {
         let hours = minutes / 60
         if hours < 24 { return l10n.t(OrbitL10n.Settings.machineSetupPushedHoursAgo, ["count": .number(hours)]) }
         if hours < 48 { return l10n.t(OrbitL10n.Settings.machineSetupPushedYesterday) }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
         let calendar = Calendar.current
         let sameYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
-        format.dateFormat = l10n.t(sameYear ? OrbitL10n.Settings.machineSetupDateSameYearPattern : OrbitL10n.Settings.machineSetupDateOtherYearPattern)
-        return l10n.t(OrbitL10n.Settings.machineSetupPushedOnDate, ["date": .text(format.string(from: at))])
+        let dateText = l10n.formatDate(at, template: sameYear ? "MMMd" : "yMMMd")
+        return l10n.t(OrbitL10n.Settings.machineSetupPushedOnDate, ["date": .text(dateText)])
     }
 
     public static func change(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupChange) }

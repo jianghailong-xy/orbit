@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val EN_POOL_L10N = OrbitL10n(UiLanguage.EN)
-private fun poolLocale(l10n: OrbitL10n): Locale = if (l10n.language == UiLanguage.ZH_HANS) Locale.SIMPLIFIED_CHINESE else Locale.US
+private fun poolLocale(l10n: OrbitL10n): Locale = Locale.forLanguageTag(l10n.language.tag)
 
 /**
  * The account pools' rules and words, on Machines & models and on each pool's page: a port of OrbitKit ProvidersOverview,

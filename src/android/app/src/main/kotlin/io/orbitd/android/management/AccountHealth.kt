@@ -52,7 +52,7 @@ internal data class AccountHealthBlock(
             blocks.firstOrNull { it.poolId == poolId && it.account == account && it.scopeModel.isEmpty() }
 
         private fun clock(ms: Long, zone: ZoneId, pattern: String, l10n: OrbitL10n) = DateTimeFormatter
-            .ofPattern(pattern, if (l10n.language == UiLanguage.EN) Locale.US else Locale.SIMPLIFIED_CHINESE).withZone(zone).format(Instant.ofEpochMilli(ms))
+            .ofPattern(pattern, Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(ms))
 
         /**
          * The row's line: `Needs action · Cursor said "Add a payment method to continue" · since Nov 22, 17:19 · tried again at 21:19`;

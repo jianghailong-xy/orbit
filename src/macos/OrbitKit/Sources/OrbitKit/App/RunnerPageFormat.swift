@@ -1401,7 +1401,7 @@ public enum RunnerPageFormat {
     /// en_US_POSIX so its words never follow the device.
     private static func formatDate(_ date: Date, pattern patternKey: String, _ timeZone: TimeZone, _ l10n: OrbitL10n) -> String {
         RelativeTime.formatDate(date, format: l10n.t(patternKey),
-                                locale: l10n.language == .en ? "en_US_POSIX" : l10n.language.rawValue, timeZone: timeZone)
+                                locale: l10n.language.rawValue, timeZone: timeZone)
     }
 
     private static func sameDay(_ a: Date, _ b: Date, _ timeZone: TimeZone) -> Bool {

@@ -191,13 +191,7 @@ internal object AccessTokens {
 
     /** "Oct 6, 2026" in English, locale-formatted in other UI languages. */
     fun fullDate(iso: String, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? =
-        isoMs(iso)?.let { ms ->
-            if (l10n.language == UiLanguage.EN) {
-                DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US).withZone(zone).format(Instant.ofEpochMilli(ms))
-            } else {
-                l10n.formatDate(Date(ms), TimeZone.getTimeZone(zone))
-            }
-        }
+        isoMs(iso)?.let { l10n.formatDate(Date(it), TimeZone.getTimeZone(zone)) }
 
     private fun sameSet(scopes: List<String>, of: List<String>) = scopes.size == of.size && of.all { it in scopes }
 }

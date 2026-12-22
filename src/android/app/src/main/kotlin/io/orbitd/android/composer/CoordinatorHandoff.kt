@@ -202,7 +202,7 @@ internal object CoordinatorHandoff {
     /** "3:42 PM" ("15:42" in Chinese), in the device's zone. */
     fun clock(at: String?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): String? =
         at?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            ?.let { DateTimeFormatter.ofPattern(if (l10n.language == UiLanguage.EN) "h:mm a" else "HH:mm", Locale.US).withZone(zone).format(it) }
+            ?.let { DateTimeFormatter.ofPattern(if (l10n.language == UiLanguage.EN) "h:mm a" else "HH:mm", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(it) }
 
     /** The note's four sections as the card titles them, with any lines before the first heading kept above them (as OrbitKit
      * does); a note with none of them is shown as it was written. */

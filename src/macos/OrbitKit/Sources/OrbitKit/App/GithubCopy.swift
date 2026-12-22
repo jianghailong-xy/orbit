@@ -51,10 +51,7 @@ public enum GithubCopy {
     /// "Connected Nov 3 · Orbit sees only …".
     public static func connectedSince(_ connectedAt: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let at = connectedAt.flatMap(RelativeTime.parse) ?? now
-        let format = DateFormatter()
-        format.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
-        format.dateFormat = l10n.t(OrbitL10n.Settings.poolCapResetDatePattern)
-        return l10n.t(OrbitL10n.Settings.githubConnectedSince, ["date": .text(format.string(from: at))])
+        return l10n.t(OrbitL10n.Settings.githubConnectedSince, ["date": .text(l10n.formatDate(at, template: "MMMd"))])
     }
     public static var RECONNECT: String { reconnect(en) }
     public static var DISCONNECT: String { disconnect(en) }

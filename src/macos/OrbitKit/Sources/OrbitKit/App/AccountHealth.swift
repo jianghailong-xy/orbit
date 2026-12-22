@@ -129,13 +129,7 @@ public enum AccountHealth {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let today = now.map { calendar.isDate(date, inSameDayAs: $0) } ?? false
-        guard l10n.language == .en else {
-            let time = l10n.formatDate(date, template: "HHmm", timeZone: timeZone)
-            return today ? time : "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(time)"
-        }
-        if today {
-            return RelativeTime.formatDate(date, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
-        }
-        return RelativeTime.formatDate(date, format: "MMM d, HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
+        let time = l10n.formatDate(date, template: "Hm", timeZone: timeZone)
+        return today ? time : "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(time)"
     }
 }

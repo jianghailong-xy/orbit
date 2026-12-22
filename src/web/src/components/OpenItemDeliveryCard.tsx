@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
-import type { OpenItemDeliveryCard as Delivery, OpenItemKind } from '@orbit/shared';
+import { t as englishT, type OpenItemDeliveryCard as Delivery, type OpenItemKind } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
 import { AppLink } from './AppLink';
@@ -28,109 +28,95 @@ const FILES_SHOWN = 3;
 
 /** The kinds a delivery can be about. Partial: a start request (`START_REQUEST`) is the owner's and is
  *  never delivered to a coordinator, and a kind the table lacks is called 'Exception item'. */
-const KIND_LABEL: Partial<Record<OpenItemKind, string>> = {
-  INTEGRATION_CONFLICT: 'Merge conflict',
-  INTEGRATION_CHECK_FAILED: 'Checks failed',
-  INTEGRATION_ERROR: 'Integration error',
-  TASK_FAILED: 'Task failed',
-  PROMOTION_APPROVAL: 'Merge approval',
-  COORDINATOR_QUESTION: 'Question',
-  FUSE_PAUSED: 'Project paused',
+const KIND_LABEL_KEY: Partial<Record<OpenItemKind, string>> = {
+  INTEGRATION_CONFLICT: 'sessions.openItemKindConflict',
+  INTEGRATION_CHECK_FAILED: 'sessions.openItemKindCheckFailed',
+  INTEGRATION_ERROR: 'sessions.openItemKindIntegrationError',
+  TASK_FAILED: 'sessions.openItemKindTaskFailed',
+  PROMOTION_APPROVAL: 'sessions.openItemKindPromotionApproval',
+  COORDINATOR_QUESTION: 'sessions.openItemKindCoordinatorQuestion',
+  FUSE_PAUSED: 'sessions.openItemKindFusePaused',
 };
 
 /** The link to the item's own card, where its doors are pressed (board card-ui-polish ②): this
  *  card is the notice, that one is where the item is acted on. */
-export const GO_TO_ITEM_CARD = 'Go to the item card ↑';
-export const ITEM_CARD_NOT_HERE = 'The item card is not in this conversation.';
-export const SENT_TO_COORDINATOR = 'Sent to the coordinator';
+export const GO_TO_ITEM_CARD = englishT('sessions.openItemGoToCard');
+export const ITEM_CARD_NOT_HERE = englishT('sessions.openItemCardNotHere');
+export const SENT_TO_COORDINATOR = englishT('sessions.ownerAnswerSentNoTime');
 
-/** Why an attempt failed, in the words a reader acts on. */
-function howInEnglish(how: string | null): string {
+function howKey(how: string | null): string {
   switch (how) {
-    case 'ACCEPTANCE_EXIT_MISMATCH':
-      return 'The acceptance command disagreed with what the task declared';
-    case 'RUN_FAILED':
-      return 'A turn of the run failed';
-    case 'RUNNER_FINALIZED_FAILED':
-      return 'The runner finished the run as failed';
-    case 'REAPED_API_ERROR':
-      return 'The run stopped on an API or sign-in error and was reaped';
-    case 'ATTEMPT_LOST_RUNNER_OFFLINE':
-      return 'Its runner went offline and the attempt was taken back';
-    case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
-      return 'Its runtime never started and the attempt was taken back';
-    case 'REPORTED_FAILED':
-      return 'Somebody filed it as failed';
-    default:
-      return 'The task failed';
+    case 'ACCEPTANCE_EXIT_MISMATCH': return 'sessions.openItemHowExitMismatch';
+    case 'RUN_FAILED': return 'sessions.openItemHowRunFailed';
+    case 'RUNNER_FINALIZED_FAILED': return 'sessions.openItemHowRunnerFinalizedFailed';
+    case 'REAPED_API_ERROR': return 'sessions.openItemHowReapedApiError';
+    case 'ATTEMPT_LOST_RUNNER_OFFLINE': return 'sessions.openItemHowLostOffline';
+    case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED': return 'sessions.openItemHowLostRuntime';
+    case 'REPORTED_FAILED': return 'sessions.openItemHowReportedFailed';
+    default: return 'sessions.openItemHowTaskFailed';
   }
 }
 
 /** The one line that says what happened, out of the kind's own fields. */
-function headline(card: Delivery): string | null {
-  const target = card.targetRef ? ` into ${card.targetRef}` : '';
+function headline(card: Delivery, t: ReturnType<typeof useLocale>['t']): string | null {
+  const target = card.targetRef ? t('sessions.openItemIntoTarget', { target: card.targetRef }) : '';
   if (card.kind === 'TASK_FAILED' && card.failure) {
     const exit = card.failure.exitCode !== null
-      ? ` — exit ${card.failure.exitCode}, expected ${card.failure.expectedExitCode ?? 0}`
+      ? t('sessions.openItemExitDetail', { exit: String(card.failure.exitCode), expected: String(card.failure.expectedExitCode ?? 0) })
       : '';
-    return `${howInEnglish(card.failure.how)}${exit} · attempt ${card.failure.attempt} of `
-      + `${card.failure.limit} in this chain.`;
+    return t('sessions.openItemTaskFailedHeadline', {
+      how: t(howKey(card.failure.how)),
+      exit,
+      attempt: String(card.failure.attempt),
+      limit: String(card.failure.limit),
+    });
   }
   if (card.kind === 'INTEGRATION_CONFLICT') {
-    // The "will not retry" half the agent reads stays in the disclosure: to a person it reads as
-    // stuck, while the coordinator is already the one handling it.
     const branch = card.targetRef?.replace(/^refs\/heads\//u, '');
     return branch
-      ? `git refused the merge into ${branch}; ${branch} did not move.`
-      : 'git refused the merge; the target branch did not move.';
+      ? t('sessions.openItemConflictBranch', { branch })
+      : t('sessions.openItemConflictNoBranch');
   }
   if (card.kind === 'INTEGRATION_CHECK_FAILED' && card.check) {
-    return `Check ${card.check.name} exited ${card.check.exitCode ?? '?'} where `
-      + `${card.check.expectedExitCode ?? '?'} was declared; the target branch did not move.`;
+    return t('sessions.openItemCheckFailedHeadline', {
+      name: card.check.name,
+      exit: String(card.check.exitCode ?? '?'),
+      expected: String(card.check.expectedExitCode ?? '?'),
+    });
   }
   if (card.kind === 'INTEGRATION_ERROR') {
-    return `The integration job ended with ${card.errorCode ?? 'an error'}`
-      + `${target}; the target branch did not move.`;
+    return t('sessions.openItemIntegrationErrorHeadline', {
+      error: card.errorCode ?? t('sessions.openItemAnError'),
+      into: target,
+    });
   }
   if (card.kind === 'DELIVERY_REVIEW') {
-    return 'A finished delivery whose landing the coordinator decides — accept it as delivered, '
-      + 'send it back, replace it or run its landing again. The account owner is asked only if '
-      + 'nobody decides it in time.';
+    return t('sessions.openItemDeliveryReviewHeadline');
   }
   return null;
 }
 
-/**
- * What the platform already knew about the work when it handed the item over — the fact that used
- * to cost the coordinator a re-check of the merge receipts every single time an item came round.
- *
- * `NOT_KNOWN` is said as what it is: no receipt is no EVIDENCE, never "it did not land", because
- * work lands by paths that leave no row behind and a card that denied one would send a reader
- * looking for a merge that already happened.
- */
-function landingLine(card: Delivery): { text: string; tone: 'landed' | 'unknown' } | null {
+function landingLine(card: Delivery, t: ReturnType<typeof useLocale>['t']): { text: string; tone: 'landed' | 'unknown' } | null {
   const landing = card.landing;
   if (!landing) return null;
   if (landing.state === 'ON_UPSTREAM') {
     return {
       tone: 'landed',
-      text: `Already on ${landing.upstream} — a merge receipt records this work there.`,
+      text: t('sessions.openItemLandingOnUpstream', { upstream: landing.upstream }),
     };
   }
   if (landing.state === 'ON_INTEGRATION_LINE') {
     return {
       tone: 'landed',
-      text: `On ${landing.integration}, not yet on ${landing.upstream} — a merge receipt records it `
-        + 'on the project branch.',
+      text: t('sessions.openItemLandingOnIntegration', { integration: landing.integration, upstream: landing.upstream }),
     };
   }
   const receipts = landing.receipts;
   return {
     tone: 'unknown',
     text: receipts === 0
-      ? 'No merge receipt for this work — Orbit cannot tell whether it has landed.'
-      : `${receipts} merge receipt${receipts === 1 ? '' : 's'}, none naming ${landing.upstream} — `
-        + 'Orbit cannot tell whether this work has landed.',
+      ? t('sessions.openItemLandingNoReceipts')
+      : t('sessions.openItemLandingReceipts', { count: receipts, upstream: landing.upstream }),
   };
 }
 
@@ -156,9 +142,9 @@ export function OpenItemDeliveryCard({
   const [allFiles, setAllFiles] = useState(false);
   const [cardMissing, setCardMissing] = useState(false);
   const files = allFiles ? card.files : card.files.slice(0, FILES_SHOWN);
-  const label = KIND_LABEL[card.kind] ?? 'Exception item';
-  const why = headline(card);
-  const landing = landingLine(card);
+  const label = t(KIND_LABEL_KEY[card.kind] ?? 'sessions.openItemHeader');
+  const why = headline(card, t);
+  const landing = landingLine(card, t);
   // The ids come out of a payload read defensively, so they go through the normalizing codec that
   // degrades on a spelling it does not know instead of the one that throws — a card must not be
   // able to take the transcript down with it.
@@ -180,13 +166,13 @@ export function OpenItemDeliveryCard({
       >
         <div className="oic-head">
           <span className="oic-mark"><ExclamationCircleFilled /></span>
-          <span>Exception item</span>
+          <span>{t('sessions.openItemHeader')}</span>
           <span className="oic-kind">{label}</span>
         </div>
         <div className="oic-title">{card.title}</div>
         {card.task && taskHref && (
           <div className="oic-where">
-            Task <AppLink to={taskHref}>{card.task.title}</AppLink>
+            {t('sessions.openItemTaskLabel')} <AppLink to={taskHref}>{card.task.title}</AppLink>
           </div>
         )}
         {why && <div className="oic-why">{why}</div>}
@@ -197,7 +183,7 @@ export function OpenItemDeliveryCard({
             </ul>
             {card.files.length > FILES_SHOWN && (
               <button className="oic-more" onClick={() => setAllFiles(!allFiles)}>
-                {allFiles ? 'Show fewer files' : `Show ${card.files.length - FILES_SHOWN} more files`}
+                {allFiles ? t('sessions.openItemShowFewerFiles') : t('sessions.openItemShowMoreFiles', { count: card.files.length - FILES_SHOWN })}
               </button>
             )}
           </>
@@ -212,26 +198,26 @@ export function OpenItemDeliveryCard({
         )}
         <div className="oic-links">
           {cardMissing ? (
-            <span className="oic-missing">{ITEM_CARD_NOT_HERE}</span>
+            <span className="oic-missing">{t('sessions.openItemCardNotHere')}</span>
           ) : (
             <button
               type="button"
               className="oic-goto"
               onClick={() => setCardMissing(!revealOpenItemCard(card.itemId))}
             >
-              {GO_TO_ITEM_CARD}
+              {t('sessions.openItemGoToCard')}
             </button>
           )}
-            {taskHref && <AppLink to={taskHref}>Open the task ↗</AppLink>}
-            {sessionHref && <AppLink to={sessionHref}>Open the failed session ↗</AppLink>}
+            {taskHref && <AppLink to={taskHref}>{t('sessions.openItemOpenTask')}</AppLink>}
+            {sessionHref && <AppLink to={sessionHref}>{t('sessions.openItemOpenSession')}</AppLink>}
         </div>
-        {ts ? <div className="oic-meta">{`${SENT_TO_COORDINATOR} · ${relTime(ts, t)}`}</div> : null}
+        {ts ? <div className="oic-meta">{t('sessions.ownerAnswerSent', { time: relTime(ts, t) })}</div> : null}
         {undelivered && (
-          <div className="oic-undelivered">The session has not confirmed it received this.</div>
+          <div className="oic-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>
         )}
         <details className="oic-raw">
-          <summary>What the coordinator was told</summary>
-          <div className="oic-raw-id">Item {routeId(card.itemId)}</div>
+          <summary>{t('sessions.ownerAnswerTold')}</summary>
+          <div className="oic-raw-id">{t('sessions.openItemItemId', { id: routeId(card.itemId) ?? card.itemId })}</div>
           <pre>{text}</pre>
         </details>
         {queued && <div className="oic-queued">{queued}</div>}

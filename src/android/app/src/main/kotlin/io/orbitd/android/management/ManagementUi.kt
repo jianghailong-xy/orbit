@@ -125,7 +125,7 @@ internal fun pasteText(context: Context): String? = (context.getSystemService(Co
 /** `Oct 7, 2026 at 3:45 PM`: Date.formatted(date: .abbreviated, time: .shortened), in the reader's language. */
 internal fun abbreviatedDateTime(ms: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
     if (l10n.language != UiLanguage.EN) TimeZone.getTimeZone(zone).let { "${l10n.formatDate(Date(ms), it)} ${l10n.formatTime(Date(ms), it)}" }
-    else DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", Locale.US).withZone(zone).format(Instant.ofEpochMilli(ms))
+    else DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(ms))
 
 /**
  * AccountPauseControls: the same pause controls on runner accounts and pool members. The label is

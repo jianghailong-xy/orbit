@@ -226,7 +226,7 @@ internal object TaskLandingLogic {
         if (job == null) return emptyList()
         val words = TaskLandingWords(l10n)
         fun time(iso: String?) = ProjectTime.parse(iso)?.let {
-            if (l10n.language == UiLanguage.EN) instant.withZone(zone).format(it)
+            if (l10n.language == UiLanguage.EN) instant.withLocale(Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(it)
             else "${l10n.formatDate(Date.from(it), TimeZone.getTimeZone(zone))} ${l10n.formatTime(Date.from(it), TimeZone.getTimeZone(zone))}"
         } ?: "—"
         val wait = SpanWords.span(job.waitMs?.let { if (it < 1_000) "0s" else SharePanelCopy.span(it / 1_000.0) } ?: "0s", l10n)
@@ -255,5 +255,5 @@ internal object TaskLandingLogic {
     /** The claim lease the project page reads a heartbeat against when the server sends no verdict. */
     private const val CLAIM_STALE_MS = 10 * 60_000L
 
-    private val instant = DateTimeFormatter.ofPattern("MMM d, h:mm:ss a", Locale.US)
+    private val instant = DateTimeFormatter.ofPattern("MMM d, h:mm:ss a")
 }

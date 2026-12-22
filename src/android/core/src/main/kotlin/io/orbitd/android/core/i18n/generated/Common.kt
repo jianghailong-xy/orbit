@@ -376,6 +376,7 @@ object Common {
     const val sharedWithMeMinutes = "common.sharedWithMeMinutes"
     const val sharedWithMeHours = "common.sharedWithMeHours"
     const val sharedWithMeDays = "common.sharedWithMeDays"
+    const val openInSafari = "common.openInSafari"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -760,9 +761,10 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.sharedWithMeMinutes"] = listOf(Node.Arg("count"), Node.Text("m"))
     m["common.sharedWithMeHours"] = listOf(Node.Arg("count"), Node.Text("h"))
     m["common.sharedWithMeDays"] = listOf(Node.Arg("count"), Node.Text("d"))
+    m["common.openInSafari"] = listOf(Node.Text("Open in Safari"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(372) {
+internal val commonEn: Map<String, List<Node>> = buildMap(373) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1151,9 +1153,10 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.sharedWithMeMinutes"] = listOf(Node.Arg("count"), Node.Text("分钟"))
     m["common.sharedWithMeHours"] = listOf(Node.Arg("count"), Node.Text("小时"))
     m["common.sharedWithMeDays"] = listOf(Node.Arg("count"), Node.Text("天"))
+    m["common.openInSafari"] = listOf(Node.Text("在 Safari 中打开"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(372) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(373) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)
