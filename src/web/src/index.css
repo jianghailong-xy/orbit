@@ -6297,10 +6297,14 @@ button.toast--pill:focus-visible {
   font-size: 12px;
 }
 /* A merge in the coordinator conversation (owner decision 2026-10-06): one line where each moment
-   happened, the card itself the review it opens. Orange only while it waits on the reader. */
+   happened, the card itself the review it opens. Orange only while it waits on the reader. Exempt
+   from `.workspace-scroll-wrap`'s `--chat-card-max` cap (same specificity, later in the sheet) so
+   the pill centers across the full conversation column like `.coordinator-delivery` and
+   `.owner-answer`, not inside the left 720px card column. */
 .review-card:has(> .promotion-line) {
   display: flex;
   justify-content: center;
+  max-width: none;
 }
 .review-card-preview.promotion-line {
   flex-direction: row;
@@ -7848,6 +7852,14 @@ button.session-folder-toggle::before {
 }
 .workspace-composer {
   flex: none;
+}
+/* The strips docked above the composer, held back until all of them can be drawn (useStripsHeld). Not a
+   box of its own: each strip is laid out as a child of the composer band. */
+.composer-strips {
+  display: contents;
+}
+.composer-strips.strips-held {
+  display: none;
 }
 /* Where this task's current run is — the composer's answer to "you are not the run that has
    this task any more", and the transcript card's. One rule set for both, because a reader meeting
@@ -30583,8 +30595,10 @@ button.project-open-item-action:disabled {
 .wk-jobs { list-style: none; margin: 0; padding: 0; }
 .wk-job { border-top: 1px solid var(--border-subtle); }
 .wk-job:first-child { border-top: 0; }
-.wk-job-row { display: grid; grid-template-columns: 10px 104px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
-              width: 100%; padding: 9px 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.wk-job-row { display: grid; grid-template-columns: 10px 96px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
+              width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border: 0; border-radius: 6px; background: none;
+              font: inherit; text-align: left; color: inherit; cursor: pointer; transition: background .12s; }
+.wk-job-row:hover { background: var(--bg-hover); }
 .wk-job-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .wk-job-row .k { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
 .wk-job-row .s { min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
@@ -30713,10 +30727,13 @@ button.project-open-item-action:disabled {
 /* A long word breaks where the card ends, rather than being cut off in its middle (mock 33 ⑤). */
 .wk-rv-row .t { flex: 1; min-width: 0; color: var(--text-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
                 overflow-wrap: anywhere; }
-.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; }
-.wk-rv-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); }
-.wk-card .tp-count.needs-you { font-size: 12px; }
+.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-rv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); line-height: 1.4; }
+.wk-card .tp-count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--fill-muted); color: var(--text-3); }
+.wk-card .tp-count.needs-you { font-size: 12px; color: var(--warning); background: var(--warning-bg); }
+:root[data-theme='dark'] .wk-card .tp-count { background: transparent; padding: 1px 2px; }
+.wk-act-cards > .wk-card.has-waiting { border-color: var(--warning-border); background: color-mix(in srgb, var(--warning-bg) 40%, var(--bg-raised)); }
 .wk-tl { list-style: none; margin: 4px 0 0; padding: 0; }
 .wk-tl li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
 .wk-tl li::before { content: ""; position: absolute; left: 3px; top: 20px; bottom: -8px; width: 1px; background: var(--border); }
@@ -30729,18 +30746,21 @@ button.project-open-item-action:disabled {
 .wk-tl-n { font-size: 12px; color: var(--text-3); }
 .wk-tl .retired .wk-tl-t { color: var(--text-2); text-decoration: line-through; }
 .wk-tl .retired .wk-tl-t a { color: inherit; }
-.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 8px; background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
-.wk-stats > div { background: var(--bg-raised); padding: 8px 10px 9px; }
-.wk-stats .n { font-size: 26px; font-weight: 650; line-height: 1.2; color: var(--text-1); }
-.wk-stats .l { font-size: 12px; line-height: 1.35; color: var(--text-3); }
-.wk-bars { margin-top: 12px; }
-.wk-bars .h { margin: 0 0 2px; font-size: 11.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); }
-.wk-bar { padding: 5px 0 4px; }
+.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 8px; border: 1px solid var(--border-subtle);
+            background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
+.wk-stats > div { background: var(--bg-subtle); padding: 10px 12px; }
+.wk-stats .n { font-size: 24px; font-weight: 650; line-height: 1.2; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.wk-stats .l { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-3); }
+.wk-bars { margin-top: 14px; }
+.wk-bars .h { margin: 0 0 6px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.wk-bar { padding: 4px 0; }
 .wk-bar .t { font-size: 12.5px; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-bar .t a { color: inherit; text-decoration: none; }
+.wk-bar .t a:hover { color: var(--brand); text-decoration: underline; }
 .wk-bar .b { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.wk-bar .b i { display: block; height: 6px; border-radius: 0 4px 4px 0; background: var(--brand); }
-.wk-bar .b .v { font-size: 12px; color: var(--text-2); }
+.wk-bar .b .track { flex: 1; height: 6px; border-radius: 3px; background: var(--fill-muted); overflow: hidden; }
+.wk-bar .b i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+.wk-bar .b .v { flex: none; min-width: 24px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ── the entry drawer ────────────────────────────────────────────────────────────────────────── */
 .wk-with-drawer { position: relative; display: flex; align-items: stretch; min-height: 100%; }
@@ -31326,16 +31346,15 @@ button.project-open-item-action:disabled {
   }
   .wk-page--activity > .wk-layout > .wk-main { container: wk-act / inline-size; }
   @container wk-act (min-width: 760px) {
-    .wk-act-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(290px, 26%, 380px);
-                    grid-template-rows: auto auto auto 1fr; align-items: start; }
-    .wk-act-cards > .wk-card { grid-column: 1 / span 2; }
-    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; border-color: var(--warning-border);
-                                      background: color-mix(in srgb, var(--warning-bg) 45%, var(--bg-raised)); }
-    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; }
-    .wk-act-cards > .wk-jobs-card { grid-column: 1 / span 2; }
-    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 2; }
-    /* Agents used the wiki, the card after Recently changed. */
-    .wk-act-cards > .wk-changed-card + .wk-card { grid-column: 3; grid-row: 1 / -1; }
+    .wk-act-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .wk-act-cards > .wk-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > :is(.wk-review-card, .wk-plan-card) .wk-rv-foot { margin-top: auto; padding-top: 12px; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 0; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 0; }
     /* Recently changed: a run per line — who, what it applied, its links, when. */
     .wk-act-cards .wk-tl li.wk-tl-run { padding: 9px 0; border-top: 1px solid var(--border-subtle); }
     .wk-act-cards .wk-tl li.wk-tl-run:first-child { border-top: 0; }
@@ -31348,13 +31367,25 @@ button.project-open-item-action:disabled {
     .wk-tl-run .wk-tl-t { grid-row: 1; }
     .wk-tl-run .wk-tl-acts { grid-column: 3; grid-row: 1; margin: 0; white-space: nowrap; }
   }
-  @container wk-act (min-width: 1400px) {
-    /* Recent decisions beside Recently changed. */
-    .wk-act-cards { grid-template-rows: auto auto 1fr; }
-    .wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }
-    /* With the server's runs, they take the row under Review and Plan, and the two cards the next one. */
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-jobs-card { grid-row: 2; }
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card, .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
+  @container wk-act (min-width: 1160px) {
+    /* Wide desktop: three balanced top cards (Review, Plan, Agents used the wiki), full-width Runs, then
+       Recent decisions beside Recently changed — no dead column under Usage. */
+    .wk-act-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .wk-act-cards > .wk-review-card { grid-column: 1 / span 2; grid-row: 1; }
+    .wk-act-cards > .wk-plan-card { grid-column: 3 / span 2; grid-row: 1; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 4; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / span 3; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-plan-card { grid-column: 4 / span 3; }
+    .wk-act-cards:not(:has(> .wk-plan-card)):not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-usage-card { grid-column: 5 / span 2; grid-row: 1; align-self: stretch; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: block; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 8px; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 14px; }
+    .wk-act-cards > .wk-jobs-card { grid-column: 1 / -1; grid-row: 2; }
+    .wk-act-cards > .wk-decisions-card { grid-column: 1 / span 3; grid-row: 2; }
+    .wk-act-cards > .wk-changed-card { grid-column: 4 / span 3; grid-row: 2; }
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card,
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
   }
 }
 

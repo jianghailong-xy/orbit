@@ -2,6 +2,7 @@ package io.orbitd.android.reader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +69,26 @@ internal fun SentBubble(words: String, attachments: List<StagedAttachment>, open
     UserTurnColumn(Modifier.testTag("pending-send:sent")) {
         SentAttachments(attachments, open, hasFollowingText = words.isNotBlank())
         if (words.isNotBlank()) UserWordsBubble(words, null, open)
+    }
+}
+
+/** A failed pre-echo message recovered from `GET /sessions/:id/retry-message`, reusing Orbit's `Not delivered` +
+ * `Put back in the composer` bubble grammar with its original `displayPrompt` and attachments. */
+@Composable
+internal fun PreEchoUndeliveredBubble(message: RetryMessageData, putBack: (() -> Unit)?, open: (String) -> Unit) {
+    // Another Orbit session's message is drawn as that session's, with nothing of the reader's to put back.
+    message.sessionMessage?.let { source ->
+        Column(Modifier.testTag("pre-echo-undelivered")) {
+            SessionMessageBubble(source, null, open, message.shownPrompt)
+            SteerStateLine(SteerOutcome("failed"))
+        }
+        return
+    }
+    UserTurnColumn(Modifier.testTag("pre-echo-undelivered")) {
+        val files = message.attachments.map { SentFile("orbit-attachment:${it.id}", it.name, it.mime) }
+        UserTurnAttachments(files, open, hasFollowingText = message.shownPrompt.isNotBlank())
+        if (message.shownPrompt.isNotBlank()) UserWordsBubble(message.shownPrompt, null, open)
+        SteerStateLine(SteerOutcome("failed"), putBack = putBack)
     }
 }
 

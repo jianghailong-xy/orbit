@@ -339,7 +339,7 @@ internal val DirectorySession.displayRunState: RunState get() {
  * "Runner low on memory" where its Cloud Runner's memory does ([QueuedMemoryLow]) (OrbitKit `Session.queueWord`). */
 internal val DirectorySession.queueWord: String get() = localizedQueueWord(OrbitL10n(UiLanguage.EN))
 internal fun DirectorySession.localizedQueueWord(l10n: OrbitL10n): String = when {
-    waitingOn != "HOLD" -> if (queuedReason == QueuedMemoryLow.REASON) QueuedMemoryLow.TITLE else SessionLineCopy.queued(l10n)
+    waitingOn != "HOLD" -> if (queuedReason == QueuedMemoryLow.REASON) QueuedMemoryLow.title(l10n) else SessionLineCopy.queued(l10n)
     holdReason == "ACCOUNT_PAUSED" -> SessionMark.ACCOUNT_PAUSED.localizedWord(l10n)
     else -> SessionLineCopy.onHold(l10n)
 }

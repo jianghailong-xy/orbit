@@ -418,7 +418,7 @@ screenshot bytes out of status and logs.
 
 ## 6. The supervisor
 
-`/.orbit/orbit-win-init` is the image's static Go binary (`src/win-init/cmd/orbit-win-init`). Its Pod commands are
+`/.orbit/orbit-win-init` is the image's static Go binary (`src/vm-init/cmd/orbit-win-init`). Its Pod commands are
 `serve` (PID 1) and `canary` (prove readiness once and exit). In both modes it runs these steps in order. A failure to open KVM never falls back to software emulation.
 1. Prove outer egress.
 2. Open `/dev/kvm` as UID 10001.

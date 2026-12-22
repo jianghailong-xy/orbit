@@ -78,7 +78,7 @@ final class CreateCardCopyParityTests: XCTestCase {
 
     func testTheCardReadsTheWebCardsKeys() throws {
         try ApprovalCopyParity.assertShared([
-            "approvalCreateDoneWhen", "approvalCreateAndStart", "approvalCreateCriteriaConfirmedAtStart", "approvalCreateIt",
+            "approvalCreateDoneWhen", "approvalCreateCriteriaConfirmedAtStart", "approvalCreateIt",
             "approvalCreateFoldGoal", "approvalCreateFoldDescription", "approvalCreateHideGoal", "approvalCreateHideDescription",
             "approvalBatchInto", "approvalShowAll", "approvalImpactStarting", "approvalImpactWaiting", "approvalImpactManual",
             "approvalImpactCannotRun",
@@ -100,7 +100,6 @@ final class CreateCardCopyParityTests: XCTestCase {
         ApprovalCopyParity.assertTranslated(Approvals.createFold("goal", 12)) { $0.foldLabel(project, open: false, chars: 12) }
         ApprovalCopyParity.assertTranslated(Approvals.createFoldHide("goal")) { $0.foldLabel(project, open: true, chars: 12) }
         for (english, key) in [(Approvals.createDoneWhen, OrbitL10n.Sessions.approvalCreateDoneWhen),
-                               (Approvals.createAndStartAction, OrbitL10n.Sessions.approvalCreateAndStart),
                                (Approvals.createCriteriaConfirmedAtStart, OrbitL10n.Sessions.approvalCreateCriteriaConfirmedAtStart)] {
             ApprovalCopyParity.assertTranslated(english) { $0.l10n.t(key) }
         }

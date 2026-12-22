@@ -40,6 +40,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
+import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
 import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
@@ -338,30 +339,9 @@ const WIKI_SESSIONS: Array<{ engine: AgentProvider; title: string; machine: stri
 ];
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
-/** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
+/** Monochrome single-color Orbit mark on the homepage. */
 function OrbitHomeMark() {
-  return (
-    <svg className="home-logo" viewBox="0 0 64 64" fill="none" role="img" aria-label="Orbit">
-      <g transform="rotate(-28 32 32)">
-        <g stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" fill="none">
-          <path d="M 39.207 16.911 A 28.400 15.600 0 0 1 51.022 20.416" />
-          <path d="M 60.372 31.306 A 28.400 15.600 0 0 1 45.289 45.787" />
-          <path d="M 24.793 47.089 A 28.400 15.600 0 0 1 18.711 18.213" />
-        </g>
-        <circle cx="57.076" cy="24.676" r="4.6" fill="currentColor" />
-      </g>
-      <rect x="18" y="19.5" width="28" height="25" rx="7" stroke="currentColor" strokeWidth="3.6" fill="none" />
-      <path
-        d="M 24.8 27.4 L 30.0 32.0 L 24.8 36.6"
-        stroke="currentColor"
-        strokeWidth="3.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <line x1="33.2" y1="36.0" x2="39.4" y2="36.0" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
-    </svg>
-  );
+  return <OrbitMark className="home-logo" />;
 }
 
 function Sidebar({ on }: { on: string }) {
@@ -2881,7 +2861,7 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
+              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -2938,11 +2918,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">Most popular</span>
+                  <span className="home-tag home-tag--live">First month $1</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$15</strong>
-                  <span>/ month</span>
+                  <strong>$1</strong>
+                  <span>first month · then $15 / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -2980,7 +2960,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Start with Pro
+                  Try Pro for $1
                 </Link>
               </div>
             </article>
@@ -3054,8 +3034,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed
-            per minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
+            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

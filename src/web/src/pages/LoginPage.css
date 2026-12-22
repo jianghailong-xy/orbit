@@ -4,6 +4,7 @@
    layout in index.css. ---- */
 .login-view {
   min-height: var(--app-vh);
+  height: var(--app-vh);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -41,8 +42,22 @@
 
 /* ---- Top bar: mirrors .home-bar / .home-nav so moving from / to /login holds steady ---- */
 .login-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   flex: none;
   width: 100%;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.login-bar--scrolled {
+  border-bottom-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-base) 88%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
 }
 
 .login-nav {
@@ -61,10 +76,11 @@
   color: var(--text-1);
 }
 
-.login-nav-brand .login-icon {
-  width: 24px;
-  height: 24px;
-  filter: none;
+.login-nav-brand .orbit-mark {
+  display: block;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
 }
 
 .login-nav-links {
@@ -332,6 +348,202 @@
   color: var(--text-3);
   text-align: center;
   text-wrap: balance;
+}
+
+/* ---- Larger displays: mirrors HomePage's edge-anchored top bar and proportional scale ---- */
+@media (min-width: 1680px) {
+  .login-bar > .login-wrap {
+    max-width: clamp(1600px, 94vw, 2840px);
+    padding: 0 clamp(36px, 3vw, 76px);
+  }
+}
+
+@media (min-width: 1680px) and (min-height: 900px) {
+  .login-view {
+    font-size: 15.5px;
+  }
+
+  .login-nav {
+    height: 66px;
+  }
+
+  .login-nav-brand {
+    font-size: 17px;
+  }
+
+  .login-nav-brand .orbit-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .login-nav-links {
+    gap: 32px;
+    font-size: 14.5px;
+  }
+
+  .login-head,
+  .login-form {
+    max-width: 432px;
+  }
+
+  .login-view .login-title {
+    font-size: 40px;
+  }
+
+  .login-view .login-subtitle {
+    font-size: 16px;
+  }
+
+  .login-form {
+    padding: 30px;
+    border-radius: 14px;
+  }
+
+  .login-field-box,
+  .login-apple.orbit-button,
+  .login-google.orbit-button {
+    height: 46px;
+  }
+
+  .login-view .login-submit {
+    height: 46px;
+    min-height: 46px;
+    font-size: 15.5px;
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1120px) {
+  .login-view {
+    font-size: 16px;
+  }
+
+  .login-nav {
+    height: 72px;
+  }
+
+  .login-nav-brand {
+    gap: 11px;
+    font-size: 19px;
+  }
+
+  .login-nav-brand .orbit-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .login-nav-links {
+    gap: 38px;
+    margin-left: 48px;
+    font-size: 15.5px;
+  }
+
+  .login-head,
+  .login-form {
+    max-width: 468px;
+  }
+
+  .login-view .login-title {
+    font-size: 46px;
+  }
+
+  .login-view .login-subtitle {
+    font-size: 17px;
+  }
+
+  .login-form {
+    margin-top: 32px;
+    padding: 34px;
+    border-radius: 16px;
+  }
+
+  .login-fields {
+    gap: 16px;
+  }
+
+  .login-field-label {
+    font-size: 14px;
+  }
+
+  .login-field-box,
+  .login-apple.orbit-button,
+  .login-google.orbit-button {
+    height: 50px;
+  }
+
+  .login-field input {
+    font-size: 15.5px;
+  }
+
+  .login-view .login-submit {
+    height: 50px;
+    min-height: 50px;
+    font-size: 16px;
+  }
+
+  .login-apple.orbit-button,
+  .login-google.orbit-button {
+    font-size: 15.5px;
+  }
+
+  .login-signup {
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 2600px) and (min-height: 1320px) {
+  .login-view {
+    font-size: 16.5px;
+  }
+
+  .login-nav {
+    height: 76px;
+  }
+
+  .login-nav-brand {
+    gap: 12px;
+    font-size: 20px;
+  }
+
+  .login-nav-brand .orbit-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .login-nav-links {
+    gap: 42px;
+    margin-left: 52px;
+    font-size: 16.5px;
+  }
+
+  .login-head,
+  .login-form {
+    max-width: 496px;
+  }
+
+  .login-view .login-title {
+    font-size: 50px;
+  }
+
+  .login-view .login-subtitle {
+    font-size: 18px;
+  }
+
+  .login-form {
+    padding: 36px;
+    border-radius: 18px;
+  }
+
+  .login-field-box,
+  .login-apple.orbit-button,
+  .login-google.orbit-button {
+    height: 54px;
+  }
+
+  .login-view .login-submit {
+    height: 54px;
+    min-height: 54px;
+    font-size: 17px;
+  }
 }
 
 @media (max-width: 700px) {

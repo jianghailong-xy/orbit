@@ -83,6 +83,7 @@ function fallbackMermaidOptions(dark: boolean, fontFamily: string): MermaidConfi
       clusterBkg: c.bg,
       clusterBorder: c.border,
       titleColor: c.muted,
+      edgeLabelBackground: c.surface,
     },
     flowchart: { useMaxWidth: false, curve: 'basis', nodeSpacing: 28, rankSpacing: 34, padding: 10, wrappingWidth: 200, minNodeWidth: 0, diagramPadding: 4 },
   };

@@ -531,74 +531,15 @@ final class OrbitAskPreviewTests: XCTestCase {
         XCTAssertEqual(project.criteriaText, "- p95 < 1s")
     }
 
-    // MARK: Create and start
+    // MARK: single-task create actions
 
-    /// A single create's body as the server files it: the forecast for its one task (`field` is 1, the
-    /// rest absent, which is how a one-task forecast reads) and, beside it, `acceptsStartAfterCreate`
-    /// when the runner that filed the card acts on the choice.
-    private func forecast(_ field: String, _ count: Int = 1, accepts: Bool? = true) -> JSONValue {
-        let flag = accepts.map { ",\"acceptsStartAfterCreate\":\($0)" } ?? ""
-        return json("""
-            {"title":"Write the 2.5 release notes","completionCriterion":"EXECUTABLE"\(flag),
-             "preview":{"taskCount":1,"\(field)":\(count),"lists":[]}}
-            """)
-    }
-
-    func testCreateAndStartIsOfferedOnlyWhenNothingWouldStartTheTaskOtherwise() {
-        XCTAssertTrue(Approvals.offersCreateAndStart(toolName: "orbit_task_create",
-                                                     input: forecast("needsManualStart")))
-
-        // Every other forecast already says what becomes of the task — it starts now or at its time,
-        // waits on a prerequisite, cannot run, or waits for its project — so the press adds nothing.
-        for field in ["startingNow", "scheduled", "blocked", "notDispatchable", "awaitingProjectStart"] {
-            XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create", input: forecast(field)),
-                           "\(field) 1 must not offer Create and start")
-        }
-        XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create",
-                                                      input: forecast("needsManualStart", 2)),
-                       "exactly one task waiting on a manual start, as web's `=== 1`")
-        // A card the server did not mark: its runner, or the server, predates the choice, and the press
-        // would only create the task.
-        XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create",
-                                                      input: forecast("needsManualStart", accepts: nil)),
-                       "no acceptsStartAfterCreate, no Create and start")
-        XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create",
-                                                      input: forecast("needsManualStart", accepts: false)))
-        // No forecast — an older runner, or a read that failed — says nothing either way.
-        XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create", input: json("""
-            {"title":"Write the 2.5 release notes","completionCriterion":"EXECUTABLE","acceptsStartAfterCreate":true}
-            """)))
-        XCTAssertFalse(Approvals.offersCreateAndStart(toolName: "orbit_task_create", input: nil))
-        // Only the single-task card: a project create and a batch keep their one yes.
-        for tool in ["orbit_project_create", "orbit_task_batch"] {
-            XCTAssertFalse(Approvals.offersCreateAndStart(toolName: tool, input: forecast("needsManualStart")),
-                           "\(tool) must not offer Create and start")
-        }
-    }
-
-    func testCreateAndStartLeadsUnlessTheTaskWasFiledHeld() {
-        XCTAssertTrue(Approvals.createAndStartLeads(toolName: "orbit_task_create", input: forecast("needsManualStart")))
-        // A hold the agent was asked for: offered, but Create it stays the filled answer.
-        let held = json("""
-            {"title":"Write the 2.5 release notes","completionCriterion":"EXECUTABLE","acceptsStartAfterCreate":true,
-             "autoRunWhenReady":false,"preview":{"taskCount":1,"needsManualStart":1,"lists":[]}}
-            """)
-        XCTAssertTrue(Approvals.offersCreateAndStart(toolName: "orbit_task_create", input: held))
-        XCTAssertFalse(Approvals.createAndStartLeads(toolName: "orbit_task_create", input: held))
-        // Not offered, so it cannot lead.
-        XCTAssertFalse(Approvals.createAndStartLeads(toolName: "orbit_task_create", input: forecast("startingNow")))
-    }
-
-    func testCreateAndStartSendsTheStartAndCreateItSendsNoStartKeyAtAll() throws {
+    func testCreateItSendsPlainAllowWithNoStartAfterCreate() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         func wire(_ request: ApprovalDecisionRequest) throws -> String {
             String(decoding: try encoder.encode(request), as: UTF8.self)
         }
 
-        XCTAssertEqual(try wire(Approvals.createAndStartRequest), #"{"behavior":"allow","startAfterCreate":true}"#)
-        // Create it, as `ConsoleModel.decide` builds it for a card with no remember rules: the body it
-        // sent before Create and start existed, with no startAfterCreate in it — not even a false.
         XCTAssertEqual(try wire(ApprovalDecisionRequest(behavior: .allow, message: nil, answers: nil,
                                                         rememberRules: nil)),
                        #"{"behavior":"allow"}"#)
@@ -612,52 +553,26 @@ final class OrbitAskPreviewTests: XCTestCase {
         return String(text[lower.lowerBound..<upper.lowerBound])
     }
 
-    /// The card leads with Create and start where the shared rule says so, Create it bordered beside
-    /// it; on a held task Create it leads and Create and start follows where offered. The press reaches
-    /// the console as the choice that sends Create and start's own body. A source scan, for the reason
-    /// the blocker card's is one: SwiftUI does not exist here.
-    func testTheCardLeadsWithCreateAndStartAndThePressSendsIt() throws {
+    /// The single-task card always offers "Create it" alone (no "Create and start" button), and
+    /// ConsoleModel sends a plain allow decision without startAfterCreate.
+    func testTheCardOffersCreateItAloneWithoutCreateAndStart() throws {
         let card = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift")
 
         let actions = try section(card, from: "private var actions: some View {",
                                   to: "@ViewBuilder private var details: some View")
-        let order = ["if createAndStartLeads {",
-                     "createAndStartButton(prominent: true)",
-                     "allowButton(prominent: false)",
-                     "} else {",
-                     "allowButton(prominent: true)",
-                     "if Approvals.offersCreateAndStart(toolName: approval.toolName ?? \"\", input: approval.input) {",
-                     "createAndStartButton(prominent: false)",
-                     "denyButton"].map { actions.range(of: $0)?.lowerBound }
-        XCTAssertFalse(order.contains(nil), "the card's actions lost a part: \(actions)")
-        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted(),
-                       "Create and start leads where the rule says so, and follows Create it otherwise")
-        XCTAssertTrue(card.contains("Approvals.createAndStartLeads(toolName: approval.toolName ?? \"\", input: approval.input)"))
-
-        let button = try section(card, from: "private func createAndStartButton(prominent: Bool) -> some View {",
-                                 to: "private func rememberButton(")
-        XCTAssertTrue(button.contains("decide(console, approval, .allow, startAfterCreate: true)"), button)
-        XCTAssertTrue(button.contains("Text(l10n.t(OrbitL10n.Sessions.approvalCreateAndStart))"), button)
-        let fill = "if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }"
-        XCTAssertTrue(button.contains(fill), "filled only where it leads")
-        // Create it keeps its press and its words; its fill follows whether it leads.
-        let allow = try section(card, from: "private func allowButton(prominent: Bool) -> some View {",
-                                to: "private var allowLabel")
-        XCTAssertTrue(allow.contains("decide(console, approval, .allow) }") && allow.contains(fill), allow)
+        XCTAssertTrue(actions.contains("allowButton"), actions)
+        XCTAssertTrue(actions.contains("denyButton"), actions)
+        XCTAssertFalse(actions.contains("createAndStart"), actions)
         XCTAssertTrue(card.contains("if create != nil { return l10n.t(OrbitL10n.Sessions.approvalCreateIt) }"))
-        let press = try section(card, from: "private func decide(_ console: ConsoleModel,",
-                                to: "private func nonEmpty(")
-        XCTAssertTrue(press.contains("startAfterCreate: startAfterCreate)"), "the choice reaches the console")
 
         let console = try source("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
         let decide = try section(console, from: "func decide(_ approval: PendingApproval,",
                                  to: "private(set) var projectID: String?")
-        XCTAssertTrue(decide.contains("? Approvals.createAndStartRequest"), decide)
+        XCTAssertFalse(decide.contains("startAfterCreate"), decide)
         XCTAssertTrue(decide.contains(
-            ": ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,\n"
-                + "                                      sendAsWritten: sendAsWritten ? true : nil)"),
-                      "every other press keeps the body it always sent — sendAsWritten is left out unless "
-                          + "Send as written was pressed (Settings › Translation)")
+            "ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,\n"
+                + "                                          sendAsWritten: sendAsWritten ? true : nil)"),
+                      decide)
     }
 
     // MARK: dag preview

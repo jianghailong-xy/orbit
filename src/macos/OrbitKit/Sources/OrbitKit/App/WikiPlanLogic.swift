@@ -559,8 +559,15 @@ public enum WikiPlanLogic {
         switch shown.status {
         case .confirmed:
             let day = shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone, l10n: l10n) }
-            let lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByYou, ["day": .text($0)]) }
-                ?? l10n.t(OrbitL10n.Wiki.planConfirmedByYou)
+            let byMaintenance = shown.origin == .maintenance && shown.proposalId != nil
+            let lead: String
+            if byMaintenance {
+                lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByMaintenance, ["day": .text($0)]) }
+                    ?? l10n.t(OrbitL10n.Wiki.planConfirmedByMaintenance)
+            } else {
+                lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByYou, ["day": .text($0)]) }
+                    ?? l10n.t(OrbitL10n.Wiki.planConfirmedByYou)
+            }
             var parts = [lead, counts(shown, l10n: l10n)]
             if let docs, docs.written < docs.total {
                 parts.append(l10n.t(OrbitL10n.Wiki.planDocsWrittenProgress, [
@@ -609,12 +616,18 @@ public enum WikiPlanLogic {
     public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [VersionRow] {
         let rows = versions.map { row -> VersionRow in
             let at = WikiDocCopy.monthDayTime(row.confirmedAt ?? row.createdAt, timeZone: timeZone, l10n: l10n) ?? ""
-            let made = row.origin == .owner
-                ? (row.proposalId != nil ? l10n.t(OrbitL10n.Wiki.planVerAccepted) : l10n.t(OrbitL10n.Wiki.planVerEdit))
-                : row.baseVersion != nil ? l10n.t(OrbitL10n.Wiki.planVerRedraft) : l10n.t(OrbitL10n.Wiki.planVerFirstDraft)
+            // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
+            let byMaintenance = row.origin == .maintenance && row.proposalId != nil
+            let made = byMaintenance
+                ? l10n.t(OrbitL10n.Wiki.planVerMaintenanceAccepted)
+                : row.origin == .owner
+                    ? (row.proposalId != nil ? l10n.t(OrbitL10n.Wiki.planVerAccepted) : l10n.t(OrbitL10n.Wiki.planVerEdit))
+                    : row.baseVersion != nil ? l10n.t(OrbitL10n.Wiki.planVerRedraft) : l10n.t(OrbitL10n.Wiki.planVerFirstDraft)
             let status = shownStatus(row.status)
             let note = status == .confirmed
-                ? l10n.t(OrbitL10n.Wiki.planVerConfirmed, ["at": .text(at)])
+                ? (byMaintenance
+                    ? l10n.t(OrbitL10n.Wiki.planVerConfirmedByMaintenance, ["at": .text(at)])
+                    : l10n.t(OrbitL10n.Wiki.planVerConfirmed, ["at": .text(at)]))
                 : status == .draft
                     ? l10n.t(OrbitL10n.Wiki.planVerWaiting, ["made": .text(made), "at": .text(at)])
                     : "\(made) · \(at)"

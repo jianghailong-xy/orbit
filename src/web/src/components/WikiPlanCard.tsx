@@ -13,6 +13,7 @@ import {
   wikiPlanBanner,
   wikiPlanCard,
   wikiPlanCardRow,
+  wikiPlanChange,
   wikiPlanFromVersion,
   wikiPlanLook,
   wikiPlanPath,
@@ -100,16 +101,18 @@ export function WikiPlanCard({ space }: { space: WikiSpace }) {
       title={currentTranslator().t('wiki.directoryPlan')}
       leading={card.dot ? <WikiDot tone={card.dot === 'amber' ? 'amber' : card.dot === 'blue' ? 'blue' : 'muted'} /> : undefined}
       trailing={card.count !== null ? <span className="tp-count needs-you">{card.count}</span> : undefined}
-      className={`wk-plan-card look-${look}`}
+      className={`wk-plan-card look-${look}${card.dot === 'amber' ? ' has-waiting' : ''}`}
     >
       {card.sub && <div className="project-open-items-hint wk-review-sub">{card.sub}</div>}
       {card.text && <div className="wk-plan-card-text">{card.text}</div>}
       {look === 'changes' &&
         plan.proposals.slice(0, 3).map((proposal, index) => {
           const row = wikiPlanCardRow(proposal, base);
+          const op = wikiPlanChange(proposal, base).op;
+          const tone = op === 'removeSection' ? 'retire' : op === 'changeDocument' ? 'amend' : 'add';
           return (
             <div className={`wk-rv-row${index === 0 ? ' first' : ''}`} key={proposal.id}>
-              <span className="wk-op add plan">{row.op}</span>
+              <span className={`wk-op ${tone} plan`}>{row.op}</span>
               <span className="t">{row.text}</span>
               <span className="a">{relTime(proposal.createdAt)}</span>
             </div>

@@ -1,3 +1,4 @@
+import { STRIPS_KEEP_MS } from './useStripsHeld';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import type {
   EventSearchResponse,
@@ -729,6 +730,7 @@ export const sessionQuery = (id: string | null | undefined) =>
     queryFn: () => getSession(id!),
     enabled: id != null,
     staleTime: streamStaleTime,
+    gcTime: STRIPS_KEEP_MS,
   });
 
 /**
@@ -884,6 +886,7 @@ export const sessionCreatedTasksQuery = (sessionId: string) =>
     },
     queryFn: () => api<SessionCreatedTasks>(`/sessions/${sessionId}/created-tasks`),
     staleTime: streamStaleTime,
+    gcTime: STRIPS_KEEP_MS,
     refetchInterval: (q) =>
       q.state.data?.items.some((row) => row.running || row.queued) ? streamPoll(15_000)(q) : false,
   });
@@ -1195,6 +1198,7 @@ export const sessionTaskMovesQuery = (sessionId: string) =>
 export const pendingDecisionsQuery = (decidingSessionId: string) =>
   queryOptions({
     queryKey: ['session', decidingSessionId, 'pending-decisions'] as const,
+    gcTime: STRIPS_KEEP_MS,
     meta: { entities: ['task'] },
     queryFn: () =>
       api<PendingDecisionQueue>(
@@ -1270,6 +1274,7 @@ export const ownerConfirmationQuery = (taskId: string) =>
 export const pendingCriteriaDecisionsQuery = (projectId: string) =>
   queryOptions({
     queryKey: ['project', projectId, 'pending-criteria-decisions'] as const,
+    gcTime: STRIPS_KEEP_MS,
     meta: { entities: ['project', 'task'] },
     queryFn: () =>
       api<PendingCriteriaDecisionQueue>(
@@ -1293,6 +1298,7 @@ export const projectOpenItemsQuery = (projectId: string) =>
     meta: { entities: ['project', 'task', 'session'] },
     queryFn: () =>
       api<ProjectOpenItemsView>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+    gcTime: STRIPS_KEEP_MS,
   });
 
 /**

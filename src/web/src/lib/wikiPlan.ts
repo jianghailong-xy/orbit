@@ -337,7 +337,16 @@ export function wikiPlanMeta(
   const parts: string[] = [];
   if (shown.status === 'confirmed') {
     const day = wikiMonthDay(shown.confirmedAt ?? '', lang);
-    parts.push(day ? t('wiki.planConfirmedOnByYou', { day }) : t('wiki.planConfirmedByYou'));
+    const byMaintenance = wikiPlanByMaintenance(shown);
+    parts.push(
+      byMaintenance
+        ? day
+          ? t('wiki.planConfirmedOnByMaintenance', { day })
+          : t('wiki.planConfirmedByMaintenance')
+        : day
+          ? t('wiki.planConfirmedOnByYou', { day })
+          : t('wiki.planConfirmedByYou'),
+    );
     parts.push(counts(shown, t, lang));
     const docs = context.docs;
     if (docs && docs.written < docs.total) {
@@ -365,6 +374,13 @@ export function wikiPlanMeta(
   return parts;
 }
 
+/**
+ * A version an Automatic space's maintenance made from a proposal and confirmed itself (contract
+ * `plan.proposals.automatic`): the only kind of maintenance version that names a proposal.
+ */
+export const wikiPlanByMaintenance = (version: { origin: string; proposalId?: string | null }): boolean =>
+  version.origin === 'maintenance' && !!version.proposalId;
+
 /** A row of the version menu (mock 21 strip): `v2` · `Redraft · Sep 28, 20:43 · waiting for you` · Draft. */
 export interface WikiPlanVersionRow {
   version: number;
@@ -379,11 +395,14 @@ export function wikiPlanVersionRows(
 ): WikiPlanVersionRow[] {
   const rows: WikiPlanVersionRow[] = versions.map((row) => {
     const at = wikiMonthDayTime(row.confirmedAt ?? row.createdAt, lang) ?? '';
-    const made = row.origin === 'owner'
-      ? (row.proposalId ? t('wiki.planVerAccepted') : t('wiki.planVerEdit'))
-      : row.baseVersion !== null ? t('wiki.planVerRedraft') : t('wiki.planVerFirstDraft');
+    const byMaintenance = wikiPlanByMaintenance(row);
+    const made = byMaintenance
+      ? t('wiki.planVerMaintenanceAccepted')
+      : row.origin === 'owner'
+        ? (row.proposalId ? t('wiki.planVerAccepted') : t('wiki.planVerEdit'))
+        : row.baseVersion !== null ? t('wiki.planVerRedraft') : t('wiki.planVerFirstDraft');
     const note = row.status === 'confirmed'
-      ? t('wiki.planVerConfirmed', { at })
+      ? (byMaintenance ? t('wiki.planVerConfirmedByMaintenance', { at }) : t('wiki.planVerConfirmed', { at }))
       : row.status === 'draft'
         ? t('wiki.planVerWaiting', { made, at })
         : `${made} · ${at}`;

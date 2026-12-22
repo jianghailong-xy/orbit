@@ -316,7 +316,14 @@ internal object WikiPlanLogic {
     fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<String> = when (shown.status) {
         ShownStatus.CONFIRMED -> buildList {
             val day = shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone, l10n) }
-            add(if (day != null) l10n.t(Wiki.planConfirmedOnByYou, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByYou))
+            val byMaintenance = shown.origin == "maintenance" && shown.proposalId != null
+            add(
+                if (byMaintenance) {
+                    if (day != null) l10n.t(Wiki.planConfirmedOnByMaintenance, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByMaintenance)
+                } else {
+                    if (day != null) l10n.t(Wiki.planConfirmedOnByYou, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByYou)
+                },
+            )
             add(counts(shown, l10n))
             if (docs != null && docs.first < docs.second) add(l10n.t(Wiki.planDocsWrittenProgress, mapOf(
                 "written" to WikiArticleCopy.count(docs.first, l10n),
@@ -345,11 +352,14 @@ internal object WikiPlanLogic {
     fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<VersionRow> {
         val rows = versions.map { row ->
             val at = WikiDocCopy.monthDayTime(row.confirmedAt ?: row.createdAt, zone, l10n) ?: ""
-            val made = if (row.origin == "owner") (if (row.proposalId != null) l10n.t(Wiki.planVerAccepted) else l10n.t(Wiki.planVerEdit))
+            // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
+            val byMaintenance = row.origin == "maintenance" && row.proposalId != null
+            val made = if (byMaintenance) l10n.t(Wiki.planVerMaintenanceAccepted)
+                else if (row.origin == "owner") (if (row.proposalId != null) l10n.t(Wiki.planVerAccepted) else l10n.t(Wiki.planVerEdit))
                 else if (row.baseVersion != null) l10n.t(Wiki.planVerRedraft) else l10n.t(Wiki.planVerFirstDraft)
             val status = shownStatus(row.status)
             val note = when (status) {
-                ShownStatus.CONFIRMED -> l10n.t(Wiki.planVerConfirmed, mapOf("at" to at))
+                ShownStatus.CONFIRMED -> if (byMaintenance) l10n.t(Wiki.planVerConfirmedByMaintenance, mapOf("at" to at)) else l10n.t(Wiki.planVerConfirmed, mapOf("at" to at))
                 ShownStatus.DRAFT -> l10n.t(Wiki.planVerWaiting, mapOf("made" to made, "at" to at))
                 else -> "$made · $at"
             }

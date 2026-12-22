@@ -480,6 +480,30 @@ struct DiskLowCardView: View {
     }
 }
 
+/// A session its Cloud Runner's memory holds (`QueuedMemoryLow`): the wait card above the composer in
+/// the Keep Free card's amber warning look.
+struct MemoryLowCardView: View {
+    @Environment(\.l10n) private var l10n
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(QueuedMemoryLow.title(l10n)).font(.subheadline.weight(.semibold))
+                Text(QueuedMemoryLow.wait(l10n)).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
+        .accessibilityIdentifier("memory-low-card")
+    }
+}
+
 /// A queued session its paused account holds (web `AccountPausedCard`): what happened, in the Keep Free card's
 /// warning look, with Switch to <account> for each account that can take it, Resume, or — where neither is on
 /// offer — the runner's accounts.

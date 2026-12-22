@@ -4822,6 +4822,10 @@ extension OrbitL10n {
         public static let runStartRemoteBody = "projects.runStartRemoteBody"
         public static let runStartConfigWhy = "projects.runStartConfigWhy"
         public static let runStartConfigBody = "projects.runStartConfigBody"
+        public static let runStartUpgradeRunnerBody = "projects.runStartUpgradeRunnerBody"
+        public static let runStartNewRunBody = "projects.runStartNewRunBody"
+        public static let runStartForkRunnerBody = "projects.runStartForkRunnerBody"
+        public static let runStartForkOutsideBody = "projects.runStartForkOutsideBody"
         public static let runStartDefaultWhy = "projects.runStartDefaultWhy"
         public static let runStartDefaultBody = "projects.runStartDefaultBody"
         public static let runStartTaskFoot = "projects.runStartTaskFoot"
@@ -4886,7 +4890,7 @@ extension OrbitL10n {
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4882)
+        var m = [String: [Node]](minimumCapacity: 4886)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -9905,6 +9909,10 @@ extension OrbitL10n {
         m["projects.runStartRemoteBody"] = [.text("The project reads from a git remote that is not configured in this machine's checkout.")]
         m["projects.runStartConfigWhy"] = [.text("This project's repository binding isn't usable")]
         m["projects.runStartConfigBody"] = [.text("A ref name or a commit in it is written in a form the server won't resolve.")]
+        m["projects.runStartUpgradeRunnerBody"] = [.text("Update this runner before starting the run again.")]
+        m["projects.runStartNewRunBody"] = [.text("Start a new run to resolve the baseline again.")]
+        m["projects.runStartForkRunnerBody"] = [.text("Assign this task to a workspace on the machine that holds the snapshot.")]
+        m["projects.runStartForkOutsideBody"] = [.text("Move the forked task outside this project, or land the forking session's work first.")]
         m["projects.runStartDefaultWhy"] = [.text("This run's baseline couldn't be resolved")]
         m["projects.runStartDefaultBody"] = [.text("The start stopped before an engine was given anything to do, and starting it again alone would meet the same refusal.")]
         m["projects.runStartTaskFoot"] = [.text("No engine ran — the task is still open.")]
@@ -9969,7 +9977,7 @@ extension OrbitL10n {
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4882)
+        var m = [String: [Node]](minimumCapacity: 4886)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -14988,6 +14996,10 @@ extension OrbitL10n {
         m["projects.runStartRemoteBody"] = [.text("此项目读取的 git 远程仓库未在这台机器的检出目录中配置。")]
         m["projects.runStartConfigWhy"] = [.text("此项目的代码仓库绑定不可用")]
         m["projects.runStartConfigBody"] = [.text("其中的某个引用名或提交的写法无法被服务器解析。")]
+        m["projects.runStartUpgradeRunnerBody"] = [.text("请先更新此运行器，然后再重新启动运行。")]
+        m["projects.runStartNewRunBody"] = [.text("请启动一次新的运行以重新解析基线。")]
+        m["projects.runStartForkRunnerBody"] = [.text("请将此任务分配给持有该快照的机器上的工作区。")]
+        m["projects.runStartForkOutsideBody"] = [.text("请将此派生任务移出此项目，或先合入原会话的工作。")]
         m["projects.runStartDefaultWhy"] = [.text("无法解析此次运行的基线")]
         m["projects.runStartDefaultBody"] = [.text("启动在引擎开始工作之前就停止了，仅重新开始会遇到同样的拒绝。")]
         m["projects.runStartTaskFoot"] = [.text("没有引擎运行，任务仍未关闭。")]

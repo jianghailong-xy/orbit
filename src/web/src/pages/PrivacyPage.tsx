@@ -6,7 +6,7 @@ import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitch
 import { analyticsEnabled } from '../lib/analytics';
 import { useLocale } from '../lib/locale';
 import { servesPublicHome } from '../lib/publicHome';
-import { OrbitAppIcon } from './LoginPage';
+import { OrbitMark } from '../components/OrbitMark';
 import './PrivacyPage.css';
 
 /** Where the policy sends every request about one's data. */
@@ -49,7 +49,7 @@ export function PublicDocument({
     <div
       className="privacy-page"
       onScroll={(e) => {
-        const next = e.currentTarget.scrollTop > 8;
+        const next = e.currentTarget.scrollTop > 4;
         setScrolled((prev) => (prev === next ? prev : next));
       }}
     >
@@ -57,7 +57,7 @@ export function PublicDocument({
         <div className="privacy-wrap">
           <nav className="privacy-nav" aria-label="Orbit">
             <Link className="privacy-nav-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitMark />
               Orbit
             </Link>
             <div className="privacy-nav-links">

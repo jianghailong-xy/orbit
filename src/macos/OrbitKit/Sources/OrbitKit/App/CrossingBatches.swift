@@ -220,6 +220,8 @@ public enum CrossingBatches {
         public var toNoProject: String { w(OrbitL10n.Projects.crossingNoProjectEnd) }
         public var approveLabel: String { w(OrbitL10n.Sessions.approvalApprove) }
         public var refuseLabel: String { w(OrbitL10n.Projects.criteriaDecisionRefuse) }
+        public var viewDetails: String { w(OrbitL10n.Projects.startViewDetails) }
+        public var hideDetails: String { w(OrbitL10n.Sessions.approvalCoordinatorHideDetails) }
         public var takeOutListHead: String { w(OrbitL10n.Projects.crossingListOut) }
         /// The badge an answered move out earns, in place of an into-move's `moved`.
         public var takenOutBadge: String { w(OrbitL10n.Projects.crossingBadgeTakenOut) }
@@ -386,7 +388,11 @@ public enum CrossingBatches {
     public static var toNoProject: String { en.toNoProject }
     public static var approveLabel: String { en.approveLabel }
     public static var refuseLabel: String { en.refuseLabel }
-    /// How many rows the review shows before `Show k more`.
+    public static var viewDetails: String { en.viewDetails }
+    public static var hideDetails: String { en.hideDetails }
+    public static func viewDetails(l10n: OrbitL10n) -> String { Words(l10n).viewDetails }
+    public static func hideDetails(l10n: OrbitL10n) -> String { Words(l10n).hideDetails }
+    /// How many rows the card shows before `Show k more`.
     public static let shownRows = 3
 
     // MARK: a move out of the project

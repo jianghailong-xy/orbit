@@ -363,9 +363,9 @@ export function ReviewCard({
   return (
     <WikiCard
       title={currentTranslator().t('wiki.reviewTitle')}
-      leading={<WikiDot tone="amber" />}
-      trailing={<span className="tp-count needs-you">{waiting}</span>}
-      className="wk-review-card"
+      leading={<WikiDot tone={waiting > 0 ? 'amber' : 'muted'} />}
+      trailing={<span className={waiting > 0 ? 'tp-count needs-you' : 'tp-count'}>{waiting}</span>}
+      className={`wk-review-card${waiting > 0 ? ' has-waiting' : ''}`}
     >
       {waiting === 0 ? (
         <WikiEmpty>{currentTranslator().t('wiki.noReview')}</WikiEmpty>
@@ -430,7 +430,7 @@ export function UsageCard({ space }: { space: WikiSpaceWithUsage }) {
   const total = usage?.entries.reduce((sum, entry) => sum + entry.total, 0) ?? 0;
   if (!usage || total === 0) {
     return (
-      <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')}>
+      <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')} className="wk-usage-card">
         <WikiEmpty>{currentTranslator().t('wiki.noAgentsYet')}</WikiEmpty>
       </WikiCard>
     );
@@ -438,30 +438,34 @@ export function UsageCard({ space }: { space: WikiSpaceWithUsage }) {
   const top = usage.entries.slice(0, 3);
   const widest = top[0]?.total ?? 1;
   return (
-    <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')}>
-      <div className="wk-stats">
-        <div>
-          <div className="n">{usage.sessionsPushed}</div>
-          <div className="l">{currentTranslator().t('wiki.sessionsReceived')}</div>
-        </div>
-        <div>
-          <div className="n">{usage.searches}</div>
-          <div className="l">{currentTranslator().t('wiki.searches')}</div>
-        </div>
-      </div>
-      <div className="wk-bars">
-        <div className="h">{currentTranslator().t('wiki.mostUsed')}</div>
-        {top.map((entry) => (
-          <div className="wk-bar" key={entry.entryId}>
-            <div className="t">
-              <Link to={wikiEntryPath(space.slug, entry.entryId)}>{entry.title ?? entry.entryId}</Link>
-            </div>
-            <div className="b">
-              <i style={{ width: `${Math.max(6, Math.round((entry.total / widest) * 100))}%` }} />
-              <span className="v">{entry.total}×</span>
-            </div>
+    <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')} className="wk-usage-card">
+      <div className="wk-usage-body">
+        <div className="wk-stats">
+          <div>
+            <div className="n">{usage.sessionsPushed}</div>
+            <div className="l">{currentTranslator().t('wiki.sessionsReceived')}</div>
           </div>
-        ))}
+          <div>
+            <div className="n">{usage.searches}</div>
+            <div className="l">{currentTranslator().t('wiki.searches')}</div>
+          </div>
+        </div>
+        <div className="wk-bars">
+          <div className="h">{currentTranslator().t('wiki.mostUsed')}</div>
+          {top.map((entry) => (
+            <div className="wk-bar" key={entry.entryId}>
+              <div className="t">
+                <Link to={wikiEntryPath(space.slug, entry.entryId)}>{entry.title ?? entry.entryId}</Link>
+              </div>
+              <div className="b">
+                <span className="track">
+                  <i style={{ width: `${Math.max(6, Math.round((entry.total / widest) * 100))}%` }} />
+                </span>
+                <span className="v">{entry.total}×</span>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </WikiCard>
   );

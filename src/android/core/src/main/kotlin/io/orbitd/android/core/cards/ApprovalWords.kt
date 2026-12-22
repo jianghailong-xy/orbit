@@ -42,7 +42,6 @@ object ApprovalWords {
         CardVerb.APPROVE_PLAN -> l10n.t(Sessions.approvalPlanApprove)
         CardVerb.KEEP_PLANNING -> l10n.t(Sessions.approvalPlanKeep)
         CardVerb.CREATE_TASK -> l10n.t(Sessions.approvalCreateTask)
-        CardVerb.CREATE_AND_START -> l10n.t(Sessions.approvalCreateAndStart)
         CardVerb.CREATE_PROJECT -> l10n.t(Sessions.approvalCreateProject)
         CardVerb.CREATE_BATCH -> l10n.t(Sessions.approvalCreateTasks)
         CardVerb.CHANGE_DAG -> l10n.t(Sessions.approvalDagApply)

@@ -2,15 +2,16 @@ import SwiftUI
 import OrbitKit
 
 /// One batch of cross-project requests into the project this conversation coordinates — moves,
-/// filings, dependencies — built like `CriteriaDecisionCard`: a compact preview in the transcript,
-/// the review page with Approve/Refuse in the bottom bar, and, once answered, the dimmed card with
-/// its receipt line under it (board `docs/mocks/handoff-in-chat/01-board.html`, ③–⑤). Every word
-/// is `CrossingBatches`'.
+/// filings, dependencies — drawn inline in the conversation with no pop-up sheet: while live, the
+/// full card with route, tasks, reason, consequence and Approve/Refuse actions stands inline in
+/// the warning tone; once answered, it folds into a neutral record card with its receipt inside
+/// that expands and collapses in place (`View details` / `Hide details`), matching
+/// `CoordinatorQuestionRecordView` and web `CrossingDecisionCard`. Every word is `CrossingBatches`'.
 struct CrossingDecisionCard: View {
     let console: ConsoleModel
     let batchID: String
-    @Environment(\.inApprovalReview) private var inReview
     @Environment(\.l10n) private var l10n
+    @State private var open = false
     @State private var deciding = false
     @State private var showAll = false
     @Environment(AppModel.self) private var app: AppModel?
@@ -30,45 +31,80 @@ struct CrossingDecisionCard: View {
     @ViewBuilder
     private func card(_ batch: CrossingBatch, standing: CrossingBatches.Standing) -> some View {
         let live = standing == .live
-        VStack(alignment: .leading, spacing: 6) {
-            ApprovalReviewLayout(title: CrossingBatches.title(batch, l10n: l10n), symbol: "arrow.left.arrow.right",
-                                 tone: .orange, summary: CrossingBatches.summary(batch, l10n: l10n),
-                                 dimmed: !live,
-                                 badge: inReview && live ? CrossingBatches.waitingLine(batch, l10n: l10n)
-                                                         : CrossingBatches.badge(batch, l10n: l10n)) {
-                review(batch.shown(owner: owner, showOriginal: showOriginal))
+        let shown = batch.shown(owner: owner, showOriginal: showOriginal)
+        if live {
+            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                ApprovalHeader(symbol: "arrow.left.arrow.right", title: CrossingBatches.title(batch, l10n: l10n),
+                               tone: .orange, badge: CrossingBatches.waitingLine(batch, l10n: l10n))
+                details(shown)
                 TranslationFootView(parts: batch.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                     showOriginal.toggle()
                 }
-            } actions: {
-                if live {
-                    ApprovalActions {
-                        Button { decide(.approve) } label: {
-                            Text(CrossingBatches.approveLabel(for: batch, l10n: l10n)).approvalActionLabel()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(deciding)
-                        Button { decide(.deny) } label: {
-                            Text(CrossingBatches.refuseLabel(for: batch, l10n: l10n)).approvalActionLabel()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(deciding)
-                    }
-                } else {
-                    receipt(standing)
+                if let refusal = console.crossingBatchRefusals[batch.id] {
+                    refused(refusal)
                 }
-            }
-            if let refusal = console.crossingBatchRefusals[batch.id] {
-                refused(refusal)
-            }
-            if !inReview {
                 if let note = CrossingBatches.refusalNote(refusedCount(batch), l10n: l10n) {
                     Label(note, systemImage: "exclamationmark.circle.fill")
                         .font(.orbitLabel).foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !live { receipt(standing) }
+                Divider()
+                ApprovalActions {
+                    Button { decide(.approve) } label: {
+                        Text(CrossingBatches.approveLabel(for: batch, l10n: l10n)).approvalActionLabel()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(deciding)
+                    Button { decide(.deny) } label: {
+                        Text(CrossingBatches.refuseLabel(for: batch, l10n: l10n)).approvalActionLabel()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(deciding)
+                }
             }
+            .approvalChrome(.orange)
+        } else {
+            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                Button { open.toggle() } label: {
+                    VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                        ApprovalHeader(symbol: "arrow.left.arrow.right", title: CrossingBatches.title(batch, l10n: l10n),
+                                       tone: .gray, badge: CrossingBatches.badge(batch, l10n: l10n))
+                        Text(CrossingBatches.summary(batch, l10n: l10n))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        receipt(standing)
+                        if !open {
+                            Divider()
+                            HStack {
+                                Text(CrossingBatches.viewDetails(l10n: l10n))
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if open {
+                    Divider()
+                    details(shown)
+                    TranslationFootView(parts: batch.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
+                        showOriginal.toggle()
+                    }
+                    Button { open.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Text(CrossingBatches.hideDetails(l10n: l10n))
+                            Image(systemName: "chevron.up")
+                        }
+                        .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .approvalChrome(.gray)
+            .contentShape(Rectangle())
         }
     }
 
@@ -107,9 +143,9 @@ struct CrossingDecisionCard: View {
         }
     }
 
-    /// The review page: who is speaking, the two ends, the rows, the reasons and what approving does.
+    /// Who is speaking, the two ends, the rows, the reasons and (while live) what approving does.
     @ViewBuilder
-    private func review(_ batch: CrossingBatch) -> some View {
+    private func details(_ batch: CrossingBatch) -> some View {
         Text(CrossingBatches.Words(l10n).provenance)
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

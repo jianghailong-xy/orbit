@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, setSession } from '../api';
 import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Button } from '../components/ui/Button';
+import { OrbitMark } from '../components/OrbitMark';
 import {
   appleErrorMessage,
   appleExchangeFailure,
@@ -74,6 +75,7 @@ export function LoginPage() {
   // Leaving for Google or Apple, or back with a ticket and exchanging it.
   const [googleBusy, setGoogleBusy] = useState(false);
   const [appleBusy, setAppleBusy] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     const prev = document.title;
@@ -243,12 +245,18 @@ export function LoginPage() {
   const showHostedLinks = servesPublicHome();
 
   return (
-    <div className="login-page login-view">
-      <header className="login-bar">
+    <div
+      className="login-page login-view"
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 4;
+        setScrolled((prev) => (prev === next ? prev : next));
+      }}
+    >
+      <header className={scrolled ? 'login-bar login-bar--scrolled' : 'login-bar'}>
         <div className="login-wrap">
           <nav className="login-nav" aria-label="Orbit">
             <a className="login-nav-brand" href="/">
-              <OrbitAppIcon />
+              <OrbitMark />
               Orbit
             </a>
             <div className="login-nav-links">

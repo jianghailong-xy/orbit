@@ -10499,6 +10499,10 @@ export interface MessageParams {
   "projects.runStartRemoteBody": undefined;
   "projects.runStartConfigWhy": undefined;
   "projects.runStartConfigBody": undefined;
+  "projects.runStartUpgradeRunnerBody": undefined;
+  "projects.runStartNewRunBody": undefined;
+  "projects.runStartForkRunnerBody": undefined;
+  "projects.runStartForkOutsideBody": undefined;
   "projects.runStartDefaultWhy": undefined;
   "projects.runStartDefaultBody": undefined;
   "projects.runStartTaskFoot": undefined;
@@ -11236,7 +11240,9 @@ export interface MessageParams {
   "wiki.planConfirm": undefined;
   "wiki.planConfirmFailed": undefined;
   "wiki.planConfirmed": { version: string };
+  "wiki.planConfirmedByMaintenance": undefined;
   "wiki.planConfirmedByYou": undefined;
+  "wiki.planConfirmedOnByMaintenance": { day: string };
   "wiki.planConfirmedOnByYou": { day: string };
   "wiki.planContractCount": { count: number; formatted: string };
   "wiki.planDesignDocCount": { count: number; formatted: string };
@@ -11425,8 +11431,10 @@ export interface MessageParams {
   "wiki.planUpdateFailed": undefined;
   "wiki.planVerAccepted": undefined;
   "wiki.planVerConfirmed": { at: string };
+  "wiki.planVerConfirmedByMaintenance": { at: string };
   "wiki.planVerEdit": undefined;
   "wiki.planVerFirstDraft": undefined;
+  "wiki.planVerMaintenanceAccepted": undefined;
   "wiki.planVerRedraft": undefined;
   "wiki.planVerWaiting": { made: string; at: string };
   "wiki.planVersionShort": { version: string };

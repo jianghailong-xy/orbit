@@ -2883,9 +2883,9 @@ button.home-send:disabled {
     font-size: 17px;
   }
 
-  .home-brand .login-icon {
-    width: 26px;
-    height: 26px;
+  .home-brand .home-logo {
+    width: 30px;
+    height: 30px;
   }
 
   .home-nav-links {
@@ -3115,9 +3115,9 @@ button.home-send:disabled {
     font-size: 19px;
   }
 
-  .home-brand .login-icon {
-    width: 30px;
-    height: 30px;
+  .home-brand .home-logo {
+    width: 34px;
+    height: 34px;
   }
 
   .home-nav-links {
@@ -3209,9 +3209,9 @@ button.home-send:disabled {
     font-size: 16px;
   }
 
-  .home-side-app .login-icon {
-    width: 22px;
-    height: 22px;
+  .home-side-app .home-logo {
+    width: 25px;
+    height: 25px;
   }
 
   .home-item {
@@ -3679,9 +3679,9 @@ button.home-send:disabled {
     font-size: 20px;
   }
 
-  .home-brand .login-icon {
-    width: 32px;
-    height: 32px;
+  .home-brand .home-logo {
+    width: 36px;
+    height: 36px;
   }
 
   .home-nav-links {
@@ -3763,9 +3763,9 @@ button.home-send:disabled {
     font-size: 17.5px;
   }
 
-  .home-side-app .login-icon {
-    width: 24px;
-    height: 24px;
+  .home-side-app .home-logo {
+    width: 27px;
+    height: 27px;
   }
 
   .home-item {
