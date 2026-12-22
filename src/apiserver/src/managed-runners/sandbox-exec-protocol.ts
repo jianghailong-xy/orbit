@@ -307,7 +307,7 @@ export function windowsRunRecord(request: Extract<ExecRequest, { op: 'run' }>, e
   }), 'utf8'));
 }
 
-/** The largest Windows run record PID 1 reads (src/win-init/internal/wire, MaxRunRequest). */
+/** The largest Windows run record PID 1 reads (src/vm-init/internal/wire, MaxRunRequest). */
 export const WINDOWS_RUN_RECORD_MAX = 64 << 10;
 
 /** What a Windows run Pod's `orbit-win-init ctl` is asked (§4's allowlist); the command itself goes in windowsRunRecord. */

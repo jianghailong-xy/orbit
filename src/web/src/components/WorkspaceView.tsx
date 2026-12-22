@@ -1,9 +1,10 @@
+import { GuideSession, HelpForError } from './help/HelpLearnMore';
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { useLoadsInFlight } from '../lib/loadsInFlight';
 import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
 import { useRevealHeld } from '../lib/useRevealHeld';
-import { useStripsHeld } from '../lib/useStripsHeld';
+import { useStripsHeld, useWaitsForStrips } from '../lib/useStripsHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import {
@@ -352,6 +353,7 @@ import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
+import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
@@ -5021,14 +5023,20 @@ export function WorkspaceView({
   // folder and project rows' live readings are `liveListing`'s below.
   // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
   // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
+  // While a newly selected session's detail is still loading (for example one inside an expanded
+  // folder, which is absent from the top-level listing), `resolvedWorkspaceId` is transiently null
+  // while `scopeWorkspaceId` keeps the list on the current workspace. Keep the list's workspace
+  // identity aligned with `scopeWorkspaceId` so project rows don't drop their coordinator/members
+  // and flip out of Needs you mid-switch.
+  const listWorkspaceId = resolvedWorkspaceId ?? scopeWorkspaceId;
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
   const waitingHere = useMemo((): WaitingTally => {
-    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
-      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const counts = runner.online === false || !listWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(listWorkspaceId));
     const capacityHeld = counts?.capacityHeld ?? 0;
     // A control plane from before `queued` counted only the full runner's.
     return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
-  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
+  }, [runner.online, listWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
@@ -5039,14 +5047,14 @@ export function WorkspaceView({
     byTag: listByTag,
     folderId: openFolder?.id,
     coordinators: projectData.coordinators,
-    workspaceId: resolvedWorkspaceId,
+    workspaceId: listWorkspaceId,
     contentSessions: projectData.contentSessions,
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
     queued: (s: SessionListItem) => isSessionQueued(s),
-  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
+  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, listWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
     () => openFolder && listByTag
@@ -6263,6 +6271,7 @@ export function WorkspaceView({
     QUEUED_NOTICE_DELAY_MS,
     queuedNoticeScope,
   );
+  const waitError = selectedStartingSession?.queuedReason === 'runner_offline' ? 'session.waiting-to-resume' : undefined;
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
   // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
@@ -7973,8 +7982,8 @@ export function WorkspaceView({
   const firstReadsInFlight = useFirstReadsInFlight();
   const loadsInFlight = useLoadsInFlight();
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
-  // The strips docked above the composer appear together, and with the conversation when it is held:
-  // one adjustment of its height at most, not one for each strip.
+  // The strips docked above the composer appear together, and in the same frame as the conversation
+  // however it was opened: drawn after it, they took their height from a conversation already read.
   const stripsSessionId = selectedId && !selectedTrashed ? selectedId : null;
   const stripsHeld = useStripsHeld({
     sessionId: stripsSessionId,
@@ -7985,17 +7994,29 @@ export function WorkspaceView({
           sessionBackgroundQuery(stripsSessionId).queryKey,
           sessionCreatedTasksQuery(stripsSessionId).queryKey,
           sessionSandboxesKey(stripsSessionId),
+          // The decisions bar, and a coordinator's strip of what its project is waiting on.
+          pendingDecisionsQuery(stripsSessionId).queryKey,
+          ...(coordinatedProjectId
+            ? [projectOpenItemsQuery(coordinatedProjectId).queryKey, pendingCriteriaDecisionsQuery(coordinatedProjectId).queryKey]
+            : []),
         ]
       : [],
     ready: !!stripsSessionId && subagentRunsKnown(stripsSessionId),
   });
-  const revealHeld = useRevealHeld({
+  const coldHeld = useRevealHeld({
     sessionId: selectedId ?? null,
     seeding: !!selectedId && eventsSessionId === selectedId && seeding,
     landed: transcriptLanded,
     eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
     pending: settling || stripsHeld || firstReadsInFlight || loadsInFlight,
   });
+  const waitsForStrips = useWaitsForStrips({
+    sessionId: selectedId ?? null,
+    landed: transcriptLanded,
+    hasRows: transcriptEvents.length > 0,
+    stripsHeld,
+  });
+  const revealHeld = coldHeld || waitsForStrips;
   const stripsHidden = stripsHeld || revealHeld || (!!stripsSessionId && seeding);
   // They take their height from the conversation: put it back where it stood in the same commit.
   useLayoutEffect(() => {
@@ -10073,16 +10094,19 @@ export function WorkspaceView({
       const key = `pending:${clientRequestId}`;
       // No model connected and the trial offered: an account that accepted it once goes straight onto it; one
       // that has not holds the message under the card ('Not sent yet'), which sends it.
+      // First run's Use a free model for now, pressed in this browser, is the card's press made ahead (board
+      // guide-in-ask/05 part 4): the message goes on the trial and carries the acceptance.
       const trial = trialOffer && trialEligibility.data
-        ? { model: trialOffer.id, consented: trialEligibility.data.consented }
+        ? { model: trialOffer.id, consented: trialEligibility.data.consented, chosen: readModelStepChoice(me.data?.id) === 'free' }
         : null;
       const pendingVars: ComposerSendVars = {
         ...vars,
         clientRequestId,
         pendingKey: key,
         ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
+        ...(trial && !trial.consented && trial.chosen ? { freeTrial: { model: trial.model, consent: true } } : {}),
       };
-      const holds = !!trial && !trial.consented;
+      const holds = !!trial && !trial.consented && !trial.chosen;
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,
@@ -14649,7 +14673,9 @@ export function WorkspaceView({
             nobody sent. One line until it is asked to be more. */}
         {/* What waits on the reader goes in the top capsule now (the line); the one fold it has
             left, the submissions this session is the one to fix, stays a bar of its own here. */}
-        {selectedId && !selectedTrashed && !isMobile && decisionStrip('fold')}
+        {selectedId && !selectedTrashed && !isMobile && (
+          <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>{decisionStrip('fold')}</div>
+        )}
 
 
         <div className="workspace-scroll-wrap">
@@ -14665,6 +14691,7 @@ export function WorkspaceView({
               </div>
             )}
             <div className={`workspace-sessions${revealHeld ? ' reveal-held' : ''}`} ref={scrollRef}>
+              <GuideSession.Provider value={selectedId}>
               <TranslationCtx.Provider value={translationActions}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
@@ -14689,7 +14716,7 @@ export function WorkspaceView({
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
-                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
+                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state" data-help-error={waitError}>
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
                     <span />
@@ -14714,6 +14741,7 @@ export function WorkspaceView({
                       </>
                     )
                   )}
+                  <HelpForError error={waitError} />
                 </div>
               )}
               {placeholder === 'starting' && showStartingNotice && !neverStarted && !scheduleRunCard && (
@@ -14960,7 +14988,8 @@ export function WorkspaceView({
                     </div>
                     {startAnywayAction}
                   </div>
-                ) : <div className="chat-note chat-slot-wait">
+                ) : <div className="chat-note chat-slot-wait" data-help-error={waitError}>
+                  <HelpForError error={waitError} />
                   <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
                   <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
@@ -15124,6 +15153,7 @@ export function WorkspaceView({
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
               </TranslationCtx.Provider>
+              </GuideSession.Provider>
             </div>
             </>
           ) : setupCardPage ? (
@@ -15234,6 +15264,7 @@ export function WorkspaceView({
           rows={pendingTrayRows}
           note={selectedEngine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null}
         />
+        <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {selectedId && coordinatorWaitingMode && (
           <CoordinatorWaitingStrip
             key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
@@ -15289,7 +15320,6 @@ export function WorkspaceView({
           machine={runnerShownName}
           signInEngines={installedLogins(runner.engines)}
         />
-        <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {/* What this session is waiting on: live watches it observes. A watch waits on the server,
             not in a process, so it gets its own strip rather than a row in the tray below
             (docs/watch-contract.md §9.2). Hidden when there are none. */}

@@ -2861,7 +2861,7 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
+              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -2918,11 +2918,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">Most popular</span>
+                  <span className="home-tag home-tag--live">First month $1</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$15</strong>
-                  <span>/ month</span>
+                  <strong>$1</strong>
+                  <span>first month · then $15 / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -2960,7 +2960,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Start with Pro
+                  Try Pro for $1
                 </Link>
               </div>
             </article>
@@ -3034,8 +3034,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed
-            per minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
+            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

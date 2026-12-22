@@ -364,6 +364,7 @@ beforeEach(() => {
       listingCalls.push(path);
       return reply(answerListing(listingRules, rows, folders, path));
     }
+    if (path.startsWith('/sessions/project-placement?')) return reply({ projects: [] });
     if (path.startsWith('/sessions/')) {
       if (path.includes('/events/page')) return reply({ events: [], hasMore: false });
       if (path.includes('/diff')) return reply({ files: [] });
@@ -699,6 +700,71 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(NOTES.id));
     // Loose one was open on the right, so completing a non-open folder row leaves Loose one open.
     expect(location).toBe(`/sessions/${LOOSE.id}`);
+  });
+
+  it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
+    const DEPLOY_PROJECT_ID = pid(960);
+    const VM_PROJECT_ID = pid(961);
+    const deployCoord = row(962, 'Orbit Cloud deploys', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-03T06:00:00Z',
+      lastTurnAt: '2026-10-03T06:00:00Z',
+      pendingApprovals: 1,
+      waitingKind: 'START_REQUEST',
+      projectId: DEPLOY_PROJECT_ID,
+      projectTitle: 'Orbit Cloud deploys',
+      projectMembership: {
+        projectId: DEPLOY_PROJECT_ID,
+        projectTitle: 'Orbit Cloud deploys',
+        projectStatus: 'OPEN',
+        role: 'COORDINATOR',
+      },
+    });
+    const vmCoord = row(963, 'Cloud runner microVMs', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-03T07:00:00Z',
+      lastTurnAt: '2026-10-03T07:00:00Z',
+      pendingApprovals: 0,
+      projectId: VM_PROJECT_ID,
+      projectTitle: 'Cloud runner microVMs',
+      projectMembership: {
+        projectId: VM_PROJECT_ID,
+        projectTitle: 'Cloud runner microVMs',
+        projectStatus: 'OPEN',
+        role: 'COORDINATOR',
+      },
+    });
+    const plainChild = row(964, 'FUSE notes', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-02T06:00:00Z',
+      lastTurnAt: '2026-10-02T06:00:00Z',
+    });
+    rows = [LOOSE, deployCoord, vmCoord, plainChild, CURSOR];
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']));
+
+    // Hold GET /sessions/:id pending for the clicked folder row so the intermediate render while
+    // detailForSelected is null stays observable (selectedFromList misses sessions inside folders).
+    let releaseDetail!: (value: unknown) => void;
+    const pendingDetail = new Promise((resolve) => {
+      releaseDetail = resolve;
+    });
+    const baseGetSession = vi.mocked(apiModule.getSession).getMockImplementation()!;
+    vi.mocked(apiModule.getSession).mockImplementation((id: string) =>
+      id === plainChild.id ? (pendingDetail as Promise<never>) : baseGetSession(id),
+    );
+
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[2], 'FUSE notes');
+    await until(() => expect(location).toBe(`/sessions/${plainChild.id}`));
+    expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']);
+    expect(
+      mounted().querySelector('.session-folder-preview .session-row .session-project-status.needs-you'),
+    ).toBeTruthy();
+
+    releaseDetail(plainChild);
+    await settle();
+    expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']);
   });
 });
 

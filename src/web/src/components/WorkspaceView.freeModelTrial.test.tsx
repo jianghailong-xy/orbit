@@ -355,6 +355,26 @@ describe('the free-model card on a first message', { timeout: 60_000 }, () => {
     await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
   });
 
+  it("first run's Use a free model for now, pressed in this browser, sends the first message on the trial with consent", async () => {
+    const stored: Record<string, string> = { 'orbit.firstRun.modelStep.user-1': 'free' };
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} });
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(card()).toBeNull();
+    expect(createMock.mock.calls[0][0]).toMatchObject({ prompt: WORDS, model: FREE, freeTrial: true, freeTrialConsent: true });
+  });
+
+  it("another account's first-run choice in this browser pre-selects nothing: the card asks", async () => {
+    const stored: Record<string, string> = { 'orbit.firstRun.modelStep.someone-else': 'free' };
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: () => {}, removeItem: () => {} });
+    await sendFirstMessage();
+
+    await waitForUi(() => expect(card()).not.toBeNull());
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   it('never shows the card to an owner who is not offered the trial, and sends as today', async () => {
     eligibility = { eligible: false, reason: 'ENGINE_SIGNED_IN', consented: false };
     createMock.mockResolvedValue({ id: NEW_SESSION });

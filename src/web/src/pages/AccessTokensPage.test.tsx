@@ -239,7 +239,7 @@ afterEach(async () => {
 });
 
 describe('Settings → Access tokens', { timeout: 60_000 }, () => {
-  it('lists each active token: what it can do and where, its expiry — Never expires marked — its last use and how it was made', async () => {
+  it('lists active tokens and renders token.invalid only for revoked and expired rows', async () => {
     serve([CI, LAPTOP, OLD, LAPSED]);
     await open();
 
@@ -275,13 +275,18 @@ describe('Settings → Access tokens', { timeout: 60_000 }, () => {
     const address = [...page().querySelectorAll('.access-token-sub')].find((line) => line.textContent === '203.0.113.7');
     expect(await hoverTooltip(address!)).toBe('orbit-cli/0.1.220');
 
+    expect(page().querySelector('tr[data-help-error]')).toBeNull();
     await click(page().querySelectorAll('[role="tab"]')[1], 'Revoked & expired');
+    for (const row of tokenRows()) {
+      expect(row.getAttribute('data-help-error')).toBe('token.invalid');
+      expect(row.querySelector('[data-help-article="access-tokens"]')).not.toBeNull();
+    }
     expect(rows().map((row) => [row[0], row[3], row.length])).toEqual([
-      [`Old cronorbit_pat_…${OLD.tokenHint}`, `Revoked by an administrator ${fullDate(OLD.revokedAt!)}`, 7],
-      [`Demoorbit_pat_…${LAPSED.tokenHint}`, `Expired ${fullDate(LAPSED.expiresAt!)}`, 7],
+      [`Old cronorbit_pat_…${OLD.tokenHint}`, `Revoked by an administrator ${fullDate(OLD.revokedAt!)} Learn more →`, 7],
+      [`Demoorbit_pat_…${LAPSED.tokenHint}`, `Expired ${fullDate(LAPSED.expiresAt!)} Learn more →`, 7],
     ]);
     // A token that no longer works has nothing to revoke.
-    expect(tokenRows().flatMap((row) => [...row.querySelectorAll('button')])).toHaveLength(0);
+    expect(tokenRows().flatMap((row) => [...row.querySelectorAll('button:not(.help-learn-more)')])).toHaveLength(0);
   });
 
   it('issues a token and shows it once — in full, beside Copy and why to copy it now — never in the list, and gone once dismissed', async () => {
@@ -445,6 +450,6 @@ describe('Settings → Access tokens', { timeout: 60_000 }, () => {
     );
     expect(rows().map((row) => row[0])).toEqual([`Laptop scriptorbit_pat_…${LAPTOP.tokenHint}`]);
     await click(page().querySelectorAll('[role="tab"]')[1], 'Revoked & expired');
-    expect(rows().map((row) => row[3].replace(/ \w{3} \d+, \d{4}$/, ''))).toEqual(['Revoked']);
+    expect(page().querySelector('.access-token-ended-line')?.textContent).toBe(`Revoked ${fullDate(stored.find((t) => t.id === CI.id)!.revokedAt!)} Learn more →`);
   });
 });

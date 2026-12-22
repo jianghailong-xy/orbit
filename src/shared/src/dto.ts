@@ -35,6 +35,7 @@ import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managed
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -1973,6 +1974,10 @@ export interface RunnerHeartbeatResponse {
    *  (docs/first-workspace-contract.md §2.3). Present only on the heartbeat that hands it over, once;
    *  absent on older control planes, and whenever nobody is asking. */
   dirProbeRequest?: DirProbeCommand;
+  /** The guide's named checks to run and redact on the machine, answered via POST /runner/guide-probe-result
+   *  (docs/guide-in-ask-design.md §4.4). Present only on the heartbeat that hands a collection over, once, and
+   *  only to a process that declared guide-probe/v1. */
+  guideProbeRequest?: GuideProbeCommand;
   /** Integration jobs this runner has just claimed: the platform's own git work, putting a task's
    *  branch onto its project's integration line
    *  (docs/project-integration-line-contract.md §2.3 J-T2). Sent only to a process that declared
@@ -6419,8 +6424,13 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2307). */
+  /** True while the owner's approval waits for the serial line to free (2307). */
   approvalQueued?: boolean;
+  /**
+   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
+   * line to free (2354). Absent otherwise.
+   */
+  landingQueued?: true;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */
