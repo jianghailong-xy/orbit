@@ -409,7 +409,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			}
 		} else {
 			// Attachments are saved as files and named in the prompt; PI's read tool opens images too.
-			text, refs := prepareTextOnlyPrompt(p.ctx, p.t, job, resp, shellContext)
+			text, refs := prepareTextOnlyPrompt(p.ctx, p.t, job, resp, shellContext, p.emit)
 			shellContext = nil
 			if len(refs) > 0 {
 				userEvent["attachments"] = refs
