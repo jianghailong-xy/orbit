@@ -55,7 +55,11 @@ func newFakeTart(t *testing.T) *fakeTart {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		// A child that another test forks now would hold the script open for writing, and it could not run (ETXTBSY).
+		syscall.ForkLock.RLock()
+		err := os.WriteFile(path, []byte(content), 0o755)
+		syscall.ForkLock.RUnlock()
+		if err != nil {
 			t.Fatal(err)
 		}
 		return path
