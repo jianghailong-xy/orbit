@@ -9,7 +9,7 @@ Agent 需要一个模型来思考。有两种方式给它模型，而且可以�
 
 使用你已经付费的方案。你在运行 Agent 的机器上登录，登录状态留在那台机器上。
 
-1. 在欢迎卡片上，第 2 步是 **A model to think with**。之后，在 **Settings → Machines** 下打开那台机器。
+1. 在“Getting started”页面上，第 1 步是 **A model to think with**。之后，在 **Settings → Machines** 下打开那台机器。
 2. 选择引擎：Claude 选 **Claude Code**，ChatGPT 选 **Codex**。
 3. 按 **Sign in**，按供应商的登录页面操作。
 4. 该引擎所在行会变成 **Signed in**。

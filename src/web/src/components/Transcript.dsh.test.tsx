@@ -63,6 +63,7 @@ describe('DeepSeek Harness transcript', () => {
     expect(missing).toContain('Retry — re-send my last message</button>');
 
     const invalid = render([{ seq: 1, type: 'error', payload: { message: 'dsh session/prompt (-32603): Invalid API key' } }]);
+    expect(invalid).toContain('data-help-error="provider.key-invalid"');
     expect(invalid).toContain('DeepSeek rejected this API key');
     // Which of the DeepSeek keys, by its own name; and no longer the claim that connecting checks nothing.
     expect(invalid).toContain('Update the DeepSeek key “DeepSeek 2” on the Machines &amp; models page, then send your message again.');
@@ -80,10 +81,12 @@ describe('DeepSeek Harness transcript', () => {
     ]);
     expect(old).toContain('Waiting for a newer runner');
     expect(old).toContain('HPC runs Orbit runner 0.1.209');
-    expect(old).not.toContain('</button>');
+    expect(old).toContain('data-help-error="runner.outdated"');
+    expect(old.match(/<button[^>]*>.*?<\/button>/g)).toEqual([expect.stringContaining('Learn more')]);
 
     const missing = render([{ seq: 1, type: 'error', payload: { message: 'DSH_NOT_INSTALLED: DeepSeek Harness 0.2.0-rc.2 is not installed in Orbit&#x27;s version directory' } }]);
     expect(missing).toContain('DeepSeek Harness isn&#x27;t installed on HPC');
+    expect(missing).toContain('data-help-error="engine.not-installed"');
     expect(missing).toContain('Install</button>');
 
     const platform = render([{ seq: 1, type: 'error', payload: { message: 'DSH_PLATFORM_UNSUPPORTED: darwin/arm64' } }]);
