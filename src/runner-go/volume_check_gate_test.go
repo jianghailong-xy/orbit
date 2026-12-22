@@ -94,6 +94,7 @@ func setupInBackground(job *ClaimedSession, baseDir string) <-chan string {
 // A reclaimed session's checkout is usable once its own repository and checkouts have been checked, while the check
 // of every other checkout on the volume is still held back; the rest of the volume is checked, and summed up, after.
 func TestVolumeCheckLetsAReclaimedSessionUseItsCheckoutBeforeTheWholeScanEnds(t *testing.T) {
+	standOnFocusedProcessTable(t)
 	withManagedInstance(t, "4", testManagedPodUID)
 	v := newManagedVolume(t)
 	recordVolumeSyncs(t)
@@ -137,6 +138,7 @@ func TestVolumeCheckLetsAReclaimedSessionUseItsCheckoutBeforeTheWholeScanEnds(t 
 // A reclaimed session whose own checkout needs repair (a stale index.lock, an empty branch) still waits for that repair
 // before it uses the checkout, and only for that; a damaged checkout elsewhere on the volume is still reported.
 func TestVolumeCheckHoldsAReclaimedSessionUntilItsOwnCheckoutIsRepaired(t *testing.T) {
+	standOnFocusedProcessTable(t)
 	withManagedInstance(t, "4", testManagedPodUID)
 	v := newManagedVolume(t)
 	recordVolumeSyncs(t)
@@ -168,7 +170,7 @@ func TestVolumeCheckHoldsAReclaimedSessionUntilItsOwnCheckoutIsRepaired(t *testi
 		var dir string
 		select {
 		case dir = <-made:
-		case <-time.After(60 * time.Second):
+		case <-time.After(10 * time.Second):
 			releaseRest()
 			<-made
 			t.Fatal("the session's checkout waited for the check of every other checkout once its own was repaired")
