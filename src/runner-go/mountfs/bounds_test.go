@@ -92,7 +92,9 @@ func TestMountBounds(t *testing.T) {
 		d := daemon(t, Config{})
 		d.s.lim.fsync.debt(fsyncBurst + 2)
 		start := time.Now()
-		d.ask(OpFsyncdir, RequestBody{}, OK)
+		// A missing directory still draws from the fsync bucket, but avoids
+		// measuring the host filesystem's flush latency.
+		d.ask(OpFsyncdir, RequestBody{Path: Path{"missing"}}, ENOENT)
 		if time.Since(start) < 90*time.Millisecond {
 			t.Fatal("fsync bypassed its bucket")
 		}

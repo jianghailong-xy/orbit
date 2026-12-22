@@ -67,7 +67,7 @@ export class AccountsService {
 
   /**
    * The accounts `userId` is in, their own first. `waitingCount` is the number of conversations there that need an
-   * answer and that they see, the app badge's own count; nothing waits on a VIEWER, who can answer none.
+   * answer of theirs, which the app's badge adds up; nothing waits on a VIEWER, who can answer none.
    */
   async list(userId: string) {
     const rows = await this.prisma.accountMember.findMany({
@@ -240,6 +240,7 @@ export class AccountsService {
       await record(tx, actorId, 'team.role_changed', { accountId, userId, from: team.target!, to: role });
     }, loggedRetry(this.log, 'accounts.changeRole'));
     this.memberships.changed(userId);
+    this.push.scheduleBadgeSync(accountId);
     return { userId, role };
   }
 
@@ -378,6 +379,7 @@ export class AccountsService {
       await record(tx, actorId, 'team.member_removed', { accountId, userId });
     }, loggedRetry(this.log, 'accounts.removeMember'));
     this.memberships.changed(userId);
+    this.push.scheduleBadgeSync(accountId);
     return { userId, removed: true };
   }
 
@@ -388,6 +390,7 @@ export class AccountsService {
       await record(tx, userId, 'team.left', { accountId });
     }, loggedRetry(this.log, 'accounts.leave'));
     this.memberships.changed(userId);
+    this.push.scheduleBadgeSync(accountId);
     return { accountId, left: true };
   }
 

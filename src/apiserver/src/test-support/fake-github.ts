@@ -72,6 +72,8 @@ export class FakeGithub {
   readonly installationTokenRequests: Array<{ installationId: number; repositoryIds: unknown; permissions: unknown }> = [];
   /** Every installation token handed out. */
   readonly installationTokens: string[] = [];
+  /** What each installation token reaches: the repositories it was minted for, while the installation covers them. */
+  private readonly installationGrants = new Map<string, { installation: FakeInstallation; ids: unknown[] }>();
   /** How long an installation token lives, in seconds: GitHub's hour unless a spec says otherwise. */
   installationTokenLifetime = 3600;
   /** Installations removed from their account on GitHub: a token for one is 404. */
@@ -132,6 +134,13 @@ export class FakeGithub {
       this.revoked.push(token);
       return new Response(null, { status: 204 });
     }
+    const byId = /^\/repositories\/(\d+)$/.exec(url.pathname);
+    const grant = auth.startsWith('Bearer ') ? this.installationGrants.get(auth.slice(7)) : undefined;
+    if (method === 'GET' && byId && grant) {
+      const found = grant.ids.includes(Number(byId[1])) ? grant.installation.repos.find((r) => r.id === Number(byId[1])) : undefined;
+      if (!found || this.uninstalled.has(grant.installation.id)) return json(404, { message: 'Not Found' });
+      return json(200, { id: found.id, full_name: found.fullName, private: found.private, default_branch: found.defaultBranch });
+    }
     const held = auth.startsWith('Bearer ') ? this.tokens.get(auth.slice(7)) : undefined;
     if (!held || held.expiresAt <= Date.now()) return json(401, { message: 'Bad credentials' });
     const user = held.user;
@@ -184,6 +193,7 @@ export class FakeGithub {
     }
     const token = `ghs_${randomBytes(18).toString('hex')}`;
     this.installationTokens.push(token);
+    this.installationGrants.set(token, { installation, ids });
     return json(201, {
       token,
       expires_at: new Date(Date.now() + this.installationTokenLifetime * 1000).toISOString(),

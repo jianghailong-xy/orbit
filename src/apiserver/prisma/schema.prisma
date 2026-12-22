@@ -311,6 +311,7 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
   createdSessions  Session[]         @relation("SessionCreator")
@@ -1884,6 +1885,8 @@ model Workspace {
   feishuAppDefaults FeishuApp[] @relation("FeishuAppDefaultWorkspace")
   /// The Feishu app whose sessions other people start open here (migration 1140, docs/feishu-bot-design.md §14).
   feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
+  // The members whose sessions, started in a direct message to their team's bot, open here (2370).
+  feishuMemberDefaults FeishuMember[]
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
   /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
@@ -11126,9 +11129,34 @@ model FeishuApp {
   messages           FeishuMessage[]
   threads            FeishuThread[]
   outbox             FeishuOutbox[]
+  members            FeishuMember[]
 
   @@index([openWorkspaceId], map: "feishu_app_open_workspace_id_idx")
   @@map("feishu_app")
+}
+
+/// Whose Feishu identity an open_id is in a team's app (docs/team-design.md §8.2, migration 2370): the member an event
+/// from it acts as. Written when the member sends their code to the bot (feishu/feishu-owner.service.ts) and read only
+/// through feishu/feishu-member.ts, which also asks whether they are still in the team. A personal account's app has
+/// none: its one identity is `FeishuApp.ownerOpenId`.
+model FeishuMember {
+  appId              String     @map("app_id")
+  app                FeishuApp  @relation(fields: [appId], references: [appId], onDelete: Cascade, onUpdate: Cascade, map: "feishu_member_app_id_fkey")
+  openId             String     @map("open_id")
+  userId             String     @map("user_id") @db.Uuid
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade, map: "feishu_member_user_id_fkey")
+  /// Read when they connected, for display only.
+  name               String?
+  /// Where a session they start in a direct message opens; NULL is the app's own default.
+  defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
+  defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "feishu_member_default_workspace_id_fkey")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([appId, openId])
+  @@unique([appId, userId], map: "feishu_member_app_id_user_id_key")
+  @@index([userId], map: "feishu_member_user_id_idx")
+  @@index([defaultWorkspaceId], map: "feishu_member_default_workspace_id_idx")
+  @@map("feishu_member")
 }
 
 /// One group chat of an account's Feishu app, connected to Orbit (docs/feishu-bot-design.md §8.1, §8.3, migration 0496):
@@ -11190,6 +11218,9 @@ model FeishuConnectCode {
   id        String   @id @default(uuid(7)) @db.Uuid
   ownerId   String   @map("owner_id") @db.Uuid
   owner     Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_connect_code_owner_id_fkey")
+  /// Who generated it: in a team, the member whoever sends it becomes (2370). No foreign key: their place in the team is
+  /// read when the code is used. NULL only from the release before.
+  userId    String?  @map("user_id") @db.Uuid
   /// Hex SHA-256 of the code as typed, upper-cased.
   codeHash  String   @unique(map: "feishu_connect_code_code_hash_key") @map("code_hash")
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)

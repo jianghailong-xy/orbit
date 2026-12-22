@@ -4117,13 +4117,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2363 drops one CHECK of the preserved ledger `task_legacy_evidence_import`: that the person who imported a comment
       // is the task's owner, which in a team is no person. Its rows, columns, keys and append-only trigger are as they were.
       '2363_legacy_evidence_importer',
+      // 2370 creates `feishu_member`, which member of a team a Feishu open_id is, and gives `feishu_connect_code` the
+      // person who generated it. Neither table names a task, a judgment, a verification or an acceptance object, and it
+      // adds no trigger and writes no row.
+      '2370_feishu_member',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
       // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
       // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
       // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
-      '2376_member_work_visibility'],
+      '2376_member_work_visibility',
+      // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
+      // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2380_owner_account_help_ask_probe'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

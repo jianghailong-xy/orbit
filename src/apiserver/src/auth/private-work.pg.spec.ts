@@ -217,6 +217,7 @@ test("search, counts and the realtime streams say nothing of another member's pr
     });
     for (const [name, who] of others) assert.deepEqual(await found(who, TITLED, 'team'), { sessions: [1, `${TITLED} session`], ...titled }, name);
     const shared = await counted(m);
+    // The requests and responsibilities stay with O, so sharing changes none of M's Mine badge counts.
     for (const path of TELLING) assert.equal(shared[path], before[0][path], path);
   });
 

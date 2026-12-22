@@ -33,6 +33,7 @@ type mountNode struct {
 	pinIno         bool          // keep n.ino as st_ino even after runner assigns Gen.ID.Ino
 	pendingErr     unix.Errno    // runner refusal errno to surface at next fsync/close
 	put            *journalEntry // W4: this new file's open put in the journal (mount_batch.go)
+	bulk           *mountRPC     // the BULKREAD bringing this file, until its result arrives (bulkAsk)
 	// seenAt is when the runner's last reply describing this node arrived (LOOKUP, GETATTR, OPEN or
 	// its parent's LISTDIR); listedAt is when a whole LISTDIR of this directory last arrived, and is
 	// cleared when anything else removes a child. In the `.git` view they answer lookups and

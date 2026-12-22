@@ -1649,7 +1649,7 @@ export class SessionsService {
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
-    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
+    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential, opts?.requestedById);
     if (dto.machineId != null) {
       if (typeof dto.machineId !== 'string' || !dto.machineId.trim()) throw new BadRequestException('invalid machineId');
       if (!dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
@@ -2160,6 +2160,7 @@ export class SessionsService {
     ownerId: string,
     dto: CreateSessionDto,
     credential: AuthCredential | undefined,
+    personId: string | undefined,
   ): Promise<NewWorkspaceTarget> {
     const ask = readNewWorkspace(dto.newWorkspace, dto);
     if (credential?.kind === 'PAT' && !credential.scopes.includes('workspaces:write')) {
@@ -2177,7 +2178,7 @@ export class SessionsService {
     if (ask.workDir !== undefined) {
       return { runnerId: runner.id, workDir: ask.workDir, name: folderNameOf(ask.workDir), autoCreateWorkDir: false };
     }
-    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github);
+    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github, personId);
     return {
       runnerId: runner.id,
       workDir: newFolderWorkDirOn(runner, ask.newFolder),
@@ -2199,11 +2200,13 @@ export class SessionsService {
     ownerId: string,
     runner: { id: string } & NewWorkspaceRunner,
     ask: NewWorkspaceGithubAsk,
+    /** Who is asking: a repository is picked from what their own GitHub connection sees (docs/team-design.md §8.2). */
+    personId = ownerId,
   ): Promise<NewWorkspaceTarget> {
     if (!this.githubConnections) {
       throw new ConflictException({ code: 'GITHUB_NOT_CONNECTED', message: 'Connect GitHub in Settings → Integrations first.' });
     }
-    const repo = await this.githubConnections.reachableRepository(ownerId, ask.repoId, { fresh: true });
+    const repo = await this.githubConnections.reachableRepository(personId, ask.repoId, { fresh: true });
     if (!repo) {
       throw new ForbiddenException({
         code: 'GITHUB_REPO_FORBIDDEN',
@@ -12016,6 +12019,8 @@ export class SessionsService {
     approvalId: string,
     dto: ApprovalDecisionRequest,
     credential?: AuthCredential,
+    /** Who a Feishu card's decision is by: in a team, the member its open_id maps to (docs/team-design.md §8.2). */
+    actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
     if (feishu && (dto.rememberRules !== undefined || dto.startAfterCreate !== undefined)) {
@@ -12130,7 +12135,7 @@ export class SessionsService {
           dto.behavior === 'allow' && !checkOnlyRules && rememberRules?.length
             ? (rememberRules as unknown as Prisma.InputJsonValue)
             : Prisma.DbNull,
-        decidedById: ownerId,
+        decidedById: actorId,
         decidedCredentialKind: credential?.kind ?? null,
         decidedFeishuOpenId: feishu?.openId ?? null,
         decidedFeishuMessageId: feishu?.messageId ?? null,
@@ -12140,7 +12145,7 @@ export class SessionsService {
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
-            actorId: ownerId,
+            actorId,
             type: 'feishu.approval.decided',
             credentialKind: 'FEISHU',
             payload: {

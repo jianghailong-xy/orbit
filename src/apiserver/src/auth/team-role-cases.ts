@@ -45,12 +45,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'DELETE /integrations/feishu/chats/:id',
     'PATCH /integrations/feishu/chats/:id',
     'POST /integrations/feishu/chats/confirm',
-    'POST /integrations/feishu/connect-codes',
-    'DELETE /integrations/feishu/owner',
     'POST /integrations/feishu/setup-sessions/:userCode/approve',
     'POST /integrations/feishu/setup-sessions/:userCode/deny',
-    'POST /integrations/feishu/test',
-    'DELETE /integrations/github',
     'POST /managed-runner/delete',
     'POST /managed-runner/ensure',
     'POST /managed-runner/retry',
@@ -186,6 +182,9 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/checks/:checkId/send',
     'POST /help/ask/:id/checks/:checkId/discard',
     'POST /help/ask/:id/actions/:actionId/dismiss',
+    'POST /integrations/feishu/connect-codes',
+    'DELETE /integrations/feishu/owner',
+    'POST /integrations/feishu/test',
     'POST /owner-requests/:id/apply-landing-policy',
     'POST /owner-requests/:id/create-wiki',
     'POST /owner-requests/:id/decline',
@@ -396,6 +395,12 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
     why: 'a viewer comments on shared work (docs/team-design.md §4); one that mentions an agent starts its work, and is refused in the controller',
     routes: [
       'POST /tasks/:id/comments',
+    ],
+  },
+  {
+    why: "a person's GitHub connection is their own whatever account they ask in, and this ends theirs (docs/team-design.md §8.2)",
+    routes: [
+      'DELETE /integrations/github',
     ],
   },
   {

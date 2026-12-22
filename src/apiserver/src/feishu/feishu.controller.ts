@@ -22,6 +22,9 @@ import { TeamRole } from '../auth/team-role';
  * The group routes (§8.1): reading them is the account's (ACCOUNT); connecting a group, changing and removing one are
  * the owner channel's (OWNER_INTERACTIVE, auth/pat-owner-channel-routes.ts), since they let people in a group start
  * agents on the account's machines. So is who can use the bot (§14.1), for the same reason.
+ *
+ * In a team the app is the ADMINs' to connect and change, and each member connects and disconnects their own Feishu
+ * account (docs/team-design.md §8.2).
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('ACCOUNT')
@@ -37,10 +40,10 @@ export class FeishuController {
 
   /** The administrators' switch, and the account's app (null while it has none). */
   @Get()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async read(@CurrentUser() user: AuthUser) {
     const [integration, ready] = await Promise.all([
-      this.apps.integration(user.ownerId),
+      this.apps.integration(user.ownerId, user.actorId),
       this.agentSetup.isReady(user.ownerId),
     ]);
     return ready ? { ...integration, agentSetupReady: true } : integration;
@@ -62,53 +65,56 @@ export class FeishuController {
 
   /** Connect an app, or replace the one connected: saved only once Feishu traded the credentials for a token. */
   @Put()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   connect(@CurrentUser() user: AuthUser, @Body() dto: ConnectFeishuAppDto) {
-    return this.apps.connect(user.ownerId, dto);
+    return this.apps.connect(user.ownerId, dto, user.actorId);
   }
 
   /** The app's own switch, how much its alert cards carry, and the default workspace of its direct messages. */
   @Patch()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   change(@CurrentUser() user: AuthUser, @Body() dto: ChangeFeishuAppDto) {
-    return this.apps.change(user.ownerId, dto);
+    return this.apps.change(user.ownerId, dto, user.actorId);
   }
 
   /** Who can use the bot, and what the sessions other people start run with (§14.1). */
   @Put('access')
   @PatForbidden('OWNER_INTERACTIVE')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   saveAccess(@CurrentUser() user: AuthUser, @Body() dto: SaveFeishuAccessDto) {
-    return this.apps.saveAccess(user.ownerId, dto);
+    return this.apps.saveAccess(user.ownerId, dto, user.actorId);
   }
 
   /** Remove the app. */
   @Delete()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   remove(@CurrentUser() user: AuthUser) {
-    return this.apps.remove(user.ownerId);
+    return this.apps.remove(user.ownerId, user.actorId);
   }
 
   /** A one-time code that makes whoever sends it to the bot in a direct message the app's owner (§5.1). */
   @Post('connect-codes')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   connectCode(@CurrentUser() user: AuthUser) {
-    return this.owner.createCode(user.ownerId);
+    return this.owner.createCode(user.ownerId, user.actorId);
   }
 
   /** Nobody is the owner any more: alerts stop, and the app stays connected (§5.2). */
   @Delete('owner')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   disconnectOwner(@CurrentUser() user: AuthUser) {
-    return this.owner.disconnect(user.ownerId);
+    return this.owner.disconnect(user.ownerId, user.actorId);
   }
 
   /** One test message to the owner; 409 while there is none. */
   @Post('test')
+  @TeamRole('MEMBER')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   sendTest(@CurrentUser() user: AuthUser) {
-    return this.owner.sendTest(user.ownerId);
+    return this.owner.sendTest(user.ownerId, user.actorId);
   }
 
   /**
@@ -116,17 +122,17 @@ export class FeishuController {
    * connect, while it works (§8.1).
    */
   @Get('chats')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   chatRoutes(@CurrentUser() user: AuthUser, @Query('ticket') ticket?: string) {
-    return this.chats.list(user.ownerId, typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined);
+    return this.chats.list(user.ownerId, typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined, user.actorId);
   }
 
   /** Connect the group a ticket names with the owner's choices: once per ticket. */
   @Post('chats/confirm')
   @PatForbidden('OWNER_INTERACTIVE')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   confirmChat(@CurrentUser() user: AuthUser, @Body() dto: ConfirmFeishuChatDto) {
-    return this.chats.confirm(user.ownerId, dto);
+    return this.chats.confirm(user.ownerId, dto, user.actorId);
   }
 
   /** Switch a group off or on, or change what a connected one was confirmed with. */

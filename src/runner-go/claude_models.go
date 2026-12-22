@@ -137,6 +137,7 @@ func fetchClaudeModelCapabilities(ctx context.Context, dir, model, settings stri
 		model,
 		"/fast",
 	)
+	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = claudeQuietEnv(nil, nil)
 	out, err := cmd.Output()
@@ -254,6 +255,7 @@ func fetchClaudeContextWindow(ctx context.Context, dir, model string) int {
 		model,
 		"/context",
 	)
+	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = claudeQuietEnv(nil, nil)
 	out, err := cmd.CombinedOutput()
@@ -305,6 +307,7 @@ func resolveClaudeModelName(ctx context.Context, dir, alias string) (string, err
 		"user",
 		"/model "+alias,
 	)
+	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = claudeQuietEnv(nil, nil)
 	out, err := cmd.CombinedOutput()

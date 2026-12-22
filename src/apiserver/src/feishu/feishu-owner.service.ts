@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
 import { BadGatewayException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { AccountRole } from '@prisma/client';
 import {
   FEISHU_CONNECT_CODE_LENGTH,
   FEISHU_CONNECT_CODE_TTL_MINUTES,
@@ -18,6 +19,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { FeishuAppService } from './feishu-app.service';
+import { feishuOpenIdOf, feishuRoleOf } from './feishu-member';
 import type { FeishuAppCredentials } from './feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from './feishu-outbound';
 
@@ -43,6 +45,14 @@ export const FEISHU_OWNER_REPLIES = {
   noOwner: "This bot isn't set up yet.",
   /** The toast for a click on a card by someone other than the owner, e.g. on a forwarded card (§7.4). */
   strangerCard: 'Only the owner of this bot can answer this card.',
+  /** In a team (docs/team-design.md §8.2): the code made its sender the member who generated it. */
+  memberConnected: "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.",
+  memberDisconnected:
+    'Your Feishu account is no longer connected. This bot stops sending you alerts and takes no more requests from you. To connect again, generate a new code in Orbit.',
+  /** A message to a team's bot from an open_id that maps to no member. Anyone may read it, so it names no Orbit (§15.1). */
+  unmapped: "This bot doesn't know who you are, so nothing was done. Ask whoever runs it how to connect your Feishu account.",
+  /** The toast for a click by one, e.g. on a forwarded card. */
+  unmappedCard: "Your Feishu account isn't connected to this bot, so this card was not answered.",
 } as const;
 
 /** The characters a code is made of: no 0/O, 1/I, so it can be read off a screen and typed. */
@@ -85,6 +95,8 @@ export interface FeishuOwnerApp {
   platform: string;
   appSecretEnc: string;
   ownerOpenId: string | null;
+  /** In a team, the member the event acts as (docs/team-design.md §8.2); `ownerOpenId` is then their own open_id. */
+  member?: { userId: string; role: AccountRole };
 }
 
 /**
@@ -96,6 +108,11 @@ export interface FeishuOwnerApp {
  * so the same event processed twice binds once and the second time is answered as the first was. A code sent in a group
  * binds nobody and stops working, since the group saw it. The owner leaves with Disconnect in Settings (`disconnect`) or
  * by sending `disconnect` to the bot; either clears the identity and the app stays connected.
+ *
+ * In a team (docs/team-design.md §8.2) the code belongs to the member who generated it, and whoever sends it becomes that
+ * member: a `feishu_member` row rather than the app's owner_open_id, one per member and per open_id. Each member connects
+ * and disconnects only themselves. Every method takes the person acting as `userId`; in a personal account that is the
+ * account's own id.
  *
  * A code is never logged or stored as typed, and is answered only by the route that generated it.
  */
@@ -109,8 +126,8 @@ export class FeishuOwnerService {
     private readonly outbound: FeishuOutbound,
   ) {}
 
-  /** `POST /integrations/feishu/connect-codes`: a new code for the account's app, replacing any it had. */
-  async createCode(ownerId: string): Promise<FeishuConnectCode> {
+  /** `POST /integrations/feishu/connect-codes`: a new code of this person for the account's app, replacing any they had. */
+  async createCode(ownerId: string, userId = ownerId): Promise<FeishuConnectCode> {
     if (!(await this.apps.allowed())) throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { platform: true, appId: true } });
     if (!app) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
@@ -118,15 +135,22 @@ export class FeishuOwnerService {
     const expiresAt = new Date(Date.now() + FEISHU_CONNECT_CODE_TTL_MINUTES * 60_000);
     const codeHash = hashConnectCode(code);
     await withTransactionRetry(this.prisma, async (tx) => {
-      await tx.feishuConnectCode.deleteMany({ where: { OR: [{ ownerId }, { expiresAt: { lte: new Date() } }] } });
-      await tx.feishuConnectCode.create({ data: { ownerId, codeHash, expiresAt } });
+      await tx.feishuConnectCode.deleteMany({ where: { OR: [{ ownerId, OR: [{ userId }, { userId: null }] }, { expiresAt: { lte: new Date() } }] } });
+      await tx.feishuConnectCode.create({ data: { ownerId, userId, codeHash, expiresAt } });
     }, loggedRetry(this.logger, 'feishuOwner.createCode'));
     this.logger.log(`account ${ownerId} generated a Feishu owner code`);
     return { code, expiresAt: expiresAt.toISOString(), applink: feishuBotApplink(app.platform as FeishuPlatform, app.appId) };
   }
 
-  /** `DELETE /integrations/feishu/owner`: nobody is the owner any more; the app stays connected. */
-  async disconnect(ownerId: string): Promise<FeishuIntegration> {
+  /** `DELETE /integrations/feishu/owner`: nobody is the owner any more, or this member is not connected; the app stays. */
+  async disconnect(ownerId: string, userId = ownerId): Promise<FeishuIntegration> {
+    if (userId !== ownerId) {
+      const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { appId: true } });
+      if (!app) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
+      await this.prisma.feishuMember.deleteMany({ where: { appId: app.appId, userId } });
+      this.logger.log(`a member of account ${ownerId} disconnected from its Feishu app`);
+      return this.apps.integration(ownerId, userId);
+    }
     const { count } = await this.prisma.feishuApp.updateMany({ where: { ownerId }, data: { ownerOpenId: null, ownerName: null } });
     if (count === 0) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
     this.logger.log(`account ${ownerId} disconnected the owner of its Feishu app`);
@@ -134,13 +158,14 @@ export class FeishuOwnerService {
   }
 
   /**
-   * `POST /integrations/feishu/test`: one text message to the owner. 409 while nobody is the owner, or Orbit cannot act
+   * `POST /integrations/feishu/test`: one text message to the owner, or in a team to the member asking. 409 while they are not connected, or Orbit cannot act
    * as the app; 502 with Feishu's code and message when Feishu refused it, which is kept as the app's last error.
    */
-  async sendTest(ownerId: string): Promise<FeishuTestMessageResult> {
+  async sendTest(ownerId: string, userId = ownerId): Promise<FeishuTestMessageResult> {
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId } });
     if (!app) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
-    if (!app.ownerOpenId) throw new ConflictException({ code: FEISHU_NO_OWNER, message: FEISHU_NO_OWNER_MESSAGE });
+    const openId = userId === ownerId ? app.ownerOpenId : (await feishuOpenIdOf(this.prisma, app, userId))?.openId;
+    if (!openId) throw new ConflictException({ code: FEISHU_NO_OWNER, message: FEISHU_NO_OWNER_MESSAGE });
     if (!app.enabled) {
       throw new ConflictException({ code: 'FEISHU_APP_OFF', message: 'This Feishu app is switched off. Switch it on to send a test message.' });
     }
@@ -151,7 +176,7 @@ export class FeishuOwnerService {
         message: 'The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.',
       });
     }
-    const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: app.ownerOpenId }, text(FEISHU_OWNER_REPLIES.test));
+    const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: openId }, text(FEISHU_OWNER_REPLIES.test));
     if (!sent.ok) {
       const lastError = `Feishu error ${sent.feishuCode ?? sent.status ?? 'unknown'}: ${sent.feishuMsg || 'no reason given'}`;
       await this.prisma.feishuApp.updateMany({ where: { id: app.id }, data: { lastError } });
@@ -169,6 +194,12 @@ export class FeishuOwnerService {
     const code = codeIn(message.text);
     if (!code) {
       if (message.chatType === 'p2p' && message.text.trim().toLowerCase() === 'disconnect' && app.ownerOpenId && app.ownerOpenId === message.openId) {
+        if (app.member) {
+          await this.prisma.feishuMember.deleteMany({ where: { appId: app.appId, openId: message.openId, userId: app.member.userId } });
+          this.logger.log(`a member disconnected from Feishu app ${app.appId} in Feishu`);
+          await this.reply(app, message, FEISHU_OWNER_REPLIES.memberDisconnected);
+          return true;
+        }
         await this.prisma.feishuApp.updateMany({
           where: { appId: app.appId, ownerOpenId: message.openId },
           data: { ownerOpenId: null, ownerName: null },
@@ -188,7 +219,13 @@ export class FeishuOwnerService {
       return true;
     }
     const outcome = await this.claimCode(app, codeHash, message.openId);
-    if (outcome === 'BOUND') {
+    if (outcome === 'MEMBER') {
+      this.logger.log(`a member of account ${app.ownerId} connected to its Feishu app ${app.appId}`);
+      const credentials = credentialsOf(app);
+      const name = credentials ? await this.outbound.userName(credentials, message.openId) : null;
+      if (name) await this.prisma.feishuMember.updateMany({ where: { appId: app.appId, openId: message.openId }, data: { name } });
+      await this.reply(app, message, FEISHU_OWNER_REPLIES.memberConnected);
+    } else if (outcome === 'BOUND') {
       this.logger.log(`Feishu app ${app.appId} of account ${app.ownerId} has a new owner`);
       const credentials = credentialsOf(app);
       const name = credentials ? await this.outbound.userName(credentials, message.openId) : null;
@@ -198,7 +235,7 @@ export class FeishuOwnerService {
       await this.reply(app, message, FEISHU_OWNER_REPLIES.connected);
     } else if (outcome === 'INVALID' && app.ownerOpenId === message.openId) {
       // The same event processed again, or the owner sending their used code once more: they are the owner.
-      await this.reply(app, message, FEISHU_OWNER_REPLIES.connected);
+      await this.reply(app, message, app.member ? FEISHU_OWNER_REPLIES.memberConnected : FEISHU_OWNER_REPLIES.connected);
     } else {
       this.logger.log(`an owner code sent to Feishu app ${app.appId} was ${outcome === 'EXPIRED' ? 'expired' : 'not valid'}`);
       await this.reply(app, message, outcome === 'EXPIRED' ? FEISHU_OWNER_REPLIES.expired : FEISHU_OWNER_REPLIES.invalid);
@@ -209,14 +246,24 @@ export class FeishuOwnerService {
   /**
    * Use a code sent in a direct message: delete its row and make the sender the owner, in one transaction, so a code
    * binds once however often its event is processed. BOUND, or why not: EXPIRED (the row goes too) or INVALID (no such
-   * code of this account — never generated, mistyped, used, or replaced by a newer one).
+   * code of this account — never generated, mistyped, used, or replaced by a newer one). MEMBER is a code of a team's
+   * member (its `user_id` is not the account): the sender becomes them, in place of whoever either was before, while
+   * they may still act in the team.
    */
-  private claimCode(app: FeishuOwnerApp, codeHash: string, openId: string): Promise<'BOUND' | 'EXPIRED' | 'INVALID'> {
+  private claimCode(app: FeishuOwnerApp, codeHash: string, openId: string): Promise<'BOUND' | 'MEMBER' | 'EXPIRED' | 'INVALID'> {
     return withTransactionRetry(this.prisma, async (tx) => {
+      const code = await tx.feishuConnectCode.findUnique({ where: { codeHash }, select: { userId: true } });
       const used = await tx.feishuConnectCode.deleteMany({ where: { codeHash, ownerId: app.ownerId, expiresAt: { gt: new Date() } } });
       if (used.count === 0) {
         const expired = await tx.feishuConnectCode.deleteMany({ where: { codeHash, ownerId: app.ownerId } });
         return expired.count > 0 ? 'EXPIRED' : 'INVALID';
+      }
+      if (code?.userId && code.userId !== app.ownerId) {
+        const { appId, ownerId } = app;
+        if (!(await feishuRoleOf(tx, ownerId, code.userId)) || (await tx.feishuApp.count({ where: { appId, ownerId } })) === 0) return 'INVALID';
+        await tx.feishuMember.deleteMany({ where: { appId, OR: [{ openId }, { userId: code.userId }] } });
+        await tx.feishuMember.create({ data: { appId, openId, userId: code.userId } });
+        return 'MEMBER';
       }
       const bound = await tx.feishuApp.updateMany({
         where: { appId: app.appId, ownerId: app.ownerId },
