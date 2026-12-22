@@ -181,7 +181,7 @@ cmd_plan() {
     elif [ "$pod_phase" != "-" ] || [ "$va_count" != "0" ]; then
       status="SKIP_RUNNING(disable_first)"
       running_count=$((running_count + 1))
-    elif [ "$mstate" = "SLEEPING" ] && [ "$dstate" != "DELETED" ] && [ "$rop_state" != "PENDING" ]; then
+    elif { [ "$mstate" = "SLEEPING" ] || [ "$mstate" = "FAILED" ]; } && [ "$dstate" != "DELETED" ] && [ "$rop_state" != "PENDING" ]; then
       status="READY_SLEEPING"
       ready_count=$((ready_count + 1))
     else
@@ -310,8 +310,8 @@ cmd_migrate_one() {
   [ "$db_pvc_uid" = "$old_pvc_uid" ] || die "DB pvc_uid ($db_pvc_uid) != live PVC UID ($old_pvc_uid)"
   [ "$dstate" != "DELETED" ] || die "$runner_id has desired_state=DELETED"
   [ "$rop_state" != "PENDING" ] || die "$runner_id has a PENDING resource operation"
-  if [ "$mstate" != "SLEEPING" ] && ! { [ "$mstate" = "FAILED" ] && [ "$err_code" = "PVC_MISSING" ]; }; then
-    die "$runner_id is in management_state=$mstate (last_error=$err_code); must be SLEEPING"
+  if [ "$mstate" != "SLEEPING" ] && [ "$mstate" != "FAILED" ]; then
+    die "$runner_id is in management_state=$mstate (last_error=$err_code); must be SLEEPING or FAILED"
   fi
 
   # 4. Verify zero Ceph RBD watchers on source image & read exact size
@@ -432,7 +432,7 @@ cmd_migrate_sleeping() {
     db_line="$(awk -F'|' -v r="$runner_id" '$1 == r { print; exit }' <<<"$db_rows")"
     [ -n "$db_line" ] || continue
     IFS='|' read -r _rid _oid mstate dstate rev db_pvc_uid rop_state err_code <<<"$db_line"
-    if [ "$mstate" = "SLEEPING" ] && [ "$dstate" != "DELETED" ] && [ "$rop_state" != "PENDING" ]; then
+    if { [ "$mstate" = "SLEEPING" ] || [ "$mstate" = "FAILED" ]; } && [ "$dstate" != "DELETED" ] && [ "$rop_state" != "PENDING" ]; then
       targets+=("$runner_id")
     fi
   done < <(printf '%s' "$pvcs_json" | jq -r '.items[] | [.metadata.name, (.spec.storageClassName // ""), (.spec.resources.requests.storage // ""), (.spec.volumeName // "")] | @tsv' | sort)
