@@ -24,6 +24,7 @@ import {
 } from './dto';
 import { TaskListsService } from './task-lists.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('task-lists')
@@ -39,9 +40,9 @@ export class TaskListsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   list(@CurrentUser() user: AuthUser) {
-    return this.taskLists.list(user.ownerId);
+    return this.taskLists.list(viewerOf(user));
   }
 
   /**
@@ -50,7 +51,7 @@ export class TaskListsController {
    */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -61,8 +62,8 @@ export class TaskListsController {
       throw new BadRequestException("tasks must be 'none' when set");
     }
     return mode === 'none'
-      ? this.taskLists.getHeader(user.ownerId, id)
-      : this.taskLists.get(user.ownerId, id);
+      ? this.taskLists.getHeader(viewerOf(user), id)
+      : this.taskLists.get(viewerOf(user), id);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })

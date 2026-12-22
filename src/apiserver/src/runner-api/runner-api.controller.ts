@@ -6970,6 +6970,7 @@ export class RunnerApiController {
               (await this.references.expand(sessionContext.ownerId, content, {
                 byOwner,
                 sessionId,
+                turnId: t.id,
                 runnerId: sessionContext.assignedRunnerId,
               })) ?? content;
           }

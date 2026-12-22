@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
+import { seenSql, seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -1740,10 +1741,10 @@ function applyProjectScope(scope: Prisma.TaskWhereInput, projectId: string | und
 /**
  * SQL mirror of the `{ ownerId, listId?, projectId?, assigneeId? }` scope the Prisma queries are
  * built from. Derived from that same object rather than re-read from the query string, so the two
- * spellings of the scope cannot drift.
+ * spellings of the scope cannot drift. `viewer` is who it was built for, whose rows it starts from.
  */
-function taskScopeSql(scope: Prisma.TaskWhereInput): Prisma.Sql {
-  const clauses: Prisma.Sql[] = [Prisma.sql`t.owner_id = ${scope.ownerId as string}::uuid`];
+function taskScopeSql(viewer: WorkViewer, scope: Prisma.TaskWhereInput): Prisma.Sql {
+  const clauses: Prisma.Sql[] = [seenSql(viewer, 'task', 't')];
   if (scope.listId === null) clauses.push(Prisma.sql`t.list_id IS NULL`);
   else if (typeof scope.listId === 'string') {
     clauses.push(Prisma.sql`t.list_id = ${scope.listId}::uuid`);
@@ -3892,14 +3893,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * induced-edge snapshot is capped.
    */
   private async dependencyConnectionCounts(
-    ownerId: string,
+    reader: WorkReader,
     taskIds: string[],
   ): Promise<Map<string, DependencyGraphConnectionCounts>> {
     if (taskIds.length === 0) return new Map();
-    const ownerScope = {
-      task: { ownerId },
-      dependsOnTask: { ownerId },
-    } satisfies Prisma.TaskDependencyWhereInput;
+    const seen = seenWhere(reader, 'task');
+    const ownerScope = { task: seen, dependsOnTask: seen } satisfies Prisma.TaskDependencyWhereInput;
     const [prerequisites, dependents] = await Promise.all([
       this.prisma.taskDependency.groupBy({
         by: ['taskId'],
@@ -8429,11 +8428,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** `assignedTo`: the workspaces a token confined to them may see (`workspaceConfinement`). */
   async list(
-    ownerId: string,
+    reader: WorkReader,
     query: Pick<ListTasksPageQuery, 'creatorSessionId'> = {},
     assignedTo?: readonly string[],
   ) {
-    const where: Prisma.TaskWhereInput = { ownerId };
+    const { ownerId } = viewerFrom(reader);
+    const where: Prisma.TaskWhereInput = seenWhere(reader, 'task');
     if (assignedTo) where.assigneeId = { in: [...assignedTo] };
     // The paged list's scope of the same name, for the native task list, which reads this one.
     if (query.creatorSessionId) {
@@ -8503,12 +8503,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * browser never has to download an owner's entire task history just to search or open
    * one status tab. GET /tasks remains as a compatibility endpoint for existing runners.
    */
-  listPage(ownerId: string, query: ListTasksPageQuery = {}) {
+  listPage(reader: WorkReader, query: ListTasksPageQuery = {}) {
+    const viewer = viewerFrom(reader);
     // Build the key from the public query fields in a fixed order. URL parameter order therefore
     // cannot split equivalent requests, while explicitly different values (including label order)
     // remain isolated. The promise disappears on settlement; this never serves stale page data.
     const key = JSON.stringify([
-      ownerId,
+      viewerKey(viewer),
       query.cursor,
       query.limit,
       query.status,
@@ -8522,7 +8523,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       query.minPriority,
     ]);
     return this.listPageSingleFlight.run(key, () =>
-      this.serializeListPage(ownerId, () => this.loadListPage(ownerId, query)),
+      this.serializeListPage(viewer.ownerId, () => this.loadListPage(viewer, query)),
     );
   }
 
@@ -8545,7 +8546,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return run;
   }
 
-  private async loadListPage(ownerId: string, query: ListTasksPageQuery) {
+  private async loadListPage(viewer: WorkViewer, query: ListTasksPageQuery) {
+    const { ownerId } = viewer;
     const limit = query.limit === undefined ? DEFAULT_TASK_PAGE_SIZE : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TASK_PAGE_SIZE) {
       throw new BadRequestException(`limit must be an integer from 1 to ${MAX_TASK_PAGE_SIZE}`);
@@ -8568,7 +8570,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       statuses = [status as TaskStatus];
     }
 
-    const scopedWhere: Prisma.TaskWhereInput = { ownerId };
+    const scopedWhere: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scopedWhere.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8650,7 +8652,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // case still needs its own count.
     const [rows, ownFilteredTotal, counts] = await Promise.all([
       runnableOnly
-        ? this.runnableTaskPage(scopedWhere, { search, cursor, take: limit + 1 })
+        ? this.runnableTaskPage(viewer, scopedWhere, { search, cursor, take: limit + 1 })
         : this.prisma.task.findMany({
             where: pageWhere,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -8665,9 +8667,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       !wantTotal || (runnableOnly && !search && wantCounts)
         ? undefined
         : runnableOnly
-          ? this.runnableTaskCount(scopedWhere, search)
+          ? this.runnableTaskCount(viewer, scopedWhere, search)
           : this.prisma.task.count({ where: filteredWhere }),
-      wantCounts ? this.scopeCounts(scopedWhere) : undefined,
+      wantCounts ? this.scopeCounts(viewer, scopedWhere) : undefined,
     ]);
 
     const hasMore = rows.length > limit;
@@ -8716,7 +8718,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * and the standalone counts endpoint compute them from one definition rather than two that can
    * drift apart.
    */
-  private async scopeCounts(scope: Prisma.TaskWhereInput): Promise<TaskCounts> {
+  private async scopeCounts(viewer: WorkViewer, scope: Prisma.TaskWhereInput): Promise<TaskCounts> {
     const [statusGroups, running, queued, runnable] = await Promise.all([
       this.prisma.task.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
       this.prisma.task.count({
@@ -8729,7 +8731,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           NOT: { sessions: { some: turnStateFilter(['IN_FLIGHT']) } },
         },
       }),
-      this.runnableTaskCount(scope),
+      this.runnableTaskCount(viewer, scope),
     ]);
     const byStatus = new Map(statusGroups.map((group) => [group.status, group._count._all]));
     return {
@@ -8752,9 +8754,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * every tab — asking for them again with each tab's first page was recomputing a constant.
    * Given their own request they are fetched once per scope and read from cache thereafter.
    */
-  taskCounts(ownerId: string, query: TaskCountsQuery = {}) {
+  taskCounts(reader: WorkReader, query: TaskCountsQuery = {}) {
+    const viewer = viewerFrom(reader);
     const key = JSON.stringify([
-      ownerId,
+      viewerKey(viewer),
       query.listId,
       query.projectId,
       query.assigneeId,
@@ -8764,12 +8767,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return this.taskCountsSingleFlight.run(key, () =>
       // Counts and page rows are two views of the same owner's task library. Serialize them on the
       // same owner tail so opening two clients cannot make both query groups occupy the DB pool.
-      this.serializeListPage(ownerId, () => this.loadTaskCounts(ownerId, query)),
+      this.serializeListPage(viewer.ownerId, () => this.loadTaskCounts(viewer, query)),
     );
   }
 
-  private async loadTaskCounts(ownerId: string, query: TaskCountsQuery) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  private async loadTaskCounts(viewer: WorkViewer, query: TaskCountsQuery) {
+    const scope: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8786,10 +8789,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     applyProjectScope(scope, query.projectId);
     const labelFilter = parseLabelsQuery(query.labels);
     if (labelFilter.length) scope.labels = { hasEvery: labelFilter };
-    if (scope.projectId !== null) return this.scopeCounts(scope);
+    if (scope.projectId !== null) return this.scopeCounts(viewer, scope);
     const [counts, inProjects] = await Promise.all([
-      this.scopeCounts(scope),
-      this.tasksInProjects(ownerId),
+      this.scopeCounts(viewer, scope),
+      this.tasksInProjects(viewer),
     ]);
     return { ...counts, inProjects };
   }
@@ -8799,10 +8802,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * many projects they are spread over. Owner-wide on purpose — the sentence it feeds says where
    * the rest of the owner's tasks went, not where the rest of a list's did.
    */
-  private async tasksInProjects(ownerId: string): Promise<{ tasks: number; projects: number }> {
+  private async tasksInProjects(viewer: WorkViewer): Promise<{ tasks: number; projects: number }> {
     const [tasks, projects] = await Promise.all([
-      this.prisma.task.count({ where: { ownerId, projectId: { not: null } } }),
-      this.prisma.project.count({ where: { ownerId, tasks: { some: {} } } }),
+      this.prisma.task.count({ where: { ...seenWhere(viewer, 'task'), projectId: { not: null } } }),
+      this.prisma.project.count({ where: { ...seenWhere(viewer, 'project'), tasks: { some: {} } } }),
     ]);
     return { tasks, projects };
   }
@@ -8852,8 +8855,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * fails a batch), which is why the cap exists and why the response reports the true total —
    * a pinned strip that silently truncates is the same lie in a smaller box.
    */
-  async activeTasks(ownerId: string, query: LabelSummaryQuery = {}) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  async activeTasks(reader: WorkReader, query: LabelSummaryQuery = {}) {
+    const { ownerId } = viewerFrom(reader);
+    const scope: Prisma.TaskWhereInput = seenWhere(reader, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8916,8 +8920,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    *
    * Scoped by list/assignee like listPage, so "the labels in this list" costs no extra endpoint.
    */
-  async labelSummary(ownerId: string, query: LabelSummaryQuery = {}) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  async labelSummary(reader: WorkReader, query: LabelSummaryQuery = {}) {
+    const viewer = viewerFrom(reader);
+    const scope: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8940,7 +8945,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       WITH pairs AS (
         SELECT unnest(t.labels) AS label, t.status
         FROM "task" t
-        WHERE ${taskScopeSql(scope)}
+        WHERE ${taskScopeSql(viewer, scope)}
       ),
       by_status AS (SELECT label, status, count(*)::int AS n FROM pairs GROUP BY 1, 2),
       totals AS (SELECT label, sum(n) AS n FROM by_status GROUP BY 1),
@@ -8989,10 +8994,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * identical to every other tab's.
    */
   private async runnableTaskPage(
+    viewer: WorkViewer,
     scope: Prisma.TaskWhereInput,
     opts: { search?: string; cursor?: { createdAt: Date; id: string }; take: number },
   ) {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
+    const clauses: Prisma.Sql[] = [taskScopeSql(viewer, scope), RUNNABLE_TASK_SQL()];
     if (opts.search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${opts.search} || '%'`);
     if (opts.cursor) {
       // Bound as a naive timestamp to match the column's type: `created_at` is
@@ -9023,10 +9029,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** How many tasks in this scope are ready to run — the Ready tab's badge. */
   private async runnableTaskCount(
+    viewer: WorkViewer,
     scope: Prisma.TaskWhereInput,
     search?: string,
   ): Promise<number> {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
+    const clauses: Prisma.Sql[] = [taskScopeSql(viewer, scope), RUNNABLE_TASK_SQL()];
     if (search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${search} || '%'`);
     const [row] = await this.prisma.$queryRaw<{ count: number }[]>`
       SELECT count(*)::int AS count FROM task t WHERE ${Prisma.join(clauses, ' AND ')}`;
@@ -9101,10 +9108,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * parent edges during bidirectional traversal.
    */
   async dependencyGraph(
-    ownerId: string,
+    reader: WorkReader,
     focusTaskId: string,
     query: DependencyGraphQuery = {},
   ) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId)) throw new NotFoundException('task not found');
     const rawDirection = query.direction ?? 'upstream';
     if (rawDirection !== 'upstream' && rawDirection !== 'both') {
@@ -9130,7 +9139,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     );
 
     const focus = await this.prisma.task.findFirst({
-      where: { id: focusTaskId, ownerId },
+      where: { ...seen, id: focusTaskId },
       select: { id: true, title: true, status: true, autoRunWhenReady: true },
     });
     if (!focus) throw new NotFoundException('task not found');
@@ -9162,8 +9171,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const frontierIds = new Set(frontier);
       const visitedIds = [...nodes.keys()];
       const ownerScope = {
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       } satisfies Prisma.TaskDependencyWhereInput;
       // Excluding the already visited opposite endpoint makes these discovery queries:
       // no parent edge is re-read on the next layer. In `both` mode each direction gets
@@ -9237,7 +9246,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const unaryByCandidate = new Map<string, DependencyGraphTraversalRow>();
       if (pairUnary && nextDepth < maxDepth && directCandidateIds.size > 0) {
         const candidateCounts = await this.dependencyConnectionCounts(
-          ownerId,
+          reader,
           [...directCandidateIds],
         );
         const unaryUpstreamIds = [...upstreamCandidateIds].filter(
@@ -9250,15 +9259,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           unaryUpstreamIds.length
             ? fetchAdjacent({
                 taskId: { in: unaryUpstreamIds },
-                task: { ownerId },
-                dependsOnTask: { ownerId },
+                task: seen,
+                dependsOnTask: seen,
               })
             : Promise.resolve([]),
           unaryDownstreamIds.length
             ? fetchAdjacent({
                 dependsOnTaskId: { in: unaryDownstreamIds },
-                task: { ownerId },
-                dependsOnTask: { ownerId },
+                task: seen,
+                dependsOnTask: seen,
               })
             : Promise.resolve([]),
         ]);
@@ -9339,8 +9348,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (truncationReasons.size === 0 && frontier.length > 0 && traversedDepth === maxDepth) {
       const visitedIds = [...nodes.keys()];
       const ownerScope = {
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       } satisfies Prisma.TaskDependencyWhereInput;
       const hiddenWhere =
         direction === 'upstream'
@@ -9370,8 +9379,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: {
         taskId: { in: nodeIds },
         dependsOnTaskId: { in: nodeIds },
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: maxEdges + 1,
@@ -9398,7 +9407,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts] = await Promise.all([
       this.withRunning(ownerId, baseNodes, true),
       this.dependencyStatesForGraph(ownerId, baseNodes.map((node) => node.id)),
-      this.dependencyConnectionCounts(ownerId, baseNodes.map((node) => node.id)),
+      this.dependencyConnectionCounts(reader, baseNodes.map((node) => node.id)),
     ]);
     const graphNodes = withRun.map((node) => {
       const nodeCounts = connectionCounts.get(node.id) ?? {
@@ -9478,7 +9487,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * response would otherwise leave expanded titles, statuses, run flags and degree badges
    * stale after a task.changed event.
    */
-  async dependencyGraphNodes(ownerId: string, focusTaskId: string, taskIds: string[]) {
+  async dependencyGraphNodes(reader: WorkReader, focusTaskId: string, taskIds: string[]) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId)) throw new NotFoundException('task not found');
     if (!Array.isArray(taskIds) || taskIds.length < 1) {
       throw new BadRequestException('taskIds must contain at least one task');
@@ -9497,7 +9508,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
 
     const taskRows = await this.prisma.task.findMany({
-      where: { ownerId, id: { in: uniqueTaskIds } },
+      where: { ...seen, id: { in: uniqueTaskIds } },
       select: { id: true, title: true, status: true, autoRunWhenReady: true },
     });
     const taskById = new Map(taskRows.map((task) => [task.id, task]));
@@ -9513,13 +9524,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts, fetchedEdgeRows] = await Promise.all([
       this.withRunning(ownerId, orderedTasks, true),
       this.dependencyStatesForGraph(ownerId, existingTaskIds),
-      this.dependencyConnectionCounts(ownerId, existingTaskIds),
+      this.dependencyConnectionCounts(reader, existingTaskIds),
       this.prisma.taskDependency.findMany({
         where: {
           taskId: { in: existingTaskIds },
           dependsOnTaskId: { in: existingTaskIds },
-          task: { ownerId },
-          dependsOnTask: { ownerId },
+          task: seen,
+          dependsOnTask: seen,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: MAX_DEPENDENCY_GRAPH_EDGES + 1,
@@ -9562,10 +9573,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * another parent while this anchor -> neighbor edge is still absent.
    */
   async expandDependencyGraph(
-    ownerId: string,
+    reader: WorkReader,
     focusTaskId: string,
     query: ExpandDependencyGraphQuery,
   ) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId) || !UUID_RE.test(query.anchorTaskId)) {
       throw new NotFoundException('task not found');
     }
@@ -9621,8 +9634,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.assertOwnedTasks(ownerId, knownTaskIds);
 
     const ownerScope = {
-      task: { ownerId },
-      dependsOnTask: { ownerId },
+      task: seen,
+      dependsOnTask: seen,
     } satisfies Prisma.TaskDependencyWhereInput;
     const fetchExpansionRows = async (
       where: Prisma.TaskDependencyWhereInput,
@@ -9724,7 +9737,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // under the same absolute node cap.
     const directNewTaskIds = [...newNodesById.keys()];
     const directConnectionCounts = await this.dependencyConnectionCounts(
-      ownerId,
+      reader,
       directNewTaskIds,
     );
     const unaryAnchorIds = directNewTaskIds.filter((id) => {
@@ -9822,7 +9835,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts] = await Promise.all([
       this.withRunning(ownerId, baseNewNodes, true),
       this.dependencyStatesForGraph(ownerId, newTaskIds),
-      this.dependencyConnectionCounts(ownerId, newTaskIds),
+      this.dependencyConnectionCounts(reader, newTaskIds),
     ]);
     const responseNodes = withRun.map((node) => ({
       ...node,
