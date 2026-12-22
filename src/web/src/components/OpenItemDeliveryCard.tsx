@@ -28,7 +28,16 @@ const FILES_SHOWN = 3;
 
 /** The kinds a delivery can be about. Partial: a start request (`START_REQUEST`) is the owner's and is
  *  never delivered to a coordinator, and a kind the table lacks is called 'Exception item'. */
-const KIND_LABEL_KEY: Partial<Record<OpenItemKind, string>> = {
+type KindLabelKey =
+  | 'sessions.openItemKindConflict'
+  | 'sessions.openItemKindCheckFailed'
+  | 'sessions.openItemKindIntegrationError'
+  | 'sessions.openItemKindTaskFailed'
+  | 'sessions.openItemKindPromotionApproval'
+  | 'sessions.openItemKindCoordinatorQuestion'
+  | 'sessions.openItemKindFusePaused';
+
+const KIND_LABEL_KEY: Partial<Record<OpenItemKind, KindLabelKey>> = {
   INTEGRATION_CONFLICT: 'sessions.openItemKindConflict',
   INTEGRATION_CHECK_FAILED: 'sessions.openItemKindCheckFailed',
   INTEGRATION_ERROR: 'sessions.openItemKindIntegrationError',
@@ -44,7 +53,7 @@ export const GO_TO_ITEM_CARD = englishT('sessions.openItemGoToCard');
 export const ITEM_CARD_NOT_HERE = englishT('sessions.openItemCardNotHere');
 export const SENT_TO_COORDINATOR = englishT('sessions.ownerAnswerSentNoTime');
 
-function howKey(how: string | null): string {
+function howKey(how: string | null) {
   switch (how) {
     case 'ACCEPTANCE_EXIT_MISMATCH': return 'sessions.openItemHowExitMismatch';
     case 'RUN_FAILED': return 'sessions.openItemHowRunFailed';
@@ -183,7 +192,7 @@ export function OpenItemDeliveryCard({
             </ul>
             {card.files.length > FILES_SHOWN && (
               <button className="oic-more" onClick={() => setAllFiles(!allFiles)}>
-                {allFiles ? t('sessions.openItemShowFewerFiles') : t('sessions.openItemShowMoreFiles', { count: card.files.length - FILES_SHOWN })}
+                {allFiles ? t('sessions.openItemShowFewerFiles') : t('sessions.openItemShowMoreFiles', { count: String(card.files.length - FILES_SHOWN) })}
               </button>
             )}
           </>

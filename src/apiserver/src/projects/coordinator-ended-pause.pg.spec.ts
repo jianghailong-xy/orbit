@@ -628,7 +628,11 @@ async function assertPausedOnce(stack: Stack, w: World, sessionId = w.coordinato
   assert.deepEqual(await ledger(stack.db, w.projectId), [{
     orphanKey, kind: 'EVIDENCE', recipient: 'OWNER', taskId, ownerId: w.ownerId, sessionId,
   }]);
-  assert.deepEqual(pushes(stack, w), [{
+  const recorded = pushes(stack, w);
+  assert.equal(recorded.length, 1);
+  assert.equal(typeof recorded[0].args.render, 'function');
+  const { render: _render, ...argsWithoutRender } = recorded[0].args;
+  assert.deepEqual([{ method: recorded[0].method, args: argsWithoutRender }], [{
     method: 'notifyProjectOrphan',
     args: {
       ownerId: w.ownerId,
