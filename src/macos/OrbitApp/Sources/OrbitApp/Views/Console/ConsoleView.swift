@@ -201,7 +201,7 @@ struct ConsoleView: View {
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)
-                        .padding(.top, 44)
+                        .padding(.top, MacChromeLayout.panelHeaderHeight)
                 }
             }
             composerBand(console)
@@ -262,10 +262,8 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // The pre-bar 44pt header band inside the white panel, centred on the web's 30pt workspace-header row.
+        // The band at the panel's top edge that the session list's and the right-hand column's heads share.
         .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 30) / 2)
-        .padding(.top, 25 - 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
         // the owner 2026-12-09: in the title bar rather than over the messages).
@@ -2443,9 +2441,15 @@ struct TranscriptView: View {
         switch card.kind {
         case .promotionApproval(let promotionID):
             openPromotionReview(promotionID)
+        #if os(macOS)
+        // The Mac draws the others whole in the conversation, so scrolling to one is all there is.
+        case .startProject, .projectDone:
+            openApprovalReview(.delivered(card))
+        #else
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .criteriaChange,
              .ownerConfirmation, .coordinatorQuestion, .projectDone:
             openApprovalReview(.delivered(card))
+        #endif
         default:
             break
         }
