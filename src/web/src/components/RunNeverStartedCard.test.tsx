@@ -412,14 +412,14 @@ describe('the card as it is drawn', () => {
     expect(html).toContain('Send it again');
   });
 
-  it('leaves a run its Cloud Runner’s memory holds to the queued notice, whatever an earlier run said', () => {
-    expect(
-      runNeverStarted({
-        session: { status: 'PENDING', queuedReason: 'runner_memory_low', error: 'runner offline' },
-        runtime: 'claude',
-      }),
-    ).toBeNull();
-  });
+  it.each(['runner_memory_low', 'runner_disk_busy'])(
+    'leaves a run its machine’s memory or disk holds (%s) to the queued notice, whatever an earlier run said',
+    (queuedReason) => {
+      expect(
+        runNeverStarted({ session: { status: 'PENDING', queuedReason, error: 'runner offline' }, runtime: 'claude' }),
+      ).toBeNull();
+    },
+  );
 
   it('reads a blocked or dropped connection as that, not as a signed-out engine', () => {
     for (const error of [

@@ -441,7 +441,7 @@ test('an acceptance exit code that disagrees derives FAILED and settles nothing'
     }
   });
 
-test('an acceptance killed at its budget reports -1, derives FAILED and settles nothing',
+test('an expired acceptance budget leaves the task pending and settles nothing',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -453,24 +453,15 @@ test('an acceptance killed at its budget reports -1, derives FAILED and settles 
       const acceptance = await dequeueAcceptance(stack.api, f);
       assert.equal(acceptance.content, 'sleep 86400');
 
-      // The command is deliberately NOT run: a process killed at its budget never returns a code
-      // of its own, and -1 is what the runner reports for it (`runner-go/shell.go`, SIGKILL leaves
-      // Go's ExitCode() at -1). Since 0227 removed the typed termination, that -1 is compared like
-      // any other number, so this is a complete and honest report of that turn.
-      const result = await reportAcceptance(
-        stack.api, f, acceptance.turnId, -1,
-        '[orbit: killed at this shell turn\'s budget]',
-      );
-      assert.deepEqual(result, { ok: true, status: RunStatus.FAILED });
-
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status,
-        TaskStatus.FAILED,
-        '-1 is a code that disagrees with the declared 0, and derives FAILED like any other',
-      );
-      // The comparison ran, so the needs-human signal did not: a comment here would mean the turn
-      // produced nothing comparable, which is the opposite of what happened.
-      assert.deepEqual(await stack.db.taskComment.findMany({ where: { taskId: f.taskId } }), []);
+      const result = await stack.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: acceptance.turnId, status: SharedRunStatus.SUCCEEDED, subtype: 'shell',
+        shellExitCode: -1, acceptanceEndReason: 'budget',
+      });
+      assert.deepEqual(result, { ok: true, status: RunStatus.AWAITING_INPUT });
+      assert.equal((await stack.db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.OPEN);
+      assert.equal(await stack.db.projectOpenItem.count({
+        where: { taskId: f.taskId, kind: 'CHECK_UNAVAILABLE', state: 'OPEN' },
+      }), 1);
       assert.deepEqual(await settledWakes(stack.db, f.projectId), []);
       assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
       assert.deepEqual(
