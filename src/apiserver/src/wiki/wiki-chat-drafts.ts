@@ -21,6 +21,7 @@ import {
   type WikiSimilar,
   type WikiTrust,
 } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import type { WorkReader } from '../auth/work-visibility';
 import { sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -617,6 +618,13 @@ export class WikiChatDrafts {
     return tx.wikiChatDraft.findFirstOrThrow({ where: { id: draftId, ownerId }, select: DRAFT_SELECT });
   }
 
+  /** The same for a person's press: in a team, by the member the card's chat answers to (docs/team-design.md §5). */
+  private async lockPressed(tx: Prisma.TransactionClient, ownerId: string, userId: string, draftId: string): Promise<DraftRow> {
+    const row = await this.lockCard(tx, ownerId, draftId);
+    await assertInCharge(tx, ownerId, userId, { sessionId: row.sessionId });
+    return row;
+  }
+
   // ── The owner's reads ──────────────────────────────────────────────────────────────────────────
 
   /** `GET /api/wiki/chat-drafts/:id` (contract `chat.drafts.read`). Reads only. */
@@ -715,7 +723,7 @@ export class WikiChatDrafts {
     const pressed = await withTransactionRetry(
       this.prisma,
       async (tx) => {
-        const row = await this.lockCard(tx, ownerId, draftId);
+        const row = await this.lockPressed(tx, ownerId, userId, draftId);
         if (row.decision === decision && row.undoneAt === null) return { replayed: true, row, record: null, planVersion: null };
         const state = draftStateOf(row, await draftFacts(tx, ownerId, [row]));
         if (state === 'changed') {
@@ -762,7 +770,7 @@ export class WikiChatDrafts {
         let planVersion: number | null = null;
         if (row.kind === 'plan') {
           if (!planChange) throw new ConflictException('this plan card keeps no change to apply, and nothing was written');
-          planVersion = (await this.plans().applyCardChangeIn(tx, { ownerId, spaceId: row.spaceId, change: planChange })).version;
+          planVersion = (await this.plans().applyCardChangeIn(tx, { ownerId, userId, spaceId: row.spaceId, change: planChange })).version;
         } else {
           await followWikiDocsPress(tx, {
             ownerId,
@@ -779,6 +787,7 @@ export class WikiChatDrafts {
           where: { id: row.id, ownerId, decision: null },
           data: {
             decision,
+            decidedById: userId,
             decidedAt: new Date(),
             changesetId: record?.changesetId ?? null,
             trustBefore: record ? (record.trustBefore as Prisma.InputJsonValue) : Prisma.DbNull,
@@ -790,7 +799,7 @@ export class WikiChatDrafts {
       loggedRetry(this.logger, 'wiki.pressChatDraft', { transaction: PRESS_TRANSACTION }),
     );
     if (!pressed.replayed && pressed.planVersion !== null) {
-      const build = await this.plans().buildAfterCardPress(ownerId, pressed.row.spaceId, pressed.planVersion);
+      const build = await this.plans().buildAfterCardPress(ownerId, userId, pressed.row.spaceId, pressed.planVersion);
       if (build) await this.recordCardBuild(ownerId, draftId, build, false);
     }
     if (!pressed.replayed) this.realtime?.publishWikiChanged(ownerId, pressed.row.spaceId);
@@ -804,17 +813,16 @@ export class WikiChatDrafts {
   /** `POST /api/wiki/chat-drafts/:id/discard` (contract `chat.presses.discard`): the card marked, nothing else written. */
   async discard(ownerId: string, userId: string, draftId: string, actingSessionId: string | null): Promise<WikiChatPressAnswer> {
     refuseActingSession(actingSessionId, 'discarding a wiki chat\'s card');
-    void userId;
     const pressed = await withTransactionRetry(
       this.prisma,
       async (tx) => {
-        const row = await this.lockCard(tx, ownerId, draftId);
+        const row = await this.lockPressed(tx, ownerId, userId, draftId);
         if (row.decision === 'discarded') return { replayed: true, row };
         const state = draftStateOf(row, await draftFacts(tx, ownerId, [row]));
         if (state !== 'draft' && state !== 'changed') throw notOpen(state, 'Discard');
         // An open draft's Discard queues the rewrite cards waiting on it (D6); a changed one leaves them plain drafts.
         if (state === 'draft') await this.releaseHeld(tx, ownerId, row.id);
-        await tx.wikiChatDraft.updateMany({ where: { id: row.id, ownerId, decision: null }, data: { decision: 'discarded', decidedAt: new Date() } });
+        await tx.wikiChatDraft.updateMany({ where: { id: row.id, ownerId, decision: null }, data: { decision: 'discarded', decidedById: userId, decidedAt: new Date() } });
         return { replayed: false, row };
       },
       loggedRetry(this.logger, 'wiki.discardChatDraft'),
@@ -838,7 +846,7 @@ export class WikiChatDrafts {
     const undone = await withTransactionRetry(
       this.prisma,
       async (tx) => {
-        const row = await this.lockCard(tx, ownerId, draftId);
+        const row = await this.lockPressed(tx, ownerId, userId, draftId);
         if (row.undoneAt !== null) return { replayed: true, row, revert: null, sections: [] as Array<Record<string, unknown>>, planVersion: null };
         const state = draftStateOf(row, await draftFacts(tx, ownerId, [row]));
         // A rewrite card written without a press is undone as an applied one (contract `chat.presses.undo`).
@@ -848,7 +856,7 @@ export class WikiChatDrafts {
           // under the space row's lock, and refused once the plan moved on from the one the press made.
           const change = storedPlanChange(row);
           if (!change || change.version === null) throw new ConflictException('this plan card keeps no version its press made, so nothing was undone');
-          const { version } = await this.plans().undoCardChangeIn(tx, { ownerId, spaceId: row.spaceId, change });
+          const { version } = await this.plans().undoCardChangeIn(tx, { ownerId, userId, spaceId: row.spaceId, change });
           const sections = await this.undoPlanRebuild(tx, ownerId, row, change.version);
           await tx.wikiChatDraft.updateMany({
             where: { id: row.id, ownerId, undoneAt: null },
@@ -876,7 +884,7 @@ export class WikiChatDrafts {
     );
     // The version a plan card's Undo confirmed is built as a confirmation's is: every section it restored is unchanged by
     // its fingerprint, so the build asks no model for them.
-    if (!undone.replayed && undone.planVersion !== null) await this.plans().buildAfterCardPress(ownerId, undone.row.spaceId, undone.planVersion);
+    if (!undone.replayed && undone.planVersion !== null) await this.plans().buildAfterCardPress(ownerId, userId, undone.row.spaceId, undone.planVersion);
     if (!undone.replayed) this.realtime?.publishWikiChanged(ownerId, undone.row.spaceId);
     return {
       replayed: undone.replayed,
@@ -1036,14 +1044,13 @@ export class WikiChatDrafts {
    */
   async retry(ownerId: string, userId: string, draftId: string, actingSessionId: string | null): Promise<WikiChatPressAnswer> {
     refuseActingSession(actingSessionId, 'retrying a wiki chat\'s rewrite');
-    void userId;
     // A card of a wiki in Trash is read as none (contract `space.trash`): the lock below answers it the plain 404.
     const card = await this.prisma.wikiChatDraft.findFirst({ where: { id: draftId, ownerId, space: { deletedAt: null } }, select: DRAFT_SELECT });
-    if (card?.kind === 'plan') return this.retryPlanCard(ownerId, card);
+    if (card?.kind === 'plan') return this.retryPlanCard(ownerId, userId, card);
     const retried = await withTransactionRetry(
       this.prisma,
       async (tx) => {
-        const row = await this.lockCard(tx, ownerId, draftId);
+        const row = await this.lockPressed(tx, ownerId, userId, draftId);
         const state = draftStateOf(row, await draftFacts(tx, ownerId, [row]));
         if (state !== 'applied' && state !== 'rewritten') throw notOpen(state, 'Try again');
         const rewrite = (await draftRewrites(tx, ownerId, [row])).get(row.id);
@@ -1071,7 +1078,8 @@ export class WikiChatDrafts {
    * unseen again. The card is read, not held: an Undo that commits meanwhile puts another version in force, and the
    * rebuild asks for nothing then (C17).
    */
-  private async retryPlanCard(ownerId: string, row: DraftRow): Promise<WikiChatPressAnswer> {
+  private async retryPlanCard(ownerId: string, userId: string, row: DraftRow): Promise<WikiChatPressAnswer> {
+    await assertInCharge(this.prisma, ownerId, userId, { sessionId: row.sessionId });
     const state = draftStateOf(row, await draftFacts(this.prisma, ownerId, [row]));
     if (state !== 'applied') throw notOpen(state, 'Try again');
     const rewrite = (await draftRewrites(this.prisma, ownerId, [row])).get(row.id);
@@ -1079,7 +1087,7 @@ export class WikiChatDrafts {
     if (rewrite?.result !== 'failed' || version === null) {
       throw new ConflictException(`this card's rebuild is ${rewrite?.result ?? 'not there'}, not failed: Try again asks only for a failed one, and nothing was written`);
     }
-    const asked = await this.plans().rebuildForCard(ownerId, row.spaceId, version);
+    const asked = await this.plans().rebuildForCard(ownerId, userId, row.spaceId, version);
     await this.recordCardBuild(ownerId, row.id, asked.job.id, true);
     this.realtime?.publishWikiChanged(ownerId, row.spaceId);
     return { replayed: false, draft: await this.view(ownerId, row.id) };
@@ -1107,9 +1115,9 @@ export class WikiChatDrafts {
    */
   async seen(ownerId: string, userId: string, draftId: string, actingSessionId: string | null): Promise<WikiChatPressAnswer> {
     refuseActingSession(actingSessionId, 'marking a wiki chat\'s rewrite seen');
-    void userId;
     const row = await this.prisma.wikiChatDraft.findFirst({ where: { id: draftId, ownerId, space: { deletedAt: null } }, select: DRAFT_SELECT });
     if (!row) throw new NotFoundException('no such card');
+    await assertInCharge(this.prisma, ownerId, userId, { sessionId: row.sessionId });
     const rewrite = (await draftRewrites(this.prisma, ownerId, [row])).get(row.id);
     let wrote = false;
     if (row.seenAt === null && rewrite?.settledAt) {

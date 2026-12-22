@@ -63,22 +63,22 @@ export class WikiPlanController {
   /** One document, or one section of one, as the owner rewrote it: a new draft. */
   @Post('spaces/:id/plan/edits')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   edit(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: Record<string, unknown>, @Req() request: Headers) {
-    return this.plans.edit(user.ownerId, id, body, actingSession(request.headers));
+    return this.plans.edit(user.ownerId, id, body, actingSession(request.headers), user.actorId);
   }
 
   /** The owner's confirmation of the space's draft: from then on, the documents are written from it. */
   @Post('spaces/:id/plan/versions/:version/confirm')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   confirm(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('version', ParseIntPipe) version: number,
     @Req() request: Headers,
   ) {
-    return this.plans.confirm(user.ownerId, id, version, actingSession(request.headers));
+    return this.plans.confirm(user.ownerId, id, version, actingSession(request.headers), user.actorId);
   }
 
   /**
@@ -88,9 +88,9 @@ export class WikiPlanController {
    */
   @Post('spaces/:id/plan/redraft')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   redraft(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: Record<string, unknown>, @Req() request: Headers) {
-    return this.plans.redraft(user.ownerId, id, body, actingSession(request.headers));
+    return this.plans.redraft(user.ownerId, id, body, actingSession(request.headers), user.actorId);
   }
 
   /**
@@ -100,21 +100,21 @@ export class WikiPlanController {
    */
   @Post('spaces/:id/plan/versions/:version/build')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   build(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('version', ParseIntPipe) version: number,
     @Req() request: Headers,
   ) {
-    return this.plans.requestBuild(user.ownerId, id, version, actingSession(request.headers));
+    return this.plans.requestBuild(user.ownerId, id, version, actingSession(request.headers), user.actorId);
   }
 
   /** Accept a proposal, which makes a new draft, or reject it, which changes nothing but the proposal. */
   @Post('plan-proposals/:id/decide')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decide(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: Record<string, unknown>, @Req() request: Headers) {
-    return this.plans.decide(user.ownerId, id, body, actingSession(request.headers));
+    return this.plans.decide(user.ownerId, id, body, actingSession(request.headers), user.actorId);
   }
 }

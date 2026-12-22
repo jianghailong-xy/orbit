@@ -9,6 +9,7 @@ import {
   type DriveChatQuestionFile,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { assertInCharge } from '../auth/work-decisions';
 import { hiddenFromReaders } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CHAT_TURN_CHANGES_MAX, driveChatTurnIsFull, driveChatTurnOf, type DriveChatTurn } from './drive-chat-change-record';
@@ -205,9 +206,9 @@ export class DriveChatChanges {
    * `POST .../groups/:id/undo`: the group's changes reversed, last first. An item changed since is skipped and reported
    * (`state` SKIPPED, `reason`), and so is every earlier change of the same entry, whose state the skip left unreached.
    */
-  async undo(ownerId: string, sessionId: string, groupId: string, actingSessionId: string | null): Promise<DriveChatChangeGroup> {
+  async undo(ownerId: string, sessionId: string, groupId: string, actingSessionId: string | null, actorId = ownerId): Promise<DriveChatChangeGroup> {
     refuseActingSession(actingSessionId);
-    await this.chat(ownerId, sessionId);
+    await this.chatOf(ownerId, actorId, sessionId);
     const claimed = await this.claim(ownerId, sessionId, groupId, 'DONE', 'UNDOING');
     if (!claimed) {
       const group = await this.groupRow(ownerId, sessionId, groupId);
@@ -253,9 +254,9 @@ export class DriveChatChanges {
    * what each makes recorded into the group; one that cannot be made now is skipped and says why. The group is DONE
    * after, and Undo reverses what Apply made.
    */
-  async apply(ownerId: string, sessionId: string, groupId: string, actingSessionId: string | null): Promise<DriveChatChangeGroup> {
+  async apply(ownerId: string, sessionId: string, groupId: string, actingSessionId: string | null, actorId = ownerId): Promise<DriveChatChangeGroup> {
     refuseActingSession(actingSessionId);
-    await this.chat(ownerId, sessionId);
+    await this.chatOf(ownerId, actorId, sessionId);
     const claimed = await this.claim(ownerId, sessionId, groupId, 'PENDING', 'APPLYING');
     if (!claimed) {
       const group = await this.groupRow(ownerId, sessionId, groupId);
@@ -272,7 +273,7 @@ export class DriveChatChanges {
           await tx.$queryRaw`SELECT "id" FROM "drive_chat_change_group" WHERE "id" = ${groupId}::uuid FOR UPDATE`;
           if (await tx.driveChatHeldChange.count({ where: { groupId, state: 'PENDING' } })) return false;
           const now = new Date();
-          await tx.driveChatChangeGroup.update({ where: { id: groupId }, data: { status: 'DONE', appliedAt: now, updatedAt: now } });
+          await tx.driveChatChangeGroup.update({ where: { id: groupId }, data: { status: 'DONE', appliedAt: now, decidedById: actorId, updatedAt: now } });
           return true;
         }, loggedRetry(this.logger, 'driveChat.apply'));
         if (finished) break;
@@ -312,9 +313,10 @@ export class DriveChatChanges {
     questionId: string,
     choice: 'KEEP_BOTH' | 'REPLACE',
     actingSessionId: string | null,
+    actorId = ownerId,
   ): Promise<DriveChatQuestion> {
     refuseActingSession(actingSessionId);
-    await this.chat(ownerId, sessionId);
+    await this.chatOf(ownerId, actorId, sessionId);
     const stale = new Date(Date.now() - PRESS_STALE_MS);
     const claimed = await this.prisma.driveChatQuestion.updateMany({
       where: { id: questionId, ownerId, sessionId, OR: [{ status: 'OPEN' }, { status: 'ANSWERING', updatedAt: { lt: stale } }] },
@@ -345,7 +347,7 @@ export class DriveChatChanges {
     const now = new Date();
     const answered = await this.prisma.driveChatQuestion.update({
       where: { id: questionId },
-      data: { status: 'ANSWERED', outcome: outcome as unknown as Prisma.InputJsonValue, answeredAt: now, updatedAt: now },
+      data: { status: 'ANSWERED', outcome: outcome as unknown as Prisma.InputJsonValue, answeredAt: now, decidedById: actorId, updatedAt: now },
     });
     return questionView(answered);
   }
@@ -356,6 +358,12 @@ export class DriveChatChanges {
   private async chat(ownerId: string, sessionId: string): Promise<void> {
     const found = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId, openedBy: 'DRIVE_CHAT' }, select: { id: true } });
     if (!found) throw new NotFoundException({ code: DRIVE_CHAT_NOT_FOUND, message: 'No such Drive chat.' });
+  }
+
+  /** The same for a press on what the chat asks: in a team, by the member the chat answers to (docs/team-design.md §5). */
+  private async chatOf(ownerId: string, actorId: string, sessionId: string): Promise<void> {
+    await this.chat(ownerId, sessionId);
+    await assertInCharge(this.prisma, ownerId, actorId, { sessionId });
   }
 
   private async groupRow(ownerId: string, sessionId: string, groupId: string): Promise<GroupRow> {
