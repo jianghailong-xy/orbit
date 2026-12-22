@@ -27,6 +27,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -38,6 +44,8 @@ import java.util.Locale
 /** The words of the Share panel's People who can reply — web `SessionGuests.tsx` and the line `ShareModal.tsx` puts under Access, and
  * OrbitKit `SessionGuestsCopy`, word for word (docs/session-guests-design.md §3). SessionGuestsCopyParityTest holds them to both. */
 internal object SessionGuestsCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     const val peopleWhoCanReply = "People who can reply"
     const val emailPlaceholder = "Email of an Orbit account"
     const val invite = "Invite"
@@ -50,14 +58,24 @@ internal object SessionGuestsCopy {
     /** The header of the list the email field offers: people the owner has invited before (board 14-guest-suggestions). */
     const val invitedBefore = "People you’ve invited before"
 
+    fun peopleWhoCanReply(l10n: OrbitL10n) = l10n.t(Settings.guestPeopleWhoCanReply)
+    fun emailPlaceholder(l10n: OrbitL10n) = l10n.t(Settings.guestEmailPlaceholder)
+    fun invite(l10n: OrbitL10n) = l10n.t(Settings.guestInvite)
+    fun remove(l10n: OrbitL10n) = l10n.t(Settings.guestRemove)
+    fun acknowledge(l10n: OrbitL10n) = l10n.t(Settings.guestAcknowledge)
+    fun privateDetail(l10n: OrbitL10n) = l10n.t(Settings.guestPrivateDetail)
+    fun couldNotRemove(l10n: OrbitL10n) = l10n.t(Settings.guestCouldNotRemove)
+    fun notOpenedYet(l10n: OrbitL10n) = l10n.t(Settings.shareNotOpenedYet)
+    fun invitedBefore(l10n: OrbitL10n) = l10n.t(Settings.guestInvitedBefore)
+
     /** The session's permission mode as the consequence line says it. */
-    fun modeWords(mode: String) = when (mode) {
-        "default" -> "Default"
-        "plan" -> "Plan"
-        "acceptEdits" -> "Accept edits"
-        "auto" -> "Auto"
-        "dontAsk" -> "Don’t ask"
-        "bypassPermissions" -> "Bypass permissions"
+    fun modeWords(mode: String, l10n: OrbitL10n = en) = when (mode) {
+        "default" -> l10n.t(Sessions.permissionModeDefault)
+        "plan" -> l10n.t(Sessions.permissionModePlan)
+        "acceptEdits" -> l10n.t(Sessions.permissionModeAcceptEdits)
+        "auto" -> l10n.t(Sessions.permissionModeAuto)
+        "dontAsk" -> l10n.t(Sessions.permissionModeDontAsk)
+        "bypassPermissions" -> l10n.t(Sessions.permissionModeBypass)
         else -> mode
     }
 
@@ -67,16 +85,17 @@ internal object SessionGuestsCopy {
     /** What inviting someone means, said in the panel rather than in a separate warning (§3): their messages run on the owner's machine,
      * in the session's mode, on the owner's accounts. In a mode that does not ask, the line is amber ([Consequence.warns]) and says so
      * instead of promising approvals that will not come. */
-    fun consequence(runnerName: String, permissionMode: String): Consequence {
+    fun consequence(runnerName: String, permissionMode: String, l10n: OrbitL10n = en): Consequence {
         val warns = permissionMode in unaskingModes
-        val runs = "They can send messages to this session. The agent runs them on $runnerName as ${modeWords(permissionMode)}, using your accounts"
-        return if (warns) Consequence("$runs — it won’t ask before acting.", true)
-            else Consequence("$runs. Approvals and the agent’s questions still come only to you.", false)
+        val runs = l10n.t(Settings.guestConsequenceRuns, mapOf("runner" to runnerName, "mode" to modeWords(permissionMode, l10n)))
+        return if (warns) Consequence(l10n.t(Settings.guestConsequenceWontAsk, mapOf("runs" to runs)), true)
+            else Consequence(l10n.t(Settings.guestConsequenceOwnerOnly, mapOf("runs" to runs)), false)
     }
 
     /** "12 messages today" once the guest has opened the session or written, else "Not opened yet". */
-    fun activity(guest: SessionGuestPerson) =
-        if (guest.opened || guest.messagesToday > 0) "${ShareCopy.countOf(guest.messagesToday, "message")} today" else notOpenedYet
+    fun activity(guest: SessionGuestPerson, l10n: OrbitL10n = en) =
+        if (guest.opened || guest.messagesToday > 0) l10n.t(Settings.guestMessagesToday, mapOf("count" to guest.messagesToday))
+        else notOpenedYet(l10n)
 
     data class Consequence(val text: String, val warns: Boolean)
 }
@@ -143,12 +162,15 @@ internal object GuestSuggestions {
         }.take(SHOWN)
     }
 
-    private val shortDate = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
-
     /** "Today" on the day of the invitation, local time; otherwise "Nov 13". */
-    fun whenLabel(at: Instant, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun whenLabel(at: Instant, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+                  l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         val day = at.atZone(zone).toLocalDate()
-        return if (day == now.atZone(zone).toLocalDate()) "Today" else shortDate.format(day)
+        if (day == now.atZone(zone).toLocalDate()) return l10n.t(Settings.sandboxesToday)
+        if (l10n.language == UiLanguage.EN) {
+            return DateTimeFormatter.ofPattern("MMM d", Locale.forLanguageTag(l10n.language.tag)).format(day)
+        }
+        return l10n.formatDate(java.util.Date.from(at), java.util.TimeZone.getTimeZone(zone))
     }
 }
 
@@ -201,6 +223,7 @@ private fun boldFrom(text: String, at: Int?, length: Int): AnnotatedString = bui
  */
 @Composable
 internal fun SessionGuestsSection(api: ManagementApi, sessionId: String, context: SessionGuestContext) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val path = remember(sessionId) { sessionGuestsPath(sessionId) }
     var panel by remember(sessionId, context) { mutableStateOf(SessionGuestsPanel(context)) }
@@ -235,23 +258,23 @@ internal fun SessionGuestsSection(api: ManagementApi, sessionId: String, context
         removing = true; failure = null
         scope.launch {
             try { panel = panel.loaded(SessionGuestPerson.list(api.delete("$path/${guest.userId}"))); loadSuggestions() }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { failure = "${SessionGuestsCopy.couldNotRemove}: ${personalFailure(e)}" }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { failure = "${SessionGuestsCopy.couldNotRemove(l10n)}: ${personalFailure(e)}" }
             finally { removing = false }
         }
     }
     // The Share dialog is narrower than a phone's sheet: compact buttons leave the email and the names their room.
     val compact = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
     Column(Modifier.fillMaxWidth().testTag("share-people"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(SessionGuestsCopy.peopleWhoCanReply, style = MaterialTheme.typography.titleMedium)
+        Text(SessionGuestsCopy.peopleWhoCanReply(l10n), style = MaterialTheme.typography.titleMedium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val value = if (field.text == panel.email) field else TextFieldValue(panel.email, TextRange(panel.email.length))
             OutlinedTextField(value, { field = it; panel = panel.editEmail(it.text) },
                 Modifier.weight(1f).testTag("share-people-email").onFocusChanged { focused = it.isFocused }, singleLine = true,
-                placeholder = { Text(SessionGuestsCopy.emailPlaceholder, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text(SessionGuestsCopy.emailPlaceholder(l10n), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 isError = panel.error != null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onSend = { invite() }))
-            Button(onClick = ::invite, enabled = panel.canInvite, contentPadding = compact) { Text(SessionGuestsCopy.invite) }
+            Button(onClick = ::invite, enabled = panel.canInvite, contentPadding = compact) { Text(SessionGuestsCopy.invite(l10n)) }
         }
         // People invited before, under the field while it has focus. A pick fills the email and keeps the focus; it never invites.
         val suggested = if (focused) panel.suggested else emptyList()
@@ -259,7 +282,7 @@ internal fun SessionGuestsSection(api: ManagementApi, sessionId: String, context
             Surface(Modifier.fillMaxWidth().testTag("share-people-suggestions"), shape = MaterialTheme.shapes.small,
                 tonalElevation = 2.dp, shadowElevation = 4.dp) {
                 Column(Modifier.padding(vertical = 4.dp)) {
-                    if (panel.email.isBlank()) Text(SessionGuestsCopy.invitedBefore, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    if (panel.email.isBlank()) Text(SessionGuestsCopy.invitedBefore(l10n), Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                     val typed = panel.email.trim().length
                     suggested.forEach { match ->
@@ -278,7 +301,7 @@ internal fun SessionGuestsSection(api: ManagementApi, sessionId: String, context
                                 Text(boldFrom(person.email, match.emailAt, typed), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
                                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                             }
-                            Text(GuestSuggestions.whenLabel(person.lastInvitedAt), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
+                            Text(GuestSuggestions.whenLabel(person.lastInvitedAt, l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                         }
                     }
                 }
@@ -297,19 +320,19 @@ internal fun SessionGuestsSection(api: ManagementApi, sessionId: String, context
                 Column(Modifier.weight(1f)) {
                     Text(guest.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(guest.email, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    Text(SessionGuestsCopy.activity(guest), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
+                    Text(SessionGuestsCopy.activity(guest, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                 }
                 OutlinedButton(onClick = { remove(guest) }, enabled = !removing, contentPadding = compact,
-                    modifier = Modifier.semantics { contentDescription = "${SessionGuestsCopy.remove} ${guest.name}" }) { Text(SessionGuestsCopy.remove) }
+                    modifier = Modifier.semantics { contentDescription = "${SessionGuestsCopy.remove(l10n)} ${guest.name}" }) { Text(SessionGuestsCopy.remove(l10n)) }
             }
         }
-        val consequence = panel.consequence
+        val consequence = SessionGuestsCopy.consequence(panel.context.runnerName, panel.context.permissionMode, l10n)
         Text(consequence.text, style = MaterialTheme.typography.bodySmall, color = if (consequence.warns) Ink.amber else Ink.muted)
         if (panel.needsAcknowledge) {
             Row(Modifier.fillMaxWidth().toggleable(panel.acknowledged, role = Role.Checkbox) { panel = panel.copy(acknowledged = it) },
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(panel.acknowledged, null); Spacer(Modifier.width(8.dp))
-                Text(SessionGuestsCopy.acknowledge, style = MaterialTheme.typography.bodySmall)
+                Text(SessionGuestsCopy.acknowledge(l10n), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
