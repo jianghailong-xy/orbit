@@ -2552,6 +2552,8 @@ function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
  */
 export interface TranscriptInsert {
   anchor: number | 'head';
+  /** An actionable card remains available when its original page is not loaded. */
+  live?: boolean;
   /** The door's clock. Read only to order the inserts that all lead at the head — oldest first. */
   moment: string;
   key: string;

@@ -54,6 +54,28 @@ class SessionCardPlacementTest {
         actions = listOf(CardVerb.ALLOW, CardVerb.DENY),
     )
 
+    @Test fun pagedWindowHidesHistoricalHeadsAndFutureRecordsButKeepsLiveExceptions() {
+        val old = startReceipt("2026-12-07T16:15:00Z")
+        val future = startReceipt("2026-12-08T00:00:00Z")
+        val live = exceptionCard("old", escalatedAt = "2026-12-07T16:20:00Z")
+        val placed = SessionCardPlacement.place(created, rowTimes, listOf(old, future, live), hasOlder = true, detached = true)
+        assertEquals(listOf(live), placed.head)
+        assertTrue(placed.after.isEmpty())
+        assertTrue(placed.tail.isEmpty())
+        assertEquals(listOf(old), SessionCardPlacement.place(created, rowTimes, listOf(old)).head)
+        val paged = listOf("2026-12-07T16:05:00Z") + rowTimes
+        assertEquals(listOf(old), SessionCardPlacement.place(created, paged, listOf(old), hasOlder = true).after[0])
+        assertEquals(CoordinatorCleanStart.Placement.Hidden, SessionCardPlacement.placeDoneReceipt(created, rowTimes, future.binding, detached = true))
+        assertEquals(CoordinatorCleanStart.Placement.Hidden, SessionCardPlacement.placeDoneReceipt(created, rowTimes, old.binding, hasOlder = true))
+        val merge = PromotionReceipt(buildJsonObject {}, future.binding)
+        assertTrue(SessionCardPlacement.placeMerges(created, rowTimes, listOf(merge), detached = true).isEmpty)
+        val oldMerge = PromotionReceipt(buildJsonObject {}, old.binding)
+        assertTrue(SessionCardPlacement.placeMerges(created, rowTimes, listOf(oldMerge), hasOlder = true).isEmpty)
+        assertEquals(listOf(oldMerge), SessionCardPlacement.placeMerges(created, rowTimes, listOf(oldMerge)).head)
+        assertFalse(SessionCardPlacement.beyondWindow(rowTimes, rowTimes.last(), true))
+        assertFalse(SessionCardPlacement.place(created, rowTimes, listOf(future), detached = true, windowTimes = rowTimes + future.binding).isEmpty)
+    }
+
     @Test fun startReceiptIsPlacedAtItsConfirmedMomentNeverAtTail() {
         val fiveFourteen = startReceipt("2026-12-07T17:14:00Z")
         val approval = approvalCard("a1")

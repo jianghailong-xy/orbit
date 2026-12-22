@@ -1172,6 +1172,7 @@ export function useSessionOwnerRequestInserts(
         : [{
             anchor,
             moment: request.createdAt,
+            live: request.state === 'PENDING',
             key: `owner-request:${request.id}`,
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];

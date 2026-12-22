@@ -621,25 +621,26 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // reviewer returns, recorded project-done receipts) or at the tail (live questions, pending approvals), matching iOS `TranscriptRows`.
     val sessionCreatedAt = state.session?.snapshot?.detail?.text("createdAt")
     val rowTimes = remember(shownRows) { shownRows.map { it.event.ts } }
+    val windowTimes = remember(state.window.events) { state.window.events.map { it.ts } }
     val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.engine, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions, startConfirmations) {
         state.session?.let(cards::shown).orEmpty().filterNot { answeredQuestions.leftToItsTurn(it) || startConfirmations.leftToItsTurn(it) }
     }
-    val placedCards = remember(sessionCreatedAt, rowTimes, visibleCards) {
-        SessionCardPlacement.place(sessionCreatedAt, rowTimes, visibleCards)
+    val placedCards = remember(sessionCreatedAt, rowTimes, windowTimes, visibleCards, state.window.hasOlder, state.window.newerAfter) {
+        SessionCardPlacement.place(sessionCreatedAt, rowTimes, visibleCards, state.window.hasOlder, state.window.newerAfter != null, windowTimes)
     }
     val orderedVisibleCards = remember(placedCards) {
         placedCards.head + placedCards.after.entries.sortedBy { it.key }.flatMap { it.value } + placedCards.tail
     }
-    val placedMerges = remember(sessionCreatedAt, rowTimes, cards.merged) {
-        SessionCardPlacement.placeMerges(sessionCreatedAt, rowTimes, PromotionCards.receipts(cards.merged))
+    val placedMerges = remember(sessionCreatedAt, rowTimes, windowTimes, cards.merged, state.window.hasOlder, state.window.newerAfter) {
+        SessionCardPlacement.placeMerges(sessionCreatedAt, rowTimes, PromotionCards.receipts(cards.merged), state.window.hasOlder, state.window.newerAfter != null, windowTimes)
     }
-    val donePlacement = remember(sessionCreatedAt, rowTimes, state.session?.snapshot) {
+    val donePlacement = remember(sessionCreatedAt, rowTimes, windowTimes, state.session?.snapshot, state.window.hasOlder, state.window.newerAfter) {
         val snap = state.session?.snapshot ?: return@remember null
         if (snap.detail.text("projectId") == null) return@remember null
         val doc = snap.standing["project"] as? JsonObject ?: return@remember null
         val live = ProjectDone.live(snap.standing["openItems"] as? JsonObject, ProjectDoc.status(doc))
         if (live != null || !ProjectDone.recorded(doc, null)) return@remember null
-        SessionCardPlacement.placeDoneReceipt(sessionCreatedAt, rowTimes, doc.text("doneAt"))
+        SessionCardPlacement.placeDoneReceipt(sessionCreatedAt, rowTimes, doc.text("doneAt"), state.window.hasOlder, state.window.newerAfter != null, windowTimes)
     }
     val doneAtHead = donePlacement == CoordinatorCleanStart.Placement.Head
     val doneAfterIndex = (donePlacement as? CoordinatorCleanStart.Placement.After)?.index
@@ -1215,9 +1216,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 val displayedRows = shownRows
                 val displayedWindow = state.window
                 // Inside the row it follows, so no list index moves: the reader's jumps count rows.
-                val ownerPlaced = remember(displayedRows, ownerRequests) { OwnerRequests.place(displayedRows.map { it.event.ts }, ownerRequests) }
-                val crossingPlaced = remember(displayedRows, crossingBatches) { CrossingCards.place(displayedRows.map { it.event.ts }, crossingBatches) }
-                val modePlaced = remember(displayedRows, permissionModeLines) { PermissionModeDisplay.place(displayedRows.map { it.event.ts }, permissionModeLines) }
+                val ownerPlaced = remember(displayedRows, windowTimes, ownerRequests, displayedWindow.newerAfter) { OwnerRequests.place(displayedRows.map { it.event.ts }, ownerRequests.filter { it.pending || !SessionCardPlacement.beyondWindow(windowTimes, it.createdAt, displayedWindow.newerAfter != null) }) }
+                val crossingPlaced = remember(displayedRows, windowTimes, crossingBatches, displayedWindow.newerAfter) { CrossingCards.place(displayedRows.map { it.event.ts }, crossingBatches.filter { it.live || !SessionCardPlacement.beyondWindow(windowTimes, it.moment, displayedWindow.newerAfter != null) }) }
+                val modePlaced = remember(displayedRows, windowTimes, permissionModeLines, displayedWindow.newerAfter) { PermissionModeDisplay.place(displayedRows.map { it.event.ts }, permissionModeLines.filter { !SessionCardPlacement.beyondWindow(windowTimes, it.at, displayedWindow.newerAfter != null) }) }
                 // An owner request's link opened this conversation onto its card (OwnerRequestLinks): once the reader has placed itself, the
                 // row the card follows is scrolled to, and the card brings itself into view when drawn (OwnerRequestInConversation).
                 val ownerFocus = CardFocus.pending(route.id!!)?.takeIf { it.startsWith(CardFocus.OWNER_REQUEST) }
@@ -1252,7 +1253,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         CardFocus.spend(route.id!!)
                     }
                 }
-                val schedulePlaced = remember(displayedRows, scheduleInserts) { ScheduleInsert.place(displayedRows.map { it.event.ts }, scheduleInserts) }
+                val schedulePlaced = remember(displayedRows, windowTimes, scheduleInserts, displayedWindow.newerAfter) { ScheduleInsert.place(displayedRows.map { it.event.ts }, scheduleInserts.filter { (it is ScheduleInsert.Card && it.card.isPending) || !SessionCardPlacement.beyondWindow(windowTimes, it.at, displayedWindow.newerAfter != null) }) }
                 // A page chat's cards, each after the last row of its turn (web `useDriveChatCards`); the rest go under the conversation.
                 val chatCards = chat?.cards.orEmpty()
                 val chatPlaced = remember(displayedRows, displayedWindow.events, chatCards) {
@@ -1318,19 +1319,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                     // iOS `TranscriptView` shows no "Loading messages…" row while the first page is in flight: the transcript stays clean
                     // until its messages land.
-                    // Records since conversation creation that predate the loaded window lead at the HEAD, above `loadOlder` (iOS `TranscriptRows`).
-                    headCardsIndex[0] = itemIdx
-                    if (hasHeadDecisionCards) {
-                        rowItem(key = "head-cards") {
-                            Column(Modifier.fillMaxWidth().testTag("head-decision-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                cardsEnv?.let { env ->
-                                    placedCards.head.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
-                                    if (doneAtHead) SessionDoneCardItem(cards, env, openLink)
-                                }
-                                placedMerges.head.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
-                            }
-                        }
-                    }
                     olderItemIndex[0] = itemIdx
                     rowItem(key = "older") {
                         if (displayedWindow.hasOlder) Box(
@@ -1345,11 +1333,31 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        else if (ownerPlaced[-1] != null || crossingPlaced[-1] != null || schedulePlaced[-1] != null || modePlaced[-1] != null) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            modePlaced[-1]?.forEach { key(it.key) { PermissionModeLineView(it) } }
-                            schedulePlaced[-1]?.forEach { drawSchedule(it) }
-                            ownerPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
-                            crossingPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
+                    }
+                    // Pre-window live cards follow the older-page boundary; records wait for their page.
+                    headCardsIndex[0] = itemIdx
+                    if (hasHeadDecisionCards) {
+                        rowItem(key = "head-cards") {
+                            Column(Modifier.fillMaxWidth().testTag("head-decision-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                cardsEnv?.let { env ->
+                                    placedCards.head.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    if (doneAtHead) SessionDoneCardItem(cards, env, openLink)
+                                }
+                                placedMerges.head.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
+                            }
+                        }
+                    }
+                    val headOwner = ownerPlaced[-1].orEmpty().filter { !displayedWindow.hasOlder || it.pending }
+                    val headCrossings = crossingPlaced[-1].orEmpty().filter { !displayedWindow.hasOlder || it.live }
+                    val headSchedule = schedulePlaced[-1].orEmpty().filter { !displayedWindow.hasOlder || (it is ScheduleInsert.Card && it.card.isPending) }
+                    if (headOwner.isNotEmpty() || headCrossings.isNotEmpty() || headSchedule.isNotEmpty() || (!displayedWindow.hasOlder && modePlaced[-1] != null)) {
+                        rowItem(key = "pre-window-live") {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (!displayedWindow.hasOlder) modePlaced[-1]?.forEach { key(it.key) { PermissionModeLineView(it) } }
+                                headSchedule.forEach { drawSchedule(it) }
+                                headOwner.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
+                                headCrossings.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
+                            }
                         }
                     }
                     // Board 02 ③: a successor opens with the note its predecessor wrote, and the waits that moved here.

@@ -754,7 +754,7 @@ export function useSessionScheduleInserts(
       }
       const last = events.reduce<number | null>((max, e) => (max === null || e.seq > max ? e.seq : max), null);
       const at = run.run.endedAt ? decisionReceiptAnchor(events, run.run.endedAt) : null;
-      const anchor = at === null || at === 'head' ? last : at;
+      const anchor = at === null ? last : at;
       if (!run.card && anchor !== null && ENDED_STATES.includes(run.run.state)) {
         inserts.push({ anchor, moment: run.run.endedAt ?? '', key: `schedule-run-report:${run.run.id}`, element: <ScheduleRunReport of={run} /> });
       }
@@ -767,10 +767,10 @@ export function useSessionScheduleInserts(
     // Cards and change lines in the order they happened, so two after the same event read as they were made.
     const said = [
       ...(cards?.cards ?? []).map((card) => ({
-        at: card.createdAt, key: `schedule-card:${card.id}`, element: <ScheduleCardView card={card} />,
+        at: card.createdAt, live: card.state === 'PENDING', key: `schedule-card:${card.id}`, element: <ScheduleCardView card={card} />,
       })),
       ...(cards?.records ?? []).map((record) => ({
-        at: record.createdAt,
+        at: record.createdAt, live: false,
         key: `schedule-record:${record.scheduleId}:${record.revision}`,
         element: <ScheduleRecordLine record={record} />,
       })),
@@ -778,7 +778,7 @@ export function useSessionScheduleInserts(
     for (const item of said) {
       const anchor = decisionReceiptAnchor(events, item.at);
       if (anchor === null) continue;
-      inserts.push({ anchor, moment: item.at, key: item.key, element: item.element });
+      inserts.push({ anchor, moment: item.at, live: item.live, key: item.key, element: item.element });
     }
     return inserts;
   }, [sessionId, events, cards, run, runner, engine]);

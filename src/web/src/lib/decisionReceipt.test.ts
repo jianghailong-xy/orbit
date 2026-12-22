@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   criteriaDecisionReceiptRows,
   decisionReceiptAnchor,
+  insertsInWindow,
 } from './decisionReceipt';
 import type {
   CriteriaDecisionReply,
@@ -119,5 +120,23 @@ describe('the criteria receipts an open conversation draws', () => {
   it('draws nothing at all for a read with no answers on it', () => {
     expect(criteriaDecisionReceiptRows(queue([]), EVENTS)).toEqual([]);
     expect(criteriaDecisionReceiptRows(undefined, EVENTS)).toEqual([]);
+  });
+});
+
+
+describe('paged receipt windows', () => {
+  it('withholds future records only while detached, including strict equality', () => {
+    expect(decisionReceiptAnchor(EVENTS, '2026-09-13T13:20:00.000Z', null, true)).toBe(4);
+    expect(decisionReceiptAnchor(EVENTS, '2026-09-13T14:00:00.000Z', null, true)).toBeNull();
+    expect(decisionReceiptAnchor(EVENTS, '2026-09-13T14:00:00.000Z', null, false)).toBe(4);
+  });
+  it('withholds historical heads until their page arrives but keeps live cards reachable', () => {
+    const old = { anchor: 'head' as const, moment: '2026-09-13T12:00:00Z' };
+    const live = { ...old, live: true };
+    expect(insertsInWindow([old, live], EVENTS, true, false)).toEqual([live]);
+    expect(insertsInWindow([old, live], EVENTS, false, false)).toEqual([old, live]);
+    const paged = [{ seq: 0, ts: '2026-09-13T11:00:00Z' }, ...EVENTS];
+    expect(decisionReceiptAnchor(paged, old.moment)).toBe(0);
+    expect(insertsInWindow([{ ...old, anchor: 0 }], paged, true, false)).toHaveLength(1);
   });
 });

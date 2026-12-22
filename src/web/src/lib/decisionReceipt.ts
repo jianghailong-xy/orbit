@@ -22,12 +22,8 @@ import type {
  * to disagree about where the same answer happened:
  *
  *   `seq`     after that row: the last event recorded at or before the decision.
- *   `'head'`  older than EVERY event loaded: drawn at the head of the window, above the first row
- *             and above the "load earlier" control — as close to where it happened as this client
- *             can get, and it walks down into place as older pages arrive. NOT at the tail: a
- *             record's own stamp on a card under everything that happened after it says the
- *             decision was made now, and not drawn at all is what this used to do — a record that
- *             vanishes on a long conversation is a record the reader cannot find.
+ *   `'head'`  older than every loaded event. Historical records wait until page 1 is loaded;
+ *             actionable cards remain reachable while earlier pages are available.
  *   `null`    a stamp nothing can parse. The head claims "older than everything here", which is a
  *             claim about a moment, and there is none: not drawn. And, given the conversation's
  *             `createdAt`, a RECORD stamped before the conversation was created (handoff v2 §4):
@@ -47,16 +43,30 @@ export function decisionReceiptAnchor(
   events: ReadonlyArray<{ seq: number; ts?: string }>,
   decidedAt: string,
   createdAt?: string | null,
+  detached = false,
 ): ReceiptPlacement | null {
   const at = Date.parse(decidedAt);
   if (Number.isNaN(at)) return null;
   if (beforeConversation(decidedAt, createdAt)) return null;
+  const clocks = events.map((event) => Date.parse(event.ts ?? '')).filter(Number.isFinite);
+  if (detached && clocks.length && at > Math.max(...clocks)) return null;
   let anchor: number | null = null;
   for (const event of events) {
     const ts = event.ts === undefined ? Number.NaN : Date.parse(event.ts);
     if (ts <= at && (anchor === null || event.seq > anchor)) anchor = event.seq;
   }
   return anchor ?? 'head';
+}
+
+/** Keep actionable cards reachable while historical inserts wait for their page. */
+export function insertsInWindow<T extends { anchor: ReceiptPlacement; moment: string; live?: boolean }>(
+  inserts: readonly T[], events: ReadonlyArray<{ seq: number; ts?: string }>, hasMoreOlder: boolean, detached: boolean,
+): T[] {
+  return inserts.filter((insert) => {
+    if (insert.live) return true;
+    if (hasMoreOlder && insert.anchor === 'head') return false;
+    return !detached || !insert.moment || decisionReceiptAnchor(events, insert.moment, null, true) !== null;
+  });
 }
 
 /** Whether `stamp` is before the conversation's `createdAt`, both read; false when either is not. */

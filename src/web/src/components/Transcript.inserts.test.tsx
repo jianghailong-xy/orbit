@@ -1,3 +1,4 @@
+import { insertsInWindow } from '../lib/decisionReceipt';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { type RunEvent, StreamingDraftsCtx, Transcript, type TranscriptInsert } from './Transcript';
@@ -74,6 +75,15 @@ describe('an insert sits at its moment in the conversation', () => {
 
     expect(occurrences(html, 'head@2026-09-10T09:00:00.000Z')).toBe(1);
     expect(html.indexOf('head@2026-09-10T09:00:00.000Z')).toBeLessThan(html.indexOf('first question'));
+  });
+
+  it('draws a live pre-window card while withholding a historical head', () => {
+    const historical = headInsert('2026-09-09T09:00:00.000Z');
+    const live = { ...headInsert('2026-09-10T09:00:00.000Z'), live: true };
+    const html = render(CONVERSATION, insertsInWindow([historical, live], [], true, false));
+    expect(html).not.toContain(historical.key);
+    expect(html).toContain(live.key);
+    expect(render(CONVERSATION, insertsInWindow([historical], [], false, false))).toContain(historical.key);
   });
 
   it('reads two head inserts oldest first', () => {
