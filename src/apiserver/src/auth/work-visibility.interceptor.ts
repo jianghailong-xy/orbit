@@ -15,7 +15,7 @@ import { catchError, from, type Observable, switchMap, takeUntil, throwError } f
 import type { AuthUser } from '../common/current-user.decorator';
 import { MACHINE_PROTOCOL } from '../common/machine-protocol';
 import { PrismaService } from '../prisma/prisma.service';
-import { AgentViewers } from './agent-viewer';
+import { AgentViewers, CALLER_SESSION_HEADER } from './agent-viewer';
 import { workOver } from './work-places';
 import { idOf, idsIn, isHiddenRow, isRow, without } from './work-redaction';
 import { hiddenWork, seesAll, viewerOf, workAmong, type WorkViewer } from './work-visibility';
@@ -94,9 +94,9 @@ export class WorkVisibilityInterceptor implements NestInterceptor {
   private async viewerOn(req: Requested, context: ExecutionContext): Promise<WorkViewer | null> {
     if (req.user) return viewerOf(req.user);
     if (!req.runner || this.reflector.get<boolean>(MACHINE_PROTOCOL, context.getClass())) return null;
-    const caller = req.headers['x-orbit-session-id'];
-    const viewer = await this.agents.viewerFor(req.runner, caller);
-    if (!seesAll(viewer) && !caller && this.reflector.get<boolean>(MAKES_WORK, context.getHandler())) {
+    const acting = req.headers['x-orbit-session-id'];
+    const viewer = await this.agents.viewerFor(req.runner, acting ?? req.headers[CALLER_SESSION_HEADER]);
+    if (!seesAll(viewer) && !acting && this.reflector.get<boolean>(MAKES_WORK, context.getHandler())) {
       throw new ForbiddenException({
         code: WORK_NEEDS_A_PERSON,
         message: 'In a team, work belongs to the person who asked for it, and this call names no session to tell who that is. '

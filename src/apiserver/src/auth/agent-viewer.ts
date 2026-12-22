@@ -6,6 +6,12 @@ import { RUNNING_SENDERS } from './work-people';
 import { NOBODY, readersOf, viewerFrom, type WorkViewer } from './work-visibility';
 
 /**
+ * The header a runner's process names the session it runs in with, on every call it makes (src/runner-go/transport.go,
+ * callerSessionHeader). A call that acts for its session names it in X-Orbit-Session-Id, which says the same here.
+ */
+export const CALLER_SESSION_HEADER = 'x-orbit-caller-session';
+
+/**
  * Who an agent reads for (docs/team-design.md §7.1). An agent answers in a session, so what it may read of a team's
  * work is what the people who read that answer may:
  *
@@ -48,6 +54,7 @@ export class AgentViewers {
     return { ownerId, people: await Promise.all([...new Set(senders)].map((person) => this.asMember(person, ownerId))) };
   }
 
+  /** The session, if this runner hosts it or runs a SubAgent for it (docs/subagent-design.md §10). */
   private async sessionOn(runner: { id: string; ownerId: string }, caller: unknown) {
     if (typeof caller !== 'string' || caller === '') return null;
     let id: string;
@@ -57,7 +64,11 @@ export class AgentViewers {
       return null;
     }
     return this.prisma.session.findFirst({
-      where: { id, ownerId: runner.ownerId, assignedRunnerId: runner.id },
+      where: {
+        id,
+        ownerId: runner.ownerId,
+        OR: [{ assignedRunnerId: runner.id }, { subagentRuns: { some: { targetRunnerId: runner.id, status: 'RUNNING' } } }],
+      },
       select: { id: true, turns: RUNNING_SENDERS },
     });
   }
