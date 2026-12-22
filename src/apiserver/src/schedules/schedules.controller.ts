@@ -64,6 +64,7 @@ import { ScheduleRunsService } from './schedule-runs.service';
 import { scheduleRunView } from './schedule-views';
 import { SchedulesService, type ScheduleActor } from './schedules.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 type Headers = { headers: Record<string, string | string[] | undefined> };
 
@@ -126,16 +127,16 @@ export class SchedulesController {
 
   @Get('schedules')
   @PatScope('sessions:read', READ)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('workspaceId', PublicIdPipe) workspaceId?: string) {
-    return this.reads.list(user.ownerId, { state, workspaceId, timeline: true });
+    return this.reads.list(viewerOf(user), { state, workspaceId, timeline: true });
   }
 
   @Get('schedules/drafts')
   @PatScope('sessions:read', READ)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   drafts(@CurrentUser() user: AuthUser) {
-    return this.reads.drafts(user.ownerId);
+    return this.reads.drafts(viewerOf(user));
   }
 
   /**
@@ -325,9 +326,9 @@ export class SchedulesController {
   /** The owner's cards, PENDING by default (`?state=all|ALLOWED|…`, `?kind=CREATE|UPDATE`). */
   @Get('schedule-requests')
   @PatScope('sessions:read', READ)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   requests(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('kind') kind?: string) {
-    return this.reads.requests(user.ownerId, { state, kind });
+    return this.reads.requests(viewerOf(user), { state, kind });
   }
 
   @Get('schedule-requests/:id')
@@ -362,9 +363,9 @@ export class SchedulesController {
 
   @Get('sessions/:id/schedule-cards')
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   sessionCards(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.reads.sessionCards(user.ownerId, id);
+    return this.reads.sessionCards(viewerOf(user), id);
   }
 
   private async decide(user: AuthUser, id: string, decision: 'ALLOW' | 'DECLINE', dto: ScheduleDecisionDto, req: Headers) {

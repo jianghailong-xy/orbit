@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { assertRunSessionScope, runSessionScheduleId } from './schedules.service';
 import { workspaceNames } from './schedule-views';
+import { seenWhere, viewerFrom, viewerOf, type WorkReader } from '../auth/work-visibility';
 
 type Tx = Prisma.TransactionClient;
 
@@ -57,7 +58,7 @@ export class SchedulePageChats {
     const { ownerId, actorId } = user;
     const [open, opening] = await Promise.all([
       openPageChat(this.prisma, { ownerId, actorId }),
-      schedulePageChatOpeningOf(this.prisma, ownerId, new Date(), viewerTimezone),
+      schedulePageChatOpeningOf(this.prisma, viewerOf(user), new Date(), viewerTimezone),
     ]);
     return { sessionId: open, opening };
   }
@@ -112,17 +113,17 @@ export async function openPageChat(
 }
 
 /**
- * Orbit's opening (§4.1), from the account's schedules as they are at `now`: the counts of every schedule that has not
+ * Orbit's opening (§4.1), from the schedules the reader sees as they are at `now`: the counts of every one that has not
  * ended, and the soonest next run of an ACTIVE one with the workspace it runs on.
  */
 export async function schedulePageChatOpeningOf(
   tx: Tx,
-  ownerId: string,
+  reader: WorkReader,
   now: Date,
   viewerTimezone?: string | null,
 ): Promise<SchedulePageChatOpening> {
   const schedules = await tx.schedule.findMany({
-    where: { ownerId, state: { not: ScheduleState.ENDED } },
+    where: { ...seenWhere(reader, 'schedule'), state: { not: ScheduleState.ENDED } },
     select: {
       id: true, title: true, state: true, consecutiveFailures: true, nextDueAt: true, timezone: true, workspaceId: true,
     },
@@ -142,7 +143,7 @@ export async function schedulePageChatOpeningOf(
   }
   let next: SchedulePageChatNext | null = null;
   if (soonest) {
-    const names = await workspaceNames(tx, ownerId, [soonest.workspaceId]);
+    const names = await workspaceNames(tx, viewerFrom(reader).ownerId, [soonest.workspaceId]);
     next = {
       scheduleId: soonest.id,
       title: soonest.title,
