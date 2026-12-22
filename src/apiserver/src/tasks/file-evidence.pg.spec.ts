@@ -432,6 +432,71 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
     assert.equal(theirs.described.text, nothing.described.text, 'answered exactly as an id that names nothing');
   });
 
+  await t.test('(4c) landing sessions read only their project and lineage evidence', async () => {
+    const codebaseId = randomUUID();
+    await db.projectCodebase.create({ data: {
+      id: codebaseId, projectId: project.id, ownerId: owner.ownerId, slot: 'primary',
+      canonicalRepoUrl: `https://example.invalid/${randomUUID()}`, rootCommitSha: 'a'.repeat(40),
+      upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
+      integrationRefSource: 'EXPLICIT', deliveryMode: 'PLATFORM', refAuthority: 'REMOTE',
+    } });
+    const gate = await sessionOf('policy gate');
+    const landingVerifier = await sessionOf('landing verifier');
+    await db.session.update({ where: { id: gate }, data: { openedBy: 'POLICY_GATE' } });
+    await db.session.update({ where: { id: landingVerifier }, data: { openedBy: 'LANDING_VERIFIER' } });
+    const makeCandidate = async (state: string, parent?: string) => {
+      const id = randomUUID();
+      const landingId = randomUUID();
+      await db.projectLanding.create({ data: {
+        id: landingId, ownerId: owner.ownerId, projectId: project.id, codebaseId,
+        subject: 'CANDIDATE', episode: parent ? 2 : 1, sessionId: randomUUID(),
+      } });
+      await db.projectLandingCandidate.create({ data: {
+        id, ownerId: owner.ownerId, projectId: project.id, codebaseId, landingId,
+        serialKey: `repo-${id}`, policyRevision: 1, upstreamRef: 'refs/heads/main', state,
+        ...(parent ? { catchUpFromId: parent, catchUpAttempt: 1, policySessionId: gate } : {}),
+      } });
+      const plan = await db.projectLandingPlan.create({ data: {
+        candidateId: id, ownerId: owner.ownerId, candidateCommitSha: 'c'.repeat(40),
+        candidateTreeSha: 'd'.repeat(40), riskLevel: 'LOW', rationale: 'Check evidence',
+        staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
+      } });
+      return { id, planId: plan.id };
+    };
+    const ancestor = await makeCandidate('SUPERSEDED');
+    const candidate = await makeCandidate('VERIFYING', ancestor.id);
+    const otherCandidate = await makeCandidate('SUPERSEDED');
+    const ancestorShot = await uploaded(neighbour.sessionId, 'ancestor.png');
+    const verifierShot = await uploaded(landingVerifier, 'verifier.png');
+    const child = await uploaded(landingVerifier, 'child.png');
+    const bundle = await bundled(landingVerifier, [{ path: 'child.png', file: child }]);
+    const unrelated = await uploaded(neighbour.sessionId, 'unrelated.png');
+    const otherCandidateShot = await uploaded(neighbour.sessionId, 'other-candidate.png');
+    const foreignSession = await sessionOf('foreign', undefined, stranger);
+    const foreign = await uploaded(foreignSession, 'foreign.png', randomBytes(300), 'application/octet-stream', stranger);
+    const step = async (which: { id: string; planId: string }, ids: string[], verifierSessionId?: string) => {
+      await db.projectLandingPlanStep.create({ data: {
+        planId: which.planId, candidateId: which.id, ownerId: owner.ownerId, kind: 'AGENT_CHECK',
+        name: 'Evidence', why: 'Check evidence', spec: {}, evidenceFileIds: ids,
+        ...(verifierSessionId ? { verifierSessionId } : {}),
+      } });
+    };
+    await step(ancestor, [ancestorShot.publicId]);
+    await step(candidate, [verifierShot.publicId, bundle.publicId], landingVerifier);
+    await step(otherCandidate, [otherCandidateShot.publicId]);
+    for (const session of [gate, landingVerifier]) {
+      for (const file of [shot, folder, one, ancestorShot, verifierShot, bundle, child]) {
+        await reads(session, file, 'landing session');
+      }
+      await readsNothing(session, unrelated, 'unrelated conversation file');
+      await readsNothing(session, otherCandidateShot, 'other candidate evidence');
+      await readsNothing(session, foreign, 'foreign file');
+    }
+    await db.projectLandingCandidate.update({ where: { id: candidate.id }, data: { state: 'FAILED' } });
+    await readsNothing(gate, shot, 'ended candidate');
+    await readsNothing(landingVerifier, shot, 'ended verifier candidate');
+  });
+
   await t.test('(4b) the session that did the work judges nothing, whatever else it is', async () => {
     await db.project.update({ where: { id: project.id }, data: { coordinatorSessionId: earlierRun } });
     await readsNothing(earlierRun, shot, 'a coordinator conversation that is a run of the task');
