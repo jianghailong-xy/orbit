@@ -108,6 +108,15 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
     await db.taskDependency.createMany({ data: [{ taskId: theirTask, dependsOnTaskId: first }, { taskId: last, dependsOnTaskId: theirTask }] });
     const said = await saidTwice('the refusal', () => refusalOf(tasks.applyDag(asM, listId, [{ op: 'add', taskId: first, dependsOnTaskId: last }])));
     assert.ok(said.includes('would create a cycle') && said.includes(theirTask), said);
+
+    const edges = async () => {
+      const { edgesBefore, edgesAfter } = await tasks.previewDag(asM, listId, [{ op: 'add', taskId: last, dependsOnTaskId: first }]);
+      return [edgesBefore, edgesAfter];
+    };
+    assert.deepEqual(await edges(), [0, 1], 'and the preview counts no edge of theirs');
+    await share('TEAM');
+    assert.deepEqual(await edges(), [2, 3]);
+    await share('PRIVATE');
     await db.taskDependency.deleteMany({ where: { task: { ownerId } } });
   });
 

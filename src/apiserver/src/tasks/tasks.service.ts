@@ -14149,8 +14149,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: { in: [...touched] }, ownerId },
       select: { id: true, title: true, status: true },
     });
-    // A task the reader does not see moves with the rest, and is named by its id alone.
-    const hidden = await hiddenWork(this.prisma, reader, touched);
+    // A task the reader does not see moves with the rest, and is named by its id alone. An edge of one is not counted.
+    const hidden = await hiddenWork(this.prisma, reader, [...touched, ...[...current, ...after].flatMap((e) => [e.taskId, e.dependsOnTaskId])]);
+    const seen = (edges: typeof current) => edges.filter((e) => !hidden.has(e.taskId) && !hidden.has(e.dependsOnTaskId)).length;
     const titleOf = new Map(tasks.filter((t) => !hidden.has(t.id)).map((t) => [t.id, t.title]));
     const changes = stateChanges(
       current,
@@ -14186,8 +14187,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // is "no longer waiting", not "waiting for a person" — the narrower claim it can support.
       becomingManual: changes.filter((c) => c.to === 'NONE').length,
       becomingBlocked: changes.filter((c) => c.to === 'BLOCKED' || c.to === 'BLOCKED_FAILED').length,
-      edgesBefore: current.length,
-      edgesAfter: after.length,
+      edgesBefore: seen(current),
+      edgesAfter: seen(after),
     };
   }
 
