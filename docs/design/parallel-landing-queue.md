@@ -651,6 +651,30 @@ Where the code differs from §3.1–§3.6, or settles something they leave open.
 - **Clean catch-ups (§3.5).** The count is of non-clean cycles in a row. A catch-up that was ready to land again sets it back to 0. The third that was not lets the next target move end the candidate. The new root cut after the author fixes a failed catch-up (W7) carries the count on.
 - **Promotion (§3.6).** The query picks the head first and then locks that one row `SKIP LOCKED`. `ORDER BY … FOR UPDATE SKIP LOCKED LIMIT 1` would pass over a head held by another transaction and land the candidate behind it. A promotion that found the line busy looks at the line once more after its transaction, because whoever freed the line meanwhile skipped the head that transaction held. The verdict write is `recordVerdict`: it can no longer meet a taken line, so the second attempt (`recordVerdictOnce`) is gone.
 
+### 3.9 Phase 1b as Built
+
+Where the code differs from §1.2 and §3.2–§3.4, or settles something they leave open. Migration `2376_landing_candidate_fast_carry`. The rules are read in `src/runner-go/landing_scopes.go`, the candidate is carried in `landing_fast_carry.go`, and the platform records it in `LandingCandidateService.attestFastCarry`.
+
+- **What counts as an overlap (§1.2, steps 4 and 5).** A carry is refused when any scope depends on both changes, not only when the candidate's own scopes depend on the target's. The checks that passed may read a third tree: a server spec that compares a runner file with a web file can fail on the two together while neither change breaks it alone. A path may be in several scopes, and all of them count.
+- **This repository's file (§1.2).**
+  - The collision list is called `directoryCollisionPrefixes`. An unknown key, scope id or pattern makes the whole file unreadable, and nothing is carried.
+  - The closures are wider than the sample, because they follow what the tests read. Two scopes list single files: the server files that client tests open, and the client files that server and runner tests open. They are kept by hand, so a test that starts reading another tree adds the file in the same change. A Go test checks only that every pattern still names a tracked file.
+  - Over the last 400 moves of `main` (2026-12-22), a change was independent of the next move 9% of the time, of the next two 4%, of the next three 3% and of the next five 2%. The sample, under the rule of §1.2, says 31% for one move, because it misses what the tests read. Most moves therefore still go through Smart Catch-Up.
+- **Widening (§1.2, step 3; §3.4, item 3).** One boolean, `scopeWidenedToAll`, which the Policy Agent sets with its plan, stands in for `fastCarryEligible` and `extraInvalidationGlobs`. The server then does not offer the carry, so there is no `FAST_CARRY_POLICY_WIDENED`.
+- **The offer (§3.4, item 3).** `LAND_CANDIDATE` carries `fastCarry { baseSha, candidateRef }` in place of `fastCarryEnabled`: the commit to read the rules at, and the holding ref for the carried commit.
+- **One carry for each candidate.** A carried candidate is offered no other, so the checks behind it are always its parent's. When the target moves again before the push, the job reports `TARGET_MOVED`. A carry counts toward the 25 candidates of a lineage. It is neither a clean nor a non-clean catch-up, and passes the count on as it was.
+- **Recording it (§1.2, step 7).**
+  - The runner replays the candidate, pushes it to its holding ref, has it recorded, reports `PUSH`, scans for secrets and pushes to the target. The attestation does not write the `PUSH` boundary. The report every landing makes comes after it, and is where a cancel stops the job.
+  - The server has no copy of the repository. It checks that the claim is the runner's own, that the runner carried the candidate it was handed, and that this candidate could be promoted now on the authority that queued it. What only the runner can know is kept as `fast_carry_proof`, and the landing is held to the recorded tree like any other (J2).
+  - A candidate that may not be carried is refused with `409 FAST_CARRY_REFUSED`, and a claim that is no longer the runner's as any of its reports would be. After any refusal the runner reports `TARGET_MOVED`. The same request again gets the same answer, so the runner asks once more when an answer is lost.
+  - The proof's digests are SHA-256 over git's raw record of each change. `candidatePatchDigest` comes with Phase 1c.
+- **Steps.** A step that passed becomes `FAST_CARRIED` and cites the receipt that ran, not the copy in between. A step that was `PREEXISTING` or `NEEDS_OWNER` stays what it was. Clients are sent `REUSED` until Phase 1c draws a carried step.
+- **Owner approval (§1.3).** The landing job moves to the carried candidate with the owner's approval on it, and the next Smart Catch-Up finds it there. Binding it to the patch digest is Phase 1c's.
+- **Receipts.** `SessionMergeReceipt.detail` keeps `testedTreeSha` equal to `landedTreeSha`, and adds `fastCarry { verifiedTreeSha, fromBaseSha }`: the tree the checks ran on, and its base.
+- **The 90 seconds.** They run from the start of the landing and are looked at once more right before the push. The push and the read-back are not cut short.
+- **Why it was not carried** is kept on the job, as `fastCarryRefusal` and `fastCarryDetail` in its error detail.
+- **A holding ref can be left behind** when a runner dies between pushing it and having it recorded. The next carry of the same candidate overwrites it; otherwise nothing deletes it.
+
 ---
 
 ## 4. Invariant-to-Test Verification Matrix
