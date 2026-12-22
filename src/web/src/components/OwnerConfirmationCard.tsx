@@ -9,6 +9,7 @@ import {
   RightOutlined,
 } from '@ant-design/icons';
 import {
+  formatUiNumber,
   t as englishT,
   type createTranslator,
   type OwnerConfirmationAnswer,
@@ -18,6 +19,7 @@ import {
   type ReplyTranslation,
   type UiLanguage,
 } from '@orbit/shared';
+import { currentLanguage } from '../lib/localeState';
 import { Alert } from './ui/Alert';
 import { RefusedAnswerFoot, useOwnerCardFlip } from './TranslationParts';
 import { answerRefusedUntranslated } from '../lib/translation';
@@ -327,7 +329,7 @@ export function ifConfirmedRows(
       : {
         kind: 'BRANCH',
         lead: branch.onMain === 'NO' ? ifConfirmedNotOn(main, t) : ifConfirmedNoRecordOn(main, t),
-        added: branch.onMain === 'NO' && branch.linesAdded > 0 ? `+${branch.linesAdded.toLocaleString('en-US')}` : null,
+        added: branch.onMain === 'NO' && branch.linesAdded > 0 ? `+${formatUiNumber(branch.linesAdded, currentLanguage())}` : null,
         detail: landing === 'NONE' || landing === 'LINE_THEN_OWNER' || landing === 'AGENT_PUSHED'
           ? t('projects.confirmIfBranchNotMerged', { branch: branch.name })
           : branch.name,

@@ -30,6 +30,7 @@ import { Link } from 'react-router-dom';
 import type { Components } from 'react-markdown';
 import { keepPreviousData, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
+  formatUiNumber,
   LINK_PREVIEW_MAX_REFS,
   t as englishT,
   type createTranslator,
@@ -41,7 +42,9 @@ import {
   type LinkPreviewTask,
   type LinkPreviewWiki,
   type PlainMessageKey,
+  type UiLanguage,
 } from '@orbit/shared';
+import { currentLanguage } from '../lib/localeState';
 import { api } from '../api';
 import { useLocale } from '../lib/locale';
 import { linkPreviewsQuery } from '../lib/queries';
@@ -118,13 +121,13 @@ const TYPE_NAME_KEYS = {
 export function orbitLinkTypeName(kind: OrbitLinkKind, entryKind: string | undefined, t: TranslateFn = englishT): string {
   const name = t(TYPE_NAME_KEYS[kind]);
   if (kind !== 'wiki') return name;
-  const entry = entryKind ? wikiKindWord(entryKind) : '';
+  const entry = entryKind ? wikiKindWord(entryKind, t) : '';
   return entry === '' ? name : `${name}${ORBIT_LINK_SEPARATOR}${entry}`;
 }
 
 /** Groups thousands the way the app's other counts do (`27,468`). */
-export function orbitLinkNumber(value: number): string {
-  return value.toLocaleString('en-US');
+export function orbitLinkNumber(value: number, language: UiLanguage = currentLanguage()): string {
+  return formatUiNumber(value, language);
 }
 
 /** `Done 7 / 8 · Open 1 · Failed 1` — the tasks page's progress line, the same parts in the same
