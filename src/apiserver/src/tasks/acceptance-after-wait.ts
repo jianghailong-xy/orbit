@@ -126,7 +126,7 @@ export async function queueAcceptanceAfterLastWait(
 }
 
 const SWEEP_INTERVAL_MS = 30_000;
-/** Sessions looked at per sweep; the rest wait for the next one. */
+/** Sessions looked at per sweep; the next one goes on from the last of them (`sweptThrough`). */
 const SWEEP_BATCH = 100;
 /**
  * How far back a parked run's last answer may be for the sweep to look at it. Wider than any wait a run sets itself
@@ -146,6 +146,12 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private retryTimer?: ReturnType<typeof setInterval>;
   private retrying = false;
+  /**
+   * The last session id the previous sweep looked at, or null to start from the first. A session that is not owed a
+   * round keeps matching the sweep's filter, so sweeps that always started from the first would never get past a
+   * full batch of those. In memory only: a restart or a new leader starts from the first again.
+   */
+  private sweptThrough: string | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -182,8 +188,8 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** One pass; answers how many rounds it queued. */
-  async sweep(): Promise<number> {
+  /** The next batch of the matching sessions, by id; answers how many rounds it queued. `batch` is lowered by the spec. */
+  async sweep(batch = SWEEP_BATCH): Promise<number> {
     const candidates = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT s.id::text AS id
         FROM "task" t
@@ -199,6 +205,7 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
          AND s."last_turn_outcome" = 'ANSWERED'
          AND s."retry_at" IS NULL
          AND cardinality(s."running_bg_jobs") = 0
+         AND (${this.sweptThrough}::uuid IS NULL OR s.id > ${this.sweptThrough}::uuid)
          AND EXISTS (
            SELECT 1 FROM "conversation_turn" n
             WHERE n."session_id" = s.id
@@ -208,7 +215,9 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
               AND NOT EXISTS (SELECT 1 FROM "conversation_turn" later
                                WHERE later."session_id" = s.id AND later."seq" > n."seq"))
        ORDER BY s.id
-       LIMIT ${SWEEP_BATCH}`;
+       LIMIT ${batch}`;
+    // A short page reached the end: the next sweep starts from the first again.
+    this.sweptThrough = candidates.length < batch ? null : candidates[candidates.length - 1].id;
     let queued = 0;
     for (const { id } of candidates) {
       if (await queueAcceptanceAfterLastWait({ prisma: this.prisma, sessions: this.sessions, logger: this.logger }, id)) queued += 1;

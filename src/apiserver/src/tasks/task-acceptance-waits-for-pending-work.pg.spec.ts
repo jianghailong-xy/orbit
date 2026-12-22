@@ -16,7 +16,8 @@
  *   * the runner heartbeat's corrective set takes the last job off the session (runners/runner-executing-sets.ts);
  *   * the last watch the run set expires, or is cancelled, and the sweep (AcceptanceAfterWaitSweep) finds it;
  *   * the last wake-up the run scheduled is cancelled, and the sweep finds it — and while either is still live the
- *     sweep queues nothing.
+ *     sweep queues nothing;
+ *   * more waiting sessions than one sweep looks at do not keep the sweep from the owed ones after them.
  *
  * Driven through the real runner doors — `events`, `turnComplete`, `dequeueTurn` — against PostgreSQL.
  *
@@ -93,11 +94,10 @@ async function empty(client: Client): Promise<void> {
 }
 
 /** A task with `true` as its EXECUTABLE check, and its run one message turn in, delivered and replied to. */
-async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
+async function fixture(db: PrismaClient, label: string, sessionId: string = randomUUID()): Promise<Fixture> {
   const ownerId = randomUUID();
   const runnerId = randomUUID();
   const workspaceId = randomUUID();
-  const sessionId = randomUUID();
   const messageTurnId = randomUUID();
   await db.user.create({ data: { id: ownerId, email: `${label}-${ownerId}@t5.invalid`, name: label, passwordHash: 'x' } });
   await db.runner.create({ data: { id: runnerId, ownerId, name: `${label}-runner`, tokenHash: 'x', status: RunnerStatus.ONLINE } });
@@ -411,4 +411,36 @@ suite('(2) the last wake-up is cancelled with no turn: the sweep queues the roun
   ]);
   assert.equal(await sweep.sweep(), 0);
   assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat sweep queues nothing more');
+});
+
+suite('the sweep gets past more waiting sessions than its batch, and comes round to the first again', async (t) => {
+  const db = await connect(t);
+  const { api, sessions } = door(db);
+  const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+  const batch = 2;
+
+  // Four parked runs that all match the sweep's filter, in id order. Each set a watch, which the filter does not read.
+  const parked: Array<Fixture & { watchId: string }> = [];
+  for (const n of [1, 2, 3, 4]) {
+    const f = await fixture(db, `parked-${n}`, `00000000-0000-4000-8000-00000000000${n}`);
+    const watchId = await watchOn(db, f);
+    await complete(api, f, f.messageTurnId);
+    parked.push({ ...f, watchId });
+  }
+  const [first, , , last] = parked;
+  const end = (watchId: string) => db.watch.update({ where: { id: watchId }, data: { state: 'EXPIRED' } });
+  const roundCounts = () => Promise.all(parked.map(async (f) => (await rounds(db, f.sessionId)).length));
+
+  // Only the last is owed a round: the three before it still wait, one more than a sweep looks at.
+  await end(last.watchId);
+  assert.equal(await sweep.sweep(batch), 0, 'the first batch is all waiting');
+  assert.deepEqual(await roundCounts(), [0, 0, 0, 0]);
+  assert.equal(await sweep.sweep(batch), 1, 'the second sweep goes on from there and reaches the owed one');
+  assert.deepEqual(await roundCounts(), [0, 0, 0, 1]);
+
+  // One the sweep has already passed becomes owed: it is reached once the sweep has come to the end and started over.
+  await end(first.watchId);
+  assert.equal(await sweep.sweep(batch), 0, 'nothing is left after the last one');
+  assert.equal(await sweep.sweep(batch), 1, 'the next sweep starts from the first again');
+  assert.deepEqual(await roundCounts(), [1, 0, 0, 1]);
 });
