@@ -361,9 +361,11 @@ describe('/enroll', { timeout: 30_000 }, () => {
     expect(button(page, 'Approve')).toBeUndefined();
   });
 
-  it('an expired or unknown request, and a link with no code, say how to get a new one', async () => {
+  it('renders runner.enrollment-failed for expired or missing codes and says how to get a new link', async () => {
     vi.mocked(getDeviceEnrollment).mockRejectedValue(new ApiError('enrollment request not found or expired', 404));
     const expired = await open(`?code=${CODE}`);
+    expect(expired.querySelector('.enroll-form')?.getAttribute('data-help-error')).toBe('runner.enrollment-failed');
+    expect(expired.querySelector('a[href="/help/machines-and-engines/add-a-machine"]')).not.toBeNull();
     expect(expired.querySelector('h1')?.textContent).toBe('This link has expired');
     expect(expired.textContent).toContain('A register link works once, for 10 minutes.');
     expect(expired.textContent).not.toContain('enrollment request not found');

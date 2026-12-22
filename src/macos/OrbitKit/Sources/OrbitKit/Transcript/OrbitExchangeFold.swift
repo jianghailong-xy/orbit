@@ -323,7 +323,8 @@ public enum OrbitExchangeFold {
     private static func needsReader(_ item: TranscriptItem) -> Bool {
         switch item {
         case .error, .authError: return true
-        case .toolCall(let card): return asksOwner(card.name)
+        // A landing's card is drawn under its call, and the owner merges on it (web: `turnNeedsReader`).
+        case .toolCall(let card): return asksOwner(card.name) || LandingCandidateCall.isToolName(card.name)
         default: return false
         }
     }

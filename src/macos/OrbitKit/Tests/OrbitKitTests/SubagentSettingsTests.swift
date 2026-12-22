@@ -165,9 +165,11 @@ final class SubagentSettingsTests: XCTestCase {
     func testProvidersLineCountsEveryProviderListed() throws {
         let providers = try tiers().providers
         XCTAssertEqual(SubagentSettings.providersLine(providers, blocked: []),
-                       "5 of 5 enabled providers. Block one to keep SubAgents off it.")
+                       "5 of 5 enabled providers. Block one to keep SubAgents off it. Applies account-wide.")
         XCTAssertEqual(SubagentSettings.providersLine(providers, blocked: ["codex"]),
-                       "4 of 5 enabled providers. Block one to keep SubAgents off it.")
+                       "4 of 5 enabled providers. Block one to keep SubAgents off it. Applies account-wide.")
+        XCTAssertEqual(SubagentSettings.accountProvidersLine(providers, blocked: ["codex"]),
+                       "4 of 5 enabled providers. \(SubagentSettings.accountProvidersDescription)")
         // Until the providers are read, the general line.
         XCTAssertEqual(SubagentSettings.providersLine(nil, blocked: []), SubagentSettings.providersDetail)
         // A slug no longer listed blocks nothing that is counted.
