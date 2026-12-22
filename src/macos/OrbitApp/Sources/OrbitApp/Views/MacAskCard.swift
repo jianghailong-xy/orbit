@@ -192,8 +192,9 @@ struct MacAskCard<Content: View, Actions: View>: View {
             .foregroundStyle(warning ? Palette.warning : Palette.brandStrong)
             .lineLimit(1).truncationMode(.middle)
             .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(Palette.bgRaised, in: Capsule())
-            .overlay { Capsule().strokeBorder(warning ? Palette.warningBorder : Palette.brandBorder) }
+            .background(Palette.bgRaised, in: Capsule(style: .circular))
+            // Circular: the default style's border spills a small bar past each end of a pill this short.
+            .overlay { Capsule(style: .circular).strokeBorder(warning ? Palette.warningBorder : Palette.brandBorder) }
     }
 
     private func provenance(_ chip: MacCardFace.Chip) -> some View {
