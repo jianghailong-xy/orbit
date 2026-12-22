@@ -2060,6 +2060,7 @@ export class SessionsService {
         kind: 'shell',
         content: dto.prompt,
         clientTurnId: SessionsService.initialTurnClientId(session.id),
+        ...openingSenderOf(session),
       });
     }
     // Opened with attachments alone: seed its first turn now too. The claim reads an empty prompt
@@ -2303,7 +2304,8 @@ export class SessionsService {
    * After the commit the runner is marked changed: its next heartbeat lists the new directory (`agentDirs`). One log
    * line says how it ended, either way: nothing else on this path does.
    */
-  private async createInNewWorkspace<S extends { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string }>(
+  private async createInNewWorkspace<S extends { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null }
+    & Parameters<typeof openingSenderOf>[0]>(
     ownerId: string,
     target: NewWorkspaceTarget,
     insertSession: (tx: Prisma.TransactionClient, workspaceId: string) => PromiseLike<S>,
@@ -8182,7 +8184,7 @@ export class SessionsService {
   }
 
   /** `create`'s INSERT with its held opening, in one transaction, so no claim ever sees the session without it. */
-  private async createWithHeldOpening<S extends { id: string; prompt: string }>(
+  private async createWithHeldOpening<S extends { id: string; prompt: string } & Parameters<typeof openingSenderOf>[0]>(
     insertSession: (tx: Prisma.TransactionClient) => PromiseLike<S>,
     from: TranslationLanguage,
   ): Promise<S> {
@@ -8514,6 +8516,7 @@ export class SessionsService {
       requestFingerprint?: string;
       sendIntent?: SessionTurnIntent;
       targetTurnId?: string;
+      sentById?: string;
     },
   ) {
     // Retried whole. The seq is allocated from a row read under the Session's own lock inside the
@@ -8962,7 +8965,7 @@ export class SessionsService {
         return {
           turn: await this.insertHeldTurnLocked(
             tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, scheduleContext, opts?.clearSettledWorktreeState === true,
-            opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
+            opts?.listed === true, opts?.sentById, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
           wakeQueue: false,
@@ -9293,6 +9296,7 @@ export class SessionsService {
     scheduleContext: SchedulePageChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
+    sentById?: string,
     // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
     externalSender?: ExternalTurnSender,
     onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>,
@@ -9305,6 +9309,7 @@ export class SessionsService {
       content,
       clientTurnId: dto.clientTurnId,
       ...(listed ? { byPerson: true } : {}),
+      ...(sentById ? { sentById } : {}),
       ...(intent === 'NEXT_TURN' ? { sendIntent: 'NEXT_TURN' as const } : {}),
       ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
@@ -9620,6 +9625,8 @@ export class SessionsService {
       translate?: boolean;
       /** A person sent the follow-up — see `createTurn`'s own. A stop with no follow-up moves nothing. */
       listed?: boolean;
+      /** The member who did (docs/team-design.md §5.1) — see `createTurn`'s own. */
+      sentById?: string;
     },
   ) {
     // Stopping a turn — or stopping one and replacing it — is an engine door (§2.9 LS6).
@@ -9817,6 +9824,7 @@ export class SessionsService {
         clientTurnId: dto!.clientTurnId!,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...(heldFrom ? heldTurnColumns(content, heldFrom) : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);
@@ -14457,9 +14465,10 @@ export class SessionsService {
   private grantRunNowPass(ownerId: string, id: string) {
     return withTransactionRetry(this.prisma, async (tx) => {
       // The session row first, as every turn write takes it: the seed and the pass are then one decision about it.
-      const [session] = await tx.$queryRaw<Array<{
-        id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string;
-      }>>`SELECT id, prompt, imported_at AS "importedAt", wiki_chat_space_id AS "wikiChatSpaceId", opened_by AS "openedBy"
+      const [session] = await tx.$queryRaw<Array<
+        { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null } & Parameters<typeof openingSenderOf>[0]
+      >>`SELECT id, prompt, imported_at AS "importedAt", wiki_chat_space_id AS "wikiChatSpaceId", opened_by AS "openedBy",
+                requested_by_id AS "requestedById", prompt_by_orbit AS "promptByOrbit", parent_session_id AS "parentSessionId", task_id AS "taskId"
             FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       if (!session) throw new NotFoundException('session not found');
       return grantRunNow(tx, ownerId, id, () => this.ensurePromptSeeded(tx, session));

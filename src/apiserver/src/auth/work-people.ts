@@ -13,7 +13,7 @@ import type { Prisma } from '@prisma/client';
 export const WORK_PEOPLE = { requestedById: true, responsibleId: true } as const;
 
 /** The one who answers for it now, or the requester once nobody does. */
-export function personOf(work: { requestedById?: string | null; responsibleId?: string | null } | null | undefined): string | undefined {
+export function personOf(work: { requestedById: string | null; responsibleId: string | null } | null | undefined): string | undefined {
   return work?.responsibleId ?? work?.requestedById ?? undefined;
 }
 
@@ -43,7 +43,7 @@ export const SESSION_ASKER = { ...WORK_PEOPLE, turns: RUNNING_SENDERS } as const
  * message it is answering, and the session's own person when nobody sent the turn it is on.
  */
 export function askerOf(
-  session: { requestedById?: string | null; responsibleId?: string | null; turns?: Array<{ sentById: string | null }> } | null | undefined,
+  session: { requestedById: string | null; responsibleId: string | null; turns: Array<{ sentById: string | null }> } | null | undefined,
 ): string | undefined {
   return session?.turns?.[0]?.sentById ?? personOf(session);
 }
@@ -80,11 +80,11 @@ const OPENED_WITH_A_PERSONS_WORDS: readonly string[] = ['PERSON', 'WIKI_CHAT', '
  * A task's prompt, another session's, a Feishu sender's and one Orbit wrote are nobody's here.
  */
 export function openingSenderOf(session: {
-  requestedById?: string | null;
-  openedBy?: string;
-  promptByOrbit?: boolean;
-  parentSessionId?: string | null;
-  taskId?: string | null;
+  requestedById: string | null;
+  openedBy: string;
+  promptByOrbit: boolean;
+  parentSessionId: string | null;
+  taskId: string | null;
 }): { sentById?: string } {
   const own = !!session.openedBy && OPENED_WITH_A_PERSONS_WORDS.includes(session.openedBy)
     && !session.promptByOrbit && !session.parentSessionId && !session.taskId;

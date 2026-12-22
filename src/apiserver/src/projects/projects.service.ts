@@ -5430,7 +5430,7 @@ export class ProjectsService {
           ownerId,
           session.id,
           { clientTurnId: randomUUID(), content: owed, intent: 'NEXT_TURN' },
-          { translate: true, listed: true, sentById: options?.actorId ?? ownerId },
+          { translate: true, listed: true, sentById: options?.actorId },
         );
         firstMessageQueued = true;
       } catch (error) {

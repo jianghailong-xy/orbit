@@ -208,7 +208,9 @@ A personal session has one human voice. A team session can have several, so:
 
 - Every user turn records the member who sent it, and the transcript shows their name when the session has had more
   than one sender. A turn already tells a person's turn from a session's, and names an outside sender (the
-  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`.
+  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`. It stays
+  theirs when Orbit writes it again (a retry, the continuation after a runner's update) or hands it on (a comment
+  that mentions an agent).
 - A tool permission prompt goes to the member whose turn is running. Nobody else can answer it, whatever their
   role: otherwise one member could approve a command under another member's name.
 - An agent's reply goes to the session, not to a person. Only the member whose turn it answers is notified.

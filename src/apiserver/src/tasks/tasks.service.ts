@@ -15685,18 +15685,18 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // an agent that has since been deleted, or (on a hand-written comment) one belonging to
     // somebody else. Either is a fact to record, not a row to skip.
     const [comment] = await this.prisma.$queryRaw<Array<{
-      body: string; taskTitle: string; person: string | null; workspaceModel: string | null; hasAutoMachine: boolean;
+      body: string; taskTitle: string; author: string | null; person: string | null; workspaceModel: string | null; hasAutoMachine: boolean;
       workspaceExists: boolean; workspaceEnabled: boolean;
     }>>(Prisma.sql`
       SELECT c."body", t."title" AS "taskTitle",
              -- Who the reply is for: the member who wrote the mention, else whoever answers for the task.
-             CASE WHEN c."author_type" = 'USER' THEN c."author_id"
-                  ELSE COALESCE(t."responsible_id", t."requested_by_id") END AS "person",
+             author."id" AS "author", COALESCE(author."id", t."responsible_id", t."requested_by_id") AS "person",
              w."model" AS "workspaceModel", ${Prisma.raw(taskWorkspaceHasMachineSql('w'))} AS "hasAutoMachine",
              (w."id" IS NOT NULL) AS "workspaceExists",
              COALESCE(w."enabled", false) AS "workspaceEnabled"
         FROM "task_comment" c
         JOIN "task" t ON t."id" = c."task_id"
+        LEFT JOIN "user" author ON author."id" = c."author_id" AND c."author_type" = 'USER'
         LEFT JOIN "workspace" w
           ON w."id" = ${delivery.workspaceId}::uuid
          AND w."owner_id" = ${delivery.ownerId}::uuid
@@ -15827,7 +15827,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // fixed key — `createTurn` rather than `resume`, because this session is live and a revive
         // is not what is wanted; `resume` delegates to exactly that for a live row, and would
         // refuse a PENDING one outright.
-        return this.enqueueMentionTurn(delivery.ownerId, remembered.id, clientTurnId, prompt);
+        return this.enqueueMentionTurn(delivery.ownerId, remembered.id, clientTurnId, prompt, comment.author);
       }
       // Terminal, or trashed, with nothing delivered into it. A terminal Session is what that run
       // WAS, and reviving it to carry a comment rewrites that record. Rotate: mint the next id and
@@ -15871,7 +15871,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // `createTurn`, not `resume`: this row is live, the turn belongs on the running
         // conversation, and `startsTaskWork` is deliberately not passed — answering a comment never
         // relabels somebody else's run as the task's work.
-        return this.enqueueMentionTurn(delivery.ownerId, liveWork.id, clientTurnId, prompt);
+        return this.enqueueMentionTurn(delivery.ownerId, liveWork.id, clientTurnId, prompt, comment.author);
       }
     }
 
@@ -16052,11 +16052,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     sessionId: string,
     clientTurnId: string,
     prompt: string,
+    /** The member whose comment it is; null for an agent's. */
+    author: string | null,
   ): Promise<{ sessionId: string; turnId: string | null; consumed: boolean }> {
     try {
       const turn = await this.sessions.createTurn(ownerId, sessionId, {
         clientTurnId, content: prompt,
-      } as never);
+      } as never, { sentById: author ?? undefined });
       // Just written, so it is unstamped by construction: queued, not yet seen.
       return { sessionId, turnId: turn.turnId, consumed: false };
     } catch (error) {

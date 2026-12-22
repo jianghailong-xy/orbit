@@ -818,14 +818,14 @@ export class SessionsController {
    *  requests. A bodyless POST stays exactly what it was. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/interrupt')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   interrupt(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('attachmentIds')) dto?: SessionInterruptDto,
   ) {
     assertClientTurnIdNotReserved(dto?.clientTurnId);
-    return this.sessions.interrupt(user.ownerId, id, dto, { translate: true, listed: true });
+    return this.sessions.interrupt(user.ownerId, id, dto, { translate: true, listed: true, sentById: user.actorId });
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })

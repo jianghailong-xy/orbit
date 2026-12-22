@@ -8214,6 +8214,7 @@ export class RunnerApiController {
           leaseGeneration: true,
           coordinatorContextKey: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
