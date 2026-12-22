@@ -228,9 +228,8 @@ struct WorkspaceNavigationRow: View {
                     Text(" · \(count)")
                         .font(Self.machineFont)
                         .foregroundStyle(Self.machineInk)
-                        // One line, whole: a long name gives way to it.
+                        // One line, and it gives way before the name does, as the web's runner label.
                         .lineLimit(1)
-                        .layoutPriority(3)
                         .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
