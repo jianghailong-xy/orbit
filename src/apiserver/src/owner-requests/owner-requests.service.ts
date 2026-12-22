@@ -1588,31 +1588,14 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     const { changes, scope, personId } = request.payload as unknown as SettingsChangePayload<SettingsChangeEntry['key']>;
     if (!scope && actorId !== ownerId) throw new ForbiddenException('This proposal has no team settings scope');
-    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, async (tx, now) => {
-      if (scope) {
-        const member = await tx.accountMember.findFirst({
-          where: { accountId: ownerId, userId: actorId, removedAt: null },
-          select: { role: true },
-        });
-        if (!member || (scope === 'person' ? personId !== actorId || member.role === 'VIEWER' : !['ADMIN', 'OWNER'].includes(member.role))) {
-          throw new ForbiddenException('Only the person may confirm their settings, and only an admin may confirm account settings');
-        }
-      }
-      const visibility = changes.find((change) => change.key === 'newWorkVisibility');
-      if (visibility) {
-        if (scope !== 'person' || personId !== actorId || (visibility.to !== 'PRIVATE' && visibility.to !== 'TEAM')) {
-          throw new ForbiddenException('Only the member can change their visibility default');
-        }
-        const updated = await tx.accountMember.updateMany({
-          where: { accountId: ownerId, userId: actorId, removedAt: null, newWorkVisibility: visibility.from as 'PRIVATE' | 'TEAM' },
-          data: { newWorkVisibility: visibility.to },
-        });
-        if (!updated.count) throw new ConflictException('Visibility of new work changed since it was proposed');
-        await tx.activity.create({ data: { actorId, type: 'team.visibility_default_changed', payload: { accountId: ownerId, visibility: visibility.to }, credentialKind: 'LOGIN' } });
-      } else {
-        await applySettingsChanges(tx, { ownerId: scope === 'person' ? actorId : ownerId, account: scope === 'account', requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client);
-      }
-    });
+    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, (tx, now) =>
+      applySettingsChanges(tx, {
+        ownerId: scope === 'person' ? actorId : ownerId,
+        account: scope === 'account',
+        teamId: scope ? ownerId : undefined,
+        actorId, personId,
+        requestId: id, askedBySessionId: request.askedBySessionId, changes,
+      }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
     return settled;

@@ -330,6 +330,11 @@ What carries it:
   another member is responsible for a task inside it, because it would take their own work out of their sight.
 - The default is each member's own (owner's decision, §10 Q10). An ADMIN cannot set it for the team or require
   "Team".
+- The server reads the member's default at `GET /account/visibility-default` and saves it at
+  `PATCH /account/members/:userId/visibility-default` with `{ visibility: "PRIVATE" | "TEAM" }`.
+  `PATCH /account/work/:kind/:id/visibility` takes the same body, with kind session, task, project or schedule.
+  A child follows its parent, so its scope is changed on the parent. Responses about work in a team carry its effective
+  visibility and its requester and responsible person.
 
 ### 7.3 What private does not cover
 
@@ -361,13 +366,19 @@ Private is about who can read the work in Orbit. The team's shared things stay s
   it. Moving out takes work away from the team (owner's decision, 2026-12-21): its responsible person asks and an
   ADMIN approves, as a card about the team's resources (§5). For private work the ADMIN sees what is asked for and
   by whom, not the content.
+- The standalone-task transfer routes are `POST /account/work/task/:id/move-in` and
+  `POST /account/work/task/:id/move-out`, acting in the team. The latter creates a pending move request.
+  ADMINs read `GET /account/move-requests` and decide at `POST /account/move-requests/:id/approve` or
+  `/decline`. The transfer currently requires an unstarted standalone task without account-bound resources or
+  linked work. Moving sessions, projects, schedules and connected work needs migration of their account-bound references.
 
 ### 7.5 Finding your own work in a team
 
 In a team account each list (sessions, tasks, cards, open items) opens on "Mine": what the member requested or is
 responsible for, private or shared. "Team" is one tap away and lists what is shared with the team. Badges and counts
 follow "Mine". A private item carries a small lock wherever it is listed, so a member always knows what the rest of
-the team cannot see.
+the team cannot see. The list endpoints accept `?scope=mine` (the default) or `?scope=team`.
+Standalone badge counts use Mine in a team. A personal account keeps its ordinary list.
 
 ## 8. Attribution, cost and audit
 
@@ -417,6 +428,10 @@ A member is one person in several accounts. These surfaces are per person and ha
 - **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.
+  The settings tool returns each row's scope (`person` or `account`). Person and account changes have separate
+  proposals. A private conversation's account-setting proposal appears to ADMINs through
+  `GET /owner-requests/account-settings`, with its requested values and requester. They approve it at
+  `POST /owner-requests/:id/apply-account-settings`.
 - **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
   is used only to attribute their landings.
 - **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In

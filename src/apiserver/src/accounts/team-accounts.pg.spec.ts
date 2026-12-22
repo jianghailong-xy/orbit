@@ -517,8 +517,12 @@ test('a team: made, its people invited by email, and each role held to what it m
 
   await t.test('closing an account ends its place in every team, and one person sends so many invitations a day', async () => {
     const ellis = await joined('ellis', 'MEMBER', owner);
+    const privateTask = idOf(await api(ellis, 'POST', '/api/tasks', newTask('private work before closing')), 'task');
     ok(await api({ ...ellis, accountId: undefined }, 'DELETE', '/api/users/me'), 'closing');
     assert.equal((await rolesIn(teamId))[ellis.userId], undefined);
+    const handedOver = await db.task.findUniqueOrThrow({ where: { id: privateTask } });
+    assert.equal(handedOver.handedOverToOwners, true);
+    assert.equal((await api(owner, 'GET', `/api/tasks/${privateTask}`)).status, 200);
     assert.equal(await db.accountInvite.count({ where: { email: ellis.email } }), 0, 'their address goes with it');
 
     const spare = await newTeam(blair, `Busy ${RUN}`);

@@ -1,4 +1,5 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { ConflictException } from '@nestjs/common';
 
 /**
  * Who a piece of work belongs to (docs/team-design.md §5): the member who asked for it, and the one who answers for it
@@ -89,4 +90,20 @@ export function openingSenderOf(session: {
   const own = !!session.openedBy && OPENED_WITH_A_PERSONS_WORDS.includes(session.openedBy)
     && !session.promptByOrbit && !session.parentSessionId && !session.taskId;
   return own && session.requestedById ? { sentById: session.requestedById } : {};
+}
+
+
+/** Called under the team's account lock before ending a membership, including when a person closes their account. */
+export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId: string, userId: string): Promise<void> {
+  const next = await tx.accountMember.findFirst({
+    where: { accountId, userId: { not: userId }, removedAt: null, role: 'OWNER' },
+    orderBy: { userId: 'asc' },
+    select: { userId: true },
+  });
+  if (!next) throw new ConflictException('The team needs an owner before a member leaves');
+  for (const kind of ['session', 'project', 'task', 'schedule']) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE ${Prisma.raw(kind)} SET responsible_id = ${next.userId}::uuid, handed_over_to_owners = TRUE
+      WHERE owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`);
+  }
 }

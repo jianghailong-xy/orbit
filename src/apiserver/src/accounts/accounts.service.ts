@@ -22,6 +22,7 @@ import { publicOrigin } from '../email/email-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
+import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 
@@ -352,7 +353,7 @@ export class AccountsService {
       } } },
     });
     if (task.responsibleId !== actorId) throw new ForbiddenException('Only the responsible person can move work');
-    if (task.status !== 'OPEN' || task.autoRunWhenReady || task.creatorSessionId || task.assigneeId || task.listId ||
+    if (task.status !== 'OPEN' || task.autoRunWhenReady || task.runAt || task.creatorSessionId || task.assigneeId || task.listId ||
         task.projectId || task.parentTaskId || task.sourceTaskId || task.sourceSessionId || task.discoveredFromProjectId ||
         task.verifiesTaskId || task.supersededByTaskId || task.fixesOpenItemId || task.criterionDefinitionId ||
         task.startWhenConditionId || Object.values(task._count).some((count) => count > 0)) {
@@ -389,13 +390,7 @@ export class AccountsService {
 
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
     assertAnOwnerStays(members, userId);
-    const nextOwner = [...members].filter(([id, role]) => id !== userId && role === 'OWNER')
-      .map(([id]) => id).sort()[0];
-    for (const kind of WORK_KINDS) {
-      await tx.$executeRaw(Prisma.sql`
-        UPDATE ${Prisma.raw(kind)} SET responsible_id = ${nextOwner}::uuid, handed_over_to_owners = TRUE
-        WHERE owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`);
-    }
+    await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date() } });
   }
 
