@@ -5,17 +5,19 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// The real `MainView` on the sessions + chat view, in a titled window as the app's WindowGroup opens it, on one window
-/// bar (project "macOS one window bar", layout A): the traffic lights, the session list's head and the conversation's
-/// head on the 44pt grey bar (center_y = 30pt), every white card from y = 52pt. Three layouts, light and dark: windowed
-/// with the 56pt rail, windowed with the sidebar open, and fullscreen with the rail. PNGs land in `$ORBIT_SHOTS_DIR`
-/// (default `src/macos/build/evidence/window-bar/`, gitignored). Run alone: `swift test --filter MacWindowBarShotsTests`.
+/// The real `MainView` on sessions + chat in a titled window: the traffic lights and shell controls stay on the
+/// 44pt grey bar, while the session-list and conversation heads sit inside their white panels below y = 52.
+/// Four layouts, light and dark: windowed and fullscreen, each with the 56pt rail or the sidebar open. PNGs land in `$ORBIT_SHOTS_DIR` (default `src/macos/build/evidence/window-bar/`, gitignored).
 @MainActor
 final class MacWindowBarShotsTests: XCTestCase {
     private enum Layout: String, CaseIterable {
         case rail = "windowed-rail"
         case sidebar = "windowed-sidebar"
         case fullScreen = "fullscreen-rail"
+        case fullScreenSidebar = "fullscreen-sidebar"
+
+        var fullScreen: Bool { self == .fullScreen || self == .fullScreenSidebar }
+        var sidebarOpen: Bool { self == .sidebar || self == .fullScreenSidebar }
     }
 
     private var outDir: URL {
@@ -127,11 +129,18 @@ final class MacWindowBarShotsTests: XCTestCase {
 
     // MARK: finding a head in the picture
 
-    /// With no accessibility client attached, SwiftUI builds no accessibility tree under the hosting view (it answers
-    /// no children), so a head that `elements(named:)` cannot find is found in the window's picture instead
-    /// (`windowBarHead`, WindowBarInk.swift): the text's ink on the bar, placed against the same text drawn alone in
-    /// the heads' font and colour.
-    private func head(_ text: String, in picture: WindowBarPicture, windowWidth: CGFloat, dark: Bool) throws -> CGRect? {
+    /// With no accessibility client attached, find the head's ink inside the white panel, below the grey bar.
+    private func head(_ text: String, in picture: WindowBarPicture, windowWidth: CGFloat, dark: Bool,
+                      rightmost: Bool = false) throws -> CGRect? {
+        let (background, size) = try windowBarRender(OrbitTokens.Palette.bgBase.frame(width: 20, height: 20),
+                                                      dark: dark, margin: 0)
+        let card = background.rgb(at: size.width / 2, size.height / 2)
+        return windowBarHead(try windowBarReference(text, dark: dark), in: picture, windowWidth: windowWidth,
+                             top: MacChromeLayout.panelTop, bottom: 220, background: card,
+                             rightmost: rightmost)?.frame
+    }
+
+    private func headOnBar(_ text: String, in picture: WindowBarPicture, windowWidth: CGFloat, dark: Bool) throws -> CGRect? {
         windowBarHead(try windowBarReference(text, dark: dark), in: picture, windowWidth: windowWidth)?.frame
     }
 
@@ -148,7 +157,7 @@ final class MacWindowBarShotsTests: XCTestCase {
         NSApplication.shared.activate(ignoringOtherApps: true)
         let defaults = UserDefaults.standard
         let savedSidebar = defaults.object(forKey: "shell.sidebarVisible")
-        defaults.set(layout == .sidebar, forKey: "shell.sidebarVisible")
+        defaults.set(layout.sidebarOpen, forKey: "shell.sidebarVisible")
         defer {
             if let savedSidebar { defaults.set(savedSidebar, forKey: "shell.sidebarVisible") }
             else { defaults.removeObject(forKey: "shell.sidebarVisible") }
@@ -182,7 +191,7 @@ final class MacWindowBarShotsTests: XCTestCase {
         try await pump(3)
 
         var simulatedFullScreen = false
-        if layout == .fullScreen {
+        if layout.fullScreen {
             window.toggleFullScreen(nil)
             for _ in 0..<60 where !window.styleMask.contains(.fullScreen) { try await pump(0.15) }
             if window.styleMask.contains(.fullScreen) {
@@ -199,26 +208,44 @@ final class MacWindowBarShotsTests: XCTestCase {
                 try await pump(1.5)
             }
         }
+        defer {
+            if layout.fullScreen {
+                if simulatedFullScreen {
+                    NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+                    NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+                } else if window.styleMask.contains(.fullScreen) {
+                    window.toggleFullScreen(nil)
+                    let deadline = Date().addingTimeInterval(6)
+                    while window.styleMask.contains(.fullScreen), Date() < deadline {
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                    }
+                }
+            }
+            window.orderOut(nil)
+        }
         window.contentView?.layoutSubtreeIfNeeded()
-
         let name = "\(layout.rawValue)-\(dark ? "dark" : "light")\(simulatedFullScreen ? "-simulated" : "")"
         let frame = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
         let rep = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
         frame.cacheDisplay(in: frame.bounds, to: rep)
 
-        // The heads on the bar: the workspace's name (the rightmost one: with the sidebar open its row says it too)
-        // and the conversation's title button, both centred on y = 30pt.
-        let listHeads = elements(named: "orbit-ws01", in: window).filter { $0.midY < MacChromeLayout.panelTop }
+        // The heads inside the white panels; the same text must be absent from the grey bar.
+        let listHeads = elements(named: "orbit-ws01", in: window).filter { $0.minY >= MacChromeLayout.panelTop }
         var listHead = listHeads.max { $0.minX < $1.minX }
         var chatHead = elements(named: "Session settings", in: window).first
         let newSession = elements(named: "New session", in: window).first
         let lightFrames = windowBarLights(in: window)
-        // No accessibility tree (no accessibility client attached): find the two head texts in the picture.
+        let picture = WindowBarPicture(rep, pointWidth: frame.bounds.width)
+        XCTAssertNil(try headOnBar("orbit-ws01", in: picture, windowWidth: frame.bounds.width, dark: dark),
+                     "\(name): the workspace title stays off the window bar")
+        XCTAssertNil(try headOnBar("Session prep time on orbit-ws02", in: picture, windowWidth: frame.bounds.width, dark: dark),
+                     "\(name): the chat title stays off the window bar")
         var foundBy = "accessibility"
         if listHead == nil || chatHead == nil {
             foundBy = "picture"
-            let picture = WindowBarPicture(rep, pointWidth: frame.bounds.width)
-            if listHead == nil { listHead = try head("orbit-ws01", in: picture, windowWidth: frame.bounds.width, dark: dark) }
+            if listHead == nil {
+                listHead = try head("orbit-ws01", in: picture, windowWidth: frame.bounds.width, dark: dark, rightmost: true)
+            }
             if chatHead == nil {
                 chatHead = try head("Session prep time on orbit-ws02", in: picture, windowWidth: frame.bounds.width, dark: dark)
             }
@@ -231,17 +258,14 @@ final class MacWindowBarShotsTests: XCTestCase {
         print(report)
         try report.appending("\n").write(to: outDir.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
 
-        XCTAssertEqual(try XCTUnwrap(listHead, "\(name): the session list's head").midY,
-                       MacChromeLayout.horizonCenterY, accuracy: 1, "\(name): sessions head on the bar")
-        XCTAssertEqual(try XCTUnwrap(chatHead, "\(name): the conversation's head").midY,
-                       MacChromeLayout.horizonCenterY, accuracy: 1, "\(name): chat head on the bar")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(listHead, "\(name): the session list's head").minY,
+                                    MacChromeLayout.panelTop, "\(name): sessions head inside its panel")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(chatHead, "\(name): the conversation's head").minY,
+                                    MacChromeLayout.panelTop, "\(name): chat head inside its panel")
         if let newSession {
             XCTAssertGreaterThanOrEqual(newSession.minY, MacChromeLayout.panelTop, "\(name): the list's body is in its card")
         }
-        if layout == .rail, let head = listHead {
-            XCTAssertGreaterThan(head.minX, MacChromeLayout.trafficLightsMaxX, "\(name): the head clears the lights")
-        }
-        if layout != .fullScreen {
+        if !layout.fullScreen {
             XCTAssertEqual(lightFrames.count, 3, "\(name): the traffic lights show windowed")
             for light in lightFrames {
                 XCTAssertEqual(light.midY, MacChromeLayout.horizonCenterY, accuracy: 1, "\(name): lights on the bar")
@@ -249,7 +273,7 @@ final class MacWindowBarShotsTests: XCTestCase {
             }
         }
 
-        if layout == .fullScreen {
+        if layout.fullScreen {
             if simulatedFullScreen {
                 NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
                 NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
@@ -261,7 +285,7 @@ final class MacWindowBarShotsTests: XCTestCase {
         window.orderOut(nil)
     }
 
-    func testSessionsAndChatOnTheWindowBar() async throws {
+    func testSessionsAndChatHeadsStayInsideTheirPanels() async throws {
         for layout in Layout.allCases {
             for dark in [false, true] {
                 try await shoot(layout, dark: dark)

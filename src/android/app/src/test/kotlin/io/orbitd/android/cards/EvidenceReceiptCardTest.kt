@@ -76,7 +76,7 @@ class EvidenceReceiptCardTest {
         compose.waitForIdle()
 
         assertTrue(shows(card.key, "Hide the note"))
-        assertTrue(shows(card.key, "Note：$note"))
+        assertTrue(shows(card.key, "Note: $note"))
 
         compose.onNodeWithTag("${card.key}:note-toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()
@@ -117,7 +117,7 @@ class EvidenceReceiptCardTest {
         compose.onNodeWithTag("${sentBack.key}:note-toggle", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         assertTrue(shows(sentBack.key, "Hide the reason"))
-        assertTrue(shows(sentBack.key, "the reason it was sent back：Firefox is missing."))
+        assertTrue(shows(sentBack.key, "Reason: Firefox is missing."))
 
         assertTrue(shows(bare.key, "Decision recorded"))
         assertTrue(shows(bare.key, "Confirm done · rev 3 · ", substring = true))

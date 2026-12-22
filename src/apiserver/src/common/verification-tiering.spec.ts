@@ -100,7 +100,7 @@ test('(a) the gate delegates its selection to the selector, and the selector fol
     ['src/apiserver/src/common/verification-tiering.spec.ts']);
   // A changed source file answers through the siblings that exist beside it.
   assert.deepEqual(select('src/apiserver/src/common/db-write-inventory.ts'),
-    ['src/apiserver/src/common/db-write-inventory.spec.ts']);
+    ['src/apiserver/src/common/db-write-inventory.pg.spec.ts', 'src/apiserver/src/common/db-write-inventory.spec.ts']);
   // A file with no spec beside it selects nothing rather than guessing.
   assert.deepEqual(select('README.md', 'docs/verification-tiering.md', 'package.json'), []);
 });

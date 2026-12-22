@@ -164,7 +164,8 @@ public enum SessionProjectSheet {
     /// The row a conversation opened from such a row lands on: the top of the card waiting on you,
     /// not the transcript's end, so a card taller than the screen shows its header and title. The
     /// first such row the transcript DRAWS (`TranscriptRows.build`): a pending approval, or a
-    /// delivered card that is still open (`ConsoleModel.openBelowRows`). Nil until one is drawn — a
+    /// delivered card that is still open (`ConsoleModel.openBelowRows`), or the call a landing card
+    /// waiting on the owner is drawn under (`ConsoleModel.waitingLandingRows`). Nil until one is drawn — a
     /// card read before the page it belongs in has nowhere to be placed yet, and a scroll aimed at a
     /// row nothing draws is a scroll nobody makes.
     public static func waitingCardRowID(rows: [TranscriptRow], openCards: [BelowRow]) -> String? {
@@ -173,6 +174,7 @@ public enum SessionProjectSheet {
             switch row {
             case .approval: return true
             case .decisionCard(let card): return open.contains(card.id)
+            case .item(let item): return open.contains(item.id)
             default: return false
             }
         }?.id

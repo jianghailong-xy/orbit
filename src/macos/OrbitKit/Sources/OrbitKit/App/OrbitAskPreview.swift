@@ -36,6 +36,15 @@ public struct DagApprovalPreview: Equatable, Sendable {
     public let cycle: [String]
     public let edgesBefore: Int
     public let edgesAfter: Int
+    /// Tasks whose state the restructure changes, drawn on the Mac's card as on web's.
+    public var changes: [DagStateChange] = []
+}
+
+/// One task a restructure moves from one state to another.
+public struct DagStateChange: Equatable, Sendable {
+    public let title: String
+    public let from: String
+    public let to: String
 }
 
 /// One task in the window the card was given, with the wiring needed to show the batch's shape.
@@ -83,6 +92,10 @@ public struct CreateApprovalPreview: Equatable, Sendable {
     /// The completion criterion the caller declared (`EXECUTABLE`, `OWNER_CONFIRMED`, …). Empty on
     /// a project, which states acceptance criteria instead of declaring how the work settles.
     public let criterion: String
+    /// What the caller wrote for a new project's coordinator. Empty on a task.
+    public let brief: String
+    /// Which session will coordinate the project. Empty on a task, and from a runner that does not say.
+    public let coordinatorLine: String
 
     /// The consequence lines, first and largest — the batch card's own, which is the point: one
     /// task is a batch of one and the two cards should say the same kind of thing first.
@@ -458,7 +471,27 @@ public extension Approvals {
             // and the body is not. Absent on an older runner, which costs the card its pill and
             // nothing else.
             preview: batchPreview(from: input),
-            criterion: input["completionCriterion"]?.stringValue ?? "")
+            criterion: input["completionCriterion"]?.stringValue ?? "",
+            brief: isProject ? input["brief"]?.stringValue ?? "" : "",
+            coordinatorLine: isProject ? coordinatorLine(input["coordinator"]) : "")
+    }
+
+    /// Who will coordinate a new project, in web's words (`createInput` in `ApprovalPanel.tsx`): this
+    /// session, or a new one the approval opens.
+    private static func coordinatorLine(_ coordinator: JSONValue?) -> String {
+        func text(_ value: JSONValue?) -> String { value?.stringValue ?? "" }
+        switch text(coordinator?["mode"]) {
+        case "bind":
+            return "This session becomes this project's coordinator."
+        case "new":
+            let current = text(coordinator?["currentProject"]?["title"])
+            let workspace = text(coordinator?["workspace"]?["name"])
+            return (current.isEmpty ? "" : "This session coordinates \(current) and stays with it. ")
+                + "Approving creates this project and opens a new coordinator session"
+                + (workspace.isEmpty ? "." : " in \(workspace).")
+        default:
+            return ""
+        }
     }
 
     /// The caption over the field the owner is agreeing to. The same two words web puts over it.
@@ -474,35 +507,6 @@ public extension Approvals {
     /// own `Confirm: …` line and the native card draws an icon chip beside it, so it is the words
     /// that are shared and `CreateCardCopyParityTests` is what keeps them shared.
     static let createHeading = "Create 1 task?"
-
-    /// The single-task card's second yes: create the task and start its run in the same press, so
-    /// the owner is not asked again to start it. Web's `CREATE_AND_START`; Android's
-    /// `CardVerb.CREATE_AND_START`.
-    static let createAndStartAction = "Create and start"
-
-    /// Whether the single-task card offers Create and start: only when the server's forecast says
-    /// nothing would start the task by itself (`needsManualStart` is 1). A task that starts on its
-    /// own (now or at its runAt), waits on a prerequisite, cannot run, or waits for its project to
-    /// start has nothing for the press to add, and a card whose forecast could not be read says
-    /// nothing either way. Nor a card the server did not mark `acceptsStartAfterCreate`: its runner,
-    /// or the server itself, predates the choice and would only create the task. Web's
-    /// `offersCreateAndStart`.
-    static func offersCreateAndStart(toolName: String, input: JSONValue?) -> Bool {
-        guard isTaskCreate(toolName: toolName), let input,
-              input["acceptsStartAfterCreate"]?.boolValue == true else { return false }
-        return batchPreview(from: input)?.needsManualStart == 1
-    }
-
-    /// Whether Create and start is the card's filled answer, with Create it beside it: whenever it is
-    /// offered, except on a task the agent filed with `autoRunWhenReady: false`. That is a hold
-    /// someone asked for, so the prominent press does not start it. Web's `createAndStartLeads`.
-    static func createAndStartLeads(toolName: String, input: JSONValue?) -> Bool {
-        offersCreateAndStart(toolName: toolName, input: input) && input?["autoRunWhenReady"]?.boolValue != false
-    }
-
-    /// What Create and start sends: the yes and the start, and nothing else — no message, answers or
-    /// remember rules, none of which a create card carries.
-    static let createAndStartRequest = ApprovalDecisionRequest(behavior: .allow, startAfterCreate: true)
 
     /// The fold's own line, carrying its length the way the evidence card's claim fold does: this is
     /// the longest field on the card and the least decisive, and how much of it there is is exactly
@@ -579,6 +583,13 @@ public extension Approvals {
         if case .array(let raw)? = p["cycle"] {
             cycle = raw.compactMap { $0["title"]?.stringValue }
         }
+        var changes: [DagStateChange] = []
+        if case .array(let raw)? = p["changes"] {
+            changes = raw.map {
+                DagStateChange(title: $0["title"]?.stringValue ?? $0["taskId"]?.stringValue ?? "",
+                               from: $0["from"]?.stringValue ?? "", to: $0["to"]?.stringValue ?? "")
+            }
+        }
         return DagApprovalPreview(
             listTitle: p["listTitle"]?.stringValue ?? "this list",
             note: input["note"]?.stringValue ?? "",
@@ -588,7 +599,8 @@ public extension Approvals {
             ops: ops,
             cycle: cycle,
             edgesBefore: p["edgesBefore"]?.intValue ?? 0,
-            edgesAfter: p["edgesAfter"]?.intValue ?? 0)
+            edgesAfter: p["edgesAfter"]?.intValue ?? 0,
+            changes: changes)
     }
 
     /// The `tasks` array of a batch, from wherever it appears.

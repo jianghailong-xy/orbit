@@ -14,6 +14,8 @@ export const FOR_THIS_PAGE_MAX = 4;
  */
 export const HELP_ERROR_ATTR = 'data-help-error';
 
+export { ERROR_ARTICLE } from '@orbit/shared';
+
 const segmentsOf = (path: string) => path.split('?')[0].split('#')[0].split('/').filter(Boolean);
 
 /**

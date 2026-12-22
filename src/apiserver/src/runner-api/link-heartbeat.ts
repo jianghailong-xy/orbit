@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 import { runnerPersonWaitingSql } from '../common/session-tree-sql';
+import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { Prisma } from '@prisma/client';
 import { RUNNER_BURST_UNBOUNDED, type PlanUsage, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse, type RunnerResources } from '@orbit/shared';
 import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
@@ -275,6 +276,7 @@ export const HEARTBEAT_DELIVERIES = {
   },
   claudeHistoryRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestClaudeHistory'], pending: 'a scan pending or running' },
   dirProbeRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestDirProbe'], pending: 'a probe pending or under way' },
+  guideProbeRequest: { how: 'MARKED', writers: ['help/help-ask-probes.ts#collect'], pending: 'a collection of the guide not yet handed over' },
   integrationJobs: {
     how: 'MARKED',
     writers: [
@@ -727,7 +729,7 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export async function writeLinkBeatReports(
   prisma: Pick<PrismaService, '$queryRaw'>,
   input: LinkReportInput,
-): Promise<{ planUsageStored: boolean; machineDrift: string[] }> {
+): Promise<{ planUsageStored: boolean; machineDrift: string[]; diskHoldChangedSessions: string[] }> {
   const { dto } = input;
   const has = (kind: HeartbeatFactKind) => input.reports.includes(kind);
   const sets: Prisma.Sql[] = [];
@@ -786,6 +788,7 @@ export async function writeLinkBeatReports(
   // Drift can come from an N-1 replica's write. Only inspect legacy workspace rows this runner actually probed.
   // The caller folds them together (reconcileMachineDrift).
   let machineDrift: Prisma.Sql = Prisma.sql`ARRAY[]::uuid[]`;
+  let diskHoldChangedSessions: Prisma.Sql = Prisma.sql`ARRAY[]::uuid[]`;
   if (has('agentDirProbes') && Array.isArray(dto.agentDirProbes) && dto.agentDirProbes.length > 0) {
     const probes = directoryProbesSql(input.runnerId, dto.agentDirProbes);
     ctes.push(Prisma.sql`probes AS (${probes.workspaces(after())}), `);
@@ -793,6 +796,25 @@ export async function writeLinkBeatReports(
     ctes.push(Prisma.sql`machine_probes AS (${probes.machines(after())}), `);
     previous = 'machine_probes';
     machineDrift = machineDriftSql(Prisma.sql`ARRAY(SELECT id FROM probes)`);
+    // old_wm sees the pre-UPDATE snapshot while mp carries RETURNING work_dir_free_bytes, so queued
+    // never-started disk-hold flips ride this same statement with zero extra queries.
+    diskHoldChangedSessions = Prisma.sql`ARRAY(
+      SELECT DISTINCT s."id"
+        FROM machine_probes mp
+        JOIN "workspace_machine" old_wm ON old_wm."id" = mp."id"
+        JOIN "runner" r ON r."id" = ${input.runnerId}::uuid
+        JOIN "session" s ON s."assigned_runner_id" = r."id"
+       WHERE r."min_free_disk_mb" > 0
+         AND (old_wm."work_dir_free_bytes" IS NOT NULL AND old_wm."work_dir_free_bytes" < r."min_free_disk_mb"::bigint * 1048576)
+             IS DISTINCT FROM
+             (mp."freeBytes" IS NOT NULL AND mp."freeBytes" < r."min_free_disk_mb"::bigint * 1048576)
+         AND s."finished_at" IS NULL
+         AND ${sessionTurnStateSql('s')} = 'QUEUED'
+         AND s."cancel_requested_at" IS NULL
+         AND s."started_at" IS NULL
+         AND s."disk_floor_waived_at" IS NULL
+         AND ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)} = mp."id"
+    )`;
   }
   if (has('sessions') && Array.isArray(dto.sessions) && dto.sessions.length > 0) {
     ctes.push(Prisma.sql`snapshots AS (${worktreeSnapshotsSql(input.runnerId, input.leaseOwner, dto.sessions, after())}), `);
@@ -816,7 +838,7 @@ export async function writeLinkBeatReports(
   else kept.planUsage = input.storedFacts.planUsage;
   // A report the beat no longer carries writes nothing (an absent member keeps what the server holds): its digest
   // leaves the record, and that is the whole statement.
-  const rows = await prisma.$queryRaw<Array<{ planUsageStored: boolean; machineDrift: string[] }>>`
+  const rows = await prisma.$queryRaw<Array<{ planUsageStored: boolean; machineDrift: string[]; diskHoldChangedSessions: string[] }>>`
     WITH ${ctes.length > 0 ? Prisma.join(ctes, '') : Prisma.empty}facts AS (
       UPDATE "runner_presence" p
          SET "facts_hash" = CASE WHEN ${planUsageStored} THEN ${factsHashOf(input.digests.facts)}::text ELSE ${factsHashOf(kept)}::text END
@@ -824,11 +846,16 @@ export async function writeLinkBeatReports(
       RETURNING 1
     )
     SELECT ${planUsageStored} AS "planUsageStored", (SELECT count(*) FROM facts)::int AS "recorded",
-           ${machineDrift} AS "machineDrift"
+           ${machineDrift} AS "machineDrift",
+           ${diskHoldChangedSessions} AS "diskHoldChangedSessions"
   `;
   const written = rows[0]?.planUsageStored === true;
   if (planUsage && written) for (const order of planUsage.orders) countCodexResetSnapshotWrite('heartbeat', order);
-  return { planUsageStored: written, machineDrift: rows[0]?.machineDrift ?? [] };
+  return {
+    planUsageStored: written,
+    machineDrift: rows[0]?.machineDrift ?? [],
+    diskHoldChangedSessions: rows[0]?.diskHoldChangedSessions ?? [],
+  };
 }
 
 /** A value the column takes, or a refusal: Prisma would refuse it, and the full reconcile answers that as HTTPS does. */
@@ -1005,7 +1032,7 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
       FROM ${recordset}, "workspace" w
      WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
        AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}
-    RETURNING 1`,
+    RETURNING wm."id", wm."work_dir_free_bytes" AS "freeBytes"`,
   };
 }
 
@@ -1084,6 +1111,10 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
          WHERE m."runner_id" = ${runnerId}::uuid AND m."state" = 'pending'
       )
       OR EXISTS (
+        SELECT 1 FROM "help_ask_probe" p
+         WHERE p."runner_id" = ${runnerId}::uuid AND p."state" = 'PENDING'
+      )
+      OR EXISTS (
         SELECT 1 FROM "workspace_machine" m
           JOIN "workspace" w ON w."id" = m."workspace_id"
          WHERE m."runner_id" = ${runnerId}::uuid AND m."deleted_at" IS NULL
@@ -1141,6 +1172,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.repoCleanupRequest !== undefined
     || answer.claudeHistoryRequest !== undefined
     || answer.dirProbeRequest !== undefined
+    || answer.guideProbeRequest !== undefined
     || answer.codexRateLimitResetRequest !== undefined
     || answer.regionCheckRequest !== undefined
     || answer.managedSleep !== undefined

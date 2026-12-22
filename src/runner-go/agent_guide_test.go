@@ -339,3 +339,17 @@ func TestGuideLandingTopicCoversAgentFirstLanding(t *testing.T) {
 		t.Errorf("guide landing answered %q", doc.Topic)
 	}
 }
+
+func TestGuideSandboxesTopicFormatsSandboxesEnabledLink(t *testing.T) {
+	topic := guideTopicByID("sandbox")
+	if topic == nil {
+		t.Fatal("the guide has no sandbox topic")
+	}
+	text := strings.Join(topic.Rules, "\n")
+	if !strings.Contains(text, "[Sandboxes](orbit-settings:sandboxesEnabled)") {
+		t.Errorf("sandboxes topic missing Markdown link [Sandboxes](orbit-settings:sandboxesEnabled):\n%s", text)
+	}
+	if strings.Contains(text, "at orbit-settings:sandboxesEnabled") {
+		t.Errorf("sandboxes topic still contains bare orbit-settings:sandboxesEnabled URI:\n%s", text)
+	}
+}

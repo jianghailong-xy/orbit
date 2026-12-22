@@ -11,7 +11,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { machineName, workspaceCreateBody, type PickedFolder } from '../../lib/machineSetup';
+import { machineName } from '../../lib/machineSetup';
 import { startHistoryImport, useClaudeHistory } from '../../lib/claudeHistoryImport';
 import { useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import type { SessionReach } from '../../lib/sessionReach';
@@ -47,7 +47,7 @@ import { AccountSelect, offersAccount } from '../AccountSelect';
 import { AUTO_COMPACT_DETAIL, AUTO_COMPACT_VARIABLE, AutoCompactSelect, withAutoCompact } from '../AutoCompactSelect';
 import { ClaudeHistoryOffer, type ImportMode } from '../ClaudeHistoryOffer';
 import { useMainCheckoutController } from '../MainCheckoutDrawer';
-import { MachineSetupCard, type HistoryChoice } from '../MachineSetupCard';
+import { CreateWorkspaceCard } from '../CreateWorkspaceCard';
 import type { Runner } from '../TasksSidePanel';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -1081,9 +1081,6 @@ function WorkspacePermissionRules({ workspaceId }: { workspaceId: string }) {
 /** Machine settings can open the shared form with a local source already selected. */
 function NewWorkspacePage() {
   const navigate = useNavigate();
-  const qc = useQueryClient();
-  const message = useToast();
-  const refreshSessionLists = useRefreshSessionLists();
   const [params] = useSearchParams();
   const runnersQ = useQuery(runnersQuery());
   const runners = (runnersQ.data ?? []) as Runner[];
@@ -1091,19 +1088,6 @@ function NewWorkspacePage() {
   const { managed } = useManagedRunner();
   const machineId = routeId(params.get('machine'));
   const runner = runners.find((r) => r.id === machineId) ?? runners[0];
-
-  const createMut = useMutation({
-    mutationFn: ({ folder, name, runnerIds }: { runnerIds: string[]; folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
-      api<{ id: string }>('/workspaces', {
-        method: 'POST',
-        body: workspaceCreateBody(folder, name, runnerIds),
-      }),
-    onSuccess: async (made, { history }) => {
-      if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
-      await qc.invalidateQueries({ queryKey: ['workspaces'] });
-      navigate(`/workspaces/${encodeId(made.id)}`);
-    },
-  });
 
   if (runnersQ.isPending) {
     return (
@@ -1125,18 +1109,8 @@ function NewWorkspacePage() {
   return (
     <div className="settings-page workspace-new">
       <SettingsHeader title="Create workspace" description="Choose where your workspace starts." />
-      <MachineSetupCard
-        key={runner.id}
-        runner={runner}
-        managed={managed}
-        headless
-        runners={runners}
-        preferGithub={!machineId}
-        onCancel={() => navigate(machineId ? `/settings/machines/${encodeId(machineId)}` : '/settings')}
-        onCreate={(folder, name, history, runnerIds) => createMut.mutate({ folder, name, history, runnerIds })}
-        creating={createMut.isPending}
-        createError={createMut.error?.message ?? null}
-      />
+      <CreateWorkspaceCard runner={runner} managed={managed} runners={runners} preferGithub={!machineId}
+        onCancel={() => navigate(machineId ? `/settings/machines/${encodeId(machineId)}` : '/settings')} />
     </div>
   );
 }

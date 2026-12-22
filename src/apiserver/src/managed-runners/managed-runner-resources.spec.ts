@@ -430,3 +430,29 @@ test('a pool PV must be the pool claim\'s, of its class, a CSI volume, and retai
   assert.deepEqual(reservedClaimRef(RUNNER, 'ns'), { kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: 'ns', name: managedPvcName(RUNNER) });
   assert.equal('uid' in reservedClaimRef(RUNNER, 'ns'), false);
 });
+
+test('storage.previousClassNames lets existing PVCs and PVs pass identity checks while new claims still use storage.className', () => {
+  const migrated = {
+    ...profile,
+    storage: { ...profile.storage, className: 'runner-data-xfs-ssd', previousClassNames: ['runner-data-xfs'] },
+  };
+  const newClaim = buildManagedPvc(identity, migrated);
+  assert.equal(newClaim.spec.storageClassName, 'runner-data-xfs-ssd');
+
+  const oldPvc: PersistentVolumeClaim = {
+    ...buildManagedPvc(identity, { ...profile, storage: { ...profile.storage, className: 'runner-data-xfs' } }),
+    status: { phase: 'Bound' },
+  };
+  oldPvc.metadata.uid = PVC_UID;
+  assert.equal(pvcIdentityProblem(oldPvc, identity, migrated, PVC_UID), null);
+  assert.match(pvcIdentityProblem({ ...oldPvc, spec: { ...oldPvc.spec, storageClassName: 'unlisted' } }, identity, migrated, PVC_UID)!, /storage class/);
+
+  const oldPv: PersistentVolume = {
+    apiVersion: 'v1',
+    kind: 'PersistentVolume',
+    metadata: { name: 'pv-old', uid: 'pv-uid-old' },
+    spec: { storageClassName: 'runner-data-xfs', claimRef: { uid: PVC_UID }, csi: { volumeHandle: 'handle-old' } },
+  };
+  assert.equal(pvIdentityProblem(oldPv, PVC_UID, migrated, { pvUid: 'pv-uid-old', volumeHandle: 'handle-old' }), null);
+  assert.match(pvIdentityProblem({ ...oldPv, spec: { ...oldPv.spec, storageClassName: 'unlisted' } }, PVC_UID, migrated, { pvUid: 'pv-uid-old', volumeHandle: 'handle-old' })!, /storage class/);
+});

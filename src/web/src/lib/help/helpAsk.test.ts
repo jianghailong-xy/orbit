@@ -45,15 +45,15 @@ describe('askExchanges', () => {
     const at = '2026-11-26T00:00:00.000Z';
     const exchanges = askExchanges([
       { role: 'user', text: 'First?', at },
-      { role: 'assistant', text: 'First answer', at },
+      { role: 'assistant', text: 'First answer', at, card: { kind: 'change-setting', actionId: 'a1' } },
       { role: 'user', text: 'Second?', at },
       { role: 'assistant', text: '', at, error: 'DeepSeek answered 503. Ask again in a moment.' },
       { role: 'user', text: 'Third?', at },
     ]);
     expect(exchanges).toEqual([
-      { question: 'First?', index: 0, answer: 'First answer', error: null },
-      { question: 'Second?', index: 2, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.' },
-      { question: 'Third?', index: 4, answer: '', error: null },
+      { question: 'First?', index: 0, at, answer: 'First answer', error: null, card: { kind: 'change-setting', actionId: 'a1' } },
+      { question: 'Second?', index: 2, at, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.', card: null },
+      { question: 'Third?', index: 4, at, answer: '', error: null, card: null },
     ]);
   });
 });

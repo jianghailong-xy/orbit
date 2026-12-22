@@ -19,6 +19,10 @@ import (
 
 const maxRespawns = 3
 
+// claudeStdoutMaxTokenSize caps one JSON line from Claude's stdout. Overridden in
+// tests to trigger bufio.ErrTooLong with a small frame.
+var claudeStdoutMaxTokenSize = 16 * 1024 * 1024
+
 func coordinatorContextBoundaryEvent(eventType string, payload map[string]interface{}) bool {
 	if eventType != evSystem {
 		return false
@@ -3209,7 +3213,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	// Stdout reader (this goroutine): normalize messages; on each per-turn `result`
 	// ack the oldest fed message turn via /turn-complete.
 	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
+	sc.Buffer(make([]byte, 0, min(1024*1024, claudeStdoutMaxTokenSize)), claudeStdoutMaxTokenSize)
 	// Text of the most recent assistant message this turn — a Claude API error (e.g.
 	// content filtering) shows up here while the trailing `result` still says success,
 	// so we use it to fail the turn below. Reset once the turn's `result` is handled.
@@ -3490,6 +3494,12 @@ scanLoop:
 				break scanLoop
 			}
 		}
+	}
+	if readErr := sc.Err(); readErr != nil {
+		logln("claude stdout read failed for", job.SessionID, "on", rt.String()+":", readErr)
+		emit(evError, map[string]interface{}{"message": "claude stdout read failed: " + readErr.Error()})
+		procCancel()
+		go io.Copy(io.Discard, stdout)
 	}
 	// stdout EOF: the CLI is on its way out. Reclaim the child (and anything it left
 	// running) once the writer has finished with stdin.

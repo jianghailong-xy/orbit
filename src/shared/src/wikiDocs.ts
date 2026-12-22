@@ -124,12 +124,13 @@ export type WikiDocBlockKind = (typeof WIKI_DOC_BLOCK_KINDS)[number];
  */
 export const WIKI_DOC_DIAGRAM_RULES = {
   /** The section kinds whose prompt offers a diagram, and whose fingerprint carries `version`. */
-  kinds: ['overview', 'concepts', 'flow', 'data'],
+  kinds: ['flow'],
   /**
    * Raised when what a diagram is asked to be changes, or what the server keeps of one, so every section of those
    * kinds is written once more. 4: a node stands in the first subgraph that names it, as Mermaid draws it.
+   * 5: offered only to flow sections, as an omit-by-default bullet inside how to write.
    */
-  version: 4,
+  version: 5,
   /** The diagrams a section keeps: the first that passes the check. */
   perSection: 1,
   nodesMax: 30,
