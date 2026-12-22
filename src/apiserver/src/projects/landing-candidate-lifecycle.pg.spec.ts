@@ -843,7 +843,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     assert.equal(resAuto2.landingQueued, true);
     assert.equal(resAuto2.landJobId, null);
     const cAuto2After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: cAuto2.candidateId } });
-    assert.equal(cAuto2After.state, 'AWAITING_OWNER');
+    assert.equal(cAuto2After.state, 'QUEUED_TO_LAND');
     assert.equal(cAuto2After.gateVerdict, 'PASS');
 
     // Defense-in-depth handOut refusal: bump policyRevision while LAND_CANDIDATE is QUEUED.

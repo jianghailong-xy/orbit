@@ -32,15 +32,13 @@ import {
   candidateHoldingRef,
   candidateStepSerialKey,
   deterministicLandingSessionId,
-  isLandingJ1Conflict,
   landTreePreconditionFailure,
   mayReachOwner,
   type LandTreeGatePreconditions,
 } from './landing-candidate';
-import { failAsVerificationIncompleteInTx, serialLineBusyInTx, unfinishedStepNames } from './landing-owner-reach';
+import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { settleCandidateLanding } from './landing-session';
-import { appendIntegrationJobEvent } from './project-integration-event';
 import {
   LandingVerifierService,
   type SpawnVerifierInput,
@@ -106,8 +104,11 @@ import type { SourceCodebaseInput } from './source-selector';
 /** The modes in which a PASS lands with no owner press (`PolicyGateService.passLandingModeInTx`). */
 export type PassLandingMode = Exclude<LandTreeGatePreconditions['mode'], { kind: 'OWNER_APPROVE' }>;
 
-/** Another candidate took the J1 serial line between `recordVerdict`'s busy check and its `LANDING` write. */
-class J1TakenDuringPass extends Error {}
+/**
+ * Lands the next candidate in a serial line's queue (`LandingCandidateService.promoteQueue`): the one it landed,
+ * null when none did. `justQueuedId` is the candidate the caller queued a moment ago.
+ */
+export type LandingQueue = (serialKey: string, justQueuedId: string) => Promise<{ candidateId: string; landJobId: string } | null>;
 
 export interface PolicyGateSubmitPlanResult {
   planId: string;
@@ -133,8 +134,8 @@ export interface PolicyGateRecordVerdictResult {
   /** A NEEDS_OWNER verdict named no reason, and was read as OWNER_JUDGMENT (§3.3). */
   reasonDefaulted?: boolean;
   /**
-   * `LANDING` with no land job yet: a PASS that needs no owner press, while another landing holds the serial
-   * line (J1). The verdict is recorded and the candidate lands when the line frees. Nobody has to act.
+   * `LANDING` with no land job yet: a PASS that needs no owner press, QUEUED_TO_LAND behind another landing on
+   * the serial line (J1). The verdict is recorded and the candidate lands when its turn comes. Nobody has to act.
    */
   landingQueued?: true;
 }
@@ -241,6 +242,7 @@ function persistedStepSpec(
 @Injectable()
 export class PolicyGateService {
   private readonly logger = new Logger(PolicyGateService.name);
+  private landingQueue?: LandingQueue;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -250,6 +252,11 @@ export class PolicyGateService {
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly push?: PushService,
   ) {}
+
+  /** Registered by `LandingCandidateService`, which lives above this service in the module graph. */
+  setLandingQueue(queue: LandingQueue): void {
+    this.landingQueue = queue;
+  }
 
   /**
    * Build the deterministic Turn 1 (`PLANNING`) context bundle for a candidate (§6.2, §9.1).
@@ -1696,9 +1703,10 @@ export class PolicyGateService {
 
   /**
    * Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2):
-   * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `LANDING | AWAITING_OWNER | FAILED`.
-   * A PASS that needs no owner press while another landing holds the serial line (J1) is recorded and
-   * queued (`landingQueued`), and `LandingCandidateService.promoteQueuedApprovals` lands it.
+   * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `QUEUED_TO_LAND | AWAITING_OWNER | FAILED`.
+   * A PASS that needs no owner press joins its serial line's queue, which lands it after the commit: at once
+   * when the line is free, otherwise when its turn comes (`landingQueued`). The gate session never waits for it
+   * (docs/design/parallel-landing-queue.md §3.3).
    */
   async recordVerdict(input: {
     ownerId: string;
@@ -1707,23 +1715,6 @@ export class PolicyGateService {
     actingSessionId: string;
     rawVerdict: unknown;
   }): Promise<PolicyGateRecordVerdictResult> {
-    try {
-      return await this.recordVerdictOnce(input, false);
-    } catch (error) {
-      // A J1 unique violation aborts the transaction, so the verdict is recorded by a second one that queues.
-      if (!(error instanceof J1TakenDuringPass)) throw error;
-      return this.recordVerdictOnce(input, true);
-    }
-  }
-
-  /** One transaction of `recordVerdict`, and its post-commit work. `lineTaken`: queue a PASS without trying to land it. */
-  private async recordVerdictOnce(input: {
-    ownerId: string;
-    projectId: string;
-    candidateId: string;
-    actingSessionId: string;
-    rawVerdict: unknown;
-  }, lineTaken: boolean): Promise<PolicyGateRecordVerdictResult> {
     const actingSessionId = input.actingSessionId.trim();
     if (!actingSessionId) {
       throw new ForbiddenException({
@@ -1764,6 +1755,7 @@ export class PolicyGateService {
         catchUpAttempt: number;
         policySessionId: string | null;
         gateVerdict: string | null;
+        queuedToLandAt: Date | null;
       }>>`
         SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
                "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
@@ -1771,7 +1763,8 @@ export class PolicyGateService {
                "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
                "candidate_ref" AS "candidateRef", "state",
                "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt",
-               "policy_session_id" AS "policySessionId", "gate_verdict" AS "gateVerdict"
+               "policy_session_id" AS "policySessionId", "gate_verdict" AS "gateVerdict",
+               "queued_to_land_at" AS "queuedToLandAt"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "project_id" = ${input.projectId}::uuid
@@ -1847,9 +1840,7 @@ export class PolicyGateService {
           routedTo: opened.routedTo,
           workSessionId: opened.workSessionId,
           roundsExhausted: opened.roundsExhausted,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1894,9 +1885,7 @@ export class PolicyGateService {
             routedTo: opened.routedTo,
             workSessionId: opened.workSessionId,
             roundsExhausted: opened.roundsExhausted,
-            landJobId: null as string | null,
             inheritedOwnerApproval: false,
-            wakeRunnerId: null as string | null,
           };
         }
 
@@ -1943,9 +1932,7 @@ export class PolicyGateService {
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: opened?.itemId ?? null,
           routedTo: coordinatorFirst ? 'COORDINATOR' as const : 'OWNER' as const,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1953,8 +1940,6 @@ export class PolicyGateService {
       assertStepsAllowPassVerdict(steps);
 
       const passMode = await this.passLandingModeInTx(tx, candidate, policyRow, plan);
-      const inheritedOwnerApproval = passMode?.kind === 'INHERITED_OWNER_APPROVAL';
-
       if (!passMode) {
         // R1 (docs/landing-agent-first-design.md §2.2): a PASS waits for the owner only when the owner
         // could merge it. Every step passed (the guard above), so what is left is the policy (moved or
@@ -1990,9 +1975,7 @@ export class PolicyGateService {
             routedTo: opened.routedTo,
             workSessionId: opened.workSessionId,
             roundsExhausted: opened.roundsExhausted,
-            landJobId: null as string | null,
             inheritedOwnerApproval: false,
-            wakeRunnerId: null as string | null,
           };
         }
         await tx.projectLandingCandidate.update({
@@ -2012,13 +1995,11 @@ export class PolicyGateService {
           summary,
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: null,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
-      // Enforce all land_tree authority & J2 preconditions atomically under J1 partial unique index (§7.1).
+      // Enforce all land_tree authority & J2 preconditions (§7.1). The queue checks them again before it lands.
       assertLandTreePreconditions({
         candidate,
         policy: policyRow,
@@ -2028,122 +2009,40 @@ export class PolicyGateService {
         effectiveGateVerdict: 'PASS',
       });
 
-      if (lineTaken || await serialLineBusyInTx(tx, candidate)) {
-        // Only the line is taken: the session cannot wait for it, so record the verdict and queue the landing
-        // where an owner approval queues (docs/landing-agent-first-design.md §3.6).
-        await tx.projectLandingCandidate.update({
-          where: { id: candidate.id },
-          data: {
-            state: 'AWAITING_OWNER',
-            gateVerdict: 'PASS',
-            gateSummary: summary,
-            ownerApprovalQueuedAt: now,
-            approvalQueuedBy: passMode.kind,
-          },
-          select: { id: true },
-        });
-        return {
-          candidateId: candidate.id,
-          landingId: candidate.landingId,
-          verdict,
-          summary,
-          candidateState: 'LANDING' as const,
-          openItemId: null,
-          landJobId: null as string | null,
-          inheritedOwnerApproval,
-          landingQueued: true as const,
-          wakeRunnerId: null as string | null,
-        };
-      }
-
-      try {
-        await tx.projectLandingCandidate.update({
-          where: { id: candidate.id },
-          data: {
-            state: 'LANDING',
-            gateVerdict: 'PASS',
-            gateSummary: summary,
-          },
-          select: { id: true },
-        });
-      } catch (error) {
-        if (isLandingJ1Conflict(error)) throw new J1TakenDuringPass();
-        throw error;
-      }
-
-      const project = await tx.project.findFirst({
-        where: { id: candidate.projectId, ownerId: candidate.ownerId },
-        select: {
-          coordinatorSessionId: true,
-        },
-      });
-      const landJobId = randomUUID();
-      await tx.projectIntegrationJob.create({
+      assertValidCandidateTransition(candidate.state, 'QUEUED_TO_LAND');
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
         data: {
-          id: landJobId,
-          projectId: candidate.projectId,
-          ownerId: candidate.ownerId,
-          codebaseId: candidate.codebaseId,
-          kind: 'LAND_CANDIDATE',
-          generation: 1,
-          sessionId: project?.coordinatorSessionId ?? null,
-          landingId: candidate.landingId,
-          serialKey: candidate.serialKey,
-          targetRef: candidate.upstreamRef,
-          upstreamRef: candidate.upstreamRef,
-          sourceRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
-          sourceSha: candidate.candidateCommitSha,
-          upstreamSha: candidate.baseSha,
-          testedSha: candidate.candidateCommitSha,
-          testedTreeSha: candidate.candidateTreeSha,
-          // Note: project_integration_job_automatic_chk (migration 0301) restricts
-          // confirmed_automatically = true to LAND_PROMOTION; LAND_CANDIDATE authority
-          // is governed by project_landing_policy.authority + policy_revision.
-          state: 'QUEUED',
-          idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:1`,
+          state: 'QUEUED_TO_LAND',
+          gateVerdict: 'PASS',
+          gateSummary: summary,
+          // A Smart Catch-Up child already holds the place its parent had.
+          queuedToLandAt: candidate.queuedToLandAt ?? now,
+          queuedBy: passMode.kind,
         },
         select: { id: true },
       });
-
-      if (inheritedOwnerApproval) {
-        await appendIntegrationJobEvent(tx, {
-          jobId: landJobId,
-          key: 'owner-approved',
-          kind: 'ENQUEUED',
-          actor: { type: 'OWNER', userId: candidate.ownerId },
-          data: {
-            cause: 'DECISION',
-            approvalSource: 'INHERITED_OWNER_APPROVAL',
-            candidateId: candidate.id,
-            parentCandidateId: candidate.catchUpFromId,
-            policyRevision: candidate.policyRevision,
-          },
-          text: 'Inherited owner approval for Smart Catch-Up child candidate.',
-        });
-      }
-
       return {
         candidateId: candidate.id,
         landingId: candidate.landingId,
         verdict,
         summary,
-        candidateState: 'LANDING' as const,
+        candidateState: 'QUEUED_TO_LAND' as const,
+        serialKey: candidate.serialKey,
         openItemId: null,
-        landJobId,
-        inheritedOwnerApproval,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        inheritedOwnerApproval: passMode.kind === 'INHERITED_OWNER_APPROVAL',
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
 
+    let landJobId: string | null = null;
     if (committed.candidateState === 'FAILED') {
       await settleCandidateLanding(this.prisma, committed.landingId);
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
       }
-    } else if (committed.candidateState === 'LANDING') {
-      if (committed.wakeRunnerId) {
-        this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
-      }
+    } else if (committed.candidateState === 'QUEUED_TO_LAND') {
+      const landed = await this.landingQueue?.(committed.serialKey, committed.candidateId);
+      if (landed?.candidateId === committed.candidateId) landJobId = landed.landJobId;
     } else if (committed.candidateState === 'AWAITING_OWNER') {
       if (committed.openItemId) {
         // Held by the coordinator: its item is delivered, and the owner is not notified yet.
@@ -2157,11 +2056,11 @@ export class PolicyGateService {
       candidateId: committed.candidateId,
       verdict: committed.verdict,
       summary: committed.summary,
-      candidateState: committed.candidateState,
+      candidateState: committed.candidateState === 'QUEUED_TO_LAND' ? 'LANDING' : committed.candidateState,
       openItemId: committed.openItemId,
-      landJobId: committed.landJobId,
+      landJobId,
       ...(committed.inheritedOwnerApproval ? { inheritedOwnerApproval: true } : {}),
-      ...(committed.landingQueued ? { landingQueued: true as const } : {}),
+      ...(committed.candidateState === 'QUEUED_TO_LAND' && landJobId === null ? { landingQueued: true as const } : {}),
       ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
       ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
@@ -2781,8 +2680,8 @@ export class PolicyGateService {
    * chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset and policyRevision is
    * unchanged. Null when the owner has to approve it, or the tree or policy revision no longer matches.
    *
-   * `promoteQueuedApprovals` asks again when a queued PASS's line frees: any other answer than the one it was
-   * queued with, null included, lands nothing.
+   * `LandingCandidateService.promoteQueue` asks again when a queued PASS's turn comes: any other answer than
+   * the one it was queued with, null included, lands nothing.
    */
   async passLandingModeInTx(
     tx: Prisma.TransactionClient,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CANDIDATE_TRANSITIONS,
   STEP_QUIET_THRESHOLD_SECONDS,
   assertLandTreePreconditions,
   awaitingOwnerCandidateTitle,
@@ -12,6 +13,14 @@ import {
   isPolicySessionEnded,
   shellStepResultSummary,
 } from './landing-candidate';
+
+test('a candidate reaches LANDING only through the queue, and only what may land enters the queue', () => {
+  const into = (state: string) => Object.entries(CANDIDATE_TRANSITIONS)
+    .filter(([, next]) => (next as readonly string[]).includes(state))
+    .map(([from]) => from);
+  assert.deepEqual(into('LANDING'), ['QUEUED_TO_LAND']);
+  assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER']);
+});
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {
   const now = new Date('2026-12-11T12:00:00.000Z');
@@ -148,8 +157,8 @@ test('computeCandidateQuiet covers all lifecycle states and marks missing/ended 
     );
   }
 
-  // AWAITING_OWNER, PULL_REQUEST, and terminal states never report quiet
-  for (const state of ['AWAITING_OWNER', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
+  // AWAITING_OWNER, QUEUED_TO_LAND, PULL_REQUEST, and terminal states never report quiet
+  for (const state of ['AWAITING_OWNER', 'QUEUED_TO_LAND', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
     assert.deepEqual(
       computeCandidateQuiet(
         {

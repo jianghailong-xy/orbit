@@ -11,7 +11,7 @@ import type {
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
-import { isQueuedPass, ownerReviewHolderOf, shownCandidateState } from './landing-owner-review';
+import { isQueuedOwnerApproval, isQueuedPass, ownerReviewHolderOf, shownCandidateState } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -54,8 +54,7 @@ export interface LandingCandidateHydrationRow {
   declineReasonKind?: string | null;
   ownerBrief?: string | null;
   planAmendCount?: number;
-  ownerApprovalQueuedAt?: Date | null;
-  approvalQueuedBy?: string | null;
+  queuedBy?: string | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -155,8 +154,14 @@ export async function hydrateLandingCandidateDtos(
   options: HydrateLandingCandidateDtosOptions = {},
 ): Promise<ProjectLandingCandidateDto[]> {
   if (rows.length === 0) return [];
-  // A PASS queued behind its serial line reads as LANDING throughout, never as the owner's to act on.
-  const candidates = rows.map((row) => ({ ...row, state: shownCandidateState(row), landingQueued: isQueuedPass(row) }));
+  // A queued candidate goes out in the state installed clients know (`shownCandidateState`), with the flag that
+  // says it is waiting: never as the owner's to act on.
+  const candidates = rows.map((row) => ({
+    ...row,
+    state: shownCandidateState(row),
+    approvalQueued: isQueuedOwnerApproval(row),
+    landingQueued: isQueuedPass(row),
+  }));
   const now = options.now ?? new Date();
   const candidateIds = candidates.map((c) => c.id);
   const missingLandingIds = candidates
@@ -454,7 +459,7 @@ export async function hydrateLandingCandidateDtos(
       ownerActions,
       ownerBrief: c.ownerBrief ?? null,
       planAmendCount: c.planAmendCount ?? 0,
-      approvalQueued: c.state === 'AWAITING_OWNER' && (c.ownerApprovalQueuedAt ?? null) !== null,
+      approvalQueued: c.approvalQueued,
       ...(c.landingQueued ? { landingQueued: true } : {}),
     };
   });

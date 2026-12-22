@@ -16,7 +16,7 @@ import { branchName } from './project-criterion-landing';
  * Pure definitions shared by `LandingCandidateService`, `PolicyGateService`,
  * `LandingVerifierService`, and `landing-session.ts`:
  *   - Closed transition graph across active states (`PREPARING -> PLANNING -> VERIFYING -> JUDGING ->
- *     AWAITING_OWNER | LANDING -> PULL_REQUEST -> LANDED`) and terminal states
+ *     AWAITING_OWNER | QUEUED_TO_LAND -> LANDING -> PULL_REQUEST -> LANDED`) and terminal states
  *     (`CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED`).
  *   - Deterministic UUID pre-allocation for `POLICY_GATE` and `LANDING_VERIFIER` sessions inside
  *     rank-60 transactions so sessions are spawned/woken strictly on post-commit edges.
@@ -117,10 +117,14 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   VERIFYING: ['JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // JUDGING -> VERIFYING: the reviewer amended its own plan and the amended steps run again, at most
   // MAX_PLAN_AMENDMENTS times (docs/landing-agent-first-design.md §3.2, §5.1).
-  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'QUEUED_TO_LAND', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // AWAITING_OWNER -> FAILED: the owner cleared a flagged injection, or the deploy-time reconcile found an
   // owner-held candidate the owner could not merge (docs/landing-agent-first-design.md §3.4, §9.2).
-  AWAITING_OWNER: ['LANDING', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  AWAITING_OWNER: ['QUEUED_TO_LAND', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  // Every candidate reaches LANDING through the queue, one per serial line at a time (J1;
+  // docs/design/parallel-landing-queue.md §3.3). QUEUED_TO_LAND -> AWAITING_OWNER: what queued it no longer lets
+  // it land. QUEUED_TO_LAND -> DECLINED: the owner takes back an approval that is still waiting for the line.
+  QUEUED_TO_LAND: ['LANDING', 'AWAITING_OWNER', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],
