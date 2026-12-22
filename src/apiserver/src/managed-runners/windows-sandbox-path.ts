@@ -1,5 +1,5 @@
 /**
- * The Windows sandbox path rule (docs/windows-sandbox-design.md §7), the same rule as `src/win-init/internal/winpath`:
+ * The Windows sandbox path rule (docs/windows-sandbox-design.md §7), the same rule as `src/vm-init/internal/winpath`:
  * a drive-absolute path, `C:\…` or `C:/…` for any drive letter. Refused: UNC paths and the `\\?\` and `\\.\`
  * prefixes, any `..` segment, a second colon (an alternate data stream), a reserved device name in any segment, a
  * NUL byte and more than 4,096 bytes. The exec admission guard runs it on `tar-in`/`tar-out` argv.

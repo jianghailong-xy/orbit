@@ -1416,7 +1416,7 @@ function holdOf(input: ModelRoutingInput, removed: readonly SubagentRemovedCandi
     ? `Pinned to ${pin}, which can't run now (${first.line}). Next try at ${at}.`
     : `Waiting for an account: ${first.line}. Next try at ${at}.`;
   // With relaxation off a pin holds, and the hold links the setting that lets it run elsewhere (§7.5).
-  const setting = pin && !input.relaxBlockedPins ? { setting: settingLink('relaxBlockedPins') } : {};
+  const setting = pin && !input.relaxBlockedPins ? { setting: settingLink('relaxBlockedPins') ?? undefined } : {};
   return { kind: 'ACCOUNT_NEEDS_ACTION', reason, until: first.until, accounts, ...setting };
 }
 

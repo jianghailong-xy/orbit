@@ -9,10 +9,13 @@ import type { HelpArticleMeta, HelpPlatform } from '@orbit/shared';
 const FENCE = /^\s*(```|~~~)/;
 const PLATFORM_OPEN = /^\s*:::\s*platform\s+(.+?)\s*$/;
 const BLOCK_CLOSE = /^\s*:::\s*$/;
+/** A line that is only an HTML comment: the guide's `<!-- why: … -->` markers, which the server reads and nobody else. */
+const COMMENT_LINE = /^\s*<!--.*-->\s*$/;
 
 /**
  * The body with each `::: platform ios` … `:::` passage kept only when it names `platform`. A passage may name
- * several (`::: platform ios android`); fences are left alone, so a `:::` inside a code block is code.
+ * several (`::: platform ios android`); fences are left alone, so a `:::` inside a code block is code. Comment
+ * lines go too: the Markdown renderer would show them as text.
  */
 export function forPlatform(body: string, platform: HelpPlatform): string {
   const out: string[] = [];
@@ -30,6 +33,7 @@ export function forPlatform(body: string, platform: HelpPlatform): string {
         dropping = null;
         continue;
       }
+      if (COMMENT_LINE.test(line)) continue;
     }
     if (!dropping) out.push(line);
   }

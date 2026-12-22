@@ -190,6 +190,12 @@ final class MachinesAndModelsTests: XCTestCase {
         XCTAssertEqual(attention([try austin()], workspaces: [try workspace("anthropic-2")]), [])
         XCTAssertEqual(attention([try austin()], workspaces: [try workspace("deepseek", on: "hpc")]).count, 1,
                        "another machine's key does nothing for this one")
+        // A workspace whose primary machine is another runs here too, once it is attached here.
+        let attached = try JSONDecoder().decode(Agent.self, from: Data(#"""
+            {"id":"w","name":"app","runnerId":"hpc","lastProvider":"deepseek","machines":[
+             {"id":"m1","runnerId":"hpc","schedulingMode":"AUTO"},{"id":"m2","runnerId":"austin","schedulingMode":"AUTO"}]}
+            """#.utf8))
+        XCTAssertEqual(attention([try austin()], workspaces: [attached]), [])
         XCTAssertEqual(attention([try austin(online: false)]).map(\.kind), [.offline(runnerID: "austin")])
         XCTAssertEqual(attention([try macStudio()]), [], "Claude signed in, Codex out")
     }
