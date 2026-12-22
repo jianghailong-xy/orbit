@@ -200,6 +200,41 @@ export interface CensusWorld {
 /** The token of a runner `runner()` made: its row stores this one's hash. */
 export const runnerTokenOf = (runnerId: string, run: string) => `${runnerId}-${run}`;
 
+/**
+ * The shared work names the private work every way one piece of work names another, and the private work the shared; and
+ * a private task failed. By itself, because integration-enqueue-done-sites.spec.ts and project-status-write-sites.spec.ts
+ * read a top-level function whole: the one below writes DONE of other rows, and would count as a door that completes these.
+ */
+async function nameEachOther({ db, sql }: Pick<CensusWorld, 'db' | 'sql'>, work: string, shared: Tenant, made: Tenant): Promise<void> {
+  const [ownerId, now] = [made.userId, new Date()];
+  // Past the triggers that keep a task's state and where it came from as they were written.
+  await sql.query('SET session_replication_role = replica');
+  for (const [from, to] of [[shared, made], [made, shared]]) {
+    await sql.query(`UPDATE "task" SET source_task_id = $2, source_session_id = $3, discovered_from_project_id = $4 WHERE id = $1`,
+      [from.taskId, to.taskId, to.sessionId, to.projectId]);
+  }
+  await sql.query(`UPDATE "task" SET status = 'FAILED', labels = $2 WHERE id = $1`, [made.spare.taskId, [`${work} label`]]);
+  await sql.query('RESET session_replication_role');
+  for (const [from, to] of [[shared, made], [made, shared]]) {
+    await db.taskDependency.create({ data: { taskId: from.spare.taskId, dependsOnTaskId: to.dependencyTaskId } });
+    await db.task.update({ where: { id: from.taskId }, data: { creatorSessionId: to.sessionId } });
+    await db.task.update({ where: { id: from.dependencyTaskId }, data: { listId: shared.listId } });
+    await db.project.update({ where: { id: from.projectId }, data: { originSessionId: to.sessionId } });
+    await db.session.update({ where: { id: from.spare.sessionId }, data: { parentSessionId: to.sessionId, lastUserFromSessionId: to.sessionId } });
+    await db.taskComment.update({ where: { id: from.commentId }, data: { sessionId: to.sessionId } });
+    const [askingId, payloadDigest] = [randomUUID(), createHash('sha256').update(from.projectId).digest('hex')];
+    await db.projectHandoffApproval.create({ data: {
+      id: randomUUID(), ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', payloadDigest,
+      crossingKey: handoffCrossingKey({ ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', subjectTaskId: null, payloadDigest }),
+      state: 'PENDING', title: `${work} crossing`, requestedBySessionId: from.sessionId, requestedAt: now,
+    } });
+    await db.sessionRequest.create({ data: {
+      id: askingId, ownerId, fromSessionId: from.sessionId, toSessionId: to.sessionId, turnId: randomUUID(), clientTurnId: `census-request-${askingId}`,
+      requestPreview: `${work} request`, replyBy: new Date(now.getTime() + 3_600_000),
+    } });
+  }
+}
+
 export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: CensusWorld) {
   type Account = CensusAccount;
   /** The person making each team's objects, whose the work among them is (docs/team-design.md §5): a row written here says so, as the server's own writes do. */
@@ -1091,9 +1126,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       ownerId, taskId: made.evidenceTaskId, sessionId: made.evidenceSessionId, requestToken: 'census', applied: true, policyVersion: 1, level: 'M',
       provider: 'census', model: 'census-model', baseline: {}, features: {}, reasons: [],
     } });
-    // Past the foreign key: managed_sandbox.account_id still names a person. And past the triggers that keep a task's
-    // state and where it came from as they were written: the shared task came from the private work, and the private one
-    // from the shared.
+    // Past the foreign key: managed_sandbox.account_id still names a person.
     const sandboxId = randomUUID();
     await sql.query('SET session_replication_role = replica');
     await sql.query(
@@ -1101,32 +1134,9 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
        VALUES ($1::uuid,$2,$3,'census',$4,'census',$1::text,1000,1024,10,'STOPPED',now())`,
       [sandboxId, ownerId, made.sessionId, `${work} sandbox`],
     );
-    for (const [from, to] of [[shared, made], [made, shared]]) {
-      await sql.query(`UPDATE "task" SET source_task_id = $2, source_session_id = $3, discovered_from_project_id = $4 WHERE id = $1`,
-        [from.taskId, to.taskId, to.sessionId, to.projectId]);
-    }
-    await sql.query(`UPDATE "task" SET status = 'FAILED', labels = $2 WHERE id = $1`, [made.spare.taskId, [`${work} label`]]);
     await sql.query('RESET session_replication_role');
+    await nameEachOther({ db, sql }, work, shared, made);
 
-    // The shared work names the private work, and the private work the shared.
-    for (const [from, to] of [[shared, made], [made, shared]]) {
-      await db.taskDependency.create({ data: { taskId: from.spare.taskId, dependsOnTaskId: to.dependencyTaskId } });
-      await db.task.update({ where: { id: from.taskId }, data: { creatorSessionId: to.sessionId } });
-      await db.task.update({ where: { id: from.dependencyTaskId }, data: { listId: shared.listId } });
-      await db.project.update({ where: { id: from.projectId }, data: { originSessionId: to.sessionId } });
-      await db.session.update({ where: { id: from.spare.sessionId }, data: { parentSessionId: to.sessionId, lastUserFromSessionId: to.sessionId } });
-      await db.taskComment.update({ where: { id: from.commentId }, data: { sessionId: to.sessionId } });
-      const [askingId, payloadDigest] = [randomUUID(), createHash('sha256').update(from.projectId).digest('hex')];
-      await db.projectHandoffApproval.create({ data: {
-        id: randomUUID(), ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', payloadDigest,
-        crossingKey: handoffCrossingKey({ ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', subjectTaskId: null, payloadDigest }),
-        state: 'PENDING', title: `${work} crossing`, requestedBySessionId: from.sessionId, requestedAt: now,
-      } });
-      await db.sessionRequest.create({ data: {
-        id: askingId, ownerId, fromSessionId: from.sessionId, toSessionId: to.sessionId, turnId: randomUUID(), clientTurnId: `census-request-${askingId}`,
-        requestPreview: `${work} request`, replyBy: new Date(now.getTime() + 3_600_000),
-      } });
-    }
     // The private work in the team's shared places: its workspace and runner, a folder and a tag, a file and its sync, its wiki.
     const elsewhereId = await session(ownerId, shared.workspaceId, shared.runnerId, `${work} session elsewhere`, who.userId);
     await db.session.update({ where: { id: elsewhereId }, data: { folderId: shared.folderId, importedAt: now } });

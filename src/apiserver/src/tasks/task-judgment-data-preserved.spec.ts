@@ -4100,7 +4100,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the DONE fence.
       '2360_work_people',
       '2361_work_people_backfill',
-      '2362_work_visibility_changed'],
+      '2362_work_visibility_changed',
+      // 2363 drops one CHECK of the preserved ledger `task_legacy_evidence_import`: that the person who imported a comment
+      // is the task's owner, which in a team is no person. Its rows, columns, keys and append-only trigger are as they were.
+      '2363_legacy_evidence_importer'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
