@@ -47,6 +47,13 @@ const ATTENTION_DELIVERY_KINDS = new Set<CoordinatorDeliveryKind>([
   'EVIDENCE_UNDECIDED',
 ]);
 
+/** Split `<event>: <subject>` into a bold event heading and muted subject on the compact strip. */
+function splitDeliverySentence(sentence: string): { head: string; detail: string } | null {
+  const idx = sentence.indexOf(': ');
+  if (idx <= 0 || idx + 2 >= sentence.length) return null;
+  return { head: sentence.slice(0, idx), detail: sentence.slice(idx + 2) };
+}
+
 export function CoordinatorDeliveryLine({
   card,
   text,
@@ -63,6 +70,7 @@ export function CoordinatorDeliveryLine({
   queued?: ReactNode;
 }) {
   const sentence = coordinatorDeliverySentence(card);
+  const split = splitDeliverySentence(sentence);
   const taskPublic = card.task ? routeId(card.task.id) : null;
   const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
   return (
@@ -81,16 +89,30 @@ export function CoordinatorDeliveryLine({
               <ArrowRightOutlined className="coordinator-delivery-icon" aria-hidden="true" />
             )}
             <span className="coordinator-delivery-words">
-              <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
-              <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
-              <span className="coordinator-delivery-sent">{sentLine(card)}</span>
+              {split ? (
+                <>
+                  <span className="coordinator-delivery-head">{split.head}</span>
+                  <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
+                  <span className="owner-answer-text coordinator-delivery-sentence">{split.detail}</span>
+                </>
+              ) : (
+                <span className="owner-answer-text coordinator-delivery-sentence coordinator-delivery-head">
+                  {sentence}
+                </span>
+              )}
             </span>
-            <span className="owner-answer-chev" aria-hidden="true">›</span>
+            <span className="coordinator-delivery-trail">
+              <span className="coordinator-delivery-time">{decisionReceiptTime(card.deliveredAt)}</span>
+              <span className="owner-answer-chev" aria-hidden="true">›</span>
+            </span>
           </summary>
         </Tooltip>
         <div className="owner-answer-told">
-          <div className="owner-answer-told-head">
-            {card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}
+          <div className="coordinator-delivery-told-bar">
+            <div className="owner-answer-told-head">
+              {card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}
+            </div>
+            <span className="coordinator-delivery-sent">{sentLine(card)}</span>
           </div>
           <pre>{text}</pre>
           {taskPublic && (
