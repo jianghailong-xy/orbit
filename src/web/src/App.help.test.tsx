@@ -360,7 +360,7 @@ describe('an article page', () => {
 });
 
 describe('the article language', () => {
-  const picker = () => container.querySelector<HTMLSelectElement>('select[aria-label="Article language"]');
+  const picker = () => container.querySelector<HTMLSelectElement>('select.help-language-select');
   const choose = async (language: string) => {
     const select = picker()!;
     await act(async () => {

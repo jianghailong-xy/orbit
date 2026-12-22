@@ -1,5 +1,10 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +58,7 @@ internal class WikiReviewActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val now = rememberMinuteClock()
@@ -66,14 +72,14 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
     val queue = state.review.map { it.id }
     LaunchedEffect(queue) { store.loadEntriesNamed(store.state.value.reviewCards) }
     val cards = state.reviewCards
-    PageBar.Bind(route, title = WikiCopy.reviewTitle, subtitle = reviewSubtitle(cards, now))
+    PageBar.Bind(route, title = WikiCopy.reviewTitle(l10n), subtitle = reviewSubtitle(cards, now, l10n))
 
     /** A refusal opens the alert with the server's reason; an answer that landed floats its outcome with the entry under it. */
     fun finish(answer: String?, card: WikiLogic.ReviewCard, action: String, renamed: String? = null) {
         if (answer != null) notice = answer
         else {
             val entry = card.op.entryId?.let { store.state.value.detail(it)?.entry }
-            OrbitToasts.show(WikiLogic.decidedToast(card.op.op, action), renamed ?: WikiLogic.knownTitle(card, entry))
+            OrbitToasts.show(WikiLogic.decidedToast(card.op.op, action, l10n = l10n), renamed ?: WikiLogic.knownTitle(card, entry))
         }
     }
     val actions = WikiReviewActions(
@@ -90,9 +96,9 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
                 WikiReviewPage(cards, entry = { id -> state.detail(id)?.entry }, now = now, busy = state.busy, actions = actions,
                     mode = WikiModeLogic.mode(state.currentSpace?.settings))
             state.reviewState.lastLoadFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                StatusMessage("Review couldn't be loaded", "") { scope.launch { store.loadReview() } }
+                StatusMessage(l10n.t(Wiki.reviewLoadFailed), "") { scope.launch { store.loadReview() } }
             }
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage("Loading…") }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage(l10n.t(Common.loading)) }
         }
     }
     val waiting = WikiLogic.reviewCards(state.review)
@@ -112,14 +118,14 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
             }
         }
     }
-    WikiRefusalAlert(WikiCopy.decideFailed, notice) { notice = null }
+    WikiRefusalAlert(WikiCopy.decideFailed(l10n), notice) { notice = null }
 }
 
 /** "Review" over how many proposals from how many sessions, and how old the oldest is. */
-internal fun reviewSubtitle(cards: List<WikiLogic.ReviewCard>, now: Instant): String {
-    if (cards.isEmpty()) return WikiCopy.noReview
-    var line = WikiCopy.proposalsFrom(cards.size, WikiLogic.proposingSessions(cards))
-    WikiLogic.oldestProposal(cards)?.let { WikiDate.relative(it, now) }?.let { line += " · " + WikiCopy.oldest(it) }
+internal fun reviewSubtitle(cards: List<WikiLogic.ReviewCard>, now: Instant, l10n: OrbitL10n = wikiEnL10n): String {
+    if (cards.isEmpty()) return WikiCopy.noReview(l10n)
+    var line = WikiCopy.proposalsFrom(cards.size, WikiLogic.proposingSessions(cards), l10n = l10n)
+    WikiLogic.oldestProposal(cards)?.let { WikiDate.relative(it, now, l10n = l10n) }?.let { line += " · " + WikiCopy.oldest(it, l10n = l10n) }
     return line
 }
 
@@ -133,6 +139,7 @@ private fun entryChanges(title: String?, summary: String?, extra: JsonObjectBuil
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WikiChallengeAmendForm(entry: WikiEntry, close: () -> Unit, submit: suspend (JsonObject) -> Boolean) {
+    val l10n = LocalOrbitL10n.current
     var title by rememberSaveable(entry.id) { mutableStateOf(entry.title ?: "") }
     var summary by rememberSaveable(entry.id) { mutableStateOf(entry.summary ?: "") }
     var saving by remember { mutableStateOf(false) }
@@ -141,7 +148,7 @@ private fun WikiChallengeAmendForm(entry: WikiEntry, close: () -> Unit, submit: 
     val changedTitle = newTitle.takeIf { it != (entry.title ?: "").trim() }
     val changedSummary = newSummary.takeIf { it != (entry.summary ?: "").trim() }
     WikiSheet(saving, close, Modifier.testTag("wiki-amend-form")) {
-        SheetBar(WikiModeCopy.amend, WikiModeCopy.cancel, WikiModeCopy.amend,
+        SheetBar(WikiModeCopy.amend(l10n), WikiModeCopy.cancel(l10n), WikiModeCopy.amend(l10n),
             confirmEnabled = !saving && (changedTitle != null || changedSummary != null) && newTitle.isNotEmpty(),
             confirmTag = "wiki-amend-form-save", cancel = close, cancelEnabled = !saving) {
             saving = true
@@ -150,10 +157,10 @@ private fun WikiChallengeAmendForm(entry: WikiEntry, close: () -> Unit, submit: 
         }
         Column(Modifier.padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("wiki-amend-form-title"),
-                placeholder = { Text(WikiCopy.titlePlaceholder) }, singleLine = true)
+                placeholder = { Text(WikiCopy.titlePlaceholder(l10n)) }, singleLine = true)
             OutlinedTextField(summary, { summary = it }, Modifier.fillMaxWidth().testTag("wiki-amend-form-summary"),
-                placeholder = { Text(WikiCopy.summaryPlaceholder) }, minLines = 2, maxLines = 5)
-            Text(WikiModeCopy.amendNote, style = WikiType.label, color = WikiPalette.secondary)
+                placeholder = { Text(WikiCopy.summaryPlaceholder(l10n)) }, minLines = 2, maxLines = 5)
+            Text(WikiModeCopy.amendNote(l10n), style = WikiType.label, color = WikiPalette.secondary)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -164,6 +171,7 @@ private fun WikiChallengeAmendForm(entry: WikiEntry, close: () -> Unit, submit: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, close: () -> Unit, submit: suspend (JsonObject) -> Boolean) {
+    val l10n = LocalOrbitL10n.current
     val draft = card.op.payload["entry"] ?: card.op.payload["changes"]
     var title by rememberSaveable(card.id) { mutableStateOf(draft["title"].text() ?: entry?.title ?: "") }
     var summary by rememberSaveable(card.id) { mutableStateOf(draft["summary"].text() ?: entry?.summary ?: "") }
@@ -182,7 +190,7 @@ private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, clos
         }
     }
     WikiSheet(saving, close, Modifier.testTag("wiki-proposal-form")) {
-        SheetBar(WikiCopy.reviewEdit, "Cancel", WikiCopy.accept, confirmEnabled = !saving && title.isNotBlank(),
+        SheetBar(WikiCopy.reviewEdit(l10n), "Cancel", WikiCopy.accept(l10n), confirmEnabled = !saving && title.isNotBlank(),
             confirmTag = "wiki-proposal-form-save", cancel = close, cancelEnabled = !saving) {
             saving = true
             val version = edited()
@@ -190,10 +198,10 @@ private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, clos
         }
         Column(Modifier.padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("wiki-proposal-form-title"),
-                placeholder = { Text(WikiCopy.titlePlaceholder) }, singleLine = true)
+                placeholder = { Text(WikiCopy.titlePlaceholder(l10n)) }, singleLine = true)
             OutlinedTextField(summary, { summary = it }, Modifier.fillMaxWidth().testTag("wiki-proposal-form-summary"),
-                placeholder = { Text(WikiCopy.summaryPlaceholder) }, minLines = 2, maxLines = 5)
-            Text(WikiCopy.acceptNote, style = WikiType.label, color = WikiPalette.secondary)
+                placeholder = { Text(WikiCopy.summaryPlaceholder(l10n)) }, minLines = 2, maxLines = 5)
+            Text(WikiCopy.acceptNote(l10n), style = WikiType.label, color = WikiPalette.secondary)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -205,6 +213,7 @@ private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, clos
 @Composable
 internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -> WikiEntry?, now: Instant, busy: Boolean,
     actions: WikiReviewActions, mode: String = "manual") {
+    val l10n = LocalOrbitL10n.current
     var tab by rememberSaveable { mutableStateOf(WikiLogic.ReviewTab.ALL) }
     // Kept across a decision and a tab change, and clamped to the queue that is there, rather than sent back to the first card.
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -224,14 +233,14 @@ internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -
                 SegmentedButton(selected = tab == each, onClick = { tab = each },
                     shape = SegmentedButtonDefaults.itemShape(i, WikiLogic.ReviewTab.entries.size),
                     modifier = Modifier.testTag("wiki-review-tab:${each.name.lowercase()}"), icon = {}) {
-                    Text(WikiLogic.tabLabel(each, cards), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(WikiLogic.tabLabel(each, cards, l10n = l10n), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
         if (at != null) {
             if (visible.size > 1) ReviewPager(at, visible.size) { index = it }
             key(visible[at].id) { WikiReviewCard(visible[at], visible[at].op.entryId?.let(entry), now, busy, actions) }
-        } else Text(WikiCopy.noReview, Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("wiki-review-empty"),
+        } else Text(WikiCopy.noReview(l10n), Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("wiki-review-empty"),
             style = WikiType.subtext, color = WikiPalette.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         AutoAccept(mode)
     }
@@ -240,15 +249,16 @@ internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -
 /** One card at a time: where this one is in the queue, and the way to the ones either side. */
 @Composable
 private fun ReviewPager(at: Int, count: Int, go: (Int) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { go(maxOf(0, at - 1)) }, enabled = at > 0, modifier = Modifier.testTag("wiki-review-previous")) {
-            Icon(painterResource(R.drawable.ic_back), null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(WikiCopy.previous, style = WikiType.label)
+            Icon(painterResource(R.drawable.ic_back), null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(WikiCopy.previous(l10n), style = WikiType.label)
         }
-        Text(WikiCopy.ofCount(at + 1, count), Modifier.weight(1f).testTag("wiki-review-position"),
+        Text(WikiCopy.ofCount(at + 1, count, l10n = l10n), Modifier.weight(1f).testTag("wiki-review-position"),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = WikiType.label.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = WikiPalette.secondary)
         TextButton(onClick = { go(minOf(count - 1, at + 1)) }, enabled = at < count - 1, modifier = Modifier.testTag("wiki-review-next")) {
-            Text(WikiCopy.next, style = WikiType.label); Spacer(Modifier.width(4.dp))
+            Text(WikiCopy.next(l10n), style = WikiType.label); Spacer(Modifier.width(4.dp))
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp))
         }
     }
@@ -257,15 +267,16 @@ private fun ReviewPager(at: Int, count: Int, go: (Int) -> Unit) {
 /** What applies without asking, and what always asks. */
 @Composable
 private fun AutoAccept(mode: String) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f), RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(WikiCopy.autoAccept, Modifier.semantics { heading() }, style = WikiType.subtext.copy(fontWeight = FontWeight.Bold))
-        Text(WikiCopy.autoAcceptHint, style = WikiType.label, color = WikiPalette.secondary)
-        AutoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
-        AutoRow(WikiCopy.challenge, WikiCopy.challengeNote)
+        Text(WikiCopy.autoAccept(l10n), Modifier.semantics { heading() }, style = WikiType.subtext.copy(fontWeight = FontWeight.Bold))
+        Text(WikiCopy.autoAcceptHint(l10n), style = WikiType.label, color = WikiPalette.secondary)
+        AutoRow(WikiCopy.reinforce(l10n), WikiCopy.reinforceNote(l10n))
+        AutoRow(WikiCopy.challenge(l10n), WikiCopy.challengeNote(l10n))
         Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.alwaysAsks) }
-            append(" · " + WikiCopy.alwaysAsksNote(mode))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.alwaysAsks(l10n)) }
+            append(" · " + WikiCopy.alwaysAsksNote(mode, l10n = l10n))
         }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(10.dp),
             style = WikiType.label)
     }
@@ -286,6 +297,7 @@ private fun AutoRow(title: String, note: String) {
  * content, what it cites and stands on, what it resembles, and the answers (iOS `WikiReviewCard`). */
 @Composable
 internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, busy: Boolean, actions: WikiReviewActions) {
+    val l10n = LocalOrbitL10n.current
     val op = card.op
     val isRetire = op.op == "retire"
     // A challenge is answered about the entry it names: Keep, Amend… — never a decision's — or Retire…, which asks first.
@@ -300,16 +312,16 @@ internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: 
         if (isChallenge) ChallengeLine(op, entry)
         // A spot check: already applied, and what each answer does to it.
         if (op.spotCheck == true) Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.spotCheckLabel) }
-            append(" · " + WikiCopy.spotCheckNote(op.op))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.spotCheckLabel(l10n)) }
+            append(" · " + WikiCopy.spotCheckNote(op.op, l10n = l10n))
         }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .padding(10.dp).testTag("wiki-review-spot-check"), style = WikiType.label)
         if (tainted) Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.webDerived) }
-            append(" · " + WikiCopy.webDerivedWarning)
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.webDerived(l10n)) }
+            append(" · " + WikiCopy.webDerivedWarning(l10n))
         }, Modifier.fillMaxWidth().background(WikiPalette.amberWash, RoundedCornerShape(10.dp)).padding(10.dp).testTag("wiki-review-web-derived"),
             style = WikiType.label)
-        val title = WikiLogic.cardTitle(card, entry)
+        val title = WikiLogic.cardTitle(card, entry, l10n = l10n)
         Text(if (isRetire) "Retire “$title”" else title, Modifier.semantics { heading() }.testTag("wiki-review-card-title"),
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
         if (isRetire) RetireFields(op) else CardContent(card, entry)
@@ -319,23 +331,23 @@ internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: 
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 isRetire -> {
-                    AnswerButton(WikiCopy.reviewRetire, "retire-accept", prominent = true, enabled = !busy) { actions.decide(card, "accept", null) }
-                    AnswerButton(WikiCopy.keep, "retire-keep", enabled = !busy) { actions.decide(card, "reject", "not_true") }
+                    AnswerButton(WikiCopy.reviewRetire(l10n), "retire-accept", prominent = true, enabled = !busy) { actions.decide(card, "accept", null) }
+                    AnswerButton(WikiCopy.keep(l10n), "retire-keep", enabled = !busy) { actions.decide(card, "reject", "not_true") }
                 }
                 isChallenge -> {
-                    AnswerButton(WikiModeCopy.reconfirm, "keep", enabled = !busy) { actions.decide(card, "reconfirm", null) }
-                    if (amendable) AnswerButton(WikiModeCopy.amendAnswer, "amend", enabled = !busy && entry != null) { actions.amend(card) }
-                    AnswerButton(WikiModeCopy.retireAnswer, "challenge-retire", danger = true, enabled = !busy) { retiring = true }
+                    AnswerButton(WikiModeCopy.reconfirm(l10n), "keep", enabled = !busy) { actions.decide(card, "reconfirm", null) }
+                    if (amendable) AnswerButton(WikiModeCopy.amendAnswer(l10n), "amend", enabled = !busy && entry != null) { actions.amend(card) }
+                    AnswerButton(WikiModeCopy.retireAnswer(l10n), "challenge-retire", danger = true, enabled = !busy) { retiring = true }
                 }
                 else -> {
-                    AnswerButton(WikiCopy.accept, "accept", prominent = true, enabled = !busy) { actions.decide(card, "accept", null) }
-                    AnswerButton(WikiCopy.reviewEdit, "edit", enabled = !busy) { actions.edit(card) }
+                    AnswerButton(WikiCopy.accept(l10n), "accept", prominent = true, enabled = !busy) { actions.decide(card, "accept", null) }
+                    AnswerButton(WikiCopy.reviewEdit(l10n), "edit", enabled = !busy) { actions.edit(card) }
                     RejectMenu(enabled = !busy) { reason -> actions.decide(card, "reject", reason) }
                 }
             }
         }
-        if (isChallenge) Text(WikiModeCopy.challengeWaits, style = WikiType.label, color = WikiPalette.secondary)
-        else if (!isRetire) Text(if (tainted) WikiCopy.webDerivedNote else WikiCopy.acceptNote, style = WikiType.label, color = WikiPalette.secondary)
+        if (isChallenge) Text(WikiModeCopy.challengeWaits(l10n), style = WikiType.label, color = WikiPalette.secondary)
+        else if (!isRetire) Text(if (tainted) WikiCopy.webDerivedNote(l10n) else WikiCopy.acceptNote(l10n), style = WikiType.label, color = WikiPalette.secondary)
     }
     if (retiring) ChallengeRetireDialog(op.payload["reason"].text() ?: "", close = { retiring = false }) { note -> actions.retire(card, note) }
 }
@@ -355,12 +367,13 @@ private fun AnswerButton(label: String, tag: String, prominent: Boolean = false,
  * Retire's in the error colour — it cannot be undone. */
 @Composable
 private fun ChallengeAfter(amendable: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val danger = MaterialTheme.colorScheme.error
-    val lines = listOfNotNull(Triple(WikiModeCopy.reconfirm, WikiModeCopy.afterKeep, false),
-        Triple(WikiModeCopy.amend, WikiModeCopy.afterAmend, false).takeIf { amendable },
-        Triple(WikiModeCopy.retire, WikiModeCopy.afterRetire, true))
+    val lines = listOfNotNull(Triple(WikiModeCopy.reconfirm(l10n), WikiModeCopy.afterKeep(l10n), false),
+        Triple(WikiModeCopy.amend(l10n), WikiModeCopy.afterAmend(l10n), false).takeIf { amendable },
+        Triple(WikiModeCopy.retire(l10n), WikiModeCopy.afterRetire(l10n), true))
     Column(Modifier.testTag("wiki-review-after"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(WikiCopy.afterLabel, style = WikiType.label, color = WikiPalette.secondary)
+        Text(WikiCopy.afterLabel(l10n), style = WikiType.label, color = WikiPalette.secondary)
         lines.forEach { (word, after, red) ->
             Text(buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (red) danger else Color.Unspecified)) { append(word) }
@@ -374,33 +387,35 @@ private fun ChallengeAfter(amendable: Boolean) {
  * starts as the challenge's own and goes on the record. Retire, in red, takes a reason; Cancel leaves the card as it was. */
 @Composable
 private fun ChallengeRetireDialog(reason: String, close: () -> Unit, retire: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var why by rememberSaveable { mutableStateOf(reason) }
-    AlertDialog(onDismissRequest = close, title = { Text(WikiCopy.retire) },
+    AlertDialog(onDismissRequest = close, title = { Text(WikiCopy.retire(l10n)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(WikiCopy.retireNote)
+            Text(WikiCopy.retireNote(l10n))
             // A long reason scrolls inside the field rather than pushing the buttons off the dialog.
             OutlinedTextField(why, { why = it }, Modifier.fillMaxWidth().testTag("wiki-review-challenge-retire-reason"),
-                placeholder = { Text(WikiCopy.reasonPlaceholder) }, maxLines = 5)
+                placeholder = { Text(WikiCopy.reasonPlaceholder(l10n)) }, maxLines = 5)
         } },
         confirmButton = { TextButton(onClick = { close(); retire(why.trim()) }, enabled = why.isNotBlank(),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.testTag("wiki-review-challenge-retire-confirm")) { Text(WikiCopy.retireConfirm) } },
-        dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("wiki-review-challenge-retire-cancel")) { Text("Cancel") } },
+            modifier = Modifier.testTag("wiki-review-challenge-retire-confirm")) { Text(WikiCopy.retireConfirm(l10n)) } },
+        dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("wiki-review-challenge-retire-cancel")) { Text(l10n.t(Common.cancel)) } },
         modifier = Modifier.testTag("wiki-review-challenge-retire-dialog"))
 }
 
 /** Reject ▾: the four reasons, headed by where the reason goes. */
 @Composable
 private fun RejectMenu(enabled: Boolean, reject: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wiki-review-reject")) {
-            Text(WikiCopy.reject); Spacer(Modifier.width(4.dp)); Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
+            Text(WikiCopy.reject(l10n)); Spacer(Modifier.width(4.dp)); Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
         }
         OrbitDropdownMenu(open, { open = false }) {
-            Text(WikiCopy.rejectReasonFoot, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiCopy.rejectReasonFoot(l10n), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
             WikiCopy.rejectReasons.forEach { reason ->
-                DropdownMenuItem(text = { Text(WikiCopy.rejectReasonLabel(reason)) }, modifier = Modifier.testTag("wiki-review-reject:$reason"),
+                DropdownMenuItem(text = { Text(WikiCopy.rejectReasonLabel(reason, l10n = l10n)) }, modifier = Modifier.testTag("wiki-review-reject:$reason"),
                     onClick = { open = false; reject(reason) })
             }
         }
@@ -410,24 +425,25 @@ private fun RejectMenu(enabled: Boolean, reject: (String) -> Unit) {
 /** The op's chip and the kind, then who proposed it and when. */
 @Composable
 private fun CardHead(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, actions: WikiReviewActions) {
+    val l10n = LocalOrbitL10n.current
     val kind = WikiLogic.cardKind(card, entry)?.let(WikiCopy::kindLabel) ?: ""
-    val `when` = card.changeset.createdAt?.let { WikiDate.relative(it, now) }
+    val `when` = card.changeset.createdAt?.let { WikiDate.relative(it, now, l10n = l10n) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(WikiLogic.cardChip(card.op.op), Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+            Text(WikiLogic.cardChip(card.op.op, l10n = l10n), Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp), style = WikiType.meta.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary)
-            Text(kind.ifEmpty { WikiCopy.entryWord }, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
+            Text(kind.ifEmpty { WikiCopy.entryWord(l10n) }, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(WikiCopy.proposedBy, style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiCopy.proposedBy(l10n), style = WikiType.label, color = WikiPalette.secondary)
             val session = card.changeset.sessionId
             // The name takes what the label and the time leave, and is the one cut short (iOS's `.lineLimit(1)`).
             if (session != null) TextButton(onClick = { actions.openSession(session) }, contentPadding = PaddingValues(horizontal = 4.dp),
                 modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp).testTag("wiki-review-proposer")) {
-                Text(WikiLogic.proposedBy(card.changeset), style = WikiType.label, maxLines = 1,
+                Text(WikiLogic.proposedBy(card.changeset, l10n = l10n), style = WikiType.label, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            } else Text(WikiLogic.proposedBy(card.changeset), Modifier.weight(1f, fill = false), style = WikiType.label, color = WikiPalette.secondary)
+            } else Text(WikiLogic.proposedBy(card.changeset, l10n = l10n), Modifier.weight(1f, fill = false), style = WikiType.label, color = WikiPalette.secondary)
             `when`?.let { Text("· $it", style = WikiType.label, color = WikiPalette.secondary) }
         }
     }
@@ -437,20 +453,21 @@ private fun CardHead(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant
  * was checked on; a challenge about something else says its own reason. */
 @Composable
 private fun ChallengeLine(op: WikiChangesetOp, entry: WikiEntry?) {
-    val broken = WikiModeLogic.brokenAnchors(entry?.anchors)
+    val l10n = LocalOrbitL10n.current
+    val broken = WikiModeLogic.brokenAnchors(entry?.anchors, l10n = l10n)
     val ref = WikiModeLogic.challengeRef(entry?.anchors)
     val secondary = WikiPalette.secondary
     val text = buildAnnotatedString {
         if (broken.isEmpty()) {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiModeCopy.challenged) }
-            append(" · " + (op.payload["reason"].text() ?: WikiModeCopy.challengeWaits))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiModeCopy.challenged(l10n)) }
+            append(" · " + (op.payload["reason"].text() ?: WikiModeCopy.challengeWaits(l10n)))
         } else {
             broken.forEachIndexed { i, anchor ->
                 if (i > 0) append("; ")
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (anchor.state == "changed") "Changed" else "Missing") }
                 append(" · " + anchor.label)
             }
-            if (ref != null) withStyle(SpanStyle(color = secondary)) { append(" · " + WikiModeCopy.checkedOnMain(ref)) }
+            if (ref != null) withStyle(SpanStyle(color = secondary)) { append(" · " + WikiModeCopy.checkedOnMain(ref, l10n = l10n)) }
         }
     }
     Row(Modifier.fillMaxWidth().background(WikiPalette.amberWash, RoundedCornerShape(10.dp)).padding(10.dp).testTag("wiki-review-challenge")
@@ -463,27 +480,29 @@ private fun ChallengeLine(op: WikiChangesetOp, entry: WikiEntry?) {
 /** A retire: why, what backs it, and what happens after. */
 @Composable
 private fun RetireFields(op: WikiChangesetOp) {
-    val sources = sourceLines(op)
+    val l10n = LocalOrbitL10n.current
+    val sources = sourceLines(op, l10n)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Labelled(WikiCopy.reasonLabel, listOf(op.payload["reason"].text() ?: "—"))
-        Labelled(WikiCopy.evidenceLabel, sources.ifEmpty { listOf("—") })
-        Labelled(WikiCopy.afterLabel, listOf(WikiCopy.afterRetire))
+        Labelled(WikiCopy.reasonLabel(l10n), listOf(op.payload["reason"].text() ?: "—"))
+        Labelled(WikiCopy.evidenceLabel(l10n), sources.ifEmpty { listOf("—") })
+        Labelled(WikiCopy.afterLabel(l10n), listOf(WikiCopy.afterRetire(l10n)))
     }
 }
 
 /** Anything else: an amendment's diff, or the proposal's fields; then its sources, anchors and the entries it resembles. */
 @Composable
 private fun CardContent(card: WikiLogic.ReviewCard, entry: WikiEntry?) {
+    val l10n = LocalOrbitL10n.current
     val op = card.op
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val hunks = WikiLogic.changesDiff(entryContent(entry), op.payload["changes"])
+        val hunks = WikiLogic.changesDiff(entryContent(entry), op.payload["changes"], l10n = l10n)
         if (hunks.isNotEmpty()) hunks.forEach { Diff(it) }
         else {
             val fields = op.payload["entry"]["fields"] ?: entry?.fields
-            WikiLogic.fieldRows(WikiLogic.cardKind(card, entry), fields).forEach { row -> Labelled(row.label, row.lines) }
+            WikiLogic.fieldRows(WikiLogic.cardKind(card, entry), fields, l10n = l10n).forEach { row -> Labelled(row.label, row.lines) }
         }
-        Labelled(WikiCopy.sources, sourceLines(op).ifEmpty { listOf("—") })
-        Labelled(WikiCopy.anchors, WikiLogic.reviewAnchorLines(op.payload["entry"], entry?.anchors).ifEmpty { listOf("—") }, mono = true)
+        Labelled(WikiCopy.sources(l10n), sourceLines(op, l10n).ifEmpty { listOf("—") })
+        Labelled(WikiCopy.anchors(l10n), WikiLogic.reviewAnchorLines(op.payload["entry"], entry?.anchors).ifEmpty { listOf("—") }, mono = true)
         Similar(op.similar.orEmpty())
     }
 }
@@ -502,19 +521,20 @@ private fun entryContent(entry: WikiEntry?): JsonElement? = entry?.let {
 }
 
 /** The quotes the proposal cites, each the way the web lists it — the quote, then that it has not been checked yet. */
-private fun sourceLines(op: WikiChangesetOp): List<String> = (op.payload["sources"] as? JsonArray).orEmpty().mapNotNull { source ->
-    val word = WikiLogic.sourceWord(source["kind"].text())
+private fun sourceLines(op: WikiChangesetOp, l10n: OrbitL10n = wikiEnL10n): List<String> = (op.payload["sources"] as? JsonArray).orEmpty().mapNotNull { source ->
+    val word = WikiLogic.sourceWord(source["kind"].text(), l10n = l10n)
     val quote = source["quote"].text()
-    if (quote.isNullOrEmpty()) word.ifEmpty { null } else "“$quote” — $word · ${WikiCopy.quoteUnverified}"
+    if (quote.isNullOrEmpty()) word.ifEmpty { null } else "“$quote” — $word · ${WikiCopy.quoteUnverified(l10n)}"
 }
 
 /** What the proposal resembles, and the note that says none. */
 @Composable
 private fun Similar(matches: List<WikiSimilar>) {
+    val l10n = LocalOrbitL10n.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(WikiCopy.similarEntries, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
-            if (matches.isEmpty()) Text(WikiCopy.similarNone, style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiCopy.similarEntries(l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
+            if (matches.isEmpty()) Text(WikiCopy.similarNone(l10n), style = WikiType.label, color = WikiPalette.secondary)
         }
         matches.forEach { match ->
             Text(listOf(match.title ?: match.id, match.kind?.let(WikiCopy::kindLabel) ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
@@ -525,10 +545,11 @@ private fun Similar(matches: List<WikiSimilar>) {
 
 @Composable
 private fun Labelled(label: String, lines: List<String>, mono: Boolean = false) {
+    val l10n = LocalOrbitL10n.current
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, style = WikiType.label, color = WikiPalette.secondary)
         // The dash that says "none" is a word, not code, whatever the row holds.
-        lines.forEach { line -> Text(line, if (line == "—") Modifier.semantics { contentDescription = WikiCopy.similarNone } else Modifier,
+        lines.forEach { line -> Text(line, if (line == "—") Modifier.semantics { contentDescription = WikiCopy.similarNone(l10n) } else Modifier,
             style = if (mono && line != "—") WikiType.mono else WikiType.prose) }
     }
 }

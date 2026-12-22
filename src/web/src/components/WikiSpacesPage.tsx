@@ -12,21 +12,18 @@ import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { wikiTrashQuery } from '../lib/queries';
 import { ago } from '../lib/runnerEngines';
-import { WIKI_TITLE, wikiActivityPath, wikiSpacePath, wikiWaitingOnYou, type WikiSpaceRow } from '../lib/wiki';
+import { wikiActivityPath, wikiSpacePath, wikiWaitingOnYou, type WikiSpaceRow } from '../lib/wiki';
 import { wikiCount } from '../lib/wikiArticles';
-import { WIKI_TRASH_CONFIRM, WIKI_TRASH_PAGE_TITLE, wikiSettingsPath } from '../lib/wikiReviewMode';
+import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
-  WIKI_ALL_WIKIS,
-  WIKI_MAINTENANCE_OFF,
-  WIKI_NEW_BUTTON,
-  WIKI_SEARCH_ALL_PLACEHOLDER,
-  WIKI_WAITING_SECTION,
   wikiDirectorySections,
   wikiDirectorySummary,
   wikiSpaceDocsSummary,
   wikiWaitingBreakdown,
   wikiWaitingIn,
 } from '../lib/wikiSpace';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The `/wiki` directory (board docs/mocks/wiki-index, Option A): lists every wiki instead of
@@ -34,6 +31,7 @@ import {
  * reconcile with the sidebar's total.
  */
 export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) {
+  useLocale();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -63,7 +61,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
       { type: 'separator', key: 'sep' },
       {
         key: 'trash',
-        label: WIKI_TRASH_CONFIRM,
+        label: currentTranslator().t('wiki.trashConfirm'),
         icon: <DeleteOutlined />,
         danger: true,
         onSelect: () => moveToTrash(space, name),
@@ -92,7 +90,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
               {maintenanceOff && (
                 <>
                   <span className="wk-dir-row-sep" aria-hidden="true">·</span>
-                  <span className="wk-dir-row-muted">{WIKI_MAINTENANCE_OFF}</span>
+                  <span className="wk-dir-row-muted">{currentTranslator().t('wiki.maintenanceOff')}</span>
                 </>
               )}
             </span>
@@ -132,23 +130,23 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
   return (
     <div className="wk-page wk-index-page">
       <div className="wk-index-head">
-        <h1 className="page-title">{WIKI_TITLE}</h1>
+        <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
         <div className="wk-index-actions">
           <button type="button" className="wk-index-search" onClick={openWikiSearch}>
             <SearchOutlined className="ic" />
-            <span>{WIKI_SEARCH_ALL_PLACEHOLDER}</span>
+            <span>{currentTranslator().t('wiki.searchAllPlaceholder')}</span>
           </button>
           <Button variant="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-            {WIKI_NEW_BUTTON}
+            {currentTranslator().t('wiki.newWikiButton')}
           </Button>
         </div>
       </div>
 
       {waiting.length > 0 && (
-        <section className="wk-index-section" aria-label={WIKI_WAITING_SECTION}>
+        <section className="wk-index-section" aria-label={currentTranslator().t('wiki.waitingSection')}>
           {spaces.length > 1 && (
             <div className="wk-index-sec-head warn">
-              <span>{WIKI_WAITING_SECTION}</span>
+              <span>{currentTranslator().t('wiki.waitingSection')}</span>
               <span className="wk-index-sec-sub">
                 · {wikiCount(waiting.length)} wiki{waiting.length === 1 ? '' : 's'} · {wikiCount(totalWaiting)} item{totalWaiting === 1 ? '' : 's'}
               </span>
@@ -159,10 +157,10 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
       )}
 
       {rest.length > 0 && (
-        <section className="wk-index-section" aria-label={WIKI_ALL_WIKIS}>
+        <section className="wk-index-section" aria-label={currentTranslator().t('wiki.allWikis')}>
           {waiting.length > 0 && (
             <div className="wk-index-sec-head">
-              <span>{WIKI_ALL_WIKIS}</span>
+              <span>{currentTranslator().t('wiki.allWikis')}</span>
               <span className="wk-index-sec-sub">· {wikiCount(rest.length)}</span>
             </div>
           )}
@@ -174,7 +172,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
         <span>{summary}</span>
         {trashedCount > 0 && (
           <button type="button" className="wk-index-trash" onClick={() => setTrashOpen(true)}>
-            {WIKI_TRASH_PAGE_TITLE} ({wikiCount(trashedCount)}) ›
+            {currentTranslator().t('wiki.trashPageTitle')} ({wikiCount(trashedCount)}) ›
           </button>
         )}
       </footer>

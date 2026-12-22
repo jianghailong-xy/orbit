@@ -159,9 +159,10 @@ describe('the session’s chrome in Chinese', () => {
     await act(async () => container.querySelector('button')!.click());
     await vi.waitFor(() => expect(document.querySelector('.cu-pop')).not.toBeNull());
     const pop = document.querySelector('.cu-pop')!.textContent;
+    const usd = (amount: number) => new Intl.NumberFormat('zh-Hans', { style: 'currency', currency: 'USD' }).format(amount);
     for (const words of [
       zh('sessions.composerWindowWeeklyAll'), zh('sessions.planUsageExtra'),
-      zh('settings.sandboxesDiskOf', { used: '$12.34', total: '$50.00' }), zh('sessions.planUsageResetsLeft', { count: 2 }),
+      zh('settings.sandboxesDiskOf', { used: usd(12.34), total: usd(50) }), zh('sessions.planUsageResetsLeft', { count: 2 }),
     ]) expect(pop).toContain(words);
     expect(pop).not.toMatch(/Resets|Weekly|Extra|Open/);
   });

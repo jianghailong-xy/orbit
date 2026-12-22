@@ -9,7 +9,9 @@ import {
   type PlanUsageRateLimit,
   type PlanUsageSnapshot,
   type PlanUsageWindow,
+  type UiLanguage,
 } from '@orbit/shared';
+import { currentLanguage } from './localeState';
 import type { ConfiguredProvider } from './workspaceDefaults';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
@@ -401,12 +403,12 @@ export function claudeModelLimitRows(usage: PlanUsageSnapshot, now: number = Dat
   });
 }
 
-function formatMinor(minor: number, extra: PlanUsageExtraUsage): string {
+function formatMinor(minor: number, extra: PlanUsageExtraUsage, language: UiLanguage = currentLanguage()): string {
   const exponent = extra.exponent ?? 0;
   const amount = minor / 10 ** exponent;
   if (!extra.currency) return amount.toFixed(exponent);
   try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: extra.currency }).format(amount);
+    return new Intl.NumberFormat(language, { style: 'currency', currency: extra.currency }).format(amount);
   } catch {
     return `${amount.toFixed(exponent)} ${extra.currency}`;
   }

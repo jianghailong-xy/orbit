@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage, HelpAskPage } from '@orbit/shared';
 import { api } from '../../api';
+import { englishTranslator, type Translator } from '../locale';
 import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 
 // The help center's Ask on the web (docs/mocks/help-center board 02): asking, Your questions, and how an answer
@@ -46,32 +47,37 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  * machine" asks "How do I add a second machine?"); null for a title that is not ("A machine shows Offline"), which
  * reads as no question a person would type.
  */
-export function questionFor(article: Pick<HelpArticleMeta, 'title'>): string | null {
+export function questionFor(article: Pick<HelpArticleMeta, 'title'>, t: Translator['t'] = englishTranslator.t): string | null {
   const title = article.title.trim().replace(/[.?]$/u, '');
   const first = title.split(/\s+/u)[0]?.toLowerCase() ?? '';
-  return VERBS.has(first) ? `How do I ${lowerFirst(title)}?` : null;
+  return VERBS.has(first) ? t('common.helpAskHowDoIQ', { action: lowerFirst(title) }) : null;
 }
 
 /** An error's article as a question: what the message on the page means. */
-export const errorQuestionFor = (article: Pick<HelpArticleMeta, 'title'>): string =>
-  `What does "${article.title.trim().replace(/[.?]$/u, '')}" mean?`;
+export const errorQuestionFor = (
+  article: Pick<HelpArticleMeta, 'title'>,
+  t: Translator['t'] = englishTranslator.t,
+): string => t('common.helpAskErrorMeanQ', { title: article.title.trim().replace(/[.?]$/u, '') });
 
-const FALLBACK_QUESTIONS = [
-  'How do I add a second machine?',
-  'Which engines can run on a Linux server?',
-  'Why is my session waiting?',
-];
+const FALLBACK_QUESTION_KEYS = [
+  'common.helpAskFallbackQ1',
+  'common.helpAskFallbackQ2',
+  'common.helpAskFallbackQ3',
+] as const;
 
 /**
  * Three questions from the page and its errors: an error the page shows first (an offline machine by its name), then
  * the page's own articles, then the questions anybody starts with.
  */
-export function suggestedQuestions(input: {
-  errors: readonly string[];
-  articles: readonly HelpArticleMeta[];
-  pageArticles: readonly HelpArticleMeta[];
-  offlineMachine: string | null;
-}): string[] {
+export function suggestedQuestions(
+  input: {
+    errors: readonly string[];
+    articles: readonly HelpArticleMeta[];
+    pageArticles: readonly HelpArticleMeta[];
+    offlineMachine: string | null;
+  },
+  t: Translator['t'] = englishTranslator.t,
+): string[] {
   const out: string[] = [];
   const add = (q: string | null) => {
     if (q && out.length < 3 && !out.includes(q)) out.push(q);
@@ -79,14 +85,14 @@ export function suggestedQuestions(input: {
   for (const error of input.errors) {
     // An offline machine is asked about by its name; any other error by what its article calls it.
     if (error === 'runner.offline' && input.offlineMachine) {
-      add(`Why is ${input.offlineMachine} offline?`);
+      add(t('common.helpAskOfflineMachineQ', { name: input.offlineMachine }));
       continue;
     }
     const article = input.articles.find((a) => a.errors.includes(error));
-    if (article) add(errorQuestionFor(article));
+    if (article) add(errorQuestionFor(article, t));
   }
-  for (const article of input.pageArticles) add(questionFor(article));
-  for (const q of FALLBACK_QUESTIONS) add(q);
+  for (const article of input.pageArticles) add(questionFor(article, t));
+  for (const key of FALLBACK_QUESTION_KEYS) add(t(key));
   return out;
 }
 

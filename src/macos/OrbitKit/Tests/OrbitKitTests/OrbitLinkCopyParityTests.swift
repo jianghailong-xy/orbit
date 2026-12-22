@@ -194,10 +194,9 @@ final class OrbitLinkCopyParityTests: XCTestCase {
                      + "${orbitLinkNumber(counts.queued)}`)", "the Queued part")
         assertBuilds(web, "if (counts.failed) parts.push(`${t('common.statusFailed')} "
                      + "${orbitLinkNumber(counts.failed)}`)", "the Failed part")
-        // Thousands are grouped the one way both ends group them: this client writes the separator
-        // itself rather than trusting a host locale, and the browser asks for `en-US` by name.
+        // Thousands are grouped consistently in English, and the web formats counts via formatUiNumber for the active locale.
         XCTAssertEqual(OrbitLinkCopy.number(27_468), "27,468")
-        assertBuilds(web, "value.toLocaleString('en-US')", "what groups a count")
+        assertBuilds(web, "formatUiNumber(value, language)", "what groups a count")
     }
 
     /// The stalled line, word for word on both ends: the client's card and the web's.

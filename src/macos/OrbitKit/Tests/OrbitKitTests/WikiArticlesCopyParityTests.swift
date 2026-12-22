@@ -61,11 +61,20 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         XCTAssertTrue(text.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// A named constant of the web's, anchored on its declaration.
-    private func assertDeclares(_ text: String, _ name: String, _ value: String, in file: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(text.contains(single), "\(name) drifted: \(file) no longer declares it as \(value.debugDescription)",
-                      line: line)
+    /// A named constant of the web's, anchored on its `enT('wiki.*')` catalog declaration, matched in en and zh-Hans.
+    private func assertDeclares(_ text: String, _ name: String, _ fn: (OrbitL10n) -> String, in file: String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(m.range(at: 1), in: text) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(file)", line: line)
+        }
+        let key = String(text[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     private func assertOrder(_ text: String, _ literals: [String], _ what: String, line: UInt = #line) {
@@ -267,40 +276,51 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         }
     }
 
-    /// Every constant, as the web source declares it — a sentence reworded at one end would otherwise
-    /// simply never appear at the other.
+    /// Every constant, as the web source declares it via shared catalog keys in both en and zh-Hans.
     func testEveryWordIsDeclaredOnTheWeb() throws {
         let lib = try web(Self.lib)
-        for (name, value) in [("WIKI_CONTENTS", WikiArticleCopy.contents), ("WIKI_DIRECTORY_HOME", WikiArticleCopy.home),
-                              ("WIKI_BROWSE", WikiArticleCopy.browse), ("WIKI_AZ_INDEX", WikiArticleCopy.azIndex),
-                              ("WIKI_OTHER_TOPICS", WikiArticleCopy.other), ("WIKI_FOOTNOTES", WikiArticleCopy.footnotes),
-                              ("WIKI_ARTICLE_ENTRIES", WikiArticleCopy.entries),
-                              ("WIKI_FOOTNOTE_GONE", WikiArticleCopy.footnoteGone),
-                              ("WIKI_NO_ARTICLE_YET", WikiArticleCopy.noArticleYet),
-                              ("WIKI_NO_ARTICLES", WikiArticleCopy.noArticles),
-                              ("WIKI_TOPIC_OVERVIEW", WikiArticleCopy.topicOverview)] {
-            assertDeclares(lib, name, value, in: Self.lib)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        for (name, fn) in [("WIKI_CONTENTS", WikiArticleCopy.contents as (OrbitL10n) -> String),
+                           ("WIKI_DIRECTORY_HOME", WikiArticleCopy.home),
+                           ("WIKI_BROWSE", WikiArticleCopy.browse), ("WIKI_AZ_INDEX", WikiArticleCopy.azIndex),
+                           ("WIKI_OTHER_TOPICS", WikiArticleCopy.other), ("WIKI_FOOTNOTES", WikiArticleCopy.footnotes),
+                           ("WIKI_ARTICLE_ENTRIES", WikiArticleCopy.entries),
+                           ("WIKI_FOOTNOTE_GONE", WikiArticleCopy.footnoteGone),
+                           ("WIKI_NO_ARTICLE_YET", WikiArticleCopy.noArticleYet),
+                           ("WIKI_NO_ARTICLES", WikiArticleCopy.noArticles),
+                           ("WIKI_TOPIC_OVERVIEW", WikiArticleCopy.topicOverview)] {
+            assertDeclares(lib, name, fn, in: Self.lib)
         }
-        assertSays(lib, "`the ${wikiCount(count)} this article is written from, by kind`", in: Self.lib)
+        for key in [OrbitL10n.Wiki.articleEntriesHint, OrbitL10n.Wiki.moreArticles, OrbitL10n.Wiki.indexSummary,
+                    OrbitL10n.Wiki.articleUpdated, OrbitL10n.Wiki.articleUpdatedAt] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
         let wiki = try web(Self.wikiLib)
-        for (name, value) in [("WIKI_ACTION_OPEN", WikiArticleCopy.openEntry),
-                              ("WIKI_GROUP_PRINCIPLES", WikiArticleCopy.groupPrinciples),
-                              ("WIKI_GROUP_DECISIONS", WikiArticleCopy.groupDecisions),
-                              ("WIKI_GROUP_PITFALLS", WikiArticleCopy.groupPitfalls),
-                              ("WIKI_GROUP_RECIPES", WikiArticleCopy.groupRecipes),
-                              ("WIKI_GROUP_CONCEPTS", WikiArticleCopy.groupConcepts),
-                              ("WIKI_SHOW_LESS", WikiArticleCopy.showLess),
-                              ("WIKI_TOPIC_MISSING", WikiArticleCopy.noTopicEntries)] {
-            assertDeclares(wiki, name, value, in: Self.wikiLib)
+        for (name, fn) in [("WIKI_ACTION_OPEN", WikiArticleCopy.openEntry as (OrbitL10n) -> String),
+                           ("WIKI_GROUP_PRINCIPLES", WikiArticleCopy.groupPrinciples),
+                           ("WIKI_GROUP_DECISIONS", WikiArticleCopy.groupDecisions),
+                           ("WIKI_GROUP_PITFALLS", WikiArticleCopy.groupPitfalls),
+                           ("WIKI_GROUP_RECIPES", WikiArticleCopy.groupRecipes),
+                           ("WIKI_GROUP_CONCEPTS", WikiArticleCopy.groupConcepts),
+                           ("WIKI_SHOW_LESS", WikiArticleCopy.showLess),
+                           ("WIKI_TOPIC_MISSING", WikiArticleCopy.noTopicEntries)] {
+            assertDeclares(wiki, name, fn, in: Self.wikiLib)
         }
         let notes = try slice(wiki, from: "export const WIKI_GROUP_NOTES", to: "};")
-        for (kind, note) in [("principle", WikiArticleCopy.notePrinciples), ("decision", WikiArticleCopy.noteDecisions),
-                             ("pitfall", WikiArticleCopy.notePitfalls), ("recipe", WikiArticleCopy.noteRecipes),
-                             ("concept", WikiArticleCopy.noteConcepts)] {
-            assertSays(notes, "\(kind): '\(note)'", in: Self.wikiLib)
+        for (kind, key, fn) in [("principle", OrbitL10n.Wiki.groupNotePrinciples, WikiArticleCopy.notePrinciples as (OrbitL10n) -> String),
+                                ("decision", OrbitL10n.Wiki.groupNoteDecisions, WikiArticleCopy.noteDecisions),
+                                ("pitfall", OrbitL10n.Wiki.groupNotePitfalls, WikiArticleCopy.notePitfalls),
+                                ("recipe", OrbitL10n.Wiki.groupNoteRecipes, WikiArticleCopy.noteRecipes),
+                                ("concept", OrbitL10n.Wiki.groupNoteConcepts, WikiArticleCopy.noteConcepts)] {
+            assertSays(notes, "\(kind): enT('\(key)')", in: Self.wikiLib)
+            XCTAssertEqual(fn(en), en.t(key))
+            XCTAssertEqual(fn(zh), zh.t(key))
         }
-        assertSays(wiki, "wikiShowMore = (count: number): string => `Show ${count} more`", in: Self.wikiLib)
+        XCTAssertTrue(wiki.contains("'\(OrbitL10n.Wiki.showMore)'"), "\(Self.wikiLib) no longer references \(OrbitL10n.Wiki.showMore)")
         XCTAssertEqual(WikiArticleCopy.showMore(16), "Show 16 more")
+        XCTAssertNotEqual(WikiArticleCopy.showMore(16, l10n: zh), WikiArticleCopy.showMore(16))
         // The web's groups are the native's, in their order and with their kinds.
         let groups = try slice(wiki, from: "export const WIKI_TOPIC_GROUPS", to: "note: WIKI_GROUP_NOTES.concept }")
         assertOrder(groups, ["kinds: ['principle', 'convention'], title: WIKI_GROUP_PRINCIPLES",
@@ -309,12 +329,7 @@ final class WikiArticlesCopyParityTests: XCTestCase {
                     "the topic groups")
         XCTAssertEqual(WikiArticleLogic.entryGroupKinds.map(\.kinds),
                        [[.principle, .convention], [.decision], [.pitfall], [.recipe], [.concept]])
-        // The sentences built around a value, each the same expression at both ends.
         assertSays(lib, "wikiNoteLabel = (n: number): string => `[${n}]`", in: Self.lib)
-        assertSays(lib, "wikiMoreArticles = (count: number): string => `${count} more`", in: Self.lib)
-        assertSays(lib, "`${wikiArticleCount(count)} by title · Chinese titles by pinyin`", in: Self.lib)
-        assertSays(lib, "return `Updated ${day}${at} · written by ${WIKI_HISTORY_MAINTENANCE} from ${wikiCount(article.entryCount)} ${",
-                   in: Self.lib)
         assertSays(lib, "WIKI_BROWSE_SHOWN_PHONE = \(WikiArticleLogic.browseShown);", in: Self.lib)
     }
 
@@ -382,7 +397,7 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         XCTAssertEqual(groups.map(\.letter), shared.index.groups.map(\.letter))
         for (group, expected) in zip(groups, shared.index.groups) {
             XCTAssertEqual(group.items.map { $0.title ?? "" }, expected.rows.map(\.title), group.letter)
-            XCTAssertEqual(group.items.map(WikiArticleLogic.indexMeta), expected.rows.map(\.meta), group.letter)
+            XCTAssertEqual(group.items.map { WikiArticleLogic.indexMeta($0) }, expected.rows.map(\.meta), group.letter)
         }
         XCTAssertEqual(WikiArticleLogic.indexLetters, shared.orders.indexLetters)
     }
@@ -460,19 +475,19 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         assertOrder(arms, ["case .crumb:", "case .title:", "case .tags:", "case .updated:", "case .body:", "case .footnotes:",
                            "case .entries:"], "the native article's sections")
         // The footnote list's rows and the entries' heading say the same words at both ends.
-        assertSays(article, "{WIKI_FOOTNOTES} <small>{wikiEntriesCited(article.footnotes.length)}</small>", in: Self.articlePage)
-        assertSays(nativePage, "header(WikiArticleCopy.footnotes, hint: WikiArticleCopy.entriesCited(article.footnotes.count))",
+        assertSays(article, "{currentTranslator().t('wiki.footnotes')} <small>{wikiEntriesCited(article.footnotes.length)}</small>", in: Self.articlePage)
+        assertSays(nativePage, "header(WikiArticleCopy.footnotes(l10n), hint: WikiArticleCopy.entriesCited(article.footnotes.count, l10n: l10n))",
                    in: "WikiArticleView.swift")
         // The entries it was written from, counted by what its read names (`entryIds`), at both ends.
         assertSays(article, "<small>{wikiArticleEntriesHint(article.entryIds.length)}</small>", in: Self.articlePage)
-        assertSays(nativePage, "header(WikiArticleCopy.entries, hint: WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count))",
+        assertSays(nativePage, "header(WikiArticleCopy.entries(l10n), hint: WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count, l10n: l10n))",
                    in: "WikiArticleView.swift")
         assertSays(article, "const entries = article.entries;", in: Self.articlePage)
         let screens = try native("Views/WikiScreens.swift")
         assertSays(screens, "WikiArticlePage(article: article, entries: article.entries ?? wiki.topicEntries[address.topic],",
                    in: "WikiScreens.swift")
         assertSays(article, "wikiArticleGroups(entries, cited)", in: Self.articlePage)
-        assertSays(nativePage, "WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\\.entryId))", in: "WikiArticleView.swift")
+        assertSays(nativePage, "WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\\.entryId), l10n: l10n)", in: "WikiArticleView.swift")
         // A footnote opens a card: a popover on a desktop, a sheet on a phone — and on iOS.
         assertSays(page, "<Drawer placement=\"bottom\"", in: Self.articlePage)
         assertSays(nativePage, ".presentationDetents([.medium])", in: "WikiArticleView.swift")
@@ -481,17 +496,17 @@ final class WikiArticlesCopyParityTests: XCTestCase {
     /// The footnote card: number, kind and mark, title, summary, what backs it, Open entry.
     func testTheFootnoteCardIsTheWebsInItsOrder() throws {
         let page = try web(Self.articlePage)
-        let card = try slice(page, from: "export function WikiFootnoteCard(", to: "WIKI_FOOTNOTE_GONE}</div>")
+        let card = try slice(page, from: "export function WikiFootnoteCard(", to: "t('wiki.footnoteGone')}</div>")
         assertOrder(card, ["<span className=\"num\">{wikiNoteLabel(note.n)}</span>", "<WikiKindMark",
-                           "WIKI_KIND_LABELS[entry.kind as WikiEntryKind]", "<WikiTrustBadge", "<div className=\"t\">{entry.title}</div>",
+                           "wikiKindWord(entry.kind)", "<WikiTrustBadge", "<div className=\"t\">{entry.title}</div>",
                            "<div className=\"d\">{entry.summary}</div>", "wikiSourcesLine(counts.sources, counts.sessions)",
-                           "{WIKI_ACTION_OPEN}"], "the web's footnote card")
+                           "{currentTranslator().t('wiki.actionOpen')}"], "the web's footnote card")
         let view = try native("Views/WikiArticleView.swift")
         let nativeCard = try slice(view, from: "struct WikiFootnoteCard: View {", to: "struct WikiTag: Hashable {")
         assertOrder(nativeCard, ["Text(WikiArticleCopy.noteLabel(footnote.n))", "Image(systemName: WikiGlyph.kind(entry.kind))",
-                                 "Text(WikiCopy.kindLabel(entry.kind ?? .unknown))", "WikiBadge(text: WikiCopy.trustLabel(trust)",
-                                 "Text(entry.title ?? entry.id)", "Text(summary)", "footLine", "Text(WikiArticleCopy.openEntry)",
-                                 "WikiArticleCopy.sourcesLine(sources: counts.sources, sessions: counts.sessions)"],
+                                 "Text(WikiCopy.kindLabel(entry.kind ?? .unknown, l10n: l10n))", "WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n)",
+                                 "Text(entry.title ?? entry.id)", "Text(summary)", "footLine", "Text(WikiArticleCopy.openEntry(l10n))",
+                                 "WikiArticleCopy.sourcesLine(sources: counts.sources, sessions: counts.sessions, l10n: l10n)"],
                     "the native footnote card")
     }
 
@@ -500,14 +515,14 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         let shared = try fixture()
         XCTAssertEqual([WikiArticleCopy.home, WikiArticleCopy.browse, WikiArticleCopy.azIndex], shared.orders.directoryHead)
         let directory = try web(Self.directory)
-        assertOrder(directory, ["{WIKI_DIRECTORY_HOME}", "{WIKI_BROWSE}", "{WIKI_AZ_INDEX}", "<div className=\"wk-toc-cat\">{group.title}</div>"],
+        assertOrder(directory, ["{currentTranslator().t('wiki.directoryHome')}", "{currentTranslator().t('wiki.browse')}", "{currentTranslator().t('wiki.azIndex')}", "<div className=\"wk-toc-cat\">{group.title}</div>"],
                     "the web directory")
         let view = try native("Views/WikiArticleView.swift")
         let sheet = try slice(view, from: "struct WikiContentsSheet: View {", to: "struct WikiArticleActions {")
-        assertOrder(sheet, ["row(WikiArticleCopy.home", "row(WikiArticleCopy.browse", "row(WikiArticleCopy.azIndex",
+        assertOrder(sheet, ["row(WikiArticleCopy.home(l10n)", "row(WikiArticleCopy.browse(l10n)", "row(WikiArticleCopy.azIndex(l10n)",
                             "ForEach(groups) { group in", "Text(group.title)"], "the native Contents sheet")
-        assertSays(sheet, ".navigationTitle(WikiArticleCopy.contents)", in: "WikiArticleView.swift")
-        assertSays(directory, "<b>{WIKI_CONTENTS}</b>", in: Self.directory)
+        assertSays(sheet, ".navigationTitle(WikiArticleCopy.contents(l10n))", in: "WikiArticleView.swift")
+        assertSays(directory, "<b>{currentTranslator().t('wiki.contents')}</b>", in: Self.directory)
     }
 
     /// Browse and the index: title, the line under it, then the categories or the letters' groups.
@@ -517,22 +532,22 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         XCTAssertEqual(shared.orders.browseSections, ["crumb", "title", "summary", "categories"])
         XCTAssertEqual(shared.orders.indexSections, ["crumb", "title", "summary", "letters", "groups"])
         let browse = try web(Self.browsePage)
-        assertOrder(browse, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{WIKI_BROWSE}</h1>",
+        assertOrder(browse, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{currentTranslator().t('wiki.browse')}</h1>",
                              "wikiBrowseSummary(totals.articles, totals.topics, totals.entries)", "<section className=\"wk-browse-cat\"",
                              "wikiCategorySummary(category.topics, category.articles, category.entries)",
                              "wikiBrowseTopicLine(row.entries, row.articles)", "wikiMoreArticles(hidden)"], "the web's Browse")
         let index = try web(Self.indexPage)
-        assertOrder(index, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{WIKI_AZ_INDEX}</h1>",
+        assertOrder(index, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{currentTranslator().t('wiki.azIndex')}</h1>",
                             "wikiIndexSummary(items.length)", "<nav className=\"wk-az-bar\"", "<section className=\"wk-az-g\"",
                             "wikiIndexMeta(item)"], "the web's index")
         let view = try native("Views/WikiArticleView.swift")
         let nativeBrowse = try slice(view, from: "struct WikiBrowsePage: View {", to: "struct WikiIndexPage: View {")
-        assertOrder(nativeBrowse, ["Text(WikiArticleCopy.browse)", "WikiArticleCopy.browseSummary(", "ForEach(categories) { category in",
+        assertOrder(nativeBrowse, ["Text(WikiArticleCopy.browse(l10n))", "WikiArticleCopy.browseSummary(", "ForEach(categories) { category in",
                                    "WikiArticleCopy.categorySummary(", "WikiArticleCopy.browseTopicLine(", "WikiArticleCopy.moreArticles("],
                     "the native Browse")
         let nativeIndex = try slice(view, from: "struct WikiIndexPage: View {", to: "private struct WikiSectionIndexLabel")
-        assertOrder(nativeIndex, ["Text(WikiArticleCopy.azIndex)", "WikiArticleCopy.indexSummary(count)", "ForEach(groups) { group in",
-                                  "Text(group.letter)", "WikiArticleLogic.indexMeta(item)"], "the native index")
+        assertOrder(nativeIndex, ["Text(WikiArticleCopy.azIndex(l10n))", "WikiArticleCopy.indexSummary(count, l10n: l10n)", "ForEach(groups) { group in",
+                                  "Text(group.letter)", "WikiArticleLogic.indexMeta(item, l10n: l10n)"], "the native index")
         // The system's section index stands where the web's letter bar is.
         assertSays(view, "content.sectionIndexLabel(Text(letter))", in: "WikiArticleView.swift")
         assertSays(view, "content.listSectionIndexVisibility(.visible)", in: "WikiArticleView.swift")
@@ -555,7 +570,7 @@ final class WikiArticlesCopyParityTests: XCTestCase {
         let page = try slice(home, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
         let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: query) {")
         assertOrder(toolbar, ["Button(action: actions.openContents)", "Image(systemName: \"list.bullet\")",
-                              ".accessibilityLabel(WikiArticleCopy.contents)", "Button(action: actions.openSettings)"],
+                              ".accessibilityLabel(WikiArticleCopy.contents(l10n))", "Button(action: actions.openSettings)"],
                     "the home's bar: Contents, then Settings")
         let screens = try native("Views/WikiScreens.swift")
         assertSays(screens, "openContents: { contentsShown = true })", in: "WikiScreens.swift")

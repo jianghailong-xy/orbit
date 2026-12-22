@@ -23,6 +23,7 @@ struct OrbitLinkCardView: View {
     var compact: Bool = false
 
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
     /// In a phone's conversation, what the card opens is pushed over it (see `opensPagesOverConsole`).
     @Environment(\.opensPagesOverConsole) private var overConsole
     /// On a wide shell, a task the card names opens over the page (see `opensTasksOverPage`).
@@ -202,7 +203,7 @@ struct OrbitLinkCardView: View {
                 // The marks after the state (`SessionDisplay`); none from an older server.
                 if !content.sessionMarks.isEmpty { SessionMarkPills(marks: content.sessionMarks) }
             } else if let trust = content.wikiTrust, trust != .unknown {
-                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
             }
         }
         .frame(height: 20)

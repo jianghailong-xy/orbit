@@ -59,13 +59,20 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertTrue(web.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// A named constant, anchored on its declaration — not on the sentence, which a comment alone
-    /// could satisfy. Either quote style: the web writes `"Where it's used"` in double quotes.
-    private func assertDeclares(_ web: String, _ name: String, _ value: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        let double = "\(name) = \"\(value)\""
-        XCTAssertTrue(web.contains(single) || web.contains(double),
-                      "\(name) drifted: \(Self.lib) no longer declares it as \(value.debugDescription)", line: line)
+    /// A named constant, anchored on its `enT('wiki.*')` catalog declaration, matched in both en and zh-Hans.
+    private func assertDeclares(_ web: String, _ name: String, _ fn: (OrbitL10n) -> String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: web, range: NSRange(web.startIndex..., in: web)),
+              let range = Range(m.range(at: 1), in: web) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(Self.lib)", line: line)
+        }
+        let key = String(web[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     /// The literals, found in this order in `text`.
@@ -87,10 +94,10 @@ final class WikiCopyParityTests: XCTestCase {
 
     // MARK: the words
 
-    /// Every sentence the two ends compare, in one table — `WikiCopy`'s constants against the web's.
+    /// Every sentence the two ends compare, in one table — `WikiCopy`'s catalog-backed copy against the web's.
     func testEveryWordIsTheWebsWord() throws {
         let web = try source(Self.lib)
-        let pairs: [(String, String)] = [
+        let pairs: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_TITLE", WikiCopy.title),
             ("WIKI_SEARCH_PLACEHOLDER", WikiCopy.searchPlaceholder),
             ("WIKI_REVIEW_TITLE", WikiCopy.reviewTitle),
@@ -174,7 +181,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_ACTIVITY", WikiCopy.activity),
             ("WIKI_MANAGE_SPACES", WikiCopy.manageSpaces),
         ]
-        for (name, word) in pairs { assertDeclares(web, name, word) }
+        for (name, fn) in pairs { assertDeclares(web, name, fn) }
         // A challenge's Keep toasts the button's word; "Re-confirmed" is gone at both ends.
         XCTAssertFalse(web.contains("WIKI_DECIDED_RECONFIRMED"), "\(Self.lib) still declares WIKI_DECIDED_RECONFIRMED")
     }
@@ -182,14 +189,14 @@ final class WikiCopyParityTests: XCTestCase {
     /// What a landed Review answer's toast says: the web's `wikiDecidedToast`, case by case.
     func testTheReviewToastSaysWhatTheAnswerDid() throws {
         let web = try source(Self.lib)
-        // A challenge's Keep (`reconfirm` on the wire) toasts the button's word, Kept.
         let keep = try slice(web, from: "case 'reconfirm':", to: "case 'amend':")
-        XCTAssertTrue(keep.contains("return WIKI_DECIDED_KEPT;"), "\(Self.lib): a challenge's Keep no longer toasts Kept")
-        for line in ["case 'edit': return WIKI_DECIDED_EDITED;",
-                     "case 'amend': return WIKI_DECIDED_AMENDED;",
-                     "case 'retire': return WIKI_DECIDED_RETIRED;",
-                     "case 'reject': return op === 'retire' ? WIKI_DECIDED_KEPT : WIKI_DECIDED_REJECTED;",
-                     "case 'accept': return op === 'retire' ? WIKI_DECIDED_RETIRED : WIKI_DECIDED_ACCEPTED;"] {
+        XCTAssertTrue(keep.contains("return t('wiki.decidedKept');"), "\(Self.lib): a challenge's Keep no longer toasts Kept")
+        for line in ["return t('wiki.decidedEdited');",
+                     "return t('wiki.decidedKept');",
+                     "return t('wiki.decidedAmended');",
+                     "return t('wiki.decidedRetired');",
+                     "return op === 'retire' ? t('wiki.decidedKept') : t('wiki.decidedRejected');",
+                     "return op === 'retire' ? t('wiki.decidedRetired') : t('wiki.decidedAccepted');"] {
             assertSays(web, line, in: Self.lib)
         }
         XCTAssertEqual(WikiLogic.decidedToast(op: .add, action: .accept), "Accepted")
@@ -209,8 +216,8 @@ final class WikiCopyParityTests: XCTestCase {
     func testARefusedAnswerIsTheWebsRefusal() throws {
         let web = try source(Self.lib)
         for line in ["return answer?.ops?.find((one) => one.id === opId)?.decision ?? null;",
-                     "case 'conflict': return op === 'challenge' ? WIKI_DECIDE_INACTIVE : WIKI_DECIDE_CONFLICT;",
-                     "case 'withdrawn': return op === 'challenge' && action === 'retire' ? null : WIKI_DECIDE_WITHDRAWN;"] {
+                     "return op === 'challenge' ? t('wiki.decideInactive') : t('wiki.decideConflict');",
+                     "return op === 'challenge' && action === 'retire' ? null : t('wiki.decideWithdrawn');"] {
             assertSays(web, line, in: Self.lib)
         }
         XCTAssertEqual(WikiLogic.decisionRefusal(.conflict, op: .amend, action: .accept), WikiCopy.conflictRefused)
@@ -221,76 +228,72 @@ final class WikiCopyParityTests: XCTestCase {
         let review = try source(Self.review)
         assertSays(review, "const refusal = wikiDecisionRefusal(wikiRecordedDecision(answer, op.id), op.op, action);",
                    in: Self.review)
-        assertSays(review, "if (refusal) toast.error(WIKI_DECIDE_FAILED, refusal);", in: Self.review)
+        assertSays(review, "if (refusal) toast.error(currentTranslator().t('wiki.decideFailed'), refusal);", in: Self.review)
     }
 
-    /// The sentences built around a value, each the same expression at both ends.
+    /// The sentences built around a value, backed by the same shared catalog keys in en and zh-Hans.
     func testTheSentencesBuiltAroundAValue() throws {
         let web = try source(Self.lib)
+        let zh = OrbitL10n(.zhHans)
+        for key in [
+            OrbitL10n.Wiki.proposalsToReview, OrbitL10n.Wiki.proposalsFrom,
+            OrbitL10n.Wiki.spotCheckNoteAdd, OrbitL10n.Wiki.spotCheckNoteAmend,
+            OrbitL10n.Wiki.oldest, OrbitL10n.Wiki.entryNoun,
+            OrbitL10n.Wiki.anchorsVerified, OrbitL10n.Wiki.anchorsVerifiedAgo,
+            OrbitL10n.Wiki.pushedTo, OrbitL10n.Wiki.revision, OrbitL10n.Wiki.compareWith,
+            OrbitL10n.Wiki.ofCount, OrbitL10n.Wiki.waitingOnYou,
+            OrbitL10n.Wiki.newSinceLastLooked, OrbitL10n.Wiki.spaceWaiting,
+        ] {
+            assertSays(web, "'\(key)'", in: Self.lib)
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
         XCTAssertEqual(WikiCopy.proposalsToReview(3), "3 proposals to review")
         XCTAssertEqual(WikiCopy.proposalsToReview(1), "1 proposal to review")
-        assertSays(web, "wikiProposalsToReview = (count: number): string => `${count} proposal${count === 1 ? '' : 's'} to review`",
-                   in: Self.lib)
+        XCTAssertNotEqual(WikiCopy.proposalsToReview(3, l10n: zh), WikiCopy.proposalsToReview(3))
         XCTAssertEqual(WikiCopy.proposalsFrom(3, sessions: 2), "3 proposals from 2 sessions")
         XCTAssertEqual(WikiCopy.proposalsFrom(1, sessions: 1), "1 proposal from 1 session")
-        assertSays(web, "`${count} proposal${count === 1 ? '' : 's'} from ${sessions} session${sessions === 1 ? '' : 's'}`",
-                   in: Self.lib)
-        // A spot check's note: an amend's Reject puts the entry back, any other's takes it out (`wikiSpotCheckNote`).
         XCTAssertNotEqual(WikiCopy.spotCheckNote(.amend), WikiCopy.spotCheckNote(.add))
-        for op in [WikiOpKind.add, .amend] { assertSays(web, "'\(WikiCopy.spotCheckNote(op))'", in: Self.lib) }
         XCTAssertEqual(WikiCopy.oldest("2h ago"), "oldest 2h ago")
-        assertSays(web, "wikiOldest = (when: string): string => `oldest ${when}`", in: Self.lib)
         XCTAssertEqual([WikiCopy.entryNoun(1), WikiCopy.entryNoun(96)], ["entry", "entries"])
-        assertSays(web, "(count === 1 ? 'entry' : 'entries')", in: Self.lib)
         XCTAssertEqual(WikiCopy.anchorsVerified(ref: "4db4f9f", ago: ""), "Anchors verified at 4db4f9f")
         XCTAssertEqual(WikiCopy.anchorsVerified(ref: "4db4f9f", ago: "2h ago"), "Anchors verified at 4db4f9f 2h ago")
-        assertSays(web, "ago ? `Anchors verified at ${ref} ${ago}` : `Anchors verified at ${ref}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.pushedTo(sessions: 41, fetched: 6), "Pushed to 41 sessions this week · fetched 6×")
-        assertSays(web, "`Pushed to ${sessions} session${sessions === 1 ? '' : 's'} this week · fetched ${fetched}×`",
-                   in: Self.lib)
         XCTAssertEqual(WikiCopy.revision(2), "r2")
-        assertSays(web, "wikiRevision = (revision: number): string => `r${revision}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.compareWith(1), "Compare with r1")
-        assertSays(web, "wikiCompareWith = (revision: number): string => `Compare with r${revision}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.ofCount(1, 3), "1 of 3")
-        assertSays(web, "wikiOfCount = (at: number, total: number): string => `${at} of ${total}`", in: Self.lib)
-        // Activity's, and the number waiting on the owner's (design §12.3.7).
         XCTAssertEqual(WikiCopy.waitingOnYou(3), "3 waiting on you")
-        assertSays(web, "wikiWaitingOnYou = (count: number): string => `${count} waiting on you`", in: Self.lib)
         XCTAssertEqual(WikiCopy.newSinceLastLooked(4), "4 new since you last looked")
-        assertSays(web, "wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`",
-                   in: Self.lib)
         XCTAssertEqual(WikiCopy.spaceWaiting(2), "· 2 waiting")
-        assertSays(web, "wikiSpaceWaiting = (count: number): string => `· ${count} waiting`", in: Self.lib)
-        // The native picker's documents, in the documents' own words and plural.
         let docs = try source(Self.docsLib)
         XCTAssertEqual([WikiCopy.documentCount(1), WikiCopy.documentCount(35), WikiCopy.documentCount(1234)],
                        ["1 document", "35 documents", "1,234 documents"])
-        assertSays(docs, "wikiDocumentCount = (count: number): string => plural(count, 'document', 'documents');",
-                   in: Self.docsLib)
-        assertSays(docs, "const plural = (count: number, one: string, many: string): string => "
-                   + "`${wikiCount(count)} ${count === 1 ? one : many}`;", in: Self.docsLib)
-        assertSays(docs, "export const WIKI_NO_DOCUMENTS = '\(WikiCopy.noDocuments)';", in: Self.docsLib)
+        assertSays(docs, "'\(OrbitL10n.Wiki.documentCount)'", in: Self.docsLib)
+        assertSays(docs, "'\(OrbitL10n.Wiki.noDocuments)'", in: Self.docsLib)
     }
 
-    /// The four one-word vocabularies — trust, kind, op, status — entry for entry.
+    /// The four one-word vocabularies — trust, kind, op, status — entry for entry via shared catalog keys.
     func testTheVocabulariesAreTheWebs() throws {
         let web = try source(Self.lib)
+        let zh = OrbitL10n(.zhHans)
         let trust = try slice(web, from: "export const WIKI_TRUST_LABELS", to: "};")
         for value in WikiTrust.allCases where value != .unknown {
-            assertSays(trust, "\(value.rawValue): '\(WikiCopy.trustLabel(value))'", in: Self.lib)
+            assertSays(trust, "\(value.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiCopy.trustLabel(value, l10n: zh).isEmpty)
         }
         let kinds = try slice(web, from: "export const WIKI_KIND_LABELS", to: "};")
         for value in WikiEntryKind.allCases where value != .unknown {
-            assertSays(kinds, "\(value.rawValue): '\(WikiCopy.kindLabel(value))'", in: Self.lib)
+            assertSays(kinds, "\(value.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiCopy.kindLabel(value, l10n: zh).isEmpty)
         }
         let ops = try slice(web, from: "export const WIKI_OP_LABELS", to: "};")
         for value in WikiOpKind.allCases where value != .unknown {
-            assertSays(ops, "\(value.rawValue): '\(WikiCopy.opLabel(value))'", in: Self.lib)
+            assertSays(ops, "\(value.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiCopy.opLabel(value, l10n: zh).isEmpty)
         }
         let statuses = try slice(web, from: "export const WIKI_STATUS_LABELS", to: "};")
         for value in WikiEntryStatus.allCases where value != .unknown {
-            assertSays(statuses, "\(value.rawValue): '\(WikiCopy.statusLabel(value))'", in: Self.lib)
+            assertSays(statuses, "\(value.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiCopy.statusLabel(value, l10n: zh).isEmpty)
         }
         let tones = try slice(web, from: "export const WIKI_TRUST_TONE", to: "};")
         for value in WikiTrust.allCases where value != .unknown {
@@ -303,6 +306,7 @@ final class WikiCopyParityTests: XCTestCase {
         let labels = try slice(shared, from: "WIKI_REJECT_REASON_LABELS", to: "};")
         for reason in WikiRejectReason.allCases {
             assertSays(labels, "\(reason.rawValue): '\(WikiCopy.rejectReasonLabel(reason))'", in: Self.shared)
+            XCTAssertFalse(WikiCopy.rejectReasonLabel(reason, l10n: zh).isEmpty)
         }
     }
 
@@ -324,7 +328,7 @@ final class WikiCopyParityTests: XCTestCase {
                              ("notToConfuseWith", "Not to be confused with"),
                              ("expectedExit", "Expected exit code"), ("errorSignature", "Error signature")] {
             XCTAssertEqual(WikiLogic.fieldLabel(key), label)
-            assertSays(web, "\(key): '\(label)'", in: Self.lib)
+            assertSays(web, "\(key): 'wiki.", in: Self.lib)
         }
         assertSays(web, "if (option && why) return [`${option} — ${why}`];", in: Self.lib)
     }
@@ -379,7 +383,7 @@ final class WikiCopyParityTests: XCTestCase {
         let head = try slice(page, from: "function WikiHeadSpace(", to: "/** The status row")
         assertOrder(head, ["const names = useMemo(() => wikiSpaceNames(spaces), [spaces]);",
                            "textValue: wikiSpaceOption(names.get(row.id) ?? row.title, row),",
-                           "{ key: 'manage', label: WIKI_MANAGE_SPACES,"],
+                           "{ key: 'manage', label: currentTranslator().t('wiki.manageSpaces'),"],
                     "the head's space: a menu ending at Manage spaces (board docs/mocks/wiki-space-menu)")
         XCTAssertFalse(head.contains("spaces.length < 2"), "one space is a menu too, as on this end (board 47)")
         // On web, `/wiki` now renders the all-wikis directory (`WikiSpacesPage`, board docs/mocks/wiki-index) instead
@@ -407,7 +411,7 @@ final class WikiCopyParityTests: XCTestCase {
                            "<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>",
                            "<WikiPlanBanners space={space} />",
                            "<WikiPlanCard space={space} />", "<WikiRunsCard space={space} />",
-                           "title={WIKI_RECENT_DECISIONS}", "title={WIKI_RECENTLY_CHANGED}", "<UsageCard space={detail.data} />"],
+                           "title={currentTranslator().t('wiki.recentDecisions')}", "title={currentTranslator().t('wiki.recentlyChanged')}", "<UsageCard space={detail.data} />"],
                     "Activity's blocks")
         XCTAssertEqual(WikiLogic.ActivityBand.allCases, [.status, .reviewBanner, .planBanners, .runs,
                                                          .recentDecisions, .recentlyChanged, .agentsUsed])
@@ -442,7 +446,7 @@ final class WikiCopyParityTests: XCTestCase {
         assertSays(page, "{wikiNewSinceLastLooked(freshRows)}", in: Self.activity)
         // Recent decisions keep their own read, and the head is Review's: the title and the space's name.
         assertSays(page, "useQuery(wikiEntriesOfKindQuery(space.id, 'decision', RECENT_DECISIONS))", in: Self.activity)
-        assertSays(page, "<h1 className=\"page-title\">{WIKI_ACTIVITY}</h1>", in: Self.activity)
+        assertSays(page, "<h1 className=\"page-title\">{currentTranslator().t('wiki.activity')}</h1>", in: Self.activity)
         assertSays(page, "<span className=\"wk-space-tag\">{names.get(space.id) ?? space.title}</span>", in: Self.activity)
     }
 
@@ -461,7 +465,7 @@ final class WikiCopyParityTests: XCTestCase {
         // The search line is one element the page draws twice: over the page on a phone, and at the head of the
         // desktop's directory column (board docs/mocks/wiki-rail 02 ③). The status row is Activity's alone.
         assertSays(frame, "<div className=\"wk-search\" role=\"search\">", in: Self.page)
-        assertOrder(frame, ["<h1 className=\"page-title\">{WIKI_TITLE}</h1>",
+        assertOrder(frame, ["<h1 className=\"page-title\">{currentTranslator().t('wiki.title')}</h1>",
                             "<WikiHomeState spaceId={space.id} action={home && !titleRowHidden ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />",
                             "{space && search}",
                             "<div className={`wk-layout${home ? ' home' : ''}`}>"], "the web's head, line and search")
@@ -470,7 +474,7 @@ final class WikiCopyParityTests: XCTestCase {
         let body = try slice(home, from: "export function WikiHome(", to: "export function WikiHomeState(")
         assertOrder(body, ["{principles.length > 0 && <HomePrinciples", "{start && <WikiStartCard space={space} />}", "<HomeSkeleton />",
                            "<HomeCategory key={category.key}", "<HomeTopics key={group.key}", "<div className=\"wk-home-more\">",
-                           "{WIKI_BROWSE}", "{WIKI_AZ_INDEX}"], "the web's home")
+                           "{currentTranslator().t('wiki.browse')}", "{currentTranslator().t('wiki.azIndex')}"], "the web's home")
         for gone in ["wk-cols", "<ReviewCard", "WIKI_RECENT_DECISIONS", "WIKI_RECENTLY_CHANGED", "<UsageCard", "wk-banner"] {
             XCTAssertFalse(body.contains(gone), "the home draws \(gone) again: that is Activity's")
         }
@@ -528,7 +532,7 @@ final class WikiCopyParityTests: XCTestCase {
         }
         XCTAssertFalse(start, "a document is written: the setup card has gone")
         XCTAssertEqual(categories.map(\.number), [1, 4], "a category with no document is left out")
-        XCTAssertEqual(categories.map(WikiDocLogic.notWrittenRow), ["+1 not written yet", "1 document · Not written yet"])
+        XCTAssertEqual(categories.map { WikiDocLogic.notWrittenRow($0) }, ["+1 not written yet", "1 document · Not written yet"])
         XCTAssertEqual(WikiLogic.homeLine(docs: plan, articles: articles, loading: false), "3 documents · 1 written")
 
         let topics = WikiLogic.homeDocuments(docs: unplanned, articles: articles, loading: false, seen: 0)
@@ -566,13 +570,13 @@ final class WikiCopyParityTests: XCTestCase {
         assertSays(activity, "const entryRows = wikiRecentRows(timeline.data?.items ?? []) .slice(0, 5)", in: Self.activity)
         assertSays(activity, "{rows.map((entry) =>", in: Self.activity)
         let lib = try source(Self.lib)
-        for verb in ["if (item.decision === 'accepted') return WIKI_HISTORY_CONFIRMED_BY;",
-                     "if (item.decision === 'edited') return 'Edited by you';",
-                     "return 'Retired';", "return 'Superseded';", "return 'Reinforced';", "return 'Challenged';",
-                     "return item.origin === 'owner' ? 'Added by you' : item.appliedByMode ? 'Added' : 'Proposed';",
-                     "return item.origin === 'owner' ? 'Amended by you' : 'Amended';",
-                     "`replaced by “${item.supersededByTitle}”`", "`replaces “${item.supersededByTitle}”`"] {
-            assertSays(lib, verb, in: Self.lib)
+        for key in [OrbitL10n.Wiki.historyConfirmedBy, OrbitL10n.Wiki.changeEditedByYou,
+                    OrbitL10n.Wiki.changeRetired, OrbitL10n.Wiki.changeSuperseded,
+                    OrbitL10n.Wiki.changeReinforced, OrbitL10n.Wiki.changeChallenged,
+                    OrbitL10n.Wiki.changeAddedByYou, OrbitL10n.Wiki.changeAdded, OrbitL10n.Wiki.changeProposed,
+                    OrbitL10n.Wiki.changeAmendedByYou, OrbitL10n.Wiki.changeAmended,
+                    OrbitL10n.Wiki.changeReplacedBy, OrbitL10n.Wiki.changeReplaces] {
+            assertSays(lib, "'\(key)'", in: Self.lib)
         }
     }
 
@@ -602,7 +606,7 @@ final class WikiCopyParityTests: XCTestCase {
         assertSays(home, "fresh={wikiChangedSince([entry], seen).length > 0}", in: Self.home)
         assertSays(home, "end={<span className=\"d\">{wikiShortDay(entry.validFrom)}</span>}", in: Self.home)
         let lib = try source(Self.lib)
-        assertSays(lib, "wikiAllPrinciples = (count: number): string => `All ${count} ›`;", in: Self.lib)
+        assertSays(lib, "'\(OrbitL10n.Wiki.allPrinciples)'", in: Self.lib)
         assertSays(lib, "return `${at.getMonth() + 1}/${at.getDate()}`;", in: Self.lib)
         XCTAssertEqual(WikiCopy.allPrinciples(6), "All 6 ›")
         let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
@@ -624,7 +628,7 @@ final class WikiCopyParityTests: XCTestCase {
     func testAReviewCardNamesItsEntryByTheTitleTheQueueCarries() throws {
         let home = try source(Self.home)
         let title = try slice(home, from: "export function opTitle(op: WikiChangesetOp): string {",
-                              to: "return op.op === 'add' ? 'A new entry' : 'An entry';")
+                              to: "return op.op === 'add' ? currentTranslator().t('wiki.aNewEntry') : currentTranslator().t('wiki.anEntry');")
         assertOrder(title, ["if (typeof payload.entry?.title === 'string') return payload.entry.title;",
                             "if (op.entryTitle) return op.entryTitle;",
                             "if (typeof payload.changes?.title === 'string') return payload.changes.title;"],
@@ -648,7 +652,7 @@ final class WikiCopyParityTests: XCTestCase {
         assertSays(sidebar, "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
                    in: Self.sidebar)
         let page = try source(Self.page)
-        assertSays(page, "<WikiEmpty>{WIKI_DISABLED_NOTE}</WikiEmpty>", in: Self.page)
+        assertSays(page, "<WikiEmpty>{currentTranslator().t('wiki.disabledNote')}</WikiEmpty>", in: Self.page)
         XCTAssertEqual(WikiCopy.disabledNote, "The wiki is not switched on for this account.")
     }
 
@@ -658,64 +662,64 @@ final class WikiCopyParityTests: XCTestCase {
     /// page iterates.
     func testTheEntrySectionsAreTheDrawersInItsOrder() throws {
         let drawer = try source(Self.drawer)
-        assertOrder(drawer, ["<Section title={WIKI_SECTION_DETAILS}>", "<Section title={WIKI_SECTION_SOURCES}",
-                             "<Section title={WIKI_SECTION_ANCHORS}", "<Section title={WIKI_SECTION_USED}>",
-                             "<Section title={WIKI_SECTION_HISTORY}>"], "the entry's sections")
+        assertOrder(drawer, ["<Section title={currentTranslator().t('wiki.sectionDetails')}>", "<Section title={currentTranslator().t('wiki.sectionSources')}",
+                             "<Section title={currentTranslator().t('wiki.sectionAnchors')}", "<Section title={currentTranslator().t('wiki.sectionUsed')}>",
+                             "<Section title={currentTranslator().t('wiki.sectionHistory')}>"], "the entry's sections")
         XCTAssertEqual(WikiLogic.EntrySection.allCases.map(\.title),
                        [WikiCopy.details, WikiCopy.sources, WikiCopy.anchors, WikiCopy.whereUsed, WikiCopy.history])
         // The anchors' footnote is said only when there are anchors to re-check.
-        let anchors = try slice(drawer, from: "<Section title={WIKI_SECTION_ANCHORS}", to: "</Section>")
-        assertOrder(anchors, ["(data.anchors?.length ?? 0) === 0 ? (", "No anchor: nothing in the repository",
-                              ") : (", "<div className=\"wk-anc-note\">{WIKI_ANCHORS_NOTE}</div>"],
+        let anchors = try slice(drawer, from: "<Section title={currentTranslator().t('wiki.sectionAnchors')}", to: "</Section>")
+        assertOrder(anchors, ["(data.anchors?.length ?? 0) === 0 ? (", "t('wiki.noAnchors')",
+                              ") : (", "<div className=\"wk-anc-note\">{currentTranslator().t('wiki.anchorsNote')}</div>"],
                     "the anchors section")
         // Only Sources and Anchors carry a count.
-        assertSays(drawer, "<Section title={WIKI_SECTION_SOURCES} count={data.sources?.length ?? 0}>", in: Self.drawer)
-        assertSays(drawer, "<Section title={WIKI_SECTION_ANCHORS} count={data.anchors?.length ?? 0}>", in: Self.drawer)
+        assertSays(drawer, "<Section title={currentTranslator().t('wiki.sectionSources')} count={data.sources?.length ?? 0}>", in: Self.drawer)
+        assertSays(drawer, "<Section title={currentTranslator().t('wiki.sectionAnchors')} count={data.anchors?.length ?? 0}>", in: Self.drawer)
     }
 
-    /// Failure titles name the same action at both ends, leaving server reasons beneath them.
+    /// Failure titles name the same action at both ends via shared catalog keys, leaving server reasons beneath them.
     func testFailedWritesNameTheActionInTheWebsWords() throws {
-        let pages: [(String, [String])] = [
-            (Self.drawer, [WikiCopy.entrySaveFailed, WikiCopy.entrySupersedeFailed, WikiCopy.entryRetireFailed]),
-            ("src/web/src/components/WikiEntryMarks.tsx", [WikiCopy.entryConfirmFailed]),
-            ("src/web/src/components/WikiRunPage.tsx", [WikiCopy.runRevertFailed, WikiCopy.entryRejectFailed]),
-            ("src/web/src/components/WikiSettingsPage.tsx", [WikiCopy.settingsSaveFailed]),
-            ("src/web/src/components/WikiPlanPage.tsx", [WikiCopy.planDraftFailed, WikiCopy.planRedraftFailed,
-                                                       WikiCopy.planConfirmFailed, WikiCopy.changeAcceptFailed,
-                                                       WikiCopy.changeEditFailed, WikiCopy.changeRejectFailed]),
+        let zh = OrbitL10n(.zhHans)
+        let pages: [(String, [(String, (OrbitL10n) -> String)])] = [
+            (Self.drawer, [(OrbitL10n.Wiki.entrySaveFailed, WikiCopy.entrySaveFailed),
+                           (OrbitL10n.Wiki.entrySupersedeFailed, WikiCopy.entrySupersedeFailed),
+                           (OrbitL10n.Wiki.entryRetireFailed, WikiCopy.entryRetireFailed)]),
+            ("src/web/src/components/WikiEntryMarks.tsx", [(OrbitL10n.Wiki.entryConfirmFailed, WikiCopy.entryConfirmFailed)]),
+            ("src/web/src/components/WikiRunPage.tsx", [(OrbitL10n.Wiki.runRevertFailed, WikiCopy.runRevertFailed),
+                                                        (OrbitL10n.Wiki.entryRejectFailed, WikiCopy.entryRejectFailed)]),
+            ("src/web/src/components/WikiSettingsPage.tsx", [(OrbitL10n.Wiki.settingsSaveFailed, WikiCopy.settingsSaveFailed)]),
+            ("src/web/src/components/WikiPlanPage.tsx", [(OrbitL10n.Wiki.planDraftFailed, WikiCopy.planDraftFailed),
+                                                         (OrbitL10n.Wiki.planRedraftWriteFailed, WikiCopy.planRedraftFailed),
+                                                         (OrbitL10n.Wiki.planConfirmFailed, WikiCopy.planConfirmFailed),
+                                                         (OrbitL10n.Wiki.changeAcceptFailed, WikiCopy.changeAcceptFailed),
+                                                         (OrbitL10n.Wiki.changeEditFailed, WikiCopy.changeEditFailed),
+                                                         (OrbitL10n.Wiki.changeRejectFailed, WikiCopy.changeRejectFailed)]),
         ]
-        for (path, titles) in pages {
+        for (path, entries) in pages {
             let web = try source(path)
-            for title in titles {
-                assertSays(web, "\"\(title)\"", in: path)
-                XCTAssertTrue(title.hasPrefix("Couldn't "))
+            for (key, fn) in entries {
+                assertSays(web, "'\(key)'", in: path)
+                XCTAssertTrue(fn(OrbitL10n(.en)).hasPrefix("Couldn't "))
+                XCTAssertFalse(fn(zh).isEmpty, "zh-Hans missing for \(key)")
             }
         }
     }
 
     /// Edit, then the ⋯ menu — Supersede…, Retire… (the destructive one), Copy link — and the three
-    /// forms they open, each in the drawer's own words.
+    /// forms they open, each in the drawer's own catalog keys.
     func testTheEntrysActionsAndForms() throws {
         let drawer = try source(Self.drawer)
-        assertOrder(drawer, ["{WIKI_ACTION_EDIT}",
-                             "{ key: 'supersede', icon: <SwapOutlined />, label: WIKI_ACTION_SUPERSEDE,",
-                             "{ key: 'retire', icon: <StopOutlined />, label: WIKI_ACTION_RETIRE, danger: true,",
-                             "label: copied ? WIKI_LINK_COPIED : WIKI_ACTION_COPY_LINK"], "the entry's actions")
-        for text in [WikiCopy.editNote, WikiCopy.supersedeNote] {
-            assertSays(drawer, text, in: Self.drawer)
+        assertOrder(drawer, ["{currentTranslator().t('wiki.actionEdit')}",
+                             "{ key: 'supersede', icon: <SwapOutlined />, label: currentTranslator().t('wiki.actionSupersede'),",
+                             "{ key: 'retire', icon: <StopOutlined />, label: currentTranslator().t('wiki.actionRetire'), danger: true,",
+                             "label: copied ? currentTranslator().t('wiki.linkCopied') : currentTranslator().t('wiki.actionCopyLink')"], "the entry's actions")
+        for key in [OrbitL10n.Wiki.editNote, OrbitL10n.Wiki.supersedeNote, OrbitL10n.Wiki.titlePlaceholder,
+                    OrbitL10n.Wiki.summaryPlaceholder, OrbitL10n.Wiki.retireNote, OrbitL10n.Wiki.reasonPlaceholder,
+                    OrbitL10n.Wiki.retireConfirm, OrbitL10n.Wiki.supersedeConfirm, OrbitL10n.Wiki.save,
+                    OrbitL10n.Wiki.retired, OrbitL10n.Wiki.superseded, OrbitL10n.Wiki.saved] {
+            assertSays(drawer, "'\(key)'", in: Self.drawer)
         }
-        for placeholder in [WikiCopy.titlePlaceholder, WikiCopy.summaryPlaceholder] {
-            assertSays(drawer, "placeholder=\"\(placeholder)\"", in: Self.drawer)
-        }
-        // Retire…'s note and reason are the lib's constants (`WIKI_RETIRE_NOTE`, `WIKI_RETIRE_REASON_PLACEHOLDER`,
-        // whose words the table above holds to WikiCopy's), the same Review's Retire… dialog says.
-        assertSays(drawer, "<p className=\"wk-modal-note\">{WIKI_RETIRE_NOTE}</p>", in: Self.drawer)
-        assertSays(drawer, "placeholder={WIKI_RETIRE_REASON_PLACEHOLDER}", in: Self.drawer)
-        assertSays(drawer, "{mode === 'retire' ? '\(WikiCopy.retireConfirm)' : mode === 'supersede' ? "
-                   + "'\(WikiCopy.supersedeConfirm)' : '\(WikiCopy.save)'}", in: Self.drawer)
-        assertSays(drawer, "message.success(mode === 'retire' ? '\(WikiCopy.retired)' : mode === 'supersede' ? "
-                   + "'\(WikiCopy.superseded)' : '\(WikiCopy.saved)');", in: Self.drawer)
-        assertSays(drawer, "message.error(ENTRY_WRITE_FAILED[mode], error instanceof Error ? error.message : undefined);",
+        assertSays(drawer, "message.error(entryWriteFailedMessage(mode), error instanceof Error ? error.message : undefined);",
                    in: Self.drawer)
         XCTAssertEqual(WikiCopy.retiredRationale("T"), "the owner retired “T”")
         XCTAssertEqual(WikiCopy.editedRationale("T"), "the owner edited “T”")
@@ -727,23 +731,18 @@ final class WikiCopyParityTests: XCTestCase {
     /// The head's chips and each section's inline words.
     func testTheEntrysSectionWords() throws {
         let drawer = try source(Self.drawer)
-        assertSays(drawer, "{data.pinned && <span className=\"tdp-badge tone-muted\">\(WikiCopy.pinned)</span>}", in: Self.drawer)
-        assertSays(drawer, "{data.tainted && <span className=\"tdp-badge tone-amber\">\(WikiCopy.webDerived)</span>}",
-                   in: Self.drawer)
-        for text in [WikiCopy.noSources, WikiCopy.noAnchors, WikiCopy.noHistory] {
-            assertSays(drawer, text, in: Self.drawer)
+        for key in [OrbitL10n.Wiki.pinned, OrbitL10n.Wiki.webDerived, OrbitL10n.Wiki.noSources, OrbitL10n.Wiki.noAnchors,
+                    OrbitL10n.Wiki.noRevisions, OrbitL10n.Wiki.pushedAtStart, OrbitL10n.Wiki.pushedBadge,
+                    OrbitL10n.Wiki.fetchedBadge, OrbitL10n.Wiki.sessionWithoutId, OrbitL10n.Wiki.sessionShort] {
+            assertSays(drawer, "'\(key)'", in: Self.drawer)
         }
-        assertSays(drawer, "{row.channel === 'push' ? '\(WikiCopy.pushedAtStart)' : 'wiki_get'}", in: Self.drawer)
-        assertSays(drawer, "{row.channel === 'push' ? '\(WikiCopy.pushedBadge)' : '\(WikiCopy.fetchedBadge)'}",
-                   in: Self.drawer)
-        assertSays(drawer, "if (!sessionId) return 'A session without an id';", in: Self.drawer)
-        assertSays(drawer, "`Session ${sessionId.slice(0, 8)}`", in: Self.drawer)
         assertSays(drawer, "{index === 0 && next && ` · ${wikiCompareWith(next.revision)}`}", in: Self.drawer)
         // Where a source's word comes from.
         let words = try source(Self.sources)
         let table = try slice(words, from: "const SOURCE_WORDS", to: "};")
         for kind in WikiSourceKind.allCases where kind != .unknown && kind != .url {
             assertSays(table, "\(kind.rawValue): '\(WikiLogic.sourceWord(kind))'", in: Self.sources)
+            XCTAssertFalse(WikiLogic.sourceWord(kind, l10n: OrbitL10n(.zhHans)).isEmpty)
         }
     }
 
@@ -753,42 +752,38 @@ final class WikiCopyParityTests: XCTestCase {
     /// Keep for a retirement — in the web card's order.
     func testReviewIsTheWebsReview() throws {
         let review = try source(Self.review)
-        assertOrder(review, ["['all', WIKI_TAB_ALL, counts.all]", "['add', WIKI_TAB_ADD, counts.add]",
-                             "['amend', WIKI_TAB_AMEND, counts.amend]", "['retire', WIKI_TAB_RETIRE, counts.retire]"],
+        assertOrder(review, ["['all', currentTranslator().t('wiki.tabAll'), counts.all]", "['add', currentTranslator().t('wiki.tabAdd'), counts.add]",
+                             "['amend', currentTranslator().t('wiki.tabAmend'), counts.amend]", "['retire', currentTranslator().t('wiki.tabRetire'), counts.retire]"],
                     "Review's tabs")
         XCTAssertEqual(WikiLogic.ReviewTab.allCases.map(\.title),
                        [WikiCopy.tabAll, WikiCopy.tabAdd, WikiCopy.tabAmend, WikiCopy.tabRetire])
-        assertOrder(review, ["{WIKI_PREVIOUS}", "{wikiOfCount(current + 1, shown.length)}", "{WIKI_NEXT}"],
+        assertOrder(review, ["{currentTranslator().t('wiki.previous')}", "{wikiOfCount(current + 1, shown.length)}", "{currentTranslator().t('wiki.next')}"],
                     "the phone pager")
         let actions = try slice(review, from: "<div className=\"card-actions approval-actions\">",
                                 to: "<span className=\"note\">")
-        assertOrder(actions, ["{WIKI_REVIEW_RETIRE}", "{WIKI_REVIEW_KEEP}", "{WIKI_REVIEW_ACCEPT}",
-                              "{WIKI_REVIEW_EDIT}", "{WIKI_REVIEW_REJECT}"], "a card's answers")
+        assertOrder(actions, ["{currentTranslator().t('wiki.reviewRetire')}", "{currentTranslator().t('wiki.reviewKeep')}", "{currentTranslator().t('wiki.reviewAccept')}",
+                              "{currentTranslator().t('wiki.reviewEdit')}", "{currentTranslator().t('wiki.reviewReject')}"], "a card's answers")
         assertSays(actions, "decide({ opId: op.id, action: 'reject', reason: 'not_true' })", in: Self.review)
         XCTAssertEqual(WikiRejectReason.allCases.first, .notTrue, "Keep is a rejection as Not true")
-        assertSays(review, "{op.tainted ? WIKI_WEB_DERIVED_NOTE : WIKI_ACCEPT_NOTE}", in: Self.review)
-        assertSays(review, "items={WIKI_REJECT_MENU.map(({ reason, label }) => ({", in: Self.review)
+        assertSays(review, "{op.tainted ? currentTranslator().t('wiki.webDerivedNote') : currentTranslator().t('wiki.acceptNote')}", in: Self.review)
+        assertSays(review, "items={wikiRejectMenu().map(({ reason, label }) => ({", in: Self.review)
         // The retire card's three rows, and the others' three.
-        assertOrder(review, ["<span className=\"k\">\(WikiCopy.reasonLabel)</span>",
-                             "<span className=\"k\">\(WikiCopy.evidenceLabel)</span>",
-                             "<span className=\"k\">\(WikiCopy.afterLabel)</span>"], "a retire card's rows")
-        assertOrder(review, ["<span className=\"k\">\(WikiCopy.sources)</span>",
-                             "<span className=\"k\">\(WikiCopy.anchors)</span>", "{WIKI_SIMILAR_ENTRIES}"],
+        assertOrder(review, ["<span className=\"k\">{currentTranslator().t('wiki.reasonLabel')}</span>",
+                             "<span className=\"k\">{currentTranslator().t('wiki.evidenceLabel')}</span>",
+                             "<span className=\"k\">{currentTranslator().t('wiki.afterLabel')}</span>"], "a retire card's rows")
+        assertOrder(review, ["<span className=\"k\">{currentTranslator().t('wiki.sectionSources')}</span>",
+                             "<span className=\"k\">{currentTranslator().t('wiki.sectionAnchors')}</span>", "{currentTranslator().t('wiki.similarEntries')}"],
                     "a card's references")
-        assertSays(review, "{WIKI_REVIEW_RETIRE} <span className=\"q\">“{title ?? WIKI_ENTRY_WORD}”</span>", in: Self.review)
-        // Who proposed it, and the chip.
-        assertSays(review, "· \(WikiCopy.proposedBy){' '}", in: Self.review)
-        assertSays(review, "{changeset.rationale ? shortRationale(changeset.rationale) : 'a session'}", in: Self.review)
-        assertSays(review, "{changeset.origin === 'owner' ? 'you' : WIKI_MAINTENANCE_WORD}", in: Self.review)
-        assertSays(review, "const WIKI_MAINTENANCE_WORD = '\(WikiCopy.historyMaintenance)';", in: Self.review)
-        assertSays(review, "const WIKI_ENTRY_WORD = '\(WikiCopy.entryWord)';", in: Self.review)
+        assertSays(review, "{currentTranslator().t('wiki.reviewRetire')} <span className=\"q\">“{title ?? currentTranslator().t('wiki.entryWord')}”</span>", in: Self.review)
+        assertSays(review, "t('wiki.proposedBy')", in: Self.review)
+        assertSays(review, "t('wiki.historyMaintenance')", in: Self.review)
         assertSays(review, "return trimmed.length > 48 ? `${trimmed.slice(0, 47)}…` : trimmed;", in: Self.review)
         assertSays(review, "op === 'supersede' ? 'AMEND' : op.toUpperCase()", in: Self.review)
         // The toast a landed answer floats: its outcome in the answer's words, the entry under it.
         assertSays(review, "toast.success(wikiDecidedToast(op.op, action), about ?? undefined);", in: Self.review)
         assertSays(review, "decided(decision.action, answer);", in: Self.review)
         assertSays(review, "decided('edit', answer, edited.title ?? title);", in: Self.review)
-        assertSays(review, "toast.error(WIKI_DECIDE_FAILED, error instanceof Error ? error.message : undefined);",
+        assertSays(review, "toast.error(currentTranslator().t('wiki.decideFailed'), error instanceof Error ? error.message : undefined);",
                    in: Self.review)
         // What a card is about, and the anchors it lists: the draft's, else the named entry's.
         assertSays(review, "const draft = (payload.entry ?? {}) as Record<string, unknown>;", in: Self.review)

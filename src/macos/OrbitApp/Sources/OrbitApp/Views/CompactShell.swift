@@ -1111,7 +1111,7 @@ struct NavigationDrawer: View {
                         Text("\(waiting)")
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(.orange)
-                            .accessibilityLabel(WikiCopy.waitingOnYou(waiting))
+                            .accessibilityLabel(WikiCopy.waitingOnYou(waiting, l10n: l10n))
                     }
                 }
             }
