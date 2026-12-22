@@ -4067,6 +4067,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2342_account',
+      // 2343 puts three triggers on `account_member` that only announce a change (pg_notify), and one nullable column with
+      // its foreign key and index on `personal_access_token` and on `pat_device_login`. No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2343_account_membership',
       // 2344 to 2353 swap one foreign key on each table with an `owner_id`: it references `account`(id) where it
       // referenced `user`(id), under the same name and with the same ON DELETE. Of the preserved relations that is
       // `task` (2345), `session` and `session_merge_receipt` (2346) and `project` (2347). No row is written, no column,

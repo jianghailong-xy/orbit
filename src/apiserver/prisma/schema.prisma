@@ -317,6 +317,7 @@ model User {
   poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
+  accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2343)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
@@ -379,6 +380,10 @@ model PersonalAccessToken {
   id                String    @id @default(uuid(7)) @db.Uuid
   ownerId           String    @map("owner_id") @db.Uuid
   owner             Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// The person it was issued to and acts as, while they are in the account (docs/team-design.md §3.1, migration 2343).
+  /// NULL for one issued before 2343: the account is that person's own.
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdBy         User?     @relation("PersonalAccessTokenCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   /// The user's name for it. Required; unique among their tokens that are not revoked.
   name              String
   /// sha256 hex of the whole token.
@@ -406,6 +411,7 @@ model PersonalAccessToken {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([ownerId])
+  @@index([createdById])
   @@map("personal_access_token")
 }
 
@@ -431,15 +437,19 @@ model PatDeviceLogin {
   hostname       String?
   /// `PENDING` | `APPROVED` | `DENIED` | `DELIVERED` (a poll collected the token).
   status         String    @default("PENDING")
-  /// Who approved or denied it — the token's owner.
+  /// Who approved or denied it: the person the token acts as.
   decidedById    String?   @map("decided_by_id") @db.Uuid
   decidedBy      User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade)
+  /// The account it was approved in, which owns the token (migration 2343). NULL: the approver's own, or not approved.
+  accountId      String?   @map("account_id") @db.Uuid
+  account        Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
   /// The request's own end, ten minutes after it starts; the token's is `expiresInDays`.
   expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([decidedById])
+  @@index([accountId])
   @@map("pat_device_login")
 }
 
@@ -603,7 +613,8 @@ model Account {
   driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  members AccountMember[]
+  members         AccountMember[]
+  patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2343)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
   // database, which could not hold for a team: the triggers of 2342 keep the pair. `account.create` and `upsert` must be
   // given an `id`: it is this relation's field, so Prisma writes NULL for one left out, not the default.
@@ -12154,7 +12165,7 @@ enum ManagedSandboxQueueOutcome {
 enum ManagedSandboxQueueCause {
   /// The namespace's ResourceQuota refused its volume or a Pod.
   QUOTA
-  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  /// The node has no room: the scheduler reported its Pod Unschedulable for 30 seconds (S33), or no KVM slot is free.
   SCHEDULER
   /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
   BEHIND

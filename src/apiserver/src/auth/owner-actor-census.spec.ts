@@ -13,6 +13,7 @@ import { linkTokenArrival } from '../runner-api/runner-link-token.controller';
 import { refusePageChatFromSession, scheduleActorOf } from '../schedules/schedules.controller';
 import { cameThroughTrustedProxy, nearestHop, visitorAddress } from '../shared/public-surface.guard';
 import { tokenIdOf } from './access-tokens.controller';
+import { untilMembershipEnds } from './account-memberships';
 import { OWNER_ACTOR_READS, type OwnerActorField } from './owner-actor-reads.decorator';
 import { workspaceConfinement } from './pat-scope.decorator';
 import { type Controller, handlersOf, join, mountedControllers } from './route-census';
@@ -185,6 +186,7 @@ const FOLLOWED: Readonly<Record<string, Function>> = {
   refuseSetupActingSession,
   scheduleActorOf,
   tokenIdOf,
+  untilMembershipEnds,
   visitorAddress,
   workspaceConfinement,
   writeHashedTempFile,

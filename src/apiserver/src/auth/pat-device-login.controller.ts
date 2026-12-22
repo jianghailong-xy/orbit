@@ -38,24 +38,24 @@ export class PatDeviceLoginController {
   /** What the approval page shows: the token asked for, the host asking, where the request stands. */
   @UseGuards(JwtAuthGuard)
   @Get(':userCode')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   lookup(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.logins.lookup(user.ownerId, userCode);
+    return this.logins.lookup(user.actorId, userCode, user.ownerId);
   }
 
   /** Approve: the token is issued to the caller when the CLI next polls. */
   @UseGuards(JwtAuthGuard)
   @Post(':userCode/approve')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   approve(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.logins.approve(user.ownerId, userCode);
+    return this.logins.approve(user.actorId, userCode, user.ownerId);
   }
 
   /** Deny: the CLI is told so, and no token is issued. */
   @UseGuards(JwtAuthGuard)
   @Post(':userCode/deny')
-  @Reads('ownerId')
+  @Reads('actorId')
   deny(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.logins.deny(user.ownerId, userCode);
+    return this.logins.deny(user.actorId, userCode);
   }
 }

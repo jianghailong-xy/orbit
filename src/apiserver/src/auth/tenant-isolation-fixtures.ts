@@ -11,7 +11,7 @@ import http from 'node:http';
 
 import type { JwtService } from '@nestjs/jwt';
 import { toUuid } from '@orbit/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { AccountRole, PrismaClient } from '@prisma/client';
 import type { Client } from 'pg';
 
 import { hashPassword } from '../common/crypto.util';
@@ -155,7 +155,15 @@ export interface CensusAccount {
   userId: string;
   email: string;
   bearer: string;
+  /** The team account its requests name in X-Orbit-Account; its own when absent. */
+  accountId?: string;
 }
+
+/** What `who`'s requests carry: their token, and the account they act in when it is not their own. */
+export const headersOf = (who: CensusAccount): Record<string, string> => ({
+  authorization: `Bearer ${who.bearer}`,
+  ...(who.accountId && { 'x-orbit-account': who.accountId }),
+});
 
 /** What the census stands its accounts up in: the run's tag, the database both ways, the server. */
 export interface CensusWorld {
@@ -175,7 +183,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
   const attempts = new SessionAttemptService(db as unknown as PrismaService, new ConvergenceLedgerService(db as unknown as PrismaService));
 
   const api = (who: Account, method: string, path: string, body?: unknown): Promise<Reply> =>
-    call(server, method, path, who.bearer, body);
+    call(server, method, path, undefined, body, headersOf(who));
   const ok = (reply: Reply, what: string): Reply => {
     assert.ok(reply.status >= 200 && reply.status < 300, `${what} answered ${reply.status}: ${reply.text}`);
     return reply;
@@ -187,6 +195,20 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const email = `tenant-${name}-${RUN}@tenant-isolation.invalid`;
     await db.user.create({ data: { id: userId, email, name: `Tenant ${name}`, passwordHash: hashPassword(`password-${RUN}`), role } });
     return { userId, email, bearer: await jwt.signAsync({ sub: userId, email }) };
+  }
+
+  /**
+   * A TEAM account and its members, straight into the tables: no route makes one yet. Every `owner_id` still references
+   * `user` (docs/team-design.md §9, phase 2), so a `user` row nobody signs in to stands behind the account's id until
+   * those foreign keys reference `account`; the PERSONAL account it was made with becomes the team.
+   */
+  async function team(name: string, members: ReadonlyArray<readonly [Account, AccountRole]>): Promise<string> {
+    const accountId = randomUUID();
+    await db.user.create({ data: { id: accountId, email: `team-${name}-${RUN}@tenant-isolation.invalid`, name: `Team ${name}` } });
+    await db.account.update({ where: { id: accountId }, data: { kind: 'TEAM', plan: 'TEAM', seats: 5, slug: `${name}-${RUN}` } });
+    await db.accountMember.delete({ where: { accountId_userId: { accountId, userId: accountId } } });
+    await db.accountMember.createMany({ data: members.map(([who, role]) => ({ accountId, userId: who.userId, role })) });
+    return accountId;
   }
 
   /** A runner row, as an approved machine leaves one; offline, so nothing is dispatched to it. */
@@ -243,7 +265,9 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
   }
 
   async function tenant(who: Account, name: string): Promise<Tenant> {
-    const ownerId = who.userId;
+    // What the account owns, and what is the person's whichever account they act in.
+    const ownerId = who.accountId ?? who.userId;
+    const personId = who.userId;
     const as = (method: string, path: string, body?: unknown) => api(who, method, `/api${path}`, body);
 
     const runnerId = await runner(ownerId, `${name}-runner`);
@@ -682,7 +706,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         scopes: ['tasks:read'],
         hostname: `${name}.census.invalid`,
         status: 'APPROVED',
-        decidedById: ownerId,
+        decidedById: personId,
         decidedAt: new Date(),
         expiresAt: new Date(Date.now() + 600_000),
       },
@@ -704,7 +728,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     });
     const device = await db.deviceToken.create({
       data: {
-        userId: ownerId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
+        userId: personId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
         bundleId: 'io.orbitd.android', installationId: randomUUID(),
       },
     });
@@ -958,5 +982,5 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     };
   }
 
-  return { api, ok, idOf, account, runner, workspace, session, tenant };
+  return { api, ok, idOf, account, team, runner, workspace, session, tenant };
 }

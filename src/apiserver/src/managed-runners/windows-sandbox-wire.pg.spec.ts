@@ -92,8 +92,8 @@ test('Windows sandboxes on the wire for the web client', { skip: !URL, concurren
     assert.deepEqual([gone.state, gone.stopReason, gone.purgeAt, gone.pvcName], ['PURGED', reason, null, null]);
   }
 
-  // An account holds at most two machines' compute at once, so the live states come in two scenes. Scene A: one
-  // running, and one queued behind another account's request that the quota refused (position 2).
+  // The live states come in two scenes. Scene A: one running, and one queued behind another account's request that the
+  // quota refused (position 2).
   const live = await windows('Run the runner-go tests on Windows');
   await drive(live.id, 'RUNNING');
   w.later(MINUTE);

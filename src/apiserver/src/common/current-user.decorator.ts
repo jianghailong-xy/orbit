@@ -19,13 +19,14 @@ export type AuthCredential =
 
 export interface AuthUser {
   /**
-   * The account the request acts in, which every owner filter reads (docs/team-design.md §3.1). Until accounts
-   * exist (§9 phase 2) it is the signed-in user's own id; for IMPERSONATION it is the account being viewed.
+   * The account the request acts in, which every owner filter reads (docs/team-design.md §3.1): for LOGIN the one it
+   * names in X-Orbit-Account, a team the person is in, or their own, whose id is theirs; for PAT the one the token was
+   * issued in; for IMPERSONATION the account being viewed.
    */
   ownerId: string;
   /**
    * The person making the request, which every write and decision records (docs/team-design.md §3.1): the
-   * signed-in user for LOGIN and PAT, the viewed user for IMPERSONATION (read-only, so it records nothing; the
+   * signed-in user for LOGIN, the one it was issued to for PAT, the viewed user for IMPERSONATION (read-only, so it records nothing; the
    * administrator is `credential.administratorId`), and the app's account for FEISHU, where every `openId` still
    * acts as the app's owner (§8.2).
    */

@@ -30,7 +30,7 @@ export class AccessTokensController {
   constructor(private readonly pats: PatService) {}
 
   @Post()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   issue(@CurrentUser() user: AuthUser, @Body() dto: IssueAccessTokenDto) {
     return this.pats.issue(user.ownerId, {
       name: dto.name,
@@ -39,6 +39,7 @@ export class AccessTokensController {
       // Left out is the default lifetime; null is a token that never expires (§11.1).
       expiresInDays: dto.expiresInDays === undefined ? PAT_DEFAULT_EXPIRES_IN_DAYS : dto.expiresInDays,
       createdVia: 'WEB',
+      createdById: user.actorId,
     });
   }
 
@@ -71,11 +72,11 @@ export class PatSelfController {
 
   @Get('self')
   @PatSelf()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async self(@CurrentUser() user: AuthUser) {
     const token = await this.pats.self(user.ownerId, tokenIdOf(user));
     if (!token) throw new UnauthorizedException('invalid token');
-    return { userId: user.ownerId, email: user.email, token };
+    return { userId: user.actorId, email: user.email, token };
   }
 
   /**
