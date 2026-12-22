@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { viewerOf } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -102,7 +103,9 @@ export class DriveSyncFix {
     }
     const mode: DriveSyncFixMode = input.mode === 'retry' ? 'retry' : 'fix';
 
-    const sync = await this.syncs.get(ownerId, id);
+    // As the member who pressed it sees it: a session that is not theirs to see takes no turn from them.
+    const reader = viewerOf({ ownerId, actorId });
+    const sync = await this.syncs.get(reader, id);
     if (sync.endedAt === null) throw refusal(HttpStatus.CONFLICT, 'DRIVE_SYNC_RUNNING', 'This sync is still running.');
     if (sync.status !== 'FAILED' && sync.failedCount === 0) {
       throw refusal(HttpStatus.CONFLICT, 'DRIVE_SYNC_NOT_FAILED', 'This sync has no failures to fix.');
@@ -131,7 +134,7 @@ export class DriveSyncFix {
     }
     await this.prisma.driveSync.updateMany({ where: { id: sync.id, ownerId }, data: { fixSessionId: answer.sessionId } });
     this.realtime?.publishDriveSync(ownerId, sync.id);
-    return { ...answer, sync: await this.syncs.get(ownerId, sync.id) };
+    return { ...answer, sync: await this.syncs.get(reader, sync.id) };
   }
 
   /** A turn on the session that ran the sync; null when it ended between the read and the write. */
