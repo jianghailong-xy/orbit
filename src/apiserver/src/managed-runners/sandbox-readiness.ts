@@ -8,7 +8,7 @@ import { androidProfiles, type AndroidProfileName } from './android-sandbox-prof
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
-import { kvmCanaryGivesWay, quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
+import { kvmCanaryGivesWay, kvmSlotFree, quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
 import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 
 /**
@@ -96,6 +96,8 @@ interface KvmProbe {
   serially: (run: () => Promise<void>) => Promise<void>;
   /** Whether another sandbox goes before it now (§16.6). */
   givesWay: () => Promise<boolean>;
+  /** Whether the KVM Node has a slot for its Pod now (§16.11). */
+  slotFree: () => Promise<boolean>;
 }
 
 /** One KVM profile, as a queued sandbox names it. */
@@ -220,6 +222,12 @@ class SandboxCanary {
       // Nothing was asked for, so it stays due as it was. A profile not tested yet queues its creates, as when the
       // quota refuses its first canary; one already proven goes on accepting them.
       if (this.untested) this.waitForRoom();
+      return;
+    }
+    if (this.kvmProbe && !(await this.kvmProbe.slotFree())) {
+      // As when the scheduler has no room for its Pod, without the Pending Pod, which would hold quota meanwhile.
+      this.waitForRoom();
+      this.canaryDue = true;
       return;
     }
     const startedAt = this.now();
@@ -356,6 +364,7 @@ export class SandboxReadiness extends SandboxCanary {
           kind: 'ANDROID', name, subject: name + ' Android canary', code: 'ANDROID_READINESS_UNPROVEN',
           intervalSeconds: android.canary.intervalSeconds, deadlineSeconds: android.canary.deadlineSeconds,
           pod: () => buildAndroidCanaryPod(randomUUID(), deploymentId, sandbox, android, name), serially, givesWay: givesWay({ kind: 'ANDROID', profile: name }),
+          slotFree: () => kvmSlotFree(kube, android, ''),
         }));
       }
     }
@@ -369,6 +378,7 @@ export class SandboxReadiness extends SandboxCanary {
           kind: 'WINDOWS', name, subject: name + ' Windows canary', code: 'WINDOWS_READINESS_UNPROVEN',
           intervalSeconds: windows.canary.intervalSeconds, deadlineSeconds: windows.canary.deadlineSeconds,
           pod: () => build(randomUUID(), deploymentId, sandbox, windows, name), serially, givesWay: givesWay({ kind: 'WINDOWS', profile: name }),
+          slotFree: () => kvmSlotFree(kube, windows, ''),
         }));
       }
     }

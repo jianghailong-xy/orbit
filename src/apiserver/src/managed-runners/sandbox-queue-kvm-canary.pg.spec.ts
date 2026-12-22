@@ -243,8 +243,8 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     await runUntil(w, w, async () => (await stateOf(machine.id)) === 'QUEUED', MINUTE);
     assert.equal((await db.managedSandbox.findUniqueOrThrow({ where: { id: machine.id } })).queueCause, 'QUOTA');
     w.later(SECOND);
-    const queued = await w.ask(b, { cpuMillis: 2000 });
-    assert.deepEqual([queued.state, queued.queueCause], ['QUEUED', 'BEHIND'], 'refused for room, the Windows one is ahead of it');
+    const queued = await w.made(b, { cpuMillis: 2000 });
+    assert.deepEqual([queued.state, queued.queueCause], ['QUEUED', 'QUOTA'], 'the Windows one ahead does not hold it back: it asks, and the quota refuses it too');
 
     w.later(10 * MINUTE);
     const made = kvmCanariesMade(w).length;

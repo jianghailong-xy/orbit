@@ -951,6 +951,61 @@ test('a proposal changes nothing until the owner accepts it; accepting makes a d
   assert.equal(pending.body.draft.version, 2);
 });
 
+test('an Automatic space\'s maintenance accepts and confirms its proposals itself, new documents included, never on top of a draft the owner has not confirmed (2026-12-21)', { skip }, async () => {
+  const h = await boot();
+  const s = await scene(h);
+  expectStatus(await draft(h, s, null, planOf(20)), 200, 'the first draft');
+  expectStatus(await confirm(h, s, 1), 200, 'the owner confirms it');
+  const knowledge = await entry(h, s.owner.id, s.spaceId);
+  const mode = (reviewMode: string) => h.sql.query(
+    `UPDATE "wiki_space" SET "settings" = "settings" || jsonb_build_object('reviewMode', $2::text) WHERE "id" = $1`, [s.spaceId, reviewMode]);
+  const newDoc = docOf(20, 21, { category: 'ops', slug: 'backups' });
+  const made = await propose(h, s, {
+    reason: 'Backups came up in three sessions and no document covers them.',
+    change: { doc: newDoc, category: { key: 'ops', title: 'Operations' } },
+    facts: [{ kind: 'entry', id: knowledge }],
+  });
+  expectStatus(made, 200, 'a proposal for a new document in a new category');
+
+  // In Manual nothing is taken: the proposal waits for the owner.
+  await mode('manual');
+  assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), []);
+  assert.deepEqual(await statuses(h, s.spaceId), [[1, 'confirmed']]);
+
+  // In Automatic maintenance takes it: a version of its own, confirmed with nobody's name on it.
+  await mode('automatic');
+  assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), [2]);
+  assert.deepEqual(await statuses(h, s.spaceId), [[1, 'superseded'], [2, 'confirmed']]);
+  const version = await h.sql.query(
+    `SELECT "origin", "proposal_id", "author_job_id", "author_user_id", "confirmed_by_user_id", "confirmed_at" FROM "wiki_plan" WHERE "space_id" = $1 AND "version" = 2`, [s.spaceId]);
+  const row = version.rows[0];
+  assert.equal(row.origin, 'maintenance');
+  assert.equal(row.proposal_id, toUuid(made.body.id as string));
+  assert.equal(row.author_job_id, s.drafter.wikiJobId, 'the run\'s wiki job is its author');
+  assert.equal(row.author_user_id, null);
+  assert.equal(row.confirmed_by_user_id, null, 'nobody\'s name on its confirmation');
+  assert.ok(row.confirmed_at);
+  const proposal = await h.sql.query(`SELECT "status", "decided_by_user_id", "result_version", "decision_note" FROM "wiki_plan_proposal" WHERE "id" = $1`, [toUuid(made.body.id as string)]);
+  assert.deepEqual([proposal.rows[0].status, proposal.rows[0].decided_by_user_id, proposal.rows[0].result_version], ['accepted', null, 2]);
+  assert.match(proposal.rows[0].decision_note, /Automatic/);
+  const state = await planState(h, s);
+  assert.equal(state.body.confirmed.version, 2);
+  assert.ok(state.body.confirmed.docs.some((doc: { slug: string }) => doc.slug === 'backups'), 'the new document is in the plan in force');
+  assert.equal(state.body.proposals.length, 0);
+  const build = await h.sql.query(`SELECT "version" FROM "wiki_plan_job" WHERE "space_id" = $1 AND "kind" = 'build' ORDER BY "created_at" DESC LIMIT 1`, [s.spaceId]);
+  assert.equal(build.rows[0]?.version, 2, 'its documents\' build is asked for');
+  assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), [], 'a second call finds nothing left');
+
+  // A draft the owner has not confirmed is theirs: nothing is confirmed on top of it.
+  expectStatus(await draft(h, s, 2, planOf(21)), 200, 'a redraft waits for the owner');
+  const extended = docOf(5, 20);
+  (extended.sections as unknown[]).push({ title: 'Decisions', kind: 'decisions', covers: 'Why it is this way.', length: 400, sources: { sessions: { projects: [PROJECT], keywords: ['why'] } } });
+  expectStatus(await propose(h, s, { reason: 'A decision that fits no section of doc-5.', change: { doc: extended }, facts: [{ kind: 'entry', id: knowledge }] }), 200, 'a second proposal');
+  assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), []);
+  assert.deepEqual(await statuses(h, s.spaceId), [[1, 'superseded'], [2, 'confirmed'], [3, 'draft']]);
+  assert.equal((await planState(h, s)).body.proposals.length, 1, 'it waits for the owner');
+});
+
 // ── 5. who ──────────────────────────────────────────────────────────────────────────────────────
 
 test('the owner channel alone reads, edits, confirms and decides: a request that names a session is refused before anything is read', { skip }, async () => {
