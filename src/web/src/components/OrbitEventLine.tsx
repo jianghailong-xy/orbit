@@ -138,6 +138,7 @@ export function OrbitEventLine({
             {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
             <span className="orbitwake-trail">
               {ts && <span className="bgwake-time">{decisionReceiptTime(ts)}</span>}
+              <span className="sr-only">Details</span>
               <span className="orbitwake-chev" aria-hidden="true">›</span>
             </span>
           </summary>
