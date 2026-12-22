@@ -923,7 +923,7 @@ public enum AccountSandboxes {
         stateKeys[state].map { l10n.t($0) } ?? state
     }
 
-    private static func stopWord(_ reason: String, l10n: OrbitL10n) -> String {
+    static func stopWord(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         stopKeys[reason].map { l10n.t($0) } ?? reason
     }
 
