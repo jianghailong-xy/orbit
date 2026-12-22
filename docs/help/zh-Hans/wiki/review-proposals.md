@@ -41,4 +41,6 @@ summary: 接受、编辑或拒绝会话对 Wiki 的提议，并选择多少内�
 
 Tiered 会把它应用的改动中每 10 条里的 1 条作为抽查送到 Review。在 Automatic 下，维护会在后台自行完成每 200 条 1 条的抽查，不再把 Spot check 卡片送到 Review。
 
+在 Automatic 下，会话对 wiki 规划提出的改动也由维护接手，包括新文档和新分类。维护下次运行时，会把每条改动应用到当前生效的规划上，确认新版本并写出文档。在规划的版本菜单里，这个版本显示为 “Change maintenance accepted” 和 “confirmed by maintenance”。没通过规划检查的改动，或者在有草稿等你确认时提出的改动，仍然留给你。
+
 完整指南：[Self-hosting: Wiki System model](../../../self-hosting.md#wiki-system-model)。

@@ -166,9 +166,10 @@ describe('/download public route and entry points', () => {
 
     expect(window.location.pathname).toBe('/download');
     expect(requests).not.toContain('/api/auth/setup-status');
-    // No top bar or duplicate logo (only the single hero icon).
+    // Monochrome Orbit mark matching HomePage (no duplicate logo or legacy blue tile icon).
     expect(container.querySelector('.download-topbar')).toBeNull();
-    expect(container.querySelectorAll('.login-icon').length).toBe(1);
+    expect(container.querySelectorAll('.orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(container.textContent).not.toContain('Back to Orbit');
     expect(container.textContent).not.toContain('GitHub');
     expect(container.textContent).not.toMatch(/open[- ]source/i);
@@ -246,6 +247,8 @@ describe('/download public route and entry points', () => {
       await Promise.resolve();
     });
 
+    expect(container.querySelectorAll('.login-nav-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
       Array.from(container.querySelectorAll('.login-nav-links a')).map((a) => ({
         text: a.textContent?.trim(),

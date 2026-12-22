@@ -1,0 +1,160 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Preview in wiki: the directory diff of a change of several documents</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2329; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 22px; max-width: 1480px; }
+  h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .note { color: #666; font-size: 12.5px; margin: 10px 2px 0; }
+  .note b { color: #1f2329; }
+  .ann { display: inline-flex; width: 18px; height: 18px; border-radius: 9px; background: #e8711a; color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; margin-right: 4px; vertical-align: 1px; flex: none; }
+
+  .app { display: grid; grid-template-columns: 300px 1fr; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow: hidden; height: 760px; }
+  .side { background: #fafbfc; border-right: 1px solid #e5e6eb; padding: 16px 12px; font-size: 13.5px; overflow: hidden; }
+  .side .ws { font-size: 20px; font-weight: 650; margin: 0 6px 10px; }
+  .side .nav { color: #1f2329; padding: 5px 8px; border-radius: 6px; }
+  .side .nav.on { background: #e7f0ff; color: #3370ff; font-weight: 600; }
+  .dstrip { margin: 10px 2px 8px; background: #fff4e6; border: 1px solid #ffd591; border-radius: 8px; padding: 7px 9px; font-size: 12px; color: #8a4b08; }
+  .dstrip b { color: #c2710c; }
+  .dstrip .lk { color: #3370ff; float: right; }
+  .cat { font-size: 12px; color: #8f959e; font-weight: 600; margin: 12px 8px 3px; display: flex; gap: 6px; align-items: center; }
+  .cat.new { color: #1a7f37; }
+  .doc { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px; align-items: baseline; padding: 4px 8px; border-radius: 6px; }
+  .doc .n { color: #8f959e; font-size: 12.5px; }
+  .doc .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .doc .w { font-size: 11px; color: #8f959e; white-space: nowrap; }
+  .doc.same { color: #8f959e; }
+  .doc.chg { background: #fff8ee; }
+  .doc.chg .n, .doc.chg .w b { color: #c2710c; }
+  .doc.add { background: #e8f6ec; }
+  .doc.add .n, .doc.add .t, .doc.add .w { color: #1a7f37; }
+  .doc.cur { box-shadow: inset 3px 0 0 #3370ff; background: #e7f0ff; }
+  .doc .was { color: #8f959e; font-size: 11px; display: block; text-decoration: line-through; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mk { font-weight: 700; margin-right: 2px; }
+  .cnt { font-size: 10.5px; font-weight: 600; }
+  .cnt .a { color: #1a7f37; } .cnt .r { color: #cf3b35; } .cnt .c { color: #c2710c; }
+  .fold { font-size: 11.5px; color: #8f959e; font-style: italic; padding: 2px 8px 2px 42px; }
+
+  .main { position: relative; padding: 14px 22px 0; overflow: hidden; }
+  .bar { position: absolute; left: 22px; right: 22px; bottom: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); background: #fff4e6; border: 1px solid #ffd591; border-radius: 10px; padding: 9px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .bar b { color: #c2710c; }
+  .bar .sp { flex: 1; }
+  .btn { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; white-space: nowrap; }
+  .btn.pri { background: #3370ff; border-color: #3370ff; color: #fff; }
+  .btn.keep { background: #2ea121; border-color: #2ea121; color: #fff; }
+  .step { border: 1px solid #dee0e3; border-radius: 6px; display: inline-flex; font-size: 12.5px; background: #fff; }
+  .step span { padding: 3px 9px; } .step span + span { border-left: 1px solid #dee0e3; }
+  .pdoc { border: 1.5px solid #3370ff; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .pdoc h3 { margin: 0 0 6px; font-size: 18px; }
+  .pdoc h3 .new { font-size: 11px; color: #1a7f37; background: #e8f6ec; padding: 1px 6px; border-radius: 6px; vertical-align: 3px; margin-left: 6px; }
+  .row { display: grid; grid-template-columns: 30px 1fr auto; gap: 6px; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+  .row.add { background: #e8f6ec; color: #1a7f37; }
+  .row .w { font-size: 11.5px; color: #8f959e; }
+  .dim { color: #8f959e; font-size: 12.5px; }
+
+  .grid2 { display: grid; grid-template-columns: 960px 1fr; gap: 32px; align-items: start; }
+  .callouts { font-size: 12.5px; color: #444; display: flex; flex-direction: column; gap: 9px; }
+  .callouts > div { display: flex; gap: 6px; }
+  .row2 { display: grid; grid-template-columns: 620px 1fr; gap: 32px; margin-top: 34px; align-items: start; }
+  .block { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px 16px; }
+  .block .h { font-weight: 650; margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; }
+  .block .h .dim { font-weight: 400; }
+  .needs { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; font-size: 13px; }
+</style></head>
+<body><div class="board">
+  <h1>Preview in wiki: the directory diff when a change spans several documents</h1>
+  <p class="lede">The preview shows each document's own diff, but not what the change does to the wiki's table of contents: a new document 3.5, a document renamed, one that moves to another category, the numbers after them shifting. Proposed: <b>while a preview is open, the wiki's own sidebar shows the plan as the change leaves it</b>, marked the way the sections are, and doubles as the preview's map. Example: the split from the first board ⑥. 3.1 gives its state sections to a new document, 3.5 Session 状态模型, and 3.3's title changes.</p>
+
+  <div class="grid2">
+    <div>
+      <h2><span class="num">1</span> The sidebar while previewing <span class="rec">Recommended</span></h2>
+      <div class="app">
+        <div class="side">
+          <div class="ws">orbit ⌄</div>
+          <div class="nav">⌂ Home</div>
+          <div class="nav">▦ Browse by category</div>
+          <div class="nav on">▤ Plan</div>
+          <div class="dstrip"><b>Draft</b> · 2 documents change, 1 new<span class="lk">Hide</span></div>
+          <div class="cat">产品概览与架构</div>
+          <div class="fold">1.1–1.3 · 3 unchanged</div>
+          <div class="cat">任务与项目</div>
+          <div class="fold">2.1–2.4 · 4 unchanged</div>
+          <div class="cat">会话与交互</div>
+          <div class="doc chg cur"><span class="n"><span class="mk">~</span>3.1</span><span class="t">Session 运行与恢复</span><span class="w cnt"><span class="r">−3</span> <span class="c">~1</span></span></div>
+          <div class="doc same"><span class="n">3.2</span><span class="t">实时流与推送</span><span class="w"></span></div>
+          <div class="doc chg"><span class="n"><span class="mk">~</span>3.3</span><span class="t">Session 搜索、路由与重放<span class="was">Session 搜索与消息路由</span></span><span class="w cnt"><span class="c">title</span></span></div>
+          <div class="doc same"><span class="n">3.4</span><span class="t">多端同步</span><span class="w"></span></div>
+          <div class="doc add"><span class="n"><span class="mk">+</span>3.5</span><span class="t">Session 状态模型</span><span class="w cnt">new · 8 §</span></div>
+          <div class="cat">Runner 与运行时</div>
+          <div class="fold">4.1–4.3 · 3 unchanged</div>
+          <div class="cat">Watch 与后台作业</div>
+          <div class="fold">5.1–5.3 · 3 unchanged</div>
+          <div class="cat">数据库与可靠性</div>
+          <div class="fold">6.1–6.3 · 3 unchanged</div>
+          <div class="cat new">+ 交付与发布 <span class="tag" style="background:#e8f6ec;color:#1a7f37">new category</span></div>
+          <div class="doc add"><span class="n"><span class="mk">+</span>7.1</span><span class="t">两阶段发布</span><span class="w cnt">new · 5 §</span></div>
+        </div>
+        <div class="main">
+          <div class="pdoc">
+            <h3>3.1 Session 运行与恢复</h3>
+            <div class="dim">Sections, new order · 3 moved to 3.5</div>
+            <div class="row" style="background:#fdeceb;color:#cf3b35"><span>−</span><span style="text-decoration:line-through">§2 状态模型总览</span><span class="w">to 3.5 §1</span></div>
+            <div class="row" style="background:#fdeceb;color:#cf3b35"><span>−</span><span style="text-decoration:line-through">§3 三态 phase 与“正在工作”</span><span class="w">to 3.5 §2</span></div>
+            <div class="row" style="background:#fff8ee"><span style="color:#c2710c">~</span><span>§2 Session resume continuation 与 graceful drain</span><span class="w">was §6 · covers</span></div>
+          </div>
+          <div class="pdoc" style="border-color:#dee0e3">
+            <h3>3.5 Session 状态模型 <span class="new">new document</span></h3>
+            <div class="row add"><span>+</span><span>§1 状态模型总览</span><span class="w">from 3.1 §2</span></div>
+            <div class="row add"><span>+</span><span>§2 三态 phase 与“正在工作”</span><span class="w">from 3.1 §3</span></div>
+            <div class="row add"><span>+</span><span>§3 phase 旁边的事实：released、turn_state</span><span class="w">new</span></div>
+            <div class="dim" style="padding:4px 8px">… 5 more</div>
+          </div>
+          <div class="bar"><b>Previewing a chat draft</b> <span class="dim">over plan v46 · 0 kept · 0 dropped · 7 left</span><span class="sp"></span><span class="step"><span>‹ Previous</span><span>Change 1 of 7</span><span>Next ›</span></span>
+            <span class="btn">Drop</span><span class="btn keep">Keep</span><span class="btn">Discard</span><span class="btn pri">Apply &amp; rebuild</span><span style="color:#3370ff">Close</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="callouts" style="padding-top:30px">
+      <h2 style="margin-bottom:2px">How the sidebar reads</h2>
+      <div><span class="ann">a</span><span><b>The plan as the change leaves it.</b> Every document is numbered where it will be, with the same marks as sections: <b style="color:#1a7f37">+</b> a new document (green, with its section count), <b style="color:#c2710c">~</b> a changed one, and unchanged ones greyed.</span></div>
+      <div><span class="ann">b</span><span><b>What changes in each document</b>, at the right: <span class="cnt"><span class="a">+2</span> <span class="r">−3</span> <span class="c">~1</span></span> sections, or <span class="cnt"><span class="c">title</span></span> / <span class="cnt"><span class="c">fields</span></span> when only its fields change.</span></div>
+      <div><span class="ann">c</span><span><b>A renamed document</b> shows its new title, with the old one struck through beneath it. <b>A document that moves category</b> sits in its new place with "from 2.3". <b>One whose number shifts</b> says "was 3.4".</span></div>
+      <div><span class="ann">d</span><span><b>A new category</b> gets its own green heading, last, where the change puts it (category 7 here).</span></div>
+      <div><span class="ann">e</span><span><b>Unchanged runs fold</b> in a category with no change ("2.1–2.4 · 4 unchanged"), so the changes of a 35-document plan fit without scrolling. Categories the change touches show every document, since a number shifting there matters.</span></div>
+      <div><span class="ann">f</span><span><b>It is the preview's map.</b> The document of the current change wears the blue bar and moves with Next / Previous. Clicking a changed document jumps to its first change; clicking an unchanged one does nothing while previewing.</span></div>
+      <div><span class="ann">i</span><span><b>The preview bar floats at the bottom</b> of the page, over the documents as they scroll; a refused Drop shows just above it.</span></div>
+      <div><span class="ann">g</span><span><b>The strip</b> at the top says it is the draft: "2 documents change, 1 new". Hide gives the normal sidebar back for the rest of the preview. Close and Apply end it either way.</span></div>
+      <div><span class="ann">h</span><span><b>Dropping a change</b> updates it: drop the whole new document and 3.5 leaves the sidebar, and 3.1's counts go back.</span></div>
+    </div>
+  </div>
+
+  <div class="row2">
+    <div>
+      <h2><span class="num">2</span> Option: a Documents block at the top of the preview <span class="tag">alternative</span></h2>
+      <div class="block">
+        <div class="h">Documents <span class="dim">· 2 change, 1 new, 1 new category</span></div>
+        <div class="cat" style="margin-left:0">会话与交互</div>
+        <div class="doc chg"><span class="n"><span class="mk">~</span>3.1</span><span class="t">Session 运行与恢复</span><span class="w cnt"><span class="r">−3</span> <span class="c">~1</span></span></div>
+        <div class="doc chg"><span class="n"><span class="mk">~</span>3.3</span><span class="t">Session 搜索、路由与重放<span class="was">Session 搜索与消息路由</span></span><span class="w cnt"><span class="c">title</span></span></div>
+        <div class="doc add"><span class="n"><span class="mk">+</span>3.5</span><span class="t">Session 状态模型</span><span class="w cnt">new · 8 §</span></div>
+        <div class="cat new" style="margin-left:0">+ 交付与发布 <span class="tag" style="background:#e8f6ec;color:#1a7f37">new category</span></div>
+        <div class="doc add"><span class="n"><span class="mk">+</span>7.1</span><span class="t">两阶段发布</span><span class="w cnt">new · 5 §</span></div>
+      </div>
+    </div>
+    <div class="callouts" style="padding-top:30px">
+      <div><span><b>Only the documents the change touches</b>, as a list in the main column above the first document; clicking one scrolls to it. It is simpler to build and works on a phone as it is, but it doesn't show where the new documents sit among the rest, and it scrolls away. <b>On a phone</b>, where the sidebar is a drawer, ① shows this block too: same rows, same marks.</span></div>
+      <div><span><b>With one document</b>, as in today's 3.1 card, neither shows anything new beyond the "~ 3.1" row and the strip: the sidebar marks 3.1 and leaves the rest greyed.</span></div>
+    </div>
+  </div>
+
+  <div class="needs">
+    <span><span class="ann">!</span><b>No server change.</b> The base version and the card's draft are already in the browser. A card can add a document, change one, or move it to another category, but it never removes one, and a new document goes after the last of its category (<code>applyChange</code>). The browser numbers both versions and compares them.</span>
+    <span><span class="ann">!</span><b>Card too.</b> With two or more documents, the chat card's heading lists each one ("3.1 · 3.3 · 3.5 new"), as on the 02 board ⑥.</span>
+  </div>
+</div></body></html>

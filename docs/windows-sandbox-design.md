@@ -14,7 +14,7 @@ ephemeral lifecycle of Android. [Linux sandbox design](sandbox-design.md) · [An
 | --- | --- |
 | D1 · Lifetime | One ephemeral Pod per machine. Restore the image's `clean` RAM checkpoint into a thin writable overlay on local NVMe. Reset the live machine in place. Stop discards its state. Windows has no Ceph PVC, kept storage or `sandbox_wake`. |
 | D2 · Profiles | Offer exactly one profile, `win11-dev`, the default for Windows. It selects an Orbit image pinned by digest. Users choose a profile, never a version, an image or a size. |
-| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. A Windows create takes one of the account's two places and queues under S29 when the cluster is full. |
+| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. There is no limit on how many an account runs: a create with no room queues under S29. |
 | D4 · Node | Ship on **workstation (.3)**, sharing its two KVM slots with Android. Raise `sandbox-budget` ephemeral storage **from 8 GiB to 40 GiB**. CPU and memory stay at 4 / 32 GiB. This change is required: at 8 GiB, quota refuses every Windows Pod. |
 | D5 · Interaction | Use the Linux exec operations (`run`, `attach`, `kill`, `tar-in`, `tar-out`) in PowerShell 7, plus Android's one-shot PNG capture and reset. `--seed checkout` places the checkout in `C:\work`. A live viewer, VNC and RDP are deferred to v1.1. |
 | D6 · Licensing | **Owner-only.** The image is built from Microsoft's evaluation media and rebuilt monthly. No other account gets Windows until the owner settles production licensing. See §9. |
@@ -190,9 +190,10 @@ An admitted Windows create holds `reservedCpu=2000`, `reservedMemoryMiB=8192`, `
 `reservedPods=1`. Guard every PVC operation by kind, as for Android: sweep, account deletion, orphan reconciliation and disk accounting.
 Windows rows neither consume the kept-volume limit nor recycle another sandbox.
 
-**Account admission.** Under the account transaction lock, count rows of **any** kind that hold a compute
-reservation, including queued and stopping rows. At two or more, a Windows create returns `409 SANDBOX_RUNNING_LIMIT` before writing a row.
-The administrator's largest-sandbox setting applies to Windows' 2 requested cores. Cluster pressure after admission joins S29.
+**Account admission.** A Windows create is admitted whatever the account already runs or has queued: no sandbox kind has a
+per-account running limit (owner, 2026-12-22;
+[the rule for every kind](sandbox-design.md#owner-decision-2026-12-22-no-per-account-running-limit-for-any-sandbox-kind)).
+The administrator's largest-sandbox setting applies to Windows' 2 requested cores. With no room after admission, it joins S29's queue.
 
 ```text
 create → STARTING or QUEUED
@@ -202,7 +203,7 @@ QUEUED ⇄ STARTING → SEEDING? → RUNNING ⇄ STOPPING → PURGED
 | Event | Transition and durable effect |
 | --- | --- |
 | Create or capacity retry | As Android: `STARTING`, or `QUEUED` at the call, with a deterministic run-Pod name. Skip `RESOLVING`, `PROVISIONING` and `UNPACKING`. |
-| No room | S29 unchanged: `QUOTA` on `403 exceeded quota`, `SCHEDULER` after 30 s `Unschedulable`, `BEHIND` behind an earlier request or a waiting canary. A KVM-only refusal cannot hold a Linux request behind it. |
+| No room | S29: `QUOTA` on `403 exceeded quota`, `SCHEDULER` at once with no KVM slot free (no Pod is made) or after 30 s `Unschedulable`, `BEHIND` behind an earlier request or a waiting canary. A waiting Windows request holds no Linux request behind it. |
 | Ready | After §5's checks, compare-and-set `STARTING → RUNNING`, or `→ SEEDING` when `seedRequested`. Set `hasRun`, start the TTL and open one `ManagedSandboxRun(cpu=2000)` in one transaction. |
 | Seed | The Linux `SEEDING` step with its stall allowance (120 s without a byte, 1 h cap) and its routes. The placement script differs (§8). A failed seed goes on to `RUNNING` with `seedFailure` recorded, as on Linux. |
 | Reset | Android's reversible edge: record the reset ID in `ManagedSandboxExec`, move `RUNNING → STOPPING` with **null** `stopReason`, restore `clean` in the same Pod, and return to `RUNNING` with the original TTL, run and reservations. Live commands end with `SANDBOX_RESET`. A seed is not re-applied. |
@@ -622,7 +623,7 @@ gains `kind: WINDOWS`. `sandbox_wake` and `sandbox_mount` stay Linux-only. The g
 | Readiness | `503 WINDOWS_READINESS_UNPROVEN` | "Windows sandboxes are not proven safe right now: <failed check>." |
 | A second reset | `409 WINDOWS_RESET_IN_PROGRESS` | "This Windows sandbox is already resetting." |
 | CONNECT outside the allowlist | `WINDOWS_EXEC_REFUSED` (admission) | "The sandbox does not authorize this command." |
-| Account cap, not running | `409 SANDBOX_RUNNING_LIMIT`, `409 SANDBOX_NOT_RUNNING` | Unchanged. |
+| Not running | `409 SANDBOX_NOT_RUNNING` | Unchanged. |
 
 Runner-only operations validate the kind and refuse locally before reading the checkout or spawning a job.
 Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another account still gets 404.
@@ -675,7 +676,7 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    - the canary completes;
    - the guest probes have §5's outcomes;
    - Linux and Android readiness and lifecycles still pass with Windows disabled or broken;
-   - one Windows machine beside Android, two Windows machines, the account cap, queue and cancellation;
+   - one Windows machine beside Android, two Windows machines, a third queued for a KVM slot, queue and cancellation;
    - reset racing stop, idle and TTL expiry, and every watchdog reason.
 7. **Production (W9).** Back up the profile, add `sandbox.windows`, and recreate the apiserver. Verify the live canary and the security matrix.
    Then pass one real test: `bg_run {sandbox}` running `go test` of `src/runner-go` on a seeded checkout. Also verify:

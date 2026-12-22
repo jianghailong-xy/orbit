@@ -240,6 +240,7 @@ import {
   turnStateOfWord,
   type TurnStateFacts,
 } from '../sessions/session-turn-state';
+import { runnerQueuedReasons } from '../sessions/queued-reason-sql';
 import {
   reportsSuccessWithNoEnd,
   RELEASED_SESSION_STATUSES,
@@ -2199,6 +2200,28 @@ export class RunnerApiController {
     return answer;
   }
 
+  private async queuedGateSnapshot(runnerId: string): Promise<Map<string, string | null> | undefined> {
+    try {
+      return await runnerQueuedReasons(this.prisma, runnerId);
+    } catch (error) {
+      this.logger.warn(`runner ${runnerId}: queued gates not read around this heartbeat (${(error as Error)?.message ?? error})`);
+      return undefined;
+    }
+  }
+
+  private async publishQueuedGateChanges(
+    runnerId: string,
+    before: ReadonlyMap<string, string | null>,
+  ): Promise<void> {
+    const after = await this.queuedGateSnapshot(runnerId);
+    if (!after) return;
+    for (const sessionId of new Set([...before.keys(), ...after.keys()])) {
+      if ((before.get(sessionId) ?? null) !== (after.get(sessionId) ?? null)) {
+        this.realtime.publishSessionUpdated(sessionId);
+      }
+    }
+  }
+
   // A beat the link gateway forwarded is admitted in the statement that answers it (linkHeartbeat).
   @UseGuards(RunnerAuthGuard)
   @AdmitsLinkCallItself()
@@ -2218,10 +2241,18 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    if (link?.admission) {
-      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      if (link?.admission) {
+        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+      }
+      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
     }
-    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -9334,6 +9365,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9345,6 +9377,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9454,7 +9487,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.

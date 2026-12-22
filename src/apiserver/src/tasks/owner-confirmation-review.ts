@@ -473,7 +473,12 @@ export function reviewStateAtDecision(view: OwnerConfirmationReviewView<Date> | 
  */
 export async function abandonUnansweredReviews(
   tx: Prisma.TransactionClient,
-  session: { id: string; runningBgJobs: readonly string[]; retryAt: Date | null },
+  session: {
+    id: string;
+    runningBgJobs: readonly string[];
+    runningSubagents?: readonly string[];
+    retryAt: Date | null;
+  },
 ): Promise<Array<{ taskId: string; runSessionId: string }>> {
   const open = await tx.taskOwnerConfirmationReview.findMany({
     where: {
