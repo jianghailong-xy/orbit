@@ -1431,6 +1431,9 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		if err := requireRunnerTaskAutoRunDeclaration(body); err != nil {
 			return toolResult(err.Error(), true)
 		}
+		// Standalone autoRunWhenReady: true starts automatically once created (task_start_now.go),
+		// written before the card so the preview reports that it starts running within the minute.
+		autoStarted := !startNow && applyStandaloneAutoStart(body, time.Now())
 		// The snapshot is taken at the start of the call, before the card (design §2.1): the task
 		// starts from what this session had when it asked, and the card shows the fork it will carry.
 		var fork *forkSnapshot
@@ -1441,18 +1444,13 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			}
 			body["fork"] = fork.payload()
 		}
-		declined, startAfterCreate, err := askBeforeTaskCreate(s.t, s.sessionID, body)
+		declined, err := askBeforeTaskCreate(s.t, s.sessionID, body)
 		if err != nil {
 			fork.release()
 			return toolResult(err.Error(), true)
 		} else if declined != nil {
 			fork.release()
 			return toolResult(declinedCardRefusal(taskCreateApprovalToolName, "this task", declined), false)
-		}
-		// The owner's "Create and start" does what startNow does. It is their later and explicit
-		// answer, so it takes the place of any schedule the agent proposed on the card.
-		if startAfterCreate && !startNow {
-			body["runAt"] = dueNow(time.Now())
 		}
 		s.rec.sentBody(body)
 		raw, err := s.t.createTask(s.agentID, s.sessionID, body)
@@ -1465,11 +1463,11 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("create task failed: "+err.Error()+
 				crossProjectCrossingGuidance(err), true)
 		}
-		if startNow || startAfterCreate {
+		if startNow || autoStarted {
 			started, deferred := startCreatedTask(s.t, raw)
 			by := "startNow"
 			if !startNow {
-				by = "owner"
+				by = "autoRun"
 			}
 			s.rec.setEntity(raw)
 			s.rec.startOutcome(by, started, deferred)
@@ -1522,6 +1520,9 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			}
 			if err := requireRunnerTaskAutoRunDeclaration(body); err != nil {
 				return toolResult(fmt.Sprintf("tasks[%d]: %s", i, err), true)
+			}
+			if !getBool(item, "startNow") {
+				applyStandaloneAutoStart(body, time.Now())
 			}
 			bodies = append(bodies, body)
 			if getBool(item, "forkFromSession") {
@@ -2524,30 +2525,18 @@ func askBeforeProjectCreate(t *Transport, sessionID string, body map[string]inte
 	return "", nil
 }
 
-// askBeforeTaskCreate is askBeforeCreate for a single task create, the one card whose yes can carry a
-// second choice: the owner's "Create and start" (startAfterCreate), which asks for the task to be
-// started as soon as it is written (task_start_now.go). Anything but a yes carries no start, and
-// comes back as the decision itself so both surfaces can report the SAME refusal document
-// (`declinedCardRefusal`) rather than two sentences.
-//
-// The card says that this asker acts on that choice (acceptsStartAfterCreate, beside the input, never
-// in the body the create sends). Clients offer the button, and the server takes the choice, only on a
-// card that says so — a runner that predates it would read the yes and only create the task.
-func askBeforeTaskCreate(t *Transport, sessionID string, body map[string]interface{}) (declined *ApprovalDecisionResponse, startAfterCreate bool, err error) {
-	// A task that starts when its condition holds offers no "Create and start": a start now would
-	// be a runAt beside the startWhen the card approved, which a task cannot have.
-	var extra map[string]interface{}
-	if _, conditioned := body["startWhen"]; !conditioned {
-		extra = map[string]interface{}{"acceptsStartAfterCreate": true}
-	}
-	dec, err := askCreateCard(t, sessionID, taskCreateApprovalToolName, body, extra)
+// askBeforeTaskCreate is askBeforeCreate for a single task create. The card confirms the write as
+// proposed (whether it auto-starts is already declared in the task body); there is no separate
+// "Create and start" card choice.
+func askBeforeTaskCreate(t *Transport, sessionID string, body map[string]interface{}) (declined *ApprovalDecisionResponse, err error) {
+	dec, err := askCreateCard(t, sessionID, taskCreateApprovalToolName, body, nil)
 	if err != nil || dec == nil {
-		return nil, false, err
+		return nil, err
 	}
 	if dec.Status != "ALLOWED" {
-		return dec, false, nil
+		return dec, nil
 	}
-	return nil, dec.StartAfterCreate && extra != nil, nil
+	return nil, nil
 }
 
 // declinedReason is "" for a yes, and otherwise what to hand back in place of the write.

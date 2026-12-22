@@ -104,6 +104,34 @@ The production managed-runner environment on 10.66.0.3 runs this patch. The oper
 - The first 100 GiB managed-runner PVC and the real-repository 32-checkout benchmark that proved the reflink saving are
   in [the deployment record](../../../docs/managed-runner-k3s-xfs-deployment.md).
 
+## Deployment record: node hpc (2026-12-21)
+
+The [second patch](#second-patch-no-cgroup-qos-lookup-for-rbd-nbd-volumes) runs on node `hpc` only. Node
+`workstation` (.3) still runs the image from the record above.
+
+- Image `quay.io/cephcsi/cephcsi:xfs-reflink-nbdqos-v3.18.2`: Docker image ID `sha256:bf11ab09…`, containerd manifest
+  `sha256:ab435d4b…`, built from both patches. Its archive (sha256 `f425c2d9…`) is in `/root/csi-nbdqos-20261217/`
+  on .3.
+- The image was imported into hpc's containerd by hand; it is in no registry. The kubelet's image GC deleted it once
+  while it was unused and the disk was over 85%. Both refs are pinned with
+  `k3s ctr -n k8s.io images label <ref> io.cri-containerd.pinned=pinned` so that GC leaves them alone:
+  - `quay.io/cephcsi/cephcsi:xfs-reflink-nbdqos-v3.18.2`
+  - `sha256:bf11ab09bd29cf0a5970366054b1eb50a053c375755accfcb26343dcdfe1d5d2`
+- Helm release `ceph-csi-rbd`, chart 3.18.2, both with `--reuse-values`:
+  - **revision 8** set `nodeplugin.updateStrategy=OnDelete`; that was the only change to the manifest;
+  - **revision 9** set `nodeplugin.plugin.image.tag=xfs-reflink-nbdqos-v3.18.2`; only the five cephcsi image lines
+    changed.
+  - Neither restarted a nodeplugin Pod. The provisioner Deployment rolled onto the patched image.
+- The nodeplugin DaemonSet is now **OnDelete**: a template change restarts no Pod, and a Pod picks up the template only
+  when it is deleted. hpc's plugin Pod was deleted gracefully (no `--force`) once hpc had been cordoned and no
+  `rbd-nbd` volume was left on it. Its replacement runs the patched image.
+- .3's plugin Pod was not touched and stays on the old image (`7a58e795…`) until it is next recreated. It then comes
+  back on the patched image, which is also in .3's containerd. Treat that as the nodeplugin restart warned about
+  below: first take every `rbd-nbd` volume off .3.
+- Do not run a bare `helm rollback`: it puts `RollingUpdate` back and rolls every node's plugin. To roll back hpc,
+  cordon hpc and wait until it has no `rbd-nbd` volume. Then `helm upgrade --reuse-values` with the old tag, keeping
+  `OnDelete`, and delete only hpc's plugin Pod.
+
 ## StorageClass
 
 Only the managed runner's class opts in:

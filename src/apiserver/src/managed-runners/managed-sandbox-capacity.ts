@@ -40,8 +40,9 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
  * lock on the account first. That order (account, then the sandbox row) is the only one.
  *
- * Linux creates have no per-account running cap: their submissions are lenient and queue for cluster room when the namespace's
- * ResourceQuota is full. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
+ * No sandbox kind has a per-account running cap, and none added later gets one (the owner's decisions of 2026-12-06 and
+ * 2026-12-22): a create or a wake is admitted however many the account runs, and queues when there is no room for it: the
+ * namespace's ResourceQuota is full, or, for Android and Windows, no KVM slot is free. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
  * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
  * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
  * new volume, so it is not held to the kept limit and recycles nothing. Since 2026-12-15 a volume the quota refuses
@@ -346,9 +347,6 @@ export async function createSandbox(
     await refuseWhileTurnedOff(tx, row.accountId);
     // An Android or Windows machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
     const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : null;
-    if (fixed && await tx.managedSandbox.count({ where: { accountId: row.accountId, reservedPods: { gt: 0 } } }) >= 2) {
-      refuse('SANDBOX_RUNNING_LIMIT', `Stop a sandbox before starting another ${row.kind === 'ANDROID' ? 'Android device' : 'Windows sandbox'}. The account already holds two compute reservations.`);
-    }
     const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
     const size: SandboxSize = { ...compute, diskGiB: fixed ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
