@@ -1,4 +1,3 @@
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
@@ -12,6 +11,7 @@ import {
   nextNonCleanCatchUpCount,
 } from './landing-candidate';
 import { LIVE_CANDIDATE_STATES } from './in-flight-job-states';
+import { runnersToWakeForJob } from './integration-job-runners';
 import { openCandidateLanding } from './landing-session';
 import { LANDING_WORK_SESSION_SELECT, landingWorkSession } from './landing-source-branch';
 import {
@@ -944,7 +944,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
   candidateId: string;
   landingId: string;
   prepareJobId: string;
-  wakeRunnerId: string | null;
+  wakeRunnerIds: string[];
   replayed: boolean;
 } | null> {
   const nextCandidateId = deterministicW7ReentryCandidateId(input.stageJobId);
@@ -961,7 +961,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
       candidateId: existing.id,
       landingId: existing.landingId,
       prepareJobId: existingJob?.id ?? '',
-      wakeRunnerId: null,
+      wakeRunnerIds: [],
       replayed: true,
     };
   }
@@ -1098,7 +1098,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
     candidateId: nextCandidateId,
     landingId: openedLanding.id,
     prepareJobId,
-    wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
+    wakeRunnerIds: await runnersToWakeForJob(tx, prepareJobId),
     replayed: false,
   };
 }

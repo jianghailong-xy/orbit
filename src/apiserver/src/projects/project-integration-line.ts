@@ -32,6 +32,7 @@ import {
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { baselineHoldSql } from './baseline-hold';
+import { otherRunnerClaimsJobSql } from './integration-job-runners';
 import { lineSyncHoldSql } from './line-sync-hold';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
@@ -1175,9 +1176,11 @@ async function readInFlightJobsForProjects(
       LEFT JOIN "project_promotion" p ON p."id" = j."promotion_id"
       LEFT JOIN "runner" r ON r."id" = j."runner_id"
       -- The runner the work's workspace names is the only one the claim can hand this job to (J-T2);
-      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one.
+      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one. A candidate
+      -- job another runner would claim (integration-job-runners.ts) waits for no runner.
       LEFT JOIN LATERAL (
         SELECT CASE
+                 WHEN ${otherRunnerClaimsJobSql('j', 'cb', 's')} THEN NULL
                  WHEN runner."id" IS NULL THEN 'NO_RUNNER'
                  WHEN ${runnerOfflineSql('runner')} THEN 'OFFLINE'
                  WHEN runner."status" = 'DRAINING' OR runner."heartbeat_draining" = true THEN 'DRAINING'

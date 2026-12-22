@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import {
   candidateHoldingRef,
   candidatePrepareSerialKey,
@@ -16,6 +15,7 @@ import {
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { ownerReviewResolutionFor, settleOwnerReviewItemsInTx } from './landing-owner-review';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
+import { runnersToWakeForJob } from './integration-job-runners';
 
 /**
  * Whether a landing candidate may be in front of the owner, read from the database, and what the
@@ -294,9 +294,10 @@ export async function regateWaitingCandidatesInTx(
       },
       select: { id: true },
     });
+    const prepareJobId = randomUUID();
     await tx.projectIntegrationJob.create({
       data: {
-        id: randomUUID(),
+        id: prepareJobId,
         projectId: input.projectId,
         ownerId: input.ownerId,
         codebaseId: old.codebaseId,
@@ -314,8 +315,9 @@ export async function regateWaitingCandidatesInTx(
       select: { id: true },
     });
     result.superseded.push({ candidateId: old.id, landingId: old.landingId, replacedBy: candidateId });
-    const runnerId = (await sessionMachineCheckout(tx, hostSessionId))?.runnerId ?? null;
-    if (runnerId && !result.wakeRunnerIds.includes(runnerId)) result.wakeRunnerIds.push(runnerId);
+    for (const runnerId of await runnersToWakeForJob(tx, prepareJobId)) {
+      if (!result.wakeRunnerIds.includes(runnerId)) result.wakeRunnerIds.push(runnerId);
+    }
   }
   return result;
 }

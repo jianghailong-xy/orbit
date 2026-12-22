@@ -1,4 +1,3 @@
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -70,6 +69,7 @@ import {
   declineReasonKindForWake,
 } from './landing-candidate-coordinator.producer';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import { runnersToWakeForJob } from './integration-job-runners';
 import {
   isQueuedOwnerApproval,
   needsOwnerItemDedupeKey,
@@ -1037,13 +1037,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         prepareJobId,
         candidateRef,
         policyRevision,
-        wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerIds: await runnersToWakeForJob(tx, prepareJobId),
       };
     }, loggedRetry(this.logger, 'landingCandidate.create'));
 
-    if (committed.wakeRunnerId) {
-      this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
-    }
+    for (const runnerId of committed.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
 
     return {
       candidateId: committed.candidateId,
@@ -1579,7 +1577,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     tx: Prisma.TransactionClient,
     candidate: LockedLandingCandidate,
     waited: boolean,
-  ): Promise<{ landJobId: string; wakeRunnerId: string | null }> {
+  ): Promise<{ landJobId: string; wakeRunnerIds: string[] }> {
     assertValidCandidateTransition(candidate.state, 'LANDING');
     try {
       await tx.projectLandingCandidate.update({
@@ -1651,10 +1649,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    return {
-      landJobId,
-      wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
-    };
+    return { landJobId, wakeRunnerIds: await runnersToWakeForJob(tx, landJobId) };
   }
 
   /**
@@ -1678,7 +1673,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         if (!head) return null;
         const { id, ownerId, projectId } = head.candidate;
         if (head.landJobId !== null) {
-          if (head.wakeRunnerId) this.realtime?.notifyRunnerWake(head.wakeRunnerId);
+          for (const runnerId of head.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
           this.push?.scheduleBadgeSync(ownerId);
           return { candidateId: id, landJobId: head.landJobId };
         }
@@ -1706,7 +1701,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   private async promoteQueueHead(serialKey: string, justQueuedId?: string): Promise<{
     candidate: LockedLandingCandidate;
     landJobId: string | null;
-    wakeRunnerId: string | null;
+    wakeRunnerIds: string[];
   } | 'LINE_BUSY' | null> {
     try {
       return await withTransactionRetry(this.prisma, async (tx) => {
@@ -1747,7 +1742,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             data: { state: 'AWAITING_OWNER', queuedBy: null },
             select: { id: true },
           });
-          return { candidate, landJobId: null, wakeRunnerId: null };
+          return { candidate, landJobId: null, wakeRunnerIds: [] };
         }
         return { candidate, ...await this.enterLandingInTx(tx, candidate, candidate.id !== justQueuedId) };
       }, loggedRetry(this.logger, 'landingCandidate.promoteQueueHead'));
@@ -2508,7 +2503,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           childPrepareJobId: null as string | null,
           catchUpAttempt: existingChild?.catchUpAttempt ?? parent.catchUpAttempt,
           openItemId: null as string | null,
-          wakeRunnerId: null as string | null,
+          wakeRunnerIds: [] as string[],
         };
       }
 
@@ -2565,7 +2560,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           childPrepareJobId: null,
           catchUpAttempt: parent.catchUpAttempt,
           openItemId: opened.itemId,
-          wakeRunnerId: null as string | null,
+          wakeRunnerIds: [] as string[],
         };
       }
 
@@ -2663,7 +2658,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         childPrepareJobId,
         catchUpAttempt: nextAttempt,
         openItemId: null,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerIds: await runnersToWakeForJob(tx, childPrepareJobId),
       };
     }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
 
@@ -2674,9 +2669,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           ? `smart-catchup:cycle-${committed.catchUpAttempt}`
           : 'smart-catchup:TARGET_MOVED_EXHAUSTED',
       );
-      if (committed.wakeRunnerId) {
-        this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
-      }
+      for (const runnerId of committed.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
       }

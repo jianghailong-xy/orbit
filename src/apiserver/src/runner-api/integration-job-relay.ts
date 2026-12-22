@@ -1,4 +1,3 @@
-import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -33,6 +32,12 @@ import {
   createNextCandidateGenerationAfterStageInTx,
 } from '../projects/landing-fix-handoff';
 import { baselineHoldSql } from '../projects/baseline-hold';
+import {
+  SOURCE_RUNNER_FIRST_MS,
+  jobCheckoutSql,
+  jobWorkspaceIdSql,
+  sourceRunnerFreeSql,
+} from '../projects/integration-job-runners';
 import { lineSyncDedupeKey, lineSyncHoldSql } from '../projects/line-sync-hold';
 import {
   legacyMainSyncTaskIds,
@@ -943,8 +948,16 @@ async function unresolvedUnknownPushes(
  * was refused STALE_CLAIM. Such a claim is handed to its process again under the generation it was
  * made under, by `silentClaimsOf` (J-T3a), and this statement leaves it alone.
  *
+ * WHERE IT RUNS (docs/design/parallel-landing-queue.md §3.4): in its source session's own checkout, on
+ * that session's runner — or, for PREPARE_CANDIDATE and LAND_CANDIDATE on a REMOTE codebase, in any
+ * ready checkout of the repository on any runner of the job's owner (`jobCheckoutSql`). The source
+ * session's own runner goes first while it would take the job now, for SOURCE_RUNNER_FIRST_MS, and a
+ * silent claim of either kind may be taken over from another runner. The checkout it was claimed for is
+ * written on the row (`claimed_work_dir`), so the claim handed out again (J-T3a) runs in the same one while
+ * the runner has it.
+ *
  * WHAT IT LOCKS IS THE JOB ROW, AND NOTHING ELSE (`FOR UPDATE OF c`). The candidate joins the job to
- * its source session and that session's workspace to decide WHAT may be claimed, but those rows are
+ * its source session and the checkouts that may run it to decide WHAT may be claimed, but those rows are
  * read for their committed values and are not held: a job gate must not wait on a session lock, and
  * with SKIP LOCKED it would otherwise SKIP a claimable job merely because that session happened to
  * be written at that instant. The judgement those rows feed — J-T1e, "the task's work has stopped
@@ -968,7 +981,10 @@ async function claimOne(
   alreadyTaken: string[],
   landsAutomatically: boolean,
   progressProtocol: string | null,
-  /** The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1). */
+  /**
+   * The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1), and
+   * another runner's candidate job (CANDIDATE_JOBS_CAPABILITY).
+   */
   runsSandboxSteps = false,
   /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
   mountsSandboxSteps = false,
@@ -979,11 +995,16 @@ async function claimOne(
   const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
     WITH candidate AS (
-      SELECT c."id", c."state"
+      SELECT c."id", c."state", c."codebase_id" AS "codebaseId", c."session_id" AS "sessionId",
+             ${jobWorkspaceIdSql('c', 's')} AS "workspaceId", checkout."workDir"
         FROM "project_integration_job" c
-        JOIN "session" s ON s."id" = c."session_id"
-        JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-       WHERE wm."runner_id" = ${runnerId}::uuid
+        JOIN "project_codebase" cb ON cb."id" = c."codebase_id"
+        LEFT JOIN "session" s ON s."id" = c."session_id"
+       CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'c', 'cb', 's')} checkout
+       WHERE (checkout."own"
+              OR (${runsSandboxSteps}::boolean
+                  AND NOT (c."created_at" > now() - (${SOURCE_RUNNER_FIRST_MS}::int * interval '1 millisecond')
+                           AND ${sourceRunnerFreeSql('s')})))
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -1145,6 +1166,7 @@ async function claimOne(
            "claim_generation" = j."claim_generation" + 1,
            "claim_lease_owner" = ${leaseOwner},
            "runner_id" = ${runnerId}::uuid,
+           "claimed_work_dir" = candidate."workDir",
            "claimed_at" = now(),
            "heartbeat_at" = now(),
            "started_at" = COALESCE(j."started_at", now()),
@@ -1171,15 +1193,15 @@ async function claimOne(
              THEN j."claim_generation"
              ELSE j."push_reported_generation" END,
            "updated_at" = now()
-      FROM candidate, "project_codebase" cb, "session" s
-      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-      LEFT JOIN "workspace" w ON w."id" = s."workspace_id"
+      FROM candidate
+      JOIN "project_codebase" cb ON cb."id" = candidate."codebaseId"
+      LEFT JOIN "session" s ON s."id" = candidate."sessionId"
+      LEFT JOIN "workspace" w ON w."id" = candidate."workspaceId"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."id" = candidate."id"
-       AND cb."id" = j."codebase_id"
-       AND s."id" = j."session_id"
     RETURNING
       ${HELD_CLAIM_COLUMNS},
+      candidate."workDir" AS "workDir",
       -- What the row was before this statement: RUNNING means the candidate was a silent claim and
       -- this one takes it over (J-T3). Read from the CTE the UPDATE just consumed, so the claim
       -- event's claim/takeover distinction is the statement's own fact and not a second reading of
@@ -1191,9 +1213,10 @@ async function claimOne(
 
 /**
  * The columns a `HeldClaim` is read from, over the aliases both statements that read one use: the
- * job as `j`, its codebase as `cb`, its source session as `s`, its machine as `wm`, its workspace as `w` and
- * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the
- * very command the claim itself was.
+ * job as `j`, its codebase as `cb`, its source session as `s`, its workspace as `w` (`jobWorkspaceIdSql`) and
+ * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the very
+ * command the claim itself was. Each statement adds the checkout, `workDir`, which both read from
+ * `jobCheckoutSql`.
  */
 const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."id" AS "id",
@@ -1204,7 +1227,6 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."upstream_ref" AS "upstreamRef",
       j."source_ref" AS "sourceRef",
       j."serial_key" AS "serialKey",
-      wm."work_dir" AS "workDir",
       cb."remote_name" AS "remoteName",
       cb."ref_authority" AS "refAuthority",
       s."base_sha" AS "sessionBaseSha",
@@ -1252,9 +1274,11 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
 
 /**
  * The claims this process holds and has gone silent on, to be handed to it again under the claim
- * they were made under (§2.3 J-T3a): RUNNING under this lease owner on this runner, in a checkout of
- * this runner, whose current claim §7.2 V6 reads `LEASE_EXPIRED` — and which is either a v2 claim or
- * one that has never reported since it was made.
+ * they were made under (§2.3 J-T3a): RUNNING under this lease owner on this runner, whose current claim
+ * §7.2 V6 reads `LEASE_EXPIRED` — and which is either a v2 claim or one that has never reported since it
+ * was made. In the checkout it was claimed for while the runner has it, else in the one a claim would get
+ * now. A claim made for another runner's session is not here while this runner has none: it waits to be
+ * taken over.
  *
  * WHY IT IS SAFE FOR A JOB THE RUNNER IS RUNNING. The runner starts a job its process is not
  * already running and skips one it is (`runloop.go`'s `integratingNow`, kept by job id for exactly
@@ -1288,17 +1312,17 @@ async function silentClaimsOf(
   leaseOwner: string,
 ): Promise<HeldClaim[]> {
   return prisma.$queryRaw<HeldClaim[]>(Prisma.sql`
-    SELECT ${HELD_CLAIM_COLUMNS}
+    SELECT ${HELD_CLAIM_COLUMNS},
+      checkout."workDir" AS "workDir"
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
-      JOIN "session" s ON s."id" = j."session_id"
-      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-      JOIN "workspace" w ON w."id" = s."workspace_id"
+      LEFT JOIN "session" s ON s."id" = j."session_id"
+      LEFT JOIN "workspace" w ON w."id" = ${jobWorkspaceIdSql('j', 's')}
       LEFT JOIN "task" t ON t."id" = s."task_id"
+     CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'j', 'cb', 's')} checkout
      WHERE j."state" = 'RUNNING'
        AND j."runner_id" = ${runnerId}::uuid
        AND j."claim_lease_owner" = ${leaseOwner}
-       AND wm."runner_id" = ${runnerId}::uuid
        AND COALESCE(j."heartbeat_at", j."claimed_at")
            < now() - (${INTEGRATION_CLAIM_STALE_MS}::int * interval '1 millisecond')
        AND (j."progress_protocol" = ${INTEGRATION_PROGRESS_V2_PROTOCOL}
@@ -2410,7 +2434,7 @@ export interface IntegrationResultAftermath {
    * candidate id and runner to wake for its queued `PREPARE_CANDIDATE` job.
    */
   w7ReentryCandidateId?: string | null;
-  w7ReentryWakeRunnerId?: string | null;
+  w7ReentryWakeRunnerIds?: string[];
   considerPromotionProjectId: string | null;
 }
 
@@ -4061,7 +4085,7 @@ export async function applyIntegrationJobResult(
     // applied answer that speaks for the work (its receipt state is set) is that landing too: the work
     // is on the target, and nothing was pushed because nothing was missing.
     let w7ReentryCandidateId: string | null = null;
-    let w7ReentryWakeRunnerId: string | null = null;
+    let w7ReentryWakeRunnerIds: string[] = [];
     if ((jobLanded(effectiveState) || (fullyApplied && receiptState !== null)) && job.taskId && !leftWorkBehind) {
       // Agent-First Landing §8.1 W7 re-entry: if this STAGE_TASK was queued by an author session
       // fixing a failed ProjectLandingCandidate, atomically create the next candidate generation
@@ -4094,7 +4118,7 @@ export async function applyIntegrationJobResult(
           });
           if (created) {
             w7ReentryCandidateId = created.candidateId;
-            w7ReentryWakeRunnerId = created.wakeRunnerId;
+            w7ReentryWakeRunnerIds = created.wakeRunnerIds;
           }
           break;
         }
@@ -4232,7 +4256,7 @@ export async function applyIntegrationJobResult(
               ...(!isTaskHoldingRef(job.targetRef) && job.taskId ? { stagedBranchTaskId: job.taskId } : {}),
             }
           : {}),
-        ...(w7ReentryCandidateId ? { w7ReentryCandidateId, w7ReentryWakeRunnerId } : {}),
+        ...(w7ReentryCandidateId ? { w7ReentryCandidateId, w7ReentryWakeRunnerIds } : {}),
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
         ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },
