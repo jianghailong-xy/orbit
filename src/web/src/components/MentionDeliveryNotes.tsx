@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useLocale } from '../lib/locale';
 import { Tooltip } from './ui/Tooltip';
 
 /**
@@ -27,19 +28,19 @@ export interface MentionDelivery {
 }
 
 /** What each state means to somebody reading a thread, in the fewest words that stay true. */
-const LABEL: Record<MentionDelivery['status'], string> = {
+const LABEL_KEY: Record<MentionDelivery['status'], string> = {
   // Nothing has gone wrong and nothing has arrived yet. Worth one quiet word, because a mention
   // that shows nothing at all is indistinguishable from one that was never made.
-  PENDING: 'sending…',
-  DELIVERING: 'sending…',
-  SESSION_CREATED: 'sending…',
+  PENDING: 'sessions.mentionSending',
+  DELIVERING: 'sessions.mentionSending',
+  SESSION_CREATED: 'sessions.mentionSending',
   // The strongest claim that is true: durably queued, and the agent has not read it yet.
-  QUEUED: 'queued',
+  QUEUED: 'sessions.mentionQueued',
   // Shown, quietly. "It arrived, and here is where" is the answer somebody opening a thread is
   // usually looking for, and the session link is what turns it into somewhere to go.
-  DELIVERED: 'delivered',
-  BLOCKED: 'not delivered yet',
-  DEAD: 'not delivered',
+  DELIVERED: 'sessions.mentionDelivered',
+  BLOCKED: 'sessions.mentionBlocked',
+  DEAD: 'sessions.mentionDead',
 };
 
 export function MentionDeliveryNotes({
@@ -52,6 +53,7 @@ export function MentionDeliveryNotes({
   mentions?: string[];
   agents: Array<{ id: string; name?: string | null }>;
 }) {
+  const { t } = useLocale();
   const shown = deliveries ?? [];
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
   // A comment that mentioned somebody but carries no ledger rows was written before §13.8 existed
@@ -62,9 +64,9 @@ export function MentionDeliveryNotes({
     if (!mentions?.length) return null;
     return (
       <div className="tdp-mention-deliveries">
-        <Tooltip content="This comment predates mention delivery tracking, so whether these agents received it was never recorded.">
+        <Tooltip content={t('sessions.mentionNotTrackedTooltip')}>
           <span className="tdp-mention-delivery tdp-mention-delivery-untracked">
-            delivery not tracked
+            {t('sessions.mentionNotTracked')}
           </span>
         </Tooltip>
       </div>
@@ -78,7 +80,7 @@ export function MentionDeliveryNotes({
         const detail = [delivery.requiredAction, delivery.lastError].filter(Boolean).join(' — ');
         const label = (
           <>
-            @{nameOf(delivery.workspaceId)}: {LABEL[delivery.status]}
+            @{nameOf(delivery.workspaceId)}: {t(LABEL_KEY[delivery.status])}
             {delivery.errorCode ? ` (${delivery.errorCode})` : ''}
           </>
         );

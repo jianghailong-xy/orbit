@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.json.JsonObject
@@ -127,27 +130,44 @@ object CoordinatorDeliveryLine {
     private const val MAX_SAFE_INTEGER = 9007199254740991.0
 
     /** The sentence the line says, before "Sent to the coordinator · 08:29" — the title last, so its words are never a placeholder. */
-    fun sentence(card: CoordinatorDelivery): String {
-        val counted = counts[card.kind]
-        val count = if (counted != null && card.count != null) {
-            (if (card.count == 1L) counted.first else counted.second).replaceFirst("{n}", card.count.toString())
-        } else ""
-        return sentences.getValue(card.kind)
-            .replaceFirst("{revision}", card.revision?.toString().orEmpty())
-            .replaceFirst("{count}", count)
-            .replaceFirst("{task}", card.task?.title.orEmpty())
+    fun sentence(card: CoordinatorDelivery, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val task = card.task?.title.orEmpty()
+        val revision = card.revision ?: 0L
+        val count = card.count ?: 0L
+        return when (card.kind) {
+            "EVIDENCE_SUBMITTED" -> l10n.t(Sessions.deliveryLineEvidenceSubmitted, mapOf("revision" to revision, "task" to task))
+            "EVIDENCE_MOVED_IN" -> l10n.t(Sessions.deliveryLineEvidenceMovedIn, mapOf("revision" to revision, "task" to task))
+            "DEPENDENT_READY" -> l10n.t(Sessions.deliveryLineDependentReady, mapOf("task" to task))
+            "TASK_DISPATCH_REFUSED" -> l10n.t(Sessions.deliveryLineDispatchRefused, mapOf("task" to task))
+            "PROJECT_BLOCKER_RAISED" -> l10n.t(Sessions.deliveryLineBlockerRaised, mapOf("task" to task))
+            "TASK_RUN_STOPPED" -> l10n.t(Sessions.deliveryLineRunStopped, mapOf("task" to task))
+            "CRITERION_UNLANDED" -> l10n.t(Sessions.deliveryLineCriterionUnlanded, mapOf("count" to count))
+            "ACCEPTANCE_LANDED" -> l10n.t(Sessions.deliveryLineLanded, mapOf("count" to count))
+            "ACCEPTANCE_LANDED_HELD" -> l10n.t(Sessions.deliveryLineLandedHeld, mapOf("count" to count))
+            "ACCEPTANCE_LANDED_DONE" -> l10n.t(Sessions.deliveryLineLandedDone, mapOf("count" to count))
+            "LOOKS_FINISHED" -> l10n.t(Sessions.deliveryLineLooksFinished)
+            "SETTLED_UNMERGED" -> l10n.t(Sessions.deliveryLineSettledUnmerged, mapOf("count" to count))
+            "MERGED_INTO_MAIN" -> l10n.t(Sessions.deliveryLineMerged, mapOf("count" to count))
+            "CRITERIA_APPROVED" -> l10n.t(Sessions.deliveryLineCriteriaApproved)
+            "CRITERIA_REJECTED" -> l10n.t(Sessions.deliveryLineCriteriaRejected)
+            "NOBODY_HAS_THIS" -> l10n.t(Sessions.deliveryLineNobodyHasThis, mapOf("task" to task))
+            "EVIDENCE_UNDECIDED" -> l10n.t(Sessions.deliveryLineEvidenceUndecided, mapOf("task" to task))
+            else -> ""
+        }
     }
 
     /** The sentence for a payload, or nothing for one that is no card. */
-    fun sentence(card: JsonObject): String = parse(card)?.let { sentence(it) }.orEmpty()
+    fun sentence(card: JsonObject, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = parse(card)?.let { sentence(it, l10n) }.orEmpty()
 
     /** "Sent to the coordinator · 08:29": the words and the clock every line handed to the coordinator says (`OwnerAnswerLine.line`) —
      * or "Sent to this session · 08:29" where this conversation is not the project's coordinator, on the same clock. */
-    fun sent(card: CoordinatorDelivery, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun sent(card: CoordinatorDelivery, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+             l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         val time = OwnerReview.receiptTime(card.deliveredAt, now, zone)
-        return if (card.toCoordinator) CoordinatorQueue.sentLine(time) else listOfNotNull(sentToThisSession, time).joinToString(" · ")
+        return l10n.t(if (card.toCoordinator) Sessions.ownerAnswerSent else Sessions.deliveryLineSentToSession, mapOf("time" to time))
     }
 
     /** The heading over the words, once the line is opened: what the coordinator was told, or what this session was told. */
-    fun told(card: CoordinatorDelivery): String = if (card.toCoordinator) OwnerAnswerLine.told else toldThisSession
+    fun told(card: CoordinatorDelivery, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(if (card.toCoordinator) Sessions.ownerAnswerTold else Sessions.deliveryLineSessionTold)
 }

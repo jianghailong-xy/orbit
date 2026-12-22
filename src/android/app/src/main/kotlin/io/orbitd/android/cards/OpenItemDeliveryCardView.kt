@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.LocalOrbitL10n
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.LocalOrbitColors
@@ -44,6 +45,7 @@ internal val LocalRevealItemCard = compositionLocalOf<((String) -> Boolean)?> { 
  */
 @Composable
 internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val delivery = card.source
     val key = card.key
     val tone = LocalOrbitColors.current.needsYou
@@ -68,22 +70,22 @@ internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, o
         // "Exception item · Merge conflict" — what this turn is, before what it is about.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(14.dp), tint = tone)
-            Text(OpenItemDeliveryCopy.header, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            Text(OpenItemDeliveryCopy.header(l10n), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = tone, maxLines = 1)
-            Text(OpenItemDeliveryCopy.kindLabel(delivery.text("kind")), Modifier.testTag("$key:kind").background(wash, RoundedCornerShape(50))
+            Text(OpenItemDeliveryCopy.kindLabel(delivery.text("kind"), l10n), Modifier.testTag("$key:kind").background(wash, RoundedCornerShape(50))
                 .border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
         }
         Text(delivery.text("title").orEmpty(), Modifier.testTag("$key:title"), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
         task?.let {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(OpenItemDeliveryCopy.taskLabel, style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(OpenItemDeliveryCopy.taskLabel(l10n), style = MaterialTheme.typography.bodySmall, color = secondary)
                 Text(it.text("title").orEmpty(), Modifier.weight(1f).testTag("$key:task")
                     .then(if (taskId != null) Modifier.clickable(role = Role.Button) { open("orbit-task:$taskId") } else Modifier),
                     style = MaterialTheme.typography.bodySmall, color = if (taskId != null) tint else secondary)
             }
         }
-        OpenItemDeliveryCopy.headline(delivery)?.let { Text(it, Modifier.testTag("$key:headline"), style = MaterialTheme.typography.bodyMedium) }
+        OpenItemDeliveryCopy.headline(delivery, l10n)?.let { Text(it, Modifier.testTag("$key:headline"), style = MaterialTheme.typography.bodyMedium) }
         if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SelectionContainer {
                 Column(Modifier.fillMaxWidth().background(wash, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp).testTag("$key:files"),
@@ -93,12 +95,12 @@ internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, o
                     }
                 }
             }
-            OpenItemDeliveryCopy.filesToggle(files.size, allFiles)?.let {
+            OpenItemDeliveryCopy.filesToggle(files.size, allFiles, l10n)?.let {
                 Text(it, Modifier.clickable(role = Role.Button) { allFiles = !allFiles }.testTag("$key:files-toggle"),
                     style = MaterialTheme.typography.bodySmall, color = tint)
             }
         }
-        OpenItemDeliveryCopy.landingLine(delivery)?.let { (text, landed) ->
+        OpenItemDeliveryCopy.landingLine(delivery, l10n)?.let { (text, landed) ->
             val ink = if (landed) LocalOrbitColors.current.success else secondary
             Row(Modifier.fillMaxWidth().background(wash, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp).testTag("$key:landing"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -110,25 +112,25 @@ internal fun OpenItemDeliveryCardView(card: InteractionCard, event: RunEvent?, o
         }
         // Where the reader can go: the item's own card, scrolled to in place, then the task, the run that failed and the landing.
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (cardMissing) Text(OpenItemDeliveryCopy.itemCardNotHere, Modifier.padding(vertical = 4.dp).testTag("$key:item-card-missing"),
+            if (cardMissing) Text(OpenItemDeliveryCopy.itemCardNotHere(l10n), Modifier.padding(vertical = 4.dp).testTag("$key:item-card-missing"),
                 style = MaterialTheme.typography.bodySmall, color = secondary)
-            else DeliveryLink(OpenItemDeliveryCopy.goToItemCard, "$key:item-card") {
+            else DeliveryLink(OpenItemDeliveryCopy.goToItemCard(l10n), "$key:item-card") {
                 cardMissing = reveal?.invoke(delivery.text("itemId").orEmpty()) != true
             }
-            taskId?.let { DeliveryLink(OpenItemDeliveryCopy.openTask, "$key:open-task") { open("orbit-task:$it") } }
-            sessionId?.let { DeliveryLink(OpenItemDeliveryCopy.openSession, "$key:open-session") { open("orbit-session:$it") } }
+            taskId?.let { DeliveryLink(OpenItemDeliveryCopy.openTask(l10n), "$key:open-task") { open("orbit-task:$it") } }
+            sessionId?.let { DeliveryLink(OpenItemDeliveryCopy.openSession(l10n), "$key:open-session") { open("orbit-session:$it") } }
         }
-        OpenItemDeliveryCopy.meta(event?.ts)?.let { Text(it, Modifier.testTag("$key:foot"), style = MaterialTheme.typography.labelSmall, color = secondary) }
+        OpenItemDeliveryCopy.meta(event?.ts, l10n = l10n)?.let { Text(it, Modifier.testTag("$key:foot"), style = MaterialTheme.typography.labelSmall, color = secondary) }
         // Amber, not red: the turn was handed to a session that has not confirmed it.
-        if (undelivered) Text(OpenItemDeliveryCopy.undelivered, style = MaterialTheme.typography.labelSmall, color = tone)
+        if (undelivered) Text(OpenItemDeliveryCopy.undelivered(l10n), style = MaterialTheme.typography.labelSmall, color = tone)
         // The paragraph the agent was handed, exactly as it read it, folded — and the item's id with it: the id is the agent's handle.
         Row(Modifier.clickable(role = Role.Button) { showingRaw = !showingRaw }.semantics { stateDescription = if (showingRaw) "Expanded" else "Collapsed" }
             .padding(vertical = 2.dp).testTag("$key:raw"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▸", Modifier.rotate(if (showingRaw) 90f else 0f).clearAndSetSemantics { }, style = MaterialTheme.typography.labelSmall, color = secondary)
-            Text(OpenItemDeliveryCopy.rawSummary, style = MaterialTheme.typography.labelSmall, color = secondary)
+            Text(OpenItemDeliveryCopy.rawSummary(l10n), style = MaterialTheme.typography.labelSmall, color = secondary)
         }
         if (showingRaw) Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(OpenItemDeliveryCopy.rawItemId(ObjectId.toPublic(delivery.text("itemId").orEmpty())), Modifier.testTag("$key:item-id"),
+            Text(OpenItemDeliveryCopy.rawItemId(ObjectId.toPublic(delivery.text("itemId").orEmpty()), l10n), Modifier.testTag("$key:item-id"),
                 style = MaterialTheme.typography.labelSmall, color = secondary)
             SelectionContainer {
                 Text(event?.fields?.text("text").orEmpty(), Modifier.fillMaxWidth().testTag("$key:raw-text"),

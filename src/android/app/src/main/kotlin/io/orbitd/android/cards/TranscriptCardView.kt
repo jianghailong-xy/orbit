@@ -258,14 +258,14 @@ internal fun CoordinatorDeliveryLineView(card: InteractionCard, event: RunEvent?
     val pillShape = if (phone) RoundedCornerShape(12.dp) else RoundedCornerShape(50)
     val pillBg = if (attention) orbit.needsYou.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant
     val pillBorder = if (attention) orbit.needsYou.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
-    val sentence = CoordinatorDeliveryLine.sentence(delivery)
-    val sent = CoordinatorDeliveryLine.sent(delivery)
+    val sentence = CoordinatorDeliveryLine.sentence(delivery, l10n)
+    val sent = CoordinatorDeliveryLine.sent(delivery, l10n = l10n)
     Column(Modifier.fillMaxWidth().testTag(card.key), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row((if (phone) Modifier.fillMaxWidth() else Modifier).clip(pillShape)
             .background(pillBg)
             .border(1.dp, pillBorder, pillShape)
-            .clickable(onClickLabel = CoordinatorDeliveryLine.told(delivery)) { shown = true }.padding(horizontal = 12.dp, vertical = 6.dp),
+            .clickable(onClickLabel = CoordinatorDeliveryLine.told(delivery, l10n)) { shown = true }.padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (attention) "⚠" else "→", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium,
                 color = if (attention) orbit.needsYou else tone)
@@ -301,12 +301,12 @@ private fun CoordinatorDeliveryTold(card: InteractionCard, delivery: Coordinator
             Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()).testTag("${card.key}:told"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(CoordinatorDeliveryLine.told(delivery), style = MaterialTheme.typography.titleSmall)
+                    Text(CoordinatorDeliveryLine.told(delivery, l10n), style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = close) { Text(l10n.t(Common.close)) }
                 }
-                Text(CoordinatorDeliveryLine.sentence(delivery), style = MaterialTheme.typography.labelMedium,
+                Text(CoordinatorDeliveryLine.sentence(delivery, l10n), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(CoordinatorDeliveryLine.sent(delivery), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                Text(CoordinatorDeliveryLine.sent(delivery, l10n = l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 SelectionContainer { Text(words, style = MaterialTheme.typography.bodyMedium) }
                 delivery.task?.let { task ->
                     TextButton(onClick = { close(); open("orbit-task:${task.id}") }, Modifier.testTag("${card.key}:task")) {
