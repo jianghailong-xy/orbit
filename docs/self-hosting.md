@@ -3179,12 +3179,11 @@ continuation.
 
 **What it costs.** The sweep holds the WAL of its own batches to about 250 MB an hour, so the archive and any replica
 see that much from the sweep itself. That pace is `walBytesPerHour` 250 000 000 in `run-event-ping-sweep.ts`
-(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.4 hours: that
-duration is a projection from the rehearsal, which deleted 1.45 million rows an hour at 500 MB/h, so about 0.72
-million an hour at 250 MB/h. The autovacuum that follows the deletes (heap pruning, and the entries leaving
-`run_event_pkey`, `run_event_session_id_seq_key` and `run_event_turn_id_idx`) writes about 0.7 byte for each byte
-the sweep writes, in bursts the pace does not control. Sweep and vacuum together wrote about 0.55 GB per million
-pings.
+(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.5 hours: that
+duration is from the rehearsal at this pace, which deleted 680,880 rows an hour. The autovacuum that follows the
+deletes (heap pruning, and the entries leaving `run_event_pkey`, `run_event_session_id_seq_key` and
+`run_event_turn_id_idx`) writes about 0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not
+control. Sweep and vacuum together write about 0.54 to 0.60 GB per million pings.
 
 **On disk.** The table file does not shrink. Postgres keeps the freed space and reuses it.
 
