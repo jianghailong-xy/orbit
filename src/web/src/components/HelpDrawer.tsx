@@ -6,12 +6,10 @@ import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { CloseOutlined, ExportOutlined, LeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { HELP_PATH, useHelpDrawer, type HelpTab } from '../lib/helpDrawer';
+import { HELP_PATH, useHelpDrawer } from '../lib/helpDrawer';
 import { useHelpLanguage } from '../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../lib/help/helpQueries';
 import { HelpArticlesPane } from './help/HelpArticlesPane';
-import { HelpAskPane } from './help/HelpAsk';
-import { Segmented } from './ui/Segmented';
 import { Tooltip } from './ui/Tooltip';
 import './HelpDrawer.css';
 
@@ -19,17 +17,19 @@ import './HelpDrawer.css';
 declare const __APP_VERSION__: string;
 const SERVER_VERSION = __APP_VERSION__;
 
-const TABS: { value: HelpTab; label: string }[] = [
-  { value: 'articles', label: 'Articles' },
-  { value: 'ask', label: 'Ask' },
-];
-
 /**
  * The help drawer (board docs/mocks/help-center/01-web.png ①): docked at the window's right, 380 wide, a column beside
- * the page that narrows it rather than lying over it.
+ * the page that narrows it rather than lying over it. Docs only: asking moved out into the guide's own panel
+ * (docs/mocks/guide-in-ask 04), which the articles and the search link to.
  * Drawn by each window that has it — the app shell and Settings — from the state `HelpDrawerProvider` keeps.
  */
 export function HelpDrawer() {
+  // Closed, it reads nothing: not even the language preference, which is the account's (GET /users/me) — so a page
+  // that mounts it, such as /enroll, asks the server for nothing more until it opens.
+  return useHelpDrawer().open ? <OpenHelpDrawer /> : null;
+}
+
+function OpenHelpDrawer() {
   const [row, setRow] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
@@ -38,19 +38,18 @@ export function HelpDrawer() {
   const host = top?.host;
   const navigate = useNavigate();
   const { language } = useHelpLanguage();
-  const index = useQuery({ ...helpIndexQuery(language), enabled: help.open });
-  if (!help.open) return null;
+  const index = useQuery(helpIndexQuery(language));
   const leaveTo = (path: string) => {
     help.closeHelp();
     navigate(path);
   };
-  const reading = help.tab === 'articles' && help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
+  const reading = help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
   const drawer = (
-    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Help" onClose={help.closeHelp}>
+    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Help center" onClose={help.closeHelp}>
       <header className="help-drawer-head">
-        {help.tab === 'articles' && help.slug && (
+        {help.slug && (
           <Tooltip content="All articles">
-            <button type="button" className="help-drawer-icon" aria-label="All articles" onClick={() => help.openHelp({ tab: 'articles' })}>
+            <button type="button" className="help-drawer-icon" aria-label="All articles" onClick={() => help.openHelp({ slug: null })}>
               <LeftOutlined />
             </button>
           </Tooltip>
@@ -62,8 +61,7 @@ export function HelpDrawer() {
             </button>
           </Tooltip>
         )}
-        <h2 className="help-drawer-title">Help</h2>
-        <Segmented size="small" aria-label="Help view" value={help.tab} onValueChange={help.setTab} options={TABS} />
+        <h2 className="help-drawer-title">Help center</h2>
         <Tooltip content="Open in help center">
           <button
             type="button"
@@ -81,7 +79,7 @@ export function HelpDrawer() {
         </Tooltip>
       </header>
       <div className="help-drawer-body">
-        {help.tab === 'articles' ? <HelpArticlesPane /> : <HelpAskPane query={help.query} article={help.slug} />}
+        <HelpArticlesPane />
       </div>
       <footer className="help-drawer-foot">
         <button type="button" className="help-drawer-link" onClick={() => leaveTo(HELP_PATH)}>

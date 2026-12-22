@@ -1,0 +1,142 @@
+import { guideObjectLabel } from '@orbit/shared';
+import { createPortal } from 'react-dom';
+import { useCallback, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
+import { SidePanel } from './ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { useRightSlot } from '../lib/rightSlot';
+import { useGuide } from '../lib/guide';
+import { useGuideAvailable } from '../lib/guideSwitch';
+import { useHelpDrawer } from '../lib/helpDrawer';
+import { helpAskListQuery } from '../lib/help/helpAsk';
+import { AskConversation, NewAsk } from './help/HelpAsk';
+import { QuestionRow } from '../pages/help/HelpQuestionsPage';
+import { Spinner } from './ui/Spinner';
+import { Tooltip } from './ui/Tooltip';
+import './HelpDrawer.css';
+import './GuidePanel.css';
+
+/**
+ * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide, in the same
+ * slot and frame as the help drawer — a citation opens the Help center over it, and closing that comes back. The header
+ * is the ✦ mark and "Guide", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
+ * Underneath it is the help center's Ask, unchanged: the same API, read-only.
+ * Drawn by each window that has it — the app shell, Settings, Admin and /help — from the state `GuideProvider` keeps.
+ */
+export function GuidePanel() {
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
+  const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
+  const guide = useGuide();
+  const help = useHelpDrawer();
+  const { top, below, back } = useRightSlot();
+  const host = top?.host;
+  const failure = guide.failure;
+  if (!guide.open) return null;
+  const openArticle = (slug: string) => help.openHelp({ slug });
+  const panel = (
+    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Guide" onClose={guide.closeGuide}>
+      <header className="help-drawer-head">
+        {below?.backLabel && (
+          <Tooltip content={`Back to ${below.backLabel}`}>
+            <button type="button" className="help-drawer-icon" aria-label={`Back to ${below.backLabel}`} onClick={back}>
+              <LeftOutlined />
+            </button>
+          </Tooltip>
+        )}
+        <h2 className="help-drawer-title guide-panel-title">
+          <span className="guide-mark" aria-hidden>✦</span>
+          Guide
+        </h2>
+        <Tooltip content="New conversation">
+          <button type="button" className="help-drawer-icon" aria-label="New conversation" onClick={guide.newConversation}>
+            <PlusOutlined />
+          </button>
+        </Tooltip>
+        <Tooltip content="Past conversations">
+          <button
+            type="button"
+            className="help-drawer-icon"
+            aria-label="Past conversations"
+            aria-pressed={guide.history}
+            onClick={() => guide.showHistory(!guide.history)}
+          >
+            <HistoryOutlined />
+          </button>
+        </Tooltip>
+        <Tooltip content="Close">
+          <button type="button" className="help-drawer-icon" aria-label="Close guide" onClick={guide.closeGuide}>
+            <CloseOutlined />
+          </button>
+        </Tooltip>
+      </header>
+      <div className="help-drawer-body">
+        {guide.history ? (
+          <GuideHistory onPick={guide.setGuideSession} />
+        ) : guide.askSession ? (
+          // ＋ in the header starts a new one, so the conversation needs no way back of its own.
+          <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+        ) : failure ? (
+          <div className="help-pane" role="status">
+            <p>{guideObjectLabel(failure)}</p>
+            {guide.failureError ? (
+              <>
+                <p>{guide.failureError}</p>
+                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>Try again</button>
+              </>
+            ) : 'Reading the help article…'}
+          </div>
+        ) : (
+          <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+        )}
+      </div>
+      <footer className="help-drawer-foot guide-panel-foot">
+        <span>Looking for an article?</span>
+        <button type="button" className="help-drawer-link" onClick={() => help.openHelp()}>
+          Help center ›
+        </button>
+      </footer>
+    </SidePanel>
+  );
+  return host ? createPortal(panel, host) : panel;
+}
+
+/** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */
+function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
+  const list = useQuery(helpAskListQuery());
+  const rows = list.data?.questions ?? [];
+  return (
+    <section className="help-pane" aria-label="Past conversations" data-guide-history>
+      {list.isPending ? (
+        <Spinner className="help-pane-loading" aria-busy="true" />
+      ) : rows.length === 0 ? (
+        <p className="help-pane-empty">No conversations yet.</p>
+      ) : (
+        <div className="help-questions-list guide-history-list">
+          {rows.map((row) => (
+            <QuestionRow key={row.id} row={row} onOpen={() => onPick(row.id)} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * An article's last line (board 04 ④ ④), in the help drawer and on /help: the hand-off to the guide, which opens
+ * holding the article as its context.
+ */
+export function AskTheGuideAbout({ slug }: { slug: string }) {
+  const guide = useGuide();
+  const available = useGuideAvailable();
+  if (!available) return null;
+  return (
+    <div className="guide-handoff">
+      <span>Still not sure what to do?</span>
+      <button type="button" className="guide-pill" onClick={() => guide.openGuide({ article: slug })}>
+        ✦ Ask the guide about this
+      </button>
+    </div>
+  );
+}

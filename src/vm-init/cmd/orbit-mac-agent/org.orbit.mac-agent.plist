@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- /Library/LaunchAgents/org.orbit.mac-agent.plist in the guest image: root:wheel, mode 0644. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.orbit.mac-agent</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/orbit-mac-agent</string>
+		<string>serve</string>
+		<string>--profile</string>
+		<string>macos26-dev</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>LANG</key>
+		<string>en_US.UTF-8</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+</dict>
+</plist>

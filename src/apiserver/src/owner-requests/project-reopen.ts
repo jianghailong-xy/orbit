@@ -7,6 +7,7 @@ import {
   type ProjectReopenSettledStatus,
 } from '@orbit/shared';
 import { enqueueResolutions } from './owner-request-endings';
+import { filedBySession } from './owner-request-origin';
 
 /**
  * PROJECT_REOPEN (docs/project-reopen-request-design.md §4, migration 1573): the rules with no service in them — what a
@@ -104,7 +105,7 @@ export async function settlePendingProjectReopens(
     select: { id: true, askedBySessionId: true, payload: true },
   });
   await enqueueResolutions(tx, rows.map((row) => row.id));
-  return rows.map((row) => ({
+  return rows.filter(filedBySession).map((row) => ({
     id: row.id,
     askers: [...new Set([row.askedBySessionId, ...projectReopenAskers(row.payload).map((a) => a.sessionId)])],
   }));
