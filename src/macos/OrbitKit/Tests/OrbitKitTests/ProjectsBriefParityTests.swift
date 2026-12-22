@@ -93,7 +93,7 @@ final class ProjectsBriefParityTests: XCTestCase {
                 // Name the first key that differs, so a failure says where to look.
                 for key in (expect.allKeys as? [String] ?? []).sorted() {
                     let mine = drawn[key] as AnyObject?, theirs = expect[key] as AnyObject?
-                    if mine?.isEqual(theirs) != true {
+                    if (mine as? NSObject)?.isEqual(theirs) != true {
                         XCTFail("\(c.case): \(key) drew \(String(describing: mine)), expected \(String(describing: theirs))")
                         break
                     }
