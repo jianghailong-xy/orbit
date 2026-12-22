@@ -1,20 +1,75 @@
-/* A batch of cross-project requests as one decision card (CrossingDecisionCard.tsx): the criteria
-   card's orange tone, a compact preview that opens the review, and a receipt under it once answered. */
+/* A batch of cross-project requests as one inline decision card (CrossingDecisionCard.tsx):
+   live cards stand inline in the warning tone (matching criteria-decision); answered cards fold
+   into a neutral record card that expands in place (matching answered-question-inline). */
 .crossing-decision-wrap { margin: 10px 0; }
-.crossing-decision-preview {
-  gap: 8px; padding: 14px;
-  border: 1px solid var(--warning-border); border-radius: 12px;
+.crossing-decision-wrap > .approval-card.crossing-decision {
+  margin: 0;
+  border-color: var(--warning-border);
   background: var(--bg-raised);
 }
-.crossing-decision-preview.is-answered { border-color: var(--border-subtle); opacity: 0.62; }
+.crossing-decision .approval-head.crossing-decision-head {
+  background: var(--warning-bg);
+  border-bottom-color: var(--warning-border);
+}
+.crossing-decision .approval-head .crossing-decision-icon {
+  background: var(--bg-raised);
+  border: 1px solid var(--warning-border);
+}
+.crossing-decision .approval-head .crossing-decision-badge {
+  background: var(--bg-raised);
+  border: 1px solid var(--warning-border);
+}
+.card-actions.crossing-decision-actions {
+  background: var(--bg-raised);
+  border-top-color: var(--warning-border);
+}
+.crossing-decision-inline { min-width: 0; }
+.crossing-decision-preview {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.crossing-decision-preview:focus-visible {
+  outline: 2px solid var(--orbit-focus-color);
+  outline-offset: 2px;
+}
+.crossing-decision-inline.is-open .crossing-decision-preview {
+  border-bottom-color: var(--border-subtle);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.crossing-decision-inline.is-open > .approval-card.crossing-decision.is-answered {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  background: var(--bg-raised);
+}
+.crossing-decision-inline > .approval-card.crossing-decision.is-answered[hidden] {
+  display: none;
+}
 .crossing-decision-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .crossing-decision-icon {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; border-radius: 6px;
   background: var(--warning-bg); color: var(--warning); font-size: 13px;
 }
+.crossing-decision-preview.is-answered .crossing-decision-icon {
+  background: var(--bg-hover);
+  color: var(--text-3);
+}
 .crossing-decision-title {
-  flex: 1; min-width: 0; font-weight: 700; font-size: 15px;
+  flex: 1; min-width: 0; font-weight: 600; font-size: 15px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .crossing-decision-badge {
@@ -22,45 +77,61 @@
   background: var(--warning-bg); color: var(--warning);
   font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+.crossing-decision-preview.is-answered .crossing-decision-badge {
+  background: var(--bg-hover);
+  color: var(--text-3);
+}
 .crossing-decision-summary { color: var(--text-2); font-size: 13px; line-height: 1.42; overflow-wrap: anywhere; }
 .crossing-decision-refused-note { color: var(--danger, #d4380d); font-size: 12.5px; }
 .crossing-decision-link {
-  display: flex; justify-content: space-between; margin: 2px -14px 0; padding: 10px 14px 0;
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 2px; padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
-  color: var(--accent, var(--brand)); font-size: 13.5px; font-weight: 600;
+  color: var(--brand); font-size: 13px; font-weight: 600;
 }
-.crossing-decision-receipt { margin: 8px 0 0; text-align: center; font-size: 13.5px; color: var(--text-2); }
+.crossing-decision-hide {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0; padding: 4px 14px 12px;
+  border: 0; background: var(--bg-raised);
+  color: var(--brand); font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer;
+}
+.crossing-decision-receipt {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
 .crossing-decision-verdict { color: var(--success); font-weight: 600; }
-/* The review sheet is a fixed 760px tall for long reviews; this card is a few lines, so it hugs them. */
-.review-card-dialog:has(.crossing-decision) { height: auto; max-height: min(760px, calc(100dvh - 48px)); }
-@media (max-width: 767px) {
-  .review-card-dialog:has(.crossing-decision) { height: auto; max-height: calc(100dvh - 16px); }
+.crossing-decision-body {
+  max-height: none;
+  overflow: visible;
+  padding: 10px 14px 8px;
+  background: var(--bg-raised);
 }
-.crossing-decision-body { padding: 10px 14px 4px; }
 .crossing-decision-body > p { margin: 0 0 8px; }
-.crossing-decision-waiting { color: var(--warning); font-weight: 600; font-size: 13px; }
-.crossing-decision-provenance { color: var(--text-3); font-size: 13px; }
-.crossing-decision-route { font-size: 14px; }
+.crossing-decision-provenance { color: var(--text-3); font-size: 12.5px; }
+.crossing-decision-route { font-size: 13.5px; }
 .crossing-decision-route > span { color: var(--text-3); }
-.crossing-decision-label { color: var(--text-3); font-size: 13px; font-weight: 600; margin-top: 12px !important; }
+.crossing-decision-label { color: var(--text-3); font-size: 12.5px; font-weight: 600; margin-top: 12px !important; }
 .crossing-decision-list {
   list-style: none; margin: 0 0 8px; padding: 0 12px;
-  border-radius: 12px; background: var(--bg-sunken, var(--brand-tint));
+  border-radius: 10px; background: var(--bg-sunken, var(--brand-tint));
 }
 .crossing-decision-item {
   display: flex; flex-direction: column; gap: 1px; padding: 8px 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 .crossing-decision-item:last-child { border-bottom: none; }
-.crossing-decision-item-title { font-size: 14px; overflow-wrap: anywhere; }
+.crossing-decision-item-title { font-size: 13.5px; overflow-wrap: anywhere; }
 .crossing-decision-item-crit { color: var(--text-3); font-size: 12px; }
 .crossing-decision-item-refused { color: var(--danger, #d4380d); font-size: 12px; }
 .crossing-decision-more {
   padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
-  color: var(--accent, var(--brand)); font: inherit; font-size: 14px;
+  color: var(--brand); font: inherit; font-size: 13.5px;
 }
 .crossing-decision-quote {
-  padding: 8px 10px; border-radius: 10px; background: var(--brand-tint);
+  padding: 8px 10px; border-radius: 8px; background: var(--brand-tint);
   font-size: 13px; color: var(--text-2);
 }
 .crossing-decision-note { color: var(--text-3); font-size: 12.5px; line-height: 1.45; }

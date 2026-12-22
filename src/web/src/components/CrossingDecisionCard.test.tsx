@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCrossingRow } from '../lib/attribution';
-import { CROSSING_PROVENANCE, MOVE_TASKS_APPROVE_CONSEQUENCE } from '../lib/crossingBatches';
+import { CROSSING_HIDE_DETAILS, CROSSING_LINK_ANSWERED, CROSSING_PROVENANCE, MOVE_TASKS_APPROVE_CONSEQUENCE } from '../lib/crossingBatches';
 
 /**
  * The crossing decision card as a conversation mounts it (`useCrossingDecisionCards`): one card per
@@ -185,36 +185,37 @@ async function press(label: string) {
   act(() => button(label).click());
   await settle();
 }
-function openReview() {
+function toggleAnswered() {
   const preview = document.querySelector<HTMLButtonElement>('.crossing-decision-preview')!;
   act(() => preview.click());
 }
 
 describe('the crossing decision card in a coordinator conversation', () => {
-  it('draws one card per batch, in the criteria card’s preview, with no raw ids', async () => {
+  it('draws one inline card per live batch, with no raw ids and no pop-up', async () => {
     rows = [row(1), row(2), row(3), row(4, { kind: 'FILE_TASK', subjectTask: null, title: 'File this' })];
     await mount();
-    const previews = [...document.querySelectorAll('.crossing-decision-preview')].map((p) => p.textContent);
-    expect(previews).toHaveLength(2);
-    expect(previews[0]).toContain('⇄');
-    expect(previews[0]).toContain('Move these tasks here?');
-    expect(previews[0]).toContain('move');
-    expect(previews[0]).toContain('3 tasks from Runner link v1 · for criteria 4–6');
-    expect(previews[0]).toContain('View details & act');
-    expect(previews[1]).toContain('File this task here?');
-    expect(previews[1]).toContain('file');
-    for (const preview of previews) expect(preview).not.toMatch(/Crossing\d|0195c0de|key-|2wnd/);
+    const cards = [...document.querySelectorAll('.crossing-decision-wrap > .approval-card.crossing-decision')].map((c) => c.textContent);
+    expect(cards).toHaveLength(2);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(cards[0]).toContain('⇄');
+    expect(cards[0]).toContain('Move these tasks here?');
+    expect(cards[0]).toContain('move · 3 waiting');
+    expect(cards[0]).toContain('From Runner link v1');
+    expect(cards[0]).toContain('Moved task 1');
+    expect(cards[1]).toContain('File this task here?');
+    expect(cards[1]).toContain('file · 1 waiting');
+    for (const card of cards) expect(card).not.toMatch(/Crossing\d|0195c0de|key-|2wnd/);
     // The pinned strip counts both batches, by the cards' own question.
     expect(document.querySelector('[data-pointers]')!.textContent).toBe('Move these tasks here?|File this task here?');
     // Drawn where the batch was asked: after the last event before it.
     expect(document.querySelector('[data-anchor]')!.getAttribute('data-anchor')).toBe('1');
   });
 
-  it('opens the review: provenance, from/to, rows with criteria, reason, consequence, Approve and Refuse', async () => {
+  it('shows provenance, from/to, rows with criteria, reason, consequence, Approve and Refuse inline', async () => {
     rows = [row(1), row(2), row(3), row(4), row(5)];
     await mount();
-    openReview();
     const review = text();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(review).toContain('move · 5 waiting');
     expect(review).toContain(CROSSING_PROVENANCE);
     expect(review).toContain('From Runner link v1');
@@ -233,10 +234,9 @@ describe('the crossing decision card in a coordinator conversation', () => {
     expect(button('Refuse').disabled).toBe(false);
   });
 
-  it('Approve answers a batch of task moves with ONE call to the batch door, every move with its key, then leaves the receipt', async () => {
+  it('Approve answers a batch of task moves with ONE call to the batch door, leaves a folded receipt, and unfolds in place', async () => {
     rows = [row(1), row(2), row(3)];
     await mount();
-    openReview();
     await press('Approve');
     expect(posts).toEqual([{
       path: `/sessions/${COORDINATOR}/task-moves/decision`,
@@ -250,25 +250,38 @@ describe('the crossing decision card in a coordinator conversation', () => {
       },
     }]);
     expect(posts.some((p) => p.path.includes('/handoffs/'))).toBe(false);
-    const preview = document.querySelector('.crossing-decision-preview')!;
+    const preview = document.querySelector<HTMLButtonElement>('.crossing-decision-preview')!;
+    const details = document.querySelector<HTMLElement>('.crossing-decision-inline > .approval-card.crossing-decision')!;
     expect(preview.className).toContain('is-answered');
+    expect(preview.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hidden).toBe(true);
     expect(preview.textContent).toContain('moved');
-    expect(preview.textContent).toContain('View details');
+    expect(preview.textContent).toContain(CROSSING_LINK_ANSWERED);
     expect(preview.textContent).not.toContain('View details & act');
-    expect(text()).toMatch(/Decision recorded · ✓ Approved by you at \S+/);
+    expect(preview.textContent).toMatch(/Decision recorded · ✓ Approved by you at \S+/);
     expect(document.querySelector('[data-pointers]')!.textContent).toBe('');
-    // Answered, the review says what happened: no question, no "Confirming…", no per-row state.
-    openReview();
+    // Answered, clicking expands in place (no modal dialog) and says what happened: no question,
+    // no "Confirming…", no per-row state.
+    toggleAnswered();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(preview.getAttribute('aria-expanded')).toBe('true');
+    expect(details.hidden).toBe(false);
+    expect(preview.textContent).not.toContain(CROSSING_LINK_ANSWERED);
+    expect(details.textContent).toContain(CROSSING_HIDE_DETAILS);
     expect(text()).toContain('Tasks moved here');
     expect(text()).not.toContain('Move these tasks here?');
     expect(text()).not.toContain(MOVE_TASKS_APPROVE_CONSEQUENCE);
     expect(document.querySelector('.crossing-decision-list')!.textContent).not.toMatch(/Applied|Approved/);
+    // Hide details folds it back in place.
+    await press(CROSSING_HIDE_DETAILS);
+    expect(preview.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hidden).toBe(true);
+    expect(preview.textContent).toContain(CROSSING_LINK_ANSWERED);
   });
 
   it('Refuse refuses a batch of task moves with one call too', async () => {
     rows = [row(1), row(2)];
     await mount();
-    openReview();
     await press('Refuse');
     expect(posts).toEqual([{
       path: `/sessions/${COORDINATOR}/task-moves/decision`,
@@ -289,7 +302,6 @@ describe('the crossing decision card in a coordinator conversation', () => {
     rows = [row(1), row(2), row(3)];
     fence = new Set(['Crossing2']);
     await mount();
-    openReview();
     await press('Approve');
     expect(posts).toHaveLength(1);
     expect(rows.map((r) => r.state)).toEqual(['PENDING', 'PENDING', 'PENDING']);
@@ -297,7 +309,6 @@ describe('the crossing decision card in a coordinator conversation', () => {
     expect(alert.textContent).toContain('That answer was not recorded');
     expect(alert.textContent).toContain('APPROVAL_TARGET_MISMATCH 1 of the 3 moves in this answer cannot take it');
     expect(alert.textContent).toContain('Nothing was written');
-    expect(document.querySelector('.crossing-decision-preview')!.textContent).toContain('That answer was not recorded');
     expect(text()).toContain('move · 3 waiting');
     expect(text()).not.toContain('by you');
     expect(button('Approve').disabled).toBe(false);
@@ -314,7 +325,6 @@ describe('the crossing decision card in a coordinator conversation', () => {
     rows = [row(1, { kind: 'DEPEND_ON_TASK' }), row(2, { kind: 'DEPEND_ON_TASK' })];
     await mount();
     expect(text()).toContain('Allow these dependencies?');
-    openReview();
     await press('Refuse');
     expect(posts.map((p) => p.body)).toEqual([
       { decision: 'DENY', acknowledgedCrossingKey: 'key-1' },
@@ -328,10 +338,9 @@ describe('the crossing decision card in a coordinator conversation', () => {
     rows = [row(1, { kind: 'FILE_TASK' }), row(2, { kind: 'FILE_TASK' })];
     refuse = new Set(['Crossing2']);
     await mount();
-    openReview();
     await press('Approve');
     expect(text()).toContain('That answer was not recorded TASK_LANDING the task is being landed right now');
-    expect(document.querySelector('.crossing-decision-preview')!.textContent).toContain('1 answer was not recorded');
+    expect(document.querySelector('.crossing-decision-refused-note')!.textContent).toContain('1 answer was not recorded');
     expect(rows.map((r) => r.state)).toEqual(['APPLIED', 'PENDING']);
     expect(text()).toContain('file · 1 waiting');
     expect(button('Approve').disabled).toBe(false);
@@ -368,31 +377,29 @@ describe('the crossing decision card in a coordinator conversation', () => {
       );
     });
     await settle();
-    expect(document.querySelector('.crossing-decision-preview')).toBeNull();
+    expect(document.querySelector('.crossing-decision-wrap')).toBeNull();
     expect(apiMock).not.toHaveBeenCalled();
   });
 });
 
 describe('the same card in the session that asked for the moves', () => {
-  it('is drawn from the asker’s read, naming the target project, in a session that coordinates nothing', async () => {
+  it('is drawn inline from the asker’s read, naming the target project, in a session that coordinates nothing', async () => {
     rows = [row(1), row(2), row(3), row(4, { kind: 'FILE_TASK', subjectTask: null, title: 'File this' })];
     await mount(ASKER, '');
-    const previews = [...document.querySelectorAll('.crossing-decision-preview')].map((p) => p.textContent);
+    const cards = [...document.querySelectorAll('.crossing-decision-wrap > .approval-card.crossing-decision')].map((c) => c.textContent);
     // Only the moves: a filing is drawn in the coordinator conversation alone.
-    expect(previews).toHaveLength(1);
-    expect(previews[0]).toContain('Move these tasks to Runner hardening?');
-    expect(previews[0]).toContain('3 tasks from Runner link v1 · for criteria 4–6');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain('Move these tasks to Runner hardening?');
+    expect(cards[0]).toContain('From Runner link v1');
+    expect(cards[0]).toContain('To Runner hardening');
+    expect(cards[0]).not.toContain('To this project');
     expect(document.querySelector('[data-pointers]')!.textContent).toBe('Move these tasks to Runner hardening?');
     expect(apiMock.mock.calls.map(([path]) => path)).toEqual([`/sessions/${ASKER}/task-moves`]);
-    openReview();
-    expect(text()).toContain('To Runner hardening');
-    expect(text()).not.toContain('To this project');
   });
 
   it('answers through the asker’s batch door and leaves the same receipt', async () => {
     rows = [row(1), row(2)];
     await mount(ASKER, '');
-    openReview();
     await press('Approve');
     expect(posts).toEqual([{
       path: `/sessions/${ASKER}/task-moves/decision`,

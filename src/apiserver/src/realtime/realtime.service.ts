@@ -1,6 +1,7 @@
 import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import { questionsWithCoordinator } from '../sessions/run-question';
+import { sessionQueuedReason } from '../sessions/queued-reason-sql';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
@@ -1859,6 +1860,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         archivedAt: true,
         deletedAt: true,
         cancelRequestedAt: true,
+        error: true,
         numTurns: true,
         retryAt: true,
         runtimeSessionId: true,
@@ -1935,6 +1937,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       runState,
       lifecycleState,
       filingState,
+      error: s.error ?? null,
+      numTurns: s.numTurns,
+      queuedReason: status === RunStatus.PENDING ? await sessionQueuedReason(this.prisma, s.id) : null,
       capabilities,
       // The engine it runs on (docs/provider-engine-contract.md §6.1): recorded, else derived, null
       // when nobody can tell.
