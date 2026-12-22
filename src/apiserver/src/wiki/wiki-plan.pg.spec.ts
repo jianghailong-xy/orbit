@@ -25,6 +25,8 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { HttpException, type INestApplication, Module, ValidationPipe } from '@nestjs/common';
@@ -992,8 +994,9 @@ test('an Automatic space\'s maintenance accepts and confirms its proposals itsel
   assert.equal(state.body.confirmed.version, 2);
   assert.ok(state.body.confirmed.docs.some((doc: { slug: string }) => doc.slug === 'backups'), 'the new document is in the plan in force');
   assert.equal(state.body.proposals.length, 0);
-  const build = await h.sql.query(`SELECT "version" FROM "wiki_plan_job" WHERE "space_id" = $1 AND "kind" = 'build' ORDER BY "created_at" DESC LIMIT 1`, [s.spaceId]);
+  const build = await h.sql.query(`SELECT "id", "version", "trigger", "requested_by_user_id" FROM "wiki_plan_job" WHERE "space_id" = $1 AND "kind" = 'build' ORDER BY "created_at" DESC LIMIT 1`, [s.spaceId]);
   assert.equal(build.rows[0]?.version, 2, 'its documents\' build is asked for');
+  assert.deepEqual([build.rows[0]?.trigger, build.rows[0]?.requested_by_user_id], ['maintenance', null], 'by maintenance, and in nobody\'s name');
   assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), [], 'a second call finds nothing left');
 
   // A draft the owner has not confirmed is theirs: nothing is confirmed on top of it.
@@ -1004,6 +1007,20 @@ test('an Automatic space\'s maintenance accepts and confirms its proposals itsel
   assert.deepEqual(await h.plans.acceptPendingInAutomatic(s.drafter), []);
   assert.deepEqual(await statuses(h, s.spaceId), [[1, 'superseded'], [2, 'confirmed'], [3, 'draft']]);
   assert.equal((await planState(h, s)).body.proposals.length, 1, 'it waits for the owner');
+
+  // Migration 2375 corrects a build recorded as the owner's before it, and leaves one the owner asked for later, of the same version.
+  await h.sql.query(`UPDATE "wiki_job" SET "state" = 'succeeded', "error" = NULL, "waiting_for" = NULL, "lease_owner" = NULL,
+    "lease_generation" = NULL, "lease_deadline_at" = NULL, "ended_at" = now() WHERE "id" = $1`, [s.drafter.wikiJobId]);
+  await h.sql.query(`UPDATE "wiki_plan_job" SET "trigger" = 'owner', "requested_by_user_id" = $2, "state" = 'ended', "outcome" = 'succeeded',
+    "ended_at" = now() WHERE "id" = $1`, [build.rows[0].id, s.owner.id]);
+  const later = randomUUID();
+  await h.sql.query(`INSERT INTO "wiki_plan_job" ("id", "space_id", "owner_id", "kind", "trigger", "state", "version", "requested_by_user_id", "created_at", "updated_at")
+    VALUES ($1, $2, $3, 'build', 'owner', 'queued', 2, $3, now() + interval '1 minute', now())`, [later, s.spaceId, s.owner.id]);
+  await h.sql.query(readFileSync(join(__dirname, '../../prisma/migrations/2375_wiki_plan_job_maintenance_trigger/migration.sql'), 'utf8'));
+  const by = await h.sql.query(`SELECT "id", "trigger", "requested_by_user_id" FROM "wiki_plan_job" WHERE "id" = ANY($1::uuid[])`, [[build.rows[0].id, later]]);
+  const byId = new Map(by.rows.map((one) => [one.id, [one.trigger, one.requested_by_user_id]]));
+  assert.deepEqual(byId.get(build.rows[0].id), ['maintenance', null]);
+  assert.deepEqual(byId.get(later), ['owner', s.owner.id]);
 });
 
 // ── 5. who ──────────────────────────────────────────────────────────────────────────────────────
