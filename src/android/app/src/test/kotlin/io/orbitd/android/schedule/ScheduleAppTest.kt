@@ -112,11 +112,11 @@ class ScheduleAppTest {
         val rowSeqs = listOf(10L, 20L, 30L, 40L)
         val markers = listOf(
             io.orbitd.android.core.realtime.TimelineMarker("schedule_card:c1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_CARD,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L), card.createdAt, "c1"),
+                "c1", card.createdAt, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L)),
             io.orbitd.android.core.realtime.TimelineMarker("schedule_record:$schedule:2", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RECORD,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L), record.createdAt, "$schedule:2"),
+                "$schedule:2", record.createdAt, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L)),
             io.orbitd.android.core.realtime.TimelineMarker("schedule_run_report:r1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RUN_REPORT,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(40L), run.endedAt!!, "r1"),
+                "r1", run.endedAt!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(40L)),
         )
         val placed = ScheduleInsert.place(rowSeqs, markers, inserts, hasOlder = false)
         assertEquals(listOf("schedule-run-strip-r1"), placed[-1]?.map { it.key })
@@ -143,7 +143,7 @@ class ScheduleAppTest {
         assertEquals(listOf("schedule-change-opening-$schedule", "schedule-card-c1"), inserts.map { it.key })
         val markers = listOf(
             io.orbitd.android.core.realtime.TimelineMarker("schedule_card:c1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_CARD,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L), card.createdAt, "c1"),
+                "c1", card.createdAt, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L)),
         )
         val placed = ScheduleInsert.place(listOf(10L), markers, inserts, hasOlder = false)
         assertEquals(listOf("schedule-change-opening-$schedule"), placed[-1]?.map { it.key })

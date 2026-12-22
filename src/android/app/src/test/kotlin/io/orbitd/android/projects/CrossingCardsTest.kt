@@ -199,11 +199,11 @@ class CrossingCardsTest {
         val late = batch(row("l", requestedAt = "2026-11-10T10:00:00.000Z"))
         val markers = listOf(
             io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${early.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head, early.since, early.id),
+                early.id, early.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head),
             io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${mid.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L), mid.since, mid.id),
+                mid.id, mid.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L)),
             io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${late.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
-                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(30L), late.since, late.id),
+                late.id, late.moment!!, io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(30L)),
         )
         val placed = CrossingCards.place(rowSeqs, markers, listOf(early, mid, late), hasOlder = false)
         assertEquals(listOf(early), placed[-1]); assertEquals(listOf(mid), placed[1]); assertEquals(listOf(late), placed[2])
