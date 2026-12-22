@@ -317,6 +317,22 @@ describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a rep
     expect(candidateOwnerActions(n1Candidate({ approvalQueued: true }))?.merge).toBe(false);
   });
 
+  it('a queued PASS nobody had to approve is a landing with no job yet: no Approved, no Merge or Decline, only Cancel', async () => {
+    await mount(n1Candidate({
+      state: 'LANDING', landingQueued: true, approvalQueued: false, ownerActions: null, reviewHolder: null,
+      ownerBrief: null, currentJobId: null, currentJobState: null,
+    }));
+    expect(host.querySelector('[data-approval-queued]')).toBeNull();
+    expect(host.querySelector('[data-owner-item-id]')).toBeNull();
+    expect(cardText()).not.toContain(REVIEW.APPROVED);
+    expect(cardText()).not.toContain(REVIEW.NEEDS_YOU);
+    expect(host.querySelector('.candidate-status-pill')?.textContent).toBe(COPY.NO_ACTIVE_JOB);
+    const labels = buttonLabels();
+    expect(labels).not.toContain(COPY.MERGE_INTO('main'));
+    expect(labels).not.toContain(REVIEW.DECLINE_ELLIPSIS);
+    expect(labels.some((label) => label.startsWith('Cancel'))).toBe(true);
+  });
+
   it('a Merge the server queues turns into the queued line at once, never a press that did nothing', async () => {
     await mount(n1Candidate());
     apiMock.mockImplementation(async (path: string) => {
