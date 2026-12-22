@@ -4089,6 +4089,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2351_owner_account_integrations',
       '2352_owner_account_drive_files',
       '2353_owner_account_drive_activity',
+      // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
+      // a judgment, a verification or an acceptance object, and it adds no trigger.
+      '2356_account_invite',
       // 2360 adds three columns to `session`, `task`, `project` and `schedule` (two nullable, one with a constant default)
       // and one to `conversation_turn`, each person's a key to `user`, and a BEFORE INSERT trigger on the four that fills
       // the two people. 2361 fills them on the rows there were, writing those two columns of `task` and nothing else of

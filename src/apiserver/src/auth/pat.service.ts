@@ -5,7 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type AccountRole, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { sha256 } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -115,6 +115,8 @@ export interface PatGrant {
   userId: string;
   /** The account it was issued in, when that is not the person's own (docs/team-design.md §3.1). */
   accountId?: string;
+  /** With `accountId`: the person's role there now, not the one they held when the token was issued. */
+  role?: AccountRole;
   email: string;
   scopes: string[];
   workspaceIds: string[];
@@ -239,14 +241,15 @@ export class PatService {
     if (row.expiresAt && row.expiresAt.getTime() <= now.getTime()) return null;
     const userId = row.createdById ?? row.ownerId;
     if (this.disabled?.has(userId)) throw accountDisabled();
-    if (userId !== row.ownerId && !(await this.memberships?.has(userId, row.ownerId))) return null;
+    const role = userId === row.ownerId ? undefined : await this.memberships?.role(userId, row.ownerId);
+    if (userId !== row.ownerId && !role) return null;
     if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
       void this.recordUse(row.id, now, seen).catch(() => undefined);
     }
     return {
       tokenId: row.id,
       userId,
-      ...(userId !== row.ownerId && { accountId: row.ownerId }),
+      ...(userId !== row.ownerId && { accountId: row.ownerId, role }),
       email: (row.createdBy ?? row.owner.user!).email,
       scopes: currentScopeNames(row.scopes),
       workspaceIds: row.workspaceIds,

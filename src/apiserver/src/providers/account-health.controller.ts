@@ -8,6 +8,7 @@ import { AccountHealthService } from './account-health.service';
 import { accountRowLine } from './account-health-copy';
 import { accountSubjectNames } from './account-health-subject';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /** One blocked account as the owner surface reads it (docs/routing-account-health-design.md §8, item 2). */
 export interface AccountHealthBlockView {
@@ -42,6 +43,7 @@ export interface AccountHealthBlockView {
  * Cool-downs and suspect accounts show nothing (§8, item 2), so they are not listed.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('account-health')
 export class AccountHealthController {
   constructor(private readonly health: AccountHealthService, private readonly prisma: PrismaService) {}

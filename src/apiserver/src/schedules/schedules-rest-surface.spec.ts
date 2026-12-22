@@ -104,15 +104,15 @@ test('(b) Create, Allow and Decline are closed to tokens and refuse an acting se
     assert.deepEqual(patDeclaration(reflector, fn, SchedulesController), { kind: 'FORBIDDEN', reason: 'OWNER_INTERACTIVE' });
   }
   // A request carrying an acting session is that session, whatever credential carried it.
-  const user = { ownerId: '00000000-0000-7000-8000-000000000001', actorId: '00000000-0000-7000-8000-000000000001', email: 'x', credential: { kind: 'LOGIN' as const } };
+  const user = { ownerId: '00000000-0000-7000-8000-000000000001', actorId: '00000000-0000-7000-8000-000000000001', role: 'MEMBER' as const, email: 'x', credential: { kind: 'LOGIN' as const } };
   const sessionId = '00000000-0000-7000-8000-000000000002';
   assert.deepEqual(scheduleActorOf(user, { headers: { 'x-orbit-session-id': sessionId } }), {
-    kind: 'SESSION', ownerId: user.ownerId, sessionId,
+    kind: 'SESSION', ownerId: user.ownerId, sessionId, role: 'MEMBER',
   });
   assert.deepEqual(scheduleActorOf({ ...user, credential: { kind: 'PAT', tokenId: 't', scopes: [], workspaceIds: [] } }, { headers: {} }), {
-    kind: 'PAT', ownerId: user.ownerId, actorId: user.actorId,
+    kind: 'PAT', ownerId: user.ownerId, actorId: user.actorId, role: 'MEMBER',
   });
-  assert.deepEqual(scheduleActorOf(user, { headers: {} }), { kind: 'OWNER', ownerId: user.ownerId, actorId: user.actorId });
+  assert.deepEqual(scheduleActorOf(user, { headers: {} }), { kind: 'OWNER', ownerId: user.ownerId, actorId: user.actorId, role: 'MEMBER' });
 });
 
 test('(c) nothing under /runner answers a card, and orbit mcp has no tool that does', () => {

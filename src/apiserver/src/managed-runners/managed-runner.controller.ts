@@ -8,6 +8,7 @@ import { ManagedRunnerUpdateNowDto, ManagedRunnerWriteDto } from './dto';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import { ManagedRunnerService } from './managed-runner.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * The authenticated owner's managed runner (docs/managed-runner-design.md, "Server and three client
@@ -17,6 +18,7 @@ import { Reads } from '../auth/owner-actor-reads.decorator';
  * from its body or written. Accepted writes answer 202 with the mapping's status.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('managed-runner')
 export class ManagedRunnerController {
   constructor(private readonly managed: ManagedRunnerService) {}

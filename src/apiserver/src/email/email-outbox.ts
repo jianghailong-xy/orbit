@@ -2,7 +2,9 @@ import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } f
 import type { Prisma } from '@prisma/client';
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { PrismaService } from '../prisma/prisma.service';
+import { decryptSecret } from '../providers/provider-crypto';
 import { uuidToBase62 } from '@orbit/shared';
+import { renderAccountInviteEmail } from './account-invite-email.template';
 import { EmailSettingsService, inviteQueued, publicOrigin, readEmailSettings, welcomeQueued, type EmailChannel } from './email-settings.service';
 import { sendViaResend } from './resend.client';
 import { ownerNameOf, renderSessionInviteEmail } from './session-invite-email.template';
@@ -19,13 +21,17 @@ import { firstNameOf, renderWelcomeEmail, type RenderedEmail, type WelcomeSignIn
  * same Idempotency-Key, and Resend answers the next try with the first result instead of a second email.
  *
  * A SESSION_INVITE row (migration 0618, owner decision D7 = A) is written with a session guest's new invitation
- * (`enqueueSessionInvite`); `UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id)` keeps it to one per person and
+ * (`enqueueSessionInvite`); `UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id, invite_id)` keeps it to one per person and
  * session, so inviting again, after a Remove too, sends nothing more.
+ *
+ * An ACCOUNT_INVITE row (migration 2356) is written with an invitation to a team (`enqueueAccountInvite`), one per
+ * invitation. It names the invitation in place of a user, since the person invited may have no account yet.
  */
 
 export const WELCOME = 'WELCOME';
 export const SESSION_INVITE = 'SESSION_INVITE';
-/** What a SESSION_INVITE row SKIPPED at send time says: the invitation ended, or the session went to the Trash, first. */
+export const ACCOUNT_INVITE = 'ACCOUNT_INVITE';
+/** What an invitation's row SKIPPED at send time says: the invitation ended, or its session went to the Trash, first. */
 export const INVITE_NO_LONGER_LIVE = 'The invitation ended before the email was sent.';
 export const EMAIL_SENT_ACTIVITY = 'EMAIL_SENT';
 export const EMAIL_FAILED_ACTIVITY = 'EMAIL_FAILED';
@@ -37,7 +43,8 @@ export const EMAIL_OUTBOX_POLL_MS = 15_000;
 const CLAIM_TX_TIMEOUT_MS = 60_000;
 
 /** The Idempotency-Key of one attempt (resend.client.ts says why `keyAttempt` is in it). */
-export function idempotencyKey(row: { id: string; kind: string; userId: string; generation: number; keyAttempt: number }): string {
+export function idempotencyKey(row: { id: string; kind: string; userId: string | null; generation: number; keyAttempt: number }): string {
+  if (row.kind === ACCOUNT_INVITE) return `account-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
   if (row.kind === SESSION_INVITE) return `session-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
   return `welcome/${row.userId}/${row.generation}/${row.keyAttempt}`;
 }
@@ -81,12 +88,29 @@ export async function enqueueSessionInvite(
     ON CONFLICT DO NOTHING`;
 }
 
+/**
+ * Writes a team invitation's row inside the transaction that writes the invitation: PENDING when the channel is on,
+ * SKIPPED otherwise. Answers which.
+ */
+export async function enqueueAccountInvite(
+  tx: Prisma.TransactionClient,
+  invite: { id: string; email: string; invitedById: string },
+): Promise<'PENDING' | 'SKIPPED'> {
+  const status = inviteQueued(await readEmailSettings(tx)) ? 'PENDING' : 'SKIPPED';
+  await tx.emailOutbox.create({
+    data: { kind: ACCOUNT_INVITE, inviteId: invite.id, toAddress: invite.email, createdById: invite.invitedById, status },
+  });
+  return status;
+}
+
 /** The row a claim locks. */
 interface ClaimedRow {
   id: string;
   kind: string;
-  userId: string;
+  /** Null for an ACCOUNT_INVITE row, which names its invitation instead. */
+  userId: string | null;
   sessionId: string | null;
+  inviteId: string | null;
   toAddress: string;
   createdById: string | null;
   attempts: number;
@@ -170,7 +194,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction(
       async (tx) => {
         const [row] = await tx.$queryRaw<ClaimedRow[]>`
-          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
+          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
                  "attempts", "generation", "key_attempt" AS "keyAttempt"
           FROM "email_outbox"
           WHERE "status" = 'PENDING' AND "next_attempt_at" <= ${now}
@@ -179,7 +203,9 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
           FOR UPDATE SKIP LOCKED`;
         if (!row) return false;
 
-        const mail = row.kind === SESSION_INVITE ? await this.renderInvite(tx, row) : await this.renderWelcome(tx, row);
+        const mail = row.kind === SESSION_INVITE ? await this.renderInvite(tx, row)
+          : row.kind === ACCOUNT_INVITE ? await this.renderAccountInvite(tx, row, now)
+            : await this.renderWelcome(tx, row);
         if (!mail) {
           // The invitation ended (Remove, Leave) or the session went to the Trash before the email went out.
           await tx.emailOutbox.update({
@@ -201,7 +227,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
             data: { status: 'SENT', sentAt: now, lastAttemptAt: now, lastError: null, providerMessageId: result.id || null },
           });
           await tx.activity.create({
-            data: { actorId: null, type: EMAIL_SENT_ACTIVITY, payload: { kind: row.kind, userId: row.userId, ...sessionOf(row), to: row.toAddress, providerMessageId: result.id } },
+            data: { actorId: null, type: EMAIL_SENT_ACTIVITY, payload: { kind: row.kind, userId: row.userId, ...subjectOf(row), to: row.toAddress, providerMessageId: result.id } },
           });
           return true;
         }
@@ -209,8 +235,8 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
         const attempts = row.attempts + 1;
         const final = result.outcome === 'FAILED' || attempts >= MAX_ATTEMPTS;
         if (result.outcome === 'RETRY' && (result.status === 401 || result.status === 403)) {
-          const what = row.kind === SESSION_INVITE ? 'session invitation email' : 'welcome email';
-          this.log.error(`Resend refused the ${what} to user ${row.userId}: ${result.error} — check the API key and the From domain on Admin → Email`);
+          const what = row.kind === SESSION_INVITE ? 'session invitation email' : row.kind === ACCOUNT_INVITE ? 'team invitation email' : 'welcome email';
+          this.log.error(`Resend refused the ${what} ${row.inviteId ? `of invitation ${row.inviteId}` : `to user ${row.userId}`}: ${result.error} — check the API key and the From domain on Admin → Email`);
         }
         await tx.emailOutbox.update({
           where: { id: row.id },
@@ -226,7 +252,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
         });
         if (final) {
           await tx.activity.create({
-            data: { actorId: null, type: EMAIL_FAILED_ACTIVITY, payload: { kind: row.kind, userId: row.userId, ...sessionOf(row), to: row.toAddress, attempts, error: result.error } },
+            data: { actorId: null, type: EMAIL_FAILED_ACTIVITY, payload: { kind: row.kind, userId: row.userId, ...subjectOf(row), to: row.toAddress, attempts, error: result.error } },
           });
         }
         return true;
@@ -237,7 +263,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
 
   /** The welcome email of the row's account, as it reads now. */
   private async renderWelcome(tx: Prisma.TransactionClient, row: ClaimedRow): Promise<RenderedEmail> {
-    const user = await tx.user.findUnique({ where: { id: row.userId }, select: { name: true, passwordHash: true } });
+    const user = await tx.user.findUnique({ where: { id: row.userId! }, select: { name: true, passwordHash: true } });
     const admin = row.createdById
       ? await tx.user.findUnique({ where: { id: row.createdById }, select: { name: true, email: true } })
       : null;
@@ -262,7 +288,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
    */
   private async renderInvite(tx: Prisma.TransactionClient, row: ClaimedRow): Promise<RenderedEmail | null> {
     const invitation = await tx.sessionGuest.findFirst({
-      where: { sessionId: row.sessionId!, userId: row.userId, removedAt: null, session: { deletedAt: null } },
+      where: { sessionId: row.sessionId!, userId: row.userId!, removedAt: null, session: { deletedAt: null } },
       select: { session: { select: { title: true, owner: { select: { name: true, user: { select: { email: true } } } } } } },
     });
     if (!invitation) return null;
@@ -276,11 +302,36 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       sessionPublicId: uuidToBase62(row.sessionId!),
     });
   }
+
+  /**
+   * The team invitation email, with the team's and the inviter's names as they read now; null once the invitation was
+   * accepted, revoked or ran out, so nothing is sent.
+   */
+  private async renderAccountInvite(tx: Prisma.TransactionClient, row: ClaimedRow, now: Date): Promise<RenderedEmail | null> {
+    const invite = await tx.accountInvite.findFirst({
+      where: { id: row.inviteId!, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+      select: {
+        role: true, tokenEnc: true, expiresAt: true,
+        account: { select: { name: true } },
+        invitedBy: { select: { name: true, email: true } },
+      },
+    });
+    if (!invite?.invitedBy) return null;
+    return renderAccountInviteEmail({
+      inviterName: ownerNameOf(invite.invitedBy),
+      teamName: invite.account.name,
+      role: invite.role,
+      email: row.toAddress,
+      expiresAt: invite.expiresAt,
+      origin: publicOrigin(),
+      token: decryptSecret(invite.tokenEnc),
+    });
+  }
 }
 
-/** The session an activity row names, for a SESSION_INVITE row. */
-function sessionOf(row: ClaimedRow): { sessionId?: string } {
-  return row.sessionId ? { sessionId: row.sessionId } : {};
+/** The session or the invitation an activity row names, for a row that has one. */
+function subjectOf(row: ClaimedRow): { sessionId?: string; inviteId?: string } {
+  return { ...(row.sessionId && { sessionId: row.sessionId }), ...(row.inviteId && { inviteId: row.inviteId }) };
 }
 
 /**

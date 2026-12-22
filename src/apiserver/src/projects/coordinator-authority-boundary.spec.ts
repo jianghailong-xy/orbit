@@ -89,7 +89,7 @@ async function ownerFromMintedCredential() {
     query: {},
   };
   await new JwtAuthGuard(jwt, {} as never).canActivate(httpContext(request));
-  assert.deepEqual(request.user, { ownerId: OWNER, actorId: OWNER, email: 'owner@example.test', credential: { kind: 'LOGIN' } });
+  assert.deepEqual(request.user, { ownerId: OWNER, actorId: OWNER, role: 'OWNER', email: 'owner@example.test', credential: { kind: 'LOGIN' } });
   return request.user as { ownerId: string; actorId: string; email: string };
 }
 

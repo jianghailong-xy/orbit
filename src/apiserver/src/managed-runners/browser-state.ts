@@ -39,6 +39,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { loginStateOf } from '../runners/login-state';
 import { MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from './managed-runner-browser-gate';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * The managed runner browser's state and Clear saved logins (docs/runner-browser-design.md §5, §6; P4 = the runner's
@@ -316,6 +317,7 @@ export class ManagedRunnerBrowserService {
 }
 
 @UseGuards(ManagedRunnerBrowserEnabledGuard, JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('runners/:id/browser')
 export class ManagedRunnerBrowserController {
   constructor(private readonly browser: ManagedRunnerBrowserService) {}

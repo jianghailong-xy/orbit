@@ -7,8 +7,10 @@ import { AttachMachineDto, PatchMachineDto, ReorderMachinesDto, ResolveWorkspace
 import { WorkspaceMachinesService } from './workspace-machines.service';
 import { WorkspacesService } from './workspaces.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('workspaces')
 export class WorkspaceMachinesController {
   constructor(

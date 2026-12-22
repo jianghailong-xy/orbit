@@ -12,6 +12,7 @@ import { FeishuAppService } from './feishu-app.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuOwnerService } from './feishu-owner.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Settings → Integrations → Feishu (docs/feishu-bot-design.md §4.1, §10): the account's own Feishu (Lark) app.
@@ -24,6 +25,7 @@ import { Reads } from '../auth/owner-actor-reads.decorator';
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('ACCOUNT')
+@TeamRole('ADMIN')
 @Controller('integrations/feishu')
 export class FeishuController {
   constructor(

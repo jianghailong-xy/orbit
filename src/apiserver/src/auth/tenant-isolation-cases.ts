@@ -128,6 +128,10 @@ export interface Tenant {
   joinedSharedPoolId: string;
   /** An account that exists and is in none of the account's pools, to be added to one. */
   inviteeEmail: string;
+  /** Somebody in the account, as the member routes name them: in a person's own account, themselves. */
+  teamMemberId: string;
+  /** An invitation to the account that nobody has answered. */
+  teamInviteId: string;
   sharedPoolKeyId: string;
   /** Somebody else in the shared pool (neither A nor B). */
   sharedPoolPersonId: string;
@@ -686,6 +690,11 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.sharedPoolId, userId: of.sharedPoolPersonId } }),
     nested: ['userId'],
   },
+
+  // ── a team's members and invitations ─────────────────────────────────────────────────────────
+  'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
+  'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
+  'DELETE /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId } }) },
 
   // ── runners ──────────────────────────────────────────────────────────────────────────────────
   'GET /runners/device/:userCode': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },

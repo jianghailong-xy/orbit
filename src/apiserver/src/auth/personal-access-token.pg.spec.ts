@@ -301,6 +301,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     assert.deepEqual(pat.user, {
       ownerId: owner.id,
       actorId: owner.id,
+      role: 'OWNER',
       email: owner.email,
       credential: {
         kind: 'PAT',
@@ -313,12 +314,13 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     assert.deepEqual((await present(guard, theirs.token)).user, {
       ownerId: other.id,
       actorId: other.id,
+      role: 'OWNER',
       email: other.email,
       credential: { kind: 'PAT', tokenId: theirs.id, scopes: ['projects:read'], workspaceIds: [] },
     });
     const signedIn = await present(guard, await login());
     assert.equal(signedIn.status, 200);
-    assert.deepEqual(signedIn.user, { ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } });
+    assert.deepEqual(signedIn.user, { ownerId: owner.id, actorId: owner.id, role: 'OWNER', email: owner.email, credential: { kind: 'LOGIN' } });
   });
 
   await t.test('(4) a revoked token is 401 with the body of a token that never existed; revoking twice changes nothing', async () => {

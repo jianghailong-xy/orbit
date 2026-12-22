@@ -32,6 +32,7 @@ import { ProjectAttributionService } from '../projects/project-attribution.servi
 import { requireExplicitCompletionCriterion } from './task-completion-criterion-gate';
 import { TasksService } from './tasks.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole, teamRoleRefusal } from '../auth/team-role';
 
 @UseGuards(JwtAuthGuard)
 @Controller('tasks')
@@ -312,12 +313,17 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { mentions: 'workspace' } } })
   @Post(':id/comments')
+  @TeamRole('VIEWER')
   @Reads('actorId', 'ownerId')
   addComment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: CreateTaskCommentDto,
   ) {
+    // A viewer comments and starts nothing (docs/team-design.md §4), and a mention hands the agent it names a message.
+    if (user.role === 'VIEWER' && dto.mentions?.length) {
+      throw teamRoleRefusal(user.role, 'MEMBER', 'A viewer can comment but cannot mention an agent: a mention starts its work');
+    }
     return this.tasks.addComment(user.ownerId, id, dto, { type: CreatorType.USER, id: user.actorId });
   }
 

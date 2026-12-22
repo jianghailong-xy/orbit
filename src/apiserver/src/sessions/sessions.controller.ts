@@ -80,6 +80,7 @@ import {
   type StreamedEvent,
 } from './session-stream';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Settings › Translation (reply-translation.ts): how far back a cursor'd connect looks for replies
@@ -568,6 +569,7 @@ export class SessionsController {
   // text) gets its diff. No-op for a non-live session — see requestDiffRefresh.
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/diff/refresh')
+  @TeamRole('MEMBER')
   @Reads('ownerId')
   refreshDiff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.requestDiffRefresh(user.ownerId, id);

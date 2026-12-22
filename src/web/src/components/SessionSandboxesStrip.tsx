@@ -1,3 +1,4 @@
+import { STRIPS_KEEP_MS } from '../lib/useStripsHeld';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
@@ -47,6 +48,7 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
     queryKey: sessionSandboxesKey(sessionId),
     queryFn: () => listSandboxes(sessionId),
     enabled,
+    gcTime: STRIPS_KEEP_MS,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
     // A stop or a wake takes seconds: read again soon while any sandbox is between states; never re-poll a 404.
     refetchInterval: (q) => {

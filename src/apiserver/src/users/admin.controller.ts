@@ -21,6 +21,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { GoogleLoginService } from '../auth/google-login.service';
 import { Impersonation, USER_IMPERSONATED_ACTIVITY } from '../auth/impersonation';
+import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { PatService } from '../auth/pat.service';
@@ -200,6 +201,7 @@ export class AdminController {
       const admins = await this.prisma.user.count({ where: ENABLED_ADMINS });
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
+    await refuseLastTeamOwner(this.prisma, id);
     if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
       if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);

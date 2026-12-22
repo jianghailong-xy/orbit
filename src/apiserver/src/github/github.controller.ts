@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { githubCallbackUrl } from './github-app-config.service';
 import { GithubConnectionService } from './github-connection.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /** The cookie that ties a connection in flight to the browser that started it; the flow keeps only its sha256. */
 export const GITHUB_BINDING_COOKIE = 'orbit_github_flow';
@@ -32,6 +33,7 @@ function bindingsOf(header: string | undefined): string[] {
  * cloned from.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('integrations/github')
 export class GithubController {
   constructor(private readonly connections: GithubConnectionService) {}
