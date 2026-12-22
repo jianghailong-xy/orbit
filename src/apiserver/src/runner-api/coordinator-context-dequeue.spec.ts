@@ -160,7 +160,7 @@ for (const kind of ['message', 'steer'] as const) {
     assert.deepEqual(
       (sessionReads[0] as { select: { coordinatorForProject: unknown } }).select
         .coordinatorForProject,
-      { select: { id: true, owner: { select: { user: { select: { preferences: true } } } } } },
+      { select: { id: true, responsible: { select: { preferences: true } }, owner: { select: { user: { select: { preferences: true } } } } } },
     );
     assert.equal(
       (sessionReads[0] as { select: { titleBeforeProjectManagement: unknown } }).select

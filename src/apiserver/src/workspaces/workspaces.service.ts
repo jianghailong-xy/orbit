@@ -294,23 +294,24 @@ export class WorkspacesService {
     };
   }
 
-  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto) {
+  /** `actorId`: the member who would start the session, whose permission mode it would open in. */
+  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto, actorId = ownerId) {
     const workspace = await this.prisma.workspace.findFirst({
       where: { id, ownerId, ...VISIBLE_WORKSPACE },
       include: { machines: activeMachines },
     });
     if (!workspace) throw new NotFoundException('workspace not found');
-    return this.machinePlacement(ownerId, workspace, dto, true);
+    return this.machinePlacement(ownerId, workspace, dto, true, actorId);
   }
 
   private async machinePlacement(
-    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean,
+    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean, actorId = ownerId,
   ) {
     if (!workspace.enabled) throw new ForbiddenException('workspace is disabled');
-    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+    const person = await this.prisma.user.findUnique({ where: { id: actorId }, select: { preferences: true } });
     const input: SessionStartInput = {
       ownerId, workspace, dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
-      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(owner),
+      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(person),
     };
     const deps = this.sessions.engineProviderDeps();
     if (multiMachineReads()) {

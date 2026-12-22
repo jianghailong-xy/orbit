@@ -317,6 +317,9 @@ const CORE_TRIGGERS_AFTER: Readonly<Record<string, readonly string[]>> = {
     'session_open_list_epoch_insert',
     'session_open_list_epoch_update',
     'session_opencode_runner_claim_guard',
+    // 2360's: a personal account's session is its one person's, and a team's is answered for by its requester. A
+    // SIBLING change, as 2362's `session_visibility_changed` below is.
+    'session_people_default',
     // 2304's: PI claims and inbox acquisitions require the request's and the persisted heartbeat's
     // declarations, as 0426's and 2227's do for Cursor CLI and Grok Build. Another SIBLING change.
     'session_pi_runner_acquisition_guard',
@@ -337,6 +340,8 @@ const CORE_TRIGGERS_AFTER: Readonly<Record<string, readonly string[]>> = {
     'session_source_freeze_guard',
     'session_superseded_task_guard',
     'session_superseded_task_revive_guard',
+    // 2362's: a change to who may see a team's session is announced to the open streams.
+    'session_visibility_changed',
     // 0476's: a session is a wiki chat for its whole life or never; the column is written by the
     // chat's create alone. Another SIBLING change.
     'session_wiki_chat_space_guard',
@@ -359,7 +364,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
   // `task` carries 24; naming all of them here would restate the inventory rather than check it.
   // What matters for it is the same two properties, stated directly.
   const core = TRIGGER_WRITE_SOURCES.filter((entry) => CENSUS_TABLES.includes(entry.table));
-  assert.equal(core.length, 72,
+  assert.equal(core.length, 76,
     'these four tables carried 43 triggers before 0224, 40 after it, 39 once 0226 removed '
     + '`failure_successor_task_binding_immutable` from `task`, 38 once 0227 removed '
     + '`task_executable_plan_bind` with the EXECUTABLE acceptance runtime, 35 once 0228 '
@@ -397,7 +402,9 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + 'which lets a Grok Build session be claimed only by a runner and a request that declare Grok, and 71 once 2246 '
     + 'added `session_schedule_chat_guard` to `session`, which refuses a write that would make a session the Scheduled '
     + 'page chat or not, and 72 once 2304 added `session_pi_runner_acquisition_guard` to `session`, which lets a Pi '
-    + 'session be claimed only by a runner and a request that declare Pi');
+    + 'session be claimed only by a runner and a request that declare Pi, and 76 once 2360 and 2362 added '
+    + '`*_people_default` and `*_visibility_changed` to `session` and `task`, which name the people of a personal '
+    + 'account\'s work and announce a change to who may see a team\'s');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');
   // Every one of them installed BEFORE 0207 is still here. Derived from the inventory's own
@@ -426,15 +433,18 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
       'session_help_ask_guard',
       'session_listed_at_settle',
       'session_open_list_epoch_delete', 'session_open_list_epoch_insert', 'session_open_list_epoch_update',
+      'session_people_default',
       'session_pi_runner_acquisition_guard',
       'session_request_asker_stopped', 'session_request_recipient_ended', 'session_schedule_chat_guard',
       'session_source_freeze_guard',
+      'session_visibility_changed',
       'session_wiki_chat_space_guard',
       'session_zz_phase',
       'task_fork_guard',
       'task_list_task_count_delete', 'task_list_task_count_insert', 'task_list_task_count_relist',
       'task_open_list_epoch_delete', 'task_open_list_epoch_insert', 'task_open_list_epoch_update',
-      'task_owner_confirmation_review_reviewer_ended', 'task_progress_epoch_advance'],
+      'task_owner_confirmation_review_reviewer_ended', 'task_people_default', 'task_progress_epoch_advance',
+      'task_visibility_changed'],
     'the only triggers here newer than 0207 are the ones a later migration installed and kept — '
     + '0220\'s `run_event_ingestion_provenance_guard`, 0231\'s `session_source_freeze_guard`, '
     + '0271\'s `task_progress_epoch_advance`, 0280\'s three `task_list_task_count_*` and 0282\'s '
@@ -448,7 +458,8 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + '0484\'s nine `open_list_epoch_*` triggers and `conversation_turn_evidence_review_deadline`, '
     + 'and 0615\'s `task_fork_guard`, and 0850\'s `session_help_ask_guard`, and 1060\'s `condition_ended_with_task`, '
     + 'and 1434\'s `session_listed_at_settle` and 1611\'s `session_zz_phase`, and 2227\'s '
-    + '`session_grok_runner_acquisition_guard`, and 2246\'s `session_schedule_chat_guard`. '
+    + '`session_grok_runner_acquisition_guard`, and 2246\'s `session_schedule_chat_guard`, and the '
+    + '`*_people_default` of 2360 and `*_visibility_changed` of 2362. '
     + '0212\'s `failure_successor_task_binding_immutable` was another, and 0226 removed it',
   );
   assert.ok(

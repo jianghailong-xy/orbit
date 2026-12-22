@@ -145,6 +145,8 @@ export interface DriveChatCreateOptions {
    * their own does (Rule 5). Never the Drive-chat workspace, which is read as not there.
    */
   onWorkspace?: string;
+  /** The member whose chat it is. */
+  requestedById?: string;
 }
 
 @Injectable()
@@ -240,6 +242,7 @@ export class DriveChat {
     } as CreateSessionDto;
     const session = await this.sessions.create(ownerId, dto, {
       credential,
+      requestedById: options.requestedById,
       openedBy: 'DRIVE_CHAT',
       openingSenderClient: senderClient,
       // DriveSyncFix opens a chat with Orbit's own English diagnostic prompt via `onWorkspace`; never translate it.

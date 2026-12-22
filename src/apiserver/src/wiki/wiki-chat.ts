@@ -112,6 +112,8 @@ export class WikiChat {
     credential?: AuthCredential,
     /** The app the person opened it from (Session.openingSenderClient): first in the runner's queue. */
     senderClient?: TurnSenderClient,
+    /** The member whose chat it is. */
+    requestedById?: string,
   ): Promise<WikiChatCreateAnswer> {
     refuseActingSession(actingSessionId, 'making a wiki chat');
     const input = (body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
@@ -163,6 +165,7 @@ export class WikiChat {
     } as CreateSessionDto;
     const session = await this.sessions.create(ownerId, dto, {
       credential,
+      requestedById,
       openedBy: 'WIKI_CHAT',
       openingSenderClient: senderClient,
       translate: true,

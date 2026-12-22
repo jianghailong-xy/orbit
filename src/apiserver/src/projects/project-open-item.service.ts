@@ -235,6 +235,7 @@ import {
   readDoneState,
   supersedeStaleDoneRequest,
 } from './project-done-request';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionHeldSql } from '../common/session-release';
 import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL, isInFlightJobState } from './in-flight-job-states';
 
@@ -1452,7 +1453,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...WORK_PREFERENCES,
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1515,7 +1516,7 @@ export class ProjectOpenItemService {
           assignedAt: now,
           // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner.user?.preferences) * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(preferencesHolderOf(project)?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },

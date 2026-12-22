@@ -37,19 +37,19 @@ export class DriveChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('syncs/:id/fix')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   fixSync(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: { mode?: string } | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<DriveSyncFixAnswer> {
-    return this.syncFix.fix(user.ownerId, id, body, actingSession(request.headers), user.credential);
+    return this.syncFix.fix(user.ownerId, id, body, actingSession(request.headers), user.credential, user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'attachmentIds')) body: unknown,
@@ -65,7 +65,7 @@ export class DriveChatController {
     if (typeof attachmentIds === 'string' && attachmentIds.trim() === '') {
       throw new BadRequestException('attachmentIds is a list of the ids of files the owner uploaded, and a blank one names none');
     }
-    return this.chats.create(user.ownerId, body, actingSession(request.headers), user.credential, {},
+    return this.chats.create(user.ownerId, body, actingSession(request.headers), user.credential, { requestedById: user.actorId },
       senderClientOfHeaders(user.credential, request.headers));
   }
 

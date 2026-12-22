@@ -14,10 +14,10 @@
 --                      sender's, the platform's) and for one written before this file, when only the account's own
 --                      person could send
 --   work_people_default(), on INSERT into the four
---                      fills what the statement left out: in a person's own account that person asked for it, and the
---                      requester answers for it. So a personal account's work always has its person, whoever inserts it:
---                      an apiserver of the release before, still serving during the hand-over, included. In a team there
---                      is nobody to assume, so a row that names no one is PRIVATE to no one rather than shown to all.
+--                      a personal account's work is its one person's, whatever the statement said and whoever sent it: an
+--                      apiserver of the release before, still serving during the hand-over, included. In a team the
+--                      requester answers for it unless the statement names someone, and there is nobody to assume, so a
+--                      row that names no one is PRIVATE to no one rather than shown to all.
 -- 2361 fills the rows already there.
 --
 -- A deleted person leaves the work in place with nobody named (ON DELETE SET NULL). The four keys to "user" are taken
@@ -43,13 +43,12 @@
 CREATE TYPE "work_visibility" AS ENUM ('PRIVATE', 'TEAM');
 
 CREATE FUNCTION "work_people_default"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  own UUID;
 BEGIN
-  IF NEW."requested_by_id" IS NULL THEN
-    SELECT "id" INTO NEW."requested_by_id" FROM "user" WHERE "id" = NEW."owner_id";
-  END IF;
-  IF NEW."responsible_id" IS NULL THEN
-    NEW."responsible_id" := NEW."requested_by_id";
-  END IF;
+  SELECT "id" INTO own FROM "user" WHERE "id" = NEW."owner_id";
+  NEW."requested_by_id" := COALESCE(own, NEW."requested_by_id");
+  NEW."responsible_id" := COALESCE(own, NEW."responsible_id", NEW."requested_by_id");
   RETURN NEW;
 END
 $$;
@@ -98,13 +97,13 @@ BEGIN
         ADD CONSTRAINT "conversation_turn_sent_by_id_fkey" FOREIGN KEY ("sent_by_id") REFERENCES "user" ("id")
           ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;
       CREATE TRIGGER "session_people_default" BEFORE INSERT ON "session"
-        FOR EACH ROW WHEN (NEW."requested_by_id" IS NULL OR NEW."responsible_id" IS NULL) EXECUTE FUNCTION "work_people_default"();
+        FOR EACH ROW EXECUTE FUNCTION "work_people_default"();
       CREATE TRIGGER "project_people_default" BEFORE INSERT ON "project"
-        FOR EACH ROW WHEN (NEW."requested_by_id" IS NULL OR NEW."responsible_id" IS NULL) EXECUTE FUNCTION "work_people_default"();
+        FOR EACH ROW EXECUTE FUNCTION "work_people_default"();
       CREATE TRIGGER "task_people_default" BEFORE INSERT ON "task"
-        FOR EACH ROW WHEN (NEW."requested_by_id" IS NULL OR NEW."responsible_id" IS NULL) EXECUTE FUNCTION "work_people_default"();
+        FOR EACH ROW EXECUTE FUNCTION "work_people_default"();
       CREATE TRIGGER "schedule_people_default" BEFORE INSERT ON "schedule"
-        FOR EACH ROW WHEN (NEW."requested_by_id" IS NULL OR NEW."responsible_id" IS NULL) EXECUTE FUNCTION "work_people_default"();
+        FOR EACH ROW EXECUTE FUNCTION "work_people_default"();
       EXIT;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;

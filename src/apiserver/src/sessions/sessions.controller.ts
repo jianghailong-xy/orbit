@@ -131,7 +131,7 @@ export class SessionsController {
     },
   })
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
@@ -148,6 +148,7 @@ export class SessionsController {
       // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, goes
       // first in the runner's queue, and over a full runner's limit, as Run now would (run-now.ts).
       {
+        requestedById: user.actorId,
         credential: user.credential,
         translate: true,
         ownerSent: true,
@@ -176,7 +177,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   importSession(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
@@ -186,7 +187,7 @@ export class SessionsController {
       claudeSessionId: dto.claudeSessionId,
       workspaceId: dto.workspaceId,
       title: dto.title,
-    });
+    }, { requestedById: user.actorId });
   }
 
   /**
@@ -199,13 +200,13 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import-batch')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   importBatch(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
     dto: { workspaceId: string; transcripts: Array<{ claudeSessionId: string; title?: string }> },
   ) {
-    return this.sessions.importBatch(user.ownerId, dto);
+    return this.sessions.importBatch(user.ownerId, dto, { requestedById: user.actorId });
   }
 
   /** How many of a workspace's sessions arrived as imported transcripts. Declared before the
@@ -584,7 +585,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   turn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -596,6 +597,7 @@ export class SessionsController {
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
     return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
       listed: true,
@@ -606,7 +608,7 @@ export class SessionsController {
    * explicit NEXT_TURN can never be silently interpreted by an old server as auto-steer. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/current-work-routing')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   routedTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -618,6 +620,7 @@ export class SessionsController {
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
     return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
       listed: true,
@@ -707,7 +710,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' }, body: { stopSessionId: 'session' } } })
   @Post(':id/resume')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resume(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -723,6 +726,7 @@ export class SessionsController {
       routeToCurrentRun: true,
       credential: user.credential,
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       listed: true,
     });

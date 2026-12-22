@@ -46,7 +46,7 @@ export class WikiChatController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/chats')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -69,7 +69,7 @@ export class WikiChatController {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
     return this.chats.create(user.ownerId, id, body, actingSession(request.headers), user.credential,
-      senderClientOfHeaders(user.credential, request.headers));
+      senderClientOfHeaders(user.credential, request.headers), user.actorId);
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })

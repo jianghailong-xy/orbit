@@ -43,6 +43,7 @@ import {
   type Session,
   SessionDispatchOrigin,
   SessionRunSource,
+  type WorkVisibility,
 } from '@prisma/client';
 import { appendBackgroundWakeContext, isBackgroundWakeTurn } from '../runner-api/background-job-wake';
 import { appendScheduledWakeupContext, endWakeupLoop, readSessionWakeups } from '../runner-api/scheduled-wakeup';
@@ -247,6 +248,7 @@ import {
 } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
+import { askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
@@ -1355,6 +1357,15 @@ export class SessionsService {
     ownerId: string,
     dto: CreateSessionDto,
     opts?: {
+      /**
+       * The person this session is for (docs/team-design.md §5): whoever is asking, or for one Orbit opens, whoever
+       * answers for what it is opened from (auth/work-people.ts). Every door passes it, except that a session executing a
+       * task is for the task's person. Absent, it is the account's own person, whom only a personal account has: a team's
+       * session that names nobody is refused by the database.
+       */
+      requestedById?: string;
+      /** Who may see it (docs/team-design.md §7.1). PRIVATE unless Orbit opens it for the whole team. Never a caller's word. */
+      visibility?: WorkVisibility;
       source?: string;
       batch?: { id: string; maxConcurrent: number };
       /** Spawn-tree membership. Independent of `batch`: a tree is open-ended and
@@ -1648,11 +1659,16 @@ export class SessionsService {
     // session that was really running the account's mode.
     // Only looked up when the caller named no mode: the web/native composers always send one,
     // so the common path stays at the query count it had before this moved off the workspace.
+    const person = opts?.requestedById
+      ?? (dto.taskId
+        ? personOf(await this.prisma.task.findFirst({ where: { id: dto.taskId, ownerId }, select: WORK_PEOPLE }))
+        : undefined)
+      ?? ownerId;
     const accountPermissionMode = dto.permissionMode
       ? undefined
       : opts?.unnamedPermissionMode ?? accountDefaultPermissionMode(
           await this.prisma.user.findUnique({
-            where: { id: ownerId },
+            where: { id: person },
             select: { preferences: true },
           }),
         );
@@ -1671,7 +1687,7 @@ export class SessionsService {
     // explicit *Default*, and it must not be overwritten by a remembered pick.
     const accountEffort =
       dto.effort === undefined
-        ? await this.resolveDefaultEffort(ownerId, dto.workspaceId)
+        ? await this.resolveDefaultEffort(ownerId, dto.workspaceId, person)
         : undefined;
     const workspaceScope: Prisma.WorkspaceWhereInput = driveChat ? { deletedAt: null } : VISIBLE_WORKSPACE;
     const workspace = dto.workspaceId ? await this.prisma.workspace.findFirst({
@@ -1911,7 +1927,9 @@ export class SessionsService {
         rootSessionId: opts?.tree?.rootSessionId ?? null,
         spawnDepth: opts?.tree?.depth ?? 0,
         parentSessionId: opts?.parentSessionId ?? null,
-        creatorId: ownerId,
+        creatorId: person,
+        requestedById: person,
+        ...(opts?.visibility ? { visibility: opts.visibility } : {}),
         ownerId,
         openingSenderClient: opts?.openingSenderClient?.client ?? null,
         // SR28: the SOURCE selector is frozen by THIS statement, not a follow-up UPDATE. The
@@ -2221,7 +2239,7 @@ export class SessionsService {
    * turn in the same statement, so delivery hands them over with the words as it does a later message's. Locks: the
    * workspace (15) FOR SHARE, the session (30) it inserts, the turn and the attachment rows it links (60).
    */
-  private async writeChat<S extends { id: string }>(
+  private async writeChat<S extends { id: string } & Parameters<typeof openingSenderOf>[0]>(
     workspaceId: string,
     content: string,
     chat: {
@@ -2249,6 +2267,7 @@ export class SessionsService {
         kind: 'message',
         content,
         clientTurnId: chat.clientTurnId,
+        ...openingSenderOf(session),
         sendIntent: 'NEXT_TURN',
         ...(chat.wikiContext ? { wikiContext: chat.wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(chat.driveContext ? { driveContext: chat.driveContext as unknown as Prisma.InputJsonValue } : {}),
@@ -2325,6 +2344,7 @@ export class SessionsService {
           kind: 'shell',
           content: created.prompt,
           clientTurnId: SessionsService.initialTurnClientId(created.id),
+          ...openingSenderOf(created),
         });
       }
       if (opening.attachmentsAlone) await this.ensurePromptSeeded(tx, created);
@@ -2380,11 +2400,14 @@ export class SessionsService {
     opts?: {
       /** The runner that called this import (CLI door) — the transcript lives on its disk. */
       assignedRunnerId?: string;
+      /** The person it is for — see `create`'s own. */
+      requestedById?: string;
     },
   ) {
     if (!SessionsService.CLAUDE_SESSION_ID_RE.test(dto.claudeSessionId)) {
       throw new BadRequestException('claudeSessionId must be a UUID');
     }
+    const person = opts?.requestedById ?? ownerId;
     // The reporting runner already has the transcript. Without one, use the primary AUTO machine.
     const runnerId = opts?.assignedRunnerId;
     const onThisMachine = runnerId ? ' on this machine' : '';
@@ -2450,11 +2473,11 @@ export class SessionsService {
     const assignedRunnerId = machine.runnerId;
     const accountPermissionMode = accountDefaultPermissionMode(
       await this.prisma.user.findUnique({
-        where: { id: ownerId },
+        where: { id: person },
         select: { preferences: true },
       }),
     );
-    const accountEffort = await this.resolveDefaultEffort(ownerId, dto.workspaceId);
+    const accountEffort = await this.resolveDefaultEffort(ownerId, dto.workspaceId, person);
     const title = dto.title ?? importPlaceholderTitle(dto.claudeSessionId);
     const enableWorktree = workspace.enableWorktree;
     const branch = enableWorktree ? makeBranchName(title) : null;
@@ -2519,7 +2542,8 @@ export class SessionsService {
             workspaceId: workspace.id,
             assignedRunnerId,
             workspaceMachineId: machine.id,
-            creatorId: ownerId,
+            creatorId: person,
+            requestedById: person,
             ownerId,
           },
         });
@@ -2558,6 +2582,7 @@ export class SessionsService {
       workspaceId: string;
       transcripts: Array<{ claudeSessionId: string; title?: string }>;
     },
+    opts?: { requestedById?: string },
   ) {
     const items = dto?.transcripts ?? [];
     if (!dto?.workspaceId) throw new BadRequestException('pick a workspace to import into');
@@ -2583,7 +2608,7 @@ export class SessionsService {
           // user remembers instead of two hundred rows of "Imported session 4e453ab7". The runner
           // rewrites it from the transcript itself once the replay lands, either way.
           title: item?.title,
-        });
+        }, opts);
         sessionIds.push(session.id);
       } catch (err) {
         skipped.push({
@@ -2888,11 +2913,12 @@ export class SessionsService {
         permissionMode: true,
         actualPermissionMode: true,
         engine: true,
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...SESSION_ASKER,
+        ...WORK_PREFERENCES,
       },
     });
     if (!parent) throw new NotFoundException('parent session not found');
-    if (!parent.workspaceId || !orchestrationEnabled(parent.owner.user)) {
+    if (!parent.workspaceId || !orchestrationEnabled(preferencesHolderOf(parent))) {
       // Only the account owner turns orchestration on: a person's switch, never the caller's.
       throw sessionRefusal('ORCHESTRATION_DISABLED', 'orchestration is not enabled for this account', {
         resources: [{ type: 'SESSION', id: parentSessionId }],
@@ -3031,7 +3057,8 @@ export class SessionsService {
     // effort, else the owner's account default). create() normalizes it for the selected runtime
     // model. Without this the child's effort is empty, so a codex child falls back to the
     // runner's codex config default — which can be invalid for its model → 400 on the first turn.
-    const effort = await this.resolveDefaultEffort(ownerId, workspaceId);
+    const person = askerOf(parent);
+    const effort = await this.resolveDefaultEffort(ownerId, workspaceId, person);
     const created = await this.create(
       ownerId,
       // An explicit provider is the child's binding; create() checks the caller can dispatch it.
@@ -3054,6 +3081,7 @@ export class SessionsService {
         // Orchestrated children appear in Open like any other session; the
         // parentSessionId link is what marks them as spawned/orchestrated.
         parentSessionId,
+        requestedById: person,
         // Named neither, the child starts on its parent's pair, not the target workspace's seed
         // (docs/workspace-default-model-design.md §2.1).
         anchor: parentAnchor,
@@ -3116,14 +3144,13 @@ export class SessionsService {
       permissionMode: string | null;
       actualPermissionMode: string | null;
       engine: string | null;
-      owner: { user: { preferences: unknown } | null };
-    },
+    } & Parameters<typeof preferencesHolderOf<{ preferences: unknown }>>[0],
     dto: { permissionMode?: string; engine?: string; provider?: string; model?: string },
     workspaceId: string | undefined,
     anchor: () => Promise<AnchorSeed | null>,
   ): Promise<string | undefined> {
     // R3: judged by the mode the parent is actually running in, not its stored intent.
-    const starter = { mode: runningPermissionMode(parent, parent.owner.user), engine: parent.engine };
+    const starter = { mode: runningPermissionMode(parent, preferencesHolderOf(parent)), engine: parent.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return undefined;
     const engine = await this.engineOfStart(ownerId, { ...dto, workspaceId, anchor });
     if (dto.permissionMode) {
@@ -3166,14 +3193,14 @@ export class SessionsService {
     if (!actingSessionId || !UUID_SHAPE.test(actingSessionId)) return;
     const acting = await this.prisma.session.findFirst({
       where: { id: actingSessionId, ownerId },
-      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } } },
+      select: { permissionMode: true, actualPermissionMode: true, engine: true, ...WORK_PREFERENCES },
     });
     if (!acting) return;
     // R3: the mode the acting session is actually running in.
-    const starter = { mode: runningPermissionMode(acting, acting.owner.user), engine: acting.engine };
+    const starter = { mode: runningPermissionMode(acting, preferencesHolderOf(acting)), engine: acting.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return;
     const engine = await this.engineOfStart(ownerId, target);
-    const mode = target.permissionMode ?? modeOfNoneNamed(acting.owner.user, engine);
+    const mode = target.permissionMode ?? modeOfNoneNamed(preferencesHolderOf(acting), engine);
     if (isWiderThanStarter(starter, mode, engine)) throw widerModeRefusal(starter.mode, mode, engine, next);
   }
 
@@ -3328,7 +3355,7 @@ export class SessionsService {
   /** The effort a normal new session under this workspace would inherit: the workspace's own effort if
    *  set, else the owner's account default (UserPreferences.defaultEffort). create() normalizes
    *  it per provider. Returns undefined only when neither is set. */
-  private async resolveDefaultEffort(ownerId: string, workspaceId?: string): Promise<string | undefined> {
+  private async resolveDefaultEffort(ownerId: string, workspaceId?: string, person = ownerId): Promise<string | undefined> {
     if (workspaceId) {
       const workspace = await this.prisma.workspace.findFirst({
         where: { id: workspaceId, ownerId, deletedAt: null },
@@ -3338,7 +3365,7 @@ export class SessionsService {
       if (workspace && workspace.effort !== null) return workspace.effort;
     }
     const user = await this.prisma.user.findUnique({
-      where: { id: ownerId },
+      where: { id: person },
       select: { preferences: true },
     });
     const prefs = (user?.preferences ?? {}) as { defaultEffort?: string };
@@ -6462,6 +6489,7 @@ export class SessionsService {
         ownerId: true,
         mergeRecovery: true,
         sessionKind: true,
+        ...WORK_PEOPLE,
       },
     });
     if (!parent) throw new NotFoundException('session not found');
@@ -6499,7 +6527,7 @@ export class SessionsService {
       },
       // It works in the repair worktree the runner made for the recovery (recovery.repairWorktree), so a
       // worktree and branch of its own would only be left behind empty, reading as abandoned work.
-      { source: 'merge-repair', parentSessionId: parent.id, noWorktree: true },
+      { source: 'merge-repair', parentSessionId: parent.id, requestedById: personOf(parent), noWorktree: true },
     );
     return created;
   }
@@ -8115,13 +8143,14 @@ export class SessionsService {
    */
   private async insertHeldOpeningLocked(
     tx: Prisma.TransactionClient,
-    session: { id: string; prompt: string },
+    session: { id: string; prompt: string } & Parameters<typeof openingSenderOf>[0],
     from: TranslationLanguage,
   ): Promise<ConversationTurn> {
     return this.insertTurnLocked(tx, session.id, {
       kind: 'message',
       content: session.prompt,
       clientTurnId: SessionsService.initialTurnClientId(session.id),
+      ...openingSenderOf(session),
       ...heldTurnColumns(session.prompt, from),
     });
   }
@@ -8169,7 +8198,8 @@ export class SessionsService {
    */
   private async ensurePromptSeeded(
     tx: Prisma.TransactionClient,
-    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string },
+    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string }
+      & Parameters<typeof openingSenderOf>[0],
     excludedAttachmentIds: readonly string[] = [],
     externalSender?: ExternalTurnSender,
   ) {
@@ -8198,6 +8228,7 @@ export class SessionsService {
       kind: 'message',
       content: session.prompt,
       clientTurnId: SessionsService.initialTurnClientId(session.id),
+      ...openingSenderOf(session),
       ...externalSenderColumns(externalSender),
     });
     // Link any compose-page uploads (scoped to the session, still turn-less) to the seed
@@ -8218,7 +8249,7 @@ export class SessionsService {
    * transaction as the turn, so no runner can take the turn without them.
    */
   private async seedOpeningTurn(
-    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string },
+    session: Parameters<SessionsService['ensurePromptSeeded']>[1],
     externalSender?: ExternalTurnSender,
   ) {
     await withTransactionRetry(this.prisma, async (tx) => {
@@ -8404,6 +8435,8 @@ export class SessionsService {
       sendIntent?: SessionTurnIntent;
       targetTurnId?: string;
       senderSessionId?: string;
+      /** The member who sent it (migration 2360). */
+      sentById?: string;
       /** Who outside Orbit sent it (migration 0502), as `externalSenderColumns` writes it. */
       externalSenderSource?: string;
       externalSenderId?: string;
@@ -8757,6 +8790,11 @@ export class SessionsService {
        * door leaves it unset, which is what keeps a session busy with those where its owner left it.
        */
       listed?: boolean;
+      /**
+       * The member who sent this turn (`conversation_turn.sent_by_id`, docs/team-design.md §5.1): the request's own person
+       * at every door a person speaks at. An option of this call and never a field of `dto`. Written on a NEW turn only.
+       */
+      sentById?: string;
     },
   ) {
     assertPromptSize(dto.content, 'message');
@@ -9088,6 +9126,7 @@ export class SessionsService {
         ...(steerTarget ? { sendIntent: 'CURRENT_WORK' } : intent ? { sendIntent: intent } : {}),
         ...(targetTurnId ? { targetTurnId } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...externalSenderColumns(opts?.externalSender),
         ...senderClientColumns(opts?.senderClient),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
@@ -12302,7 +12341,7 @@ export class SessionsService {
     dto: SessionResumeDto,
     taskId: string | null,
     workspaceId: string | null,
-    opts?: { routeToCurrentRun?: boolean; translate?: boolean; listed?: boolean },
+    opts?: { routeToCurrentRun?: boolean; translate?: boolean; listed?: boolean; sentById?: string },
   ): Promise<SessionResumeAnswer> {
     if (taskId !== null) {
       // `NOT: { id }` is belt-and-braces — every path here arrives with THIS row terminal, so it
@@ -12359,7 +12398,7 @@ export class SessionsService {
           // attachment with a sentence about ids. Both are worse than the structured refusal this
           // door has always given, which at least names the run to open and re-send in.
           if (dto.attachmentIds?.length) throw inTheWay();
-          const delivered = await this.createTurn(ownerId, holder.id, dto, { translate: opts?.translate, listed: opts?.listed });
+          const delivered = await this.createTurn(ownerId, holder.id, dto, { translate: opts?.translate, listed: opts?.listed, sentById: opts?.sentById });
           return {
             ...delivered,
             revived: false as const,
@@ -12451,6 +12490,8 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The member who sent the turn — see `createTurn`'s own. Carried onto both branches. */
+      sentById?: string;
       /**
        * This request is a PERSON saying something now — the HTTP resume door, and only that one.
        *
@@ -12589,6 +12630,7 @@ export class SessionsService {
         fence: opts?.fence,
         participateSendTransaction: opts?.participateSendTransaction,
         senderSessionId: opts?.senderSessionId,
+        sentById: opts?.sentById,
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
         onTurnWritten: opts?.onTurnWritten,
@@ -12909,6 +12951,7 @@ export class SessionsService {
         requestFingerprint,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...senderClientColumns(opts?.senderClient),
         ...externalSenderColumns(opts?.externalSender),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
@@ -13530,7 +13573,7 @@ export class SessionsService {
             },
           },
           // The account-level permission default, which replaced the per-workspace one.
-          owner: { select: { user: { select: { preferences: true } } } },
+          ...WORK_PREFERENCES,
           // A scheduled run's level, which holds its Claude engine in Auto (claimPermissionMode).
           scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         },
@@ -13594,7 +13637,7 @@ export class SessionsService {
       }
       const requestedPermissionMode =
         (dto.permissionMode as PermissionMode | undefined) ??
-        resolvePermissionMode(session.permissionMode, session.owner.user);
+        resolvePermissionMode(session.permissionMode, preferencesHolderOf(session));
       // What the engine is told; the row keeps requestedPermissionMode, the intent. As a claim hands it: the intent, but
       // for the substitutions that are not predictions (claim-permission-mode.ts), each logged here and carried on the
       // control turn for the mode change it causes. A model whose catalogue row lists no Auto is told Auto all the same.

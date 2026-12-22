@@ -19,13 +19,13 @@ export class WorkspaceMachinesController {
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/resolve-machine')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resolveMachine(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ResolveWorkspaceMachineDto,
   ) {
-    return this.workspaces.resolveMachine(user.ownerId, id, dto);
+    return this.workspaces.resolveMachine(user.ownerId, id, dto, user.actorId);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })

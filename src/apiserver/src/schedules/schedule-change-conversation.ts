@@ -75,7 +75,7 @@ export class ScheduleChangeConversations {
         user.ownerId,
         open,
         { clientTurnId: randomUUID(), content: text.trim(), ...attachmentIds },
-        { translate: true, senderClient },
+        { translate: true, senderClient, sentById: user.actorId },
       );
       return { sessionId: open, created: false };
     }
@@ -95,6 +95,7 @@ export class ScheduleChangeConversations {
       } as CreateSessionDto,
       {
         credential: user.credential,
+        requestedById: user.actorId,
         runSource: SessionRunSource.SCHEDULE_CHANGE,
         openingSenderClient: senderClient,
         translate: true,

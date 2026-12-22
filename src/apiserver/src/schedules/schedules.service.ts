@@ -79,6 +79,7 @@ import { isSessionReplyTurn } from '../sessions/session-request';
 import { SCHEDULE_ACCESS_NOT_ENFORCEABLE, scheduleRunMode } from './schedule-access';
 import { scheduleRunsStarted, scheduleStartCheck } from './schedule-start-check';
 import { workspaceNames } from './schedule-views';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import {
   SCHEDULE_NOTIFIER,
@@ -102,8 +103,9 @@ export const SCHEDULE_CLOCK = Symbol('SCHEDULE_CLOCK');
 export const SCHEDULE_LOCK_NAMESPACE = 4000750;
 
 export type ScheduleActor =
-  | { kind: 'OWNER'; ownerId: string }
-  | { kind: 'PAT'; ownerId: string }
+  // `actorId`: the person making the request, whose a schedule they create is (docs/team-design.md §5).
+  | { kind: 'OWNER'; ownerId: string; actorId?: string }
+  | { kind: 'PAT'; ownerId: string; actorId?: string }
   | { kind: 'SESSION'; ownerId: string; sessionId: string };
 
 export interface ScheduleBaseline {
@@ -604,7 +606,9 @@ export class SchedulesService {
           });
           return { outcome: 'PENDING' as const, request };
         }
-        const schedule = await this.insertSchedule(tx, actor.ownerId, normalized as NormalizedCreate & { timezone: string }, null, 'USER', null);
+        const schedule = await this.insertSchedule(
+          tx, actor.ownerId, normalized as NormalizedCreate & { timezone: string }, null, 'USER', null, actor.actorId,
+        );
         return { outcome: 'CREATED' as const, schedule };
       },
       loggedRetry(this.logger, 'schedules.create'),
@@ -744,6 +748,7 @@ export class SchedulesService {
               request.askedBySessionId,
               'USER',
               request.askedBySessionId,
+              actor.actorId,
             );
             const allowed = await tx.scheduleChangeRequest.update({
               where: { id: requestId },
@@ -1280,6 +1285,7 @@ export class SchedulesService {
     createdFromSessionId: string | null,
     changedBy: ScheduleChangedBy,
     revisionSessionId: string | null,
+    requestedById?: string,
   ): Promise<Schedule> {
     const now = this.clock();
     const startAt = input.startAt ?? now;
@@ -1291,6 +1297,7 @@ export class SchedulesService {
     let schedule = await tx.schedule.create({
       data: {
         ownerId,
+        requestedById,
         workspaceId: input.workspaceId,
         intent: input.intent,
         title: input.title,
@@ -1466,7 +1473,7 @@ export class SchedulesService {
         scheduleRun: { select: { scheduleId: true } },
         changeScheduleId: true,
         scheduleChatAt: true,
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...WORK_PREFERENCES,
       },
     });
     if (!session) throw refusal('NOT_FOUND', 'SESSION_NOT_FOUND', 'The calling session does not exist.');
@@ -1483,7 +1490,7 @@ export class SchedulesService {
       servesScheduleId: session.scheduleRun?.scheduleId ?? null,
       session: {
         // R3: the mode the calling session is actually running in.
-        mode: runningPermissionMode(session, session.owner.user),
+        mode: runningPermissionMode(session, preferencesHolderOf(session)),
         engine: session.engine,
         workspaceId: session.workspaceId,
       },

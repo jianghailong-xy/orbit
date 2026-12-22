@@ -1,0 +1,92 @@
+import type { Prisma } from '@prisma/client';
+
+/**
+ * Who a piece of work belongs to (docs/team-design.md §5): the member who asked for it, and the one who answers for it
+ * now, who is the requester until it is handed over.
+ *
+ * A person's own request names them (`AuthUser.actorId`). Work an agent or Orbit itself makes takes its person from what
+ * it was made for, which is what this file reads. In a personal account every answer is the account's one person, so a
+ * reader that is given nobody falls back to the account's id, and migration 2360's trigger fills the same.
+ */
+
+/** The people of a row of session, task, project or schedule. */
+export const WORK_PEOPLE = { requestedById: true, responsibleId: true } as const;
+
+/** The one who answers for it now, or the requester once nobody does. */
+export function personOf(work: { requestedById?: string | null; responsibleId?: string | null } | null | undefined): string | undefined {
+  return work?.responsibleId ?? work?.requestedById ?? undefined;
+}
+
+/** `personOf` for a project named by id: the one Orbit acts for when it opens a session about it. */
+export async function personOfProject(
+  db: { project: Pick<Prisma.TransactionClient['project'], 'findUnique'> },
+  projectId: string,
+): Promise<string | undefined> {
+  return personOf(await db.project.findUnique({ where: { id: projectId }, select: WORK_PEOPLE }));
+}
+
+/**
+ * The turns a person sent that a session is working on now, oldest first: the message it answers and those written into
+ * it while it ran. Selected beside WORK_PEOPLE on the session an agent asks from.
+ */
+export const RUNNING_SENDERS = {
+  where: { status: 'IN_FLIGHT', sentById: { not: null } },
+  orderBy: { seq: 'asc' },
+  select: { sentById: true },
+} as const satisfies Prisma.Session$turnsArgs;
+
+/** What `askerOf` reads of a session. */
+export const SESSION_ASKER = { ...WORK_PEOPLE, turns: RUNNING_SENDERS } as const;
+
+/**
+ * Who asked for what an agent makes in this session now (§5: "asked the agent that created it"): the member whose
+ * message it is answering, and the session's own person when nobody sent the turn it is on.
+ */
+export function askerOf(
+  session: { requestedById?: string | null; responsibleId?: string | null; turns?: Array<{ sentById: string | null }> } | null | undefined,
+): string | undefined {
+  return session?.turns?.[0]?.sentById ?? personOf(session);
+}
+
+/** `askerOf` for a session named by id. */
+export async function askerInSession(
+  db: { session: Pick<Prisma.TransactionClient['session'], 'findUnique'> },
+  sessionId: string | null | undefined,
+): Promise<string | undefined> {
+  if (!sessionId) return undefined;
+  return askerOf(await db.session.findUnique({ where: { id: sessionId }, select: SESSION_ASKER }));
+}
+
+/**
+ * The person whose preferences a piece of work runs with: its permission mode default, orchestration, model routing and
+ * how many tasks it may create without a card. Each of those decides what is done without asking, so it is the choice of
+ * the one who would be asked, the responsible person (§5). In a personal account that is the account's own user, which is
+ * what a row with nobody named reads.
+ */
+export const WORK_PREFERENCES = {
+  responsible: { select: { preferences: true } },
+  owner: { select: { user: { select: { preferences: true } } } },
+} as const;
+
+export function preferencesHolderOf<P>(work: { responsible?: P | null; owner: { user: P | null } }): P | null {
+  return work.responsible ?? work.owner.user;
+}
+
+/** The doors a person opens a conversation at with their own words (`Session.openedBy`). */
+const OPENED_WITH_A_PERSONS_WORDS: readonly string[] = ['PERSON', 'WIKI_CHAT', 'DRIVE_CHAT'];
+
+/**
+ * The sender of a session's opening turn (docs/team-design.md §5.1): its requester, when the opening is their own words.
+ * A task's prompt, another session's, a Feishu sender's and one Orbit wrote are nobody's here.
+ */
+export function openingSenderOf(session: {
+  requestedById?: string | null;
+  openedBy?: string;
+  promptByOrbit?: boolean;
+  parentSessionId?: string | null;
+  taskId?: string | null;
+}): { sentById?: string } {
+  const own = !!session.openedBy && OPENED_WITH_A_PERSONS_WORDS.includes(session.openedBy)
+    && !session.promptByOrbit && !session.parentSessionId && !session.taskId;
+  return own && session.requestedById ? { sentById: session.requestedById } : {};
+}

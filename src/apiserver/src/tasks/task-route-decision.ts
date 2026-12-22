@@ -83,8 +83,9 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
     prisma,
     ownerId,
     now,
-    owner: () => once('owner', () => prisma.user.findUnique({
-      where: { id: ownerId },
+    /** Whose preferences route the work: its responsible person's (auth/work-people.ts), else the account's own user. */
+    owner: (responsibleId?: string | null) => once(`owner:${responsibleId ?? ownerId}`, () => prisma.user.findUnique({
+      where: { id: responsibleId ?? ownerId },
       select: { preferences: true },
     })),
     workspace: (id: string) => once(`workspace:${id}`, async () => {
@@ -319,14 +320,14 @@ async function routeBaseline(
  */
 async function routeEnvironment(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null },
+  task: { id?: string; engine?: string | null; provider?: string | null; responsibleId?: string | null },
   workspaceId: string,
   runnerId: string | null,
   machine?: SeedMachine,
 ) {
   const { credential, ...baseline } = await routeBaseline(reads, task, workspaceId, machine);
   const runner = runnerId ? await reads.runner(runnerId) : null;
-  const owner = await reads.owner();
+  const owner = await reads.owner(task.responsibleId);
   return {
     ...baseline,
     runtime: baseline.engine,
@@ -700,6 +701,7 @@ export async function readRunHistory(
 /** What a dispatch already holds of the task it routes. */
 export interface TaskRouteSubject {
   id: string;
+  responsibleId?: string | null;
   engine?: string | null;
   provider?: string | null;
   model?: string | null;
@@ -752,7 +754,7 @@ export async function planTaskRunRoute(
   health?: ReadonlyMap<string, RoutingHealthEntry[]>,
   preview = false,
 ): Promise<PlannedTaskRunRoute | null> {
-  if (!modelRoutingEnabled(await reads.owner())) return baselineHealthPlan(reads, task, workspace, health);
+  if (!modelRoutingEnabled(await reads.owner(task.responsibleId))) return baselineHealthPlan(reads, task, workspace, health);
   const { prisma, ownerId } = reads;
   const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId, workspace.machine);
   const agent = await reads.workspace(workspace.id);
@@ -769,6 +771,7 @@ export async function planTaskRunRoute(
   // The pool the SubAgent router picks from, read for this Agent's runner the way a SubAgent there reads it.
   const pool = await subagentRouteInput(prisma as unknown as Prisma.TransactionClient, {
     ownerId,
+    responsibleId: task.responsibleId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
     workspaceEnv: workspace.machine?.env,
@@ -786,7 +789,7 @@ export async function planTaskRunRoute(
     promptChars: prompt.length,
   };
   // The account's, for every Agent (owner, 2026-11-19).
-  const optimizeFor = optimizeForOf(await reads.owner());
+  const optimizeFor = optimizeForOf(await reads.owner(task.responsibleId));
   const adaptive = await reads.adaptive();
   // The cap's count as this run finds it: what is recorded, and what the other tasks of this batch were just given.
   const explored = adaptive.exploration ? await reads.exploreRuns() : null;
@@ -818,7 +821,7 @@ export async function planTaskRunRoute(
     optimizeFor,
     adaptive: adaptive.enabled,
     draw: { taskId: task.id, exploration: adaptive.exploration, exploreRuns, paceRuns, ...(trialRuns ? { trialRuns } : {}) },
-    relaxBlockedPins: relaxBlockedPinsOf(await reads.owner()),
+    relaxBlockedPins: relaxBlockedPinsOf(await reads.owner(task.responsibleId)),
     features: structuralFeatures,
     task: {
       engine: task.engine ?? null,
@@ -955,6 +958,7 @@ async function baselineHealthPlan(
   const baselineModel = task.model ?? env.seedModel ?? null;
   const pool = await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
+    responsibleId: task.responsibleId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
     workspaceEnv: workspace.machine?.env,
@@ -1107,7 +1111,7 @@ export interface ModelHintOption {
  */
 export async function readModelHintOptions(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null },
+  task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null; responsibleId?: string | null },
   machine?: SeedMachine,
 ): Promise<ModelHintOption[]> {
   const agent = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
@@ -1115,6 +1119,7 @@ export async function readModelHintOptions(
   const env = agent ? await routeEnvironment(reads, task, task.assigneeId!, runnerId, machine) : null;
   const read = agent && env ? await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
+    responsibleId: task.responsibleId,
     workspaceId: task.assigneeId!,
     runnerId, workspaceEnv: machine?.env,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },

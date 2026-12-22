@@ -53,9 +53,10 @@ export class SchedulePageChats {
    * The account's open page chat, if any, and the opening a new one starts with. Writes nothing. `viewerTimezone` is the
    * reading device's IANA zone (an account keeps none): the next-run line names the schedule's zone when it differs.
    */
-  async read(ownerId: string, viewerTimezone?: string | null): Promise<SchedulePageChatResponse> {
+  async read(user: AuthUser, viewerTimezone?: string | null): Promise<SchedulePageChatResponse> {
+    const { ownerId, actorId } = user;
     const [open, opening] = await Promise.all([
-      openPageChat(this.prisma, ownerId),
+      openPageChat(this.prisma, { ownerId, actorId }),
       schedulePageChatOpeningOf(this.prisma, ownerId, new Date(), viewerTimezone),
     ]);
     return { sessionId: open, opening };
@@ -69,26 +70,35 @@ export class SchedulePageChats {
   async open(user: AuthUser, workspaceId: string, text: string, senderClient?: TurnSenderClient): Promise<SchedulePageChatOpenAnswer> {
     const words = text.trim();
     if (words === '') throw new BadRequestException("text is the person's first message, and it has to say something");
-    const open = await openPageChat(this.prisma, user.ownerId, workspaceId);
+    const open = await openPageChat(this.prisma, { ownerId: user.ownerId, actorId: user.actorId }, workspaceId);
     if (open) {
       // The person's message, from the app it came from: it goes first in the runner's queue (personWaitingSql).
-      await this.sessions.createTurn(user.ownerId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient });
+      await this.sessions.createTurn(user.ownerId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient, sentById: user.actorId });
       return { sessionId: open, created: false };
     }
     const session = await this.sessions.create(
       user.ownerId,
       { workspaceId, prompt: words },
-      { credential: user.credential, scheduleChat: true, translate: true, openingSenderClient: senderClient },
+      {
+        credential: user.credential, requestedById: user.actorId,
+        scheduleChat: true, translate: true, openingSenderClient: senderClient,
+      },
     );
     return { sessionId: (session as { id: string }).id, created: true };
   }
 }
 
-/** The owner's newest page chat that is still open (not completed, archived or deleted), in `workspaceId` if named. */
-export async function openPageChat(tx: Tx, ownerId: string, workspaceId?: string): Promise<string | null> {
+/**
+ * The person's newest page chat in the account that is still open (not completed, archived or deleted), in `workspaceId`
+ * if named. Each member of a team has their own.
+ */
+export async function openPageChat(
+  tx: Tx, { ownerId, actorId }: Pick<AuthUser, 'ownerId' | 'actorId'>, workspaceId?: string,
+): Promise<string | null> {
   const row = await tx.session.findFirst({
     where: {
       ownerId,
+      requestedById: actorId,
       scheduleChatAt: { not: null },
       ...(workspaceId ? { workspaceId } : {}),
       completedAt: null,

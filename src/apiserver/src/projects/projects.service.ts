@@ -18,6 +18,7 @@ import {
   ProjectRole,
   ProjectStatus,
   TaskStatus,
+  type WorkVisibility,
 } from '@prisma/client';
 import {
   type CoordinatorFuseUsage,
@@ -271,6 +272,9 @@ import {
   verificationFailureIsHistorySql,
 } from '../tasks/task-supersession';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import {
+  askerInSession, askerOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+} from '../auth/work-people';
 import { toolCallsInSession } from '../common/run-event-tool-calls';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
@@ -338,6 +342,8 @@ export interface ProjectCoordinatorSeed {
   sessionId: string;
   workspaceId: string;
   dispatchOrigin?: string | null;
+  /** The person that session works for now, who is the project's requester (auth/work-people.ts). */
+  personId?: string;
 }
 
 /** Provenance stamped on a spin-off project (`newCoordinator: true`), never read from the DTO. */
@@ -351,6 +357,8 @@ export interface ProjectSpinoffProvenance {
 export interface ProjectCreatePrincipal {
   type: 'OWNER' | 'RUNNER' | 'SYSTEM';
   id: string;
+  /** The requester of a project a session records without coordinating it. An OWNER is the requester. */
+  personId?: string;
 }
 
 /** Internal retry signal: the coordinator pointer changed between the optimistic pre-read (which
@@ -2405,6 +2413,7 @@ export class ProjectsService {
           data: {
             title: dto.title,
             ownerId,
+            requestedById: principal.type === 'OWNER' ? principal.id : principal.personId ?? coordinator?.personId,
             goal: ProjectsService.blankToNull(dto.goal),
             instructions: ProjectsService.blankToNull(dto.instructions),
             ...(dto.maxConcurrentTasks !== undefined
@@ -2626,7 +2635,7 @@ export class ProjectsService {
         project.id,
         // Read on its own rather than with the project, whose payload is returned as it is.
         modelRoutingEnabled(await this.prisma.user.findUnique({
-          where: { id: ownerId },
+          where: { id: seed.personId ?? ownerId },
           select: { preferences: true },
         })),
       ),
@@ -2675,7 +2684,7 @@ export class ProjectsService {
     let project = await findStampedProject();
     if (!project) {
       try {
-        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId }, undefined,
+        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId, personId: seed.personId }, undefined,
           { createdByApprovalId, originSessionId: seed.sessionId });
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
@@ -2726,6 +2735,7 @@ export class ProjectsService {
     credential?: AuthCredential,
   ) {
     ProjectsService.assertIntegrationIsNotWrittenFromASession(dto, actingSessionId);
+    if (principal.type !== 'OWNER') principal = { ...principal, personId: await askerInSession(this.prisma, actingSessionId) };
     const project = await this.create(ownerId, dto, undefined, principal, credential);
     await this.coordinator(ownerId, project.id, workspaceId);
     return this.get(ownerId, project.id);
@@ -2861,12 +2871,12 @@ export class ProjectsService {
         // is non-nullable with a default, which is how sessions.create reads it.
         workspace: { deletedAt: null, enabled: true },
       },
-      select: { workspaceId: true, dispatchOrigin: true },
+      select: { workspaceId: true, dispatchOrigin: true, ...SESSION_ASKER },
     });
     if (!session?.workspaceId) throw new ForbiddenException(ProjectsService.NO_SESSION_COORDINATOR);
     // `id` rather than the header: what was validated is what gets bound, in the spelling the
     // column keys by.
-    return { sessionId: id, workspaceId: session.workspaceId, dispatchOrigin: session.dispatchOrigin };
+    return { sessionId: id, workspaceId: session.workspaceId, dispatchOrigin: session.dispatchOrigin, personId: askerOf(session) };
   }
 
   /**
@@ -4362,6 +4372,8 @@ export class ProjectsService {
     dto: MoveCriterionDto,
     actingSessionId?: string,
     credential?: AuthCredential,
+    /** The member moving it, who asked for the project the move makes. */
+    actorId: string = ownerId,
   ): Promise<MoveCriterionResult> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -4399,8 +4411,8 @@ export class ProjectsService {
 
     const moved = await withTransactionRetry(this.prisma, async (tx) => {
       await lockOwnerTaskGraph(tx, ownerId);
-      const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "project"
+      const locked = await tx.$queryRaw<Array<{ id: string; visibility: WorkVisibility }>>(Prisma.sql`
+        SELECT "id", "visibility" FROM "project"
          WHERE "id" = ANY(${orderedIds([projectId, targetId])}::uuid[])
            AND "owner_id" = ${ownerId}::uuid
          ORDER BY "id"
@@ -4444,6 +4456,9 @@ export class ProjectsService {
       const target = targetId ?? (await tx.project.create({
         data: {
           ownerId,
+          requestedById: actorId,
+          // Seen by whom the project it leaves is, so nobody loses sight of a task of theirs that moves with it.
+          visibility: locked[0].visibility,
           title: newTitle,
           goal: ProjectsService.blankToNull(newProject?.goal ?? undefined),
           runtime: { create: {} },
@@ -4451,7 +4466,7 @@ export class ProjectsService {
         select: { id: true },
       })).id;
       const seals = await writeCriterionMove(tx, ownerId, {
-        sourceId: projectId, targetId: target, criterionId, plan: decided.plan,
+        sourceId: projectId, targetId: target, criterionId, plan: decided.plan, actorId,
       }, credential);
       return { target, plan: decided.plan, seals };
     }, loggedRetry(this.logger, 'projects.moveCriterion')).catch((error: unknown) => {
@@ -4968,7 +4983,12 @@ export class ProjectsService {
     /** The owner's first instruction to a plain `replace`'s new coordinator (the New Session page's draft): queued as
      *  their own next turn, after the opening, so the opening stays the platform's words. */
     firstMessage?: string,
-    options?: { anchor?: () => Promise<AnchorSeed | null>; brief?: string },
+    options?: {
+      anchor?: () => Promise<AnchorSeed | null>;
+      brief?: string;
+      /** The member at the button: the sender of `firstMessage`. The coordinator itself is for the project's person. */
+      actorId?: string;
+    },
   ): Promise<{
     sessionId: string;
     created: boolean;
@@ -4985,7 +5005,8 @@ export class ProjectsService {
         title: true,
         // Whether the opening asks for a tier: the owner's smart model selection, the switch
         // delivery reads (`coordinator-opening.ts`).
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...WORK_PREFERENCES,
+        ...WORK_PEOPLE,
         originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5110,7 +5131,7 @@ export class ProjectsService {
           prompt: buildCoordinatorOpening(
             project.title,
             project.id,
-            modelRoutingEnabled(project.owner.user),
+            modelRoutingEnabled(preferencesHolderOf(project)),
             openingHandoff,
             originSessionId ? {
               sessionId: originSessionId,
@@ -5123,6 +5144,7 @@ export class ProjectsService {
         {
           source: 'user',
           titleManagedByProject: true,
+          requestedById: personOf(project) ?? options?.actorId,
           promptByOrbit: true,
           openedBy: 'COORDINATOR',
           // A re-created or replacing coordinator starts where the one before it ran, not on the
@@ -5403,7 +5425,7 @@ export class ProjectsService {
           ownerId,
           session.id,
           { clientTurnId: randomUUID(), content: owed, intent: 'NEXT_TURN' },
-          { translate: true, listed: true },
+          { translate: true, listed: true, sentById: options?.actorId ?? ownerId },
         );
         firstMessageQueued = true;
       } catch (error) {

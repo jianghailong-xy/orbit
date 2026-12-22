@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { CreatorType } from '@prisma/client';
 import { PublicIdPipe } from '../common/public-id';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
@@ -59,10 +60,10 @@ export class TasksController {
     },
   })
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
     requireExplicitCompletionCriterion(dto);
-    return this.tasks.create(user.ownerId, dto, undefined, undefined, user.credential);
+    return this.tasks.create(user.ownerId, dto, { type: CreatorType.USER, id: user.actorId }, undefined, user.credential);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: 'LIST' })
@@ -255,14 +256,14 @@ export class TasksController {
   // that can disagree with the write.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-create')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   batchCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateTasksBatchDto) {
     // Before the dryRun branch, so the preview a person decides on is judged by the rule the write
     // will apply: a plan the writer would refuse must not be previewed as one it would accept.
     dto.tasks?.forEach((item, index) => requireExplicitCompletionCriterion(item, index));
     return dto.dryRun
       ? this.tasks.previewPlan(user.ownerId, dto)
-      : this.tasks.createMany(user.ownerId, dto, undefined, undefined, user.credential);
+      : this.tasks.createMany(user.ownerId, dto, { type: CreatorType.USER, id: user.actorId }, undefined, user.credential);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
@@ -311,13 +312,13 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { mentions: 'workspace' } } })
   @Post(':id/comments')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   addComment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: CreateTaskCommentDto,
   ) {
-    return this.tasks.addComment(user.ownerId, id, dto);
+    return this.tasks.addComment(user.ownerId, id, dto, { type: CreatorType.USER, id: user.actorId });
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })

@@ -468,7 +468,7 @@ test("the census's reading: fields read directly, in a helper, off req.user or d
       unreachable: 'unseen',
       words: '@ReadsNeither()',
       parameter: 'unseen',
-      followed: "@Reads('ownerId')",
+      followed: "@Reads('actorId', 'ownerId')",
       // A cast is gone from the compiled code: `(req as …).user` is `req.user`.
       requestOn: "@Reads('actorId')",
       rest: 'unseen',

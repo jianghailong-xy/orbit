@@ -10,6 +10,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
+import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -495,6 +496,8 @@ export type CreationOrigin = {
   discoveredFromProjectId: string | null;
   triggerEvent: string;
   sourceTaskId: string | null;
+  /** The person that session works for now, who is the task's requester (auth/work-people.ts). Not provenance. */
+  requestedById: string | undefined;
 };
 
 /**
@@ -841,6 +844,7 @@ const dispatchConditionSelect = {
 
 /** The same routing inputs and brief for a sweep preview and a fresh task press. */
 const taskPlacementSelect = {
+  ...WORK_PEOPLE,
   id: true, ownerId: true, assigneeId: true, projectId: true, forkRunnerId: true,
   engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
   title: true, description: true, acceptanceCriteria: true, acceptanceCommand: true, acceptanceExpectedExitCode: true,
@@ -4799,7 +4803,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               { id: created.id, projectId: created.projectId }, new Date(),
             );
           }
-          await this.recordTasksCreated(tx, ownerId, credential, [created.id]);
+          await this.recordTasksCreated(tx, creator?.id ?? ownerId, credential, [created.id]);
           return created;
         },
         this.transientWriteRetry('tasks.create'),
@@ -4934,14 +4938,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async recordTasksCreated(
     tx: Prisma.TransactionClient,
-    ownerId: string,
+    actorId: string,
     credential: AuthCredential | undefined,
     taskIds: string[],
   ): Promise<void> {
     if (!credential || taskIds.length === 0) return;
     await tx.activity.createMany({
       data: taskIds.map((taskId) => ({
-        actorId: ownerId,
+        actorId,
         type: 'task.created',
         payload: { taskId },
         credentialKind: credential.kind,
@@ -5061,6 +5065,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     fork?: TaskForkColumns | null,
   ): Prisma.TaskUncheckedCreateInput {
     const sessionId = origin?.sessionId;
+    // A person's own request, else whoever the filing session works for (docs/team-design.md §5).
+    const requestedById = creator?.type === CreatorType.USER ? creator.id : origin?.requestedById;
     return {
       dispatchHold: !!dto.listId && heldListIds.has(dto.listId),
       title: dto.title,
@@ -5068,7 +5074,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ownerId,
       // Defaults to the human (user-facing API); the runner path passes the workspace.
       creatorType: creator?.type ?? CreatorType.USER,
-      creatorId: creator?.id ?? ownerId,
+      creatorId: creator?.id ?? requestedById ?? ownerId,
+      requestedById,
       creatorSessionId: sessionId,
       idempotencyKey,
       assigneeId: dto.assigneeId,
@@ -6045,7 +6052,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         rows.push(item.ref === undefined ? task : { ...task, ref: item.ref });
       }
       await this.handoffs.spendAll(tx, handoffSpends, now);
-      await this.recordTasksCreated(tx, ownerId, credential, insertedIds);
+      await this.recordTasksCreated(tx, creator?.id ?? ownerId, credential, insertedIds);
       return rows;
     }, this.transientWriteRetry('tasks.createMany')).catch(async (e) => {
       // §13.1 AG6's activation guard, FIRST and for the same reason `create` puts it first: 0132
@@ -6192,12 +6199,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         taskId: true,
         task: { select: { projectId: true } },
         coordinatorForProject: { select: { id: true } },
+        ...SESSION_ASKER,
       },
     });
     if (!session) return undefined;
     return {
       sessionId: session.id,
       sourceTaskId: session.taskId,
+      requestedById: askerOf(session),
       // The scope the writer was acting under, in the order the contract derives it: the project
       // this session coordinates, or failing that the project of the task it is executing. A
       // session that is neither leaves it null rather than guessing — "I could not tell" and "it
@@ -13019,10 +13028,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // Anchored on `foreman_workspace_id IS NOT NULL`, which is highly selective — the scan is
     // proportional to the lists that opted in, not to the task table.
     const stalled = await this.prisma.$queryRaw<
-      { id: string; ownerId: string; title: string; workspaceId: string; minutes: number }[]
+      { id: string; ownerId: string; title: string; workspaceId: string; minutes: number; person: string | null }[]
     >`
       SELECT tl.id, tl.owner_id AS "ownerId", tl.title,
-             tl.foreman_workspace_id AS "workspaceId", tl.foreman_stall_minutes AS "minutes"
+             tl.foreman_workspace_id AS "workspaceId", tl.foreman_stall_minutes AS "minutes",
+             -- A list is the account's, so the foreman is for whoever answers for the newest work left in it.
+             (SELECT COALESCE(t.responsible_id, t.requested_by_id) FROM task t
+               WHERE t.list_id = tl.id AND t.status NOT IN ('DONE'::task_status, 'CANCELLED'::task_status)
+               ORDER BY t.created_at DESC, t.id DESC LIMIT 1) AS "person"
       FROM task_list tl
       WHERE tl.foreman_workspace_id IS NOT NULL
         AND tl.foreman_stall_minutes IS NOT NULL
@@ -13114,7 +13127,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               // the auto-run sweep only ever considers tasks that do.
               autoRunWhenReady: false,
               creatorType: CreatorType.USER,
-              creatorId: list.ownerId,
+              creatorId: list.person ?? list.ownerId,
+              requestedById: list.person,
             },
             select: { id: true },
           });
@@ -13323,6 +13337,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const chunk = await this.prisma.task.findMany({
         where: { id: { in: taskIds.slice(offset, offset + TASK_ID_QUERY_CHUNK) } },
         select: {
+          ...WORK_PEOPLE,
           id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
           completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
         },
@@ -13527,7 +13542,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              NOT ${Prisma.raw(taskMachineExistsSql('t.assignee_id', true))} AS "cloneHeld",
              t.list_id AS "listId", e.epoch AS "dispatchEpoch", t.priority AS "priority",
              t.project_id AS "projectId", t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting"
       FROM task t
       ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
       LEFT JOIN runner r ON r.id = m.runner_id
@@ -13597,9 +13612,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              NOT ${Prisma.raw(taskMachineExistsSql('c.assignee_id', true))} AS "cloneHeld",
              c.list_id AS "listId", e.epoch AS "dispatchEpoch", c.priority AS "priority",
              c.project_id AS "projectId", c.engine AS "taskEngine", c.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('c.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(c.responsible_id, c.owner_id)')} AS "modelRouting"
       FROM (
-        SELECT t.id, t.owner_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
+        SELECT t.id, t.owner_id, t.responsible_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
                t.engine, t.provider,
                -- The project's own budget, so this scan offers no project more than it has room
                -- for; the loop below spends that same budget across both candidate sets
@@ -13961,7 +13976,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.deleted_at AS "deletedAt",
              run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
              t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting"
         FROM task t
         ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
         JOIN task_dispatch_epoch current_moment ON current_moment.task_id = t.id
@@ -15652,10 +15667,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // an agent that has since been deleted, or (on a hand-written comment) one belonging to
     // somebody else. Either is a fact to record, not a row to skip.
     const [comment] = await this.prisma.$queryRaw<Array<{
-      body: string; taskTitle: string; workspaceModel: string | null; hasAutoMachine: boolean;
+      body: string; taskTitle: string; person: string | null; workspaceModel: string | null; hasAutoMachine: boolean;
       workspaceExists: boolean; workspaceEnabled: boolean;
     }>>(Prisma.sql`
       SELECT c."body", t."title" AS "taskTitle",
+             -- Who the reply is for: the member who wrote the mention, else whoever answers for the task.
+             CASE WHEN c."author_type" = 'USER' THEN c."author_id"
+                  ELSE COALESCE(t."responsible_id", t."requested_by_id") END AS "person",
              w."model" AS "workspaceModel", ${Prisma.raw(taskWorkspaceHasMachineSql('w'))} AS "hasAutoMachine",
              (w."id" IS NOT NULL) AS "workspaceExists",
              COALESCE(w."enabled", false) AS "workspaceEnabled"
@@ -15898,7 +15916,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.bindMentionTarget(delivery.id, holder, sessionId);
     try {
       await this.createMentionSession(
-        delivery, sessionId, prompt, comment.taskTitle, seed, comment.workspaceModel, machine?.machineId,
+        delivery, sessionId, prompt, comment, seed, comment.workspaceModel, machine?.machineId,
       );
     } catch (error) {
       // The engine is signed out on a machine that is otherwise up. A 409, but an AVAILABILITY
@@ -15950,7 +15968,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     delivery: { ownerId: string; workspaceId: string; taskId: string },
     sessionId: string,
     prompt: string,
-    taskTitle: string,
+    comment: { taskTitle: string; person?: string | null },
     seed: AgentProviderSeed,
     model: string | null,
     machineId?: string,
@@ -15967,7 +15985,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         prompt,
         workspaceId: delivery.workspaceId,
         ...(machineId && { machineId }),
-        title: `Comment reply: ${taskTitle}`,
+        title: `Comment reply: ${comment.taskTitle}`,
         // The MENTIONED AGENT's own seed, never the task's. This session is not running the task,
         // and pinning it to the task's engine would answer a comment on a runtime the agent was
         // never configured for.
@@ -15982,6 +16000,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       } as never,
       {
         source: 'user',
+        requestedById: comment.person ?? undefined,
         dispatchOrigin: SessionDispatchOrigin.USER,
         runSource: SessionRunSource.MANUAL,
         startsTaskWork: false,
@@ -17234,9 +17253,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const reads = taskRouteReads(this.prisma, ownerId, this.now());
     const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
-    const owner = await reads.owner();
-    const routing = modelRoutingEnabled(owner);
-    if (!blocked && !routing) return held;
+    // The account's own switch, read once. A team has none: each of its tasks goes by its responsible person's.
+    const account = await reads.owner();
+    if (!blocked && account && !modelRoutingEnabled(account)) return held;
     const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({
       where: {
@@ -17244,6 +17263,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(blocked ? {} : { model: null }),
       },
       select: {
+        ...WORK_PEOPLE,
         id: true, title: true, description: true, assigneeId: true, projectId: true, forkRunnerId: true, engine: true, provider: true, model: true,
         modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
         isForeman: true, _count: { select: { dependedOnBy: true } },
@@ -17258,6 +17278,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const ran = new Map(runs.map((run) => [run.id, run.carried]));
     const plans = new Map<string, Promise<ModelRoutingHold | null>>();
     for (const task of tasks) {
+      const owner = account ?? await reads.owner(task.responsibleId);
+      const routing = modelRoutingEnabled(owner);
+      if (!blocked && !routing) continue;
       const asked = startingTier(MODEL_ROUTING_LEVELS.find((level) => level === task.modelHint), {
         completionCriterion: task.completionCriterion,
         hasAcceptanceCommand: task.acceptanceCommand != null,
@@ -17272,7 +17295,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (!blocked && (carried || (!hasRun && asked !== 'L' && asked !== 'XL'))) continue;
       const key = hasRun
         ? task.id
-        : JSON.stringify([task.assigneeId, task.forkRunnerId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
+        : JSON.stringify([task.responsibleId, task.assigneeId, task.forkRunnerId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
       let plan = plans.get(key);
       if (!plan) plans.set(key, (plan = this.accountHold(ownerId, task, reads)));
       const hold = await plan;

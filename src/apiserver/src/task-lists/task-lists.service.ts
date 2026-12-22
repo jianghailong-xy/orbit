@@ -453,7 +453,7 @@ export class TaskListsService {
               ...before,
               note: 'Recorded automatically as the state before the first tracked change',
               authorType: CreatorType.USER,
-              authorId: ownerId,
+              authorId: recordAs.author?.type === CreatorType.USER ? recordAs.author.id : ownerId,
             },
           });
         }
@@ -655,6 +655,8 @@ export class TaskListsService {
     ownerId: string,
     id: string,
     workspaceId?: string,
+    /** The member who opens it. */
+    actorId = ownerId,
   ): Promise<{ sessionId: string; created: boolean }> {
     const list = await this.prisma.taskList.findFirst({
       where: { id, ownerId },
@@ -691,7 +693,11 @@ export class TaskListsService {
         prompt: this.buildConsoleOpening(list.title, list.id),
       },
       // The opening is the platform's own words, not the owner's (0493, design §3.5).
-      { source: 'user', promptByOrbit: true, openedBy: 'TASK_LIST_CONSOLE' },
+      {
+        source: 'user', promptByOrbit: true, openedBy: 'TASK_LIST_CONSOLE', requestedById: actorId,
+        // A list is the account's, and it has this one conversation: every member of a team who opens the list lands in it.
+        ...(actorId !== ownerId ? { visibility: 'TEAM' as const } : {}),
+      },
     );
     // Written after the session exists, so a failed create leaves no dangling pointer — and as a
     // compare-and-swap against the pointer this call read, not an unconditional write. Two people

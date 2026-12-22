@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import { createHash, randomBytes } from 'node:crypto';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
@@ -90,7 +91,7 @@ export interface WorkspaceWriteCard {
   writeDigest: string;
 }
 
-type Db = Pick<PrismaService, 'workspace' | 'workspaceMachine' | 'runner' | 'approval' | 'user'>;
+type Db = Pick<PrismaService, 'workspace' | 'workspaceMachine' | 'runner' | 'approval' | 'session'>;
 type WorkspaceWrite = OrchestratorWorkspaceInput | MachineWrite;
 
 /** Whether a write names a field that needs the owner's card. */
@@ -112,7 +113,7 @@ export function workspaceWriteDigest(salt: string, workspaceId: string | null, w
  */
 export async function workspaceWriteCardInput(
   prisma: Db,
-  caller: { ownerId: string; runnerId: string },
+  caller: { ownerId: string; runnerId: string; sessionId: string },
   toolName: string,
   agentId: unknown,
   write: WorkspaceWrite,
@@ -121,8 +122,8 @@ export async function workspaceWriteCardInput(
     throw new BadRequestException('this write needs no confirmation card: send it without one');
   }
   // In the authorizer's words, which refuses the write itself for the same reason.
-  const owner = await prisma.user.findUnique({ where: { id: caller.ownerId }, select: { preferences: true } });
-  if (!orchestrationEnabled(owner)) throw new ForbiddenException('orchestration is not enabled for this session');
+  const asking = await prisma.session.findFirst({ where: { id: caller.sessionId, ownerId: caller.ownerId }, select: WORK_PREFERENCES });
+  if (!orchestrationEnabled(asking && preferencesHolderOf(asking))) throw new ForbiddenException('orchestration is not enabled for this session');
   const runner = (id: string) => prisma.runner.findFirst({
     where: { id, ownerId: caller.ownerId },
     select: { id: true, name: true, displayName: true },
