@@ -394,7 +394,8 @@ import {
   runningSubagentCards,
 } from './abandoned-approvals';
 import { assertAdmin, assertInCharge, decidersFor } from '../auth/work-decisions';
-import { ASKED_CARD, assertAnswersCard, cardDeciders } from './card-deciders';
+import { answeredBy } from '../owner-requests/request-deciders';
+import { ASKED_CARD, askersOf, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
@@ -11983,6 +11984,31 @@ export class SessionsService {
   }
 
   /**
+   * The approvals of the account that wait on this reader, in whatever conversation each was asked, with who asks
+   * (docs/team-design.md §7.3). The title of a conversation the reader does not see is taken out of the answer
+   * (auth/work-redaction.ts).
+   */
+  async approvalsWaitingOn(ownerId: string, readerId: string): Promise<ApprovalInfo[]> {
+    const pending = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', session: { ownerId, completedAt: null, archivedAt: null, deletedAt: null, cancelRequestedAt: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { ...ASKED_CARD, session: { select: { title: true } } },
+    });
+    const answered = readerId === ownerId ? null : await answeredBy(this.prisma, { ownerId, people: [readerId] }, pending.map(({ id }) => id));
+    const waiting = pending.filter(({ id }) => !answered || answered.has(id));
+    const [askers, ...listed] = await Promise.all([
+      askersOf(this.prisma, ownerId, waiting),
+      // What an answer could still reach, as each conversation lists it.
+      ...[...new Set(waiting.map(({ sessionId }) => sessionId))].map((id) => this.listApprovals(ownerId, id, 'PENDING', undefined, readerId)),
+    ]);
+    const cards = new Map(listed.flat().map((card) => [card.id, card]));
+    return waiting.flatMap(({ id, session }) => {
+      const card = cards.get(id);
+      return card ? [{ ...card, sessionTitle: session.title, requestedById: askers.get(id) ?? null }] : [];
+    });
+  }
+
+  /**
    * The `PENDING` rows an answer could still reach, on the readers `listApprovals` names.
    *
    * Which reader a card has is decided by the card: one that names a runner-hosted job is read by
@@ -12215,6 +12241,15 @@ export class SessionsService {
       });
     }
     return this.toApprovalInfo(a);
+  }
+
+  /** `decideApproval` for a card named by itself: whoever answers it may not see the conversation it was asked in. */
+  async decideApprovalById(
+    ownerId: string, approvalId: string, dto: ApprovalDecisionRequest, credential?: AuthCredential, actorId = ownerId,
+  ): Promise<ApprovalInfo> {
+    const asked = await this.prisma.approval.findFirst({ where: { id: approvalId, session: { ownerId } }, select: { sessionId: true } });
+    if (!asked) throw new NotFoundException('approval not found');
+    return this.decideApproval(ownerId, asked.sessionId, approvalId, dto, credential, actorId);
   }
 
   /** Persist "always allow" rules on the workspace this session belongs to, so its other and

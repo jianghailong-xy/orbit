@@ -1,6 +1,5 @@
 import { visibleQuestions } from '../sessions/run-question';
-import { decidersOf } from '../sessions/card-deciders';
-import { decidersFor } from '../auth/work-decisions';
+import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
@@ -139,8 +138,8 @@ interface OpenCard {
 /** Of these approvals, those a card to this target carries: in a team, the ones its member answers. */
 async function answeredHere<Row extends { id: string }>(prisma: PrismaService, { ownerId, personId }: FeishuTarget, approvals: Row[]): Promise<Row[]> {
   if (!personId) return approvals;
-  const deciders = await decidersFor(prisma, ownerId, personId, await decidersOf(prisma, ownerId, approvals.map(({ id }) => id)));
-  return approvals.filter(({ id }) => deciders.get(id)?.you);
+  const answered = await answeredBy(prisma, { ownerId, people: [personId] }, approvals.map(({ id }) => id));
+  return approvals.filter(({ id }) => answered.has(id));
 }
 
 /** The deployment's own address, as the other links it hands out are built (sign-in-providers.service.ts). */

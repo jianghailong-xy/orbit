@@ -61,6 +61,14 @@ export async function assertAdmin(db: Members, ownerId: string, actorId: string,
   if (!roleCovers(role, 'ADMIN')) throw teamRoleRefusal(role, 'ADMIN', what);
 }
 
+/** Refuses everybody but whom `by` names. `admins` says what an admin is needed for, `one` why it is one member's. */
+export async function assertDecides(
+  db: Members, ownerId: string, actorId: string, by: DecidedBy, admins: string, one?: string,
+): Promise<void> {
+  if (by === 'ADMINS') return assertAdmin(db, ownerId, actorId, admins);
+  if (by.personId !== actorId) throw notInCharge(by.personId, one);
+}
+
 /** What a client is told of who answers (@orbit/shared Decider): nothing in a personal account. */
 export async function decidersFor(
   db: Members, ownerId: string, readerId: string, decided: ReadonlyMap<string, DecidedBy>,

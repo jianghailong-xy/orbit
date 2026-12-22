@@ -19,9 +19,9 @@ import {
   type ScheduleState,
 } from '@prisma/client';
 
-import { seenAmong } from '../auth/work-places';
 import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
+import { seenOrAnswered } from '../owner-requests/request-deciders';
 import { PrismaService } from '../prisma/prisma.service';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import { sessionCapacityGate } from '../sessions/queued-reason-sql';
@@ -227,11 +227,11 @@ export class ScheduleReadsService {
   }
 
   /** `GET /api/schedules/:id`: the inspector. ENDED schedules are readable: their history stays. */
-  async get(ownerId: string, scheduleId: string) {
-    return this.detail(this.prisma, ownerId, scheduleId);
+  async get(ownerId: string, scheduleId: string, readerId = ownerId) {
+    return this.detail(this.prisma, ownerId, scheduleId, readerId);
   }
 
-  async detail(tx: Tx, ownerId: string, scheduleId: string) {
+  async detail(tx: Tx, ownerId: string, scheduleId: string, readerId = ownerId) {
     const schedule = await tx.schedule.findFirst({ where: { id: scheduleId, ownerId } });
     if (!schedule) throw new NotFoundException({ code: 'SCHEDULE_NOT_FOUND', message: 'No such schedule.' });
     const now = this.now();
@@ -255,7 +255,7 @@ export class ScheduleReadsService {
       findings: findings.map(scheduleFindingView),
       usage,
       history: revisions.map((r) => scheduleRecordView(schedule.id, schedule.title, r, undone.get(r.revision) ?? null)),
-      pendingCards: await scheduleCardViews(tx, ownerId, pending, now, this.gate),
+      pendingCards: await scheduleCardViews(tx, ownerId, pending, now, this.gate, readerId),
     };
   }
 
@@ -275,16 +275,17 @@ export class ScheduleReadsService {
 
   /**
    * The owner's cards: `GET /api/schedule-requests`, PENDING by default. A run's request to widen its envelope is one
-   * of them (askedBy RUN): the card the owner is waiting on.
+   * of them (askedBy RUN): the card the owner is waiting on. In a team, those of the work this reader sees and those
+   * they answer.
    */
   async requests(reader: WorkReader, filter: { state?: string; kind?: string; sessionId?: string } = {}) {
     const state = (filter.state ?? 'PENDING').toUpperCase() as ScheduleChangeRequestState;
     if (filter.state !== 'all' && !REQUEST_STATES.includes(state)) badState('state', filter.state!, [...REQUEST_STATES, 'all']);
     const kind = filter.kind?.toUpperCase() as ScheduleChangeRequestKind | undefined;
     if (kind && kind !== 'CREATE' && kind !== 'UPDATE') badState('kind', filter.kind!, ['CREATE', 'UPDATE']);
-    const { ownerId } = viewerFrom(reader);
+    const { ownerId, people: [readerId] } = viewerFrom(reader);
     const [ofState, ofKind, askedBy] = [filter.state === 'all' ? null : state, kind ?? null, filter.sessionId ?? null];
-    const seen = await seenAmong(this.prisma, reader, 'schedule_change_request', Prisma.sql`c."owner_id" = ${ownerId}::uuid
+    const seen = await seenOrAnswered(this.prisma, reader, 'schedule_change_request', Prisma.sql`c."owner_id" = ${ownerId}::uuid
       AND (${ofState}::text IS NULL OR c."state"::text = ${ofState}::text)
       AND (${ofKind}::text IS NULL OR c."kind"::text = ${ofKind}::text)
       AND (${askedBy}::uuid IS NULL OR c."asked_by_session_id" = ${askedBy}::uuid)
@@ -300,13 +301,13 @@ export class ScheduleReadsService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate) };
+    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate, readerId) };
   }
 
-  async request(ownerId: string, requestId: string) {
+  async request(ownerId: string, requestId: string, readerId = ownerId) {
     const row = await this.prisma.scheduleChangeRequest.findFirst({ where: { id: requestId, ownerId } });
     if (!row) throw new NotFoundException({ code: 'SCHEDULE_REQUEST_NOT_FOUND', message: 'No such schedule request.' });
-    const [card] = await scheduleCardViews(this.prisma, ownerId, [row], this.now(), this.gate);
+    const [card] = await scheduleCardViews(this.prisma, ownerId, [row], this.now(), this.gate, readerId);
     return card;
   }
 
@@ -461,8 +462,8 @@ export class ScheduleReadsService {
     };
   }
 
-  async decisionAnswer(ownerId: string, result: ScheduleDecisionResult) {
-    const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
+  async decisionAnswer(ownerId: string, result: ScheduleDecisionResult, readerId = ownerId) {
+    const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate, readerId);
     return {
       outcome: result.outcome,
       card,

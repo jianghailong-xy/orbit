@@ -2114,6 +2114,7 @@ export class PolicyGateService {
           jobId: landJobId,
           key: 'owner-approved',
           kind: 'ENQUEUED',
+          // As for the parent's own landing (`enterLandingInTx`): nobody is stored with an approval from before 2390.
           actor: { type: 'OWNER', userId: passMode.approvedById ?? candidate.ownerId },
           data: {
             cause: 'DECISION',

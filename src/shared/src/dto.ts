@@ -4213,6 +4213,10 @@ export interface Decider {
 export interface ApprovalInfo {
   /** Whose answer this card waits for. Only on a pending card, and only in a team. */
   decider?: Decider;
+  /** The conversation it was asked in, null for one the reader does not see, and the member who asks. Only in the list
+   *  of what waits on the reader (`GET /account/approvals`). */
+  sessionTitle?: string | null;
+  requestedById?: string | null;
   /** Live destination for a settled project spin-off card. */
   createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;

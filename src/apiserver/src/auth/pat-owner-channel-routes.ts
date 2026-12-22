@@ -46,6 +46,10 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /tasks/:taskId/evidence/decision',
   'POST /tasks/:taskId/evidence/:revision/restart',
   'POST /sessions/:id/approvals/:approvalId/decision',
+  // The same decision on a card named by itself, for whoever answers one asked in a conversation they do not see
+  // (docs/team-design.md §7.3), and the list of those that wait on them.
+  'GET /account/approvals',
+  'POST /account/approvals/:approvalId/decision',
   // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
   // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
   'POST /sessions/:id/run-now',

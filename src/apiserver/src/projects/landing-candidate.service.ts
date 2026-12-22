@@ -1679,6 +1679,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         jobId: landJobId,
         key: 'owner-approved',
         kind: 'ENQUEUED',
+        // An approval from before 2390 has nobody stored with it. It is a personal account's, whose id is its person's.
         actor: { type: 'OWNER', userId: approvedById ?? candidate.ownerId },
         data: {
           cause: 'DECISION',

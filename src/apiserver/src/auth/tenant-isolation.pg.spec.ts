@@ -59,7 +59,9 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
-import { LEFT_TO_THE_ROUTE, PRIVATE_ROW_CASES, PRIVATE_ROW_LISTS, PRIVATE_WORD, WORK_OBJECTS, namesWork, reads, workNamedBy } from './private-work-cases';
+import {
+  LEFT_TO_THE_ROUTE, PRIVATE_ROW_CASES, PRIVATE_ROW_LISTS, PRIVATE_WORD, WORK_OBJECTS, cardsForAdmins, namesWork, reads, workNamedBy,
+} from './private-work-cases';
 import { jwtRoutes } from './route-census';
 import {
   ACCOUNT_STREAMS,
@@ -393,12 +395,22 @@ test('tenant isolation: every route that names something by path refuses another
       .map(([key, kase]): [string, TenantRequest] => [routeOfField(key), kase.request(h, teams)]),
     ...byHand.map(([route, request]): [string, TenantRequest] => [route, request(h)]),
   ];
+  const forAdmins = ([, request]: [string, TenantRequest]) => cardsForAdmins(h).some((id) => JSON.stringify(request).includes(id));
   for (const [name, who] of others) {
     await t.test(`${name} is answered 404 or 403 to every request that names O's private work or a row under it, and writes nothing`, async (st) => {
-      assert.deepEqual(await sweep(naming, who, (reply) => !refused(reply.status)), { faults: [], written: [] });
-      st.diagnostic(`${naming.length} requests to ${new Set(naming.map(([route]) => route)).size} routes`);
+      const asked = who === mInTeam ? naming.filter((each) => !forAdmins(each)) : naming;
+      assert.deepEqual(await sweep(asked, who, (reply) => !refused(reply.status)), { faults: [], written: [] });
+      st.diagnostic(`${asked.length} requests to ${new Set(asked.map(([route]) => route)).size} routes`);
     });
   }
+  // What M's answer to one writes, and that nobody else's is taken: decisions.pg.spec.ts.
+  await t.test("M is shown a card that waits on the team's admins, and nothing of O's private session it was asked in; N and V are not", async () => {
+    for (const id of cardsForAdmins(h)) {
+      const reply = await send(mInTeam, 'GET /owner-requests/:id', { params: { id } });
+      assert.deepEqual([reply.status, reply.json?.requestedById, tells(reply)], [200, uuidToBase62(userO.userId), false], reply.text);
+      for (const who of [nInTeam, vInTeam]) assert.equal((await send(who, 'GET /owner-requests/:id', { params: { id } })).status, 404);
+    }
+  });
 
   await t.test("no route that reads tells M, N or V a word of O's private work, and the lists and counts of work say more to M once O shares it, and only they", async (st) => {
     /** Every route that reads, as the census asks it, and those that name something of the team's of O's own too. */

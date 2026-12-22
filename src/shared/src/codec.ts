@@ -326,11 +326,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'evidenceSessionId',
   'evidenceRunId',
   'decidedById',
-  // Who recorded a project done, took a criterion's confirmation back and pressed Merge (migration 2390): people, as
-  // decidedById is.
+  // Who recorded a project done, took a criterion's confirmation back, pressed Merge and entered a request's key
+  // (migration 2390): people, as decidedById is.
   'doneById',
   'withdrawnById',
   'mergeRequestedById',
+  'enteredById',
   // The user or authenticated runner principal recorded on a project criterion-set confirmation.
   // It is returned as audit provenance and is therefore an address just like `decidedById`.
   'confirmedById',

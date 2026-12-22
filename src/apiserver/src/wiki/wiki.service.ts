@@ -1271,6 +1271,7 @@ export class WikiService {
     input: { title: string; repoUrl?: string; slug?: string; maintenance?: WikiMaintenanceInput },
     actingSessionId: string | null = null,
     credential?: AuthCredential,
+    actorId = ownerId,
   ) {
     if (actingSessionId) {
       return refuse(
@@ -1301,7 +1302,7 @@ export class WikiService {
       throw error;
     });
     if (input.maintenance !== undefined) await setWikiMaintenance(this.prisma, ownerId, spaceId, input.maintenance);
-    await this.spaceCreated(ownerId, spaceId, ownerId);
+    await this.spaceCreated(ownerId, spaceId, actorId);
     return this.requireSpace(ownerId, spaceId);
   }
 

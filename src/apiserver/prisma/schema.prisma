@@ -1647,6 +1647,8 @@ model DeviceEnrollment {
   mintedAgents   Json?     @map("runners")
   // Who decided it and when: approved it, or (status DENIED) denied it.
   approvedById   String?   @map("approved_by_id") @db.Uuid
+  // The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId      String?   @map("account_id") @db.Uuid
   approvedAt     DateTime? @map("approved_at")
   expiresAt      DateTime  @map("expires_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -4396,6 +4398,8 @@ model DriveChatChangeGroup {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   appliedAt  DateTime? @map("applied_at") @db.Timestamptz(3)
+  /// The person who pressed Apply. A history reference with no foreign key.
+  decidedById String?  @map("decided_by_id") @db.Uuid
   undoneAt   DateTime? @map("undone_at") @db.Timestamptz(3)
   changes    DriveChatChange[]
   heldChanges DriveChatHeldChange[]
@@ -4483,6 +4487,8 @@ model DriveChatQuestion {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   answeredAt    DateTime? @map("answered_at") @db.Timestamptz(3)
+  /// The person who answered it. A history reference with no foreign key.
+  decidedById   String?   @map("decided_by_id") @db.Uuid
 
   @@index([sessionId, createdAt], map: "drive_chat_question_session_idx")
   @@map("drive_chat_question")
@@ -9535,6 +9541,8 @@ model OwnerRequestSecret {
   /// Prisma does not model.
   savedSecretId String?        @map("saved_secret_id") @db.Uuid
   savedSecret   AccountSecret? @relation(fields: [savedSecretId], references: [id], onDelete: SetNull)
+  /// Who entered the value (migration 2390): the request's `resolvedByUserId` once the runner has it.
+  enteredById String?      @map("entered_by_id") @db.Uuid
   /// The runner's name when the grant was made, so a copy on a runner deleted since is still named.
   runnerName  String?      @map("runner_name")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -10761,6 +10769,8 @@ model WikiChatDraft {
   /// `applied` | `edited` | `discarded`, set with `decidedAt`.
   decision       String?
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who pressed it. A history reference with no foreign key.
+  decidedById    String?   @map("decided_by_id") @db.Uuid
   /// The changeset an entry card's Apply or Edit recorded. A history reference with no foreign key.
   changesetId    String?   @map("changeset_id") @db.Uuid
   /// `{ "<entry id>": "<trust>" }`: what each entry an amend of the card changed was trusted as before the press.
@@ -11356,6 +11366,8 @@ model FeishuSetupSession {
   /// Who approved or denied this setup session.
   decidedById       String?   @map("decided_by_id") @db.Uuid
   decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "feishu_setup_session_decided_by_id_fkey")
+  /// The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId         String?   @map("account_id") @db.Uuid
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
   /// Deadline to approve or deny (10 minutes after creation).
   approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)

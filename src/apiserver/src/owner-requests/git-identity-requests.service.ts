@@ -104,6 +104,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     id: string,
     given: { name?: unknown; email?: unknown },
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const invalid = gitIdentityValueError('name', given?.name) ?? gitIdentityValueError('email', given?.email);
     if (invalid) throw new BadRequestException({ code: GIT_IDENTITY_INVALID, message: `${invalid} Nothing was saved.` });
@@ -143,7 +144,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
       data: {
         state: 'DONE',
         resolvedAt: now,
-        resolvedByUserId: ownerId,
+        resolvedByUserId: actorId,
         resolvedClient: client,
         answer: { name, email } as Prisma.InputJsonValue,
       },
@@ -241,7 +242,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
   async resumePausedWrites(ownerId: string, id: string, now: Date = new Date()): Promise<void> {
     const row = await this.prisma.ownerRequest.findFirst({
       where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'DONE' },
-      select: { payload: true },
+      select: { payload: true, resolvedByUserId: true },
     });
     if (!row) return;
     const decided = new Map<number, GitIdentityResumed>();
@@ -250,7 +251,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
       const attempts = (write.resumed?.attempts ?? 0) + 1;
       let resumed: GitIdentityResumed;
       try {
-        const outcome = await this.resumeOne(ownerId, write);
+        const outcome = await this.resumeOne(ownerId, write, row.resolvedByUserId ?? ownerId);
         resumed = { at: now.toISOString(), outcome: outcome.settled ? 'SETTLED' : 'QUEUED', attempts,
           ...(outcome.settled ? { message: outcome.settled } : {}) };
       } catch (error) {
@@ -299,8 +300,8 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     return waiting.length;
   }
 
-  /** Ask one paused write's own door again. `settled` names why there is nothing left to run; a refusal throws. */
-  private async resumeOne(ownerId: string, write: GitIdentityPausedWrite): Promise<{ settled?: string }> {
+  /** Ask one paused write's own door again, for whoever answered. `settled` names why there is nothing left to run; a refusal throws. */
+  private async resumeOne(ownerId: string, write: GitIdentityPausedWrite, answeredById: string): Promise<{ settled?: string }> {
     switch (write.kind) {
       case 'COMMIT': {
         const session = await this.prisma.session.findFirst({
@@ -329,11 +330,11 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         return {};
       }
       case 'LANDING':
-        return this.relandTask(ownerId, write);
+        return this.relandTask(ownerId, write, answeredById);
       case 'PROMOTION': {
         if (!write.promotionId || !write.jobId) return { settled: 'the paused promotion names no candidate' };
         const outcome = await withTransactionRetry(this.prisma, (tx) => resumePromotionAfterGitIdentity(tx, {
-          ownerId, promotionId: write.promotionId!, jobId: write.jobId!, reason: LANDING_RETRY_REASON, requestedByUserId: ownerId,
+          ownerId, promotionId: write.promotionId!, jobId: write.jobId!, reason: LANDING_RETRY_REASON, requestedByUserId: answeredById,
         }), loggedRetry(this.logger, 'gitIdentity.resumePromotion'));
         return outcome === 'QUEUED' ? {} : { settled: 'the merge candidate has moved on since it was paused' };
       }
@@ -346,7 +347,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
    * recording the stopped one it reruns and why. A landing that has moved on since — run again, or the task reopened —
    * is settled, not rerun.
    */
-  private async relandTask(ownerId: string, write: GitIdentityPausedWrite): Promise<{ settled?: string }> {
+  private async relandTask(ownerId: string, write: GitIdentityPausedWrite, answeredById: string): Promise<{ settled?: string }> {
     if (!write.taskId || !write.projectId || !write.jobId) return { settled: 'the paused landing names no task' };
     return withTransactionRetry(this.prisma, async (tx) => {
       const [task] = await tx.$queryRaw<Array<{ status: string }>>`
@@ -366,7 +367,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         ownerId,
         projectId: write.projectId!,
         taskId: write.taskId!,
-        retry: { ofJobId: write.jobId!, failureClass: 'ERROR', reason: LANDING_RETRY_REASON, requestedByUserId: ownerId },
+        retry: { ofJobId: write.jobId!, failureClass: 'ERROR', reason: LANDING_RETRY_REASON, requestedByUserId: answeredById },
       });
       if (!queued) throw new Error('the landing could not be queued yet: the task has no work branch to hand the line');
       return {};

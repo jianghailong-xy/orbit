@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
-import { assertAdmin, notInCharge, type DecidedBy } from '../auth/work-decisions';
+import { assertDecides, type assertAdmin, type DecidedBy } from '../auth/work-decisions';
 import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { answerersOf } from '../push/work-recipient';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME } from '../runner-api/runner-browser-clear-approval';
@@ -92,33 +92,34 @@ export async function answersToAsker(db: Db, ownerId: string, card: WorkCard): P
   return people.every((person) => person === own);
 }
 
-/** Who answers each of these cards, all of them in one team. */
-export async function cardDeciders(db: Db, ownerId: string, cards: readonly AskedCard[]): Promise<Map<string, DecidedBy>> {
-  const prompts = cards.filter(({ toolName }) => !RESOURCE_CARDS.has(toolName) && !(toolName in LANDS_IN));
-  const turnIds = prompts.flatMap(({ turnId }) => turnId ?? []);
+/** Who each of these cards was asked for: the member whose turn it was asked in, or the conversation's own person. */
+export async function askersOf(
+  db: Db, ownerId: string, cards: ReadonlyArray<Pick<AskedCard, 'id' | 'sessionId' | 'turnId'>>,
+): Promise<Map<string, string | undefined>> {
+  const turnIds = cards.flatMap(({ turnId }) => turnId ?? []);
   const [turns, sessions] = await Promise.all([
     turnIds.length === 0 ? [] : db.conversationTurn.findMany({
       where: { id: { in: turnIds } }, select: { id: true, sentById: true, targetTurn: { select: { sentById: true } } },
     }),
-    prompts.length === 0 ? [] : db.session.findMany({
-      where: { ownerId, id: { in: prompts.map(({ sessionId }) => sessionId) } }, select: { id: true, ...WORK_PEOPLE },
+    cards.length === 0 ? [] : db.session.findMany({
+      where: { ownerId, id: { in: cards.map(({ sessionId }) => sessionId) } }, select: { id: true, ...WORK_PEOPLE },
     }),
   ]);
   // What joined a turn while it ran is on that turn: a wake-up, which nobody sent, asks the member it interrupted.
   const senders = new Map(turns.map((turn) => [turn.id, turn.sentById ?? turn.targetTurn?.sentById]));
   const own = new Map(sessions.map((session) => [session.id, personOf(session)]));
+  return new Map(cards.map(({ id, sessionId, turnId }) => [id, (turnId && senders.get(turnId)) || own.get(sessionId)]));
+}
+
+/** Who answers each of these cards, all of them in one team. */
+export async function cardDeciders(db: Db, ownerId: string, cards: readonly AskedCard[]): Promise<Map<string, DecidedBy>> {
+  const askers = await askersOf(db, ownerId, cards.filter(({ toolName }) => !RESOURCE_CARDS.has(toolName) && !(toolName in LANDS_IN)));
   return new Map(await Promise.all(cards.map(async (card): Promise<[string, DecidedBy]> => {
     if (RESOURCE_CARDS.has(card.toolName)) return [card.id, 'ADMINS'];
-    if (!(card.toolName in LANDS_IN)) return [card.id, { personId: (card.turnId && senders.get(card.turnId)) || own.get(card.sessionId) }];
+    if (!(card.toolName in LANDS_IN)) return [card.id, { personId: askers.get(card.id) }];
     const { people } = await peopleOf(db, ownerId, card);
     return [card.id, { personId: people.length === 1 ? people[0] : undefined }];
   })));
-}
-
-/** `cardDeciders` for cards named by their ids. */
-export async function decidersOf(db: Db & Pick<Prisma.TransactionClient, 'approval'>, ownerId: string, ids: readonly string[]): Promise<Map<string, DecidedBy>> {
-  if (ids.length === 0) return new Map();
-  return cardDeciders(db, ownerId, await db.approval.findMany({ where: { id: { in: [...ids] } }, select: ASKED_CARD }));
 }
 
 /** Refuses everybody but the one who answers this card. */
@@ -126,8 +127,9 @@ export async function assertAnswersCard(
   db: Db & Parameters<typeof assertAdmin>[0], ownerId: string, actorId: string, card: AskedCard,
 ): Promise<void> {
   if (actorId === ownerId) return;
-  const by = (await cardDeciders(db, ownerId, [card])).get(card.id)!;
-  if (by === 'ADMINS') return assertAdmin(db, ownerId, actorId, 'This changes what the whole team shares, so an admin answers it.');
-  if (by.personId === actorId) return;
-  throw notInCharge(by.personId, card.toolName in LANDS_IN ? undefined : 'Only the member whose turn is running can answer this.');
+  await assertDecides(
+    db, ownerId, actorId, (await cardDeciders(db, ownerId, [card])).get(card.id)!,
+    'This changes what the whole team shares, so an admin answers it.',
+    card.toolName in LANDS_IN ? undefined : 'Only the member whose turn is running can answer this.',
+  );
 }

@@ -18,7 +18,10 @@ import { ACCOUNT_STREAMS, TENANT_ISOLATION_CASES, graphCursor, type Tenant, type
 import { RUNNER_ISOLATION_CASES, type RunnerTenant } from './tenant-isolation-runner-cases';
 import { VIEWER_POST_READS } from './team-role-cases';
 
-/** A word only what is said in a private set has in it: an answer that has it shows somebody's private work. */
+/**
+ * A word only what is said in a private set has in it: an answer that has it shows somebody's private work. What its
+ * cards ask the team's admins is said to them, and has not (`cardsForAdmins`).
+ */
 export const PRIVATE_WORD = 'zebrafish';
 
 /** Rows under a private set's work that no `Tenant` has: what the cases below name. */
@@ -29,6 +32,7 @@ export interface PrivateRows {
   scheduleDraftId: string;
   candidateId: string;
   planStepId: string;
+  askRequestId: string;
   secretGrantId: string;
   secretRequestId: string;
   matchDeliveryId: string;
@@ -51,8 +55,8 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
   'wikiChatId', 'wikiChatDraftId', 'wikiPlanCardId', 'wikiChangesetId', 'wikiChangesetOpId', 'wikiEntryId',
   'driveChatId', 'driveChatGroupId', 'driveChatHeldGroupId', 'driveChatQuestionId',
   ...['sessionId', 'purgedSessionId', 'taskId', 'projectId', 'attachmentId', 'storedFileId', 'shareLinkId'].map((key) => `spare.${key}`),
-  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'secretGrantId', 'secretRequestId',
-    'matchDeliveryId', 'sandboxId'].map((key) => `rows.${key}`),
+  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'askRequestId', 'secretGrantId',
+    'secretRequestId', 'matchDeliveryId', 'sandboxId'].map((key) => `rows.${key}`),
   ...['callingSessionId', 'coordinatorSessionId', 'newCoordinatorSessionId', 'machineSessionId', 'orphanSessionId', 'landingSessionId',
     'takeoverSessionId', 'activateSessionId', 'inboxSessionId', 'turnSessionId', 'shellTurnId', 'finalizeSessionId', 'sessionAttachmentId',
     'uploadedFileId', 'evidenceRevisionId', 'runningTaskId', 'runningTaskSessionId', 'allowedApprovalId', 'subagentRunId', 'workflowRunId',
@@ -63,6 +67,12 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
     'sharedTaskAttachmentId', 'sharedProjectId', 'sharedProjectTaskId', 'sharedProjectRunSessionId', 'sharedProjectAttachmentId',
   ].map((key) => `runner.${key}`),
 ]);
+
+/**
+ * Of those, the cards about what the whole team shares. Its admins answer them whatever work they were asked in, so the
+ * door lets an admin through to them: they are shown what is asked and by whom, and nothing of the session behind it (§7.3).
+ */
+export const cardsForAdmins = (of: PrivateSet): string[] => [of.changeRequestId, of.rows.secretRequestId];
 
 /** A set whose every object is spelled by its own name, `<spare.taskId>`, to read which of them a request names. */
 const spelled = (path: string): never => new Proxy({}, {
@@ -113,17 +123,17 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /projects/:id/landings/:candidateId/cancel': (of) => candidateOf(of),
 
   // ── what a session asked its person for, and the copy of a secret one was given ──
-  'GET /owner-requests/:id': (of) => on(of.changeRequestId),
-  'POST /owner-requests/:id/done': (of) => on(of.changeRequestId, {}),
-  'POST /owner-requests/:id/create-wiki': (of) => on(of.changeRequestId, {}),
-  'POST /owner-requests/:id/apply-settings': (of) => on(of.changeRequestId, {}),
-  'POST /owner-requests/:id/reopen-project': (of) => on(of.changeRequestId, {}),
-  'POST /owner-requests/:id/apply-landing-policy': (of) => on(of.changeRequestId, {}),
-  'POST /owner-requests/:id/git-identity': (of) => on(of.changeRequestId, { name: 'Census', email: 'census@tenant-isolation.invalid' }),
+  'GET /owner-requests/:id': (of) => on(of.rows.askRequestId),
+  'POST /owner-requests/:id/done': (of) => on(of.rows.askRequestId, {}),
+  'POST /owner-requests/:id/create-wiki': (of) => on(of.rows.askRequestId, {}),
+  'POST /owner-requests/:id/apply-settings': (of) => on(of.rows.askRequestId, {}),
+  'POST /owner-requests/:id/reopen-project': (of) => on(of.rows.askRequestId, {}),
+  'POST /owner-requests/:id/apply-landing-policy': (of) => on(of.rows.askRequestId, {}),
+  'POST /owner-requests/:id/git-identity': (of) => on(of.rows.askRequestId, { name: 'Census', email: 'census@tenant-isolation.invalid' }),
   'POST /owner-requests/:id/secret': (of) => on(of.rows.secretRequestId, { value: 'census' }),
   'POST /owner-requests/:id/secret/cancel': (of) => on(of.rows.secretRequestId),
   'POST /owner-requests/:id/secret/revoke': (of) => on(of.rows.secretRequestId),
-  'POST /owner-requests/:id/decline': (of) => on(of.changeRequestId, {}),
+  'POST /owner-requests/:id/decline': (of) => on(of.rows.askRequestId, {}),
   'POST /account-secrets/grants/:id/revoke': (of) => on(of.rows.secretGrantId),
 
   // ── the sandbox a session works in ──
@@ -159,8 +169,8 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /runner/schedules/:id/end': (of) => on(of.scheduleId),
   'DELETE /runner/schedules/:id': (of) => on(of.scheduleId),
   'POST /runner/schedule-runs/:id/stop': (of) => on(of.rows.scheduleRunId),
-  'GET /runner/owner-requests/:id': (of) => on(of.changeRequestId),
-  'POST /runner/owner-requests/:id/withdraw': (of) => on(of.changeRequestId, {}),
+  'GET /runner/owner-requests/:id': (of) => on(of.rows.askRequestId),
+  'POST /runner/owner-requests/:id/withdraw': (of) => on(of.rows.askRequestId, {}),
   'POST /runner/projects/:id/criteria/:criterionId/confirmations': (of) => criterionOf(of, { evidence: 'the census' }),
   'POST /runner/projects/:id/criteria/:criterionId/confirmations/withdraw': (of) => criterionOf(of, { reason: 'the census' }),
   'POST /runner/projects/:id/criteria/:criterionId/checks': (of) => criterionOf(of),
@@ -303,6 +313,10 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
   {
     why: "how much waits on the person themselves in each of their accounts: another member's work waits on that member, private or shared (§5, §8.2)",
     routes: ['GET /accounts'],
+  },
+  {
+    why: 'the cards that wait on the reader, who is shown what each asks and who asks, and nothing of a session that is private to somebody else (§7.3)',
+    routes: ['GET /account/approvals'],
   },
   {
     why: "the person's own, the same whichever account they act in: their sign-in, tokens, devices, questions to the help center and invitations",

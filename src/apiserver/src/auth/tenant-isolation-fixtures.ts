@@ -538,7 +538,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const changeSessionId = await session(ownerId, workspaceId, runnerId, `${work} change session`, personId);
     const changeRequestId = (await db.ownerRequest.create({
       data: {
-        ownerId, askedBySessionId: changeSessionId, kind: 'CHANGE', state: 'PENDING', title: `${work} change`, why: 'census',
+        ownerId, askedBySessionId: changeSessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
         changeSpec: { runnerId, field: 'maxConcurrent', requested: runnerMax + 1, before: runnerMax },
       },
       select: { id: true },
@@ -1105,9 +1105,14 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       candidateId, ownerId, candidateCommitSha: 'a'.repeat(40), candidateTreeSha: 'b'.repeat(40), riskLevel: 'LOW', rationale: `${work} plan`,
     } }));
     const planStepId = await id(db.projectLandingPlanStep.create({ data: { planId, candidateId, ownerId, kind: 'AGENT_CHECK', name: work, why: 'census', spec: {} } }));
+    // Asked in a session of its own, as the CHANGE above is, and for its reason.
+    const askingId = await session(ownerId, made.workspaceId, made.runnerId, `${work} asking session`, who.userId);
+    const askRequestId = await id(db.ownerRequest.create({ data: {
+      ownerId, askedBySessionId: askingId, kind: 'MANUAL_STEP', state: 'PENDING', title: `${work} request`, why: 'census',
+    } }));
     const secretRequestId = await id(db.ownerRequest.create({ data: {
-      ownerId, askedBySessionId: made.sessionId, kind: 'SECRET', state: 'DONE', resolvedAt: now, title: `${work} key`, why: 'census',
-      secretSpec: { name: `${work} key`, runnerId: made.runnerId, envVar: 'CENSUS_KEY' },
+      ownerId, askedBySessionId: made.sessionId, kind: 'SECRET', state: 'DONE', resolvedAt: now, title: `${name} key`, why: 'census',
+      secretSpec: { name: `${name} key`, runnerId: made.runnerId, envVar: 'CENSUS_KEY' },
     } }));
     const secretGrantId = randomUUID();
     await db.ownerRequestSecret.create({ data: {
@@ -1174,8 +1179,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       stoppingRunnerId: stoppingId,
       doubtedEntryId,
       rows: {
-        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, secretGrantId, secretRequestId, matchDeliveryId,
-        sandboxId,
+        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, askRequestId, secretGrantId, secretRequestId,
+        matchDeliveryId, sandboxId,
       },
     };
   }

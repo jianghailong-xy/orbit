@@ -44,11 +44,7 @@ export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEn
  * Routes that still fail for a member acting in a team, and why. The pg spec holds each to its 500, so the change that
  * mends one takes it out of here.
  */
-export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {
-  'POST /projects/:projectId/promotions/:promotionId/confirm':
-    "a promotion keeps the person who confirmed it, and the route writes the account there, which in a team is nobody, until "
-      + "a decision made in a team names its person (docs/team-design.md §5, §9 phase 3; projects/project-promotion.service.ts, confirm)",
-};
+export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {};
 
 /**
  * The streams behind JwtAuthGuard that carry an account's events. Each ends when its reader's membership of the account
@@ -877,6 +873,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /sessions/:id/move-targets': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/move': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { workspaceId: mine.workspaceId } }) },
   'PUT /sessions/:id/tags': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { tagIds: [mine.tagId] } }) },
+  // A card answered by its own id (sessions/waiting-approvals.controller.ts): another account's is not B's to answer.
+  'POST /account/approvals/:approvalId/decision': {
+    request: (of) => ({ params: { approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
+  },
   'GET /sessions/:id/approvals': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/approvals/:approvalId/decision': {
     request: (of) => ({ params: { id: of.sessionId, approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
