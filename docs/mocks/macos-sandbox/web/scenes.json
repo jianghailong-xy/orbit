@@ -1,0 +1,330 @@
+[
+ {
+  "scene": "create-refused",
+  "theme": "dark",
+  "width": 777,
+  "height": 433,
+  "panel": [],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "create-refused",
+  "theme": "light",
+  "width": 777,
+  "height": 433,
+  "panel": [],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-locked",
+  "theme": "dark",
+  "width": 801,
+  "height": 243,
+  "panel": [
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Reproduce the launchd restart loop on macOS 26FailedmacOS · macos26-dev · The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-locked",
+  "theme": "light",
+  "width": 801,
+  "height": 243,
+  "panel": [
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Reproduce the launchd restart loop on macOS 26FailedmacOS · macos26-dev · The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-resetting",
+  "theme": "dark",
+  "width": 801,
+  "height": 300,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26ResettingmacOS · macos26-dev",
+   "Build OrbitKit on macOS 26StoppingmacOS · macos26-dev",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-resetting",
+  "theme": "light",
+  "width": 801,
+  "height": 300,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26ResettingmacOS · macos26-dev",
+   "Build OrbitKit on macOS 26StoppingmacOS · macos26-dev",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-running",
+  "theme": "dark",
+  "width": 801,
+  "height": 357,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26QueuedStop waitingmacOS · macos26-dev · Waiting for room · position 2 · since 17:26",
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev",
+   "Try the pkg postinstall scriptStopped · Files deleted 2h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-running",
+  "theme": "light",
+  "width": 801,
+  "height": 357,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26QueuedStop waitingmacOS · macos26-dev · Waiting for room · position 2 · since 17:26",
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev",
+   "Try the pkg postinstall scriptStopped · Files deleted 2h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "panel-stop",
+  "theme": "dark",
+  "width": 830,
+  "height": 374,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26QueuedStop waitingmacOS · macos26-dev · Waiting for room · position 2 · since 17:26",
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev",
+   "Try the pkg postinstall scriptStopped · Files deleted 2h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": [
+   "Stop this sandbox?Stopping this macOS sandbox deletes its files and installed programs.CancelStop"
+  ]
+ },
+ {
+  "scene": "panel-stop",
+  "theme": "light",
+  "width": 830,
+  "height": 374,
+  "panel": [
+   "Reproduce the launchd restart loop on macOS 26QueuedStop waitingmacOS · macos26-dev · Waiting for room · position 2 · since 17:26",
+   "Build OrbitKit on macOS 26RunningStopmacOS · macos26-dev · 1h 15m left",
+   "Check the Safari login pageStopped: stopped by you · Files deleted 45m agomacOS · macos26-dev",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted 1h agomacOS · macos26-dev",
+   "Try the pkg postinstall scriptStopped · Files deleted 2h agomacOS · macos26-dev"
+  ],
+  "bill": [],
+  "history": [],
+  "confirm": [
+   "Stop this sandbox?Stopping this macOS sandbox deletes its files and installed programs.CancelStop"
+  ]
+ },
+ {
+  "scene": "settings-history",
+  "theme": "dark",
+  "width": 864,
+  "height": 653,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [
+   "Reproduce the launchd restart loop on macOS 26Queued: waiting for room since 17:26 · macOS · macos26-devCPU4 coresMemory6 GB0 core-hours",
+   "Build OrbitKit on macOS 26Running · 1h 15m left · macOS · macos26-devCPU4 coresMemory6 GB3 core-hours",
+   "Check the Safari login pageStopped: stopped by you · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB2 core-hours",
+   "Try the pkg postinstall scriptStopped · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour"
+  ],
+  "confirm": []
+ },
+ {
+  "scene": "settings-history",
+  "theme": "light",
+  "width": 864,
+  "height": 653,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [
+   "Reproduce the launchd restart loop on macOS 26Queued: waiting for room since 17:26 · macOS · macos26-devCPU4 coresMemory6 GB0 core-hours",
+   "Build OrbitKit on macOS 26Running · 1h 15m left · macOS · macos26-devCPU4 coresMemory6 GB3 core-hours",
+   "Check the Safari login pageStopped: stopped by you · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour",
+   "Run the runner-go tests on macOSStopped: its time ran out · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB2 core-hours",
+   "Try the pkg postinstall scriptStopped · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour"
+  ],
+  "confirm": []
+ },
+ {
+  "scene": "settings-locked",
+  "theme": "dark",
+  "width": 864,
+  "height": 437,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB"
+  ],
+  "history": [
+   "Reproduce the launchd restart loop on macOS 26Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again · macOS · macos26-devCPU4 coresMemory6 GB0 core-hours",
+   "Build OrbitKit on macOS 26Running · 1h 15m left · macOS · macos26-devCPU4 coresMemory6 GB3 core-hours",
+   "Check the Safari login pageStopped: stopped by you · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour"
+  ],
+  "confirm": []
+ },
+ {
+  "scene": "settings-locked",
+  "theme": "light",
+  "width": 864,
+  "height": 437,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB"
+  ],
+  "history": [
+   "Reproduce the launchd restart loop on macOS 26Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again · macOS · macos26-devCPU4 coresMemory6 GB0 core-hours",
+   "Build OrbitKit on macOS 26Running · 1h 15m left · macOS · macos26-devCPU4 coresMemory6 GB3 core-hours",
+   "Check the Safari login pageStopped: stopped by you · Files deleted on Dec 10, 2026 · macOS · macos26-devCPU4 coresMemory6 GB1 core-hour"
+  ],
+  "confirm": []
+ },
+ {
+  "scene": "settings-resetting",
+  "theme": "dark",
+  "width": 864,
+  "height": 204,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Stopping · for a session2.4 core-hours",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Resetting · for a session1.27 core-hours"
+  ],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "settings-resetting",
+  "theme": "light",
+  "width": 864,
+  "height": 204,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Stopping · for a session2.4 core-hours",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Resetting · for a session1.27 core-hours"
+  ],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "settings-running",
+  "theme": "dark",
+  "width": 864,
+  "height": 253,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "settings-running",
+  "theme": "light",
+  "width": 864,
+  "height": 253,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": []
+ },
+ {
+  "scene": "settings-stop",
+  "theme": "dark",
+  "width": 1021,
+  "height": 326,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": [
+   "Stop this sandbox?It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.CancelStop"
+  ]
+ },
+ {
+  "scene": "settings-stop",
+  "theme": "light",
+  "width": 1021,
+  "height": 326,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": [
+   "Stop this sandbox?It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.CancelStop"
+  ]
+ },
+ {
+  "scene": "settings-turn-off",
+  "theme": "dark",
+  "width": 1278,
+  "height": 213,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": [
+   "Turn sandboxes off?2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.CancelTurn off"
+  ]
+ },
+ {
+  "scene": "settings-turn-off",
+  "theme": "light",
+  "width": 1278,
+  "height": 213,
+  "panel": [],
+  "bill": [
+   "Build OrbitKit on macOS 26macOS · macos26-dev · Running · 1h 15m left · for a session3 core-hoursStopCPU4 coresMemory6 GB",
+   "Reproduce the launchd restart loop on macOS 26macOS · macos26-dev · Queued · position 2 · for a session0 core-hours"
+  ],
+  "history": [],
+  "confirm": [
+   "Turn sandboxes off?2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.CancelTurn off"
+  ]
+ }
+]

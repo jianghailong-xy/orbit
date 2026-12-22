@@ -60,7 +60,10 @@ trap 'rm -rf -- "$context"' EXIT
 for revision in "$commit" "$bake_commit"; do
   [[ ! -d "$context/$revision" ]] || continue
   mkdir "$context/$revision"
-  git archive "$revision" src/win-init "$recipe" deploy/two-stage/registry.sh | tar -x -C "$context/$revision"
+  # An earlier bake's revision may be from before src/win-init became src/vm-init.
+  init=src/vm-init
+  git cat-file -e "$revision:$init" 2>/dev/null || init=src/win-init
+  git archive "$revision" "$init" "$recipe" deploy/two-stage/registry.sh | tar -x -C "$context/$revision"
 done
 # shellcheck source=deploy/two-stage/registry.sh
 source "$context/$commit/deploy/two-stage/registry.sh"
