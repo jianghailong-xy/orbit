@@ -5974,6 +5974,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'The Drive mount daemon\'s end-to-end test (§5.9), run only by hand as root through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its writes seed the account, its two runners, the managed-runner mapping and the sessions the rows run in, and for row 58 move that mapping to a new generation as the controller would, as a PostgreSQL spec\'s fixtures do; the product writes it exercises (the mount credential, the drive door) are the apiserver\'s own, inventoried where they live. Nothing imports it.',
   },
   {
+    path: 'drive/drive-mount-vm.pg.e2e.ts',
+    why: 'The end-to-end test of the Drive client inside a VM runner\'s guest (docs/cloud-runner-microvm-contract.md §8), run only by hand as root on a KVM host through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its database writes seed the account, its runner, the managed-runner mapping and the session the guest writes for, as a PostgreSQL spec\'s fixtures do, and its mkdirSync calls make scratch directories on the host; the product writes it exercises (the mount credential and its revocation, the drive door) are the apiserver\'s own, inventoried where they live. Nothing imports it.',
+  },
+  {
     path: 'providers/anthropic-gateway-chat-cli.pg.e2e.ts',
     why: 'Claude Code on an OpenAI-compatible key end to end (docs/claude-engine-openai-gateway-design.md §10.5), run only by hand through scripts/run-pg-spec.sh against the disposable database that script clones and migrates, since it needs the claude CLI; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the runner, the workspace and the session it claims, as a PostgreSQL spec\'s fixtures do; the product writes it exercises (the key, the claim\'s token, the gateway\'s usage rows, the revocation) are the apiserver\'s own, inventoried where they live. Nothing imports it.',
   },
