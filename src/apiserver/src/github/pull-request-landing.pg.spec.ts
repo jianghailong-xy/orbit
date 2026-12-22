@@ -53,6 +53,10 @@
  *  (14) A session's Merge (§4.6, D5): a failing check records `error` naming it and hands the log to the session as
  *       one turn per head, whose own transaction owes the merge after the turn, at most two rounds; a moved target
  *       queues the merge again; closed records `error` with who closed it.
+ *  (21) A project's landing attempt (LAND_CANDIDATE) waiting on its pull request: cancelling the candidate ends the job
+ *       in the same transaction, and from then on a pull request GitHub would merge is not merged and one that starts
+ *       to need a review tells nobody. The same holds for a settled landing or a candidate no longer in PULL_REQUEST
+ *       whose job still says PULL_REQUEST, and for a candidate whose task was reopened, cancelled, deleted or moved.
  */
 process.env.PROVIDER_SECRET_KEY = process.env.PROVIDER_SECRET_KEY || `pull-request-landing-pg-${Math.random()}`;
 process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
@@ -443,9 +447,10 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
   const job = (jobId: string) => prisma.projectIntegrationJob.findUniqueOrThrow({ where: { id: jobId } });
 
   /** A door with the owner's devices and the sessions service faked: what it told the owner, and asked of sessions. */
-  function doorWith(fakes: { push?: unknown; sessions?: unknown }): PullRequestDoorService {
+  function doorWith(fakes: { push?: unknown; sessions?: unknown; landingCandidates?: LandingCandidateService }): PullRequestDoorService {
     return new PullRequestDoorService(
       prisma as never, config, client, grants, promotions, undefined, undefined, fakes.push as never, undefined, undefined, fakes.sessions as never,
+      fakes.landingCandidates,
     );
   }
 
@@ -1813,6 +1818,126 @@ const ACTIONS_LOG = [
   '2026-11-23T10:00:04.0000000Z ##[error]AssertionError: expected LANDED, got PULL_REQUEST',
   '2026-11-23T10:00:05.0000000Z ##[error]Process completed with exit code 1.',
 ].join('\n');
+
+test('(21) a cancelled candidate, a settled landing and a candidate whose task left are never merged, and tell nobody about a review', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const { landing } = candidateLandings(h);
+  const candidates = new LandingCandidateService(
+    h.prisma as never, {} as never, { stopStepSandboxes: async () => [], deleteShellStepSandboxes: async () => undefined } as never,
+  );
+  const told: string[] = [];
+  const door = h.doorWith({
+    landingCandidates: candidates,
+    push: { notifyOwner: async (_owner: string, input: { title: string }) => { told.push(input.title); return { delivered: true, devices: 1 }; } },
+  });
+  const tasks = new TasksService(
+    h.prisma as never, {} as never, { publishTaskChanged() {}, publishForUser() {} } as never,
+    ...(Array(17).fill(undefined) as []), candidates as never,
+  );
+  assert.equal((tasks as unknown as { landingCandidates: unknown }).landingCandidates, candidates, 'the service is in its own parameter');
+
+  /** A candidate of one DONE task, waiting on the pull request the door opened for it. */
+  async function waiting(label: string) {
+    const { c, command } = await landing(label, { hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }] }, 'PULL_REQUEST');
+    const { sourceTaskIds: [taskId] } = await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
+    await h.sql.query(`UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid`, [taskId]);
+    const answered = await applyIntegrationJobResult(h.prisma as never, {
+      jobId: command.jobId, runnerId: c.ws.runnerId, ownerId: c.ownerId,
+      body: { ...h.pullRequestResult(command, c.commitSha, c.treeSha), sourceSha: c.commitSha },
+    });
+    const [prId] = answered.after!.pullRequestIds!;
+    const scenario = h.github.scenario(c.ws.fullName);
+    scenario.mergeStateStatus = 'BLOCKED';
+    scenario.baseSha = UPSTREAM_TIP;
+    scenario.mergeTree = () => c.treeSha;
+    await door.advance([prId]);
+    const candidate = () => h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
+    const pr = () => h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } });
+    assert.equal((await candidate()).state, 'PULL_REQUEST');
+    assert.equal((await h.job(command.jobId)).state, 'PULL_REQUEST');
+    assert.equal((await pr()).state, 'OPEN');
+    const merges = () => h.github.calls.filter((call) => call.method === 'PUT' && call.path.includes(`/${c.ws.fullName}/`)).length;
+    /** GitHub now asks for a review, then would merge it; the door reads it each time. */
+    async function assertLeftAlone(why: string) {
+      told.splice(0);
+      scenario.reviewDecision = 'REVIEW_REQUIRED';
+      scenario.mergeStateStatus = 'BLOCKED';
+      await door.reread(prId);
+      assert.equal((await pr()).condition, 'REVIEW_REQUIRED', `${why}: the door did read the pull request`);
+      assert.deepEqual(told, [], `${why}: nobody is told about a review`);
+      assert.equal((await pr()).reviewAnnouncedAt, null);
+      scenario.reviewDecision = 'APPROVED';
+      scenario.mergeStateStatus = 'CLEAN';
+      await door.reread(prId);
+      assert.equal((await pr()).condition, 'MERGEABLE');
+      assert.equal(merges(), 0, `${why}: nothing is merged`);
+      assert.equal((await pr()).state, 'OPEN');
+    }
+    return { c, taskId, jobId: command.jobId, prId, scenario, candidate, pr, merges, assertLeftAlone };
+  }
+  const reopen = { status: 'OPEN', supersededByTaskId: null, terminalReason: null } as never;
+
+  // The control: a candidate still waiting is announced once and merged, by the same door and the same answers.
+  const live = await waiting('candidate-still-waiting');
+  live.scenario.reviewDecision = 'REVIEW_REQUIRED';
+  await door.reread(live.prId);
+  assert.deepEqual(told, ['Waiting for review']);
+  live.scenario.reviewDecision = 'APPROVED';
+  live.scenario.mergeStateStatus = 'CLEAN';
+  await door.reread(live.prId);
+  assert.equal(live.merges(), 1);
+  assert.equal((await h.job(live.jobId)).state, 'LANDED');
+  assert.equal((await live.candidate()).state, 'LANDED');
+
+  // Cancelled: the job ends in the cancel's own transaction, with its line on the timeline.
+  const cancelled = await waiting('candidate-cancelled');
+  await candidates.cancelOrSupersedeCandidate({
+    ownerId: cancelled.c.ownerId, candidateId: cancelled.c.candidateId, targetState: 'CANCELLED', reason: 'Cancelled by owner',
+  });
+  const [ended, candidate] = [await h.job(cancelled.jobId), await cancelled.candidate()];
+  assert.equal(candidate.state, 'CANCELLED');
+  assert.equal(ended.state, 'CANCELLED');
+  assert.deepEqual(ended.finishedAt, candidate.settledAt, 'one transaction, one moment');
+  assert.deepEqual(ended.cancelRequestedAt, candidate.settledAt);
+  const line = await h.prisma.projectIntegrationJobEvent.findFirst({ where: { jobId: cancelled.jobId, kind: 'CANCELLED' } });
+  assert.equal(line?.reason, 'Cancelled by owner');
+  assert.ok((await h.prisma.projectLanding.findUniqueOrThrow({ where: { id: cancelled.c.landingId } })).settledAt);
+  await cancelled.assertLeftAlone('a cancelled candidate');
+
+  // A job left in PULL_REQUEST does not speak for a landing that settled, nor for a candidate that moved on.
+  const settled = await waiting('landing-settled');
+  await h.sql.query(`UPDATE "project_landing" SET "settled_at" = now(), "settled_as" = 'CANCELLED' WHERE "id" = $1::uuid`, [settled.c.landingId]);
+  await settled.assertLeftAlone('a settled landing');
+  assert.equal((await h.job(settled.jobId)).state, 'PULL_REQUEST');
+  const movedOn = await waiting('candidate-moved-on');
+  await h.sql.query(`UPDATE "project_landing_candidate" SET "state" = 'SUPERSEDED', "settled_at" = now() WHERE "id" = $1::uuid`, [movedOn.c.candidateId]);
+  await movedOn.assertLeftAlone('a candidate no longer in PULL_REQUEST');
+  assert.equal((await h.job(movedOn.jobId)).state, 'PULL_REQUEST');
+
+  // Its task reopened: the task's own write cancels the candidate.
+  const reopened = await waiting('task-reopened');
+  await tasks.update(reopened.c.ownerId, reopened.taskId, reopen);
+  assert.equal((await reopened.candidate()).state, 'CANCELLED');
+  assert.equal((await h.job(reopened.jobId)).state, 'CANCELLED');
+  await reopened.assertLeftAlone('a reopened task');
+
+  // The process stopped between the task's commit and that cancel (`h.tasks` cancels no candidate): the door asks about
+  // the tasks itself, and cancels the candidate instead of announcing or merging it.
+  const leaves: Record<string, (w: Awaited<ReturnType<typeof waiting>>) => Promise<unknown>> = {
+    reopened: (w) => h.tasks.update(w.c.ownerId, w.taskId, reopen),
+    cancelled: (w) => h.sql.query(`UPDATE "task" SET "status" = 'CANCELLED' WHERE "id" = $1::uuid`, [w.taskId]),
+    deleted: (w) => h.sql.query(`DELETE FROM "task" WHERE "id" = $1::uuid`, [w.taskId]),
+    moved: (w) => h.sql.query(`UPDATE "task" SET "project_id" = NULL WHERE "id" = $1::uuid`, [w.taskId]),
+  };
+  for (const [how, leave] of Object.entries(leaves)) {
+    const interrupted = await waiting(`interrupted-${how}`);
+    await leave(interrupted);
+    assert.equal((await interrupted.candidate()).state, 'PULL_REQUEST', 'nothing has cancelled it yet');
+    await interrupted.assertLeftAlone(`a ${how} task whose cancel was lost`);
+    assert.equal((await interrupted.candidate()).state, 'CANCELLED');
+    assert.equal((await h.job(interrupted.jobId)).state, 'CANCELLED');
+  }
+});
 
 test('J-T16 and W4–W6: a failing required check goes back to the task\'s session with its log, and its fix updates the same pull request', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await harness(t);
