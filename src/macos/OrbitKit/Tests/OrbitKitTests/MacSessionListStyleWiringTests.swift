@@ -223,15 +223,25 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertFalse(phoneRow.contains("Text(\"\\(sessionCount)\")"), "iOS folder rows omit the session count")
 
         let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
-        XCTAssertTrue(highlight.contains("if showsDivider && !hovering"),
-                      "folder row hairline hides on hover and on the last folder row")
+        XCTAssertFalse(highlight.contains(".frame(height: 1)"), "stacked folder rows read as one block: no line between them")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))"),
+                      "the triangle's target is web's 32px")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))"),
+                      "and what hover lights is web's 20px box")
+        XCTAssertTrue(highlight.contains("private var lit: Bool { (hovering && !hoveringToggle) || menuOpen }"),
+                      "the row does not light while the pointer is on its triangle")
+        XCTAssertTrue(macRow.contains(".padding(.leading, OrbitTokens.ListRow.folderIndent)"),
+                      "the icon leaves the triangle its room, in an empty folder too, so names line up")
         XCTAssertTrue(highlight.contains(".environment(\\.orbitListRowHorizontalInset, 0)"),
                       "folder hover pill aligns flush with paneGutter")
 
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let listRow = try slice(agents, from: "private func folderListRow(", to: "private func timeSection(")
-        XCTAssertTrue(listRow.contains(".environment(\\.folderRowShowsDivider, !last)"),
-                      "the last folder row drops its bottom divider above Pinned / Today")
+        let listRow = try slice(agents, from: "private func folderBlockRow(", to: "private func loadOpenFolders(")
+        XCTAssertTrue(listRow.contains(".padding(.leading, OrbitTokens.ListRow.folderIndent)"),
+                      "an open folder's rows step in under its icon")
+        XCTAssertTrue(listRow.contains(".environment(\\.sessionRowShowsHairline, false)"), "and draw no line between them")
+        XCTAssertTrue(listRow.contains(".padding(.bottom, item.endsFolder ? 8 : 0)"), "an open folder ends in space, not a line")
+        XCTAssertTrue(listRow.contains(".selectionDisabled(item.selectionID == nil)"), "only a session's row is selected")
         XCTAssertTrue(listRow.contains(".padding(.leading, OrbitTokens.Space.listRowPaneLeading)"),
                       "folder rows compensate for NSTableView's 8pt leading inset to align flush with the 20pt pane gutter")
         XCTAssertTrue(listRow.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
