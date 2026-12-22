@@ -20,6 +20,18 @@ export const refusalOf = async (doing: Promise<unknown>): Promise<unknown> => {
   return typeof error.getResponse === 'function' ? error.getResponse() : error.message;
 };
 
+/** A runner of the team's that answers, and a workspace on it. */
+async function teamMachine(db: PrismaClient, ownerId: string): Promise<{ runnerId: string; workspaceId: string }> {
+  const now = new Date();
+  const { id: runnerId } = await db.runner.create({ data: {
+    id: randomUUID(), ownerId, name: 'x', tokenHash: randomUUID(), status: 'ONLINE', lastHeartbeatAt: now, heartbeatLeaseOwner: randomUUID(),
+    capabilities: ['integration-job/v1'], capabilitiesReportedAt: now,
+  } });
+  const { id: workspaceId } = await db.workspace.create({ data: { id: randomUUID(), ownerId, runnerId, name: 'Workspace', enabled: true, workDir: '/x' } });
+  await reconcileMachineFromWorkspace(db, workspaceId);
+  return { runnerId, workspaceId };
+}
+
 /**
  * A team of O and M, two members, for the pg specs that ask the services themselves about one member's private work
  * (docs/team-design.md §7.1): O's sessions, tasks, projects and schedules are private and have one word in their titles,
@@ -44,13 +56,7 @@ export async function privateWorkTeam(t: TestContext, url: string | undefined) {
     id: ownerId, kind: 'TEAM', name: 'Team', slug: `private-${ownerId.slice(0, 8)}`, plan: 'TEAM',
     members: { create: [o, m].map((userId) => ({ userId, role: 'MEMBER' as const })) },
   } });
-  const now = new Date();
-  const { id: runnerId } = await db.runner.create({ data: {
-    id: randomUUID(), ownerId, name: 'x', tokenHash: randomUUID(), status: 'ONLINE', lastHeartbeatAt: now, heartbeatLeaseOwner: randomUUID(),
-    capabilities: ['integration-job/v1'], capabilitiesReportedAt: now,
-  } });
-  const { id: workspaceId } = await db.workspace.create({ data: { id: randomUUID(), ownerId, runnerId, name: 'Workspace', enabled: true, workDir: '/x' } });
-  await reconcileMachineFromWorkspace(db, workspaceId);
+  const { runnerId, workspaceId } = await teamMachine(db, ownerId);
 
   /** What a row of a member's says of itself. */
   const by = (person: string, what: string) =>
