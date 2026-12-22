@@ -293,7 +293,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         await this.fail(row, reading, { kind: 'HEAD_CHANGED' });
         return false;
       case 'WAIT':
-        if (verdict.condition === 'REVIEW_REQUIRED') await this.announceReview(row, reading);
+        if (verdict.condition === 'REVIEW_REQUIRED' && (await this.waitedOn(row))) await this.announceReview(row, reading);
         return false;
     }
   }
@@ -747,14 +747,29 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     return repo.fullName;
   }
 
-  /** Whether a landing waits on this pull request now: its job, or its session's Merge. */
+  /**
+   * Whether a landing waits on this pull request now: its session's Merge, or its job on a landing that has not
+   * settled — and, for a project's landing attempt, a candidate still in PULL_REQUEST whose tasks are all still in it.
+   */
   private async waitedOn(row: GithubPullRequest): Promise<boolean> {
     if (row.sessionId) {
       return (await this.prisma.session.count({
         where: { id: row.sessionId, mergeStatus: 'pull_request', mergePullRequestId: row.id },
       })) > 0;
     }
-    return (await this.prisma.projectIntegrationJob.count({ where: { pullRequestId: row.id, state: 'PULL_REQUEST' } })) > 0;
+    const jobs = await this.prisma.projectIntegrationJob.count({ where: { pullRequestId: row.id, state: 'PULL_REQUEST' } });
+    if (jobs === 0 || !row.landingId) return false;
+    const landing = await this.prisma.projectLanding.findFirst({
+      where: { id: row.landingId, settledAt: null },
+      select: { subject: true },
+    });
+    if (landing?.subject !== 'CANDIDATE') return landing !== null;
+    const candidate = await this.prisma.projectLandingCandidate.findFirst({
+      where: { landingId: row.landingId, state: 'PULL_REQUEST' },
+      select: { id: true },
+    });
+    if (!candidate) return false;
+    return !(await this.landingCandidates?.cancelIfTaskLeft({ ownerId: row.ownerId, candidateId: candidate.id }));
   }
 
   /** What the pull request lands, for its merge method (§4.4). */

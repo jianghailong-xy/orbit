@@ -15,6 +15,7 @@ import {
 import { Prisma, TaskStatus } from '@prisma/client';
 import {
   toUuid,
+  uuidToBase62,
   type ProjectLandingCandidateDto,
   type ProjectLandingCandidateState,
   type ProjectLandingsResponse,
@@ -82,6 +83,7 @@ import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent } from './project-integration-event';
+import { stopInFlightJob } from './project-integration-line';
 import {
   LandingVerifierService,
   type VerifierStepReportOutcome,
@@ -2201,7 +2203,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * boundary). Refuses with `409 CANDIDATE_PAST_PUSH_BOUNDARY` once `LAND_CANDIDATE` crosses `PUSH`.
    *
    * Rank-60 transaction records `CANCELLED`/`SUPERSEDED`, cancels plan steps, ends `QUEUED` jobs
-   * directly (`0433`), and sets `cancelRequestedAt` on `RUNNING` jobs.
+   * directly (`0433`), sets `cancelRequestedAt` on `RUNNING` jobs, and ends a job waiting on its pull
+   * request (J-T18), so the pull request door has nothing left to merge.
    * Post-commit edge tears down active `POLICY_GATE`/`LANDING_VERIFIER` sessions, auto-stops
    * `SANDBOX_SMOKE` sandboxes, cleans `refs/heads/orbit/candidate/<candidateId>`, and settles
    * `ProjectLanding`.
@@ -2325,6 +2328,22 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
+      // J-T18: a job waiting on its pull request holds no runner to ask, so it ends here. Read after the ask above:
+      // a claim that answered PULL_REQUEST before the ask reached it is among these.
+      const pullRequestJobs = await tx.projectIntegrationJob.findMany({
+        where: { landingId: candidate.landingId, state: 'PULL_REQUEST' },
+        select: { id: true },
+      });
+      for (const job of pullRequestJobs) {
+        await stopInFlightJob(tx, {
+          projectId: candidate.projectId,
+          jobId: job.id,
+          now,
+          cause: input.targetState === 'SUPERSEDED' ? 'SUPERSEDE' : 'STOP',
+          reason: input.reason,
+        });
+      }
+
       const sessionIds = new Set<string>();
       if (candidate.policySessionId) sessionIds.add(candidate.policySessionId);
       const stepsForSandboxStop: Array<{ stepId: string; verifierSessionIds: string[] }> = [];
@@ -2399,6 +2418,73 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       cleanedHoldingRef,
       landingSettled,
     };
+  }
+
+  /**
+   * §7.2: a task that was reopened, cancelled, failed, deleted or moved out of its project takes every
+   * live candidate carrying it along. Called after the task write committed, holding no lock: each
+   * cancel is its own rank-60 transaction with its own teardown after it.
+   *
+   * A candidate past its `PUSH` boundary refuses and is left to its runner's result: a push that
+   * landed is a fact, and any other answer meets `cancelIfTaskLeft`.
+   */
+  async cancelCandidatesOfTasks(input: { ownerId: string; taskIds: readonly string[]; reason: string }): Promise<void> {
+    const refused: string[] = [];
+    // Read again until none is left: a Smart Catch-Up may put a child in a candidate's place meanwhile.
+    for (;;) {
+      const live = await this.prisma.projectLandingCandidate.findMany({
+        where: {
+          ownerId: input.ownerId,
+          sourceTaskIds: { hasSome: [...input.taskIds] },
+          state: { in: [...LIVE_CANDIDATE_STATES] },
+          id: { notIn: refused },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (live.length === 0) return;
+      for (const { id } of live) {
+        try {
+          await this.cancelOrSupersedeCandidate({
+            ownerId: input.ownerId, candidateId: id, targetState: 'CANCELLED', reason: input.reason,
+          });
+        } catch (error) {
+          refused.push(id);
+          this.logger.warn(`candidate ${id} not cancelled (${input.reason}): ${(error as Error)?.message ?? error}`);
+        }
+      }
+      this.push?.scheduleBadgeSync(input.ownerId);
+    }
+  }
+
+  /**
+   * Cancel this candidate when a task it carries has left it: gone, in another project, cancelled,
+   * failed, or reopened (`task_reopen_intent`) and not DONE again. Answers whether it did. `cancelCandidatesOfTasks` normally got there
+   * first; this is for the candidate it could not reach (past its `PUSH` boundary, created while the
+   * task was being reopened, or a process that stopped between the two commits).
+   */
+  async cancelIfTaskLeft(input: { ownerId: string; candidateId: string }): Promise<boolean> {
+    const [left] = await this.prisma.$queryRaw<Array<{ taskId: string }>>`
+      SELECT carried."id" AS "taskId"
+        FROM "project_landing_candidate" c
+       CROSS JOIN LATERAL unnest(c."source_task_ids") AS carried("id")
+        LEFT JOIN "task" t ON t."id" = carried."id" AND t."project_id" = c."project_id"
+        LEFT JOIN "task_reopen_intent" reopened ON reopened."task_id" = t."id"
+       WHERE c."id" = ${input.candidateId}::uuid
+         AND c."owner_id" = ${input.ownerId}::uuid
+         AND (t."id" IS NULL
+           OR t."status" IN ('CANCELLED', 'FAILED')
+           OR (t."status" <> 'DONE' AND reopened."task_id" IS NOT NULL))
+       LIMIT 1`;
+    if (!left) return false;
+    await this.cancelOrSupersedeCandidate({
+      ownerId: input.ownerId,
+      candidateId: input.candidateId,
+      targetState: 'CANCELLED',
+      reason: `task ${uuidToBase62(left.taskId)} was reopened, cancelled, failed, deleted or moved`,
+    });
+    this.push?.scheduleBadgeSync(input.ownerId);
+    return true;
   }
 
   /**
@@ -2859,6 +2945,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!fullCandidate) return;
+
+    // Whatever this job answered short of landing, a candidate whose task has left it goes no further: it neither
+    // waits on a pull request nor catches up.
+    if (event.state !== 'LANDED' && event.state !== 'ALREADY_LANDED' && !isTerminalCandidateState(fullCandidate.state)
+      && await this.cancelIfTaskLeft({ ownerId: event.ownerId, candidateId: fullCandidate.id })) return;
 
     if (event.state === 'PULL_REQUEST') {
       if (fullCandidate.state === 'LANDING') {
