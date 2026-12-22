@@ -1177,6 +1177,27 @@ func TestLandCandidateFastCarryAsksAgainForItsRecord(t *testing.T) {
 	if first, second := fmt.Sprintf("%+v", l.attested[0]), fmt.Sprintf("%+v", l.attested[1]); first != second {
 		t.Fatalf("asked again with another carry:\n%s\n%s", first, second)
 	}
+
+	// The first ask was recorded, its answer was lost, and another runner has taken the job over by the second: that
+	// runner lands the carried candidate from its holding ref, so it stays.
+	l = newFastCarryLanding(t, scopes, map[string]string{"src/runner-go/new.go": "package main\n"})
+	l.answer = func(IntegrationFastCarryAttestRequest) error {
+		if len(l.attested) == 1 {
+			return &transportHTTPError{statusCode: http.StatusBadGateway}
+		}
+		return &transportHTTPError{statusCode: http.StatusConflict, body: `{"code":"STALE_CLAIM","message":"another claim holds it"}`}
+	}
+	movedTo := l.moveMain(map[string]string{"src/web/src/pages/New.tsx": "export {};\n"})
+	res = l.land(nil)
+	if res.ErrorCode != "TARGET_MOVED" || res.ErrorDetail["fastCarryRefusal"] != fastCarryNotRecorded || len(l.attested) != 2 {
+		t.Fatalf("result = %s/%s %v after %d asks, want TARGET_MOVED after 2", res.State, res.ErrorCode, res.ErrorDetail, len(l.attested))
+	}
+	if got := l.originRev(l.carriedRef); got != l.attested[0].CandidateCommitSha {
+		t.Fatalf("the holding ref of a candidate that may have been recorded reads %q, want %s", got, l.attested[0].CandidateCommitSha)
+	}
+	if got := l.originRev("refs/heads/main"); got != movedTo {
+		t.Fatalf("main = %s, want it left at %s", got, movedTo)
+	}
 }
 
 // A carried candidate goes through the same secret scan as any other before it reaches the target.

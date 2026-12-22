@@ -33,6 +33,9 @@ const landingFastCarryCapabilityV1 = "landing-fast-carry/v1"
 var fastCarryWallCeiling = 90 * time.Second
 
 const (
+	// fastCarryRefused is the control plane's answer to a carry that it does not record.
+	fastCarryRefused = "FAST_CARRY_REFUSED"
+
 	fastCarryBaseMissing = "FAST_CARRY_BASE_NOT_IN_TARGET"
 	fastCarryConflict    = "FAST_CARRY_CONFLICT"
 	fastCarryPatchDrift  = "FAST_CARRY_PATCH_DRIFT"
@@ -214,10 +217,11 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 		// Asking again is safe: the same carry answers as it did the first time.
 		integrationResultRetry.sleep(ctx, integrationResultRetry.wait(attempt))
 	}
-	// Refused, so nothing will ever fetch the holding ref: it goes, if it is still this carry's. After any other failure
-	// it may have been recorded, and then TARGET_MOVED replaces that candidate and its ref is retired with it.
+	// This carry was refused, so nothing will ever fetch the holding ref: it goes, if it is still this carry's. After
+	// anything else, a claim that moved on included, an earlier ask may have been recorded without its answer arriving.
+	// Whoever lands the candidate then fetches it from there, and the ref is retired with the candidate.
 	var answered *transportHTTPError
-	if errors.As(err, &answered) && !integrationResultWorthSendingAgain(err) {
+	if errors.As(err, &answered) && answered.code() == fastCarryRefused {
 		if local {
 			_, _ = git(repoRoot, "update-ref", "-d", offer.CandidateRef, carriedSha)
 		} else {

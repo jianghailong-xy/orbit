@@ -666,14 +666,14 @@ Where the code differs from §1.2 and §3.2–§3.4, or settles something they l
 - **Recording it (§1.2, step 7).**
   - The runner replays the candidate, pushes it to its holding ref, has it recorded, reports `PUSH`, scans for secrets and pushes to the target. The attestation does not write the `PUSH` boundary. The report every landing makes comes after it, and is where a cancel stops the job.
   - The server has no copy of the repository. It checks that the claim is the runner's own, that the runner carried the candidate it was handed, and that this candidate could be promoted now on the authority that queued it. What only the runner can know is kept as `fast_carry_proof`, and the landing is held to the recorded tree like any other (J2).
-  - A candidate that may not be carried is refused with `409 FAST_CARRY_REFUSED`, and a claim that is no longer the runner's as any of its reports would be. After any refusal the runner reports `TARGET_MOVED`. The same request again gets the same answer, so the runner asks once more when an answer is lost.
+  - A candidate that may not be carried is refused with `409 FAST_CARRY_REFUSED`, and a claim that is no longer the runner's as any of its reports would be. After any refusal the runner reports `TARGET_MOVED`. The same request again gets the same answer, so a runner whose answer was lost asks again until its 90 seconds are up.
   - The proof's digests are SHA-256 over git's raw record of each change. `candidatePatchDigest` comes with Phase 1c.
 - **Steps.** A step that passed becomes `FAST_CARRIED` and cites the receipt that ran, not the copy in between. A step that was `PREEXISTING` or `NEEDS_OWNER` stays what it was. Clients are sent `REUSED` until Phase 1c draws a carried step.
 - **Owner approval (§1.3).** The landing job moves to the carried candidate with the owner's approval on it, and the next Smart Catch-Up finds it there. Binding it to the patch digest is Phase 1c's.
 - **Receipts.** `SessionMergeReceipt.detail` keeps `testedTreeSha` equal to `landedTreeSha`, and adds `fastCarry { verifiedTreeSha, fromBaseSha }`: the tree the checks ran on, and its base.
 - **The 90 seconds.** They run from the start of the landing and are looked at once more right before the push. The push and the read-back are not cut short.
 - **Why it was not carried** is kept on the job, as `fastCarryRefusal` and `fastCarryDetail` in its error detail.
-- **A holding ref can be left behind** when a runner dies between pushing it and having it recorded. The next carry of the same candidate overwrites it; otherwise nothing deletes it.
+- **A holding ref can be left behind** when a runner dies, or loses its claim, between pushing it and having it recorded. The runner takes it back only on `FAST_CARRY_REFUSED`: after any other failure the record may have been made without its answer arriving, and the runner that takes the job over fetches the candidate from that ref. The next carry of the same candidate overwrites it; otherwise nothing deletes it.
 
 ---
 
