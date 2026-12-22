@@ -147,7 +147,7 @@ config and state file: 0.02–0.03 s), resumed the clone, checked it, wrote `/tm
 
 So the Windows D1 lifetime carries over: one checkpoint, a CoW clone per create, about 6–10 s to a working guest,
 nothing leaking between creates, and the checkpoint never consumed. Each clone keeps the checkpoint's MAC address,
-so the helper must give concurrent clones their own MAC (and machine identifier) before restoring.
+and M3 found that it must: a state restores only under the identity it was saved with (see M3 results below).
 
 **Clock.** Each restored guest's uptime read 23–26 s, the checkpoint's. Trials 1–3 showed the host's time, but trial
 4's guest clock still read the checkpoint's (26 min behind) when checked. The helper sends `set-time` after every
@@ -312,6 +312,58 @@ out of its `PATH`, so nothing asked for it. Tart's help also says Softnet lets t
 
 **End state** (`bgj_f7a91104dbd4`): no VM or filter running, no clones, `orbit-spike-1` and its clean state unchanged (`24672fc1…`), 19.96 GiB free on `/`; the lowest recorded during the
 runs was 18.25 GiB. That clean state was saved on the default NAT, so M3 has to bake a new one under the filter. The filter's binary and the `m1b-*` scripts stay in `~/orbit-macvm`.
+
+### M3 results: the agent and the driver (2026-12-22, one VM)
+
+Phase M3 of the [plan](macos-sandbox-plan.md), on the same Mac (macOS 27.3). The guest agent is `src/vm-init/cmd/orbit-mac-agent`, and the driver is
+`src/vm-init/internal/macvm`, whose `lab_test.go` holds the tests below. **Every `ctl` verb passes through `tart exec -i` against a VM restored
+from a clean state saved under the filter** (`bgj_c9d39aa866f6`).
+
+| Check | Result |
+| --- | --- |
+| Create, from the clone to a proven guest | 5.9–7.1 s. The agent answers after 5.4–5.6 s; the rest is `set-time` and the network matrix |
+| `status` | The agent instance the clean state was saved with, which is the driver's proof that the guest was restored and not booted |
+| `run` with stdin, stdout, stderr and an exit code; `run` on a terminal | Pass, exit code 7 came back |
+| `attach` from an offset, then `kill` | Output resumed at byte 9; both processes ended, one of them a child that had left the group |
+| `tar-in` and `tar-out` of a directory | Names, contents, modes and a link kept |
+| `tar-in` and `tar-out` of 300 MiB | 213 MB/s in, 110 MB/s out, same SHA-256 |
+| Screenshot by `screencapture` as a child of `tart exec` | 205 KB of PNG in 0.48 s |
+| `set-time` with the guest's clock 354 days off | 20 ms off afterwards |
+| The clean state after all of it | Unchanged (SHA-256) |
+
+| Fault (`bgj_01563392289e`) | Reported as | After |
+| --- | --- | --- |
+| The network filter is killed | `HELPER_EXIT` | 1.3 s |
+| Tart is killed | `VM_EXIT` | 0.2 s |
+| The guest agent is killed; launchd starts it again | `AGENT_OFFLINE` | 5.9 s |
+| A public address listed as private, so that the guest does reach it | `NETWORK_UNCONFINED`, at create | — |
+
+A reset took 6.25 s, with eight busy loops running on the four vCPUs until then; under that load the slowest of 20 `status` calls took 2.3 s. The
+job also proved that a file and the processes from before the reset were gone.
+
+**A saved state is bound to its VM's identity** (`bgj_3373af3c20d9`). Clones of one clean state, restored one after another:
+
+| Changed in the clone | Restore |
+| --- | --- |
+| Nothing | Works, 6.7 s |
+| MAC address (`tart set --random-mac`) | `VZErrorDomain Code=12 "The virtual machine failed to restore with error “invalid argument”."` |
+| Machine identifier (`--random-serial`) | The same |
+| Both | The same |
+
+So a clone of a saved state keeps both, and the driver gives a new identity only to a clone of an image, which is what a bake starts from. The shared MAC address
+does no harm, because each VM is alone on its own filter's network. Two VMs at once with one machine identifier were not tried (M1c). If macOS refuses them, a Mac
+with two slots bakes one clean state per slot, each with an identity of its own.
+
+**The clean state** (`bgj_477cbe27cde9`): the base image with the agent, its LaunchAgent and a new identity booted in 18.2 s. The bake took 51 s, 30 s of it
+letting the desktop settle, and the state is 1.58 GB. The guest's own `shutdown -h now` had not ended the VM after 60 s (`bgj_e7153c3f6fdc`), so the image is synced and then stopped by Tart.
+
+**The console lock.** The refusal is `CONSOLE_LOCKED`, before anything is cloned. Its lab run needs the Mac's owner to lock the screen: this Mac never locks
+by itself, because its display-sleep and screen-saver timers are both 0. The production host needs the same two settings (plan §2).
+
+**Also found:**
+
+- The host's `tar` packs extended attributes as `._` files, and the guest extracts them as ordinary files. Whatever packs a copy on a Mac should set `COPYFILE_DISABLE=1`.
+- From the lab Mac itself, the router did not answer on its own public address on the ten TCP ports tried or on UDP 53, so the filter has no extra rule for it. Another router might.
 
 ## 6. Decisions for the owner
 
