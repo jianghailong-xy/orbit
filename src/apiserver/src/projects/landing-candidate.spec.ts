@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CANDIDATE_TRANSITIONS,
   STEP_QUIET_THRESHOLD_SECONDS,
   assertLandTreePreconditions,
   awaitingOwnerCandidateTitle,
@@ -10,8 +11,31 @@ import {
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isPolicySessionEnded,
+  nextNonCleanCatchUpCount,
   shellStepResultSummary,
 } from './landing-candidate';
+
+test('a candidate reaches LANDING only through the queue, and only what may land enters the queue', () => {
+  const into = (state: string) => Object.entries(CANDIDATE_TRANSITIONS)
+    .filter(([, next]) => (next as readonly string[]).includes(state))
+    .map(([from]) => from);
+  assert.deepEqual(into('LANDING'), ['QUEUED_TO_LAND']);
+  assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER']);
+});
+
+test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a clean one starts over', () => {
+  const root = { state: 'LANDING', gateVerdict: 'PASS', needsOwnerReason: null, catchUpFromId: null, nonCleanCatchUpCount: 0 };
+  const child = { ...root, catchUpFromId: 'parent', nonCleanCatchUpCount: 2 };
+  assert.equal(nextNonCleanCatchUpCount(root), 0);
+  assert.equal(nextNonCleanCatchUpCount(child), 0, 'passed again');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'PULL_REQUEST' }), 0);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT' }), 0,
+    'a judgment call the owner approved is clean');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION' }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'CONFLICT', gateVerdict: null }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'FAILED' }), 3, 'it passed, and failed to land');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, catchUpFromId: null }), 2, 'the author\'s fix is no catch-up: the run goes on');
+});
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {
   const now = new Date('2026-12-11T12:00:00.000Z');
@@ -148,8 +172,8 @@ test('computeCandidateQuiet covers all lifecycle states and marks missing/ended 
     );
   }
 
-  // AWAITING_OWNER, PULL_REQUEST, and terminal states never report quiet
-  for (const state of ['AWAITING_OWNER', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
+  // AWAITING_OWNER, QUEUED_TO_LAND, PULL_REQUEST, and terminal states never report quiet
+  for (const state of ['AWAITING_OWNER', 'QUEUED_TO_LAND', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
     assert.deepEqual(
       computeCandidateQuiet(
         {

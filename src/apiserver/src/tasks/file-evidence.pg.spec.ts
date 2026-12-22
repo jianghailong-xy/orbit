@@ -464,7 +464,10 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
       return { id, planId: plan.id };
     };
     const ancestor = await makeCandidate('SUPERSEDED');
-    const candidate = await makeCandidate('VERIFYING', ancestor.id);
+    // A candidate catches up as often as its checks stay green, so the evidence it carries may be many cycles back.
+    let parent = ancestor;
+    for (let cycle = 0; cycle < 6; cycle += 1) parent = await makeCandidate('SUPERSEDED', parent.id);
+    const candidate = await makeCandidate('VERIFYING', parent.id);
     const otherCandidate = await makeCandidate('SUPERSEDED');
     const ancestorShot = await uploaded(neighbour.sessionId, 'ancestor.png');
     const verifierShot = await uploaded(landingVerifier, 'verifier.png');

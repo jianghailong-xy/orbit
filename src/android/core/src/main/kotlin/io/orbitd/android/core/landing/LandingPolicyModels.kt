@@ -897,7 +897,7 @@ object LandingCandidateCopy {
     fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."
     fun screenshotsCount(count: Int) = "$count ${if (count == 1) "screenshot" else "screenshots"}"
     fun catchUpBanner(attempt: Int, branch: String) =
-        "$smartCatchUpPrefix: $branch advanced during verification (cycle $attempt of 3). Rebased onto the new tip and ran an incremental delta plan."
+        "$smartCatchUpPrefix: $branch advanced during verification (cycle $attempt). Rebased onto the new tip and ran an incremental delta plan."
 
     fun statePill(state: String): String = when (state) {
         LandingCandidateStates.PREPARING -> "Preparing"

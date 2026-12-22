@@ -634,6 +634,23 @@ All user-facing copy across Web, Apple (`OrbitKit`), and Android is strictly Eng
 - Apple: `src/macos/OrbitKit` landing candidate model, inline card, and receipt view (verified on Mac via Orbit `delegate`, never GitHub Actions, per `AGENTS.md` §6)
 - Android: `src/android` landing candidate decoder, `InlineLandingCardView`, and `TaskLanding` views (verified with Gradle unit tests).
 
+### 3.8 Phase 1a as Built
+
+Where the code differs from §3.1–§3.6, or settles something they leave open. Migration `2355_landing_candidate_queued_to_land`.
+
+- **Backfill (§3.1).** Only rows that name their origin move into the queue. A waiting row with `approval_queued_by` NULL stays `AWAITING_OWNER`, where the owner can merge it: `COALESCE(…, 'OWNER')` would have landed a row of unknown origin as an owner approval.
+- **Columns (§3.2).** The migration adds what Phase 1a writes: `queued_to_land_at`, `queued_by`, `non_clean_catch_up_count` and `claimed_work_dir`. The digest, approval and fast-carry columns come with the phases that write them. A CHECK requires a ticket and an origin on every `QUEUED_TO_LAND` row, and the `upstream_ref` lock (migration `2235`) counts that state as active.
+- **Transitions (§3.3).** `QUEUED_TO_LAND` also goes to `DECLINED`. Installed clients draw a queued approval as `AWAITING_OWNER` and offer Decline on it.
+- **A new submission does not replace queued work.** `landing_submit_candidate` answers `409 CANDIDATE_LANDING_IN_PROGRESS` while the project's candidate is `QUEUED_TO_LAND`, as it does for `LANDING` and `PULL_REQUEST`. The owner's Cancel ends it, and the next in line lands.
+- **Cross-runner claims (§3.4).**
+  - Another runner must declare `landing-step-sandbox/v1`: an older one may run a kind it does not know as a task landing. Its checkout counts only on an `AUTO` machine whose clone is finished and whose directory is not known to be missing or not a git checkout.
+  - The 5 s head start, the wake fan-out, the linked runner's reconcile and the line's "waiting for a runner" read one rule (`projects/integration-job-runners.ts`). A saturated coordinator runner therefore also opens the job to the others, and wakes them, at once.
+  - Every claim of every kind records `claimed_work_dir`. A silent claim handed out again (J-T3a) gets that checkout while the runner still has it, and otherwise the one a new claim would get. With no checkout left, a claim of the source session's own runner ends as before (`INTEGRATION_REPOSITORY_UNKNOWN`), and another runner's waits for a ready runner to take it over.
+  - A candidate job whose source session is gone may be claimed by any of those runners.
+  - Which machine runs a landing does not change how it lands: the landing mode and the GitHub binding come from the source session's workspace, or the project's when there is no session.
+- **Clean catch-ups (§3.5).** The count is of non-clean cycles in a row. A catch-up that was ready to land again sets it back to 0. The third that was not lets the next target move end the candidate. The new root cut after the author fixes a failed catch-up (W7) carries the count on.
+- **Promotion (§3.6).** The query picks the head first and then locks that one row `SKIP LOCKED`. `ORDER BY … FOR UPDATE SKIP LOCKED LIMIT 1` would pass over a head held by another transaction and land the candidate behind it. A promotion that found the line busy looks at the line once more after its transaction, because whoever freed the line meanwhile skipped the head that transaction held. The verdict write is `recordVerdict`: it can no longer meet a taken line, so the second attempt (`recordVerdictOnce`) is gone.
+
 ---
 
 ## 4. Invariant-to-Test Verification Matrix

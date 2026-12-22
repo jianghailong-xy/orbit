@@ -4834,6 +4834,9 @@ model ProjectIntegrationJob {
   claimLeaseOwner   String?   @map("claim_lease_owner")
   claimGeneration   BigInt    @default(0) @map("claim_generation")
   claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(3)
+  /// The checkout the current claim runs in, written by the claim (2355): a PREPARE_CANDIDATE or LAND_CANDIDATE on a
+  /// REMOTE codebase may run on another of the owner's runners than its source session's. NULL on an older claim.
+  claimedWorkDir    String?   @map("claimed_work_dir")
   heartbeatAt       DateTime? @map("heartbeat_at") @db.Timestamptz(3)
   /// A stop somebody asked of this claim (J-T8). A QUEUED row never carries one — the transaction
   /// that asks ends it CANCELLED on the spot (`project_integration_job_queued_cancel_chk`, 0433),
@@ -5150,7 +5153,8 @@ model ProjectLandingCandidate {
   landingId          String    @map("landing_id") @db.Uuid
   /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
   /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
-  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274/2355);
+  /// `project_landing_candidate_queue_fifo_idx` (WHERE state = 'QUEUED_TO_LAND', 2355) orders each key's queue.
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")
@@ -5162,12 +5166,14 @@ model ProjectLandingCandidate {
   candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
   /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
   candidateRef       String?   @map("candidate_ref")
-  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | QUEUED_TO_LAND | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
   state              String
   failureCode        String?   @map("failure_code")
   /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
   catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
   catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Catch-up cycles in a row that went wrong (2355); green ones do not count. Ends at MAX_NON_CLEAN_CATCH_UPS.
+  nonCleanCatchUpCount Int     @default(0) @map("non_clean_catch_up_count")
   /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
   policySessionId    String?   @map("policy_session_id") @db.Uuid
   policyRetryCount   Int       @default(0) @map("policy_retry_count")
@@ -5191,8 +5197,14 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
+  /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
+  queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
+  queuedBy           String?   @map("queued_by")
+  /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
+  approvalQueuedBy   String?   @map("approval_queued_by")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)

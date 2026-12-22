@@ -7438,11 +7438,6 @@ final class ConsoleModel {
                                  pressedAt: crossingBatchesPressedAt[batch.id])
     }
 
-    /// Pressed here, and every row now answered — what lets the review sheet leave.
-    func crossingAnsweredHere(_ batchID: String) -> Bool {
-        crossingBatchesPressedAt[batchID] != nil && crossingBatch(batchID)?.answered == true
-    }
-
     /// Adopt a handoffs read: remember which batches were seen waiting, and put one card per batch
     /// where its first row was asked.
     private func adoptCrossings(_ rows: [ProjectCrossing]) {

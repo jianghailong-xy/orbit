@@ -860,7 +860,7 @@ private fun CompactLandingCandidateCard(
             ) {
                 if (candidate.isCatchUp) {
                     Text(
-                        "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · ${candidate.catchUpAttempt.coerceAtLeast(1)} of 3",
+                        "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · cycle ${candidate.catchUpAttempt.coerceAtLeast(1)}",
                         Modifier.testTag("$tag:catchup"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = warning,

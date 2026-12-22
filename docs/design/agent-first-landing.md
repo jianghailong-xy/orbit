@@ -351,17 +351,21 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
   │ authority = ASK_OWNER or requiresOwnerReview     │ authority = AUTOMATIC
   │ (or policyRevision changed since PLANNING)       │ & no owner review required
   ▼                                                  ▼
-  AWAITING_OWNER ──(Owner /approve CAS)───────► LANDING ──(GH006/GH013 or requireGithubPr)──► PULL_REQUEST
-                 ──(Owner /decline)──► DECLINED    │  │                                          │
-                                                   │  └──(target moved, attempt < 3)──► SUPERSEDED (spawns child
-                                                   │                                     candidate for Smart Catch-Up, D3)
-                                                   │  └──(target moved, attempt == 3)─► FAILED (TARGET_MOVED_EXHAUSTED)
+  AWAITING_OWNER ──(Owner /approve CAS)───────► QUEUED_TO_LAND
+                 ──(Owner /decline)──► DECLINED    ▼ (first in its line's queue, no other LANDING there: J1)
+                                                LANDING ──(GH006/GH013 or requireGithubPr)──► PULL_REQUEST
+                                                   │  │                                          │
+                                                   │  └──(target moved)──► SUPERSEDED (spawns child
+                                                   │                        candidate for Smart Catch-Up, D3)
+                                                   │  └──(target moved, no catch-up left, §7.4)──► FAILED (TARGET_MOVED_EXHAUSTED)
                                                    ▼ (direct push verified)                      ▼ (PR merged, J-T15)
                                                 LANDED ◄─────────────────────────────────────────┘
 ```
 
+`QUEUED_TO_LAND` is the first-come queue of a serial line ([Parallel Multi-Project Landing](parallel-landing-queue.md) §3.3). Every candidate passes through it, at once when nothing else is landing there.
+
 **Closed-loop guarantees on every non-terminal state:**
-- **Cancellation & supersession (`J-T8`, `M-T6`, `M-T10`):** From any non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `AWAITING_OWNER`, `PULL_REQUEST`, and `LANDING` before the synchronous `PUSH` boundary), `task_reopen`, task cancel/delete/move, owner `Cancel`, or a newer candidate superseding the same target transitions the candidate to `CANCELLED` or `SUPERSEDED`, interrupts active `POLICY_GATE`/`VERIFIER` sessions, cancels queued/running `ProjectIntegrationJob` rows, auto-stops any `SANDBOX_SMOKE` sandboxes, and cleans up `refs/heads/orbit/candidate/<candidateId>`.
+- **Cancellation & supersession (`J-T8`, `M-T6`, `M-T10`):** From any non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `AWAITING_OWNER`, `QUEUED_TO_LAND`, `PULL_REQUEST`, and `LANDING` before the synchronous `PUSH` boundary), `task_reopen`, task cancel/delete/move, owner `Cancel`, or a newer candidate superseding the same target transitions the candidate to `CANCELLED` or `SUPERSEDED`, interrupts active `POLICY_GATE`/`VERIFIER` sessions, cancels queued/running `ProjectIntegrationJob` rows, auto-stops any `SANDBOX_SMOKE` sandboxes, and cleans up `refs/heads/orbit/candidate/<candidateId>`.
 - **Bounded gate/verifier retries:** Every `POLICY_GATE` and `VERIFIER` session carries a hard `AttemptBudget` (max turns, wall-clock, cost). A crash, reap, or no-tool-call turn retries **once** in a fresh session; a second failure cleanly exits to `FAILED (GATE_SESSION_FAILED)` and opens a `COORDINATOR` (or `OWNER` if coordinator is down) exception item.
 
 ### 7.3 Liveness Monitoring (Read-Derived `QUIET` + Deterministic Idle Kill)
@@ -372,13 +376,13 @@ To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer
 
 ### 7.4 Smart Catch-Up When `main` Advances (D3 — Child Candidate + Transitive Delta)
 
-1. When `LANDING` (or `PULL_REQUEST` J-T17) observes `upstreamRef` moved from `oldBaseSha` to `newBaseSha` and `catchUpAttempt < 3`:
-   - The standing candidate transitions terminally to **`SUPERSEDED`** (releasing J1 immediately and keeping its receipts 100% immutable), and in the same transaction creates a **child `ProjectLandingCandidate`** (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`).
+1. When `LANDING` (or `PULL_REQUEST` J-T17) observes `upstreamRef` moved from `oldBaseSha` to `newBaseSha`:
+   - The standing candidate transitions terminally to **`SUPERSEDED`** (releasing J1 immediately and keeping its receipts 100% immutable), and in the same transaction creates a **child `ProjectLandingCandidate`** (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`). The child keeps the parent's place in the landing queue ([Parallel Multi-Project Landing](parallel-landing-queue.md) §1.1).
 2. `prepare_candidate` rebases/merges onto `newBaseSha` → pushes `candidateCommitSha'` to `refs/heads/orbit/candidate/<childId>`.
-3. In `PLANNING`, the Policy Agent receives the parent's green receipts and — for every step being considered for `REUSED` — the **full transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha`** (preventing drift across cycles 1 → 2 → 3).
+3. In `PLANNING`, the Policy Agent receives the parent's green receipts and — for every step being considered for `REUSED` — the **full transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha`** (preventing drift from one cycle to the next).
 4. The child executes its Delta Inspection Plan (`VERIFYING`) and **always** passes through Policy Agent `JUDGING` (D2) before `LANDING`.
 5. **M7 guard on `ASK_OWNER`:** If the parent was owner-approved under `ASK_OWNER`, the child inherits that approval **only** if `riskLevel` did not increase, `requiresOwnerReview` is not set, and `policyRevision` did not change; otherwise it returns to `AWAITING_OWNER`.
-6. Cycle 4 (`catchUpAttempt == 3` moved again) transitions to `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item.
+6. A move after three catch-ups in a row that did not come out ready to land, or after 25 in all, transitions to `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item. A catch-up that passes again never counts toward the three ([Parallel Multi-Project Landing](parallel-landing-queue.md) §3.5).
 
 ### 7.5 GitHub Protected-Branch Transport (`PULL_REQUEST` State)
 

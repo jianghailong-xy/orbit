@@ -277,7 +277,7 @@ struct LandingCandidateReceiptView: View {
             }
             HStack(spacing: 10) {
                 if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
-                    Text("⚡ \(InlineLandingCopy.smartCatchUpTitle) · \(max(1, candidate.catchUpAttempt)) of 3")
+                    Text("⚡ \(InlineLandingCopy.smartCatchUpTitle) · cycle \(max(1, candidate.catchUpAttempt))")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.orange)
                         .lineLimit(1)

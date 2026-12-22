@@ -32,6 +32,7 @@ import {
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { baselineHoldSql } from './baseline-hold';
+import { otherRunnerClaimsJobSql } from './integration-job-runners';
 import { lineSyncHoldSql } from './line-sync-hold';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
@@ -68,6 +69,7 @@ import {
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
+import { SHOWN_CANDIDATE_STATE_SQL } from './landing-owner-review';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -1174,9 +1176,11 @@ async function readInFlightJobsForProjects(
       LEFT JOIN "project_promotion" p ON p."id" = j."promotion_id"
       LEFT JOIN "runner" r ON r."id" = j."runner_id"
       -- The runner the work's workspace names is the only one the claim can hand this job to (J-T2);
-      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one.
+      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one. A candidate
+      -- job another runner would claim (integration-job-runners.ts) waits for no runner.
       LEFT JOIN LATERAL (
         SELECT CASE
+                 WHEN ${otherRunnerClaimsJobSql('j', 'cb', 's')} THEN NULL
                  WHEN runner."id" IS NULL THEN 'NO_RUNNER'
                  WHEN ${runnerOfflineSql('runner')} THEN 'OFFLINE'
                  WHEN runner."status" = 'DRAINING' OR runner."heartbeat_draining" = true THEN 'DRAINING'
@@ -1261,7 +1265,7 @@ async function readInFlightJobsForProjects(
       SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
         FROM "project_landing_candidate" plc
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
-         AND plc."state" IN ${MOVING_CANDIDATE_STATES_SQL}
+         AND ${SHOWN_CANDIDATE_STATE_SQL} IN ${MOVING_CANDIDATE_STATES_SQL}
          AND NOT EXISTS (
            SELECT 1 FROM "project_integration_job" j
             WHERE j."landing_id" = plc."landing_id"
@@ -1275,7 +1279,7 @@ async function readInFlightJobsForProjects(
              plc."id" AS "liveCandidateId",
              plc."project_id" AS "liveCandidateProjectId",
              plc."landing_id" AS "liveCandidateLandingId",
-             plc."state" AS "liveCandidateState",
+             ${SHOWN_CANDIDATE_STATE_SQL} AS "liveCandidateState",
              plc."upstream_ref" AS "liveCandidateUpstreamRef",
              cardinality(plc."source_task_ids")::int AS "liveCandidateTaskCount",
              plc."created_at" AS "liveCandidateCreatedAt",
@@ -1335,7 +1339,7 @@ async function readInFlightJobsForProjects(
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
          AND plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}
        ORDER BY plc."project_id" ASC,
-                (plc."state" <> 'AWAITING_OWNER') DESC,
+                (${SHOWN_CANDIDATE_STATE_SQL} <> 'AWAITING_OWNER') DESC,
                 plc."created_at" DESC,
                 plc."id" DESC
     )

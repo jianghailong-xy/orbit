@@ -355,7 +355,9 @@ public enum CrossingBatches {
     public static let toNoProject = "No project"
     public static let approveLabel = "Approve"
     public static let refuseLabel = "Refuse"
-    /// How many rows the review shows before `Show k more`.
+    public static let viewDetails = "View details"
+    public static let hideDetails = "Hide details"
+    /// How many rows the card shows before `Show k more`.
     public static let shownRows = 3
 
     // MARK: a move out of the project

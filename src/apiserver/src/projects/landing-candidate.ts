@@ -16,7 +16,7 @@ import { branchName } from './project-criterion-landing';
  * Pure definitions shared by `LandingCandidateService`, `PolicyGateService`,
  * `LandingVerifierService`, and `landing-session.ts`:
  *   - Closed transition graph across active states (`PREPARING -> PLANNING -> VERIFYING -> JUDGING ->
- *     AWAITING_OWNER | LANDING -> PULL_REQUEST -> LANDED`) and terminal states
+ *     AWAITING_OWNER | QUEUED_TO_LAND -> LANDING -> PULL_REQUEST -> LANDED`) and terminal states
  *     (`CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED`).
  *   - Deterministic UUID pre-allocation for `POLICY_GATE` and `LANDING_VERIFIER` sessions inside
  *     rank-60 transactions so sessions are spawned/woken strictly on post-commit edges.
@@ -55,8 +55,35 @@ export const CANDIDATE_FAILURE_CODES = [
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
 
-/** Maximum Smart Catch-Up child cycles before `TARGET_MOVED_EXHAUSTED` (§7.4, D3). */
-export const MAX_SMART_CATCH_UP_ATTEMPTS = 3;
+/**
+ * Smart Catch-Up cycles in a row that went wrong before the next move of the target fails the candidate
+ * `TARGET_MOVED_EXHAUSTED` (docs/design/parallel-landing-queue.md §3.5). A green cycle never counts:
+ * a busy branch moving under work that keeps passing is nobody's failure.
+ */
+export const MAX_NON_CLEAN_CATCH_UPS = 3;
+
+/** Smart Catch-Up generations one candidate may have in all, so a branch that never stops moving still ends. */
+export const MAX_TOTAL_CATCH_UP_LINEAGE = 25;
+
+/**
+ * The `non_clean_catch_up_count` of the candidate that follows `prior`: its Smart Catch-Up child when the target
+ * moved, or the new root cut once the author fixed it (W7). A catch-up is clean when it was ready to land again:
+ * the gate passed it, or handed the owner a judgment call the owner approved. A clean one ends the run; any other
+ * (a conflict, a failed check) adds to it. A root is no catch-up, so it only carries the run on.
+ */
+export function nextNonCleanCatchUpCount(prior: {
+  state: string;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+  catchUpFromId: string | null;
+  nonCleanCatchUpCount: number;
+}): number {
+  if (prior.catchUpFromId === null) return prior.nonCleanCatchUpCount;
+  const clean = (prior.state === 'LANDING' || prior.state === 'PULL_REQUEST')
+    && (prior.gateVerdict === 'PASS'
+      || (prior.gateVerdict === 'NEEDS_OWNER' && prior.needsOwnerReason === 'OWNER_JUDGMENT'));
+  return clean ? 0 : prior.nonCleanCatchUpCount + 1;
+}
 
 const RISK_LEVEL_RANK: Readonly<Record<string, number>> = {
   LOW: 0,
@@ -117,10 +144,14 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   VERIFYING: ['JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // JUDGING -> VERIFYING: the reviewer amended its own plan and the amended steps run again, at most
   // MAX_PLAN_AMENDMENTS times (docs/landing-agent-first-design.md §3.2, §5.1).
-  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'QUEUED_TO_LAND', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // AWAITING_OWNER -> FAILED: the owner cleared a flagged injection, or the deploy-time reconcile found an
   // owner-held candidate the owner could not merge (docs/landing-agent-first-design.md §3.4, §9.2).
-  AWAITING_OWNER: ['LANDING', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  AWAITING_OWNER: ['QUEUED_TO_LAND', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  // Every candidate reaches LANDING through the queue, one per serial line at a time (J1;
+  // docs/design/parallel-landing-queue.md §3.3). QUEUED_TO_LAND -> AWAITING_OWNER: what queued it no longer lets
+  // it land. QUEUED_TO_LAND -> DECLINED: the owner takes back an approval that is still waiting for the line.
+  QUEUED_TO_LAND: ['LANDING', 'AWAITING_OWNER', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],

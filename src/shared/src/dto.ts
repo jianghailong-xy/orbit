@@ -6378,8 +6378,16 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2307). */
+  /**
+   * True while the owner's approval waits for the serial line to free. The candidate is stored
+   * `QUEUED_TO_LAND`, a state installed clients cannot draw, so `state` reads `AWAITING_OWNER` here.
+   */
   approvalQueued?: boolean;
+  /**
+   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
+   * line to free. It is stored `QUEUED_TO_LAND` too. Absent otherwise.
+   */
+  landingQueued?: true;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

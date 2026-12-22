@@ -18,7 +18,7 @@ import { mkdir, open as openFile, readFile, statfs } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { CANDIDATE_TERMINAL_STATES, MAX_SMART_CATCH_UP_ATTEMPTS } from '../projects/landing-candidate';
+import { CANDIDATE_TERMINAL_STATES, MAX_TOTAL_CATCH_UP_LINEAGE } from '../projects/landing-candidate';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
 import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
@@ -833,7 +833,7 @@ export class FilesService implements OnApplicationBootstrap {
     })) return true;
     const lineage = [candidate.id];
     let cursor = candidate.catchUpFromId;
-    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor && !lineage.includes(cursor); depth += 1) {
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor && !lineage.includes(cursor); depth += 1) {
       const ancestor: { id: string; catchUpFromId: string | null } | null = await this.prisma.projectLandingCandidate.findFirst({
         where: { id: cursor, ownerId, projectId: candidate.projectId }, select: { id: true, catchUpFromId: true },
       });

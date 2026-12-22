@@ -307,7 +307,7 @@ public enum InlineLandingCopy {
     }
 
     public static func smartCatchUpSummary(attempt: Int) -> String {
-        "Target branch advanced during verification (catch-up cycle \(attempt) of 3). Rebased onto new tip and ran a delta plan instead of restarting from scratch."
+        "Target branch advanced during verification (catch-up cycle \(attempt)). Rebased onto new tip and ran a delta plan instead of restarting from scratch."
     }
 
     public static func shortSha(_ sha: String) -> String {
