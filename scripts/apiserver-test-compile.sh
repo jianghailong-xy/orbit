@@ -15,7 +15,8 @@
 # would drop the lock as the compile starts. However this script dies, the kernel frees the lock, and
 # setpriv has the compiler killed with it, so no compile runs on without the lock.
 # The file keeps the name run-pg-spec.sh's own earlier lock had, so older checkouts still take turns.
-# Without flock (macOS) it compiles unserialized.
+# Without flock (macOS) it compiles unserialized. The first try is -n, not -w 0: macOS's Homebrew flock refuses a
+# zero timeout (exit 64).
 #
 # While it waits it prints a line a minute: the landing gate kills a step that is silent for 30
 # minutes. It gives up after 60 minutes: compiles take minutes, so a full hour of other people's
@@ -37,8 +38,8 @@ if command -v flock >/dev/null 2>&1; then
   [ -e "$lock" ] || : >>"$lock"
   exec 9<"$lock" || { echo "apiserver-test-compile: cannot open the lock $lock" >&2; exit 2; }
   started=$SECONDS
-  step=0
-  until flock -E 75 -w "$step" 9; rc=$?; [ "$rc" = 0 ]; do
+  wait=(-n)
+  until flock -E 75 "${wait[@]}" 9; rc=$?; [ "$rc" = 0 ]; do
     [ "$rc" = 75 ] || { echo "apiserver-test-compile: flock failed on $lock (exit $rc)" >&2; exit 2; }
     waited=$((SECONDS - started))
     if [ "$waited" -ge "$limit" ]; then
@@ -47,6 +48,7 @@ if command -v flock >/dev/null 2>&1; then
     fi
     echo "==> waiting for another apiserver test compile on this host (${waited}s of at most ${limit}s)"
     step=$((limit - waited)); [ "$step" -le "$every" ] || step=$every
+    wait=(-w "$step")
   done
   with_parent=(); command -v setpriv >/dev/null 2>&1 && with_parent=(setpriv --pdeathsig KILL)
   ${with_parent[@]+"${with_parent[@]}"} "$tsc" --singleThreaded "$@" 9<&-

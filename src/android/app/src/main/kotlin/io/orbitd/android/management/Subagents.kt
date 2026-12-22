@@ -97,6 +97,7 @@ internal object Subagents {
     const val WORKFLOWS_NEEDS_SUBAGENTS = "Needs SubAgents."
     const val PROVIDERS = "Providers"
     const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
+    const val PROVIDERS_ACCOUNT_NOTE = "Applies account-wide across all workspaces."
     const val NOT_SET = "Not set"
     const val SUBSCRIPTION = "Subscription"
     const val CLEAR = "Clear"
@@ -279,6 +280,7 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(Subagents.PROVIDERS)
                 Text(Subagents.providersLine(providers, blocked), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(Subagents.PROVIDERS_ACCOUNT_NOTE, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                 failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
             }
             val listed = providers

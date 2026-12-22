@@ -5,16 +5,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WIKI_SEARCH_PLACEHOLDER } from '../lib/wiki';
+import { WIKI_SEARCH_ALL_PLACEHOLDER } from '../lib/wikiSpace';
 import {
   SEARCH_FOOT_SEARCHING,
   SEARCH_PLACEHOLDER,
   WIKI_FOOT_IDLE,
-  WIKI_FOOT_SEARCHING,
+  WIKI_SEARCH_FAILED,
+  WIKI_SEARCH_RETRY,
   SessionSearch,
   openSessionSearch,
   openWikiSearch,
   setSessionSearchScope,
   wikiEmpty,
+  wikiEmptyIn,
+  wikiFootFound,
 } from './SessionSearch';
 
 /**
@@ -80,7 +84,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   fetchMock = vi.fn(async (url: string) =>
-    url.startsWith('/api/wiki/search') ? okJson(wikiAnswer) : url.startsWith('/api/sessions/search') ? okJson(sessionAnswer) : okJson({}),
+    url.startsWith('/api/wiki/search') ? okJson(wikiAnswer) : url.startsWith('/api/sessions/search') ? okJson(sessionAnswer) : url.startsWith('/api/wiki/spaces') ? okJson([]) : okJson({}),
   );
   vi.stubGlobal('fetch', fetchMock);
   setSessionSearchScope(null);
@@ -153,10 +157,10 @@ describe('⌘K lists sessions only', () => {
 });
 
 describe('the Wiki page’s search line', () => {
-  it('opens the palette over the wiki alone, unscoped, and asks nothing until something is typed', async () => {
+  it('opened from no wiki, is over every wiki, whatever folder the session list is on, and asks nothing until something is typed', async () => {
     setSessionSearchScope({ folderId: 'f', name: 'Release' });
-    await mount(openWikiSearch);
-    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(WIKI_SEARCH_PLACEHOLDER);
+    await mount(() => openWikiSearch());
+    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(WIKI_SEARCH_ALL_PLACEHOLDER);
     expect(document.querySelector('.ssearch-scope')).toBeNull();
     expect(texts('.ssearch-foot')[0]).toContain(WIKI_FOOT_IDLE);
     expect(asked('/api/wiki/search')).toEqual([]);
@@ -166,7 +170,7 @@ describe('the Wiki page’s search line', () => {
   });
 
   it('asks the wiki and never the sessions, and draws entries only', async () => {
-    await mount(openWikiSearch);
+    await mount(() => openWikiSearch());
     await type('exit');
     expect(asked('/api/sessions/search')).toEqual([]);
     // The wiki's read asks for where an entry lives, because this caller opens what it finds.
@@ -174,11 +178,11 @@ describe('the Wiki page’s search line', () => {
     const rows = inDoc('.ssearch-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('EXECUTABLE judges by exit code and records nothing');
-    expect(texts('.ssearch-foot')[0]).toContain(WIKI_FOOT_SEARCHING);
+    expect(texts('.ssearch-foot')[0]).toContain(wikiFootFound(1));
   });
 
   it('says what a wiki row is: its kind, its trust, its topic and its anchor check', async () => {
-    await mount(openWikiSearch);
+    await mount(() => openWikiSearch());
     await type('exit');
     const row = inDoc('.ssearch-row')[0];
     expect(row.querySelector('.wk-kind')).not.toBeNull();
@@ -189,7 +193,7 @@ describe('the Wiki page’s search line', () => {
   });
 
   it('opens an entry at its own page', async () => {
-    await mount(openWikiSearch);
+    await mount(() => openWikiSearch());
     await type('exit');
     await act(async () => {
       inDoc('.ssearch-row')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -200,10 +204,111 @@ describe('the Wiki page’s search line', () => {
 
   it('says so when nothing matches', async () => {
     fetchMock.mockImplementation(async (url: string) =>
-      url.startsWith('/api/wiki/search') ? okJson({ q: 'zzz', semantic: false, hits: [] }) : okJson({}),
+      url.startsWith('/api/wiki/search') ? okJson({ q: 'zzz', semantic: false, hits: [] }) : url.startsWith('/api/wiki/spaces') ? okJson([]) : okJson({}),
     );
-    await mount(openWikiSearch);
+    await mount(() => openWikiSearch());
     await type('zzz');
     expect(texts('.ssearch-empty')).toEqual([wikiEmpty('zzz')]);
+  });
+});
+
+describe('a search opened inside one wiki', () => {
+  const SCOPE = { spaceId: 'sp-orbit', name: 'orbit' };
+  const SPACES = [
+    { id: 'sp-orbit', slug: 'orbit', title: 'Orbit', repoUrlNorm: 'github.com/acme/orbit' },
+    { id: 'sp-billing', slug: 'billing', title: 'Billing', repoUrlNorm: 'github.com/acme/billing' },
+  ];
+  /** The wiki answers `search`; the spaces list is `spaces`. */
+  const answer = (search: (url: string) => Response, spaces: unknown = SPACES) =>
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/api/wiki/search') ? search(url) : url.startsWith('/api/wiki/spaces') ? okJson(spaces) : okJson({}),
+    );
+  const none = () => okJson({ q: 'zzz', semantic: false, hits: [] });
+  const press = (key: string) =>
+    act(async () => {
+      document.querySelector('.ssearch-input')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  it('asks that wiki alone, under a chip with its name, and names no wiki on the rows', async () => {
+    answer(() => okJson(wikiAnswer));
+    await mount(() => openWikiSearch(SCOPE));
+    expect(document.querySelector('.ssearch-scope-name')?.textContent).toBe('orbit');
+    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(WIKI_SEARCH_PLACEHOLDER);
+    await type('exit');
+    expect(asked('/api/wiki/search').every((url) => url.includes('&space=sp-orbit&'))).toBe(true);
+    expect(inDoc('.ssearch-row')).toHaveLength(1);
+    expect(document.querySelector('.ssearch-wiki')).toBeNull();
+  });
+
+  it('widens to every wiki by the chip’s x, keeping the query, and then names each row’s wiki', async () => {
+    answer(() => okJson(wikiAnswer));
+    await mount(() => openWikiSearch(SCOPE));
+    await type('exit');
+    await act(async () => {
+      document.querySelector('.ssearch-scope-remove')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await settle();
+    expect(document.querySelector('.ssearch-scope')).toBeNull();
+    expect(asked('/api/wiki/search').at(-1)).toBe('/api/wiki/search?q=exit&include=space,topics');
+    expect(document.querySelector('.ssearch-wiki')?.textContent?.trim()).toBe('orbit');
+  });
+
+  it('widens by Backspace in an empty field', async () => {
+    await mount(() => openWikiSearch(SCOPE));
+    await press('Backspace');
+    expect(document.querySelector('.ssearch-scope')).toBeNull();
+  });
+
+  it('offers every wiki when this one has nothing, and Enter takes the offer', async () => {
+    answer((url) => (url.includes('space=sp-orbit') ? none() : okJson(wikiAnswer)));
+    await mount(() => openWikiSearch(SCOPE));
+    await type('exit');
+    expect(texts('.ssearch-empty')).toEqual([wikiEmptyIn('orbit', 'exit')]);
+    expect(texts('.ssearch-action')).toEqual([WIKI_SEARCH_ALL_PLACEHOLDER]);
+    await press('Enter');
+    await settle();
+    expect(document.querySelector('.ssearch-scope')).toBeNull();
+    expect(texts('.ssearch-title')).toEqual(['EXECUTABLE judges by exit code and records nothing']);
+  });
+
+  it('offers nothing wider when this is the only wiki', async () => {
+    answer(none, SPACES.slice(0, 1));
+    await mount(() => openWikiSearch(SCOPE));
+    await type('zzz');
+    expect(texts('.ssearch-empty')).toEqual([wikiEmptyIn('orbit', 'zzz')]);
+    expect(inDoc('.ssearch-action')).toHaveLength(0);
+  });
+
+  it('says a failed search failed, not that nothing matched, and Enter asks again', async () => {
+    let down = true;
+    answer(() => (down ? ({ ok: false, status: 500, text: async () => '{}', json: async () => ({}) } as unknown as Response) : okJson(wikiAnswer)));
+    await mount(() => openWikiSearch(SCOPE));
+    await type('exit');
+    expect(texts('.ssearch-empty')).toEqual([WIKI_SEARCH_FAILED]);
+    expect(texts('.ssearch-action')).toEqual([WIKI_SEARCH_RETRY]);
+    expect(document.querySelector('.ssearch-foot [role="status"]')?.textContent).toBe(WIKI_SEARCH_FAILED);
+    down = false;
+    await press('Enter');
+    await settle();
+    expect(inDoc('.ssearch-empty')).toHaveLength(0);
+    expect(texts('.ssearch-title')).toEqual(['EXECUTABLE judges by exit code and records nothing']);
+  });
+
+  it('points the field at the lit option for a screen reader', async () => {
+    answer(() => okJson(wikiAnswer));
+    await mount(() => openWikiSearch(SCOPE));
+    await type('exit');
+    const lit = document.getElementById(document.querySelector('.ssearch-input')!.getAttribute('aria-activedescendant')!);
+    expect(lit?.getAttribute('role')).toBe('option');
+    expect(lit?.getAttribute('aria-selected')).toBe('true');
+    expect(lit?.closest('[role="listbox"]')).not.toBeNull();
+  });
+
+  it('forgets the wiki when the all-wikis page opens it next', async () => {
+    await mount(() => openWikiSearch(SCOPE));
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    await act(async () => openWikiSearch());
+    expect(document.querySelector('.ssearch-scope')).toBeNull();
   });
 });

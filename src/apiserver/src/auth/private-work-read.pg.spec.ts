@@ -20,6 +20,7 @@ import { lastValueFrom, throwError } from 'rxjs';
 import { DriveActivity } from '../drive/drive-activity';
 import { FilesService } from '../files/files.service';
 import { readSessions, readTasks } from '../help/help-ask-reads';
+import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { readOwnerDecisionSignals } from '../projects/owner-decision-signal';
 import { ProjectsService } from '../projects/projects.service';
 import { ScheduleReadsService } from '../schedules/schedule-reads.service';
@@ -180,6 +181,28 @@ test("what a member's own screens and agents are told leaves out another member'
     await saidTwice('the tasks of a graph, read again', () => tasks.dependencyGraphNodes(asM, seen, [seen, theirTask]));
     await saidTwice('the newest sessions', () => readSessions(prisma, asM));
     await saidTwice('the newest tasks', () => readTasks(prisma, asM));
+  });
+
+  await t.test("a list of requests leaves out a private session's and the guide's cards, and is full of what its reader sees all the same", async () => {
+    const LIST_LIMIT = 200;
+    const [asking, privateAsking] = [await session(m, 'asking'), await session(o, 'asking')];
+    const filed = { ownerId, kind: 'MANUAL_STEP', title: 'x', why: 'x' };
+    // Oldest first: one more than a list holds from M's session, then as many newer ones that M is not to read.
+    const at = (minute: number) => new Date(now.getTime() + minute * 60_000);
+    await db.ownerRequest.createMany({ data: Array.from({ length: LIST_LIMIT + 1 }, (_, i) => ({ ...filed, askedBySessionId: asking, createdAt: at(i) })) });
+    await db.ownerRequest.createMany({ data: Array.from({ length: LIST_LIMIT }, (_, i) => ({ ...filed, title: `${WORD} request`, askedBySessionId: privateAsking, createdAt: at(1_000 + i) })) });
+    for (let i = 0; i < 3; i += 1) {
+      const { id: askedByHelpAskId } = await db.helpAskConversation.create({ data: { ownerId, title: 'x', status: 'answered' } });
+      await db.ownerRequest.create({ data: { ...filed, kind: 'GUIDE_RESEND', title: 'of the guide', askedByHelpAskId, payload: { sessionId: asking, sessionTitle: 'x', text: 'x' }, createdAt: at(2_000 + i) } });
+    }
+    const requests = new OwnerRequestsService(prisma, silent);
+    const read = (state: string) => async () => (await requests.list(asM, state)).requests;
+    for (const state of ['open', 'all']) {
+      const [hidden, shared] = await askedTwice(read(state));
+      assert.equal(hidden.length, LIST_LIMIT, `${state}: as many as a list holds`);
+      assert.deepEqual([...new Set(hidden.map((request) => request.askedBySessionId))], [asking], `${state}: each of them M's to see`);
+      assert.deepEqual([...new Set(shared.map((request) => request.askedBySessionId))], [privateAsking], `${state}: the newest, once O shares them`);
+    }
   });
 
   await t.test("the session list, and a project's place in it", async () => {

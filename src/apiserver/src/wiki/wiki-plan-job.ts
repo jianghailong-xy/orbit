@@ -138,6 +138,7 @@ export interface WikiPlanBuildAsk {
   ownerId: string;
   spaceId: string;
   version: number;
+  /** Who confirmed the version; null when an Automatic space's maintenance did (trigger `maintenance`). */
   requestedByUserId: string | null;
 }
 
@@ -214,7 +215,7 @@ export async function requestWikiPlanBuild(prisma: Db, ask: WikiPlanBuildAsk, no
         spaceId: ask.spaceId,
         ownerId: ask.ownerId,
         kind: 'build',
-        trigger: 'owner',
+        trigger: ask.requestedByUserId === null ? 'maintenance' : 'owner',
         instructions: null,
         state: 'queued',
         version: ask.version,

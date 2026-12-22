@@ -1144,13 +1144,27 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
-    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:165, :267); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:286, :421); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/messages':
-    'the follow-up is written by one UPDATE keyed by (id, the person asking), and when it matches nothing the Ask is read by the same two, so another person\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:149, :153, :267); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
+    'the follow-up is written by one UPDATE keyed by (id, the person asking), and when it matches nothing the Ask is read by the same two, so another person\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:270, :277, :421); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
-    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:289, :267); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:454, :421); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+  'POST /help/ask/:id/stuck':
+    'the counter update matches both the Ask id and the person asking, so another person\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:447, :448); help-ask-stage0.spec.ts sends it as another account',
   'POST /help/ask/:id/admin':
-    'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:311, :267); help-ask.pg.spec.ts "another account" sends it and counts both',
+    'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:477, :421); help-ask.pg.spec.ts "another account" sends it and counts both',
+  // ── The guide's machine checks (docs/guide-in-ask-design.md §4.4): an Ask and a collection, which the fixture has none of ──
+  'POST /help/ask/:id/checks':
+    'the Ask is read by (id, the person asking) and the machine by (id, the caller\'s account) before anything is written or asked of a machine, so another person\'s Ask or another account\'s machine answers 404 (help/help-ask-probes.ts:268, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
+  'POST /help/ask/:id/checks/:checkId/send':
+    'the Ask is read by (id, the person asking) before anything else, and the collection is marked sent by one UPDATE keyed by (id, the Ask, the person asking), so another person\'s answers 404 with nothing sent and the model not asked (help/help-ask.ts:244, help/help-ask-probes.ts:333); help-ask-probes.pg.spec.ts section 3 sends it as another account',
+  'POST /help/ask/:id/checks/:checkId/discard':
+    'the collection is discarded by one UPDATE keyed by (id, the Ask, the person asking) and then read by the same key, so another person\'s answers 404 and keeps what it collected (help/help-ask-probes.ts:316); help-ask-probes.pg.spec.ts section 3 sends it as another account and reads the rows unchanged',
+  // ── The guide's action cards (docs/guide-in-ask-design.md §4.3): an Ask and a card, which the fixture has none of ──
+  'POST /help/ask/:id/actions/:actionId/approve':
+    'the card is read by (id, the person asking, the Ask) before anything is written, and taken by one UPDATE keyed the same, so another person\'s Ask or card answers 404 with no setting written and no message re-sent (help/help-ask-actions.ts:291, :313); help-ask-actions.pg.spec.ts section 2 presses it as another account and reads the card and the setting unchanged',
+  'POST /help/ask/:id/actions/:actionId/dismiss':
+    'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '

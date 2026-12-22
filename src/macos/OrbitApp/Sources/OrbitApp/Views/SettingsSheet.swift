@@ -151,7 +151,8 @@ struct SettingsSheet: View {
             case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
             case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
             case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-            // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
+            // Storage's Drive card, then that page's Trash row, pushed through `AppModel.push`.
+            case .driveSpace:                 DriveSpacePage().navigationBarTitleDisplayMode(.inline)
             case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
             case .workspaceSettings(let workspaceID, let opensAddMachine):
                 SettingsWorkspacePage(workspaceID: workspaceID, opensAddMachine: opensAddMachine)
@@ -178,7 +179,7 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
-        // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
+        // Drive's Storage: one card, which opens the Drive's page with Trash on it.
         case .storage:        DriveStoragePage()
         case .sandboxes:      SandboxesSettingsPage()
         case .profile:        ProfileSettingsPage()
@@ -248,6 +249,7 @@ struct SettingsHomeView: View {
             signOutSection
             deleteAccountSection
         }
+        .settingsAnchorScroll()
         .navigationTitle("Settings")
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
@@ -401,6 +403,7 @@ struct SettingsHomeView: View {
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
             } label: { label }
+            .settingRow("theme")
         case .providers:
             SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {
@@ -1112,6 +1115,8 @@ private struct SessionSettingsPage: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
+    /// Tasks a session files without asking (0–50; absent = 8).
+    @State private var cardFreeTaskCreates = 8
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -1152,6 +1157,9 @@ private struct SessionSettingsPage: View {
             } footer: {
                 Text(SessionSettings.footer(row))
             }
+            if row == .orchestration {
+                cardFreeTaskCreatesSection
+            }
         case .translation:
             translationSection
         case .promptOptimizer:
@@ -1172,6 +1180,11 @@ private struct SessionSettingsPage: View {
         .onChange(of: orchestration) { _, value in
             guard (model.user?.preferences?.enableOrchestration ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: value)) }
+        }
+        .onChange(of: cardFreeTaskCreates) { _, value in
+            let saved = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+            guard saved != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(cardFreeTaskCreates: value)) }
         }
         .onChange(of: promptSuggestions) { _, value in
             guard (model.user?.preferences?.suggestedReplies ?? true) != value else { return }
@@ -1210,6 +1223,28 @@ private struct SessionSettingsPage: View {
         content
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
         .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
+        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) { _, value in
+            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+        }
+    }
+
+    private var cardFreeTaskCreatesSection: some View {
+        Section {
+            Stepper(value: $cardFreeTaskCreates, in: 0...50) {
+                HStack {
+                    Text(SettingsCopy.cardFreeTaskCreatesTitle)
+                    Spacer()
+                    Text("\(cardFreeTaskCreates)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .settingRow("cardFreeTaskCreates")
+            .accessibilityIdentifier("settings-card-free-task-creates")
+            SettingChangedLineView(key: "cardFreeTaskCreates")
+        } footer: {
+            Text(SettingsCopy.cardFreeTaskCreatesShortHint)
+        }
     }
 
     /// The preference key a General row writes.
@@ -1328,6 +1363,7 @@ private struct SessionSettingsPage: View {
         // a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "") ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
+        cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true

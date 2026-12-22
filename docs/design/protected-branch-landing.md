@@ -107,6 +107,7 @@ owner's, and the orbit repository does not hold admins to its rules (`enforce_ad
 |---|---|---|---|
 | `LAND_TASK` onto a project branch | `project/<id>`, Orbit's own | unchanged: direct push | unchanged |
 | `LAND_PROMOTION` (project branch or task branch into main) | the upstream | direct push as today; a pull request when GitHub refuses it | direct push with the owner's token; a pull request when GitHub refuses it |
+| `LAND_CANDIDATE` (a project's landing attempt, `agent-first-landing.md` §7.5) | the upstream | as above | as above |
 | A session's Merge (tasks outside projects, chat sessions) | `mergeTarget`, main by default | as above | as above |
 | A merge recovery's Apply | `mergeTarget` | as above, from the session's landing branch | as above |
 | Push in the main checkout (a person's own push from the machine page, `main_checkout_push.go:44`) | the checkout's branch | unchanged | unchanged |
@@ -133,7 +134,7 @@ Its next attempt pushes only the landing branch.
 
 The setting read is that of the workspace the job runs in, which is the workspace of the session the job is claimed
 through (`integration-job-relay.ts:632`). For a task's landing that is the task's session. For a promotion it is the
-source session's.
+source session's. For a landing candidate it is the project's coordinator session.
 
 ## 4. Pull request landing
 
@@ -391,6 +392,7 @@ The runner's own git push carries the owner's token, and only that command sees 
   a refusal:
   - the workspace is on this runner and was cloned from GitHub;
   - the attempt is claimed by this runner and lease, and its `land_via` is `PUSH_AS_ME`;
+  - a job is a landing: `LAND_TASK`, `LAND_PROMOTION` or `LAND_CANDIDATE`;
   - for a job, `push_reported_generation` equals its claim generation;
   - the path is the workspace's repository, and the target is the attempt's;
   - the owner's connection is live;

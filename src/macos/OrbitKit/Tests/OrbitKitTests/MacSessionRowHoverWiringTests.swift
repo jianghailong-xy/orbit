@@ -83,7 +83,7 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
         XCTAssertTrue(folderPage.contains(".opacity(folderRowHovered ? 0 : 1)"),
                       "folder chevron must hide while hovered so the trailing ⋯ replaces it")
         let folderMod = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
-        XCTAssertTrue(folderMod.contains(".orbitListRow(selected: false, hovered: hovering || menuOpen)"))
+        XCTAssertTrue(folderMod.contains(".orbitListRow(selected: holdsOpenSession, hovered: lit)"))
         XCTAssertTrue(folderMod.contains("OrbitExclusiveRowHover.set(hoverID, hovering: inside)"),
                       "folder rows must share the one-row-at-a-time hover owner with session rows")
         XCTAssertTrue(folderMod.contains("OrbitTokens.Palette.bgHoverStrong"))
