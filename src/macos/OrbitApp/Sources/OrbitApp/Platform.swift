@@ -1157,7 +1157,6 @@ private struct TableHighlightRemover: NSViewRepresentable {
                 table.identifier = MacArrowKeyHandling.selectableListTableIdentifier
             }
         }
-
         private static func firstTable(
             in view: NSView,
             window: NSWindow,
@@ -1525,24 +1524,14 @@ private struct MacArrowKeyHook: NSViewRepresentable {
         }
 
         private func resolveOwnTable() -> NSTableView? {
-            if let cachedTable, cachedTable.window === window { return cachedTable }
-            var ancestor = superview
-            while let view = ancestor {
-                if let table = Self.firstTable(in: view) {
-                    cachedTable = table
-                    return table
-                }
-                ancestor = view.superview
+            guard let window else { return nil }
+            if let cachedTable, MacHostedViewLocator.isUsable(cachedTable, in: window) {
+                return cachedTable
             }
-            return nil
-        }
-
-        private static func firstTable(in view: NSView) -> NSTableView? {
-            var queue = [view]
-            while !queue.isEmpty {
-                let next = queue.removeFirst()
-                if let table = next as? NSTableView { return table }
-                queue.append(contentsOf: next.subviews)
+            cachedTable = nil
+            if let table = MacHostedViewLocator.matchingTableView(for: self) {
+                cachedTable = table
+                return table
             }
             return nil
         }
@@ -2205,33 +2194,110 @@ enum MacScrollPositionLogic {
         }
         return maxScrollable + 1 >= requested
     }
+}
 
-    /// Finds the visible `NSScrollView` under `root` whose window-space frame covers `target`
-    /// (allowing the scroll view to extend beyond `target` into top/bottom safe-area insets such
-    /// as the sidebar's footer or a list's header inset). Matching by geometry prevents a
-    /// `.background(MacScrollPositionHook)` probe in one column (e.g. `AgentContentColumn`'s
-    /// session `List`) from hijacking a sibling column's scroll view (e.g. `SectionSidebar`).
+/// Shared AppKit locator for `.background(NSViewRepresentable)` probes hosted inside a single
+/// window-wide `NSHostingView` (such as `MainView`'s flat `HStack` shell).
+///
+/// Always prefers AppKit's true ancestor chain (`enclosingScrollView`) first. When the probe is a
+/// sibling outside a `List` / `ScrollView`, matches candidates by window-space geometry: tight
+/// horizontal column bounds (preventing sibling-column and outer-scroller hijacks), vertical
+/// containment (allowing top/bottom safe-area extensions), and frontmost visible z-order for
+/// overlapping `ZStack` overlays.
+@MainActor
+enum MacHostedViewLocator {
+    static func isUsable(_ view: NSView, in window: NSWindow) -> Bool {
+        view.window === window && !view.isHiddenOrHasHiddenAncestor && view.alphaValue > 0.01
+    }
+
+    static func matchingScrollView(for probe: NSView) -> NSScrollView? {
+        guard let window = probe.window else { return nil }
+        if let enclosing = probe.enclosingScrollView, isUsable(enclosing, in: window) {
+            return enclosing
+        }
+        guard probe.bounds.width > 1, probe.bounds.height > 1 else { return nil }
+        let targetRect = probe.convert(probe.bounds, to: nil)
+        var ancestor = probe.superview
+        while let view = ancestor {
+            if let found = matchingScrollView(in: view, forWindowRect: targetRect) {
+                return found
+            }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
     static func matchingScrollView(in root: NSView, forWindowRect target: NSRect) -> NSScrollView? {
         guard target.width > 1, target.height > 1 else { return nil }
         var best: (scrollView: NSScrollView, excess: CGFloat)?
-        var queue = [root]
-        while !queue.isEmpty {
-            let next = queue.removeFirst()
-            if let scrollView = next as? NSScrollView, !scrollView.isHiddenOrHasHiddenAncestor {
+        var stack = [root]
+        while let next = stack.popLast() {
+            if next.isHidden || next.alphaValue <= 0.01 { continue }
+            if let scrollView = next as? NSScrollView {
                 let rect = scrollView.convert(scrollView.bounds, to: nil)
-                let inter = rect.intersection(target)
-                if !inter.isNull,
-                   inter.width >= target.width - 4,
-                   inter.height >= target.height - 4 {
-                    let excess = max(0, rect.width - target.width) + max(0, rect.height - target.height)
+                if matchesColumnFrame(rect, target: target) {
+                    let excess = abs(rect.width - target.width) + max(0, rect.height - target.height)
                     if best == nil || excess < best!.excess {
                         best = (scrollView, excess)
                     }
                 }
             }
-            queue.append(contentsOf: next.subviews)
+            // Push in normal order so `popLast()` visits the frontmost subview first.
+            for sub in next.subviews {
+                stack.append(sub)
+            }
         }
         return best?.scrollView
+    }
+
+    static func matchingTableView(for probe: NSView) -> NSTableView? {
+        guard let window = probe.window else { return nil }
+        if let enclosing = probe.enclosingScrollView,
+           isUsable(enclosing, in: window),
+           let table = enclosing.documentView as? NSTableView,
+           isUsable(table, in: window) {
+            return table
+        }
+        guard probe.bounds.width > 1, probe.bounds.height > 1 else { return nil }
+        let targetRect = probe.convert(probe.bounds, to: nil)
+        var ancestor = probe.superview
+        while let view = ancestor {
+            if let found = matchingTableView(in: view, forWindowRect: targetRect) {
+                return found
+            }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
+    static func matchingTableView(in root: NSView, forWindowRect target: NSRect) -> NSTableView? {
+        guard target.width > 1, target.height > 1 else { return nil }
+        var best: (table: NSTableView, excess: CGFloat)?
+        var stack = [root]
+        while let next = stack.popLast() {
+            if next.isHidden || next.alphaValue <= 0.01 { continue }
+            if let table = next as? NSTableView {
+                let host: NSView = table.enclosingScrollView ?? table
+                let rect = host.convert(host.bounds, to: nil)
+                if matchesColumnFrame(rect, target: target) {
+                    let excess = abs(rect.width - target.width) + max(0, rect.height - target.height)
+                    if best == nil || excess < best!.excess {
+                        best = (table, excess)
+                    }
+                }
+                continue
+            }
+            for sub in next.subviews {
+                stack.append(sub)
+            }
+        }
+        return best?.table
+    }
+
+    private static func matchesColumnFrame(_ rect: NSRect, target: NSRect) -> Bool {
+        guard abs(rect.minX - target.minX) <= 4,
+              abs(rect.width - target.width) <= 4 else { return false }
+        return rect.minY <= target.minY + 4 && rect.maxY >= target.maxY - 4
     }
 }
 
@@ -2300,6 +2366,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
 
         private var pendingRestoreOffset: CGFloat?
         private var restoreDeadline: Date?
+        private var awaitingAsyncPass = false
         private var isApplyingRestore = false
 
         init(key: String, selectionToken: String?, store: MacScrollPositionStore) {
@@ -2334,11 +2401,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            if scrollView == nil {
-                attachIfNeeded()
-            } else if pendingRestoreOffset != nil {
-                attemptRestore()
-            }
+            attachIfNeeded()
         }
 
         func update(key newKey: String, selectionToken newSelection: String?) {
@@ -2347,7 +2410,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
                 key = newKey
                 selectionToken = newSelection
                 if scrollView != nil {
-                    beginRestoreForCurrentKey()
+                    beginRestoreForCurrentKey(resetToTopIfUnstored: true)
                 }
             } else if newSelection != selectionToken {
                 selectionToken = newSelection
@@ -2367,37 +2430,55 @@ private struct MacScrollPositionHook: NSViewRepresentable {
         }
 
         private func attachIfNeeded() {
-            guard window != nil else { return }
-            if let existing = scrollView, existing.window !== window {
+            guard let window else { return }
+            if let existing = scrollView, !MacHostedViewLocator.isUsable(existing, in: window) {
                 removeObservers()
                 scrollView = nil
                 observedDocumentView = nil
             }
             if scrollView == nil {
-                guard let found = locateScrollView() else { return }
+                guard let found = MacHostedViewLocator.matchingScrollView(for: self) else { return }
                 scrollView = found
                 installObservers(on: found)
-                beginRestoreForCurrentKey()
+                beginRestoreForCurrentKey(resetToTopIfUnstored: false)
             } else if let scrollView {
                 syncDocumentObserver(for: scrollView)
-                if pendingRestoreOffset != nil { attemptRestore() }
+                if pendingRestoreOffset != nil { attemptRestore(clearingIfReached: !awaitingAsyncPass) }
             }
         }
 
-        private func beginRestoreForCurrentKey() {
+        private func beginRestoreForCurrentKey(resetToTopIfUnstored: Bool) {
             guard let target = store.offsetToRestore(for: key, currentSelectionToken: selectionToken) else {
                 cancelPendingRestore()
+                if resetToTopIfUnstored, let scrollView {
+                    // When switching scopes/folders in-place on a reused NSScrollView, reset to 0pt
+                    // for an unseen or 0pt-saved key so the new list does not inherit the previous
+                    // scope's scroll offset (unless restore was skipped for an external selection jump).
+                    let existing = store.entry(for: key)
+                    let skippedForSelectionJump = existing.map { $0.offsetFromTop > 0.5 } ?? false
+                    if !skippedForSelectionJump {
+                        isApplyingRestore = true
+                        defer { isApplyingRestore = false }
+                        MacScrollPositionLogic.restoreOffsetFromTop(0, in: scrollView)
+                    }
+                }
                 return
             }
             pendingRestoreOffset = target
-            restoreDeadline = Date().addingTimeInterval(0.35)
-            attemptRestore()
-            DispatchQueue.main.async { [weak self] in self?.attemptRestore() }
+            restoreDeadline = Date().addingTimeInterval(2.0)
+            awaitingAsyncPass = true
+            attemptRestore(clearingIfReached: false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.awaitingAsyncPass = false
+                self.attemptRestore(clearingIfReached: true)
+            }
         }
 
         private func cancelPendingRestore() {
             pendingRestoreOffset = nil
             restoreDeadline = nil
+            awaitingAsyncPass = false
         }
 
         private func isRestoringNow() -> Bool {
@@ -2409,7 +2490,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
             return true
         }
 
-        private func attemptRestore() {
+        private func attemptRestore(clearingIfReached: Bool) {
             guard let scrollView, let target = pendingRestoreOffset else { return }
             if let deadline = restoreDeadline, Date() >= deadline {
                 cancelPendingRestore()
@@ -2418,7 +2499,10 @@ private struct MacScrollPositionHook: NSViewRepresentable {
             syncDocumentObserver(for: scrollView)
             isApplyingRestore = true
             defer { isApplyingRestore = false }
-            MacScrollPositionLogic.restoreOffsetFromTop(target, in: scrollView)
+            let reached = MacScrollPositionLogic.restoreOffsetFromTop(target, in: scrollView)
+            if reached && clearingIfReached {
+                cancelPendingRestore()
+            }
         }
 
         private func saveCurrentOffsetIfSettled() {
@@ -2467,7 +2551,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.pendingRestoreOffset != nil else { return }
-                    self.attemptRestore()
+                    self.attemptRestore(clearingIfReached: !self.awaitingAsyncPass)
                 }
             }
         }
@@ -2475,7 +2559,7 @@ private struct MacScrollPositionHook: NSViewRepresentable {
         private func handleBoundsChanged() {
             guard !isApplyingRestore else { return }
             if isRestoringNow() {
-                attemptRestore()
+                attemptRestore(clearingIfReached: !awaitingAsyncPass)
                 return
             }
             saveCurrentOffsetIfSettled()
@@ -2486,20 +2570,6 @@ private struct MacScrollPositionHook: NSViewRepresentable {
             if let boundsObserver { nc.removeObserver(boundsObserver); self.boundsObserver = nil }
             if let documentFrameObserver { nc.removeObserver(documentFrameObserver); self.documentFrameObserver = nil }
             if let liveScrollObserver { nc.removeObserver(liveScrollObserver); self.liveScrollObserver = nil }
-        }
-
-        private func locateScrollView() -> NSScrollView? {
-            if let enclosing = enclosingScrollView { return enclosing }
-            guard bounds.width > 1, bounds.height > 1 else { return nil }
-            let targetRect = convert(bounds, to: nil)
-            var ancestor = superview
-            while let view = ancestor {
-                if let found = MacScrollPositionLogic.matchingScrollView(in: view, forWindowRect: targetRect) {
-                    return found
-                }
-                ancestor = view.superview
-            }
-            return nil
         }
     }
 }

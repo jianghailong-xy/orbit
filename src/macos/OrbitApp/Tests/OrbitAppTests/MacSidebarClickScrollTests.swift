@@ -8,7 +8,7 @@ import OrbitKit
 @MainActor
 final class MacSidebarClickScrollTests: XCTestCase {
 
-    func testSidebarRowFramesInViewAndClickSuppression() {
+    func testSidebarRowFramesInView() {
         let frames = SidebarRowFrames()
         frames.viewportHeight = 446
         let head = OrbitTokens.Sidebar.groupHeadHeight // 32
@@ -29,24 +29,25 @@ final class MacSidebarClickScrollTests: XCTestCase {
         // Row tucked under the sticky group head is not wholly in view.
         frames.rows[ws1] = CGRect(x: 8, y: head - 10, width: 264, height: 36)
         XCTAssertFalse(frames.inView(ws1))
-
-        // Pointer click suppresses scroll once for the clicked row.
-        frames.recordClick(ws12)
-        XCTAssertTrue(frames.consumeClick(ws12))
-        XCTAssertFalse(frames.consumeClick(ws12), "click token is consumed once")
-
-        // Clicking an already-selected row then stepping via keyboard clears the stale click token.
-        frames.recordClick(ws1)
-        XCTAssertFalse(frames.consumeClick(ws12))
-        XCTAssertFalse(frames.consumeClick(ws1), "mismatch clears any prior pending click")
     }
 
-    func testMatchingScrollViewPicksOwnColumnAndHandlesSafeAreaInset() {
+    func testHostedViewLocatorMatchesOwnColumnOverlayAndTable() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
+        let outerScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
         let sidebar = NSScrollView(frame: NSRect(x: 0, y: 0, width: 280, height: 507))
         let sessions = NSScrollView(frame: NSRect(x: 280, y: 0, width: 320, height: 507))
+        let sessionsTable = NSTableView(frame: NSRect(x: 0, y: 0, width: 320, height: 507))
+        sessions.documentView = sessionsTable
+
+        let frontOverlay = NSScrollView(frame: NSRect(x: 280, y: 0, width: 320, height: 507))
+        let hiddenOverlay = NSScrollView(frame: NSRect(x: 280, y: 0, width: 320, height: 507))
+        hiddenOverlay.alphaValue = 0
+
+        root.addSubview(outerScroll)
         root.addSubview(sidebar)
         root.addSubview(sessions)
+        root.addSubview(frontOverlay)
+        root.addSubview(hiddenOverlay)
 
         let window = NSWindow(
             contentRect: root.frame,
@@ -57,16 +58,22 @@ final class MacSidebarClickScrollTests: XCTestCase {
         window.contentView = root
 
         // Sidebar probe has safe-area height 446 (61pt shorter than the 507pt NSScrollView).
+        // Must match `sidebar`, never the wider `outerScroll`.
         let sidebarTarget = NSRect(x: 0, y: 61, width: 280, height: 446)
-        XCTAssertTrue(MacScrollPositionLogic.matchingScrollView(in: root, forWindowRect: sidebarTarget) === sidebar)
+        XCTAssertTrue(MacHostedViewLocator.matchingScrollView(in: root, forWindowRect: sidebarTarget) === sidebar)
 
-        // Session-list probe in the middle column must match `sessions`, never hijack `sidebar`.
+        // Middle column has `sessions`, `frontOverlay` (frontmost visible), and `hiddenOverlay` (alpha 0).
+        // Must pick the frontmost visible scroll view and ignore the alpha-0 overlay and sibling columns.
         let sessionsTarget = NSRect(x: 280, y: 0, width: 320, height: 507)
-        XCTAssertTrue(MacScrollPositionLogic.matchingScrollView(in: root, forWindowRect: sessionsTarget) === sessions)
+        XCTAssertTrue(MacHostedViewLocator.matchingScrollView(in: root, forWindowRect: sessionsTarget) === frontOverlay)
 
-        // A third column with no NSScrollView must return nil rather than falling back to a sibling.
+        // Table matcher finds `sessionsTable` for the middle column and returns nil for the sidebar/empty columns.
+        XCTAssertTrue(MacHostedViewLocator.matchingTableView(in: root, forWindowRect: sessionsTarget) === sessionsTable)
+        XCTAssertNil(MacHostedViewLocator.matchingTableView(in: root, forWindowRect: sidebarTarget))
+
+        // A third column with no matching NSScrollView returns nil rather than hijacking `outerScroll` or a sibling.
         let emptyColumnTarget = NSRect(x: 600, y: 0, width: 400, height: 507)
-        XCTAssertNil(MacScrollPositionLogic.matchingScrollView(in: root, forWindowRect: emptyColumnTarget))
+        XCTAssertNil(MacHostedViewLocator.matchingScrollView(in: root, forWindowRect: emptyColumnTarget))
     }
 
     private func pump(_ seconds: Double) async throws {
