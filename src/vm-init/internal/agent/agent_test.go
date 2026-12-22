@@ -58,8 +58,11 @@ func runHelper(mode string) int {
 		}
 		fmt.Fprint(os.Stdout, "second\n")
 		return 0
-	case "tree":
+	case "tree", "tree-detached":
 		child := exec.Command(os.Args[0])
+		if mode == "tree-detached" {
+			detach(child)
+		}
 		child.Env = append(os.Environ(), helperEnv+"=sleep")
 		if err := child.Start(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -367,7 +370,7 @@ func TestRunRecordsAndExit(t *testing.T) {
 		t.Fatalf("the output file has %d bytes (%v), want %d", len(b), err, r.offset)
 	}
 	var st struct {
-		Commands []commandStatus `json:"commands"`
+		Commands []CommandStatus `json:"commands"`
 	}
 	sr := h.do(wire.Request{Op: "status"})
 	if err := json.Unmarshal(sr.status, &st); err != nil || len(st.Commands) != 1 || st.Commands[0].State != "ended" {
@@ -443,8 +446,13 @@ func TestStdinAndItsEnd(t *testing.T) {
 }
 
 func TestKillEndsTheWholeTree(t *testing.T) {
+	t.Run("in its group", func(t *testing.T) { testKill(t, "tree") })
+	t.Run("a child that left the group", func(t *testing.T) { testKill(t, "tree-detached") })
+}
+
+func testKill(t *testing.T, mode string) {
 	h := newHarness(t, nil)
-	s := h.open(helperRun("tree"))
+	s := h.open(helperRun(mode))
 	r := h.collect(s, nil, func(r *result) bool { return strings.HasSuffix(r.text(wire.KindStdout), "\n") })
 	var child int
 	if _, err := fmt.Sscanf(r.text(wire.KindStdout), "child %d", &child); err != nil {
