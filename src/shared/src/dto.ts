@@ -1869,6 +1869,11 @@ export interface RunnerHeartbeatResponse {
    *  `reason: runner_full`). Said on every answer. Absent from an older server: a runner then asks as before, and a
    *  claim it cannot start waits on it for its slot. */
   capacityClaims?: boolean;
+  /** A session a person is waiting on is queued for this runner (a message they sent from the app or Feishu, or a
+   *  conversation they opened there that has not run): the runner keeps its next free slot for a claim instead of
+   *  handing it to a SubAgent in its own queue, until a claim is answered. Said on every answer, and only when true:
+   *  absent is false, and from an older server. */
+  personWaiting?: boolean;
   /** This server's operator says every replica serves SESSION_RELEASE_V1 (the switch ORBIT_SESSION_RELEASE_V1): a runner
    *  may declare it on its turn-complete and release reports. Absent from an older server and while the switch is
    *  off; a runner that does not read it on its latest answer declares nothing. */
@@ -2857,6 +2862,10 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code on macOS only, beside an `unknown` auth: the machine's login Keychain refused to be
+   *  read (locked, or behind a dialog no one answered), so the sign-in check could not see a login kept
+   *  there. Not a sign-out. */
+  keychainUnreadable?: true;
   /** Claude Code only: this added slot holds the account that was the Default before a Set as default
    *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
    *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */

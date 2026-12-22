@@ -51,6 +51,7 @@ import type { RealtimeService } from '../realtime/realtime.service';
 import { WikiController } from './wiki.controller';
 import { appendWikiContext } from './wiki-push';
 import { WikiRetrieval } from './wiki-retrieval';
+import { WikiRunReads } from './wiki-run-reads';
 import { isSpotCheckDraw, WikiService, type WikiPrincipal } from './wiki.service';
 import { wikiMaintainJobPrincipal } from '../wiki-worker/wiki-maintain-job';
 import { wikiVerifyPrincipal } from '../wiki-worker/wiki-verify-job';
@@ -566,9 +567,9 @@ test('verification · four verdicts, each with its own result, and the trail eac
     assert.equal(p.trust, 'unreviewed');
     for (const outcome of [supported, partial]) {
       const op = await opRow(h, outcome.opId!);
-      assert.equal(op.decision, 'auto_applied');
+      assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied by verdict: ${op.decision}`);
       assert.equal(op.appliedByMode, 'automatic', 'the mode applied it, by its verdict');
-      assert.ok(op.decidedAt);
+      if (!op.spotCheck) assert.ok(op.decidedAt);
     }
     const handed = await pushed(h, owner.id, ws, await session(h, owner.id, ws, machine));
     assert.ok(handed.has(s.id), 'supported is pushed');
@@ -620,15 +621,18 @@ test('verification · four verdicts, each with its own result, and the trail eac
       assert.ok(op.verifiedAt && op.verifiedAt.getTime() > Date.now() - 300_000);
     }
     const changeset = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: toUuid(proposed.body.changesetId) } });
-    assert.equal(changeset.status, 'settled', 'nothing of it waits any more');
+    const supportedOp = await opRow(h, supported.opId!);
+    const partialOp = await opRow(h, partial.opId!);
+    const anySpot = supportedOp.spotCheck || partialOp.spotCheck;
+    assert.equal(changeset.status, anySpot ? 'pending' : 'settled', 'settled unless a background spot check was drawn');
     // A replay of the request is the answer THAT request got — every op pending, for its verification —
     // with what each has since become beside it.
     const replay = await call(h, mine, 'POST', '/runner/wiki/changesets', request);
     expectStatus(replay, 200, 'the replay');
     assert.equal(replay.body.replayed, true);
     assert.deepEqual((replay.body.ops as Array<Outcome & { decision?: string }>).map((op) => [op.status, op.waitsFor, op.decision]), [
-      ['pending', 'verification', 'auto_applied'],
-      ['pending', 'verification', 'auto_applied'],
+      ['pending', 'verification', supportedOp.decision],
+      ['pending', 'verification', partialOp.decision],
       ['pending', 'verification', 'rejected'],
       ['pending', 'verification', 'rejected'],
     ]);
@@ -929,7 +933,7 @@ test('verification · over 40% maintenance unsupported of the latest 50 enters t
 
 // ── 6. spot checks, and the queue ───────────────────────────────────────────────────────────────
 
-test('verification · Automatic sends no spot check unless asked, one in 200 when asked, and none takes a place in the queue', { skip, concurrency: 1, timeout: 600_000 }, async (t) => {
+test('verification · Automatic always draws 1 in 200 as background spot checks (hidden from Review), and none takes a place in the queue', { skip, concurrency: 1, timeout: 600_000 }, async (t) => {
   const h = await boot();
   const owner = await account(h, 'spot checks');
   const recordsOf = await session(h, owner.id, null, null);
@@ -945,13 +949,8 @@ test('verification · Automatic sends no spot check unless asked, one in 200 whe
   });
 
   /** An Automatic space whose next verdict lands on the position its first block draws. */
-  const atTheDraw = async (asked: boolean) => {
+  const atTheDraw = async () => {
     const space = await modeSpace(h, owner, 'automatic');
-    if (asked) {
-      const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${space}`, { automaticSpotChecks: true });
-      expectStatus(on, 200, 'the owner asks for spot checks');
-      assert.equal(on.body.settings.automaticSpotChecks, true);
-    }
     let position = 0;
     while (!isSpotCheckDraw(space, position, WIKI_REVIEW_RULES.automaticSpotCheckEvery)) position += 1;
     // The ops the mode applied before, as the draw counts them: written directly, settled long ago.
@@ -968,33 +967,20 @@ test('verification · Automatic sends no spot check unless asked, one in 200 whe
       );
     }
     const answer = await h.service.submitChangeset(system, space, { rationale: 'two more', ops: importOps(2, cited, 'draw'), idempotencyKey: `draw-${randomUUID()}` });
-    return { space, ops: (answer.ops as Outcome[]).map((op) => op.opId!) };
+    return { space, changesetId: answer.changesetId as string, ops: (answer.ops as Outcome[]).map((op) => op.opId!) };
   };
 
-  await t.test('a new space sends none, and only the owner channel turns them on', async () => {
+  await t.test('automaticSpotChecks is merged into automatic: absent from settings and dropped on PATCH', async () => {
     const made = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', { title: 'Defaults' });
-    assert.equal(made.body.settings.automaticSpotChecks, false);
-    const machine = await runner(h, owner.id);
-    const ws = await workspace(h, owner.id);
-    const someone = await session(h, owner.id, ws, machine);
-    const refused = await call(h, { bearer: owner.bearer, headers: { 'x-orbit-session-id': someone } }, 'PATCH', `/wiki/spaces/${made.body.id}`, { automaticSpotChecks: true });
-    expectStatus(refused, 403, 'a session turning spot checks on');
-    assert.equal(refused.body.code, 'WIKI_OWNER_CHANNEL_ONLY');
-    const runnerDoor = await call(h, { runner: machine, headers: { 'x-orbit-session-id': someone } }, 'PATCH', `/runner/wiki/spaces/${made.body.id}`, { automaticSpotChecks: true });
-    assert.equal(runnerDoor.status, 404, 'the runner door serves no settings route');
+    assert.equal(made.body.settings.reviewMode, 'automatic');
+    assert.equal('automaticSpotChecks' in made.body.settings, false, 'no separate automaticSpotChecks flag');
+    const legacy = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${made.body.id}`, { automaticSpotChecks: true });
+    expectStatus(legacy, 200, 'older client sending legacy automaticSpotChecks is accepted and ignored');
+    assert.equal('automaticSpotChecks' in legacy.body.settings, false);
   });
 
-  await t.test('off, the verdict at the drawn position applies with no card', async () => {
-    const { space, ops } = await atTheDraw(false);
-    const done = await h.service.recordVerifications(system, space, [verdict(ops[0], 'supported')]);
-    assert.equal((done.outcomes[0] as { spotCheck?: boolean }).spotCheck, false);
-    assert.equal((await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: ops[0] } })).decision, 'auto_applied');
-    const review = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${space}`);
-    assert.deepEqual(review.body, []);
-  });
-
-  await t.test('on, the verdict at the drawn position is a spot check in Review, and the next one is not', async () => {
-    const { space, ops } = await atTheDraw(true);
+  await t.test('Automatic always draws 1 in 200 as a background spot check: hidden from Review and pendingOps, and the next op is not drawn', async () => {
+    const { space, changesetId, ops } = await atTheDraw();
     const drawn = await h.service.recordVerifications(system, space, [verdict(ops[0], 'supported')]);
     assert.equal((drawn.outcomes[0] as { spotCheck?: boolean }).spotCheck, true);
     const op = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: ops[0] } });
@@ -1002,15 +988,41 @@ test('verification · Automatic sends no spot check unless asked, one in 200 whe
     assert.equal(op.spotCheck, true);
     assert.equal(op.appliedByMode, 'automatic');
     assert.equal((await h.prisma.wikiEntry.findFirstOrThrow({ where: { id: op.resultEntryId! } })).trust, 'auto', 'its effect stands');
+    // Automatic handles spot checks on its own: never shown in Review (default or handled=true), never counted in pendingOps or toReview.
     const review = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${space}`);
-    const cards = (review.body as Array<{ ops: Array<{ spotCheck: boolean; decision: string; verification: { verdict: string; model: string } | null }> }>)
-      .flatMap((changeset) => changeset.ops.filter((row) => row.decision === 'pending'));
-    assert.equal(cards.length, 1, 'one spot-check card');
-    assert.equal(cards[0].spotCheck, true);
-    assert.equal(cards[0].verification?.verdict, 'supported', 'with the verdict it rests on');
-    assert.equal(cards[0].verification?.model, 'qwen3.8-27b-fp8');
+    assert.deepEqual(review.body, [], 'no Spot check card in Review for an Automatic space');
+    const handledReview = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${space}&handled=true`);
+    assert.deepEqual(handledReview.body, [], 'not listed under maintenance challenges either');
+    const spaces = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    const spaceRow = (spaces.body as Array<{ id: string; pendingOps: number; maintenanceChallenges: number }>)
+      .find((s) => toUuid(s.id) === space)!;
+    assert.equal(spaceRow.pendingOps, 0, 'not counted in pendingOps');
+    assert.equal(spaceRow.maintenanceChallenges, 0, 'not counted in maintenanceChallenges');
+    const run = await new WikiRunReads(h.prisma as unknown as PrismaService).changeset(owner.id, changesetId, null) as {
+      counts: { toReview: number; applied: number };
+      revertible: boolean;
+    };
+    assert.equal(run.counts.toReview, 0, 'not counted in toReview');
+    assert.equal(run.counts.applied, 1, 'still counted as applied');
+    assert.equal(run.revertible, true, 'still revertible');
     const next = await h.service.recordVerifications(system, space, [verdict(ops[1], 'supported')]);
     assert.equal((next.outcomes[0] as { spotCheck?: boolean }).spotCheck, false, 'one in the block, and only one');
+    assert.equal((await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: ops[1] } })).decision, 'auto_applied');
+  });
+
+  await t.test('switching a Tiered space with a pending spot check to Automatic removes it from Review and pendingOps', async () => {
+    const tiered = await modeSpace(h, owner, 'tiered');
+    const loaded = await h.service.submitChangeset(system, tiered, { rationale: 'ten', ops: importOps(10, cited, 'switch'), idempotencyKey: `switch-${randomUUID()}` });
+    assert.deepEqual((loaded.ops as Outcome[]).map((op) => op.status), Array(10).fill('applied'));
+    const beforeReview = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${tiered}`);
+    assert.equal(beforeReview.body.length, 1, 'Tiered shows its 1-in-10 spot check in Review');
+    const switched = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${tiered}`, { reviewMode: 'automatic' });
+    expectStatus(switched, 200, 'switch to Automatic');
+    const afterReview = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${tiered}`);
+    assert.deepEqual(afterReview.body, [], 'once Automatic, pending spot checks leave the owner Review queue');
+    const spaces = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    const row = (spaces.body as Array<{ id: string; pendingOps: number }>).find((s) => toUuid(s.id) === tiered)!;
+    assert.equal(row.pendingOps, 0, 'and leave pendingOps');
   });
 
   await t.test('a spot-check card takes no place in the 30-op queue: thirty proposals still wait beside it', async () => {

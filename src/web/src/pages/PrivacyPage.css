@@ -1,6 +1,6 @@
 /* ---- Privacy Policy (/privacy): public policy page, styled in the same visual language as
    HomePage, LoginPage and DownloadPage — flat theme canvas, matching 60px top bar (sticky frosted on
-   scroll) and split footer on the 1228px grid, tight-tracked editorial headings, hairline section
+   scroll) on the 1228px grid, tight-tracked editorial headings, hairline section
    dividers, and monochrome pill CTAs. ---- */
 .privacy-page {
   min-height: var(--app-vh);
@@ -46,7 +46,7 @@
 
 .privacy-bar--scrolled {
   border-bottom-color: var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  background: color-mix(in srgb, var(--bg-base) 88%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
 }
@@ -67,10 +67,11 @@
   color: var(--text-1);
 }
 
-.privacy-nav-brand .login-icon {
-  width: 24px;
-  height: 24px;
-  filter: none;
+.privacy-nav-brand .orbit-mark {
+  display: block;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
 }
 
 .privacy-nav-links {
@@ -81,8 +82,7 @@
   font-size: 14px;
 }
 
-.privacy-nav-links a:hover,
-.privacy-footer a:hover {
+.privacy-nav-links a:hover {
   color: var(--text-1);
 }
 
@@ -221,29 +221,173 @@
   border-bottom-color: var(--text-1);
 }
 
-/* ---- Footer: mirrors .home-footer and .download-footer ---- */
-.privacy-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 26px;
-  padding: 20px 0 28px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-3);
+/* ---- Larger displays: mirrors HomePage's edge-anchored top bar and fluid content grid ---- */
+@media (min-width: 1680px) {
+  .privacy-bar > .privacy-wrap {
+    max-width: clamp(1600px, 94vw, 2840px);
+    padding: 0 clamp(36px, 3vw, 76px);
+  }
+
+  .privacy-shell {
+    max-width: clamp(1480px, 86vw, 2560px);
+    padding: 64px clamp(36px, 2.8vw, 68px) 84px;
+  }
+
+  .privacy-doc h1 {
+    font-size: clamp(46px, 2.5vw, 64px);
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+  }
+
+  .privacy-doc .privacy-updated + p {
+    font-size: clamp(18px, 0.95vw, 21px);
+  }
+
+  .privacy-doc p,
+  .privacy-doc ul {
+    max-width: 920px;
+  }
 }
 
-.privacy-footer nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin-left: auto;
-  color: var(--text-2);
+@media (min-width: 1680px) and (min-height: 900px) {
+  .privacy-page {
+    font-size: 15.5px;
+  }
+
+  .privacy-nav {
+    height: 66px;
+  }
+
+  .privacy-nav-brand {
+    font-size: 17px;
+  }
+
+  .privacy-nav-brand .orbit-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .privacy-nav-links {
+    gap: 32px;
+    font-size: 14.5px;
+  }
+
+  .privacy-pill {
+    height: 36px;
+    padding: 0 17px;
+    font-size: 14.5px;
+  }
+
+  .privacy-doc h2 {
+    margin: 34px 0 12px;
+    padding-top: 28px;
+    font-size: 19px;
+  }
+
+  .privacy-doc p,
+  .privacy-doc ul {
+    font-size: 15.5px;
+  }
 }
 
-.privacy-footer a[aria-current='page'] {
-  color: var(--text-1);
-  font-weight: 500;
+@media (min-width: 2200px) and (min-height: 1120px) {
+  .privacy-page {
+    font-size: 16px;
+  }
+
+  .privacy-nav {
+    height: 72px;
+  }
+
+  .privacy-nav-brand {
+    gap: 11px;
+    font-size: 19px;
+  }
+
+  .privacy-nav-brand .orbit-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .privacy-nav-links {
+    gap: 38px;
+    margin-left: 48px;
+    font-size: 15.5px;
+  }
+
+  .privacy-pill {
+    height: 40px;
+    padding: 0 19px;
+    font-size: 15px;
+  }
+
+  .privacy-shell {
+    padding-top: 76px;
+    padding-bottom: 96px;
+  }
+
+  .privacy-doc .privacy-updated {
+    padding: 5px 14px;
+    font-size: 13.5px;
+  }
+
+  .privacy-doc h2 {
+    margin: 40px 0 14px;
+    padding-top: 32px;
+    font-size: 21px;
+  }
+
+  .privacy-doc p,
+  .privacy-doc ul {
+    max-width: 980px;
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 2600px) and (min-height: 1320px) {
+  .privacy-page {
+    font-size: 16.5px;
+  }
+
+  .privacy-nav {
+    height: 76px;
+  }
+
+  .privacy-nav-brand {
+    gap: 12px;
+    font-size: 20px;
+  }
+
+  .privacy-nav-brand .orbit-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .privacy-nav-links {
+    gap: 42px;
+    margin-left: 52px;
+    font-size: 16.5px;
+  }
+
+  .privacy-pill {
+    height: 42px;
+    padding: 0 21px;
+    font-size: 15.5px;
+  }
+
+  .privacy-shell {
+    padding-top: 84px;
+  }
+
+  .privacy-doc h2 {
+    font-size: 22px;
+  }
+
+  .privacy-doc p,
+  .privacy-doc ul {
+    max-width: 1040px;
+    font-size: 16.5px;
+  }
 }
 
 @media (max-width: 700px) {
@@ -267,10 +411,6 @@
 
   .privacy-doc .privacy-updated + p {
     font-size: 15.5px;
-  }
-
-  .privacy-footer nav {
-    margin-left: 0;
   }
 }
 

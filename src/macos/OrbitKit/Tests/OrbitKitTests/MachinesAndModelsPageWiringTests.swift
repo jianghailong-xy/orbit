@@ -467,7 +467,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         let resources = try slice(page, from: "private func resourcesSection(", to: "private func capacitySection(")
         for piece in ["MachineResources.section(runner: runner, answer: answer,",
-                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces), now: now)",
+                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)",
                       "MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs)",
                       "if hSize == .compact {", "HStack(alignment: .top, spacing: 16) {"] {
             XCTAssertTrue(resources.contains(piece), "Resources lost \(piece)")

@@ -105,7 +105,7 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
             ProjectIndicator(row.indicator, failed = row.coordinatorDown == SessionProjectRow.CoordinatorDown.FAILED && row.line.tone == SessionLine.Tone.FAILED)
             row.coordinator?.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             // An instant this clock cannot read draws no time at all.
-            (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
+            (row.listedAt ?: row.createdAt)?.let { sessionRowTime(it, Instant.now()) }?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false)
             }
         }
@@ -325,7 +325,7 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(row.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
+                    (row.listedAt ?: row.createdAt)?.let { sessionRowTime(it, Instant.now()) }?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                 }

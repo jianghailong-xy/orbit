@@ -1700,7 +1700,7 @@ func TestCodexResetCapabilityIsDeclaredWithTheConsumeThatServesIt(t *testing.T) 
 	if !declared {
 		t.Fatalf("the runner does not declare %q: %q", codexRateLimitResetCapabilityV1, runnerCapabilitiesV1)
 	}
-	runloop, err := os.ReadFile("runloop.go")
+	runloop, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

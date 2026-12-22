@@ -21,7 +21,7 @@ import { Button, LinkButton } from '../components/ui/Button';
 import { servesPublicHome } from '../lib/publicHome';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
-import { OrbitAppIcon } from './LoginPage';
+import { OrbitMark } from '../components/OrbitMark';
 import './DownloadPage.css';
 
 export { detectVisitorPlatform, type VisitorPlatform };
@@ -73,6 +73,7 @@ export function DownloadPage() {
   const [data, setData] = useState<LatestClientsResponse>(DEFAULT_CLIENTS);
   const [loaded, setLoaded] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   const visitor = useMemo(
     () =>
@@ -325,12 +326,18 @@ export function DownloadPage() {
   };
 
   return (
-    <div className="download-page">
-      <header className="download-bar">
+    <div
+      className="download-page"
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 4;
+        setScrolled((prev) => (prev === next ? prev : next));
+      }}
+    >
+      <header className={scrolled ? 'download-bar download-bar--scrolled' : 'download-bar'}>
         <div className="download-wrap">
           <nav className="download-nav" aria-label="Orbit">
             <Link className="download-nav-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitMark />
               Orbit
             </Link>
             <div className="download-nav-links">
@@ -398,20 +405,6 @@ export function DownloadPage() {
           </aside>
         )}
       </main>
-
-      <div className="download-wrap">
-        <footer className="download-footer">
-          <span>Orbit</span>
-          <nav aria-label="More">
-            <Link to="/download" aria-current="page">
-              Download
-            </Link>
-            <Link to="/help">Docs</Link>
-            {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
-            {showHostedLinks && <Link to="/privacy">Privacy</Link>}
-          </nav>
-        </footer>
-      </div>
     </div>
   );
 }

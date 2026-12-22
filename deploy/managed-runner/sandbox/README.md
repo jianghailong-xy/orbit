@@ -56,17 +56,19 @@ the runner manager's.
   rule). The operator chooses every `__QUOTA_*__` value and sets it directly, here or later with `kubectl edit
   resourcequota sandbox-budget -n orbit-cloud-sandboxes`; a change applies to the next Pod or volume made, with no
   apiserver restart:
-  - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (both `requests.memory` and `limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
+  - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (`requests.memory`), `__QUOTA_MEMORY_LIMIT__` (`limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
     `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
-    sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
-    are the .3 operator's (Q8);
+    sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02) and ephemeral
+    storage to `40Gi` (2026-12-13, for Windows sandboxes, which take 16 GiB each); the other values are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
     least 4 GiB: half a core at 8 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
-  A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU and its full memory and ephemeral storage, with
-  memory and ephemeral limits equal to their requests and a CPU limit of `cpuLimitFactor` (2) times its CPU, on purpose
-  (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
+  A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU, `memoryRequestFactor` (0.5) times its memory, and
+  its full ephemeral storage, with a memory limit equal to its full memory, an ephemeral limit equal to its request, and
+  a CPU limit of `cpuLimitFactor` (2) times its CPU, on purpose (Burstable, never Guaranteed: `managed-sandbox-pods.ts`).
+  Set `__QUOTA_MEMORY_LIMIT__` above `__QUOTA_MEMORY__` in proportion to `1 / memoryRequestFactor` (e.g. `128Gi` for
+  `64Gi` requests at `0.5`) so `limits.memory` does not bind before `requests.memory`. The quota bounds CPU requests and
   has no `limits.cpu`: with one equal to the CPU requests, a full quota of requests would be refused. Leave room for
   the readiness canary (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod), or a full quota fails it too.
 

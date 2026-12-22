@@ -125,7 +125,7 @@ final class SessionDeleteWiringTests: XCTestCase {
 
         let agents = code(try appSource("AgentsModel.swift"))
         let paneHide = try slice(agents, from: "func hideTrashedSession(_ id: String) {", to: "\n    }\n")
-        for part in ["trashing.insert(id)", "agentSessions = SessionFilter.removing(id, from: agentSessions)",
+        for part in ["trashing.insert(id)", "dropFromListings(id)", "agentSessions = SessionFilter.removing(id, from: agentSessions)",
                      "allSessions = SessionFilter.removing(id, from: allSessions)"] {
             XCTAssertTrue(paneHide.contains(part), "the pane's hide writes `\(part)`")
         }
@@ -146,13 +146,15 @@ final class SessionDeleteWiringTests: XCTestCase {
                       "the snapshot is filtered before anything reads it: `\(first)`")
 
         let agents = code(try appSource("AgentsModel.swift"))
-        let load = try slice(agents, from: "func loadSessions(agentID: String, view: SessionView, reset: Bool = false) async {",
+        let load = try slice(agents, from: "func loadSessions(_ scope: SessionListScope, reset: Bool = false) async {",
                              to: "\n    }\n")
         let read = try positions(["let read = try await sessionListReads.read(",
                                   "let all = SessionFilter.removing(trashing, from: read)",
                                   "assignIfChanged(\\.allSessions, all + projectRows)",
                                   "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
         XCTAssertEqual(read, read.sorted())
+        let write = try slice(agents, from: "private func write(_ pages: [SessionListingPage],", to: "\n    }\n")
+        XCTAssertTrue(write.contains("listing.pages = pages.removingSessions(trashing)"), "the pages it loads keep them out too")
 
         let project = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {",
                                 to: "\n    }\n")

@@ -204,8 +204,8 @@ function Table({ head, empty, children }: { head: string[]; empty: string | null
   );
 }
 
-/** Revoke a live copy, or Cancel one still waiting for delivery: the one way this page and a machine page end a copy. */
-export function useEndGrant() {
+/** Revoke a live copy, or Cancel one still waiting for delivery. */
+function useEndGrant() {
   const qc = useQueryClient();
   const message = useToast();
   return useMutation({
@@ -221,8 +221,8 @@ export function useEndGrant() {
   });
 }
 
-/** The On machines now table, also shown filtered to one runner on its machine page (MachineSecrets.tsx). */
-export function GrantsTable({ grants, now, revoke }: {
+/** The On machines now table. */
+function GrantsTable({ grants, now, revoke }: {
   grants: SecretGrant[];
   now: number;
   revoke: ReturnType<typeof useEndGrant>;

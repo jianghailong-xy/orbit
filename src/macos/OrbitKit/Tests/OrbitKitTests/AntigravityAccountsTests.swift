@@ -349,8 +349,8 @@ final class AntigravityAccountsTests: XCTestCase {
         let workOnly = try runner(engine(auth: "no", accounts: [("default", nil, "no"), (work, "Work", "yes")],
                                          others: [work: workBuckets]))
         let item = try XCTUnwrap(try quotaItems(workOnly).first)
-        XCTAssertEqual(item.title, "Antigravity 5-hour limit at 96%", "4% left is 96% used")
-        XCTAssertEqual(item.short, "Antigravity 5-hour limit 96%")
+        XCTAssertEqual(item.title, "Antigravity Gemini 5-hour limit at 96%", "4% left is 96% used")
+        XCTAssertEqual(item.short, "Antigravity Gemini 5-hour limit 96%")
         XCTAssertEqual(item.params["percent"], .int(96))
         XCTAssertEqual(item.params["resetsAt"], .string("2026-10-06T11:40:00Z"))
         let both = try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],

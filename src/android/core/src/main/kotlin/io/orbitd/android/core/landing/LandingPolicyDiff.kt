@@ -22,6 +22,8 @@ sealed interface LandingPolicyDiff {
     companion object {
         const val LCS_CELL_LIMIT = 1_000_000L
         const val CONTEXT_TOKENS = 12
+        const val HEADING_WORDS = 6
+        private val BULLETS = setOf("-", "*", "\u2022")
         private const val PEEL = ",;:.!?)"
         private const val GAP = "\u2026 "
 
@@ -106,7 +108,24 @@ sealed interface LandingPolicyDiff {
             return out
         }
 
-        private fun summary(hunks: List<List<Op>>, labels: List<String?>, hasMarkers: Boolean): String {
+        /** Where an unmarked policy's changes are: each changed line's heading, or its number. */
+        private sealed interface Place {
+            data class Heading(val text: String) : Place
+            data class Line(val number: Int) : Place
+        }
+
+        /** An unmarked line's heading: the words before a `:` near its start, or null. */
+        private fun heading(words: List<String>): String? {
+            val rest = if (words.firstOrNull() in BULLETS) words.drop(1) else words
+            val colon = rest.take(HEADING_WORDS + 1).indexOf(":")
+            return if (colon >= 1) rest.subList(0, colon).joinToString(" ") else null
+        }
+
+        /** `a`, `a and b`, `a, b and c`. */
+        private fun listed(parts: List<String>): String =
+            if (parts.size == 1) parts[0] else "${parts.dropLast(1).joinToString(", ")} and ${parts.last()}"
+
+        private fun summary(hunks: List<List<Op>>, labels: List<String?>, hasMarkers: Boolean, places: List<Place>): String {
             val what = if (hunks.size == 1) {
                 val ops = hunks[0]
                 when {
@@ -115,7 +134,14 @@ sealed interface LandingPolicyDiff {
                     else -> "1 removal"
                 }
             } else "${hunks.size} changes"
-            if (!hasMarkers) return what
+            if (!hasMarkers) {
+                if (places.isEmpty()) return what
+                val headings = places.filterIsInstance<Place.Heading>().map { "\u201C${it.text}\u201D" }.distinct()
+                val lines = places.filterIsInstance<Place.Line>().map { it.number }.distinct()
+                val parts = if (lines.isEmpty()) headings
+                else headings + "${if (lines.size == 1) "line" else "lines"} ${lines.joinToString(", ")}"
+                return "$what in ${listed(parts)}"
+            }
             val parts = mutableListOf<String>()
             if (null in labels) parts += "the opening"
             val numbered = labels.filterNotNull()
@@ -154,6 +180,17 @@ sealed interface LandingPolicyDiff {
             if (hunks.isEmpty()) return Unchanged
 
             val changed = clauses.filter { clause -> clause.steps.any { it.op != Op.KEPT } }
+            var places = emptyList<Place>()
+            if (!hasMarkers) {
+                var line = 0
+                val lineOf = clauses.map { clause -> if (clause.steps.any { it.token.key.isNotEmpty() }) line += 1; line }
+                if (line > 1) {
+                    places = changed.map { clause ->
+                        val words = clause.steps.filter { it.op != Op.REMOVED && it.token.key.isNotEmpty() }.map { it.token.key }
+                        heading(words)?.let { Place.Heading(it) } ?: Place.Line(lineOf[clauses.indexOf(clause)])
+                    }
+                }
+            }
             val shown = changed.map { clause ->
                 val runs = mutableListOf<Pair<Op, StringBuilder>>()
                 for (step in shorten(clause.steps, clause.lead)) {
@@ -169,7 +206,7 @@ sealed interface LandingPolicyDiff {
                 if (tailText.isEmpty()) runs.removeAt(runs.lastIndex)
                 Clause(clause.label, runs.map { (op, text) -> Run(op, text.toString()) })
             }
-            return Changed(summary(hunks, changed.map { it.label }, hasMarkers), shown)
+            return Changed(summary(hunks, changed.map { it.label }, hasMarkers, places), shown)
         }
 
         private class ClauseSteps(val label: String?, val lead: Int) { val steps = mutableListOf<Step>() }

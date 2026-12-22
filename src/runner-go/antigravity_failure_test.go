@@ -20,6 +20,8 @@ const (
 	agyIndividualQuota = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
 	// Production, 2026-12-04: the session's error event after a runner's fake-IP proxy cut a six-minute upload.
 	agyBrokenPipe = `agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe`
+	// Production ACP restart, 2026-12-21: Google's availableModels refresh failed, so agy rejected the catalog's model.
+	agyUnknownModel = `failed to start Antigravity: set model "gemini-4-neon": Unknown model ID: gemini-4-neon`
 )
 
 // antigravityFailureSamples is one recorded error per row of antigravityFailureRules.
@@ -33,6 +35,7 @@ var antigravityFailureSamples = []failureSample{
 	{where: "production agy acp individual quota, 2026-12-07", said: agyIndividualQuota,
 		kind: failureUsageLimit, text: agyIndividualQuota},
 	{where: "production session error, 2026-12-04", said: agyBrokenPipe, kind: failureTransport, text: agyBrokenPipe},
+	{where: "production ACP restart, 2026-12-21", said: agyUnknownModel, kind: failureCapacity, scope: failureScopeModel, text: agyUnknownModel},
 }
 
 func classifyAntigravitySample(s failureSample) engineFailure {

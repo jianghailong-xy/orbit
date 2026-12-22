@@ -21,6 +21,7 @@ import {
   type SubmitLandingCandidateCommitInput,
   type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -319,10 +320,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void this.reconcileCandidateJobs()
-        .then(() => this.reapOrphanedPolicyGateCandidates())
-        .then(() => this.surfaceOwnerReviewsDue())
-        .then(() => this.promoteQueuedApprovals())
+      void timeLoopTick('landing_candidate_reaper', (tick) => this.reconcileCandidateJobs(undefined, tick)
+        .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
+        .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
+        .then(() => this.promoteQueuedApprovals(tick)))
         .catch((error) => {
           this.logger.warn(
             `landing candidate reaper failed: ${(error as Error)?.message ?? error}`,
@@ -1687,13 +1688,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * revision; one that no longer passes keeps no approval and is left to the reconcile pass. Called
    * after a LAND_CANDIDATE job settles and on the reaper's tick. Returns the candidate ids it landed.
    */
-  async promoteQueuedApprovals(): Promise<string[]> {
+  async promoteQueuedApprovals(tick?: LoopTick): Promise<string[]> {
     const queued = await this.prisma.projectLandingCandidate.findMany({
       where: { state: 'AWAITING_OWNER', ownerApprovalQueuedAt: { not: null } },
       orderBy: [{ ownerApprovalQueuedAt: 'asc' }, { id: 'asc' }],
       select: { id: true, ownerId: true, projectId: true },
       take: 100,
     });
+    tick?.handled(queued.length);
     const landed: string[] = [];
     for (const row of queued) {
       let outcome: { landJobId: string | null; wakeRunnerId: string | null };
@@ -2666,9 +2668,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
          ${candidateId ? Prisma.sql`AND c.id = ${candidateId}::uuid` : Prisma.empty}`;
   }
 
-  async reconcileCandidateJobs(now = new Date()): Promise<void> {
+  async reconcileCandidateJobs(now = new Date(), tick?: LoopTick): Promise<void> {
     const cutoff = new Date(now.getTime() - 60_000);
-    for (const job of await this.strandedJobs(this.prisma, cutoff)) {
+    const stranded = await this.strandedJobs(this.prisma, cutoff);
+    tick?.handled(stranded.length);
+    for (const job of stranded) {
       try {
         let detail = `No job exists for the candidate in ${job.candidateState}.`;
         if (job.jobId !== null) {
@@ -3039,7 +3043,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     now?: Date;
     missingSessionGraceMs?: number;
     endedSessionGraceMs?: number;
-  } = {}): Promise<{ reapedCandidateIds: string[]; openItemIds: string[] }> {
+  } = {}, tick?: LoopTick): Promise<{ reapedCandidateIds: string[]; openItemIds: string[] }> {
     const now = options.now ?? new Date();
     const missingSessionGraceMs = options.missingSessionGraceMs ?? POLICY_GATE_MISSING_SESSION_GRACE_MS;
     const endedSessionGraceMs = options.endedSessionGraceMs ?? POLICY_GATE_ENDED_SESSION_GRACE_MS;
@@ -3058,6 +3062,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         createdAt: true,
       },
     });
+    tick?.handled(candidates.length);
     if (candidates.length === 0) {
       return { reapedCandidateIds: [], openItemIds: [] };
     }
@@ -3348,12 +3353,13 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * approval is queued behind the serial line (J1) stays where it is until it lands.
    * Returns the candidate ids it surfaced.
    */
-  async surfaceOwnerReviewsDue(now: Date = new Date()): Promise<string[]> {
+  async surfaceOwnerReviewsDue(now: Date = new Date(), tick?: LoopTick): Promise<string[]> {
     const held = await this.prisma.projectLandingCandidate.findMany({
       where: { state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR', ownerApprovalQueuedAt: null },
       select: { id: true, ownerId: true, projectId: true, ownerReviewEscalateAt: true },
       take: 200,
     });
+    tick?.handled(held.length);
     const surfaced: string[] = [];
     for (const candidate of held) {
       const [item, boundQuestion] = await Promise.all([

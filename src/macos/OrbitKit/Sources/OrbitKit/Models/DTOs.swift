@@ -1007,8 +1007,6 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.endReason }
         set { ensureUnique(); storage.fields.endReason = newValue }
     }
-    /// When the engine first spoke for the current run: nil while it has not, and cleared by each claim.
-    public var engineStartedAt: String? { storage.fields.engineStartedAt }
     /// The SOURCE chain's state for this session — `UNBOUND`, `SELECTED`, `PINNED` or `REFUSED`
     /// (§6.1). Only `REFUSED` is terminal, and it is the one value this client acts on: such a
     /// session never re-resolves, and its recovery is a new run (SR34). Absent from older servers,
@@ -1020,6 +1018,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// §10.1's fifth column with `fixAction` folded in — what the refusal was about, in the ref's
     /// and the runner's own words.
     public var sourceRefusalDetail: SourceRefusalDetail? { storage.fields.sourceRefusalDetail }
+    /// The resolved ref for a ref-valued SOURCE selector (e.g. `refs/heads/project/x`).
+    public var sourceRef: String? { storage.fields.sourceRef }
+    /// When the engine first spoke for the current run, or nil if no engine has spoken yet.
+    public var engineStartedAt: String? { storage.fields.engineStartedAt }
     /// SR18's sentence for a session of a task forked from another session
     /// (docs/task-fork-from-session-design.md §2.3), finished by the server — "Forked from session
     /// «title» at abc1234 (includes uncommitted changes)" — and drawn as it is. The detail read's
@@ -1174,7 +1176,6 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 engineTurnActive: Bool? = nil,
                 activity: String? = nil,
                 error: String? = nil, endReason: String? = nil, agent: SessionAgentRef? = nil,
-                engineStartedAt: String? = nil,
                 sourceState: String? = nil, sourceRefusalCode: String? = nil,
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
@@ -1195,7 +1196,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 confirmationUnderReview: ConfirmationUnderReview? = nil,
                 projectMembership: SessionProjectMembership? = nil,
                 projectIntegrationRef: String? = nil,
-                sessionKind: String? = nil, landing: SessionLandingView? = nil) {
+                sessionKind: String? = nil, landing: SessionLandingView? = nil,
+                sourceRef: String? = nil, engineStartedAt: String? = nil) {
         var f = Fields(id: id, status: status)
         f.title = title
         f.runStatus = runStatus
@@ -1270,7 +1272,6 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.error = error
         f.endReason = endReason
         f.sourceState = sourceState
-        f.engineStartedAt = engineStartedAt
         f.sourceRefusalCode = sourceRefusalCode
         f.sourceRefusalDetail = sourceRefusalDetail
         f.forkSource = forkSource
@@ -1286,6 +1287,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.folderId = folderId
         f.sessionKind = sessionKind
         f.landing = landing
+        f.sourceRef = sourceRef
+        f.engineStartedAt = engineStartedAt
         self.storage = Storage(f)
     }
 
@@ -1391,10 +1394,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var activity: String? = nil
         var error: String? = nil
         var endReason: String? = nil
-        var engineStartedAt: String? = nil
         var sourceState: String? = nil
         var sourceRefusalCode: String? = nil
         var sourceRefusalDetail: SourceRefusalDetail? = nil
+        var sourceRef: String? = nil
+        var engineStartedAt: String? = nil
         var forkSource: String? = nil
         var retryAt: String? = nil
         var agent: SessionAgentRef? = nil
@@ -1526,11 +1530,12 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             activity = try values.decodeIfPresent(String.self, forKey: .activity)
             error = try values.decodeIfPresent(String.self, forKey: .error)
             endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
-            engineStartedAt = try? values.decodeIfPresent(String.self, forKey: .engineStartedAt)
             sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
             sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
             sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
                                                               forKey: .sourceRefusalDetail)
+            sourceRef = try? values.decodeIfPresent(String.self, forKey: .sourceRef)
+            engineStartedAt = try? values.decodeIfPresent(String.self, forKey: .engineStartedAt)
             forkSource = try? values.decodeIfPresent(String.self, forKey: .forkSource)
             retryAt = try values.decodeIfPresent(String.self, forKey: .retryAt)
             agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
@@ -1765,7 +1770,7 @@ public struct ArmAutoRetryRequest: Codable, Sendable {
 /// by the same server code the automatic retry re-sends with. Empty when there is nothing to
 /// re-send. Asked only when the loaded transcript window cannot answer; see
 /// `ConsoleModel.retryMessageText`.
-public struct RetryMessage: Codable, Sendable {
+public struct RetryMessage: Codable, Equatable, Sendable {
     public let text: String
     /// Attachments carried by the failed turn on the server (`{id, mime, name}`), so a manual retry
     /// from a window holding no echoed `user` bubble still re-sends the images/files of that turn.
@@ -1779,12 +1784,21 @@ public struct RetryMessage: Codable, Sendable {
     /// swaps its verb for the platform's continue (`AutoRetryLogic.continueMessage`): sent by hand
     /// now, or by the server at the reset through the switch, which is the arm that owns it.
     public let nothingToResend: Bool?
+    /// The person's original authored words when an update continuation changes `text`.
+    public let displayPrompt: String?
+    /// The durable turn id behind this retry message, when one exists.
+    public let turnId: String?
+    /// The words to render for the failed turn, preferring `displayPrompt` when present.
+    public var effectiveDisplayPrompt: String { displayPrompt ?? text }
     public init(text: String, attachments: [TurnAttachment]? = nil,
-                sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil) {
+                sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil,
+                displayPrompt: String? = nil, turnId: String? = nil) {
         self.text = text
         self.attachments = attachments
         self.sessionMessage = sessionMessage
         self.nothingToResend = nothingToResend
+        self.displayPrompt = displayPrompt
+        self.turnId = turnId
     }
 }
 

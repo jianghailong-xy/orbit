@@ -134,7 +134,9 @@ export function SessionListWindow<T extends SessionListWindowItem>({
             className="session-list-item"
             data-index={row.index}
             ref={virtualizer.measureElement}
-            style={{ transform: `translateY(${row.start}px)` }}
+            // Placed by `top`, not a transform: a sticky row inside an item (an open folder's row) is pinned
+            // before an ancestor's transform applies, so a transform would push it down by the item's offset.
+            style={{ top: row.start }}
           >
             {renderItem(item)}
           </div>

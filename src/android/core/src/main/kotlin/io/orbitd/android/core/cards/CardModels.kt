@@ -61,8 +61,6 @@ enum class CardVerb(val label: String) {
     ALLOW("Allow"), DENY("Deny"), REMEMBER("Allow & remember"), ANSWER("Submit"),
     USE_BYPASS(AgyHooksTrust.useBypass),
     APPROVE_PLAN("Approve & run"), KEEP_PLANNING("Keep planning"), CREATE_TASK("Create task"),
-    /** The single-task card's second yes (web `CREATE_AND_START`): the task is created and its run started in the one press. */
-    CREATE_AND_START("Create and start"),
     CREATE_PROJECT("Create project"), CREATE_BATCH("Create tasks"), CHANGE_DAG("Apply changes"),
     RESOLVE_BLOCKER("Resolve blocker"), DELETE_IT("Delete it"), SAVE_CHANGES("Save changes"), CREATE_WORKSPACE("Create it"), ADD_PROVIDER("Add it"), CHAT("Chat about this"), CONFIRM_EVIDENCE("Confirm done"),
     SEND_BACK("Send back"), CONFIRM_OWNER("Confirm done"), APPROVE_CRITERIA("Approve changes"),
@@ -135,13 +133,10 @@ object CardCatalog {
             val actions = if (approval.status != "PENDING" || !unexpired) emptyList() else when (family) {
                 CardFamily.QUESTION -> listOf(CardVerb.ANSWER, CardVerb.CHAT)
                 CardFamily.PLAN -> listOf(CardVerb.APPROVE_PLAN, CardVerb.KEEP_PLANNING)
-                // A task nothing would start by itself, on a card whose runner can act on the choice, is offered its start in the
-                // same press, ahead of the plain yes; on a task filed held, right after it.
-                CardFamily.CREATE -> if (approval.toolName != "orbit_task_create") listOf(CardVerb.CREATE_PROJECT, CardVerb.CHAT)
-                    else if (ApprovalRules.createAndStartLeads(approval.toolName, approval.input))
-                        listOf(CardVerb.CREATE_AND_START, CardVerb.CREATE_TASK, CardVerb.CHAT)
-                    else listOfNotNull(CardVerb.CREATE_TASK,
-                        CardVerb.CREATE_AND_START.takeIf { ApprovalRules.offersCreateAndStart(approval.toolName, approval.input) }, CardVerb.CHAT)
+                CardFamily.CREATE -> listOf(
+                    if (approval.toolName == "orbit_task_create") CardVerb.CREATE_TASK else CardVerb.CREATE_PROJECT,
+                    CardVerb.CHAT,
+                )
                 CardFamily.BATCH -> listOf(CardVerb.CREATE_BATCH, CardVerb.CHAT)
                 CardFamily.DAG -> listOf(CardVerb.CHANGE_DAG, CardVerb.CHAT)
                 CardFamily.BLOCKER -> listOf(CardVerb.RESOLVE_BLOCKER, CardVerb.CHAT)

@@ -287,7 +287,7 @@ extension DriveLogic {
 
     public static let activityDetails = "Details"
     public static let emptyFolder = "Nothing here yet"
-    public static let emptyFolderNote = "Upload files, photos or a folder with +."
+    public static let emptyFolderNote = "Upload files, photos or a folder from ⋯."
 
     // MARK: share link (frames 9-10)
 

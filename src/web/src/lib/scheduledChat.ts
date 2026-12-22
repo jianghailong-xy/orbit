@@ -30,7 +30,7 @@ import {
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
 /** The header button (board 1 ①). */
-export const SCHEDULED_CHAT_BUTTON = 'Chat';
+export const SCHEDULED_CHAT_BUTTON = 'Agent';
 /** A chat's title until the session has one of its own. */
 export const SCHEDULED_CHAT_TITLE = 'Scheduled chat';
 export const SCHEDULED_CHAT_HISTORY = 'Scheduled chats';

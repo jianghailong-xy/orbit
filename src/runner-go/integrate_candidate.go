@@ -165,7 +165,10 @@ func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		UpstreamSha:     baseSha,
 	}
 
-	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, baseSha); err != nil {
+	if err := addIntegrationWorktree(stop, repoRoot, scratch, baseSha); err != nil {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "FETCH")
+		}
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage a candidate scratch worktree: " + gitStderr(err),
 		})
@@ -426,7 +429,10 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		return landingStepShellInSandbox(stop, cmd, repoRoot, scratch, result, report, progress)
 	}
 
-	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {
+	if err := addIntegrationWorktree(stop, repoRoot, scratch, candidateCommitSha); err != nil {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "FETCH")
+		}
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage candidate step worktree: " + gitStderr(err),
 		})
@@ -906,7 +912,10 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	}
 	result.UnknownPushes = checkUnknownPushes(repoRoot, upstreamSha, cmd.UnknownPushes)
 
-	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {
+	if err := addIntegrationWorktree(stop, repoRoot, scratch, candidateCommitSha); err != nil {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "FETCH")
+		}
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage candidate land worktree: " + gitStderr(err),
 		})

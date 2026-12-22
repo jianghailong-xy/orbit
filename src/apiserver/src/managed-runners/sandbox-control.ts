@@ -31,6 +31,7 @@ import {
 import {
   fetchRunnerSandboxPage,
   parseRunnerSandboxPageQuery,
+  recentlyEndedWhere,
   runnerSandboxBucketWhere,
   runnerSandboxQueryWhere,
   runnerSandboxStateWhere,
@@ -556,7 +557,7 @@ export class SandboxControl {
         accountId: caller.accountId,
         deploymentId: lifecycle.deploymentId,
         runsForSessionId,
-        ...(scoped ? {} : { state: { not: 'PURGED' } }),
+        ...(scoped ? {} : { OR: [{ state: { not: 'PURGED' } }, recentlyEndedWhere(new Date())] }),
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -566,7 +567,7 @@ export class SandboxControl {
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
-      ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+      ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
   }
@@ -642,6 +643,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
         ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
       })),
       nextCursor: page.nextCursor,
@@ -679,10 +681,11 @@ export class SandboxControl {
 
   /**
    * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
-   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the account's total count;
+   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
    * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
-   *   within each), with each row's total core-hours computed from its runs.
+   *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
+   *   run is left out of this list and of `total`.
    */
   async accountPage(
     caller: SandboxCaller,
@@ -692,7 +695,10 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     const parsed = parseAccountSandboxPageQuery(query);
     const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
-    const total = await this.prisma.managedSandbox.count({ where: baseWhere });
+    // One still waiting for its first run (queued, or on its way up) is not history yet: Running and pending shows it,
+    // and All sandboxes and its count leave it out until it has run. One that ended without running stays.
+    const startedWhere = { ...baseWhere, NOT: { hasRun: false, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } } };
+    const total = await this.prisma.managedSandbox.count({ where: startedWhere });
 
     let rows: ManagedSandbox[];
     let nextCursor: string | null = null;
@@ -719,7 +725,7 @@ export class SandboxControl {
         ({ states, after, take }) =>
           this.prisma.managedSandbox.findMany({
             where: {
-              ...baseWhere,
+              ...startedWhere,
               state: { in: [...states] },
               ...(after
                 ? {

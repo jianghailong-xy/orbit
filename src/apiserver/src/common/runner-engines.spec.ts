@@ -479,3 +479,19 @@ test("Kimi's site is carried for Kimi alone, and only as one of its two", () => 
     assert.equal('kimiRegion' in sanitizeRunnerEngines([{ engine: 'kimi', installed: true, auth: 'yes', kimiRegion }])![0], false);
   }
 });
+
+test("an unreadable Keychain is carried for a Claude account whose check came back unknown, and nowhere else", () => {
+  const account = (engine: string, auth: string, keychainUnreadable: unknown) =>
+    sanitizeRunnerEngines([
+      { engine, installed: true, auth, accounts: [{ id: 'default', home: '/Users/me/.claude', auth, keychainUnreadable }] },
+    ])![0].accounts![0];
+  assert.equal(account('claude', 'unknown', true).keychainUnreadable, true);
+  for (const [engine, auth, keychainUnreadable] of [
+    ['claude', 'no', true],
+    ['claude', 'yes', true],
+    ['claude', 'unknown', 'true'],
+    ['codex', 'unknown', true],
+  ] as const) {
+    assert.equal('keychainUnreadable' in account(engine, auth, keychainUnreadable), false);
+  }
+});

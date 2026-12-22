@@ -293,6 +293,7 @@ struct SettingsMacNotificationsPage: View {
                 .settingRow("notifyAgentMessage")
             }
         }
+        .settingsAnchorScroll()
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -341,6 +342,7 @@ struct SettingsMacAppearancePage: View {
                 .settingRow("theme")
             }
         }
+        .settingsAnchorScroll()
     }
 }
 
@@ -1516,7 +1518,7 @@ struct SettingsMacWorkspacePage: View {
     }
 
     private func danger(_ workspace: Agent, _ agents: AgentsModel) -> some View {
-        SettingsMacSection(title: "Danger zone", titleColor: OrbitTokens.Palette.error) {
+        SettingsMacSection(title: SettingsCopy.dangerZone, titleColor: OrbitTokens.Palette.error) {
             SettingsMacCard {
                 SettingsMacRow(title: "Disable workspace",
                                description: "Park it: no new sessions start here until you turn it back on.", first: true) {

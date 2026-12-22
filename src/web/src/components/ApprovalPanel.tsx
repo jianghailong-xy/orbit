@@ -10,6 +10,7 @@ import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
 import { rehypeCodeWords } from '../lib/codeWords';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { mainBranchName } from '../lib/projectStart';
@@ -217,36 +218,6 @@ export function createDetail(input: CreateInput): string {
 
 /** The caption over the field the owner is agreeing to. macOS/iOS: `Approvals.createDoneWhen`. */
 export const CREATE_DONE_WHEN = 'Done when';
-
-/** The single-task card's second yes: create the task and start its run in the same press, so the
- *  owner is not asked again to start it. macOS/iOS: `Approvals.createAndStartAction`; Android:
- *  `CardVerb.CREATE_AND_START`. */
-export const CREATE_AND_START = 'Create and start';
-
-/**
- * Whether the single-task card offers Create and start: only when the server's forecast says nothing
- * would start the task by itself (`needsManualStart` is 1). A task that starts on its own (now or at
- * its runAt), waits on a prerequisite, cannot run, or waits for its project to start has nothing for
- * the press to add, and a card whose forecast could not be read says nothing either way. Nor a card
- * the server did not mark `acceptsStartAfterCreate`: its runner, or the server itself, predates the
- * choice and would only create the task.
- * macOS/iOS: `Approvals.offersCreateAndStart`; Android: `ApprovalRules.offersCreateAndStart`.
- */
-export function offersCreateAndStart(a: ApprovalInfo): boolean {
-  if (!isTaskCreate(a)) return false;
-  const input = (a.input ?? {}) as { preview?: BatchPreview; acceptsStartAfterCreate?: unknown };
-  return input.acceptsStartAfterCreate === true && input.preview?.needsManualStart === 1;
-}
-
-/**
- * Whether Create and start is the card's primary answer, Enter included, with Create it beside it:
- * whenever it is offered, except on a task the agent filed with `autoRunWhenReady: false`. That is a
- * hold someone asked for, and pressing Enter out of habit should not start what they held.
- * macOS/iOS: `Approvals.createAndStartLeads`; Android: `ApprovalRules.createAndStartLeads`.
- */
-export function createAndStartLeads(a: ApprovalInfo): boolean {
-  return offersCreateAndStart(a) && (a.input as { autoRunWhenReady?: unknown }).autoRunWhenReady !== false;
-}
 
 /** Under a new project's criteria: approving the create is not confirming them — the project's
  *  start card asks that, once its coordinator has a plan to start. */
@@ -967,10 +938,7 @@ export function ApprovalPanel({
   const keys = useCardKeyClaim(armed && !isQuestion && !hooksTrust, anchor);
   // Plain card: Enter approves; ⌘/Ctrl + Enter always-allows (only when that option exists).
   // Questions have no submit hotkey — they submit only via the Submit button.
-  // Where Create and start leads, Enter presses it: the hint and the key go with the filled button.
-  const startLeads = createAndStartLeads(approval);
-  const startAfterCreate = () => onDecide(approval.id, 'allow', undefined, undefined, undefined, true);
-  useApproveHotkey(keys, () => (startLeads ? startAfterCreate() : onDecide(approval.id, 'allow')), {
+  useApproveHotkey(keys, () => onDecide(approval.id, 'allow'), {
     requireMod: false,
     anchor,
   });
@@ -1064,17 +1032,6 @@ export function ApprovalPanel({
                           : provider
                             ? `🔌 Confirm: ${provider.verb} provider${provider.name ? ` “${provider.name}”` : ''}?`
                             : toolCallHeading(approval.toolName, approval.input);
-  const createAndStartButton = (tone: 'primary' | 'accent') => (
-    <CardActionButton
-      tone={tone}
-      disabled={!answerable}
-      title="Create the task and start its run now, so you are not asked again to start it."
-      onClick={startAfterCreate}
-    >
-      {CREATE_AND_START}
-      {keys && tone === 'primary' && <span className="approval-kbd">{ENTER_HINT}</span>}
-    </CardActionButton>
-  );
   const allRuleNames = ruleNames(rules);
   const shownRuleNames = allRuleNames.slice(0, MAX_SHOWN_RULES);
   const hiddenRuleNames = allRuleNames.slice(MAX_SHOWN_RULES);
@@ -1106,7 +1063,7 @@ export function ApprovalPanel({
         {plan ? (
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeCodeWords]}
+            rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >
@@ -1140,9 +1097,8 @@ export function ApprovalPanel({
       {!answerable && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className={rules.length > 0 ? 'approval-actions has-remember-scope' : 'approval-actions'}>
-        {startLeads && createAndStartButton('primary')}
         <CardActionButton
-          tone={startLeads ? 'accent' : 'primary'}
+          tone="primary"
           disabled={!answerable}
           onClick={() => onDecide(approval.id, 'allow')}
         >
@@ -1169,10 +1125,8 @@ export function ApprovalPanel({
                             : provider
                               ? PROVIDER_ACTIONS[provider.verb]
                               : 'Approve'}
-          {keys && !startLeads && <span className="approval-kbd">{ENTER_HINT}</span>}
+          {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
-        {/* On a held task Create and start is still offered, but second: Create it keeps Enter. */}
-        {offersCreateAndStart(approval) && !startLeads && createAndStartButton('accent')}
         {rules.length > 0 && (
           <CardActionButton
             tone="accent"
@@ -1241,7 +1195,7 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       {about && <p className="dag-approval-caption">{about}</p>}
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1250,7 +1204,7 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <p className="dag-approval-caption">The agent says it no longer blocks</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1283,7 +1237,7 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
       <p className="dag-approval-caption">The agent says this red is the check&rsquo;s, not the work&rsquo;s</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1488,7 +1442,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
       {input.coordinatorLine && <p className="dag-approval-foot">{input.coordinatorLine}</p>}
       {input.brief && <details className="create-fold" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
         <summary>{briefOpen ? createFoldHideLabel('brief') : createFoldLabel('brief', input.brief.length)}</summary>
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
+        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
       </details>}
       {!input.isProject && input.title && <p className="create-title">{input.title}</p>}
       {startWhen && <StartWhenFacts lines={startWhen} />}
@@ -1505,7 +1459,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
           </summary>
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeCodeWords]}
+            rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >
@@ -1520,7 +1474,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
             <>
               <Markdown
                 remarkPlugins={[remarkGfm]}
-                rehypePlugins={[rehypeCodeWords]}
+                rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
                 urlTransform={transcriptUrlTransform}
                 components={{ a: MarkdownLink, img: MarkdownImage }}
               >

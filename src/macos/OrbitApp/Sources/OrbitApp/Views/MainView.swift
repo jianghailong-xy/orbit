@@ -305,13 +305,36 @@ struct MainView: View {
                 onStep: { model.stepWorkspace($0) }
             )
             // Esc in Settings (or one of its machine pages): clears a visible sidebar search first,
-            // then returns to the section Settings was opened from — matching web's SettingsLayout.
+            // then pops a machine sub-page (engine, name, or connected This Mac), then returns to the
+            // section Settings was opened from — matching web's SettingsLayout.
             .onMacEscape(
                 isEnabled: { inSettings && !model.searchOpen },
                 onEscape: { _ in
-                    settingsNav.handleEscape(sidebarVisible: sidebarOpen || macSidebarPeek) { back in
-                        model.selectedSection = back
-                    }
+                    settingsNav.handleEscape(
+                        sidebarVisible: sidebarOpen || macSidebarPeek,
+                        popSubpage: {
+                            if model.selectedSection == .runners {
+                                switch model.nav.path.last {
+                                case .runnerEngine?, .runnerName?:
+                                    model.nav.pop()
+                                    return true
+                                default:
+                                    break
+                                }
+                            } else if model.selectedSection == .settings,
+                                      settingsNav.workspaceID == nil,
+                                      settingsNav.page == .thisMac,
+                                      let local = model.runnerControl?.localRunner(in: model.runners?.runners ?? []) {
+                                model.selectedRunnerID = local.id
+                                model.selectedSection = .runners
+                                return true
+                            }
+                            return false
+                        },
+                        leave: { back in
+                            model.selectedSection = back
+                        }
+                    )
                 }
             )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
@@ -769,9 +792,11 @@ struct SectionSidebar: View {
                 return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
             }
             .onChange(of: modelSelection) { _, now in
+                // A row just clicked in this rail is already under the pointer: never scroll the list out
+                // from under the click, even if the row sits partly at an edge or its frame has not settled.
+                if rowFrames.consumeClick(now) { return }
                 // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen. A row already
-                // in view (one just clicked) leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo
-                // moved it even then.
+                // in view leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo moved it even then.
                 guard !rowFrames.inView(now) else { return }
                 proxy.scrollTo(now)
             }
@@ -1694,7 +1719,10 @@ private extension View {
     /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
     /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
     func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames) -> some View {
-        modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
+        modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) {
+            frames.recordClick(tag)
+            selection.wrappedValue = tag
+        })
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarRowFrames.space)) } action: { frames.rows[tag] = $0 }
             .onDisappear { frames.rows[tag] = nil }
             .background(
@@ -1713,6 +1741,19 @@ final class SidebarRowFrames {
     nonisolated static let space = "sidebar-scroll"
     var rows: [SidebarSelection: CGRect] = [:]
     var viewportHeight: CGFloat = 0
+    private var clickedSelection: SidebarSelection?
+
+    /// Remember that `tag` was chosen by a direct pointer click so the resulting `modelSelection` update
+    /// does not scroll the rail.
+    func recordClick(_ tag: SidebarSelection) {
+        clickedSelection = tag
+    }
+
+    /// Consumes any pending pointer click and returns `true` when `tag` matches the clicked row.
+    func consumeClick(_ tag: SidebarSelection) -> Bool {
+        defer { clickedSelection = nil }
+        return clickedSelection == tag
+    }
 
     /// The row is wholly in view: below its group's held head and above the list's bottom edge. A row not drawn
     /// (scrolled far off, or outside the list) is not.
@@ -1831,15 +1872,52 @@ struct AccountFooter: View {
         let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
+                let now = Date()
                 let profile = AccountMenuLogic.profile(user: model.user)
                 let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+                let localMacState: LocalMacSidebarState? = {
+                    #if os(macOS)
+                    let control = model.runnerControl
+                    let localRunner = control.flatMap { c in
+                        runners.first { !RunnerPageFormat.isManaged($0, managedRunnerID: managedID) && c.matchesLocalRunner($0.id) }
+                    }
+                    let hasAttention: Bool = {
+                        guard let r = localRunner, let runnersModel = model.runners else { return false }
+                        let items = RunnerAttention.runnerAttention(
+                            runner: r,
+                            workspaces: runnersModel.agents(forRunner: r.id),
+                            nowMs: RunnerPageFormat.nowMs(now),
+                            latestVersion: runnersModel.latestVersion,
+                            managed: false
+                        )
+                        return !items.isEmpty
+                    }()
+                    return LocalMacSidebarState.resolve(
+                        hasLocalRunner: control?.hasLocalRunner ?? false,
+                        matchesCurrentServer: control?.matchesCurrentServer ?? true,
+                        serverRunnerMissing: control?.serverRunnerMissing ?? false,
+                        serviceRunning: control?.status.running ?? false,
+                        isStarting: control?.isStarting ?? false,
+                        installError: control?.installError,
+                        configName: control?.config?.name,
+                        localRunner: localRunner,
+                        serverRunner: control?.serverRunner,
+                        hasAttention: hasAttention,
+                        now: now
+                    )
+                    #else
+                    return nil
+                    #endif
+                }()
                 let machines = AccountMenuLogic.machines(
                     runners: runners,
                     managedRunnerID: managedID,
-                    managedStatus: model.managedRunner?.status
+                    managedStatus: model.managedRunner?.status,
+                    localMac: localMacState,
+                    now: now
                 )
 
                 OrbitMenuSection {
@@ -1970,6 +2048,9 @@ struct AccountFooter: View {
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
+        #if os(macOS)
+        .task { await model.runnerControl?.refreshTrayStatus() }
+        #endif
     }
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
@@ -1981,15 +2062,38 @@ struct AccountFooter: View {
         } else {
             icon = .system("desktopcomputer", tone: .quiet)
         }
+        let trailing: OrbitMenuTrailing
+        if row.isLocalMac, let indicator = row.localIndicator {
+            switch indicator {
+            case .notConnected:
+                trailing = .text(row.tag ?? "Off", tone: .secondary)
+            case .progress:
+                trailing = .trailingDot(.brand, label: row.tag ?? "Connecting…")
+            case .online:
+                trailing = .trailingDot(.ok, label: row.tag)
+            case .attention:
+                trailing = .trailingDot(.warning, label: row.tag)
+            case .offline:
+                trailing = .trailingDot(.quiet, label: row.tag ?? row.offlineLabel)
+            }
+        } else {
+            trailing = .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
+        }
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
             icon: icon,
-            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel),
+            trailing: trailing,
             iconInLabel: true
         ) {
-            model.runners?.seedIfEmpty(runners)
-            model.route(to: .runner(row.id))
+            if let runnerID = row.runnerID {
+                model.runners?.seedIfEmpty(runners)
+                model.route(to: .runner(runnerID))
+            } else {
+                #if os(macOS)
+                model.openSettings(page: .thisMac)
+                #endif
+            }
         }
     }
 }

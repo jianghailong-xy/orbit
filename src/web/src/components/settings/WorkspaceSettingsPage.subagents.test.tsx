@@ -179,7 +179,7 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
     expect(subagentRow('Workflows').closest('.subagents-nested')).not.toBeNull();
     expect(subagentRow('Workflows').querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
     expect(subagentRow('Providers').querySelector('.settings-row-description')?.textContent)
-      .toBe('6 of 6 enabled providers. Block one to keep SubAgents off it.');
+      .toBe('6 of 6 enabled providers. Block one to keep SubAgents off it. Applies account-wide.');
     expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('Edit');
   });
 

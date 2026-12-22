@@ -36,13 +36,12 @@ import {
   WIKI_REVIEW_MODE_HINT,
   WIKI_REVIEW_MODE_LEAD,
   WIKI_SET_UP,
-  WIKI_SPOT_CHECK,
-  WIKI_SPOT_CHECK_NOTE,
   WIKI_STATUS,
   WIKI_TURN_OFF,
   wikiLookbackLabel,
   wikiModeFallback,
   wikiRunsADay,
+  WIKI_DANGER_ZONE,
   WIKI_TRASH_NOTE,
   WIKI_TRASH_OPEN,
   WIKI_TRASH_TITLE,
@@ -177,20 +176,6 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
                 {value === WIKI_DEFAULT_REVIEW_MODE && <span className="wk-mode-tag">{WIKI_MODE_DEFAULT}</span>}
               </Radio>
               <div className="wk-mode-d">{WIKI_MODE_NOTES[value]}</div>
-              {value === 'automatic' && (
-                <div className={`wk-spot${mode === 'automatic' ? '' : ' off'}`}>
-                  <div>
-                    <div className="wk-spot-t">{WIKI_SPOT_CHECK}</div>
-                    <div className="wk-spot-d">{WIKI_SPOT_CHECK_NOTE}</div>
-                  </div>
-                  <Switch
-                    aria-label={WIKI_SPOT_CHECK}
-                    checked={settings.automaticSpotChecks}
-                    disabled={mode !== 'automatic' || write.isPending}
-                    onCheckedChange={(checked) => void save({ automaticSpotChecks: checked })}
-                  />
-                </div>
-              )}
             </div>
           ))}
         </RadioGroup>
@@ -253,9 +238,12 @@ function WikiTrashCard({ space, name }: { space: WikiSpaceRow; name: string }) {
     navigate(next ? wikiSettingsPath(next.slug) : '/settings');
   });
   return (
-    <Card className="wk-settings-card" data-setting-anchor="trash" title={WIKI_TRASH_TITLE}>
+    <Card className="wk-settings-card wk-settings-card--danger" data-setting-anchor="trash" title={WIKI_DANGER_ZONE}>
       <div className="wk-delete">
-        <div className="wk-maint-d">{WIKI_TRASH_NOTE}</div>
+        <div>
+          <div className="wk-maint-t">{WIKI_TRASH_TITLE}</div>
+          <div className="wk-maint-d">{WIKI_TRASH_NOTE}</div>
+        </div>
         <Button danger onClick={() => ask(space, name)}>{WIKI_TRASH_OPEN}</Button>
       </div>
       {confirmation}

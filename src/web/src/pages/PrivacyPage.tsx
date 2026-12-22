@@ -4,18 +4,18 @@ import { Link } from 'react-router-dom';
 import { getToken } from '../api';
 import { analyticsEnabled } from '../lib/analytics';
 import { servesPublicHome } from '../lib/publicHome';
-import { OrbitAppIcon } from './LoginPage';
+import { OrbitMark } from '../components/OrbitMark';
 import './PrivacyPage.css';
 
 /** Where the policy sends every request about one's data. */
 export const PRIVACY_EMAIL = 'privacy@orbitd.io';
 
 /**
- * A public document page (the privacy policy, account deletion): Orbit's top bar, the text and the footer. Public —
+ * A public document page (the privacy policy, account deletion): Orbit's top bar and the text. Public —
  * the same page signed out or in, outside the auth gate and the app shell, and BootGate lets it through without the
  * splash — so nothing stands between whoever opens it and the text.
  */
-export function PublicDocument({ title, path, children }: { title: string; path: string; children: ReactNode }) {
+export function PublicDocument({ title, children }: { title: string; children: ReactNode }) {
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(() => Boolean(getToken()));
   const [scrolled, setScrolled] = useState(false);
@@ -35,7 +35,7 @@ export function PublicDocument({ title, path, children }: { title: string; path:
     <div
       className="privacy-page"
       onScroll={(e) => {
-        const next = e.currentTarget.scrollTop > 8;
+        const next = e.currentTarget.scrollTop > 4;
         setScrolled((prev) => (prev === next ? prev : next));
       }}
     >
@@ -43,7 +43,7 @@ export function PublicDocument({ title, path, children }: { title: string; path:
         <div className="privacy-wrap">
           <nav className="privacy-nav" aria-label="Orbit">
             <Link className="privacy-nav-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitMark />
               Orbit
             </Link>
             <div className="privacy-nav-links">
@@ -76,36 +76,19 @@ export function PublicDocument({ title, path, children }: { title: string; path:
           {children}
         </article>
       </main>
-
-      <div className="privacy-wrap">
-        <footer className="privacy-footer">
-          <span>Orbit</span>
-          <nav aria-label="More">
-            <Link to="/download">Download</Link>
-            <Link to="/help">Docs</Link>
-            {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
-            {showHostedLinks && (
-              <Link to="/privacy" aria-current={path === '/privacy' ? 'page' : undefined}>
-                Privacy
-              </Link>
-            )}
-          </nav>
-        </footer>
-      </div>
     </div>
   );
 }
 
 /**
  * The privacy policy, at /privacy: the page Google's consent screen links to as the app's privacy
- * policy (docs/google-sign-in-design.md §5.6, §7.2), and the login page's Privacy link. The words are the
- * owner's, as of the date it gives, and are kept exactly as written: a change to them is a new
- * revision with a new date.
+ * policy (docs/google-sign-in-design.md §5.6, §7.2). The words are the owner's, as of the date it
+ * gives, and are kept exactly as written: a change to them is a new revision with a new date.
  */
 export function PrivacyPage() {
   const email = <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a>;
   return (
-    <PublicDocument title="Privacy Policy" path="/privacy">
+    <PublicDocument title="Privacy Policy">
       <h1>Privacy Policy</h1>
       <p className="privacy-updated">Last updated: October 25, 2026</p>
       <p>

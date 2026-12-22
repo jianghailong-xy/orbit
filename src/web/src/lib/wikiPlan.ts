@@ -55,6 +55,9 @@ export type {
 /** The plan page (`/wiki/orbit/plan`), a version of it (`?v=1`), and a phone's document and section pages. */
 export const wikiPlanPath = (spaceSlug: string, version?: number | null): string =>
   `${WIKI_PATH}/${spaceSlug}/plan${version ? `?v=${version}` : ''}`;
+/** Preview in wiki: the plan page with a plan card's draft laid over it (board wiki-plan-change-diff ③). */
+export const wikiPlanPreviewPath = (spaceSlug: string, draftId: string): string =>
+  `${WIKI_PATH}/${spaceSlug}/plan?preview=${encodeURIComponent(draftId)}`;
 export const wikiPlanDocPath = (spaceSlug: string, slug: string, version?: number | null): string =>
   `${WIKI_PATH}/${spaceSlug}/plan/d/${slug}${version ? `?v=${version}` : ''}`;
 export const wikiPlanSectionPath = (spaceSlug: string, slug: string, index: number, version?: number | null): string =>
@@ -330,7 +333,7 @@ export function wikiPlanMeta(
 ): string[] {
   const parts: string[] = [];
   if (shown.status === 'confirmed') {
-    parts.push(`Confirmed ${wikiMonthDay(shown.confirmedAt ?? '') ?? ''} by you`.replace('  ', ' '));
+    parts.push(`Confirmed ${wikiMonthDay(shown.confirmedAt ?? '') ?? ''} by ${wikiPlanByMaintenance(shown) ? 'maintenance' : 'you'}`.replace('  ', ' '));
     parts.push(counts(shown));
     const docs = context.docs;
     if (docs && docs.written < docs.total) parts.push(`${wikiCount(docs.written)} written, ${wikiCount(docs.total - docs.written)} to write`);
@@ -356,6 +359,13 @@ export function wikiPlanMeta(
   return parts;
 }
 
+/**
+ * A version an Automatic space's maintenance made from a proposal and confirmed itself (contract
+ * `plan.proposals.automatic`): the only kind of maintenance version that names a proposal.
+ */
+export const wikiPlanByMaintenance = (version: { origin: string; proposalId?: string | null }): boolean =>
+  version.origin === 'maintenance' && !!version.proposalId;
+
 /** A row of the version menu (mock 21 strip): `v2` · `Redraft · Sep 28, 20:43 · waiting for you` · Draft. */
 export interface WikiPlanVersionRow {
   version: number;
@@ -366,9 +376,11 @@ export interface WikiPlanVersionRow {
 export function wikiPlanVersionRows(versions: readonly WikiPlanVersionSummary[]): WikiPlanVersionRow[] {
   const rows: WikiPlanVersionRow[] = versions.map((row) => {
     const at = wikiMonthDayTime(row.confirmedAt ?? row.createdAt) ?? '';
-    const made = row.origin === 'owner' ? (row.proposalId ? 'Accepted change' : 'Your edit') : row.baseVersion !== null ? 'Redraft' : 'First draft';
+    const made = wikiPlanByMaintenance(row)
+      ? 'Change maintenance accepted'
+      : row.origin === 'owner' ? (row.proposalId ? 'Accepted change' : 'Your edit') : row.baseVersion !== null ? 'Redraft' : 'First draft';
     const note =
-      row.status === 'confirmed' ? `${at} · confirmed by you` : row.status === 'draft' ? `${made} · ${at} · waiting for you` : `${made} · ${at}`;
+      row.status === 'confirmed' ? `${at} · confirmed by ${wikiPlanByMaintenance(row) ? 'maintenance' : 'you'}` : row.status === 'draft' ? `${made} · ${at} · waiting for you` : `${made} · ${at}`;
     return { version: row.version, status: row.status, note };
   });
   return rows.sort((a, b) => b.version - a.version);

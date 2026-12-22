@@ -140,6 +140,9 @@ test('orbit settings: propose files a card, the owner applies it, get reads the 
       { tier: 3, value: false, title: 'Let sessions orchestrate' },
     );
     assert.equal(settingOf(doc, 'defaultEffort')!.tier, 2);
+    assert.equal(settingOf(doc, 'defaultEffort')!.link, null);
+    assert.equal(settingOf(doc, 'subagentBlockedProviders')!.path, '/settings/providers/routing');
+    assert.equal(settingOf(doc, 'subagentBlockedProviders')!.link, 'orbit-settings:subagentBlockedProviders');
   });
 
   let requestId = '';

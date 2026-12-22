@@ -533,6 +533,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.projectId, itemId: of.doneRequestItemId }, body: { note: 'not yet' } }),
     nested: ['itemId'],
   },
+  'POST /projects/:id/done/decline': {
+    request: (of) => ({ params: { id: of.projectId }, body: { note: 'not yet' } }),
+  },
   'POST /projects/:id/blockers/:blockerId/resolve': {
     request: (of) => ({ params: { id: of.projectId, blockerId: of.blockerId }, body: { reason: 'the census' } }),
     nested: ['blockerId'],
@@ -1010,12 +1013,14 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /wiki/doc-versions/:id/restore': { request: (of) => ({ params: { id: of.wikiDocVersionId } }) },
   // A chat's cards and the owner's presses (contract `chat.drafts.read`, `chat.presses`): another account's chat or card is
   // the plain 404 before anything is read. The owner's own presses, in this order, apply the census card, find it applied
-  // (edit and discard: 409) and leave it seen; Undo and Try again go to the applied plan card, whose plan moved past the
-  // version its press made (undo: 409 WIKI_REVISION_CONFLICT; retry: 409, that version is not in force) — none a 401,
+  // (edit and discard: 409) and leave it seen; Undo, Try again and check go to the applied plan card, whose plan moved
+  // past the version its press made (undo: 409 WIKI_REVISION_CONFLICT; retry: 409, that version is not in force; check:
+  // 409, it was pressed) — none a 401,
   // 403 or 404.
   'GET /wiki/chats/:id/drafts': { request: (of) => ({ params: { id: of.wikiChatId } }) },
   'GET /wiki/chat-drafts/:id': { request: (of) => ({ params: { id: of.wikiChatDraftId } }) },
   'POST /wiki/chat-drafts/:id/apply': { request: (of) => ({ params: { id: of.wikiChatDraftId } }) },
+  'POST /wiki/chat-drafts/:id/check': { request: (of) => ({ params: { id: of.wikiPlanCardId }, body: { dropped: [] } }) },
   'POST /wiki/chat-drafts/:id/edit': {
     request: (of) => ({ params: { id: of.wikiChatDraftId }, body: { ops: [{ seq: 0, changes: { title: 'From the census' } }] } }),
   },
@@ -1458,6 +1463,12 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({
       params: { id: mine.projectId },
       body: { criteriaDigest: 'e'.repeat(64), acceptedGaps: [], requestId: of.doneRequestItemId },
+    }),
+  },
+  'POST /projects/:id/done/decline body requestId': {
+    request: (of, mine) => ({
+      params: { id: mine.projectId },
+      body: { requestId: of.doneRequestItemId, note: 'not yet' },
     }),
   },
   'POST /projects/:id/start body requestId': {

@@ -246,6 +246,8 @@ final class LandingCopyParityTests: XCTestCase {
             ("STALE", LandingPolicyChangeCopy.stale),
             ("APPLIED", LandingPolicyChangeCopy.applied),
             ("DECLINED", LandingPolicyChangeCopy.declined),
+            ("SHOW_MORE", LandingPolicyChangeCopy.showMore),
+            ("SHOW_LESS", LandingPolicyChangeCopy.showLess),
         ]
         for (key, value) in changePairs {
             assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)

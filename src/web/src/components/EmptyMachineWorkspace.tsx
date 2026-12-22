@@ -1,18 +1,27 @@
+import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { getSessionEventPage } from '../api';
+import { getSessionEventPage, retryReplyTranslation } from '../api';
 import { encodeId } from '../lib/idCodec';
-import { sessionsQuery } from '../lib/queries';
+import { meQuery, sessionsQuery } from '../lib/queries';
+import { useQuestionTranslations } from '../lib/questionTranslations';
+import { useToast } from '../lib/toast';
+import { agentLanguageOf, bilingualOn, translationOn } from '../lib/translation';
 import { SubagentRunsCtx, Transcript } from './Transcript';
+import { QuestionTranslationsCtx, TranslationCtx, type TranslationActions } from './TranslationParts';
 import { useSubagentRuns } from '../lib/subagentRuns';
 import { Textarea } from './ui/Textarea';
 import './settings/WorkspaceMachines.css';
 import { Button } from './ui/Button';
 import { SettingsCard, SettingsHeader, SettingsRow } from './settings/SettingsBlocks';
 
+const NO_APPROVALS: readonly never[] = [];
+
 export function EmptyMachineWorkspace({ workspace, session }: {
   workspace: { id: string; name: string }; session?: { id: string; title?: string } | null;
 }) {
+  const message = useToast();
+  const me = useQuery(meQuery());
   const list = useQuery({ ...sessionsQuery({ workspaceId: workspace.id, view: 'all' }), enabled: !session });
   const history = useInfiniteQuery({
     queryKey: ['session', session?.id, 'read-only-history'],
@@ -25,13 +34,34 @@ export function EmptyMachineWorkspace({ workspace, session }: {
   });
   const events = history.data?.pages.slice().reverse().flatMap(page => page.events) ?? [];
   const runs = useSubagentRuns(session?.id ?? '', events);
+  const translationIsOn = translationOn(me.data);
+  const translationBilingual = bilingualOn(me.data);
+  const translationAgentLanguage = agentLanguageOf(me.data);
+  const questionTranslations = useQuestionTranslations(session?.id ?? null, NO_APPROVALS, translationIsOn);
+  const translationActions = useMemo<TranslationActions>(() => ({
+    on: translationIsOn,
+    bilingual: translationBilingual,
+    agentLanguage: translationAgentLanguage,
+    retryTurn: () => Promise.resolve(),
+    sendAsWritten: () => Promise.resolve(),
+    retryReply: (seq) =>
+      session?.id
+        ? retryReplyTranslation(session.id, seq).catch((e: unknown) =>
+            message.error("Couldn't retry the translation", e instanceof Error ? e.message : undefined),
+          )
+        : Promise.resolve(),
+  }), [translationIsOn, translationBilingual, translationAgentLanguage, session?.id, message]);
   return <section className="wm-empty-console">
     <div className="wm-empty-history">
       <SettingsHeader title={session?.title ?? workspace.name} description="Previous conversations are still available." />
       {session ? <>
         <Link to={'/workspaces/' + encodeId(workspace.id)}>All conversations</Link>
         {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>Load earlier messages</Button>}
-        <SubagentRunsCtx.Provider value={runs}><Transcript events={events} /></SubagentRunsCtx.Provider>
+        <TranslationCtx.Provider value={translationActions}>
+          <QuestionTranslationsCtx.Provider value={questionTranslations}>
+            <SubagentRunsCtx.Provider value={runs}><Transcript events={events} /></SubagentRunsCtx.Provider>
+          </QuestionTranslationsCtx.Provider>
+        </TranslationCtx.Provider>
       </> : <SettingsCard>{list.data?.map(row => <SettingsRow key={row.id}
         title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || 'Untitled session'}</Link>} description="Previous session · View transcript" />)}</SettingsCard>}
       {(history.error || list.error) && <p role="alert">{(history.error || list.error)?.message}</p>}

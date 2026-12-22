@@ -186,11 +186,25 @@ var w3Workloads = []w3Workload{
 		}
 		done := []w3Change{{path: "batch", dir: true}}
 		for i := 0; i < 5000; i++ {
-			if i == 800 {
-				cut()
-			}
 			name := fmt.Sprintf("batch/f%04d.txt", i)
-			if err := os.WriteFile(filepath.Join(root, name), w3FilePayload(i), 0o644); err != nil {
+			if i == 800 {
+				// Open before cutting so the write lands in the journal after the link is down:
+				// with W4 batching over a 25 MB/s relay, earlier files can otherwise all drain
+				// before f0800's LOOKUP blocks on freshness under host load.
+				f, err := os.OpenFile(filepath.Join(root, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+				if err != nil {
+					return done, fmt.Errorf("%s: %w", name, err)
+				}
+				cut()
+				_, werr := f.Write(w3FilePayload(i))
+				cerr := f.Close()
+				if werr != nil {
+					return done, fmt.Errorf("%s: %w", name, werr)
+				}
+				if cerr != nil {
+					return done, fmt.Errorf("%s: %w", name, cerr)
+				}
+			} else if err := os.WriteFile(filepath.Join(root, name), w3FilePayload(i), 0o644); err != nil {
 				return done, fmt.Errorf("%s: %w", name, err)
 			}
 			done = append(done, w3Change{path: name, whole: true, want: func() []byte { return w3FilePayload(i) }})
@@ -240,10 +254,16 @@ type w3Cut struct {
 }
 
 var w3Cuts = []w3Cut{
-	{"transient", func(h *w3Harness) { h.goCut(func() { h.cutFor(250 * time.Millisecond) }) }, true, false},
-	{"daemon-gives-up", func(h *w3Harness) {
+	{"transient", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
+			time.Sleep(250 * time.Millisecond)
+			h.linkUp()
+		})
+	}, true, false},
+	{"daemon-gives-up", func(h *w3Harness) {
+		h.cutLink()
+		h.goCut(func() {
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 			h.linkUp()
@@ -251,8 +271,8 @@ var w3Cuts = []w3Cut{
 	}, true, false},
 	{"both-give-up", func(h *w3Harness) {
 		live := h.slot().serving.Load()
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 			if live == nil {
@@ -270,30 +290,30 @@ var w3Cuts = []w3Cut{
 		})
 	}, true, false},
 	{"never-back", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 		})
 	}, false, false},
 	{"daemon-killed", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.killDaemon()
 			h.linkUp()
 		})
 	}, true, false},
 	{"sandbox-back-later", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 		})
 	}, false, true},
 	{"killed-back-later", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.killDaemon()
 		})

@@ -439,6 +439,11 @@ public enum SettingsCopy {
     public static let optimizeFor = "Optimize For"
     public static let optimizeForHint = "What to favour when a model is picked at a tier."
 
+    // MARK: Run pinned tasks elsewhere (the web's Model routing page)
+
+    public static let runPinnedElsewhere = "Run pinned tasks elsewhere"
+    public static let runPinnedElsewhereHint = "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."
+
     // MARK: Suggested replies (the web page's Session defaults card)
 
     /// The account's switch for the engine's guess at the next message, on unless turned off. On iOS'
@@ -503,6 +508,10 @@ public enum SettingsCopy {
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
     public static let signOutTitle = "Sign out?"
+
+    // MARK: Danger Zone (shared heading for destructive settings sections across the system)
+
+    public static let dangerZone = "Danger Zone"
 
     // MARK: Delete account (App Store Review Guideline 5.1.1(v))
 

@@ -111,6 +111,11 @@ public enum OrbitLinkCopy {
     public static let runLabel = "Run"
     public static let retryLabel = "Retry"
 
+    /// "run 1" — the active run's ordinal while a task is running, avoiding "1 run · last Running".
+    public static func activeRun(_ count: Int) -> String {
+        count > 0 ? "run \(number(count))" : neverRun
+    }
+
     /// "93 turns".
     public static func turns(_ count: Int) -> String {
         count == 1 ? "1 turn" : "\(number(count)) turns"
@@ -177,23 +182,69 @@ public struct OrbitLinkProjectRow: Equatable, Sendable {
     public let coordinator: SessionStatusGlyph?
     /// `Done 3 / 8 · Open 5 · Coordinator · 4m ago`, or `No tasks yet · …` for an empty project.
     public let facts: String
+    /// Compact header facts for the unified Create project card (`Done 3 / 8 · Open 5 · 4m ago`,
+    /// or `No tasks yet`, omitting the redundant `Coordinator` word).
+    public let headerFacts: String
     /// Ready work and nothing running: the project page's sentence, as a line of its own.
     public let stalled: String?
 }
 
 /// Two or more task cards in a row, drawn as one list: what its header says.
 public struct OrbitLinkTaskList: Equatable, Sendable {
+    /// Live aggregate status for a unified Create tasks batch header.
+    public struct Aggregate: Equatable, Sendable {
+        public let kind: TaskPillKind
+        public let label: String
+        public let doneSummary: String?
+
+        public init(kind: TaskPillKind, label: String, doneSummary: String?) {
+            self.kind = kind
+            self.label = label
+            self.doneSummary = doneSummary
+        }
+
+        public var pill: TaskPill { TaskPill(kind: kind, label: label) }
+    }
+
     /// The project, said once, when every row has been read and every row is filed under it.
     public let sharedProject: String?
     /// "4 tasks".
     public let count: String
+    /// Live aggregate state across all loaded rows, if any are running, failed, done or queued.
+    public let aggregate: Aggregate?
+
+    public init(sharedProject: String?, count: String, aggregate: Aggregate? = nil) {
+        self.sharedProject = sharedProject
+        self.count = count
+        self.aggregate = aggregate
+    }
 
     public static func make(_ cards: [OrbitLinkCardContent]) -> OrbitLinkTaskList {
         let rows = cards.compactMap(\.taskRow)
         let projects = Set(rows.map { $0.project ?? "" })
         let shared = rows.count == cards.count && projects.count == 1 ? projects.first : nil
+        let running = rows.filter { $0.pill.kind == .running }.count
+        let failed = rows.filter { $0.pill.kind == .failed }.count
+        let done = rows.filter { $0.pill.kind == .done }.count
+        let queued = rows.filter { $0.pill.kind == .queued }.count
+        let doneSummary = done > 0 && done < cards.count ? "\(OrbitLinkCopy.number(done)) done" : nil
+        let aggregate: Aggregate?
+        if running > 0 {
+            aggregate = Aggregate(kind: .running, label: "\(OrbitLinkCopy.number(running)) running", doneSummary: doneSummary)
+        } else if failed > 0 {
+            aggregate = Aggregate(kind: .failed, label: "\(OrbitLinkCopy.number(failed)) failed", doneSummary: doneSummary)
+        } else if rows.count == cards.count, !cards.isEmpty, done == cards.count {
+            aggregate = Aggregate(kind: .done, label: "All done", doneSummary: nil)
+        } else if queued > 0 {
+            aggregate = Aggregate(kind: .queued, label: "\(OrbitLinkCopy.number(queued)) queued", doneSummary: doneSummary)
+        } else if let doneSummary {
+            aggregate = Aggregate(kind: .open, label: "", doneSummary: doneSummary)
+        } else {
+            aggregate = nil
+        }
         return OrbitLinkTaskList(sharedProject: shared?.isEmpty == false ? shared : nil,
-                                 count: OrbitLinkCopy.taskCount(cards.count))
+                                 count: OrbitLinkCopy.taskCount(cards.count),
+                                 aggregate: aggregate)
     }
 }
 
@@ -338,13 +389,36 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
 
     // MARK: the five contents
 
-    /// Title, the project it is filed under, and how its newest run came out.
+    /// Title, the project it is filed under, and how its newest run came out, without repeating the
+    /// card's own live state word (`1 run · last Running` -> `run 1`, `last Finished` omitted on Done).
     private static func taskCard(_ ref: OrbitLinkRef, _ task: LinkPreviewTask, host: String,
                                  now: Date) -> OrbitLinkCardContent {
         let runs = task.runs ?? 0
-        var parts = [task.assignee?.name ?? OrbitLinkCopy.unassigned, OrbitLinkCopy.runs(runs)]
-        if let run = task.lastRun {
-            parts.append(OrbitLinkCopy.lastRun(runWord(run), turns: run.numTurns ?? 0))
+        let assignee = task.assignee?.name ?? OrbitLinkCopy.unassigned
+        var parts: [String]
+        if task.running == true {
+            parts = [assignee, OrbitLinkCopy.activeRun(runs)]
+            if let run = task.lastRun, let turns = run.numTurns, turns > 0 {
+                parts.append(OrbitLinkCopy.turns(turns))
+            }
+        } else {
+            parts = [assignee, OrbitLinkCopy.runs(runs)]
+            if let run = task.lastRun {
+                let word = runWord(run)
+                let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
+                let lower = trimmed.lowercased()
+                let turns = run.numTurns ?? 0
+                if task.status == "DONE", ["finished", "succeeded", "done", "idle"].contains(lower) {
+                    if turns > 0 { parts.append(OrbitLinkCopy.turns(turns)) }
+                } else if task.status == "FAILED" {
+                    if turns > 0 { parts.append(OrbitLinkCopy.turns(turns)) }
+                    if !trimmed.isEmpty, lower != OrbitLinkCopy.failedLabel.lowercased() {
+                        parts.append(trimmed)
+                    }
+                } else {
+                    parts.append(OrbitLinkCopy.lastRun(word, turns: turns))
+                }
+            }
         }
         let facts = parts.joined(separator: OrbitLinkCopy.separator)
         let relative = task.lastActivityAt.flatMap({ RelativeTime.format($0, now: now) })
@@ -444,14 +518,17 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
             meter: segments(done: done, ready: ready, failed: failed, total: total), lines: lines,
             foot: foot(project, now: now), path: pathLabel(ref, host: host))
         let coordinator = project.coordinator
+        let relative = coordinator?.lastActivityAt.flatMap { RelativeTime.format($0, now: now) }
+        let summary = total > 0 ? progress : OrbitLinkCopy.noTasks
         let facts = [
-            total > 0 ? progress : OrbitLinkCopy.noTasks,
+            summary,
             coordinator != nil ? OrbitLinkCopy.coordinator : nil,
-            coordinator?.lastActivityAt.flatMap { RelativeTime.format($0, now: now) },
+            relative,
         ].compactMap { $0 }.joined(separator: OrbitLinkCopy.separator)
+        let headerFacts = [summary, relative].compactMap { $0 }.joined(separator: OrbitLinkCopy.separator)
         content.projectRow = OrbitLinkProjectRow(
             title: title, coordinator: coordinator.map { statusWord($0, now: now) },
-            facts: facts, stalled: stalled)
+            facts: facts, headerFacts: headerFacts, stalled: stalled)
         return content
     }
 

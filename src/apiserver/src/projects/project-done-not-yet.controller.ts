@@ -4,11 +4,12 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
-import { DeclineDoneRequestDto } from './dto';
+import { DeclineDoneRequestDto, DeclineProjectDoneDto } from './dto';
 import { ProjectOpenItemService } from './project-open-item.service';
 
 /**
- * The owner's "Not yet…" door for a coordinator's `DONE_REQUEST`.
+ * The owner's "Not yet…" door for a coordinator's `DONE_REQUEST` or an Orbit-escalated
+ * `RECORD_AS_DONE` card.
  *
  * This controller is intentionally separate from `ProjectsController`.  That controller is built
  * positionally by several hand-written specs; adding the open-item door there would make its
@@ -35,6 +36,21 @@ export class ProjectDoneNotYetController {
     @Body() dto: DeclineDoneRequestDto,
   ) {
     return this.openItems.declineDoneRequest(user.userId, id, itemId, dto, actingSessionId);
+  }
+
+  /**
+   * Unified owner "Not yet…" door: declines either a named `DONE_REQUEST` (`requestId` present,
+   * note required) or an escalated `RECORD_AS_DONE` card (`requestId` null/omitted, note optional).
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/done/decline')
+  declineProjectDone(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
+    @Body() dto: DeclineProjectDoneDto,
+  ) {
+    return this.openItems.declineProjectDone(user.userId, id, dto, actingSessionId);
   }
 }
 

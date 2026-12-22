@@ -31,6 +31,8 @@ public enum LandingPolicyDiff: Equatable, Sendable {
 
     public static let lcsCellLimit = 1_000_000
     public static let contextTokens = 12
+    public static let headingWords = 6
+    private static let bullets: Set<String> = ["-", "*", "\u{2022}"]
     private static let gap: [UInt16] = Array("\u{2026} ".utf16)
 
     private struct Token { let text: [UInt16]; let key: [UInt16]; let lineStart: Bool }
@@ -125,7 +127,27 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         return out
     }
 
-    private static func summary(_ hunks: [[Op]], labels: [String?], hasMarkers: Bool) -> String {
+    /// Where an unmarked policy's changes are: each changed line's heading, or its number.
+    private enum Place { case heading(String), line(Int) }
+
+    /// An unmarked line's heading: the words before a `:` near its start, or nil.
+    private static func heading(_ words: [String]) -> String? {
+        let rest = words.first.map(bullets.contains) == true ? Array(words.dropFirst()) : words
+        guard let colon = rest.prefix(headingWords + 1).firstIndex(of: ":"), colon >= 1 else { return nil }
+        return rest[0..<colon].joined(separator: " ")
+    }
+
+    /// `a`, `a and b`, `a, b and c`.
+    private static func listed(_ parts: [String]) -> String {
+        parts.count == 1 ? parts[0] : "\(parts.dropLast().joined(separator: ", ")) and \(parts[parts.count - 1])"
+    }
+
+    private static func unique<T: Hashable>(_ items: [T]) -> [T] {
+        var seen = Set<T>()
+        return items.filter { seen.insert($0).inserted }
+    }
+
+    private static func summary(_ hunks: [[Op]], labels: [String?], hasMarkers: Bool, places: [Place]) -> String {
         let what: String
         if hunks.count == 1 {
             let ops = hunks[0]
@@ -134,7 +156,14 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         } else {
             what = "\(hunks.count) changes"
         }
-        guard hasMarkers else { return what }
+        guard hasMarkers else {
+            if places.isEmpty { return what }
+            let headings = unique(places.compactMap { if case .heading(let h) = $0 { return "\u{201C}\(h)\u{201D}" } else { return nil } })
+            let lines = unique(places.compactMap { if case .line(let n) = $0 { return n } else { return nil } })
+            let parts = lines.isEmpty ? headings
+                : headings + ["\(lines.count == 1 ? "line" : "lines") \(lines.map(String.init).joined(separator: ", "))"]
+            return "\(what) in \(listed(parts))"
+        }
         var parts: [String] = []
         if labels.contains(where: { $0 == nil }) { parts.append("the opening") }
         let numbered = labels.compactMap { $0 }
@@ -205,7 +234,24 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         }
         if hunks.isEmpty { return .unchanged }
 
-        let changed = clauses.filter { $0.steps.contains { $0.op != .kept } }
+        let changedIndices = clauses.indices.filter { clauses[$0].steps.contains { $0.op != .kept } }
+        let changed = changedIndices.map { clauses[$0] }
+        var places: [Place] = []
+        if !hasMarkers {
+            var line = 0
+            var lineOf: [Int] = []
+            for clause in clauses {
+                if clause.steps.contains(where: { !$0.token.key.isEmpty }) { line += 1 }
+                lineOf.append(line)
+            }
+            if line > 1 {
+                places = changedIndices.map { index in
+                    let words = clauses[index].steps.filter { $0.op != .removed && !$0.token.key.isEmpty }
+                        .map { String(decoding: $0.token.key, as: UTF16.self) }
+                    return heading(words).map(Place.heading) ?? .line(lineOf[index])
+                }
+            }
+        }
         let shown: [Clause] = changed.map { clause in
             var runs: [(op: Op, text: [UInt16])] = []
             for step in shorten(clause.steps, lead: clause.lead) {
@@ -220,7 +266,7 @@ public enum LandingPolicyDiff: Equatable, Sendable {
             return Clause(label: clause.label,
                           runs: runs.map { Run(op: $0.op, text: String(decoding: $0.text, as: UTF16.self)) })
         }
-        return .changed(summary: summary(hunks, labels: changed.map(\.label), hasMarkers: hasMarkers),
+        return .changed(summary: summary(hunks, labels: changed.map(\.label), hasMarkers: hasMarkers, places: places),
                         clauses: shown)
     }
 }

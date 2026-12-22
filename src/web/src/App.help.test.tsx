@@ -416,6 +416,8 @@ describe('the /help home', () => {
     expect([...container.querySelectorAll('.help-list-row')].map((r) => [r.textContent, r.getAttribute('href')])).toEqual([
       ['A machine shows Offline', '/help/machines-and-engines/machine-offline'],
     ]);
+    expect(container.querySelectorAll('.help-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
       [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
@@ -425,13 +427,7 @@ describe('the /help home', () => {
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(container.querySelector('.help-footer > span')?.textContent).toBe('Orbit');
-    expect(
-      [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([
-      ['Download', '/download'],
-      ['Docs', '/help'],
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
 
     expect(container.querySelector('#faq-heading')?.textContent).toBe(
       'Questions, answered plainly. How Orbit connects to your machines, runs agents, and works with Orbit Cloud.',
@@ -449,7 +445,7 @@ describe('the /help home', () => {
     expect(jsonLd.url).toBe('https://orbitd.io/help');
   });
 
-  it('shows Pricing and Privacy links in the help header and footer on orbitd.io', async () => {
+  it('shows Pricing link in the help header on orbitd.io and renders without a footer', async () => {
     currentHostname = 'orbitd.io';
     await visit('/help');
 
@@ -463,14 +459,7 @@ describe('the /help home', () => {
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(
-      [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([
-      ['Download', '/download'],
-      ['Docs', '/help'],
-      ['Pricing', '/#pricing'],
-      ['Privacy', '/privacy'],
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
   it('ticks nothing for a new account, and offers Start on the first step', async () => {
