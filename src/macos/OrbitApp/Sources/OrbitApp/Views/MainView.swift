@@ -766,12 +766,12 @@ struct SectionSidebar: View {
                     }
                 }
                 .padding(.bottom, OrbitTextScale.points(12))
+                .rememberMacScrollPosition(key: "sidebar")
             }
             .scrollIndicators(.never)
             .coordinateSpace(.named(SidebarRowFrames.space))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowFrames.viewportHeight = $0 }
             .clipped()
-            .rememberMacScrollPosition(key: "sidebar")
             }
             // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
             // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
@@ -783,14 +783,47 @@ struct SectionSidebar: View {
                 guard press.modifiers.isEmpty else { return .ignored }
                 return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
             }
-            .onChange(of: modelSelection) { _, now in
-                // A row just clicked in this rail is already under the pointer: never scroll the list out
-                // from under the click, even if the row sits partly at an edge or its frame has not settled.
-                if rowFrames.consumeClick(now) { return }
-                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen. A row already
-                // in view leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo moved it even then.
-                guard !rowFrames.inView(now) else { return }
-                proxy.scrollTo(now)
+            .onChange(of: selection) { _, now in
+                guard now != applied else { return }
+                applied = now
+                switch SidebarLogic.target(now) {
+                case .section(let section):
+                    if section == .drive { model.drive?.place = .drive }
+                    model.selectedSection = section
+                case .drive(let place):
+                    model.drive?.place = place
+                    model.selectedSection = .drive
+                case .agent(let id):
+                    openWorkspace(id)
+                case .machine(let runnerID):
+                    model.openMachineDraft(runnerID)
+                case .project(let id):
+                    model.openProjectSessions(id, inColumn: true)
+                    // Wide-screen sidebar lights the coordinator's workspace, not the project row
+                    // (web TasksSidePanel, owner 2026-11-14). Sync immediately when the workspace did not change.
+                    let resolved = modelSelection
+                    if selection != resolved {
+                        applied = resolved
+                        selection = resolved
+                    }
+                case .guestSession(let id):
+                    model.openGuestSession(id)
+                case .none:
+                    break
+                }
+            }
+            .onChange(of: modelSelection, initial: true) { _, now in
+                // A deep link, ⌘N, ⌘1…⌘9, ⌘↑/⌘↓ or a notification moved the model: bring the list's stored
+                // value along and scroll its row into view if it is off-screen. Direct row clicks (including
+                // a project row resolving to its coordinator's workspace) and `step()` already wrote
+                // `selection`, so `now == selection` skips scrolling completely.
+                guard now != selection else { return }
+                let hadSelection = selection != nil
+                applied = now
+                selection = now
+                if hadSelection, !rowFrames.inView(now) {
+                    proxy.scrollTo(now)
+                }
             }
             }
         }
@@ -839,41 +872,6 @@ struct SectionSidebar: View {
         // Scheduled's number — the schedules failing or held — read with the rail like the others.
         .task { await model.scheduled?.load() }
         .task { await model.followSharedWithMe() }
-        .onChange(of: selection) { _, now in
-            guard now != applied else { return }
-            applied = now
-            switch SidebarLogic.target(now) {
-            case .section(let section):
-                if section == .drive { model.drive?.place = .drive }
-                model.selectedSection = section
-            case .drive(let place):
-                model.drive?.place = place
-                model.selectedSection = .drive
-            case .agent(let id):
-                openWorkspace(id)
-            case .machine(let runnerID):
-                model.openMachineDraft(runnerID)
-            case .project(let id):
-                model.openProjectSessions(id, inColumn: true)
-                // Wide-screen sidebar lights the coordinator's workspace, not the project row
-                // (web TasksSidePanel, owner 2026-11-14). Sync immediately when the workspace did not change.
-                let resolved = modelSelection
-                if selection != resolved {
-                    applied = resolved
-                    selection = resolved
-                }
-            case .guestSession(let id):
-                model.openGuestSession(id)
-            case .none:
-                break
-            }
-        }
-        .onChange(of: modelSelection, initial: true) { _, now in
-            // A deep link, ⌘N or a notification moved the model: bring the list's stored value along.
-            guard now != selection else { return }
-            applied = now
-            selection = now
-        }
     }
 
     /// Projects, Tasks or the Wiki, with the drawer's amber count of what waits on you there. One
@@ -979,7 +977,9 @@ struct SectionSidebar: View {
                                                            configured: configured)
                         + (agent.workDir.map { " · \($0)" } ?? "")
                 )
-                .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames)
+                .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames) {
+                    openWorkspace(agent.id)
+                }
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
                 setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
@@ -1669,10 +1669,14 @@ private extension View {
     /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view. What the scroll finds reaches one
     /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
     /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
-    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames) -> some View {
+    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames,
+                    onReselect: (() -> Void)? = nil) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) {
-            frames.recordClick(tag)
-            selection.wrappedValue = tag
+            if selection.wrappedValue == tag {
+                onReselect?()
+            } else {
+                selection.wrappedValue = tag
+            }
         })
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarRowFrames.space)) } action: { frames.rows[tag] = $0 }
             .onDisappear { frames.rows[tag] = nil }
@@ -1692,19 +1696,6 @@ final class SidebarRowFrames {
     nonisolated static let space = "sidebar-scroll"
     var rows: [SidebarSelection: CGRect] = [:]
     var viewportHeight: CGFloat = 0
-    private var clickedSelection: SidebarSelection?
-
-    /// Remember that `tag` was chosen by a direct pointer click so the resulting `modelSelection` update
-    /// does not scroll the rail.
-    func recordClick(_ tag: SidebarSelection) {
-        clickedSelection = tag
-    }
-
-    /// Consumes any pending pointer click and returns `true` when `tag` matches the clicked row.
-    func consumeClick(_ tag: SidebarSelection) -> Bool {
-        defer { clickedSelection = nil }
-        return clickedSelection == tag
-    }
 
     /// The row is wholly in view: below its group's held head and above the list's bottom edge. A row not drawn
     /// (scrolled far off, or outside the list) is not.

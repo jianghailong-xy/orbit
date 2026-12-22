@@ -248,11 +248,11 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 					t.Errorf("%s %s: %q no longer reads as a sign-in failure", engine, sample.where, got.Text)
 				}
 			case failureCapacity:
-				// Codex's opens with the words; agy's never did (it is a refused model ID, sent as agy said it), so all an
-				// older server must not do is take it for a quota or a sign-in.
-				if engine == providerAntigravity {
-					if usage || auth || got.Text != sample.said {
-						t.Errorf("%s %s: %q now reads as a quota or a sign-in, or is not agy's own words", engine, sample.where, got.Text)
+				// agy's rejected model never read as capacity: only the kind says so, and an older server must not
+				// read it as a quota or a sign-in instead.
+				if got.Text == agyUnknownModel {
+					if usage || auth {
+						t.Errorf("%s %s: %q now reads as a quota or a sign-in", engine, sample.where, got.Text)
 					}
 				} else if !isCodexCapacityError(got.Text) {
 					t.Errorf("%s %s: %q no longer reads as capacity", engine, sample.where, got.Text)

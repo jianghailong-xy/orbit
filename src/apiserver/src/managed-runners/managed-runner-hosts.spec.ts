@@ -495,11 +495,11 @@ test('the loop drives every host; one whose channel cannot be reached does not s
       if (fail) throw new Error(`the channel of ${name} is unreachable`);
       return [`${name}-1`, `${name}-2`];
     },
-    releaseAbandonedStopReports: async () => 0,
     reconcile: async (id: string) => {
       visited.push(id);
       return 'READY';
     },
+    releaseAbandonedStopReports: async () => 0,
   }) as unknown as ManagedRunnerManager;
   const worker = new ManagedRunnerWorker([managerOf('a', true), managerOf('b')], 60_000, { error: (m: string) => errors.push(m) });
   await worker.drain();
