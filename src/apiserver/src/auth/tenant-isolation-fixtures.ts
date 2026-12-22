@@ -1126,6 +1126,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       ownerId, taskId: made.evidenceTaskId, sessionId: made.evidenceSessionId, requestToken: 'census', applied: true, policyVersion: 1, level: 'M',
       provider: 'census', model: 'census-model', baseline: {}, features: {}, reasons: [],
     } });
+    // And the model a SubAgent of its session ran on, for what the Providers page says of that one.
+    await db.subagentRun.update({ where: { id: made.subagentRunId }, data: { attempts: [{ engine: 'claude', provider: 'census', model: 'census-model' }] } });
     // Past the foreign key: managed_sandbox.account_id still names a person.
     const sandboxId = randomUUID();
     await sql.query('SET session_replication_role = replica');
@@ -1143,6 +1145,16 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     await db.sessionTagLink.create({ data: { sessionId: elsewhereId, tagId: shared.tagId } });
     await db.driveEntry.update({ where: { id: shared.driveFileId }, data: { lastWriterKind: 'AGENT', lastWriterSessionId: made.sessionId } });
     await db.driveSync.update({ where: { id: shared.driveSyncId }, data: { sessionId: made.sessionId, destEntryId: shared.driveFolderId, filesDone: 1 } });
+    // Its session read back what it proposed, and doubts an entry the team has accepted. Nobody has answered the doubt.
+    await db.wikiExposure.create({ data: { ownerId, entryId: made.wikiEntryId, revision: 1, sessionId: made.sessionId, channel: 'get' } });
+    const { id: doubtedEntryId } = await db.wikiEntry.create({ data: {
+      ownerId, spaceId: shared.wikiSpaceId, kind: 'concept', status: 'active', trust: 'confirmed', currentRevision: 1, challenged: true, title: 'A doubted census entry',
+      summary: 'From the census.', fields: { definition: 'x', boundaries: 'y' }, topics: [shared.wikiTopicSlug],
+    } });
+    await db.wikiChangeset.create({ data: {
+      ownerId, spaceId: shared.wikiSpaceId, sessionId: made.sessionId, origin: 'agent', status: 'pending', expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+      ops: { create: { seq: 0, op: 'challenge', entryId: doubtedEntryId, payload: { reason: `${work} doubt` } } },
+    } });
     // What Claude Code kept of it on the shared runner's disk, as the runner last answered for that directory.
     await db.runner.update({ where: { id: shared.runnerId }, data: {
       claudeHistoryPath: '/census', claudeHistoryStatus: 'done', claudeHistoryAt: now,
@@ -1159,6 +1171,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     await db.conversationTurn.create({ data: { sessionId: waitingId, seq: 1, clientTurnId: `census-waiting-${waitingId}`, content: `${work} waiting` } });
     return {
       ...made,
+      stoppingRunnerId: stoppingId,
+      doubtedEntryId,
       rows: {
         conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, secretGrantId, secretRequestId, matchDeliveryId,
         sandboxId,

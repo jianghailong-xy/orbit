@@ -14,7 +14,7 @@
  * shared: what another member is answered may differ on the routes PRIVATE_ROW_LISTS names, has to on each of them, and
  * on no other.
  */
-import { ACCOUNT_STREAMS, TENANT_ISOLATION_CASES, type Tenant, type TenantRequest } from './tenant-isolation-cases';
+import { ACCOUNT_STREAMS, TENANT_ISOLATION_CASES, graphCursor, type Tenant, type TenantRequest } from './tenant-isolation-cases';
 import { RUNNER_ISOLATION_CASES, type RunnerTenant } from './tenant-isolation-runner-cases';
 import { VIEWER_POST_READS } from './team-role-cases';
 
@@ -35,7 +35,8 @@ export interface PrivateRows {
   sandboxId: string;
 }
 
-export type PrivateSet = Tenant & { rows: PrivateRows };
+/** With it, two things of the team's own that say something of the set: a runner that is stopping while it holds work of it, and an accepted wiki entry its session doubts. */
+export type PrivateSet = Tenant & { rows: PrivateRows; stoppingRunnerId: string; doubtedEntryId: string };
 
 /**
  * Which of a set's objects are a piece of work or a row under one. The rest are the team's own, or a person's: its
@@ -190,11 +191,12 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   })),
 };
 
-type Ask = (ours: Tenant, theirs: Tenant) => TenantRequest;
+type Ask = (ours: Tenant, theirs: PrivateSet) => TenantRequest;
 /** On what the team shares, as its cross-account case asks, or with nothing in it when it takes nothing. */
 const AS_IT_IS = null;
 const inOurWorkspace: Ask = (ours) => ({ params: {}, query: { workspaceId: ours.workspaceId } });
 const inTheirWiki: Ask = (_, theirs) => ({ params: { id: theirs.wikiSpaceId } });
+const ofTheDoubted: Ask = (_, theirs) => ({ params: { id: theirs.doubtedEntryId } });
 /** The week an instant is in, as Settings → Storage names one: by its Monday, in UTC. */
 const weekOf = (at: Date) => new Date(at.getTime() - ((at.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
 
@@ -224,10 +226,14 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /tasks/evidence-decisions/pending': (ours) => ({ params: {}, query: { decidingSessionId: ours.sessionId } }),
   'GET /tasks/model-routing/report': AS_IT_IS,
   'GET /tasks/model-routing/report/subagents': AS_IT_IS,
+  'GET /providers/subagent-tiers': AS_IT_IS,
   'GET /tasks/:id': AS_IT_IS,
   'GET /tasks/:id/attribution': AS_IT_IS,
-  'GET /tasks/:id/dependency-graph': AS_IT_IS,
-  'POST /tasks/:id/dependency-graph/expand': AS_IT_IS,
+  'GET /tasks/:id/dependency-graph': (ours) => ({ params: { id: ours.taskId }, query: { direction: 'both' } }),
+  'POST /tasks/:id/dependency-graph/expand': (ours) => ({ params: { id: ours.taskId }, body: {
+    anchorTaskId: ours.dependencyTaskId, direction: 'dependents', knownTaskIds: [ours.taskId, ours.dependencyTaskId], loadedNeighborTaskIds: [],
+    cursor: graphCursor(ours.userId, ours.taskId, ours.dependencyTaskId, 'dependents'),
+  } }),
   'GET /task-lists': AS_IT_IS,
   'GET /task-lists/:id': AS_IT_IS,
 
@@ -256,6 +262,7 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   // ── the team's shared places, which say what is going on in them ──
   ...both('workspaces', 'agents', { 'GET /*': AS_IT_IS, 'GET /*/:id': AS_IT_IS }),
   'GET /runners': AS_IT_IS,
+  'GET /runners/:id': (_, theirs) => ({ params: { id: theirs.stoppingRunnerId } }),
   'GET /runners/:id/claude-history': AS_IT_IS,
   ...both('drive', 'documents', {
     'GET /*/chats': AS_IT_IS,
@@ -263,11 +270,14 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
     'GET /*/syncs/:id': AS_IT_IS,
     'GET /*/activity': AS_IT_IS,
   }),
+  'GET /wiki/search': (_, theirs) => ({ params: {}, query: { space: theirs.wikiSpaceId, status: 'proposed', q: PRIVATE_WORD } }),
   'GET /wiki/spaces': AS_IT_IS,
+  'GET /wiki/spaces/:id': (_, theirs) => ({ params: { id: theirs.wikiSpaceId }, query: { include: 'usage' } }),
   'GET /wiki/review': AS_IT_IS,
   'GET /wiki/spaces/:id/chats': inTheirWiki,
   'GET /wiki/spaces/:id/entries': inTheirWiki,
   'GET /wiki/spaces/:id/topics/:slug': (_, theirs) => ({ params: { id: theirs.wikiSpaceId, slug: theirs.wikiTopicSlug } }),
+  'GET /wiki/entries/:id': ofTheDoubted,
 
   // ── the same, by an agent ──
   'GET /runner/sessions': AS_IT_IS,
@@ -277,7 +287,7 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /runner/tasks/labels': AS_IT_IS,
   'GET /runner/tasks/:id': AS_IT_IS,
   'GET /runner/tasks/:id/attribution': AS_IT_IS,
-  'GET /runner/tasks/:id/dependency-graph': AS_IT_IS,
+  'GET /runner/tasks/:id/dependency-graph': (ours) => ({ params: { id: ours.spare.taskId } }),
   'GET /runner/task-lists': AS_IT_IS,
   'GET /runner/task-lists/:id': AS_IT_IS,
   'GET /runner/projects/:id/handoffs': AS_IT_IS,
@@ -285,6 +295,8 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /runner/watches': AS_IT_IS,
   'GET /runner/sandboxes': AS_IT_IS,
   'GET /runner/sandboxes/page': AS_IT_IS,
+  'GET /runner/wiki/search': () => ({ params: {}, query: { q: 'doubted', includeChallenged: 'true' } }),
+  'GET /runner/wiki/entries/:id': ofTheDoubted,
 };
 
 /** The other routes that read, and the others read by hand: why nobody's work is in what they answer. */
@@ -345,7 +357,6 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     routes: [
       'GET /providers',
       'GET /providers/presets',
-      'GET /providers/subagent-tiers',
       'PATCH /providers/builtin/:engine/model-tier',
       'GET /providers/mine',
       'GET /providers/mine/:id/key',
@@ -387,7 +398,6 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /workspaces/:id/machines',
       'POST /workspaces/:id/resolve-machine',
       'GET /runners/enrollment-tokens',
-      'GET /runners/:id',
       'GET /runners/:id/resources',
       'GET /runners/:id/login',
       'GET /runners/:id/install',
@@ -430,10 +440,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
   {
     why: "the team's wiki (§7.3): made of what everybody in the team sees, and of what they accepted",
     routes: [
-      'GET /wiki/search',
       'GET /wiki/trash',
       'GET /wiki/system-model',
-      'GET /wiki/spaces/:id',
       'GET /wiki/spaces/:id/workspaces',
       'GET /wiki/spaces/:id/timeline',
       'GET /wiki/spaces/:id/articles',
@@ -491,7 +499,6 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     why: "the team's wiki (§7.3), and what its own upkeep is given to read",
     routes: [
       'GET /runner/wiki/read',
-      'GET /runner/wiki/search',
       'GET /runner/wiki/spaces/:id/import',
       'GET /runner/wiki/spaces/:id/import-jobs/:jobId',
       'GET /runner/wiki/spaces/:id/verifications',
@@ -559,4 +566,4 @@ export function privateRowFaults(roster: readonly PrivateRowLine[], routes: read
   ];
 }
 
-export type RunnerPrivateSet = RunnerTenant & { rows: PrivateRows };
+export type RunnerPrivateSet = RunnerTenant & PrivateSet;

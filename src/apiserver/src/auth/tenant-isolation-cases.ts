@@ -306,13 +306,13 @@ const CENSUS_CHAT_TURN = randomUUID();
  * A dependency graph branch cursor, minted the way the server mints one for `ownerId` (tasks.service
  * `encodeDependencyGraphBranchCursor`) — which a caller can do for itself, so B's names A's task.
  */
-const graphCursor = (ownerId: string, focusTaskId: string, anchorTaskId = focusTaskId) =>
+export const graphCursor = (ownerId: string, focusTaskId: string, anchorTaskId = focusTaskId, direction = 'prerequisites') =>
   Buffer.from(JSON.stringify({
     version: 1,
     ownerScope: createHash('sha256').update(`dependency-graph-owner:${ownerId}`).digest('base64url'),
     focusTaskId,
     anchorTaskId,
-    direction: 'prerequisites',
+    direction,
   })).toString('base64url');
 
 /** The id of the bg_run job every census session has running (tenant-isolation-fixtures.ts). */
