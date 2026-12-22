@@ -2967,10 +2967,22 @@ extension OrbitL10n {
         public static let agentToolsSkillLoaded = "sessions.agentToolsSkillLoaded"
         public static let agentToolsSkillOfferedUnlisted = "sessions.agentToolsSkillOfferedUnlisted"
         public static let agentToolsSkillOffered = "sessions.agentToolsSkillOffered"
+        public static let listSearchWikiEmptyIn = "sessions.listSearchWikiEmptyIn"
+        public static let listSearchWikiFailed = "sessions.listSearchWikiFailed"
+        public static let listSearchWikiScopeHint = "sessions.listSearchWikiScopeHint"
+        public static let listSearchWikiNoResults = "sessions.listSearchWikiNoResults"
+        public static let listSearchWikiTop = "sessions.listSearchWikiTop"
+        public static let listSearchWikiFound = "sessions.listSearchWikiFound"
+        public static let approvalSettingsTheGuide = "sessions.approvalSettingsTheGuide"
+        public static let folderLoadFailed = "sessions.folderLoadFailed"
+        public static let folderShowAll = "sessions.folderShowAll"
+        public static let folderCollapse = "sessions.folderCollapse"
+        public static let folderExpand = "sessions.folderExpand"
+        public static let approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2966)
+        var m = [String: [Node]](minimumCapacity: 2978)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6058,10 +6070,22 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillLoaded"] = [.text("Loaded. ")]
         m["sessions.agentToolsSkillOfferedUnlisted"] = [.text("Offered, but the engine did not list it. ")]
         m["sessions.agentToolsSkillOffered"] = [.text("Offered. ")]
+        m["sessions.listSearchWikiEmptyIn"] = [.text("No entries in "), .arg("wiki"), .text(" match “"), .arg("query"), .text("”.")]
+        m["sessions.listSearchWikiFailed"] = [.text("Search failed")]
+        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ searches all wikis")]
+        m["sessions.listSearchWikiNoResults"] = [.text("No results")]
+        m["sessions.listSearchWikiTop"] = [.text("Top "), .arg("count"), .text(" entries")]
+        m["sessions.listSearchWikiFound"] = [.plural("count", ["one": [.arg("count"), .text(" entry")], "other": [.arg("count"), .text(" entries")]])]
+        m["sessions.approvalSettingsTheGuide"] = [.text("the guide")]
+        m["sessions.folderLoadFailed"] = [.text("Couldn’t load sessions.")]
+        m["sessions.folderShowAll"] = [.text("Show all "), .arg("count")]
+        m["sessions.folderCollapse"] = [.text("Collapse "), .arg("name")]
+        m["sessions.folderExpand"] = [.text("Expand "), .arg("name")]
+        m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" waits on a task outside this batch")], "other": [.arg("count"), .text(" wait on tasks outside this batch")]])]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2966)
+        var m = [String: [Node]](minimumCapacity: 2978)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9149,5 +9173,17 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillLoaded"] = [.text("已加载。")]
         m["sessions.agentToolsSkillOfferedUnlisted"] = [.text("已提供，但引擎未列出。")]
         m["sessions.agentToolsSkillOffered"] = [.text("已提供。")]
+        m["sessions.listSearchWikiEmptyIn"] = [.arg("wiki"), .text(" 中没有匹配“"), .arg("query"), .text("”的条目。")]
+        m["sessions.listSearchWikiFailed"] = [.text("搜索失败")]
+        m["sessions.listSearchWikiScopeHint"] = [.text("⌫ 搜索所有知识库")]
+        m["sessions.listSearchWikiNoResults"] = [.text("没有结果")]
+        m["sessions.listSearchWikiTop"] = [.text("前 "), .arg("count"), .text(" 个条目")]
+        m["sessions.listSearchWikiFound"] = [.plural("count", ["one": [.arg("count"), .text(" 个条目")], "other": [.arg("count"), .text(" 个条目")]])]
+        m["sessions.approvalSettingsTheGuide"] = [.text("向导")]
+        m["sessions.folderLoadFailed"] = [.text("无法加载会话。")]
+        m["sessions.folderShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 个")]
+        m["sessions.folderCollapse"] = [.text("收起 "), .arg("name")]
+        m["sessions.folderExpand"] = [.text("展开 "), .arg("name")]
+        m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务等待批次外的任务")], "other": [.arg("count"), .text(" 个任务等待批次外的任务")]])]
     }
 }

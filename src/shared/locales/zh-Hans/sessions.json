@@ -2964,5 +2964,17 @@
   "agentToolsSkillNotOfferedReason": "未提供：{reason} ",
   "agentToolsSkillLoaded": "已加载。",
   "agentToolsSkillOfferedUnlisted": "已提供，但引擎未列出。",
-  "agentToolsSkillOffered": "已提供。"
+  "agentToolsSkillOffered": "已提供。",
+  "listSearchWikiEmptyIn": "{wiki} 中没有匹配“{query}”的条目。",
+  "listSearchWikiFailed": "搜索失败",
+  "listSearchWikiScopeHint": "⌫ 搜索所有知识库",
+  "listSearchWikiNoResults": "没有结果",
+  "listSearchWikiTop": "前 {count} 个条目",
+  "listSearchWikiFound": "{count, plural, one {# 个条目} other {# 个条目}}",
+  "approvalSettingsTheGuide": "向导",
+  "folderLoadFailed": "无法加载会话。",
+  "folderShowAll": "显示全部 {count} 个",
+  "folderCollapse": "收起 {name}",
+  "folderExpand": "展开 {name}",
+  "approvalBatchWaitsOutside": "{count, plural, one {# 个任务等待批次外的任务} other {# 个任务等待批次外的任务}}"
 }

@@ -737,6 +737,15 @@ internal object RunnerPage {
         return latest
     }
 
+    /** The workspaces attached to this runner, primary or not, each read as it stands there: a workspace's top-level folder, disk and
+     * checkout are its primary machine's, and each attached machine's own folder and disk are in `machines` (web's workspacesOnRunner). */
+    fun workspacesOnRunner(runnerId: String, workspaces: List<JsonObject>): List<JsonObject> = workspaces.mapNotNull { workspace ->
+        if (ObjectId.same(workspace.text("runnerId"), runnerId)) return@mapNotNull workspace
+        val machine = workspace.list("machines").firstOrNull { ObjectId.same(it.text("runnerId"), runnerId) } ?: return@mapNotNull null
+        JsonObject(workspace + listOf("workDir", "workDirFreeBytes", "workDirTotalBytes").associateWith { machine[it] ?: JsonNull } +
+            ("repoHealth" to JsonNull))
+    }
+
     // disk
     /** The tightest filesystem its workspaces report, de-duplicated by (free, total). */
     fun runnerDisk(workspaces: List<JsonObject>): RunnerDisk? {

@@ -550,6 +550,10 @@ object Drive {
     const val failedCheckFile = "drive.failedCheckFile"
     const val failedReadThisFile = "drive.failedReadThisFile"
     const val failedDeleteForGood = "drive.failedDeleteForGood"
+    const val spaceUsed = "drive.spaceUsed"
+    const val spaceFoot = "drive.spaceFoot"
+    const val spaceCapacity = "drive.spaceCapacity"
+    const val spaceFiles = "drive.spaceFiles"
 }
 
 private fun putDriveEn0(m: MutableMap<String, List<Node>>) {
@@ -1114,9 +1118,13 @@ private fun putDriveEn5(m: MutableMap<String, List<Node>>) {
     m["drive.failedCheckFile"] = listOf(Node.Text("Couldn't check the file"))
     m["drive.failedReadThisFile"] = listOf(Node.Text("Couldn't read the file"))
     m["drive.failedDeleteForGood"] = listOf(Node.Text("Couldn't delete for good"))
+    m["drive.spaceUsed"] = listOf(Node.Text("Used"))
+    m["drive.spaceFoot"] = listOf(Node.Text("Files stay until you delete them. Trash includes older versions; emptying it makes room."))
+    m["drive.spaceCapacity"] = listOf(Node.Text("of "), Node.Arg("size"))
+    m["drive.spaceFiles"] = listOf(Node.Text("Files"))
 }
 
-internal val driveEn: Map<String, List<Node>> = buildMap(546) {
+internal val driveEn: Map<String, List<Node>> = buildMap(550) {
     putDriveEn0(this)
     putDriveEn1(this)
     putDriveEn2(this)
@@ -1687,9 +1695,13 @@ private fun putDriveZhHans5(m: MutableMap<String, List<Node>>) {
     m["drive.failedCheckFile"] = listOf(Node.Text("无法检查文件"))
     m["drive.failedReadThisFile"] = listOf(Node.Text("无法读取文件"))
     m["drive.failedDeleteForGood"] = listOf(Node.Text("无法永久删除"))
+    m["drive.spaceUsed"] = listOf(Node.Text("已使用"))
+    m["drive.spaceFoot"] = listOf(Node.Text("文件会保留到你删除为止。回收站包含旧版本，清空后可以释放空间。"))
+    m["drive.spaceCapacity"] = listOf(Node.Text("共 "), Node.Arg("size"))
+    m["drive.spaceFiles"] = listOf(Node.Text("文件"))
 }
 
-internal val driveZhHans: Map<String, List<Node>> = buildMap(546) {
+internal val driveZhHans: Map<String, List<Node>> = buildMap(550) {
     putDriveZhHans0(this)
     putDriveZhHans1(this)
     putDriveZhHans2(this)

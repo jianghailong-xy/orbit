@@ -864,6 +864,13 @@ final class AgentsModel {
         }
     }
 
+    /// Read a folder open in place under the workspace's own list, which stays the list `loadSessions`
+    /// last ran for. Open's rows are the app's snapshot, so there is nothing to read there.
+    func loadOpenFolder(_ scope: SessionListScope) async {
+        guard scope.isPaged else { return }
+        await loadListing(scope)
+    }
+
     private func readListingPage(_ scope: SessionListScope, after: String?) async throws -> SessionListingPage {
         let api = api
         return try await listingPageReads.read(ListingPageKey(scope: scope, after: after)) {

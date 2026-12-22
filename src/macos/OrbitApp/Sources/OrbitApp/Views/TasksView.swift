@@ -1254,10 +1254,6 @@ struct TaskDetailPage: View {
 private struct TaskDetailContent: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
-    #if os(macOS)
-    /// Docked, the top bar stands on the window bar above the card; floating, it heads the card.
-    @Environment(\.macRightCardHeadOnBar) private var headOnBar
-    #endif
     let tasks: TasksModel
     let taskID: String
     /// Shown over another page (see `TaskDetailPage.overPage`).
@@ -1588,21 +1584,16 @@ private struct TaskDetailContent: View {
                 .help(l10n.t(OrbitL10n.Common.close))
                 .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
             }
+            .padding(.leading, 16)
             .padding(.trailing, 10)
             #if os(iOS)
-            .padding(.leading, 16)
             .frame(height: 52)
             .background(Color(uiColor: .systemGroupedBackground))
             #else
-            // Docked, on the window bar above the card (project "macOS one window bar", layout A): the card's own
-            // stretch of the bar, beside the conversation's head. Floating over a page, it heads the card.
-            .modifier(MacTaskDockedHeadPlacement(onBar: headOnBar))
+            .padding(.top, 8)
+            .padding(.bottom, 6)
             #endif
-            #if os(iOS)
             Divider()
-            #else
-            if !headOnBar { Divider() }
-            #endif
         }
     }
 
@@ -4568,25 +4559,6 @@ private struct TaskDependencyPicker: View {
         }
     }
 }
-
-#if os(macOS)
-/// The docked task card's top bar: on the window bar while the card is docked, inside the card's top while it floats.
-private struct MacTaskDockedHeadPlacement: ViewModifier {
-    let onBar: Bool
-
-    func body(content: Content) -> some View {
-        if onBar {
-            content.macWindowBarHead(leading: 16)
-        } else {
-            content
-                .padding(.leading, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-        }
-    }
-}
-#endif
-
 /// A catalog sentence with tagged runs, as one `Text`: plain runs verbatim, each tag drawn by `style`.
 fileprivate func catalogText(_ segments: [OrbitL10n.Segment], _ style: (Int, String) -> Text) -> Text {
     segments.reduce(Text(verbatim: "")) { line, segment in

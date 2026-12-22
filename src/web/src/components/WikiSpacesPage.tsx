@@ -132,7 +132,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
       <div className="wk-index-head">
         <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
         <div className="wk-index-actions">
-          <button type="button" className="wk-index-search" onClick={openWikiSearch}>
+          <button type="button" className="wk-index-search" onClick={() => openWikiSearch()}>
             <SearchOutlined className="ic" />
             <span>{currentTranslator().t('wiki.searchAllPlaceholder')}</span>
           </button>

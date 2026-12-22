@@ -53,6 +53,11 @@ public enum SessionFolderCopy {
     /// Rich 2-line folder row preview copy.
     public static var emptyPreview: String { en.emptyPreview }
     public static var needsYouPreview: String { en.needsYouPreview }
+    /// A folder opened in place on the Mac's list (web `FolderPreviewRows`).
+    public static func loadFailed(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Sessions.folderLoadFailed) }
+    public static func tryAgain(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.tryAgain) }
+    public static func showAll(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Sessions.folderShowAll, ["count": .number(count)]) }
+    public static func toggle(_ name: String, expanded: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(expanded ? OrbitL10n.Sessions.folderCollapse : OrbitL10n.Sessions.folderExpand, ["name": .text(name)]) }
     /// The list's ≡ menu, where a folder is made without moving a session into it. The Move panel
     /// offers the same entry under `SessionMoveCopy.newFolder`; this is that spelling. Its prompt
     /// and its refusal are the panel's too (`SessionMoveCopy`); only the message differs, since no

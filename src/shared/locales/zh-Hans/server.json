@@ -434,5 +434,16 @@
   "feishuEventLandingAwaitingOwner": "需要批准合入",
   "feishuEventSchedule": "定时任务",
   "feishuEventCondition": "条件触发",
-  "feishuEventOrbitAlert": "Orbit 提醒"
+  "feishuEventOrbitAlert": "Orbit 提醒",
+  "errHelpAskRateLimit": "每个账号每小时最多可提问 {count} 次，包括追问。请稍后重试。",
+  "errHelpAskSurface": "未知的提问入口。",
+  "errHelpAskSessionId": "无效的会话 ID。",
+  "errHelpAskCollection": "没有此收集记录",
+  "errGuideOwnerChannel": "只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。",
+  "errHelpAskStuckChoice": "请选择 GitHub 或重试。",
+  "helpAskFailureQuestion": "为什么这个 {kind} 失败了？",
+  "helpAskChecksQuestion": "这是 {machine} 收集的检查结果。它们说明了什么？",
+  "helpAskFailureUnknown": "Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。",
+  "helpAskFailureRetry": "Orbit 已安排在 {when} 重试。",
+  "helpAskNoModel": "未使用任何模型。"
 }

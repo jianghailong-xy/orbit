@@ -207,7 +207,7 @@ func (h *harness) ctl(stdin io.Reader, args ...string) (code int, stdout, stderr
 	if args[0] == "run" || args[0] == "attach" {
 		stdin = &blockingAfter{r: stdin}
 	}
-	code = ctl.Main(args, h.p.control(), stdin, &out, &errw)
+	code = ctl.Windows(h.p.control()).Main(args, stdin, &out, &errw)
 	return code, out.String(), errw.String()
 }
 
@@ -331,7 +331,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr, pw := io.Pipe()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Windows(h.p.control()).Main([]string{"run", "--frames"}, pr, &out, io.Discard) }()
 		if _, err := pw.Write(in); err != nil {
 			t.Fatal(err)
 		}
@@ -376,7 +376,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr, pw := io.Pipe()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Windows(h.p.control()).Main([]string{"run", "--frames"}, pr, &out, io.Discard) }()
 		_, _ = pw.Write(runRecord(t, wire.RunRequest{Argv: []string{"sleep", "30"}}))
 		var id string
 		deadline := time.Now().Add(10 * time.Second)
@@ -468,7 +468,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		defer pw.Close()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Windows(h.p.control()).Main([]string{"run", "--frames"}, pr, &out, io.Discard) }()
 		_, _ = pw.Write(runRecord(t, wire.RunRequest{Argv: []string{"sleep", "30"}}))
 		deadline := time.Now().Add(10 * time.Second)
 		for !strings.Contains(out.String(), "started") {

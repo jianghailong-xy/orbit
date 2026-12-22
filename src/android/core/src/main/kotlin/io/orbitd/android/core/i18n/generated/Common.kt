@@ -377,6 +377,66 @@ object Common {
     const val sharedWithMeHours = "common.sharedWithMeHours"
     const val sharedWithMeDays = "common.sharedWithMeDays"
     const val openInSafari = "common.openInSafari"
+    const val helpAskGreeting = "common.helpAskGreeting"
+    const val helpAskClassifiedCause = "common.helpAskClassifiedCause"
+    const val helpAskUnclassifiedCause = "common.helpAskUnclassifiedCause"
+    const val helpQuestionsEmptyHint = "common.helpQuestionsEmptyHint"
+    const val helpNoArticlesMatch = "common.helpNoArticlesMatch"
+    const val guideTitle = "common.guideTitle"
+    const val guideWhy = "common.guideWhy"
+    const val guideNewConversation = "common.guideNewConversation"
+    const val guideHistory = "common.guideHistory"
+    const val guideClose = "common.guideClose"
+    const val guideReadingArticle = "common.guideReadingArticle"
+    const val guideLookingForArticle = "common.guideLookingForArticle"
+    const val guideHelpCenterLink = "common.guideHelpCenterLink"
+    const val guideNoConversations = "common.guideNoConversations"
+    const val guideStillNotSure = "common.guideStillNotSure"
+    const val guideAskAbout = "common.guideAskAbout"
+    const val guideObjectSession = "common.guideObjectSession"
+    const val guideObjectMachine = "common.guideObjectMachine"
+    const val guideObjectEngine = "common.guideObjectEngine"
+    const val guideObjectAccount = "common.guideObjectAccount"
+    const val guideObjectCandidate = "common.guideObjectCandidate"
+    const val guideObjectToken = "common.guideObjectToken"
+    const val guideObjectEnrollment = "common.guideObjectEnrollment"
+    const val guideCopied = "common.guideCopied"
+    const val guideCopyCommand = "common.guideCopyCommand"
+    const val guideApproveError = "common.guideApproveError"
+    const val guideDismissError = "common.guideDismissError"
+    const val guideChanged = "common.guideChanged"
+    const val guideSentAgain = "common.guideSentAgain"
+    const val guideChangeSetting = "common.guideChangeSetting"
+    const val guideResendLast = "common.guideResendLast"
+    const val guideProposed = "common.guideProposed"
+    const val guideReason = "common.guideReason"
+    const val guideResend = "common.guideResend"
+    const val guideDismissed = "common.guideDismissed"
+    const val guideSettingStale = "common.guideSettingStale"
+    const val guideResendStale = "common.guideResendStale"
+    const val guideMachineOffline = "common.guideMachineOffline"
+    const val guideMachineOfflineDetail = "common.guideMachineOfflineDetail"
+    const val guideMachineOutdated = "common.guideMachineOutdated"
+    const val guideMachineOutdatedDetail = "common.guideMachineOutdatedDetail"
+    const val guideCollectError = "common.guideCollectError"
+    const val guideCheckMachine = "common.guideCheckMachine"
+    const val guideCheckMachineDesc = "common.guideCheckMachineDesc"
+    const val guideChecksOn = "common.guideChecksOn"
+    const val guideCollectPrivacy = "common.guideCollectPrivacy"
+    const val guideAsking = "common.guideAsking"
+    const val guideCollect = "common.guideCollect"
+    const val guideLogLines = "common.guideLogLines"
+    const val guideNoLines = "common.guideNoLines"
+    const val guideNothingFound = "common.guideNothingFound"
+    const val guideHide = "common.guideHide"
+    const val guideView = "common.guideView"
+    const val guideDiscardError = "common.guideDiscardError"
+    const val guideSendError = "common.guideSendError"
+    const val guideCollecting = "common.guideCollecting"
+    const val guideChecksSent = "common.guideChecksSent"
+    const val guideChecksCollected = "common.guideChecksCollected"
+    const val guideDiscard = "common.guideDiscard"
+    const val guideSendChecks = "common.guideSendChecks"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -621,16 +681,16 @@ private fun putCommonEn2(m: MutableMap<String, List<Node>>) {
     m["common.helpNavLanguage"] = listOf(Node.Text("Language"))
     m["common.helpNavArticleLanguageAria"] = listOf(Node.Text("Article language"))
     m["common.helpHeroTitle"] = listOf(Node.Text("How can we help?"))
-    m["common.helpHeroSubSignedIn"] = listOf(Node.Text("Search the guides, or ask an agent that has read them."))
-    m["common.helpHeroSubSignedOut"] = listOf(Node.Text("Search the guides."))
-    m["common.helpAskButton"] = listOf(Node.Text("✦ Ask"))
+    m["common.helpHeroSubSignedIn"] = listOf(Node.Text("Search the articles, or ask the guide, which has read them."))
+    m["common.helpHeroSubSignedOut"] = listOf(Node.Text("Search the articles."))
+    m["common.helpAskButton"] = listOf(Node.Text("✦ Ask the guide"))
     m["common.helpBrowseByTopic"] = listOf(Node.Text("Browse by topic"))
     m["common.helpArticleCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 article")), "other" to listOf(Node.Arg("count"), Node.Text(" articles")))))
     m["common.helpCommonProblems"] = listOf(Node.Text("Common problems"))
     m["common.helpSearchPlaceholder"] = listOf(Node.Text("Search help"))
     m["common.helpSearchResultsAria"] = listOf(Node.Text("Search results"))
-    m["common.helpAskQuery"] = listOf(Node.Text("Ask “"), Node.Arg("query"), Node.Text("”"))
-    m["common.helpAskQueryHint"] = listOf(Node.Text("Get an answer from an agent that reads these articles."))
+    m["common.helpAskQuery"] = listOf(Node.Text("Ask the guide “"), Node.Arg("query"), Node.Text("”"))
+    m["common.helpAskQueryHint"] = listOf(Node.Text("It reads the articles and your account, and answers."))
     m["common.helpGetStartedTitle"] = listOf(Node.Text("Get started"))
     m["common.helpGetStartedDone"] = listOf(Node.Text("You're set up"))
     m["common.helpGetStartedProgress"] = listOf(Node.Text("Get started · "), Node.Arg("done"), Node.Text(" of "), Node.Arg("total"), Node.Text(" done"))
@@ -693,8 +753,8 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.helpLearnMore"] = listOf(Node.Text("Learn more →"))
     m["common.helpCopy"] = listOf(Node.Text("Copy"))
     m["common.helpCopied"] = listOf(Node.Text("Copied"))
-    m["common.helpQuestionsSub"] = listOf(Node.Text("Every Ask chat you started."))
-    m["common.helpQuestionsEmpty"] = listOf(Node.Text("You haven't asked anything yet. Press Ask, or ? anywhere in Orbit."))
+    m["common.helpQuestionsSub"] = listOf(Node.Text("Every conversation you started with the guide."))
+    m["common.helpQuestionsEmpty"] = listOf(Node.Text("You haven't asked the guide anything yet."))
     m["common.helpOutcomeAnswered"] = listOf(Node.Text("Answered"))
     m["common.helpOutcomeWorking"] = listOf(Node.Text("Working"))
     m["common.helpOutcomeFailed"] = listOf(Node.Text("Did not finish"))
@@ -702,12 +762,12 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskedToday"] = listOf(Node.Text("Today "), Node.Arg("time"))
     m["common.helpQuestionSentTo"] = listOf(Node.Text("sent to "), Node.Arg("name"))
     m["common.helpQuestionFrom"] = listOf(Node.Text("from "), Node.Arg("origin"))
-    m["common.helpAskHeroTitle"] = listOf(Node.Text("Ask about Orbit"))
-    m["common.helpAskHeroDesc"] = listOf(Node.Text("Answers come from the help articles and what Orbit can see on your account. Nothing is changed unless you press a button."))
+    m["common.helpAskHeroTitle"] = listOf(Node.Text("What can I help with?"))
+    m["common.helpAskHeroDesc"] = listOf(Node.Text("I can set things up with you, or work out what went wrong. I read your account's status and the help center; I change nothing unless you approve."))
     m["common.helpAskSuggestionsAria"] = listOf(Node.Text("Suggested questions"))
-    m["common.helpAskPlaceholder"] = listOf(Node.Text("Ask a question"))
+    m["common.helpAskPlaceholder"] = listOf(Node.Text("Ask the guide"))
     m["common.helpAskFollowUpPlaceholder"] = listOf(Node.Text("Ask a follow-up"))
-    m["common.helpAskReadOnly"] = listOf(Node.Text("Read-only"))
+    m["common.helpAskReadOnly"] = listOf(Node.Text("Reads only · asks before changing"))
     m["common.helpAskSendAria"] = listOf(Node.Text("Send"))
     m["common.helpAskRemoveChipAria"] = listOf(Node.Text("Remove "), Node.Arg("label"))
     m["common.helpAskArticleChip"] = listOf(Node.Text("Article: "), Node.Arg("title"))
@@ -727,7 +787,7 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskErrorMeanQ"] = listOf(Node.Text("What does \""), Node.Arg("title"), Node.Text("\" mean?"))
     m["common.helpAskHowDoIQ"] = listOf(Node.Text("How do I "), Node.Arg("action"), Node.Text("?"))
     m["common.helpStuckTitle"] = listOf(Node.Text("Still stuck?"))
-    m["common.helpStuckSub"] = listOf(Node.Text("Say what's still wrong and the agent tries again, or hand it to a person."))
+    m["common.helpStuckSub"] = listOf(Node.Text("Say what's still wrong and the guide tries again, or hand it to a person."))
     m["common.helpStuckRetry"] = listOf(Node.Text("Tell it what's still wrong"))
     m["common.helpStuckAskAdmin"] = listOf(Node.Text("Ask your admin"))
     m["common.helpStuckSentToAdmin"] = listOf(Node.Text("Sent to "), Node.Arg("name"), Node.Text(". It is in their tasks."))
@@ -762,13 +822,77 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.sharedWithMeHours"] = listOf(Node.Arg("count"), Node.Text("h"))
     m["common.sharedWithMeDays"] = listOf(Node.Arg("count"), Node.Text("d"))
     m["common.openInSafari"] = listOf(Node.Text("Open in Safari"))
+    m["common.helpAskGreeting"] = listOf(Node.Text("Hi "), Node.Arg("name"), Node.Text(". What can I help with?"))
+    m["common.helpAskClassifiedCause"] = listOf(Node.Text("Classified cause · "), Node.Arg("cause"))
+    m["common.helpAskUnclassifiedCause"] = listOf(Node.Text("Cause not classified"))
+    m["common.helpQuestionsEmptyHint"] = listOf(Node.Text("Press Ask the guide, or ✦ beside your avatar in Orbit."))
+    m["common.helpNoArticlesMatch"] = listOf(Node.Text("No articles match"))
+    m["common.guideTitle"] = listOf(Node.Text("Guide"))
+    m["common.guideWhy"] = listOf(Node.Text("✦ Why?"))
+    m["common.guideNewConversation"] = listOf(Node.Text("New conversation"))
+    m["common.guideHistory"] = listOf(Node.Text("Past conversations"))
+    m["common.guideClose"] = listOf(Node.Text("Close guide"))
+    m["common.guideReadingArticle"] = listOf(Node.Text("Reading the help article…"))
+    m["common.guideLookingForArticle"] = listOf(Node.Text("Looking for an article?"))
+    m["common.guideHelpCenterLink"] = listOf(Node.Text("Help center ›"))
+    m["common.guideNoConversations"] = listOf(Node.Text("No conversations yet."))
+    m["common.guideStillNotSure"] = listOf(Node.Text("Still not sure what to do?"))
+    m["common.guideAskAbout"] = listOf(Node.Text("✦ Ask the guide about this"))
+    m["common.guideObjectSession"] = listOf(Node.Text("Session"))
+    m["common.guideObjectMachine"] = listOf(Node.Text("Machine"))
+    m["common.guideObjectEngine"] = listOf(Node.Text("Engine"))
+    m["common.guideObjectAccount"] = listOf(Node.Text("Account"))
+    m["common.guideObjectCandidate"] = listOf(Node.Text("Candidate"))
+    m["common.guideObjectToken"] = listOf(Node.Text("Token"))
+    m["common.guideObjectEnrollment"] = listOf(Node.Text("Enrollment"))
+    m["common.guideCopied"] = listOf(Node.Text("Copied"))
+    m["common.guideCopyCommand"] = listOf(Node.Text("Copy command"))
+    m["common.guideApproveError"] = listOf(Node.Text("The card could not be approved."))
+    m["common.guideDismissError"] = listOf(Node.Text("The card could not be dismissed."))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(373) {
+private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
+    m["common.guideChanged"] = listOf(Node.Text("✓ Changed"))
+    m["common.guideSentAgain"] = listOf(Node.Text("✓ Sent again"))
+    m["common.guideChangeSetting"] = listOf(Node.Text("Change a setting"))
+    m["common.guideResendLast"] = listOf(Node.Text("Re-send the last message"))
+    m["common.guideProposed"] = listOf(Node.Text("Proposed by the guide"))
+    m["common.guideReason"] = listOf(Node.Text("The guide's reason: "), Node.Arg("reason"))
+    m["common.guideResend"] = listOf(Node.Text("Re-send"))
+    m["common.guideDismissed"] = listOf(Node.Text("Dismissed. Nothing was changed."))
+    m["common.guideSettingStale"] = listOf(Node.Text("This setting changed since it was proposed. Nothing was changed."))
+    m["common.guideResendStale"] = listOf(Node.Text("This card no longer applies. Nothing was sent."))
+    m["common.guideMachineOffline"] = listOf(Node.Arg("machine"), Node.Text(" is offline"))
+    m["common.guideMachineOfflineDetail"] = listOf(Node.Text("It can only be checked while it is connected. Start it, then try again."))
+    m["common.guideMachineOutdated"] = listOf(Node.Arg("machine"), Node.Text(" needs an update first"))
+    m["common.guideMachineOutdatedDetail"] = listOf(Node.Text("Its runner can't collect checks yet. It updates itself; try again in a few minutes."))
+    m["common.guideCollectError"] = listOf(Node.Arg("machine"), Node.Text(" could not be asked."))
+    m["common.guideCheckMachine"] = listOf(Node.Text("Check "), Node.Arg("machine"))
+    m["common.guideCheckMachineDesc"] = listOf(Node.Arg("machine"), Node.Text(" can collect these and show them to you first."))
+    m["common.guideChecksOn"] = listOf(Node.Text("Checks on "), Node.Arg("machine"))
+    m["common.guideCollectPrivacy"] = listOf(Node.Text("You see the result before anything is sent. Then it goes to the model this Orbit server uses."))
+    m["common.guideAsking"] = listOf(Node.Text("Asking…"))
+    m["common.guideCollect"] = listOf(Node.Text("Collect"))
+    m["common.guideLogLines"] = listOf(Node.Arg("label"), Node.Text(" · "), Node.Arg("count"), Node.Text(" lines"))
+    m["common.guideNoLines"] = listOf(Node.Text("No lines."))
+    m["common.guideNothingFound"] = listOf(Node.Text("Nothing found."))
+    m["common.guideHide"] = listOf(Node.Text("Hide"))
+    m["common.guideView"] = listOf(Node.Text("View"))
+    m["common.guideDiscardError"] = listOf(Node.Text("The checks could not be discarded."))
+    m["common.guideSendError"] = listOf(Node.Text("The checks could not be sent."))
+    m["common.guideCollecting"] = listOf(Node.Text("Collecting from "), Node.Arg("machine"), Node.Text("…"))
+    m["common.guideChecksSent"] = listOf(Node.Text("Sent to the guide from "), Node.Arg("machine"), Node.Text(" · "), Node.Arg("time"))
+    m["common.guideChecksCollected"] = listOf(Node.Text("Collected from "), Node.Arg("machine"), Node.Text(" · "), Node.Arg("time"))
+    m["common.guideDiscard"] = listOf(Node.Text("Discard"))
+    m["common.guideSendChecks"] = listOf(Node.Text("Send to the guide"))
+}
+
+internal val commonEn: Map<String, List<Node>> = buildMap(433) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
     putCommonEn3(this)
+    putCommonEn4(this)
 }
 
 private fun putCommonZhHans0(m: MutableMap<String, List<Node>>) {
@@ -1013,16 +1137,16 @@ private fun putCommonZhHans2(m: MutableMap<String, List<Node>>) {
     m["common.helpNavLanguage"] = listOf(Node.Text("语言"))
     m["common.helpNavArticleLanguageAria"] = listOf(Node.Text("文章语言"))
     m["common.helpHeroTitle"] = listOf(Node.Text("需要什么帮助？"))
-    m["common.helpHeroSubSignedIn"] = listOf(Node.Text("搜索指南，或向读过全部文档的助手提问。"))
-    m["common.helpHeroSubSignedOut"] = listOf(Node.Text("搜索使用指南。"))
-    m["common.helpAskButton"] = listOf(Node.Text("✦ 提问"))
+    m["common.helpHeroSubSignedIn"] = listOf(Node.Text("搜索文章，或询问已阅读这些文章的向导。"))
+    m["common.helpHeroSubSignedOut"] = listOf(Node.Text("搜索文章。"))
+    m["common.helpAskButton"] = listOf(Node.Text("✦ 询问向导"))
     m["common.helpBrowseByTopic"] = listOf(Node.Text("按主题浏览"))
     m["common.helpArticleCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 篇文章")), "other" to listOf(Node.Arg("count"), Node.Text(" 篇文章")))))
     m["common.helpCommonProblems"] = listOf(Node.Text("常见问题"))
     m["common.helpSearchPlaceholder"] = listOf(Node.Text("搜索帮助"))
     m["common.helpSearchResultsAria"] = listOf(Node.Text("搜索结果"))
-    m["common.helpAskQuery"] = listOf(Node.Text("提问“"), Node.Arg("query"), Node.Text("”"))
-    m["common.helpAskQueryHint"] = listOf(Node.Text("由读过这些文章的助手为你解答。"))
+    m["common.helpAskQuery"] = listOf(Node.Text("询问向导“"), Node.Arg("query"), Node.Text("”"))
+    m["common.helpAskQueryHint"] = listOf(Node.Text("向导会读取文章及你的账号信息并回答。"))
     m["common.helpGetStartedTitle"] = listOf(Node.Text("快速开始"))
     m["common.helpGetStartedDone"] = listOf(Node.Text("已完成全部配置"))
     m["common.helpGetStartedProgress"] = listOf(Node.Text("快速开始 · 已完成 "), Node.Arg("done"), Node.Text(" / "), Node.Arg("total"))
@@ -1085,8 +1209,8 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.helpLearnMore"] = listOf(Node.Text("了解更多 →"))
     m["common.helpCopy"] = listOf(Node.Text("复制"))
     m["common.helpCopied"] = listOf(Node.Text("已复制"))
-    m["common.helpQuestionsSub"] = listOf(Node.Text("你发起过的所有智能问答。"))
-    m["common.helpQuestionsEmpty"] = listOf(Node.Text("你还没有提过问题。点击“提问”，或在 Orbit 任意页面按 ? 键开始。"))
+    m["common.helpQuestionsSub"] = listOf(Node.Text("你与向导发起的所有对话。"))
+    m["common.helpQuestionsEmpty"] = listOf(Node.Text("你还没有向向导提问。"))
     m["common.helpOutcomeAnswered"] = listOf(Node.Text("已回答"))
     m["common.helpOutcomeWorking"] = listOf(Node.Text("回答中"))
     m["common.helpOutcomeFailed"] = listOf(Node.Text("未完成"))
@@ -1094,12 +1218,12 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskedToday"] = listOf(Node.Text("今天 "), Node.Arg("time"))
     m["common.helpQuestionSentTo"] = listOf(Node.Text("已发给 "), Node.Arg("name"))
     m["common.helpQuestionFrom"] = listOf(Node.Text("来自 "), Node.Arg("origin"))
-    m["common.helpAskHeroTitle"] = listOf(Node.Text("向 Orbit 提问"))
-    m["common.helpAskHeroDesc"] = listOf(Node.Text("回答基于帮助文章以及 Orbit 在你账号中可见的状态。除非你点击按钮，否则不会做任何改动。"))
+    m["common.helpAskHeroTitle"] = listOf(Node.Text("我能帮你做什么？"))
+    m["common.helpAskHeroDesc"] = listOf(Node.Text("我可以和你一起完成设置，或找出问题所在。我会读取你的账号状态和帮助中心，只有经过你批准才会进行更改。"))
     m["common.helpAskSuggestionsAria"] = listOf(Node.Text("推荐问题"))
-    m["common.helpAskPlaceholder"] = listOf(Node.Text("输入你的问题"))
+    m["common.helpAskPlaceholder"] = listOf(Node.Text("询问向导"))
     m["common.helpAskFollowUpPlaceholder"] = listOf(Node.Text("继续追问"))
-    m["common.helpAskReadOnly"] = listOf(Node.Text("只读"))
+    m["common.helpAskReadOnly"] = listOf(Node.Text("只读 · 更改前会询问"))
     m["common.helpAskSendAria"] = listOf(Node.Text("发送"))
     m["common.helpAskRemoveChipAria"] = listOf(Node.Text("移除 "), Node.Arg("label"))
     m["common.helpAskArticleChip"] = listOf(Node.Text("文章："), Node.Arg("title"))
@@ -1119,7 +1243,7 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskErrorMeanQ"] = listOf(Node.Text("“"), Node.Arg("title"), Node.Text("”是什么意思？"))
     m["common.helpAskHowDoIQ"] = listOf(Node.Text("如何"), Node.Arg("action"), Node.Text("？"))
     m["common.helpStuckTitle"] = listOf(Node.Text("还没解决？"))
-    m["common.helpStuckSub"] = listOf(Node.Text("告诉它哪里还有问题让它再试一次，或转交给人工处理。"))
+    m["common.helpStuckSub"] = listOf(Node.Text("说说还有什么问题，向导会再次尝试，也可以交给真人处理。"))
     m["common.helpStuckRetry"] = listOf(Node.Text("告诉它哪里还有问题"))
     m["common.helpStuckAskAdmin"] = listOf(Node.Text("联系管理员"))
     m["common.helpStuckSentToAdmin"] = listOf(Node.Text("已发送给 "), Node.Arg("name"), Node.Text("，已加入对方的任务列表。"))
@@ -1154,11 +1278,75 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.sharedWithMeHours"] = listOf(Node.Arg("count"), Node.Text("小时"))
     m["common.sharedWithMeDays"] = listOf(Node.Arg("count"), Node.Text("天"))
     m["common.openInSafari"] = listOf(Node.Text("在 Safari 中打开"))
+    m["common.helpAskGreeting"] = listOf(Node.Text("你好，"), Node.Arg("name"), Node.Text("。我能帮你做什么？"))
+    m["common.helpAskClassifiedCause"] = listOf(Node.Text("已识别原因 · "), Node.Arg("cause"))
+    m["common.helpAskUnclassifiedCause"] = listOf(Node.Text("原因尚未识别"))
+    m["common.helpQuestionsEmptyHint"] = listOf(Node.Text("点击“询问向导”，或 Orbit 中头像旁的 ✦。"))
+    m["common.helpNoArticlesMatch"] = listOf(Node.Text("没有匹配的文章"))
+    m["common.guideTitle"] = listOf(Node.Text("向导"))
+    m["common.guideWhy"] = listOf(Node.Text("✦ 为什么？"))
+    m["common.guideNewConversation"] = listOf(Node.Text("新对话"))
+    m["common.guideHistory"] = listOf(Node.Text("历史对话"))
+    m["common.guideClose"] = listOf(Node.Text("关闭向导"))
+    m["common.guideReadingArticle"] = listOf(Node.Text("正在阅读帮助文章…"))
+    m["common.guideLookingForArticle"] = listOf(Node.Text("在找帮助文章？"))
+    m["common.guideHelpCenterLink"] = listOf(Node.Text("帮助中心 ›"))
+    m["common.guideNoConversations"] = listOf(Node.Text("还没有对话。"))
+    m["common.guideStillNotSure"] = listOf(Node.Text("仍然不确定该怎么做？"))
+    m["common.guideAskAbout"] = listOf(Node.Text("✦ 向向导询问此事"))
+    m["common.guideObjectSession"] = listOf(Node.Text("会话"))
+    m["common.guideObjectMachine"] = listOf(Node.Text("机器"))
+    m["common.guideObjectEngine"] = listOf(Node.Text("引擎"))
+    m["common.guideObjectAccount"] = listOf(Node.Text("账号"))
+    m["common.guideObjectCandidate"] = listOf(Node.Text("合并候选项"))
+    m["common.guideObjectToken"] = listOf(Node.Text("令牌"))
+    m["common.guideObjectEnrollment"] = listOf(Node.Text("注册"))
+    m["common.guideCopied"] = listOf(Node.Text("已复制"))
+    m["common.guideCopyCommand"] = listOf(Node.Text("复制命令"))
+    m["common.guideApproveError"] = listOf(Node.Text("无法批准此卡片。"))
+    m["common.guideDismissError"] = listOf(Node.Text("无法关闭此卡片。"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(373) {
+private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
+    m["common.guideChanged"] = listOf(Node.Text("✓ 已更改"))
+    m["common.guideSentAgain"] = listOf(Node.Text("✓ 已重新发送"))
+    m["common.guideChangeSetting"] = listOf(Node.Text("更改设置"))
+    m["common.guideResendLast"] = listOf(Node.Text("重新发送上一条消息"))
+    m["common.guideProposed"] = listOf(Node.Text("向导提出的建议"))
+    m["common.guideReason"] = listOf(Node.Text("向导的理由："), Node.Arg("reason"))
+    m["common.guideResend"] = listOf(Node.Text("重新发送"))
+    m["common.guideDismissed"] = listOf(Node.Text("已关闭。未进行任何更改。"))
+    m["common.guideSettingStale"] = listOf(Node.Text("提出建议后此设置已更改。未进行任何更改。"))
+    m["common.guideResendStale"] = listOf(Node.Text("此卡片已不再适用。未发送任何内容。"))
+    m["common.guideMachineOffline"] = listOf(Node.Arg("machine"), Node.Text(" 已离线"))
+    m["common.guideMachineOfflineDetail"] = listOf(Node.Text("只能在机器连接时进行检查。请启动机器后重试。"))
+    m["common.guideMachineOutdated"] = listOf(Node.Arg("machine"), Node.Text(" 需要先更新"))
+    m["common.guideMachineOutdatedDetail"] = listOf(Node.Text("该机器的运行器尚无法收集检查结果。它会自动更新，请几分钟后重试。"))
+    m["common.guideCollectError"] = listOf(Node.Text("无法请求 "), Node.Arg("machine"), Node.Text("。"))
+    m["common.guideCheckMachine"] = listOf(Node.Text("检查 "), Node.Arg("machine"))
+    m["common.guideCheckMachineDesc"] = listOf(Node.Arg("machine"), Node.Text(" 可以收集这些信息并先显示给你。"))
+    m["common.guideChecksOn"] = listOf(Node.Arg("machine"), Node.Text(" 上的检查"))
+    m["common.guideCollectPrivacy"] = listOf(Node.Text("发送前你可以先查看结果，随后结果会发给此 Orbit 服务器使用的模型。"))
+    m["common.guideAsking"] = listOf(Node.Text("正在请求…"))
+    m["common.guideCollect"] = listOf(Node.Text("收集"))
+    m["common.guideLogLines"] = listOf(Node.Arg("label"), Node.Text(" · "), Node.Arg("count"), Node.Text(" 行"))
+    m["common.guideNoLines"] = listOf(Node.Text("没有日志行。"))
+    m["common.guideNothingFound"] = listOf(Node.Text("没有找到内容。"))
+    m["common.guideHide"] = listOf(Node.Text("隐藏"))
+    m["common.guideView"] = listOf(Node.Text("查看"))
+    m["common.guideDiscardError"] = listOf(Node.Text("无法丢弃检查结果。"))
+    m["common.guideSendError"] = listOf(Node.Text("无法发送检查结果。"))
+    m["common.guideCollecting"] = listOf(Node.Text("正在从 "), Node.Arg("machine"), Node.Text(" 收集…"))
+    m["common.guideChecksSent"] = listOf(Node.Text("已将 "), Node.Arg("machine"), Node.Text(" 的检查结果发送给向导 · "), Node.Arg("time"))
+    m["common.guideChecksCollected"] = listOf(Node.Text("已从 "), Node.Arg("machine"), Node.Text(" 收集 · "), Node.Arg("time"))
+    m["common.guideDiscard"] = listOf(Node.Text("丢弃"))
+    m["common.guideSendChecks"] = listOf(Node.Text("发送给向导"))
+}
+
+internal val commonZhHans: Map<String, List<Node>> = buildMap(433) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)
     putCommonZhHans3(this)
+    putCommonZhHans4(this)
 }

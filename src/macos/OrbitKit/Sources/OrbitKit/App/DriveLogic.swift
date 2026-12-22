@@ -559,10 +559,10 @@ public enum DriveLogic {
     }
 
     /// The Trash header: "23 items · 2.6 GB".
-    public static func trashSummary(_ groups: [DriveTrashGroup], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func trashSummary(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
-        return "\(items(count, l10n: l10n)) · \(formatSize(bytes))"
+        return "\(items(count, l10n: l10n)) · \(size(bytes))"
     }
 
     public static func trashEmpty(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Drive.trashEmptyPeriod) }
@@ -583,12 +583,12 @@ public enum DriveLogic {
     }
 
     /// The question before Empty Trash.
-    public static func emptyTrashMessage(_ groups: [DriveTrashGroup], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func emptyTrashMessage(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
         return l10n.t(OrbitL10n.Drive.emptyTrashMessage, [
             "items": .text(items(count, l10n: l10n)),
-            "size": .text(formatSize(bytes)),
+            "size": .text(size(bytes)),
         ])
     }
 
@@ -614,21 +614,6 @@ public enum DriveLogic {
 
     // MARK: Storage (D13, D19)
 
-    /// One bar of the Storage total, by what it holds.
-    public struct StorageBar: Equatable, Sendable {
-        public let drive: Double
-        public let trash: Double
-        public let other: Double
-    }
-
-    /// The total's bar: the drive's live files, its Trash, and everything else, as fractions of the account's total.
-    public static func storageBar(_ usage: DriveUsage) -> StorageBar {
-        let total = Double(max(usage.totalBytes, 1))
-        let trash = Double(min(usage.trashBytes, usage.driveBytes))
-        return StorageBar(drive: Double(usage.driveBytes) / total - trash / total,
-                          trash: trash / total, other: Double(usage.otherBytes) / total)
-    }
-
     /// Storage's sizes in binary units, as the web's Storage page writes them (`formatBinarySize`; docs/mocks/drive-account-quota/
     /// 02-storage, D1 A): "52.1 GiB", "50 GiB", "300 MiB": one decimal under 100, none above.
     public static func storageSize(_ bytes: Int) -> String {
@@ -650,9 +635,8 @@ public enum DriveLogic {
     /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash.
     public static func storageLegend(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         [
-            l10n.t(OrbitL10n.Settings.storageLegendFilesShort, ["size": .text(storageSize(max(0, usage.driveBytes - usage.trashBytes)))]),
+            l10n.t(OrbitL10n.Settings.storageLegendFilesShort, ["size": .text(filesSize(usage))]),
             l10n.t(OrbitL10n.Settings.storageLegendTrash, ["size": .text(storageSize(usage.trashBytes))]),
-            l10n.t(OrbitL10n.Settings.storageLegendOtherShort, ["size": .text(storageSize(usage.otherBytes))]),
         ]
     }
 
@@ -687,15 +671,6 @@ public enum DriveLogic {
         }
         if used >= quota { return l10n.t(OrbitL10n.Settings.storageStoreFull) }
         return l10n.t(OrbitL10n.Settings.storageStoreNear, ["percent": .number(used * 100 / quota)])
-    }
-
-    /// Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited.
-    public static func storedValue(_ usage: StorageUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let countText = l10n.t(OrbitL10n.Settings.storageFilesCount, [
-            "count": .number(usage.fileCount),
-            "formatted": .text(l10n.formatNumber(Double(usage.fileCount))),
-        ])
-        return "\(storageSize(usage.totalBytes)) · \(countText)"
     }
 
     /// The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is,
@@ -737,32 +712,6 @@ public enum DriveLogic {
     public static func drive(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.storageDrive) }
     public static var drive: String { drive(OrbitL10n(.en)) }
     public static var everythingElse: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageEverythingElse) }
-    public static var everythingElseNote: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageEverythingElseShort) }
-
-    /// Everything else's detail: with a Drive quota it says it is not limited, so no one reads the total against the limit.
-    public static func everythingElseDetail(_ usage: DriveUsage?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        usage?.quotaBytes == nil
-            ? l10n.t(OrbitL10n.Settings.storageEverythingElseShort)
-            : l10n.t(OrbitL10n.Settings.storageEverythingElseNotLimited)
-    }
-
-    /// "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift).
-    public static func weekLabel(_ weekStart: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let parts = weekStart.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, (1...12).contains(parts[1]) else {
-            return l10n.t(OrbitL10n.Drive.weekOf, ["date": .text(weekStart)])
-        }
-        if l10n.language == .en {
-            let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-            return l10n.t(OrbitL10n.Drive.weekOf, ["date": .text("\(months[parts[1] - 1]) \(parts[2])")])
-        }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        if let d = cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) {
-            return l10n.t(OrbitL10n.Drive.weekOf, ["date": .text(l10n.formatDate(d, template: "MMMd", timeZone: cal.timeZone))])
-        }
-        return l10n.t(OrbitL10n.Drive.weekOf, ["date": .text(weekStart)])
-    }
 
     // MARK: uploads popover (board 03-mac frame 4, 01-ios frames 16-18)
 

@@ -317,7 +317,7 @@ struct ScheduledChatDetail: View {
                     // The same card as the Wiki's and Drive's (`WikiChatSideCard`), filling the detail column.
                     WikiChatSideCard(chat: chat, scope: ScheduledChatLogic.scope)
                         .accessibilityIdentifier("scheduled-chat-panel")
-                } else if let column = app.scheduled?.column {
+                } else if let column = app.selectedScheduleColumn {
                     // A row's page, which a phone pushes (docs/mocks/schedule-run-session-ios, "Elsewhere 1"). The list
                     // beside it presents the sheets.
                     NavigationStack { ScheduleColumnPage(column: column, presents: false) }

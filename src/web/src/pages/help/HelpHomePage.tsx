@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircleFilled, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { HELP_CATEGORIES, type HelpMatch, type HelpSearchHit } from '@orbit/shared';
+import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { getStartedSteps, type GetStartedAccount } from '../../lib/help/getStarted';
 import { helpCategoryBlurb, helpCategoryTitle } from '../../lib/help/helpContent';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery, helpSearchQuery } from '../../lib/help/helpQueries';
-import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { buildHelpFaqJsonLd, HELP_FAQ, serializeJsonLd } from '../../lib/homeSeo';
 import { englishTranslator, useLocale } from '../../lib/locale';
@@ -30,7 +31,7 @@ export const CATEGORY_BLURB: Record<(typeof HELP_CATEGORIES)[number]['slug'], st
 export const GET_STARTED_HIDDEN_KEY = 'orbit.help.getStartedHidden';
 
 /**
- * /help (docs/mocks/help-center board 01 §3): a search across the articles with Ask beside it, the Get started
+ * /help (docs/mocks/help-center board 01 §3): a search across the articles with the guide beside it, the Get started
  * checklist ticked from what the account really has, the categories as cards with their article counts, and
  * the articles marked common. Signed out it is the search, the topics and the common problems.
  */
@@ -40,6 +41,9 @@ export function HelpHomePage() {
   const { language } = useHelpLanguage();
   const index = useQuery(helpIndexQuery(language));
   const { signedIn, checklist } = useHelpAccount({ checklist: true });
+  const guide = useGuide();
+  // The guide is offered signed in, on a server that has one (lib/guideSwitch).
+  const askable = useGuideAvailable() && signedIn;
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const articles = index.data?.articles ?? [];
@@ -48,18 +52,18 @@ export function HelpHomePage() {
     <div className="help-column">
       <section className="help-hero">
         <h1>{t('common.helpHeroTitle')}</h1>
-        <p className="help-sub">{signedIn ? t('common.helpHeroSubSignedIn') : t('common.helpHeroSubSignedOut')}</p>
+        <p className="help-sub">{t(askable ? 'common.helpHeroSubSignedIn' : 'common.helpHeroSubSignedOut')}</p>
         <div className="help-search-row">
           <SearchBox query={query} onQuery={setQuery} />
-          {signedIn && (
-            <button type="button" className="help-ask" onClick={() => openHelpDrawer({ tab: 'ask', query: query.trim() || null })}>
+          {askable && (
+            <button type="button" className="help-ask" onClick={() => guide.openGuide({ query: query.trim() || null })}>
               {t('common.helpAskButton')}
             </button>
           )}
         </div>
       </section>
       {searching ? (
-        <SearchResults query={query.trim()} signedIn={signedIn} />
+        <SearchResults query={query.trim()} askable={askable} />
       ) : (
         <>
           {signedIn && <GetStarted account={checklist} />}
@@ -155,10 +159,11 @@ function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => 
   );
 }
 
-/** The results as the reader types, a moment after they stop. */
-function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }) {
+/** The results as the reader types, a moment after they stop, and where there is a guide, it offered the same words. */
+function SearchResults({ query, askable }: { query: string; askable: boolean }) {
   const { t } = useLocale();
   const { language } = useHelpLanguage();
+  const guide = useGuide();
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(query), 200);
@@ -170,7 +175,7 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
     <section className="help-section" aria-label={t('common.helpSearchResultsAria')}>
       {search.isSuccess && (
         <div className="help-count">
-          {t('common.helpArticleCount', { count: hits.length })}
+          {hits.length === 0 ? t('common.helpNoArticlesMatch') : t('common.helpArticleCount', { count: hits.length })}
         </div>
       )}
       <div className="help-results">
@@ -185,8 +190,8 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
             </span>
           </Link>
         ))}
-        {signedIn && (
-          <button type="button" className="help-result help-result--ask" onClick={() => openHelpDrawer({ tab: 'ask', query })}>
+        {askable && (
+          <button type="button" className="help-result help-result--ask" onClick={() => guide.openGuide({ query })}>
             <span className="help-result-title">{t('common.helpAskQuery', { query })}</span>
             <span className="help-result-snippet">{t('common.helpAskQueryHint')}</span>
           </button>

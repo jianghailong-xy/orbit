@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CloseOutlined, ExclamationOutlined, FileTextOutlined, SearchOutlined, StarOutlined } from '@ant-design/icons';
+import { CloseOutlined, ExclamationOutlined, FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import type { HelpArticleMeta, HelpMatch } from '@orbit/shared';
+import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { useHelpDrawer } from '../../lib/helpDrawer';
 import { forThisPage, getStartedArticles, highlightPieces, routeLabel } from '../../lib/help/drawerArticles';
 import { articleMeta, helpCategoryTitle } from '../../lib/help/helpContent';
@@ -13,6 +15,7 @@ import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
 import { useLocale } from '../../lib/locale';
 import { Spinner } from '../ui/Spinner';
+import { AskTheGuideAbout } from '../GuidePanel';
 import { HelpMarkdown } from './HelpMarkdown';
 
 /** How long typing has to pause before the search is sent. */
@@ -131,10 +134,12 @@ function Highlighted({ text, matches }: { text: string; matches: readonly HelpMa
   );
 }
 
-/** The search's hits with their matches marked, and always last, Ask "<query>". */
+/** The search's hits with their matches marked, and always last, the guide offered the same words (board 04 ⑤). */
 function SearchResults({ query }: { query: string }) {
   const { t } = useLocale();
   const help = useHelpDrawer();
+  const guide = useGuide();
+  const guideAvailable = useGuideAvailable();
   const { language } = useHelpLanguage();
   const search = useQuery(helpSearchQuery(query, language));
   const hits = search.data?.hits ?? [];
@@ -143,7 +148,7 @@ function SearchResults({ query }: { query: string }) {
       {search.isPending ? (
         <Spinner className="help-pane-loading" aria-busy="true" />
       ) : (
-        <h3 className="help-group">{t('common.helpArticleCount', { count: hits.length })}</h3>
+        <h3 className="help-group">{hits.length === 0 ? t('common.helpNoArticlesMatch') : t('common.helpArticleCount', { count: hits.length })}</h3>
       )}
       {hits.length > 0 && (
         <ul className="help-drawer-list">
@@ -162,23 +167,22 @@ function SearchResults({ query }: { query: string }) {
           ))}
         </ul>
       )}
-      <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => help.openHelp({ tab: 'ask', query })}>
-        <span className="help-art-icon brand" aria-hidden>
-          <StarOutlined />
+      {guideAvailable && <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
+        <span className="help-art-icon guide" aria-hidden>
+          ✦
         </span>
         <span className="help-art-text">
           <span className="help-art-title">{t('common.helpAskQuery', { query })}</span>
           <span className="help-art-summary">{t('common.helpAskQueryHint')}</span>
         </span>
-      </button>
+      </button>}
     </section>
   );
 }
 
-/** One article read in the drawer: breadcrumb, title, read time and date, the body, Did this help? and Ask instead. */
+/** One article read in the drawer: breadcrumb, title, read time and date, the body, Did this help? and the guide. */
 function DrawerArticle({ slug }: { slug: string }) {
   const { t, resolved } = useLocale();
-  const help = useHelpDrawer();
   const { language } = useHelpLanguage();
   const article = useQuery(helpArticleQuery(slug, language));
   const { links } = useHelpAccount();
@@ -212,10 +216,8 @@ function DrawerArticle({ slug }: { slug: string }) {
         <button type="button" className="help-helpful-button" data-answer="no" aria-pressed={vote === 'no'} onClick={() => choose('no')}>
           {t('common.helpNo')}
         </button>
-        <button type="button" className="help-drawer-link help-ask-instead" onClick={() => help.openHelp({ tab: 'ask' })}>
-          {t('common.helpDrawerAskInstead')}
-        </button>
       </div>
+      <AskTheGuideAbout slug={slug} />
     </article>
   );
 }

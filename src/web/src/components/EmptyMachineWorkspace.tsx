@@ -1,3 +1,4 @@
+import { GuideSession } from './help/HelpLearnMore';
 import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -59,11 +60,13 @@ export function EmptyMachineWorkspace({ workspace, session }: {
       {session ? <>
         <Link to={'/workspaces/' + encodeId(workspace.id)}>{t('sessions.consoleAllConversations')}</Link>
         {history.hasNextPage && <Button loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>{t('projects.machineLoadEarlier')}</Button>}
-        <TranslationCtx.Provider value={translationActions}>
-          <QuestionTranslationsCtx.Provider value={questionTranslations}>
-            <SubagentRunsCtx.Provider value={runs}><Transcript events={events} /></SubagentRunsCtx.Provider>
-          </QuestionTranslationsCtx.Provider>
-        </TranslationCtx.Provider>
+        <GuideSession.Provider value={session.id}>
+          <TranslationCtx.Provider value={translationActions}>
+            <QuestionTranslationsCtx.Provider value={questionTranslations}>
+              <SubagentRunsCtx.Provider value={runs}><Transcript events={events} /></SubagentRunsCtx.Provider>
+            </QuestionTranslationsCtx.Provider>
+          </TranslationCtx.Provider>
+        </GuideSession.Provider>
       </> : <SettingsCard>{list.data?.map(row => <SettingsRow key={row.id}
         title={<Link to={'/sessions/' + encodeId(row.id)}>{row.title || t('settings.secretsUntitledSession')}</Link>} description={t('projects.machinePreviousSession')} />)}</SettingsCard>}
       {(history.error || list.error) && <p role="alert">{(history.error || list.error)?.message}</p>}
