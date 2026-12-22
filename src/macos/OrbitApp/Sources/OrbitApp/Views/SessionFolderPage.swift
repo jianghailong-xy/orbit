@@ -21,6 +21,9 @@ import OrbitKit
 /// the one state it reports for the sessions inside it. How many there are is read, not drawn.
 struct SessionFolderRowView: View {
     @Environment(\.folderRowHovered) private var folderRowHovered
+    #if os(macOS)
+    @Environment(\.folderRowSurface) private var ring
+    #endif
     private let name: String
     private let sessionCount: Int
     private let status: WorkspaceNavigationStatus
@@ -60,11 +63,10 @@ struct SessionFolderRowView: View {
                         .scaleEffect(0.65)
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(Color.indigo))
-                        .overlay(Circle().stroke(folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase, lineWidth: 1.5))
+                        .overlay(Circle().stroke(ring, lineWidth: 1.5))
                         .offset(x: 7, y: -6)
                 }
                 if status == .running {
-                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 6, height: 6)
@@ -73,7 +75,6 @@ struct SessionFolderRowView: View {
                 } else if waiting > 0 || queued {
                     // A full runner holds a session here, or any other turn is queued, and nothing runs: web's
                     // `.session-folder-waiting` clock, in the running dot's corner (board queue-on-folder-and-workspace).
-                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Image(systemName: "clock")
                         .font(.orbitMicroLabel.weight(.semibold))
                         .scaleEffect(0.8)
@@ -304,6 +305,18 @@ extension View {
 }
 
 #if os(macOS)
+private struct FolderRowSurfaceKey: EnvironmentKey {
+    static let defaultValue: Color = OrbitTokens.Palette.bgBase
+}
+
+extension EnvironmentValues {
+    /// What a folder row is filled with, which the ring around its icon's marks blends into (web `--row-bg`).
+    var folderRowSurface: Color {
+        get { self[FolderRowSurfaceKey.self] }
+        set { self[FolderRowSurfaceKey.self] = newValue }
+    }
+}
+
 private struct MacFolderRowHighlight: ViewModifier {
     @Environment(AppModel.self) private var app
     let folder: SessionFolder
@@ -329,9 +342,15 @@ private struct MacFolderRowHighlight: ViewModifier {
         return app.session(id: id)?.folderId == folder.id
     }
 
+    private var surface: Color {
+        if holdsOpenSession { return lit ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint }
+        return lit ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+    }
+
     func body(content: Content) -> some View {
         content
             .environment(\.folderRowHovered, lit)
+            .environment(\.folderRowSurface, surface)
             .overlay(alignment: .leading) {
                 if let onToggle {
                     toggle(onToggle).padding(.leading, OrbitTextScale.points(4))
