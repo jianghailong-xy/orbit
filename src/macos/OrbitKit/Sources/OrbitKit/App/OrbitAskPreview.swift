@@ -36,6 +36,15 @@ public struct DagApprovalPreview: Equatable, Sendable {
     public let cycle: [String]
     public let edgesBefore: Int
     public let edgesAfter: Int
+    /// Tasks whose state the restructure changes, drawn on the Mac's card as on web's.
+    public var changes: [DagStateChange] = []
+}
+
+/// One task a restructure moves from one state to another.
+public struct DagStateChange: Equatable, Sendable {
+    public let title: String
+    public let from: String
+    public let to: String
 }
 
 /// One task in the window the card was given, with the wiring needed to show the batch's shape.
@@ -550,6 +559,13 @@ public extension Approvals {
         if case .array(let raw)? = p["cycle"] {
             cycle = raw.compactMap { $0["title"]?.stringValue }
         }
+        var changes: [DagStateChange] = []
+        if case .array(let raw)? = p["changes"] {
+            changes = raw.map {
+                DagStateChange(title: $0["title"]?.stringValue ?? $0["taskId"]?.stringValue ?? "",
+                               from: $0["from"]?.stringValue ?? "", to: $0["to"]?.stringValue ?? "")
+            }
+        }
         return DagApprovalPreview(
             listTitle: p["listTitle"]?.stringValue ?? "this list",
             note: input["note"]?.stringValue ?? "",
@@ -559,7 +575,8 @@ public extension Approvals {
             ops: ops,
             cycle: cycle,
             edgesBefore: p["edgesBefore"]?.intValue ?? 0,
-            edgesAfter: p["edgesAfter"]?.intValue ?? 0)
+            edgesAfter: p["edgesAfter"]?.intValue ?? 0,
+            changes: changes)
     }
 
     /// The `tasks` array of a batch, from wherever it appears.
