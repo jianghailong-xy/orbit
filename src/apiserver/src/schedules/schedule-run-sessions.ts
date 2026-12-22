@@ -27,6 +27,7 @@ export class SessionsScheduleRunPort implements ScheduleRunSessionPort {
       },
       {
         id: input.sessionId,
+        requestedById: input.requestedById,
         runSource: SessionRunSource.SCHEDULE,
         scheduleRunId: input.scheduleRunId,
         // Not a person's conversation: it must not become the workspace default (workspace-provider.ts).

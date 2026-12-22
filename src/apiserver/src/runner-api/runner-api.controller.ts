@@ -698,6 +698,7 @@ import {
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -4977,7 +4978,7 @@ export class RunnerApiController {
         },
         // The account-level permission default and orchestration switch, which replaced the
         // per-workspace ones.
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...WORK_PREFERENCES,
       },
     });
     // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
@@ -5198,7 +5199,7 @@ export class RunnerApiController {
       const provider = exec.provider;
       // The model as the runner is handed it (an OpenCode session on a key names it OpenCode's way).
       const runnerModel = exec.runnerModel ?? exec.model;
-      const permissionMode = resolvePermissionMode(s.permissionMode, s.owner.user);
+      const permissionMode = resolvePermissionMode(s.permissionMode, preferencesHolderOf(s));
       const runtime = reclaimRuntimeIds({
         provider,
         sessionId: s.id,
@@ -5261,7 +5262,7 @@ export class RunnerApiController {
           fastModeAvailable(provider, runnerModel, s.assignedRunner?.modelCatalog as RunnerModelCatalog | null),
         // cf. the claim path: a reclaimed engine is spawned again, so it is asked again.
         promptSuggestions: claimPromptSuggestions({
-          owner: s.owner.user,
+          owner: preferencesHolderOf(s),
           provider,
           runSource: s.runSource,
           spawnDepth: s.spawnDepth,
@@ -5291,7 +5292,7 @@ export class RunnerApiController {
         s.cancelRequestedAt === null &&
         isHeld(s) &&
         workspace?.deletedAt === null &&
-        orchestrationEnabled(s.owner.user);
+        orchestrationEnabled(preferencesHolderOf(s));
       // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
       const status = legacySessionStatus(s);
       out.push({
@@ -6890,7 +6891,7 @@ export class RunnerApiController {
             // instruction text is delivered, and so is part of the context key — read here and in
             // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, owner: { select: { user: { select: { preferences: true } } } } },
+              select: { id: true, ...WORK_PREFERENCES },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -7004,6 +7005,7 @@ export class RunnerApiController {
               (await this.references.expand(sessionContext.ownerId, content, {
                 byOwner,
                 sessionId,
+                turnId: t.id,
                 runnerId: sessionContext.assignedRunnerId,
               })) ?? content;
           }
@@ -7155,11 +7157,13 @@ export class RunnerApiController {
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
-              modelRoutingEnabled(sessionContext.coordinatorForProject?.owner.user ?? null),
+              modelRoutingEnabled(
+                sessionContext.coordinatorForProject && preferencesHolderOf(sessionContext.coordinatorForProject),
+              ),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
-            const { id: projectId, owner } = sessionContext.coordinatorForProject;
-            const modelRouting = modelRoutingEnabled(owner.user);
+            const { id: projectId } = sessionContext.coordinatorForProject;
+            const modelRouting = modelRoutingEnabled(preferencesHolderOf(sessionContext.coordinatorForProject));
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
@@ -7631,7 +7635,7 @@ export class RunnerApiController {
       const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
         ? sanitizeMachineWrite(input.machineAction, input, input.machineId)
         : sanitizeWorkspaceWrite(PublicIdPipe.forFields('runnerId').transform(input, { type: 'body' }));
-      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, runnerId: asker.runnerId }, toolName, input.agentId, write);
+      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, ...asker }, toolName, input.agentId, write);
       return writing as unknown as Prisma.InputJsonValue;
     }
     if (toolName !== RunnerApiController.taskCreateApprovalToolName) return input as Prisma.InputJsonValue;
@@ -8169,7 +8173,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, owner: { select: { user: { select: { preferences: true } } } } },
+            select: { id: true, ...WORK_PREFERENCES },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -8245,6 +8249,7 @@ export class RunnerApiController {
           leaseGeneration: true,
           coordinatorContextKey: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
@@ -8257,7 +8262,7 @@ export class RunnerApiController {
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              modelRoutingEnabled(current.coordinatorForProject.owner.user),
+              modelRoutingEnabled(preferencesHolderOf(current.coordinatorForProject)),
             )
           : null;
       const acknowledgedCoordinatorContextKey =

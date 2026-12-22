@@ -11,6 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { CreatorType } from '@prisma/client';
 import { PublicIdPipe } from '../common/public-id';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
@@ -23,6 +24,7 @@ import {
 } from './dto';
 import { TaskListsService } from './task-lists.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('task-lists')
@@ -38,9 +40,9 @@ export class TaskListsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   list(@CurrentUser() user: AuthUser) {
-    return this.taskLists.list(user.ownerId);
+    return this.taskLists.list(viewerOf(user));
   }
 
   /**
@@ -49,7 +51,7 @@ export class TaskListsController {
    */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -60,15 +62,15 @@ export class TaskListsController {
       throw new BadRequestException("tasks must be 'none' when set");
     }
     return mode === 'none'
-      ? this.taskLists.getHeader(user.ownerId, id)
-      : this.taskLists.get(user.ownerId, id);
+      ? this.taskLists.getHeader(viewerOf(user), id)
+      : this.taskLists.get(viewerOf(user), id);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Patch(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateTaskListDto) {
-    return this.taskLists.update(user.ownerId, id, dto);
+    return this.taskLists.update(user.ownerId, id, dto, { type: CreatorType.USER, id: user.actorId });
   }
 
   /**
@@ -79,13 +81,13 @@ export class TaskListsController {
    */
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post(':id/console')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   openConsole(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: OpenTaskListConsoleDto,
   ) {
-    return this.taskLists.console(user.ownerId, id, dto?.workspaceId);
+    return this.taskLists.console(user.ownerId, id, dto?.workspaceId, user.actorId);
   }
 
   /** This list's dispatch-policy history, newest first. */
@@ -102,14 +104,14 @@ export class TaskListsController {
    */
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post(':id/revisions/:version/restore')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restoreRevision(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('version', ParseIntPipe) version: number,
     @Body() dto: RestoreTaskListRevisionDto,
   ) {
-    return this.taskLists.restoreRevision(user.ownerId, id, version, dto?.note);
+    return this.taskLists.restoreRevision(user.ownerId, id, version, dto?.note, { type: CreatorType.USER, id: user.actorId });
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })

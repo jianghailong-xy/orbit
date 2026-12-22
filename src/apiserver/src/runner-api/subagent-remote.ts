@@ -47,6 +47,7 @@ import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspa
 import { stripNul } from './strip-nul';
 import { appliedDecision, attemptsOf, fallbackCandidates, noProviderMessage, TRIAL_HELD_REASON, trialSubject } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -462,7 +463,7 @@ export async function remoteSubagentExec(
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
-      engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { user: { select: { preferences: true } } } },
+      engine: true, provider: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES,
       scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
   });
@@ -520,7 +521,7 @@ export async function remoteSubagentExec(
   const runnerModel = resolved.runnerModel ?? resolved.model;
   const catalog = workspace.runner.modelCatalog;
   // R3: the mode the parent is actually running in.
-  const parentMode = runningPermissionMode(parent, parent.owner.user);
+  const parentMode = runningPermissionMode(parent, preferencesHolderOf(parent));
   const parentEngine = parent.engine ?? parent.provider ?? provider;
   // Never wider than the parent's mode (§5.3), judged on the engine the child runs on.
   const asked = !args.facts.readonly && args.facts.permissionMode
@@ -612,6 +613,8 @@ export async function planRemoteSubagent(
   tx: Prisma.TransactionClient,
   args: {
     ownerId: string;
+    /** `SubagentRouteArgs.responsibleId`, of the parent session. */
+    responsibleId: string | null;
     sessionId: string;
     /** The run id being opened, used to claim any due account-health trial (§6.5). */
     runId?: string;
@@ -646,6 +649,7 @@ export async function planRemoteSubagent(
   const named = args.dto.model?.trim() || null;
   const input = await subagentRouteInput(tx, {
     ownerId: args.ownerId,
+    responsibleId: args.responsibleId,
     workspaceId: ws.id,
     runnerId: ws.runnerId,
     // The definition's model is read on the parent's machine; the target routes on the caller's word alone.

@@ -187,14 +187,18 @@ export class FeishuTransport {
     private readonly outbound: FeishuOutbound,
   ) {}
 
-  /** Where the account's alerts go in Feishu, or null when they go nowhere there. Never throws. */
+  /**
+   * Where the account's alerts go in Feishu, or null when they go nowhere there. A team's go nowhere: the app's owner is
+   * not who the work waits on, and may not see it, until each member has an openId of their own (docs/team-design.md
+   * §8.2). Never throws.
+   */
   async target(ownerId: string): Promise<FeishuTarget | null> {
     try {
       const app = await this.prisma.feishuApp.findUnique({
         where: { ownerId },
-        select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true, alertsInFeishu: true },
+        select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true, alertsInFeishu: true, owner: { select: { kind: true } } },
       });
-      if (!app || !app.enabled || !app.ownerOpenId) return null;
+      if (!app || !app.enabled || !app.ownerOpenId || app.owner.kind === 'TEAM') return null;
       if (!(await this.apps.allowed())) return null;
       let appSecret: string;
       try {

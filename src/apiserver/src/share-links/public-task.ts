@@ -1,5 +1,6 @@
 import { CreatorType, Prisma } from '@prisma/client';
 import { SessionRunState } from '@orbit/shared';
+import { hiddenWork, NOBODY } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
 import { withSessionState } from '../sessions/session-state';
@@ -34,9 +35,10 @@ const RUN_SELECT = {
 
 const TASK_SELECT = {
   id: true,
-  // Read to decide things, never written out: whose workspaces sign its comments, and which of its
-  // dependencies share its project.
+  // Read to decide things, never written out: whose workspaces sign its comments, which of its
+  // dependencies share its project, and whether what else it names is a team's.
   ownerId: true,
+  owner: { select: { kind: true } },
   projectId: true,
   title: true,
   status: true,
@@ -158,6 +160,12 @@ export async function readPublicTask(
     title: t.title,
     status: t.status,
   });
+  // Filed elsewhere, the attempt that replaced it is a piece of work of its own, and in a team a visitor
+  // is told of one only when the whole team sees it (docs/team-design.md §7.1).
+  const replacedBy = task.supersededBy && (task.owner.kind !== 'TEAM' || inProject(task.supersededBy)
+    || (await hiddenWork(prisma, { ownerId: task.ownerId, people: [NOBODY] }, [task.supersededBy.id])).size === 0)
+    ? task.supersededBy
+    : null;
   const prerequisites = task.dependsOn.map((d) => d.dependsOnTask);
   const dependents = task.dependedOnBy.map((d) => d.task);
 
@@ -166,10 +174,10 @@ export async function readPublicTask(
     title: task.title,
     status: task.status,
     outcome: taskOutcome(task),
-    supersededBy: task.supersededBy
-      ? inScope(task.supersededBy)
-        ? { id: task.supersededBy.id, title: task.supersededBy.title }
-        : { title: task.supersededBy.title }
+    supersededBy: replacedBy
+      ? inScope(replacedBy)
+        ? { id: replacedBy.id, title: replacedBy.title }
+        : { title: replacedBy.title }
       : null,
     completionCriterion: task.completionCriterion,
     createdAt: task.createdAt,

@@ -172,7 +172,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       const me = await users.updatePreferences(user, await asSent(UpdatePreferencesDto, { optimizeFor }));
       assert.equal((me.preferences as { optimizeFor?: string }).optimizeFor, optimizeFor);
       const route = await planSubagentRoute(prisma as never, {
-        ownerId, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
+        ownerId, responsibleId: null, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
         dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size: 'M' },
       });
       assert.equal(route.optimizeFor, optimizeFor, 'routing reads the account preference');
@@ -243,7 +243,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       },
     });
     const plan = () => planSubagentRoute(prisma as never, {
-      ownerId, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
+      ownerId, responsibleId: null, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
       dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size: 'M' },
     });
     const row = async () => tierRows(await providersDoor.subagentTiers(user)).providers.find((entry) => entry.slug === slug);
@@ -356,7 +356,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     });
     await prisma.modelProvider.deleteMany({ where: { ownerId } });
     const plan = (size: 'S' | 'M' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
-      ownerId, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
+      ownerId, responsibleId: null, workspaceId: agent.id, runnerId, parent: { engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' },
       dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size },
     });
     const cursor = async () => tierRows(await providersDoor.subagentTiers(user)).providers.find((entry) => entry.slug === 'cursor')?.models;

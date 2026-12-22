@@ -11,6 +11,7 @@ import type {
   TaskIntegrationView,
 } from '@orbit/shared';
 import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
+import { everybodySeesSql } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchNameSql, hasWorkToLandSql, lineStartedSql, taskLandingSql } from './project-criterion-landing';
@@ -455,6 +456,14 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
   };
 }
 
+/**
+ * Whose the job or item `holder` is that another waits behind, for the sentence that names it to whoever sees the one
+ * waiting: nobody's, as another account's is, when it is of another project that not everybody in the account sees.
+ */
+export const blockerOwnerSql = (holder: string, waitingProject: Prisma.Sql): Prisma.Sql => Prisma.sql`(
+  SELECT bp."owner_id" FROM "project" bp
+   WHERE bp."id" = ${Prisma.raw(holder)}."project_id" AND (bp."id" = ${waitingProject} OR ${everybodySeesSql('project', 'bp')}))`;
+
 export async function readTaskIntegrationViews(
   prisma: Pick<PrismaService, '$queryRaw'>,
   ownerId: string,
@@ -635,7 +644,7 @@ export async function readTaskIntegrationViews(
       -- (WAITING_MAIN_SYNC) and names the generation that is resolving it, rather than reporting a
       -- queue that would take it on the next heartbeat and will not.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`${projectId}::uuid`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -658,7 +667,7 @@ export async function readTaskIntegrationViews(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`${projectId}::uuid`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE newest_job."state" = 'QUEUED'

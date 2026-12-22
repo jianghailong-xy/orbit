@@ -4104,7 +4104,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2354_landing_candidate_queued_by',
       // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
       // a judgment, a verification or an acceptance object, and it adds no trigger.
-      '2356_account_invite'],
+      '2356_account_invite',
+      // 2360 adds three columns to `session`, `task`, `project` and `schedule` (two nullable, one with a constant default)
+      // and one to `conversation_turn`, each person's a key to `user`, and a BEFORE INSERT trigger on the four that fills
+      // the two people. 2361 fills them on the rows there were, writing those two columns of `task` and nothing else of
+      // it: no status, no judgment column, no ledger table. 2362 puts one AFTER UPDATE trigger on each of the four, which
+      // only announces (pg_notify). None names or replaces a preserved trigger or function, so none is another writer of
+      // the DONE fence.
+      '2360_work_people',
+      '2361_work_people_backfill',
+      '2362_work_visibility_changed',
+      // 2363 drops one CHECK of the preserved ledger `task_legacy_evidence_import`: that the person who imported a comment
+      // is the task's owner, which in a team is no person. Its rows, columns, keys and append-only trigger are as they were.
+      '2363_legacy_evidence_importer'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -296,7 +296,8 @@ export async function decideSessionSource(
 /**
  * Row PF's input, or null for a task that was not forked. The forking session's title is read only
  * for SR18's sentence, and a session deleted since leaves the fork intact and the title unknown:
- * the task's own columns are the fact, and no foreign key ties them to that row.
+ * the task's own columns are the fact, and no foreign key ties them to that row. In a team the
+ * sentence says no title: it is kept on the run, whose readers may not see the session it names.
  */
 async function forkInput(
   prisma: PrismaService,
@@ -305,11 +306,11 @@ async function forkInput(
   if (task.forkSha == null || task.forkSessionId == null) return null;
   const forking = await prisma.session.findUnique({
     where: { id: task.forkSessionId },
-    select: { title: true },
+    select: { title: true, owner: { select: { kind: true } } },
   });
   return {
     sessionId: task.forkSessionId,
-    sessionTitle: forking?.title ?? null,
+    sessionTitle: forking?.owner?.kind === 'TEAM' ? null : forking?.title ?? null,
     sha: task.forkSha,
     includesUncommitted: task.forkIncludesUncommitted === true,
   };

@@ -11,6 +11,7 @@ import { actingSession } from '../wiki/wiki.controller';
 import { HelpAsk } from './help-ask';
 import { TeamRole } from '../auth/team-role';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskProbes } from './help-ask-probes';
 
@@ -46,7 +47,7 @@ function refuseActingSession(headers: Headers): void {
  * The help center's Ask, on the user door (docs/mocks/help-center board 02): asking, following up, reading an Ask, and
  * /help → Your questions. Answered by the server on its DeepSeek key (help-ask.ts). A personal access token asks with
  * sessions:write and reads with sessions:read, as it did when an Ask was a session; one confined to workspaces is
- * refused, as an Ask is in none.
+ * refused, as an Ask is in none. An Ask is the person's own, in whichever account they ask it (help-ask.ts).
  */
 @UseGuards(JwtAuthGuard)
 @Controller('help/ask')
@@ -56,36 +57,36 @@ export class HelpAskController {
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   // Typed, and carrying no id: HelpAsk reads it by hand all the same, as a client may send anything.
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody, @Req() request: { headers: Headers }): Promise<{ id: string }> {
-    return this.ask.create(user.ownerId, body, mayGetCards(user.credential, request.headers));
+    return this.ask.create(user.actorId, body, viewerOf(user), mayGetCards(user.credential, request.headers));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('conversations')
-  @Reads('ownerId')
+  @Reads('actorId')
   list(@CurrentUser() user: AuthUser): Promise<HelpAskList> {
-    return this.ask.list(user.ownerId);
+    return this.ask.list(user.actorId);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('actorId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskConversation> {
-    return this.ask.get(user.ownerId, id);
+    return this.ask.get(user.actorId, id);
   }
 
   /** A follow-up question in the same Ask. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/messages')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   followUp(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: HelpAskFollowUpBody,
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
-    return this.ask.followUp(user.ownerId, id, body, mayGetCards(user.credential, request.headers));
+    return this.ask.followUp(user.actorId, id, body, viewerOf(user), mayGetCards(user.credential, request.headers));
   }
 
   // ── Machine checks (docs/guide-in-ask-design.md §4.4, board 02 ②) ───────────────────────────────────────────────
@@ -97,7 +98,7 @@ export class HelpAskController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/checks')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   collectChecks(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -105,14 +106,14 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<GuideCheck> {
     refuseActingSession(request.headers);
-    return this.probes.collect(user.ownerId, id, body);
+    return this.probes.collect(user.actorId, id, body, user.ownerId);
   }
 
   /** Send to the guide: from here the model reads what the machine collected. Answers the Ask, working on it. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/checks/:checkId/send')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   sendChecks(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -120,14 +121,15 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
-    return this.ask.sendCheck(user.ownerId, id, checkId);
+    return this.ask.sendCheck(user.actorId, id, checkId, viewerOf(user));
   }
 
   /** Discard: what the machine collected is deleted, unsent. */
   @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
   @Post(':id/checks/:checkId/discard')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId')
   discardChecks(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -135,7 +137,7 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<GuideCheck> {
     refuseActingSession(request.headers);
-    return this.probes.discard(user.ownerId, id, checkId);
+    return this.probes.discard(user.actorId, id, checkId);
   }
 
   // ── Action cards (docs/guide-in-ask-design.md §4.3, board 02 ①) ─────────────────────────────────────────────────
@@ -150,7 +152,7 @@ export class HelpAskController {
   @TeamRole('ADMIN')
   @Post(':id/actions/:actionId/approve')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId', 'actorId')
+  @Reads('actorId', 'ownerId')
   async approveAction(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -158,15 +160,16 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
-    await this.actions.approve(user.ownerId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']), user.actorId);
-    return this.ask.get(user.ownerId, id);
+    await this.actions.approve(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']), viewerOf(user));
+    return this.ask.get(user.actorId, id);
   }
 
   /** Dismiss: the card is declined and nothing is carried out. The guide does not propose it again in this Ask. */
   @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
   @Post(':id/actions/:actionId/dismiss')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId', 'actorId')
+  @Reads('actorId')
   async dismissAction(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -174,33 +177,35 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
-    await this.actions.dismiss(user.ownerId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']), user.actorId);
-    return this.ask.get(user.ownerId, id);
+    await this.actions.dismiss(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']));
+    return this.ask.get(user.actorId, id);
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/stuck')
-  @Reads('ownerId')
+  @Reads('actorId')
   stuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskStuck> {
-    return this.ask.stuck(user.ownerId, id);
+    return this.ask.stuck(user.actorId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: false })
+  @TeamRole('MEMBER')
   @Post(':id/stuck')
   // Typed, and carrying no id: the choice is checked by hand all the same, as a client may send anything.
-  @Reads('ownerId')
+  @Reads('actorId')
   recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
     const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
     if (choice !== 'github' && choice !== 'retry') throw new BadRequestException('Choose github or retry.');
-    return this.ask.recordStuck(user.ownerId, id, choice);
+    return this.ask.recordStuck(user.actorId, id, choice);
   }
 
   /** Still stuck → Ask your admin: the conversation, as a task in an admin's own list. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/admin')
-  @Reads('ownerId')
+  @Reads('actorId')
+  @TeamRole('MEMBER')
   askAdmin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskAdminResult> {
-    return this.ask.askAdmin(user.ownerId, id);
+    return this.ask.askAdmin(user.actorId, id);
   }
 }

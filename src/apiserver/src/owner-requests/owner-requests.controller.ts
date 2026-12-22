@@ -12,6 +12,7 @@ import { OwnerRequestsService, ownerRequestClient } from './owner-requests.servi
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -30,9 +31,9 @@ export class OwnerRequestsController {
 
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.requests.list(user.ownerId, state);
+    return this.requests.list(viewerOf(user), state);
   }
 
   @Get(':id')

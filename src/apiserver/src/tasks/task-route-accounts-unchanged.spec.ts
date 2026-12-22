@@ -156,7 +156,7 @@ function taskRunReads(claudeAccount: string | null): TaskRouteReads {
 }
 
 const TASK: TaskRouteSubject = {
-  id: 'task-1', engine: null, provider: null, model: null,
+  id: 'task-1', responsibleId: null, engine: null, provider: null, model: null,
   modelHint: 'L', modelHintReason: 'one spec',
   completionCriterion: null, acceptanceCommand: null,
 };

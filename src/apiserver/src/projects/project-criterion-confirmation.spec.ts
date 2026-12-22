@@ -322,6 +322,7 @@ function fakeStack(definitionOver: { satisfiedBy?: 'TASKS' | 'CONFIRMATION'; rev
     },
     session: {
       findFirst: async ({ where }: any) => sessions.get(where.id) ?? null,
+      findUnique: async ({ where }: any) => sessions.get(where.id) ?? null,
     },
     projectMember: { findFirst: async () => ({ agentId: 'coord-workspace' }) },
     attachment: { count: async ({ where }: any) => where.id.in.filter((id: string) => id.startsWith('own-')).length },

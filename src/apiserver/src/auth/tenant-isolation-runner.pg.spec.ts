@@ -29,6 +29,19 @@
  *        and not what the same request with an id that names nothing is answered. So the request does
  *        reach its object, and every refusal above is the account's doing.
  *
+ * And two people, M and O, are OWNERs of a TEAM account (docs/team-design.md §3.1). M's set there is shared with the team;
+ * O's, h, is private (§7.1, private-work-cases.ts) and on a machine of its own:
+ *
+ *   (3)  every case that names a piece of h or a row under one, in its path, a field or by hand, sent by an agent of M's
+ *        from a session on the machine that hosts h, by a call from there that names no session, and with a service token:
+ *        404 or 403, and nothing written;
+ *   (3b) the daemon's own protocol, which that machine is trusted with (§7.3), from another machine of the team: refused,
+ *        or answered as on nothing, and nothing of h's written; and a share link of the team's work with something of h in
+ *        it: answered as with nothing;
+ *   (3c) every route an agent reads: tells M's agent, and a call nobody is behind, no word of h; and what M's agent is told
+ *        changes when O shares it on the routes the census lists as lists and counts of work, each of them, and on no other;
+ *   (3d) M's agent on the team's own objects, and O's on h: answered by the route.
+ *
  * Not destructive: every row belongs to a user this run creates.
  */
 import assert from 'node:assert/strict';
@@ -52,6 +65,8 @@ import { RUNNER_DELETE_APPROVAL_TOOL_NAME, WORKSPACE_DELETE_APPROVAL_TOOL_NAME }
 import { workspaceWriteDigest } from '../runner-api/runner-workspace-approval';
 import { WORKSPACE_CREATE_APPROVAL_TOOL_NAME, WORKSPACE_UPDATE_APPROVAL_TOOL_NAME } from '../sessions/workspace-write-card-values';
 import { call, startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
+import { LEFT_TO_THE_ROUTE, PRIVATE_ROW_CASES, PRIVATE_ROW_LISTS, PRIVATE_WORD, WORK_OBJECTS, namesWork, reads, workNamedBy, type RunnerPrivateSet } from './private-work-cases';
+import { agentRoutes } from './route-census';
 import { type Tenant, type TenantRequest } from './tenant-isolation-cases';
 import {
   WRITE_TRAP,
@@ -60,6 +75,7 @@ import {
   methodOf,
   pathOf,
   runnerTokenOf,
+  switchedOn,
   upload,
   type CensusAccount,
 } from './tenant-isolation-fixtures';
@@ -74,6 +90,8 @@ import {
   type SharedCase,
   type SharedLinkKind,
 } from './tenant-isolation-runner-cases';
+import { reachesHidden } from './work-places';
+import { WORK_NEEDS_A_PERSON } from './work-visibility.interceptor';
 import { DriveService } from '../drive/drive.service';
 import '../test-support/daemon-routes-over-http';
 import { sessionLease } from '../test-support/dequeue-under-lease';
@@ -126,6 +144,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     // No reaching models.dev from a spec: the catalogue keeps the lists this build shipped.
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
     ORBIT_DRIVE_DIR: filesDir,
+    ...switchedOn(filesDir),
   });
   const fixtures = censusFixtures({ run: RUN, db, sql, server, jwt });
   const { account, tenant, ok, idOf } = fixtures;
@@ -156,13 +175,13 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   const asRunner = (runnerId: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     call(server!, method, `/api${path}`, runnerTokenOf(runnerId, RUN), body, headers);
 
-  /** Everything the runner gate's cases address on one account's machine, beside the first half's. */
+  /** Everything the runner gate's cases address on one account's machine, beside the first half's; in a team, the work of `who`. */
   async function runnerObjects(who: CensusAccount, of: Tenant, name: string): Promise<RunnerObjects> {
-    const ownerId = who.userId;
+    const [ownerId, personId] = [of.userId, who.userId];
     const as = (method: string, path: string, body?: unknown) => fixtures.api(who, method, `/api${path}`, body);
     /** A session of the machine's, open and waiting, with anything more of its row set. */
     const open = async (title: string, data: Record<string, unknown> = {}) => {
-      const id = await fixtures.session(ownerId, of.workspaceId, of.runnerId, `${name} ${title}`);
+      const id = await fixtures.session(ownerId, of.workspaceId, of.runnerId, `${name} ${title}`, personId);
       if (Object.keys(data).length > 0) await db.session.update({ where: { id }, data: fixtureFacts(data) });
       return id;
     };
@@ -287,7 +306,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
       [WORKSPACE_DELETE_APPROVAL_TOOL_NAME, { agentId: of.spare.workspaceId }],
     ] as const) {
       await db.approval.create({
-        data: { sessionId: callingSessionId, toolName, input, status: 'ALLOWED', decidedAt: new Date(), decidedById: ownerId },
+        data: { sessionId: callingSessionId, toolName, input, status: 'ALLOWED', decidedAt: new Date(), decidedById: personId },
       });
     }
     // The same for the writes the census sends that name a runner: its own request, one yes each, since
@@ -300,7 +319,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     ] as const) {
       await db.approval.create({
         data: {
-          sessionId: callingSessionId, toolName, status: 'ALLOWED', decidedAt: new Date(), decidedById: ownerId,
+          sessionId: callingSessionId, toolName, status: 'ALLOWED', decidedAt: new Date(), decidedById: personId,
           input: { writeSalt: 'census', writeDigest: workspaceWriteDigest('census', workspaceId, write) },
         },
       });
@@ -441,7 +460,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     const helpAskSessionId = randomUUID();
     await db.session.create({
       data: {
-        id: helpAskSessionId, title: `${name} help ask`, prompt: 'Why is my machine offline?', ownerId, creatorId: ownerId,
+        id: helpAskSessionId, title: `${name} help ask`, prompt: 'Why is my machine offline?', ownerId, creatorId: personId, requestedById: personId,
         assignedRunnerId: of.runnerId, engine: 'claude', helpAsk: { page: null },
       },
     });
@@ -511,7 +530,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
       return reply.json.token as string;
     };
     const other = async (kind: SharedLinkKind) => {
-      if (kind === 'session') return tokenOf(`/sessions/${await fixtures.session(who.userId, of.workspaceId, of.runnerId, `${name} other shared session`)}/share`, {}, 'another session link');
+      if (kind === 'session') return tokenOf(`/sessions/${await fixtures.session(of.userId, of.workspaceId, of.runnerId, `${name} other shared session`, who.userId)}/share`, {}, 'another session link');
       if (kind === 'task') {
         const taskId = idOf(await as('POST', '/tasks', {
           title: `${name} other shared task`, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, autoRunWhenReady: false,
@@ -564,11 +583,38 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   const b2 = await runnerTenant(userB2, 'b2');
   const [holderA, holderB, holderB2] = [await holder(userA, a), await holder(userB, b), await holder(userB2, b2)];
 
+  // A team of two. M's work there is shared with it; O's, on a machine of its own, is private.
+  const userM = await account('m', 'ADMIN');
+  const userO = await account('o', 'ADMIN');
+  const teamId = await fixtures.team('t', [[userM, 'OWNER'], [userO, 'OWNER']]);
+  const [mInTeam, oInTeam] = [userM, userO].map((who): CensusAccount => ({ ...who, accountId: teamId }));
+  const share = async (who: CensusAccount, visibility: 'TEAM' | 'PRIVATE') => {
+    for (const table of ['session', 'task', 'project', 'schedule']) {
+      await sql.query(`UPDATE "${table}" SET visibility = $1 WHERE owner_id = $2 AND requested_by_id = $3`, [visibility, teamId, who.userId]);
+    }
+  };
+  const teams = await runnerTenant(mInTeam, 't');
+  const privateBase = await fixtures.privateSet(oInTeam, 'h', teams);
+  const h: RunnerPrivateSet = { ...privateBase, runner: await runnerObjects(oInTeam, privateBase, `${PRIVATE_WORD} h`) };
+  const [holderM, holderO] = [await holder(mInTeam, teams), await holder(oInTeam, h)];
+  await share(mInTeam, 'TEAM');
+  // Asked for by a session of M's while O's task was shared, for the list of its watches to leave out.
+  await db.watch.create({ data: {
+    ownerId: teamId, observerType: 'SESSION', observerSessionId: teams.runner.callingSessionId, predicate: {}, action: 'RESUME_SESSION',
+    expiresAt: new Date(Date.now() + 86_400_000), targets: { create: [{ targetKind: 'TASK', targetResourceId: h.taskId }] },
+  } });
+  /** M's agent on the machine that hosts h: a session of M's there, with that machine's credentials. */
+  const mBesideId = await fixtures.session(teamId, h.workspaceId, h.runnerId, "M's session on the machine that hosts h", userM.userId);
+  const mBesideH: Holder = {
+    ...holderM, runnerToken: holderO.runnerToken, serviceToken: holderO.serviceToken, callingSessionId: mBesideId,
+    orchestrationToken: ok(await asRunner(h.runnerId, 'POST', `/runner/sessions/${mBesideId}/orchestration-credential`), "M's credential there").json.orchestrationToken,
+  };
+
   // Each account's confirmation review is delivered to its reviewer by the server's own minute tick
   // (tasks.service.ts, confirmationReviews.deliverPendingFor), a write of that account's nobody asks for. It is
   // let happen here, before the trap, so that it cannot land inside whichever phase the tick falls in; a review
   // already delivered is not delivered again (owner-confirmation-review.service.ts, deliver).
-  const reviews = [a, b, b2].map((x) => x.runner.confirmRequestId);
+  const reviews = [a, b, b2, teams, h].map((x) => x.runner.confirmRequestId);
   for (const deadline = Date.now() + 90_000; ;) {
     const delivered = await db.taskOwnerConfirmationReview.count({ where: { requestId: { in: reviews }, delivery: 'DELIVERED' } });
     if (delivered === reviews.length) break;
@@ -588,13 +634,19 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     )).rows.map((w) => `${w.op} ${w.tbl} ${JSON.stringify(w.row).split(userA.userId).join('<A>').split(userB.userId).join('<B>')}`);
   const shown = (written: string[]) => written.map((row) => row.slice(0, 300));
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** Resolves once nothing has been written for three seconds. */
+  const quietened = async () => {
+    // A watch whose task a request wrote is evaluated every minute from then on: not until it expires, as it was made.
+    await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "next_evaluate_at" IS NOT NULL`);
+    for (let quiet = 0, last = await mark(); quiet < 3;) {
+      await sleep(1_000);
+      const now = await mark();
+      quiet = now === last ? quiet + 1 : 0;
+      last = now;
+    }
+  };
   // Quiet before anything is asked: what making the fixtures set going has finished writing.
-  for (let quiet = 0, last = await mark(); quiet < 3;) {
-    await sleep(1_000);
-    const now = await mark();
-    quiet = now === last ? quiet + 1 : 0;
-    last = now;
-  }
+  await quietened();
 
   /** One request, and every row the database recorded while it was answered. */
   const sent = async (who: Holder, as: RunnerCredential | 'none', route: string, request: TenantRequest) => {
@@ -605,29 +657,35 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   };
 
   /**
-   * Every id of A's, as a row would spell it: what a write of B's must never name. Not the engine's own
-   * id for A's conversation: that names no row of A's, and a session of B's importing a copy of the same
+   * Every id of a set, as a row would spell it: what a write of somebody else's must never name. Not the engine's own
+   * id for its conversation: that names no row of its, and a session of B's importing a copy of the same
    * transcript carries the same one, as it should.
    */
-  const idsOfA = new Set<string>();
-  const collect = (value: unknown): void => {
-    if (typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value)) idsOfA.add(value).add(uuidToBase62(value.slice(0, 36)));
-    else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+  const idsOf = (set: RunnerTenant, but: Partial<Tenant> = {}): Set<string> => {
+    const ids = new Set<string>();
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value)) ids.add(value).add(uuidToBase62(value.slice(0, 36)));
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+    };
+    collect({ ...set, ...but, runner: { ...set.runner, runtimeSessionId: null } });
+    return ids;
   };
-  collect({ ...a, runner: { ...a.runner, runtimeSessionId: null } });
+  const idsOfA = idsOf(a);
   /**
    * B's own run events, as B's machine reported them (`run_event` rows of a session of B's): the turn id
    * an event names is the machine's word, kept beside the event with no foreign key, and every reader of
    * events by turn reads them under their own session (runner-api.controller.ts events). It is B's record
    * of what B sent, and links nothing; it is not a write of A's.
    */
-  const sessionsOfB = new Set((await db.session.findMany({ where: { ownerId: userB.userId }, select: { id: true } })).map((row) => row.id));
-  const ownRunEvent = (row: string) => {
+  const sessionsOf = async (who: CensusAccount) =>
+    new Set((await db.session.findMany({ where: { requestedById: who.userId }, select: { id: true } })).map((row) => row.id));
+  const ownRunEvent = (row: string, sessions: ReadonlySet<string>) => {
     const session = /^INSERT run_event .*"session_id":"([0-9a-f-]{36})"/.exec(row)?.[1];
-    return session !== undefined && sessionsOfB.has(session);
+    return session !== undefined && sessions.has(session);
   };
+  const sessionsOfB = await sessionsOf(userB);
   const namingA = (written: string[]) =>
-    shown(written.filter((row) => !ownRunEvent(row) && (row.includes('<A>') || [...idsOfA].some((id) => row.includes(id)))));
+    shown(written.filter((row) => !ownRunEvent(row, sessionsOfB) && (row.includes('<A>') || [...idsOfA].some((id) => row.includes(id)))));
 
   /** A tenant whose every object is one nobody has: a fresh id each, the same id each time it is read. */
   const nobody = (): RunnerTenant => {
@@ -839,5 +897,189 @@ test('tenant isolation: past the runner gate and through the share links, anothe
         answeredByTheRoute(await send(holderA, 'none', route, request(a, holderA.links[kind])), nothing);
       });
     }
+  }
+
+  // ── (3) O's private work, to the rest of the team's agents and machines ──────────────────────
+  const refused = (reply: Reply) => reply.status === 403 || reply.status === 404;
+  /** Whether an answer says a word of the private set. A search gives back what it was asked for. */
+  const tells = (reply: Reply) => reply.text.replace(`"q":"${PRIVATE_WORD}"`, '').includes(PRIVATE_WORD);
+  type Ask = readonly [what: string, ask: () => Promise<Reply>];
+  /** The requests a few at a time: each answer, in their order, and every row written while they were asked or just after. */
+  const sweep = async (asks: readonly Ask[]) => {
+    const since = await mark();
+    const replies: Reply[] = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let at = next++; at < asks.length; at = next++) replies[at] = await asks[at][1]();
+    }));
+    await sleep(2_000);
+    return { replies, written: shown(await writtenSince(since)) };
+  };
+  const faultsIn = (asks: readonly Ask[], replies: readonly Reply[], wrong: (reply: Reply) => boolean) =>
+    asks.flatMap(([what], at) => (wrong(replies[at]) ? [`${what}: ${replies[at].status} ${replies[at].text.slice(0, 300)}`] : []));
+
+  await t.test("the census's list of what is work is the database's on this side too: every one of h's runner objects on it is hidden from M, and no other, nor any of the team's", async () => {
+    const hiddenIn = async (of: RunnerTenant) => (await Promise.all(Object.entries(of.runner).map(async ([key, value]) =>
+      /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(value) && await reachesHidden(db, { ownerId: teamId, people: [userM.userId] }, [value]) ? [`runner.${key}`] : []))).flat();
+    assert.deepEqual((await hiddenIn(h)).sort(), [...WORK_OBJECTS].filter((key) => key.startsWith('runner.')).sort());
+    assert.deepEqual(await hiddenIn(teams), []);
+  });
+
+  /** What an agent calls and the door decides; the rest past the gate is the machine's, or has a rule of its own. */
+  const byAgents = new Set((await agentRoutes()).map(({ route }) => route).filter((route) => !LEFT_TO_THE_ROUTE.includes(route)));
+  /** The request as an agent in this session sends it, whichever of its own sessions the case has act. */
+  const from = (sessionId: string, request: TenantRequest): TenantRequest => ({
+    ...request,
+    headers: { ...request.headers, 'x-orbit-caller-session': sessionId, ...(request.headers?.['x-orbit-session-id'] && { 'x-orbit-session-id': sessionId }) },
+  });
+  const fromNobody = (request: TenantRequest): TenantRequest => {
+    const { 'x-orbit-session-id': _, ...headers } = request.headers ?? {};
+    return { ...request, headers };
+  };
+  const byHand = Object.entries(PRIVATE_ROW_CASES).filter(([route]) => route.includes(' /runner/'));
+  /** A field that names work. Not a clientTurnId that is spelled as an item's: it is refused by its spelling, whatever it names. */
+  const namesWorkInAField = ([key, kase]: (typeof fieldCases)[number]) => !key.endsWith(' body clientTurnId') && workNamedBy(kase.request as never).length > 0;
+
+  await t.test("M's agent and a call nobody is behind are answered 404 or 403 to every request that names O's private work or a row under it, on its own machine too, and write nothing", async (st) => {
+    const asks: Ask[] = [
+      ...cases.filter(([route]) => byAgents.has(route) && namesWork(route)).flatMap(([route, kase]) => kase.as.flatMap((as): Ask[] => {
+        const request = kase.request(h, teams);
+        return as === 'service' ? [[`${route} as service`, () => send(mBesideH, as, route, fromNobody(request))]] : [
+          [`${route} as ${as}`, () => send(mBesideH, as, route, from(mBesideId, request))],
+          ...(as === 'runner' ? [[`${route} from nobody`, () => send(mBesideH, as, route, fromNobody(request))] as Ask] : []),
+        ];
+      })),
+      ...cases.filter(([route, kase]) => byAgents.has(route) && kase.nested && namesWork(route)).flatMap(([route, kase]) => kase.as.map((as): Ask => {
+        const [own, theirs] = [kase.request(teams, teams), kase.request(h, teams)];
+        const params = { ...own.params, ...Object.fromEntries(kase.nested!.map((param) => [param, theirs.params[param]])) };
+        return [`${route} as ${as}, under the team's own`, () => send(holderM, as, route, { ...own, params })];
+      })),
+      ...fieldCases.filter(namesWorkInAField).filter(([key]) => byAgents.has(routeOfField(key))).flatMap(([key, kase]) => kase.as.map((as): Ask =>
+        [`${key} as ${as}`, () => send(holderM, as, routeOfField(key), kase.request(h, teams))])),
+      ...byHand.filter(([route]) => byAgents.has(route)).flatMap(([route, request]): Ask[] => [
+        [`${route} as session`, () => send(mBesideH, 'session', route, request(h))],
+        [`${route} from nobody`, () => send(mBesideH, 'runner', route, request(h))],
+      ]),
+    ];
+    await quietened();
+    const { replies, written } = await sweep(asks);
+    // A service token notes when it was last used, on every request.
+    const wrote = written.filter((row) => !row.startsWith('UPDATE service_token '));
+    assert.deepEqual({ faults: faultsIn(asks, replies, (reply) => !refused(reply)), wrote }, { faults: [], wrote: [] });
+    st.diagnostic(`${asks.length} requests`);
+  });
+
+  // The rest: the machine that hosts a session is told of it, and no other machine of the team is.
+  const idsOfH = idsOf(h, { userId: '' });
+  const sessionsOfM = await sessionsOf(userM);
+  /** Less a watch evaluated again because an event of M's named its task: it reads the task afresh, and M's word decides nothing (watch-evaluator.service.ts). */
+  const namingH = (written: string[]) =>
+    shown(written.filter((row) => !ownRunEvent(row, sessionsOfM) && !row.startsWith('UPDATE watch ') && [...idsOfH].some((id) => row.includes(id))));
+  const theMachines = [
+    ...cases.filter(([route]) => !byAgents.has(route) && namesWork(route))
+      .flatMap(([route, kase]) => kase.as.map((as) => ({ route, what: `${route} as ${as}`, as, request: (of: RunnerPrivateSet) => kase.request(of, teams) }))),
+    ...cases.filter(([route, kase]) => !byAgents.has(route) && kase.nested && namesWork(route)).flatMap(([route, kase]) => kase.as.map((as) => ({
+      route, what: `${route} as ${as}, under the team's own`, as,
+      request: (of: RunnerPrivateSet): TenantRequest => {
+        const [own, theirs] = [kase.request(teams, teams), kase.request(of, teams)];
+        return { ...own, params: { ...own.params, ...Object.fromEntries(kase.nested!.map((param) => [param, theirs.params[param]])) } };
+      },
+    }))),
+    ...byHand.filter(([route]) => !byAgents.has(route)).map(([route, request]) => ({ route, what: route, as: 'session' as const, request })),
+    ...fieldCases.filter(namesWorkInAField).filter(([key]) => !byAgents.has(routeOfField(key)))
+      .flatMap(([key, kase]) => kase.as.map((as) => ({ route: routeOfField(key), what: `${key} as ${as}`, as, request: (of: RunnerPrivateSet) => kase.request(of, teams) }))),
+  ];
+  for (const { route, what, as, request } of theMachines) {
+    await t.test(`${what}: another machine of the team is refused O's private work, or answered as on nothing, and writes nothing of it`, async () => {
+      const { reply, written } = await sent(holderM, as, route, request(h));
+      const control = await sent(holderM, as, route, request(nobody() as RunnerPrivateSet));
+      // A claim it does not hold and a session the platform drives are 409. A worktree whose session the team still has is not one to remove.
+      const kept = route === 'POST /runner/sessions/worktrees-removable' && answerOf(reply) === '201 {"removable":[],"resumable":[]}';
+      if (!refused(reply) && reply.status !== 409 && !kept) assert.equal(answerOf(reply), answerOf(control.reply));
+      assert.deepEqual({ tells: tells(reply), writtenOfH: namingH(written) }, { tells: false, writtenOfH: [] });
+    });
+  }
+
+  // A share link reads for nobody: it opens what it was made for, and says no more of the team than that.
+  for (const [route, kase] of Object.entries(SHARED_ISOLATION_CASES)) {
+    for (const [kind, request] of Object.entries(kase.through) as Array<[SharedLinkKind, NonNullable<SharedCase['through'][SharedLinkKind]>]>) {
+      await t.test(`${route}: through a ${kind} link of the team's, O's private work is answered as nothing, and the link's own says nothing of it`, async () => {
+        const [theirs, nothing, own] = await Promise.all([h, nobody(), teams].map((of) => send(holderM, 'none', route, request(of, holderM.links[kind]))));
+        assert.deepEqual([answerOf(theirs), tells(theirs)], [answerOf(nothing), false]);
+        assert.deepEqual([own.status, tells(own)], [200, false]);
+      });
+    }
+  }
+
+  await t.test("no route an agent reads tells M's agent, or a call nobody is behind, a word of O's private work, and the lists and counts of work say more to M's agent once O shares it, and only they", async (st) => {
+    /** Every route an agent reads, as the census asks it, and those that name something of the team's of O's own too. */
+    const asked = [...byAgents].filter(reads).flatMap((route): Array<[string, TenantRequest]> => {
+      const kase = RUNNER_ISOLATION_CASES[route] as RunnerCase | undefined;
+      const nothing = { params: Object.fromEntries([...route.matchAll(/:(\w+)/g)].map((match) => [match[1], randomUUID()])) };
+      return [
+        [route, PRIVATE_ROW_LISTS[route]?.(teams, h) ?? kase?.request(teams, teams) ?? nothing],
+        ...(kase && !namesWork(route) ? [[route, kase.request(h, teams)] as [string, TenantRequest]] : []),
+      ];
+    });
+    const asks = (who: 'session' | 'runner' | 'service'): Ask[] => asked.map(([route, request]) => [`${route} as ${who}`, () => send(holderM, who, route, who === 'session' ? request : fromNobody(request))]);
+    const wrong = (reply: Reply) => tells(reply) || reply.status === 500;
+    for (const who of ['runner', 'service'] as const) assert.deepEqual(faultsIn(asks(who), (await sweep(asks(who))).replies, wrong), []);
+
+    const byM = asks('session');
+    const { replies: hidden } = await sweep(byM);
+    await share(oInTeam, 'TEAM');
+    const { replies: shared } = await sweep(byM);
+    await share(oInTeam, 'PRIVATE');
+    const { replies: again } = await sweep(byM);
+    assert.deepEqual([...faultsIn(byM, hidden, wrong), ...faultsIn(byM, again, wrong)], []);
+    /** An answer that says more of it, or that another in its place follows. An answer that is never twice the same says nothing by that. */
+    const changed = asked.filter((_, at) => tells(shared[at])
+      || (answerOf(hidden[at]) === answerOf(again[at]) && answerOf(hidden[at]) !== answerOf(shared[at]))).map(([route]) => route);
+    assert.deepEqual([...new Set(changed)].sort(), Object.keys(PRIVATE_ROW_LISTS).filter((route) => route.includes(' /runner/')).sort(),
+      'PRIVATE_ROW_LISTS (private-work-cases.ts) names the routes whose answer is made of work it does not name, and only them');
+    st.diagnostic(`${asked.length} requests to ${new Set(asked.map(([route]) => route)).size} routes an agent reads`);
+  });
+
+  // ── (3d) the same agents on what is theirs ────────────────────────────────────────────────────
+  // Fields first, and deletes last and by their path alone, so that none takes away what another asks for.
+  /** Answered by the route: by its own policy where a write takes a card nobody has answered (CARDED_WRITES), or makes work and names no session to make it for. */
+  const answered = (route: string, as: RunnerCredential, request: TenantRequest, reply: Reply) => {
+    const code = reply.status === 403 ? reply.json?.code : undefined;
+    const byPolicy = (CARDED_WRITES.has(route) && code === 'TASK_WRITE_NEEDS_OWNER_CARD')
+      || (as !== 'session' && !request.headers?.['x-orbit-session-id'] && code === WORK_NEEDS_A_PERSON);
+    assert.ok(byPolicy || ![401, 403, 404, 500].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+  };
+  const onTheTeams = async (route: string, as: RunnerCredential, request: TenantRequest) => {
+    const reply = await send(holderM, as, route, request);
+    answered(route, as, request, reply);
+    assert.ok(!tells(reply), `tells of O's private work: ${reply.text.slice(0, 600)}`);
+  };
+  for (const [key, kase] of fieldCases.filter(([field]) => !field.startsWith('DELETE '))) {
+    for (const as of kase.as) {
+      await t.test(`${key} as ${as}: M's agent with the team's own in it is answered by the route`, () => onTheTeams(routeOfField(key), as, kase.request(teams, teams)));
+    }
+  }
+  for (const [route, kase] of ordered) {
+    for (const as of kase.as) {
+      if (!namesWork(route)) {
+        await t.test(`${route} as ${as}: M's agent on the team's own is answered by the route`, () => onTheTeams(route, as, kase.request(teams, teams)));
+      } else if (as === 'service' && byAgents.has(route)) {
+        await t.test(`${route} as service: nobody is behind it, on O's own machine too, and it is refused O's private work`, async () => {
+          assert.ok(refused(await send(holderO, as, route, kase.request(h, h))));
+        });
+      } else {
+        await t.test(`${route} as ${as}: O's agent on O's private work is answered by the route`, async () => {
+          const request = kase.request(h, h);
+          answered(route, as, request, await send(holderO, as, route, { ...request, headers: { 'x-orbit-caller-session': h.runner.callingSessionId, ...request.headers } }));
+        });
+      }
+    }
+  }
+  for (const [route, request] of byHand) {
+    await t.test(`${route}: O's agent on O's private work is let through to the route`, async () => {
+      const reply = await send(holderO, 'session', route, request(h));
+      // Many of these ask for the one session they are for, as the project's coordinator, and say so themselves.
+      assert.ok(reply.status !== 500 && !(reply.status === 404 && /^((session|task|project|schedule) )?not found$/.test(reply.json?.message)), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+    });
   }
 });

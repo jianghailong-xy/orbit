@@ -176,11 +176,16 @@ export class FeishuRouter {
       where: { appId: event.appId },
       select: {
         ownerId: true, appId: true, platform: true, appSecretEnc: true, ownerOpenId: true, botName: true, defaultWorkspaceId: true, accessMode: true,
-        showOrbit: true, openWorkspaceId: true, openPermissionMode: true,
+        showOrbit: true, openWorkspaceId: true, openPermissionMode: true, owner: { select: { kind: true } },
       },
     });
     if (!app) {
       this.logger.log(`feishu event ${event.eventId} of app ${event.appId} dropped: the app is no longer connected`);
+      return null;
+    }
+    // In a team an event acts as the member its openId maps to, and no openId maps to one yet (docs/team-design.md §8.2).
+    if (app.owner?.kind === 'TEAM') {
+      this.logger.log(`feishu event ${event.eventId} of app ${event.appId} dropped: it is nobody's in the team`);
       return null;
     }
     const { route, openId, messageId } = classify(event.eventType, event.payload);

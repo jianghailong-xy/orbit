@@ -110,9 +110,9 @@ test('(b) Create, Allow and Decline are closed to tokens and refuse an acting se
     kind: 'SESSION', ownerId: user.ownerId, sessionId, role: 'MEMBER',
   });
   assert.deepEqual(scheduleActorOf({ ...user, credential: { kind: 'PAT', tokenId: 't', scopes: [], workspaceIds: [] } }, { headers: {} }), {
-    kind: 'PAT', ownerId: user.ownerId, role: 'MEMBER',
+    kind: 'PAT', ownerId: user.ownerId, actorId: user.actorId, role: 'MEMBER',
   });
-  assert.deepEqual(scheduleActorOf(user, { headers: {} }), { kind: 'OWNER', ownerId: user.ownerId, role: 'MEMBER' });
+  assert.deepEqual(scheduleActorOf(user, { headers: {} }), { kind: 'OWNER', ownerId: user.ownerId, actorId: user.actorId, role: 'MEMBER' });
 });
 
 test('(c) nothing under /runner answers a card, and orbit mcp has no tool that does', () => {

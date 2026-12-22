@@ -15,17 +15,18 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { AccountRole } from '@prisma/client';
 import { getMetadataStorage } from 'class-validator';
-import { jwtRoutes, mountedControllers } from './route-census';
+import { agentRoutes, isRunnerGuard, jwtRoutes, mountedControllers } from './route-census';
 import { PublicIdPipe } from '../common/public-id';
 import { ID_HEADERS } from '../common/public-id-headers';
-import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
-import { RunnerSessionAuthGuard } from '../runner-api/runner-session-auth.guard';
 import { PublicSurfaceGuard } from '../shared/public-surface.guard';
 import type { AccountMemberships } from './account-memberships';
 import { ACCOUNT_NOT_FOUND, JwtAuthGuard } from './jwt-auth.guard';
 import { OWNER_ACTOR_READS } from './owner-actor-reads.decorator';
 import { patDeclaration } from './pat-scope.decorator';
 import { PAT_PREFIX, PAT_SCOPES, type PatService } from './pat.service';
+import {
+  LEFT_TO_THE_ROUTE, PRIVATE_ROW_CASES, PRIVATE_ROW_LISTS, PRIVATE_ROW_ROSTER, SHOWS_NO_WORK, namesWork, privateRowFaults, workNamedBy, type PrivateSet,
+} from './private-work-cases';
 import { TEAM_ROLE_REQUIRED, teamRoleOf } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
 import {
@@ -49,6 +50,7 @@ import {
   SHARED_ISOLATION_CASES,
   type RunnerTenant,
 } from './tenant-isolation-runner-cases';
+import { HIDDEN_WORK } from './work-visibility.interceptor';
 
 // class-transformer keeps a nested DTO's class where class-validator does not: a list of DTOs
 // (`@Type(() => X) items: X[]`) reflects as Array, and only `@Type` says what is in it.
@@ -76,8 +78,6 @@ const { defaultMetadataStorage } = require('class-transformer/cjs/storage') as {
 type Controller = new (...args: never[]) => unknown;
 
 const isJwtAuthGuard = (guard: unknown) => guard === JwtAuthGuard || guard instanceof JwtAuthGuard;
-const isRunnerGuard = (guard: unknown) =>
-  [RunnerAuthGuard, RunnerSessionAuthGuard].some((g) => guard === g || guard instanceof g);
 const isSharedGuard = (guard: unknown) => guard === PublicSurfaceGuard || guard instanceof PublicSurfaceGuard;
 const guardsOf = (target: object) => (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[];
 
@@ -1245,4 +1245,54 @@ test('every share door case goes through some link, fills its route\'s params wi
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+// ── A member's private work, to the rest of the team (docs/team-design.md §7.1) ───────────────────
+
+/**
+ * What a person or an agent calls. The daemon's own protocol is not in it: tenant-isolation-runner.pg.spec.ts holds
+ * another machine of the team to nothing of the private work on this one.
+ */
+const called = Promise.all([jwtRoutes(), agentRoutes()]).then((doors) => doors.flat());
+called.catch(() => undefined);
+
+test("every route that reads, and every one read by hand, has a private-row case, or says why nobody's work is in its answer", async (t) => {
+  const routes = (await called).map((r) => r.route);
+  assert.deepEqual(privateRowFaults(PRIVATE_ROW_ROSTER, routes), []);
+  assert.deepEqual(SHOWS_NO_WORK.filter(({ why }) => why.length < 20), []);
+  t.diagnostic(
+    `${routes.length} routes: ${routes.filter(namesWork).length} sent on another member's private work by their cross-account case, `
+      + `${Object.keys(PRIVATE_ROW_CASES).length} by a case of their own, ${Object.keys(PRIVATE_ROW_LISTS).length} lists and counts held to say nothing of it, `
+      + `${SHOWS_NO_WORK.flatMap(({ routes: none }) => none).length} read with no work in their answer`,
+  );
+});
+
+test('a route without its private-row line is red, whichever it is, and so is a new route nobody decided anything about', async () => {
+  const routes = (await called).map((r) => r.route);
+  for (const line of PRIVATE_ROW_ROSTER) {
+    const [route] = line;
+    const faults = privateRowFaults(PRIVATE_ROW_ROSTER.filter((other) => other !== line), routes);
+    // Where the route has its case and this line says what else its answer lists, it is the pg census that finds the line gone.
+    if (namesWork(route)) assert.deepEqual(faults, [], route);
+    else assert.ok(faults.length === 1 && faults[0].startsWith(`${route}: no private-row case`), `${route} left out: ${JSON.stringify(faults)}`);
+  }
+  for (const route of ['GET /something-new', 'GET /something-new/:id', 'POST /something-new/:id']) {
+    assert.equal(privateRowFaults(PRIVATE_ROW_ROSTER, [...routes, route]).length, 1, route);
+  }
+});
+
+test("every private-row case fills exactly its route's path parameters, and names a piece of work or a row under one", () => {
+  const wrong: string[] = [];
+  for (const [route, request] of Object.entries(PRIVATE_ROW_CASES)) {
+    const filled = Object.keys(request(spelledRunner('a.') as unknown as PrivateSet).params).sort();
+    if (filled.join() !== paramsOf(route).sort().join()) wrong.push(`${route}: fills ${filled.join(', ') || 'nothing'}`);
+    if (workNamedBy(request as never).length === 0) wrong.push(`${route}: names no work`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('the door leaves a request about private work to the route itself only where the census says so', async () => {
+  const left = (await called).filter(({ controller, handler }) =>
+    [handler, controller].some((target) => Reflect.getMetadata(HIDDEN_WORK, target) !== undefined));
+  assert.deepEqual(left.map((r) => r.route).sort(), [...LEFT_TO_THE_ROUTE].sort());
 });

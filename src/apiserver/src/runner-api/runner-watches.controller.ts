@@ -32,6 +32,8 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { AgentViewer } from '../auth/agent-viewer';
+import type { WorkReader } from '../auth/work-visibility';
 
 /** What a release did, in the words of contracts/watch.contract.json `agentSurface.release`. */
 export const WATCH_RELEASE_OUTCOMES = [
@@ -104,9 +106,10 @@ export class RunnerWatchesController {
     @CurrentRunner() runner: Runner,
     @Headers('x-orbit-session-id') callingSessionId: string | undefined,
     @Query('state') state: string | undefined,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     const observerSessionId = await this.callingSession(runner, callingSessionId);
-    return this.watches.list(runner.ownerId, state, { observerSessionId });
+    return this.watches.list(viewer, state, { observerSessionId });
   }
 
   @Get('watches/:id')

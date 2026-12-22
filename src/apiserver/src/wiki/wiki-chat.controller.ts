@@ -3,6 +3,7 @@ import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import { WIKI_CHAT_LIST_QUERY_MAX, type WikiChatListPage } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
+import { viewerOf } from '../auth/work-visibility';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { actingSession } from './wiki.controller';
@@ -46,7 +47,7 @@ export class WikiChatController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/chats')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -69,12 +70,12 @@ export class WikiChatController {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
     return this.chats.create(user.ownerId, id, body, actingSession(request.headers), user.credential,
-      senderClientOfHeaders(user.credential, request.headers));
+      senderClientOfHeaders(user.credential, request.headers), user.actorId);
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/chats')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -82,7 +83,7 @@ export class WikiChatController {
     @Query('q') q?: unknown,
     @Query('offset') offset?: unknown,
   ) {
-    return this.chats.list(user.ownerId, id, actingSession(request.headers), chatListPage(q, offset));
+    return this.chats.list(viewerOf(user), id, actingSession(request.headers), chatListPage(q, offset));
   }
 
   /** Every card of one chat, oldest first (contract `chat.drafts.read`): `:id` is the chat's session. */

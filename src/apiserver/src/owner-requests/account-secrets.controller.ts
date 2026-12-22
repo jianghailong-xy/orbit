@@ -7,6 +7,7 @@ import { CreateAccountSecretDto, ReplaceAccountSecretDto } from './dto';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The owner's saved secrets (design docs/design/owner-request-secrets.md §3.4): write-only. The list names labels and
@@ -33,7 +34,7 @@ export class AccountSecretsController {
    * those removed in the last 30 days. Labels, places, states and dates only.
    */
   @Get('grants')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   grants(
     @CurrentUser() user: AuthUser,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
@@ -41,7 +42,7 @@ export class AccountSecretsController {
   ) {
     refuseActingSession(request.headers);
     if (removed !== undefined && removed !== '30d') throw new BadRequestException('removed is 30d or absent');
-    return this.secrets.listGrants(user.ownerId, removed === '30d');
+    return this.secrets.listGrants(viewerOf(user), removed === '30d');
   }
 
   /** Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled. */

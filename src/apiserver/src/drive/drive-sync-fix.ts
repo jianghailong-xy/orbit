@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { viewerOf } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -87,6 +88,8 @@ export class DriveSyncFix {
     body: unknown,
     actingSessionId: string | null,
     credential?: AuthCredential,
+    /** The member who pressed it: the turn, or the chat, is theirs. */
+    actorId = ownerId,
   ): Promise<DriveSyncFixAnswer> {
     if (actingSessionId) {
       throw new ForbiddenException({
@@ -100,7 +103,9 @@ export class DriveSyncFix {
     }
     const mode: DriveSyncFixMode = input.mode === 'retry' ? 'retry' : 'fix';
 
-    const sync = await this.syncs.get(ownerId, id);
+    // As the member who pressed it sees it: a session that is not theirs to see takes no turn from them.
+    const reader = viewerOf({ ownerId, actorId });
+    const sync = await this.syncs.get(reader, id);
     if (sync.endedAt === null) throw refusal(HttpStatus.CONFLICT, 'DRIVE_SYNC_RUNNING', 'This sync is still running.');
     if (sync.status !== 'FAILED' && sync.failedCount === 0) {
       throw refusal(HttpStatus.CONFLICT, 'DRIVE_SYNC_NOT_FAILED', 'This sync has no failures to fix.');
@@ -121,19 +126,19 @@ export class DriveSyncFix {
 
     let answer: { via: DriveSyncFixAnswer['via']; sessionId: string };
     try {
-      answer = (sync.session?.open ? await this.toOwnSession(ownerId, sync, mode) : null)
-        ?? await this.toNewChat(ownerId, sync, mode, credential);
+      answer = (sync.session?.open ? await this.toOwnSession(ownerId, sync, mode, actorId) : null)
+        ?? await this.toNewChat(ownerId, sync, mode, actorId, credential);
     } catch (error) {
       await this.prisma.driveSync.updateMany({ where: { id: sync.id, ownerId, fixRequestedAt: now }, data: { fixRequestedAt: before } });
       throw error;
     }
     await this.prisma.driveSync.updateMany({ where: { id: sync.id, ownerId }, data: { fixSessionId: answer.sessionId } });
     this.realtime?.publishDriveSync(ownerId, sync.id);
-    return { ...answer, sync: await this.syncs.get(ownerId, sync.id) };
+    return { ...answer, sync: await this.syncs.get(reader, sync.id) };
   }
 
   /** A turn on the session that ran the sync; null when it ended between the read and the write. */
-  private async toOwnSession(ownerId: string, sync: DriveSyncView, mode: DriveSyncFixMode) {
+  private async toOwnSession(ownerId: string, sync: DriveSyncView, mode: DriveSyncFixMode, actorId: string) {
     const sessionId = sync.session!.id;
     try {
       await this.sessions.createTurn(
@@ -141,7 +146,7 @@ export class DriveSyncFix {
         sessionId,
         { clientTurnId: randomUUID(), content: driveSyncFixMessage(sync, mode, 'SESSION'), intent: 'NEXT_TURN' },
         // The owner's own press: the session moves to the top of their list.
-        { listed: true },
+        { listed: true, sentById: actorId },
       );
     } catch (error) {
       if (error instanceof SessionNotSendable) return null;
@@ -157,7 +162,7 @@ export class DriveSyncFix {
    * owner's Drive-chat workspace, and runs as a Drive chat on any other workspace does. With no workspace of the owner's
    * left on that machine it is refused, never started somewhere that cannot read the folder.
    */
-  private async toNewChat(ownerId: string, sync: DriveSyncView, mode: DriveSyncFixMode, credential?: AuthCredential) {
+  private async toNewChat(ownerId: string, sync: DriveSyncView, mode: DriveSyncFixMode, actorId: string, credential?: AuthCredential) {
     const row = await this.prisma.driveSync.findFirstOrThrow({ where: { id: sync.id, ownerId }, select: { sessionId: true, runnerId: true } });
     const ran = row.sessionId
       ? await this.prisma.session.findFirst({
@@ -190,7 +195,7 @@ export class DriveSyncFix {
       },
       null,
       credential,
-      { onWorkspace: workspaceId },
+      { onWorkspace: workspaceId, requestedById: actorId },
     );
     return { via: 'NEW_CHAT' as const, sessionId: created.sessionId };
   }

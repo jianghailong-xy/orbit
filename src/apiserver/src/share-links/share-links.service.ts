@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
+import { seenAmong } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
@@ -364,15 +366,21 @@ export class ShareLinksService {
   /**
    * Every link the caller has made, ended ones included, newest first (Settings → Shared links) — of
    * the kinds asked for, or of LISTED_BY_DEFAULT when none are. A kind this server does not know is
-   * passed over, so a newer client asking for one gets what there is.
+   * passed over, so a newer client asking for one gets what there is. In a team, every link to work
+   * the reader sees, whoever made it.
    */
-  async list(ownerId: string, kinds?: readonly string[]): Promise<{ links: ShareLinkView[] }> {
+  async list(reader: WorkReader, kinds?: readonly string[]): Promise<{ links: ShareLinkView[] }> {
+    const { ownerId } = viewerFrom(reader);
     const listed = kinds === undefined
       ? LISTED_BY_DEFAULT
       : SHARE_ROOT_KINDS.filter((kind) => kinds.includes(kind));
     if (listed.length === 0) return { links: [] };
     const rows = await this.prisma.shareLink.findMany({
-      where: { ownerId, OR: listed.map((kind) => ({ [ROOT_COLUMN[kind]]: { not: null } })) },
+      where: {
+        ownerId,
+        OR: listed.map((kind) => ({ [ROOT_COLUMN[kind]]: { not: null } })),
+        ...await seenAmong(this.prisma, reader, 'share_link', Prisma.sql`c.owner_id = ${ownerId}::uuid`),
+      },
       select: LINK_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });

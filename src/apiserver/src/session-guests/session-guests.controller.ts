@@ -20,6 +20,7 @@ import { assertClientTurnIdNotReserved } from '../sessions/watch-turn-key';
 import { GuestInvitationGuard } from './guest-invitation.guard';
 import { type GuestTurnBody, SessionGuestsService } from './session-guests.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 
 /** `POST /sessions/:id/guests`. */
 interface InviteGuestBody {
@@ -76,6 +77,7 @@ export class SessionGuestsController {
  * else's session.
  */
 @UseGuards(JwtAuthGuard)
+@HiddenWork('OPEN', 'the invitation is what lets a guest read the session, a member of the team invited to a private one included')
 @PatForbidden('NO_SCOPE')
 @Controller('guest-sessions')
 export class GuestSessionsController {

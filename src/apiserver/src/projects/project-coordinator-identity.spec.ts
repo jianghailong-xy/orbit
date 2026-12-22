@@ -155,7 +155,7 @@ test('a new project is created un-started, with its runtime row', async () => {
   // name. The whole insert for a new project is named here, which is what makes that a property of
   // the write rather than of this assertion.
   assert.deepEqual(Object.keys(f.projectWrites[0]).sort(), [
-    'goal', 'instructions', 'ownerId', 'runtime', 'title',
+    'goal', 'instructions', 'ownerId', 'requestedById', 'runtime', 'title',
   ]);
   // A client that still has the switch and names it on is accepted and writes the same insert; one
   // that names it off is refused, under either name, before anything is written.

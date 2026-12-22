@@ -8,6 +8,7 @@ import { DriveEnabledGuard } from './drive-switch';
 import { DriveSyncsService } from './drive-syncs.service';
 import { RunnerDriveSyncOpenDto, RunnerDriveSyncReportDto } from './runner-drive.dto';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 
 /**
  * Where `orbit documents sync` reports how far it has got (docs/drive-directory-sync-design.md S4), for the owner's
@@ -15,6 +16,7 @@ import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
  * never syncs. The owner is the credential's, and a sync is reported into only by the runner that opened it.
  */
 @UseGuards(RunnerAuthGuard, DriveEnabledGuard)
+@HiddenWork('OPEN', "a sync of the team's Files, which only keeps the session it ran in: nothing of the session is read or answered")
 @Controller(RUNNER_DRIVE_ROUTE_PREFIXES.map((prefix) => `${prefix}/syncs`))
 @ReadsNeither()
 export class RunnerDriveSyncsController {

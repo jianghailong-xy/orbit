@@ -1,9 +1,12 @@
 import {
   ControlBackgroundTask,
+  ControlEvent,
   ControlEventType,
   ControlSessionError,
   RunEventType,
 } from '@orbit/shared';
+import { isHiddenRow, isRow, without } from '../auth/work-redaction';
+import type { WorkSeen } from '../auth/work-visibility';
 
 /**
  * Pure mapping helpers for the user-scoped control-plane stream (GET /api/events). Kept free
@@ -100,6 +103,33 @@ export function isUserScopedType(t: ControlEventType): boolean {
     t === ControlEventType.DRIVE_SYNC ||
     t === ControlEventType.SCHEDULE_CARDS_CHANGED
   );
+}
+
+/** The two families told by whichever session made the change, about something else: a task, or a workspace. */
+const TOLD_BY_ANY_SESSION: ReadonlySet<ControlEventType> = new Set([ControlEventType.TASK_CHANGED, ControlEventType.AGENT_CHANGED]);
+
+/**
+ * `event` as a member of a team is sent it (docs/team-design.md §7.1), or null when it is about work they do not see.
+ * `work` is what the ids in it are, and which of them they see. A session's event goes to whoever sees the session; one
+ * that lists what changed names the rows they see, and is not sent when that is none of them. The tasks a session created
+ * are counted for the whole account, so the count is left out, which a client reads as unchanged: its own list has theirs.
+ */
+export function eventAsSeen(event: ControlEvent, work: ReadonlyMap<string, WorkSeen>): ControlEvent | null {
+  const hidden = new Set([...work].filter(([, { visible }]) => !visible).map(([id]) => id));
+  const sees = event.sessionId === '' || work.get(event.sessionId)?.visible === true;
+  if (!sees && !TOLD_BY_ANY_SESSION.has(event.type)) return null;
+  if (!isRow(event.data) || isHiddenRow(event.data, hidden)) return null;
+  const { taskId, createdTasksActive: _whole, ...data } = without(event.data, hidden) as Record<string, unknown>;
+  for (const [field, listed] of Object.entries(event.data)) {
+    const left = data[field];
+    if (!Array.isArray(listed) || !Array.isArray(left)) continue;
+    if (/^(task|cardSession)Ids$/.test(field) && listed.length > 0 && left.length === 0 && event.data.resync !== true) return null;
+  }
+  return {
+    ...event,
+    sessionId: sees ? event.sessionId : '',
+    data: { ...data, ...(taskId !== undefined && !hidden.has(String(taskId)) ? { taskId } : {}) },
+  } as ControlEvent;
 }
 
 // ── `sessions.list_changed` ──

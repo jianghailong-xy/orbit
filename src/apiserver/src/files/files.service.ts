@@ -17,6 +17,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open as openFile, readFile, statfs } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { visibleUnderSql } from '../auth/work-places';
+import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
 import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
@@ -230,6 +232,15 @@ export interface FileView {
   expiredAt: Date | null;
   /** When it was pinned, which keeps it past `expiresAt`; null when it is not. */
   pinnedAt: Date | null;
+}
+
+/**
+ * Whether the reader sees the file `a`, an `attachment` row. In a team one that is in no task and no session yet is left
+ * out: it is its uploader's, whom no row names.
+ */
+function seenFileSql(reader: WorkReader): Prisma.Sql {
+  if (seesAll(viewerFrom(reader))) return Prisma.sql`TRUE`;
+  return Prisma.sql`COALESCE(a.task_id, a.session_id) IS NOT NULL AND ${visibleUnderSql(reader, 'attachment', 'a')}`;
 }
 
 const FILE_VIEW_SELECT = {
@@ -1084,8 +1095,12 @@ export class FilesService implements OnApplicationBootstrap {
     return this.storeUsageRead;
   }
 
-  /** What Settings shows of an account's files (§2.10): what it keeps, where most of that is, and how fast it grows. */
-  async usage(ownerId: string, now: Date = new Date()): Promise<StorageUsage> {
+  /**
+   * What Settings shows of an account's files (§2.10): what it keeps, where most of that is, and how fast it grows. In a
+   * team the amounts are the whole team's, and the tasks and projects named are those this reader sees.
+   */
+  async usage(reader: WorkReader, now: Date = new Date()): Promise<StorageUsage> {
+    const { ownerId } = viewerFrom(reader);
     const totals = await this.storedTotals(ownerId);
     // Each content once within a task and within a project, so that the runs of one task do not count its inputs twice.
     const tasks = await this.prisma.$queryRaw<Array<{ id: string; title: string; bytes: bigint; files: bigint }>>`
@@ -1098,6 +1113,7 @@ export class FilesService implements OnApplicationBootstrap {
            GROUP BY 1, COALESCE(a.sha256, a.id::text)
         ) AS c
         JOIN task t ON t.id = c.task_id
+       WHERE ${visibleSql(reader, 'task', 't')}
        GROUP BY t.id, t.title
        ORDER BY bytes DESC, t.id
        LIMIT ${USAGE_RANKING_ROWS}`;
@@ -1112,6 +1128,7 @@ export class FilesService implements OnApplicationBootstrap {
            GROUP BY 1, COALESCE(a.sha256, a.id::text)
         ) AS c
         JOIN project p ON p.id = c.project_id
+       WHERE ${visibleSql(reader, 'project', 'p')}
        GROUP BY p.id, p.title
        ORDER BY bytes DESC, p.id
        LIMIT ${USAGE_RANKING_ROWS}`;
@@ -1143,14 +1160,15 @@ export class FilesService implements OnApplicationBootstrap {
    * The contents one of `usage`'s rows counts (§2.10), each once, largest or newest first: a project's or a task's as
    * `usage` ranks them, kept now, and a week's as it counts them, everything that arrived then, expired or not. What a
    * content's pin, date and holds say is read over every row of it the account keeps, because a delete acts on all of them.
-   * Null when the project or task is not this account's.
+   * Null when the project or task is not this account's. In a team, every row here is one this reader sees.
    */
   async storedFiles(
-    ownerId: string,
+    reader: WorkReader,
     scope: StoredFilesScope,
     order: 'size' | 'newest',
     cursor: string | null,
   ): Promise<StoredFilesPage | null> {
+    const { ownerId } = viewerFrom(reader);
     let title: string;
     let rows: Prisma.Sql;
     if (scope.kind === 'week') {
@@ -1159,7 +1177,7 @@ export class FilesService implements OnApplicationBootstrap {
       const to = new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000);
       rows = Prisma.sql`
         SELECT a.* FROM attachment a
-         WHERE a.owner_id = ${ownerId}::uuid
+         WHERE a.owner_id = ${ownerId}::uuid AND ${seenFileSql(reader)}
            AND COALESCE(a.sha256, a.id::text) IN (
              SELECT COALESCE(sha256, id::text) FROM attachment WHERE owner_id = ${ownerId}::uuid
               GROUP BY 1 HAVING MIN(created_at) >= ${from} AND MIN(created_at) < ${to})`;
@@ -1175,7 +1193,7 @@ export class FilesService implements OnApplicationBootstrap {
       rows = Prisma.sql`
         SELECT a.* FROM attachment a
           LEFT JOIN session s ON s.id = a.session_id
-         WHERE a.owner_id = ${ownerId}::uuid AND a.expired_at IS NULL AND ${within}`;
+         WHERE a.owner_id = ${ownerId}::uuid AND a.expired_at IS NULL AND ${within} AND ${seenFileSql(reader)}`;
     }
     const offset = cursor === null ? 0 : Number.parseInt(cursor, 10);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('cursor is not one this list gave');
@@ -1206,9 +1224,10 @@ export class FilesService implements OnApplicationBootstrap {
                MAX(expires_at) AS expires_at,
                bool_or(retention = ${FILE_UPLOAD_RETENTION} AND expires_at IS NULL) AS evidence,
                bool_or(retention IS DISTINCT FROM ${FILE_UPLOAD_RETENTION} AND task_id IS NULL) AS conversation
-          FROM attachment
+          FROM attachment a
          WHERE owner_id = ${ownerId}::uuid AND expired_at IS NULL
            AND COALESCE(sha256, id::text) IN (SELECT content FROM contents)
+           AND ${seenFileSql(reader)}
          GROUP BY 1
       ),
       totals AS (SELECT COALESCE(SUM(size), 0)::bigint AS total_bytes, COUNT(*)::bigint AS total_files FROM contents)
@@ -1263,17 +1282,31 @@ export class FilesService implements OnApplicationBootstrap {
     return { totalBytes: Number(totals.bytes), fileCount: Number(totals.files) };
   }
 
+  /** The rows of one content this reader sees, as what to add to a `where` of them; nothing for one who sees them all. */
+  private async seenFiles(reader: WorkReader, sha256: string): Promise<{ id?: { in: string[] } }> {
+    const viewer = viewerFrom(reader);
+    if (seesAll(viewer)) return {};
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT a.id FROM attachment a
+       WHERE a.owner_id = ${viewer.ownerId}::uuid AND a.sha256 = ${sha256} AND ${seenFileSql(reader)}`;
+    return { id: { in: rows.map((row) => row.id) } };
+  }
+
   /**
    * Delete a content from Settings (§2.10): every row of it the account keeps goes as it would when it expires. An agent's
    * upload gets its tombstone, and loses a pin; a task's input that no run was handed is deleted, as the task's own door
    * deletes it. The bytes go a grace period after the last row lets them go (file-retention-sweep.ts), and every row keeps
    * its name and size. Refused whole when evidence holds any row of it, or a session does. False when the account has no
-   * such file. A content already gone answers true.
+   * such file. A content already gone answers true. In a team a copy in work this reader does not see is not theirs to
+   * delete: it stays, and so do the bytes.
    */
-  async deleteEverywhere(ownerId: string, id: string): Promise<boolean> {
+  async deleteEverywhere(reader: WorkReader, id: string): Promise<boolean> {
+    const { ownerId } = viewerFrom(reader);
     const named = await this.prisma.attachment.findFirst({ where: { id, ownerId }, select: { sha256: true } });
     if (!named) return false;
-    const content: Prisma.AttachmentWhereInput = named.sha256 ? { ownerId, sha256: named.sha256 } : { id, ownerId };
+    const content: Prisma.AttachmentWhereInput = named.sha256
+      ? { ownerId, sha256: named.sha256, ...await this.seenFiles(reader, named.sha256) }
+      : { id, ownerId };
     await withTransactionRetry(
       this.prisma,
       async (tx) => {

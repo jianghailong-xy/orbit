@@ -14,6 +14,7 @@ import {
   type GuideCard,
   type GuideCommand,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { SETTINGS_CHANGE, SETTINGS_STALE } from '../owner-requests/owner-request';
@@ -42,6 +43,10 @@ import { proposalReason, type GuideProposal } from './help-ask-proposals';
  * acting session). The session cards' doors do not read these rows (owner-requests/owner-request-origin.ts), so
  * `POST /owner-requests/:id/apply-settings` answers 404 for one.
  *
+ * A card is the person's, as its Ask is (help-ask.ts), and its `owner_id` is theirs. What it is about is the account's
+ * the request acts in: a session of that account the person sees, or a machine of it. The settings are kept with the
+ * person, so they are their own account's, and a card made in a team changes none.
+ *
  * An Ask has one PENDING card: a newer proposal withdraws it. What the person dismissed in an Ask is not proposed in
  * it again.
  */
@@ -50,6 +55,9 @@ import { proposalReason, type GuideProposal } from './help-ask-proposals';
 export const GUIDE_ACTION_NOT_PENDING = 'GUIDE_ACTION_NOT_PENDING';
 /** What the card would change moved before it was approved: 409, nothing is written, and the card reads `stale`. */
 export const GUIDE_ACTION_STALE = 'GUIDE_ACTION_STALE';
+
+/** The card is about another of the person's accounts than the request acts in: 409, and it goes on waiting. */
+export const GUIDE_ACTION_OTHER_ACCOUNT = 'GUIDE_ACTION_OTHER_ACCOUNT';
 
 /** The owner request a re-send card is. Only the guide files it (`owner_request_ask_origin_kind_chk`). */
 export const GUIDE_RESEND = 'GUIDE_RESEND';
@@ -124,6 +132,13 @@ function stale(message: string): ConflictException {
   return new ConflictException({ code: GUIDE_ACTION_STALE, message });
 }
 
+function otherAccount(): ConflictException {
+  return new ConflictException({
+    code: GUIDE_ACTION_OTHER_ACCOUNT,
+    message: 'This card is about another of your accounts. Switch to that account to approve it.',
+  });
+}
+
 /** A card to file: what it is, and what a dismissed card of the same Ask is compared with. */
 interface Filing {
   kind: typeof SETTINGS_CHANGE | typeof GUIDE_RESEND;
@@ -144,14 +159,15 @@ export class HelpAskActions {
 
   /**
    * The card a proposal becomes, or null when it names nothing the person has, or an action that does not apply: the
-   * answer then stands without a card. `check-machine` is not made here (help-ask-probes.ts).
+   * answer then stands without a card. `check-machine` is not made here (help-ask-probes.ts). `account` is the account
+   * the Ask was asked in, as the person sees it.
    */
-  async propose(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
-    if (proposal.kind === 'copy-command') return this.command(ownerId, proposal.fields);
+  async propose(ownerId: string, askId: string, proposal: GuideProposal, account: WorkReader): Promise<GuideCard | null> {
+    if (proposal.kind === 'copy-command') return this.command(viewerFrom(account).ownerId, proposal.fields);
     if (proposal.kind !== 'change-setting' && proposal.kind !== 'resend-message') return null;
     const filing = proposal.kind === 'change-setting'
-      ? await this.settingFiling(ownerId, proposal.fields)
-      : await this.resendFiling(ownerId, proposal.fields);
+      ? viewerFrom(account).ownerId === ownerId ? await this.settingFiling(ownerId, proposal.fields) : null
+      : await this.resendFiling(account, proposal.fields);
     if (!filing) return null;
     const dismissed = await this.prisma.ownerRequest.findMany({
       where: { ownerId, askedByHelpAskId: askId, kind: filing.kind, state: 'DECLINED' },
@@ -207,11 +223,11 @@ export class HelpAskActions {
   }
 
   /**
-   * One of the person's sessions that stopped on a failure and has a message of theirs to send again, as the
+   * One of the sessions the person sees that stopped on a failure and has a message of theirs to send again, as the
    * session's own Retry would choose it (AutoRetryService.retryMessage). Another session's message is not theirs to
    * re-send from here.
    */
-  private async resendFiling(ownerId: string, fields: Readonly<Record<string, unknown>>): Promise<Filing | null> {
+  private async resendFiling(account: WorkReader, fields: Readonly<Record<string, unknown>>): Promise<Filing | null> {
     if (!this.autoRetry || typeof fields.sessionId !== 'string') return null;
     let id: string;
     try {
@@ -220,11 +236,11 @@ export class HelpAskActions {
       return null;
     }
     const session = await this.prisma.session.findFirst({
-      where: { id, ownerId, deletedAt: null },
+      where: { ...seenWhere(account, 'session'), id, deletedAt: null },
       select: { title: true, error: true, failureKind: true },
     });
     if (!session || (session.error === null && session.failureKind === null)) return null;
-    const message = await this.autoRetry.retryMessage(ownerId, id);
+    const message = await this.autoRetry.retryMessage(viewerFrom(account).ownerId, id);
     if (!message.text || message.sessionMessage) return null;
     return {
       kind: GUIDE_RESEND,
@@ -233,10 +249,10 @@ export class HelpAskActions {
   }
 
   /**
-   * A command to copy, from a fixed table: the engine's own sign-in or install, for one of the person's machines.
+   * A command to copy, from a fixed table: the engine's own sign-in or install, for one of the account's machines.
    * Nothing is written and nothing runs; the person pastes it into a terminal themselves.
    */
-  private async command(ownerId: string, fields: Readonly<Record<string, unknown>>): Promise<GuideCard | null> {
+  private async command(accountId: string, fields: Readonly<Record<string, unknown>>): Promise<GuideCard | null> {
     const { command: which, machineId, engine } = fields;
     if (!(GUIDE_COMMANDS as readonly unknown[]).includes(which) || typeof machineId !== 'string' || !isEngine(engine)) return null;
     let id: string;
@@ -245,7 +261,7 @@ export class HelpAskActions {
     } catch {
       return null;
     }
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { name: true, displayName: true } });
+    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId: accountId }, select: { name: true, displayName: true } });
     if (!runner) return null;
     const machine = runner.displayName || runner.name;
     const signIn = (which as GuideCommand) === 'engine-sign-in';
@@ -287,14 +303,18 @@ export class HelpAskActions {
    * A setting is written in the transaction that takes the card, as a session's settings card is
    * (`applySettingsChanges`): when its value is no longer the one the card showed, nothing is written and the card
    * reads `stale`. A message is re-sent through the session's own Retry (`resendRetryMessage`, which sends a failed
-   * message at most once however often it is asked), and only while it is still the message the card showed.
+   * message at most once however often it is asked), and only while it is still the message the card showed and the
+   * person still sees the session. A card about another account than `account`, which the request acts in, is refused
+   * and goes on waiting (409 GUIDE_ACTION_OTHER_ACCOUNT).
    */
-  async approve(ownerId: string, askId: string, actionId: string, client: string | null, actorId: string): Promise<void> {
+  async approve(ownerId: string, askId: string, actionId: string, client: string | null, account: WorkReader): Promise<void> {
     const row = await this.own(ownerId, askId, actionId);
     if (row.state !== 'PENDING') throw notPending(row.state);
     const pending = { id: actionId, ownerId, askedByHelpAskId: askId, state: 'PENDING' };
-    const decided = (now: Date) => ({ state: 'DONE', resolvedAt: now, resolvedByUserId: actorId, resolvedClient: client });
+    const decided = (now: Date) => ({ state: 'DONE', resolvedAt: now, resolvedByUserId: ownerId, resolvedClient: client });
+    const accountId = viewerFrom(account).ownerId;
     if (row.kind === SETTINGS_CHANGE) {
+      if (accountId !== ownerId) throw otherAccount();
       const { changes } = row.payload as unknown as SettingsChangePayload;
       try {
         await withTransactionRetry(this.prisma, async (tx) => {
@@ -314,12 +334,16 @@ export class HelpAskActions {
       return;
     }
     const { sessionId, text } = row.payload as unknown as ResendPayload;
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { ownerId: true } });
+    if (session && session.ownerId !== accountId) throw otherAccount();
     const taken = await this.prisma.ownerRequest.updateMany({ where: pending, data: decided(new Date()) });
     if (taken.count !== 1) throw notPending('decided');
     try {
-      const now = await this.autoRetry?.retryMessage(ownerId, sessionId);
+      const seen = await this.prisma.session.findFirst({ where: { ...seenWhere(account, 'session'), id: sessionId }, select: { id: true } });
+      if (!seen) throw new NotFoundException('session not found');
+      const now = await this.autoRetry?.retryMessage(accountId, sessionId);
       if (!now || now.text.slice(0, RESEND_TEXT_CHARS) !== text) throw new ConflictException('the session moved on');
-      await this.autoRetry?.resendRetryMessage(ownerId, sessionId);
+      await this.autoRetry?.resendRetryMessage(accountId, sessionId);
     } catch (error) {
       this.logger.warn(`re-send card ${actionId} was not carried out: ${(error as Error).message}`);
       await this.expire(actionId, 'DONE', 'The message could not be re-sent.');
@@ -337,12 +361,12 @@ export class HelpAskActions {
   }
 
   /** POST /api/help/ask/:id/actions/:actionId/dismiss: the owner's no. Nothing is carried out, then or later. */
-  async dismiss(ownerId: string, askId: string, actionId: string, client: string | null, actorId: string): Promise<void> {
+  async dismiss(ownerId: string, askId: string, actionId: string, client: string | null): Promise<void> {
     const row = await this.own(ownerId, askId, actionId);
     const written = await this.prisma.ownerRequest.updateMany({
       where: { id: actionId, ownerId, askedByHelpAskId: askId, state: 'PENDING' },
       // A declined request says why (`owner_request_declined_reason_chk`); a Dismiss has one reason.
-      data: { state: 'DECLINED', resolvedAt: new Date(), resolvedByUserId: actorId, resolvedClient: client, resolutionNote: 'Dismissed in the guide.' },
+      data: { state: 'DECLINED', resolvedAt: new Date(), resolvedByUserId: ownerId, resolvedClient: client, resolutionNote: 'Dismissed in the guide.' },
     });
     if (written.count !== 1) throw notPending(row.state);
   }

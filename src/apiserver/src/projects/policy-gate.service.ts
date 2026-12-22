@@ -18,6 +18,7 @@ import {
   type LandingPlanRiskLevel,
   type ShellInspectionStep,
 } from '@orbit/shared';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -424,7 +425,7 @@ export class PolicyGateService {
     const [project, codebase, bundle] = await Promise.all([
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -451,6 +452,7 @@ export class PolicyGateService {
 
     return this.spawnPolicyGateSession({
       ownerId,
+      requestedById: personOf(project),
       workspaceId: project.coordinatorWorkspaceId,
       plannedSessionId,
       title,
@@ -1570,7 +1572,7 @@ export class PolicyGateService {
       readProjectLandingPolicy(this.prisma, ownerId, candidate.projectId),
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -1670,6 +1672,7 @@ export class PolicyGateService {
       const modelSeed = await resolvePolicyGateModelSeed(this.prisma, project.id, project.coordinatorWorkspaceId);
       await this.spawnPolicyGateSession({
         ownerId,
+        requestedById: personOf(project),
         workspaceId: project.coordinatorWorkspaceId,
         plannedSessionId: freshSessionId,
         title: `Policy Gate (Judging) · ${project.title}`.slice(0, 120),
@@ -2699,6 +2702,7 @@ export class PolicyGateService {
 
   private async spawnPolicyGateSession(input: {
     ownerId: string;
+    requestedById?: string;
     workspaceId: string;
     plannedSessionId: string;
     title: string;
@@ -2724,6 +2728,7 @@ export class PolicyGateService {
         },
         {
           id: input.plannedSessionId,
+          requestedById: input.requestedById,
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,

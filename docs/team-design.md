@@ -170,6 +170,11 @@ addressee. In a team account each piece of work names its people:
 - **Responsible**: who answers for it now. Defaults to the requester and can be handed to another member. A
   project's responsible person is its decider: they confirm criteria, accept evidence and request done.
 
+What an agent makes is requested by the member whose message it is answering, and on a turn nobody sent by the
+session's own person (`auth/work-people.ts`). How much is done without asking is the choice of the one who would be
+asked, so a piece of work runs with its responsible person's preferences: the default permission mode, orchestration,
+model routing, how many tasks may be created without a card, and when a question left unanswered is brought up again.
+
 Where each kind of decision goes:
 
 | Decision | Goes to | Who else may decide |
@@ -203,7 +208,9 @@ A personal session has one human voice. A team session can have several, so:
 
 - Every user turn records the member who sent it, and the transcript shows their name when the session has had more
   than one sender. A turn already tells a person's turn from a session's, and names an outside sender (the
-  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`.
+  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`. It stays
+  theirs when Orbit writes it again (a retry, the continuation after a runner's update) or hands it on (a comment
+  that mentions an agent).
 - A tool permission prompt goes to the member whose turn is running. Nobody else can answer it, whatever their
   role: otherwise one member could approve a command under another member's name.
 - An agent's reply goes to the session, not to a person. Only the member whose turn it answers is notified.
@@ -294,6 +301,24 @@ gains a case for it on each such route: a second member of the same team does no
 proof the census has to carry, and it is the main cost of this decision. Search, the realtime stream, counts,
 badges, share links and exports have to use the same helper, since each is a place a private title could leak.
 
+What carries it:
+
+- **The rule** is written once, as SQL and as a Prisma `where`, in `auth/work-visibility.ts`. What is under a piece of
+  work is listed table by table in `auth/work-places.ts`, whose spec fails on a table it does not place.
+- **A door in front of every route** (`auth/work-visibility.interceptor.ts`). A request that names, anywhere in it, work
+  its person does not see or a row under it is a 404. A stream of that work ends once they no longer see it, on every
+  apiserver, by a notification PostgreSQL sends at the commit (migration 2362). An answer about work they do see has
+  its links to work they do not taken out.
+- **A list, a search and a count** name nothing, so each asks the rule in its own query. The amount used of an allowance
+  or a machine's capacity the team shares stays whole.
+- **An agent reads for the people who read its answer**: on a member's message, what that member sees; on a turn nobody
+  sent (a task's prompt, a wake-up), what everybody who can read the session sees. Its runner names the session in
+  `X-Orbit-Caller-Session`, which says who reads, as `X-Orbit-Session-Id` says who acts. A call that names no session
+  sees shared work only, and in a team it cannot make work (403 `WORK_NEEDS_A_PERSON`).
+- **What Orbit writes by itself** names only what every reader of it sees. The team's wiki is made of shared work.
+- **The census** has a line for every route in `auth/private-work-cases.ts`: a request that names another member's
+  private work and is refused, a list or a count that says nothing of it, or why no work is in the answer.
+
 ### 7.2 Setting the scope
 
 - **Settings → Team → Visibility of new work**, per member and per team: "Only me" (the default) or "Team". It
@@ -318,6 +343,8 @@ Private is about who can read the work in Orbit. The team's shared things stay s
   session proposes to the team wiki is visible to the team once it is accepted, and the proposal says so.
 - **Decisions about the team's resources.** A widening card filed from private work goes to the ADMINs like any
   other (§5). It shows them what is being asked for and by whom, not the session behind it.
+- **Links already given out.** A share link opens for whoever holds it until it is turned off or expires, and a Files
+  download link until it expires, also after the work it was made from is private.
 
 ### 7.4 Leaving and moving
 

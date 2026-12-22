@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Optional, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
+import { viewerOf } from '../auth/work-visibility';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import {
@@ -63,7 +64,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('search')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async search(
     @CurrentUser() user: AuthUser,
     @Query('q') q?: string,
@@ -87,6 +88,7 @@ export class WikiController {
       topic: topic?.trim() || undefined,
       trust: listParam(trust),
       statuses: listParam(status),
+      viewer: viewerOf(user),
       paths: listParam(paths),
       limit: limit === undefined ? undefined : Number(limit),
       semantic: flagParam(semantic),
@@ -98,12 +100,12 @@ export class WikiController {
   /** The owner's spaces, each with the pending count the sidebar shows. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async listSpaces(@CurrentUser() user: AuthUser) {
-    const spaces = await this.wiki.listSpaces(user.ownerId);
+    const spaces = await this.wiki.listSpaces(viewerOf(user));
     if (!this.drafts) return spaces;
     // What the chats add to the Wiki's waiting count (contract `space.list.chatWaiting`): applied cards whose rewrite waits.
-    const waiting = await this.drafts.chatWaitingOf(user.ownerId, spaces.map((space) => String(space.id)));
+    const waiting = await this.drafts.chatWaitingOf(viewerOf(user), spaces.map((space) => String(space.id)));
     return spaces.map((space) => ({ ...space, chatWaiting: waiting.get(String(space.id)) ?? 0 }));
   }
 
@@ -126,13 +128,13 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   getSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('include') include?: string,
   ) {
-    return this.wiki.getSpaceView(user.ownerId, id, {
+    return this.wiki.getSpaceView(viewerOf(user), id, {
       usage: askedFor(include).has('usage'),
     });
   }
@@ -244,7 +246,7 @@ export class WikiController {
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/entries')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   listEntries(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -252,7 +254,7 @@ export class WikiController {
     @Query('status') status?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.wiki.listEntries(user.ownerId, id, { kind, status, limit: limit ? Number(limit) : undefined });
+    return this.wiki.listEntries(viewerOf(user), id, { kind, status, limit: limit ? Number(limit) : undefined });
   }
 
   /**
@@ -264,13 +266,13 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/topics/:slug')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   getTopic(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('slug') slug: string,
   ) {
-    return this.wiki.getTopicView(user.ownerId, id, slug);
+    return this.wiki.getTopicView(viewerOf(user), id, slug);
   }
 
   /** What changed in this space lately, newest first — the home page's timeline. */
@@ -293,10 +295,10 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('entries/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   getEntry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Query('include') include?: string) {
     const asked = askedFor(include);
-    return this.wiki.getEntry(user.ownerId, id, {
+    return this.wiki.getEntry(viewerOf(user), id, {
       sources: asked.has('sources'),
       history: asked.has('history'),
       exposure: asked.has('exposure'),
@@ -344,7 +346,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('review')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   review(
     @CurrentUser() user: AuthUser,
     @Query('space', PublicIdPipe) space?: string,
@@ -355,7 +357,7 @@ export class WikiController {
   ) {
     const parsedLimit = limit !== undefined && limit.trim() !== '' ? Number(limit) : undefined;
     const parsedOffset = offset !== undefined && offset.trim() !== '' ? Number(offset) : undefined;
-    return this.wiki.listReview(user.ownerId, space, {
+    return this.wiki.listReview(viewerOf(user), space, {
       limit: parsedLimit !== undefined && Number.isFinite(parsedLimit) ? Math.trunc(parsedLimit) : undefined,
       offset: parsedOffset !== undefined && Number.isFinite(parsedOffset) ? Math.trunc(parsedOffset) : undefined,
       cursor,
