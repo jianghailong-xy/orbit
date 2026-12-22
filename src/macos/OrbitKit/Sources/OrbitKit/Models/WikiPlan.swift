@@ -329,11 +329,13 @@ public enum WikiPlanJobKind: String, Codable, Sendable, CaseIterable {
 }
 
 /// The fact that asked for a job (contract `plan.jobs.triggers`): the space was created, its owner asked, or an
-/// administrator asked for the build of the version in force again, for support (`plan.jobs.rebuild`).
+/// administrator asked for the build of the version in force again, for support (`plan.jobs.rebuild`), or an
+/// Automatic space's maintenance confirmed a version itself (`plan.proposals.automatic`).
 public enum WikiPlanJobTrigger: String, Codable, Sendable, CaseIterable {
     case spaceCreated = "space_created"
     case owner
     case support
+    case maintenance
     case unknown
 
     public init(from decoder: Decoder) throws {
