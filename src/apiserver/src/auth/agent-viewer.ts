@@ -2,7 +2,7 @@ import { createParamDecorator, type ExecutionContext, Injectable } from '@nestjs
 import { toUuid } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountMemberships } from './account-memberships';
-import { RUNNING_SENDERS } from './work-people';
+import { askerOf, SESSION_ASKER } from './work-people';
 import { NOBODY, readersOf, viewerFrom, type WorkViewer } from './work-visibility';
 
 /**
@@ -42,7 +42,15 @@ export class AgentViewers {
     return this.viewerIn(ownerId, session.id, session.turns.map((turn) => turn.sentById!));
   }
 
-  /** The same for one turn, whose message is given what it refers to (tasks/reference-expansion.ts). */
+  /**
+   * Whom the work an agent makes in this session is for (`askerOf`), who sees it whoever the agent reads for. On a turn
+   * nobody sent, in a session the team reads, those are not the same, and the agent is told of what it has just made.
+   */
+  async makerFor(runner: { id: string; ownerId: string }, caller: unknown): Promise<WorkViewer> {
+    return { ownerId: runner.ownerId, people: [askerOf(await this.sessionOn(runner, caller)) ?? NOBODY] };
+  }
+
+  /** The same as `viewerFor` for one turn, whose message is given what it refers to (tasks/reference-expansion.ts). */
   async viewerOfTurn(ownerId: string, sessionId: string, turnId: string): Promise<WorkViewer> {
     if (!(await this.isTeam(ownerId))) return viewerFrom(ownerId);
     const turn = await this.prisma.conversationTurn.findUnique({ where: { id: turnId }, select: { sentById: true } });
@@ -69,7 +77,7 @@ export class AgentViewers {
         ownerId: runner.ownerId,
         OR: [{ assignedRunnerId: runner.id }, { subagentRuns: { some: { targetRunnerId: runner.id, status: 'RUNNING' } } }],
       },
-      select: { id: true, turns: RUNNING_SENDERS },
+      select: { id: true, ...SESSION_ASKER },
     });
   }
 

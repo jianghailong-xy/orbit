@@ -8,19 +8,26 @@
  * for a member, another member, the two at once and one who sees only what is shared: every combination of the row's own columns, and
  * under each of them every way a task or a session can follow another piece of work.
  *
+ * And who reads what Orbit or an agent writes at a piece of work (`readersOf`), and whom an agent reads for
+ * (auth/agent-viewer.ts), over the same rows.
+ *
  * Not destructive: every row belongs to an account this run creates.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
+import { uuidToBase62 } from '@orbit/shared';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { AccountMemberships } from './account-memberships';
+import { AgentViewers } from './agent-viewer';
 import { reachesHidden, visibleUnderSql, workOver } from './work-places';
-import { hiddenFromAll, hiddenWork, NOBODY, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
+import { hiddenFromAll, hiddenFromReaders, hiddenWork, NOBODY, readersOf, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -291,6 +298,71 @@ test('both forms of the rule show each reader the same work, whatever it follows
     assert.deepEqual([...await hiddenFromAll(db, ownerId, [m, n], ids)], [], 'one of them sees each');
     assert.deepEqual([...await hiddenFromAll(db, ownerId, [null, null], ids)].sort(), [theirTask.id, alone(mine, tasks).id].sort());
     assert.deepEqual([...await hiddenFromAll(db, ownerId, [ownerId], ids)], [], 'a person in their own account');
+  });
+
+  await t.test('the readers of a piece of work are the members who see it, and nobody in particular once the team does or none of them is left', async () => {
+    for (const each of rows) {
+      const members = [m, n].filter((person) => sees(person, each));
+      assert.deepEqual((await readersOf(db, ownerId, each.id, each.kind)).sort(), sees(NOBODY, each) || members.length === 0 ? [NOBODY] : members.sort(), each.what);
+    }
+    for (const id of [null, randomUUID()]) assert.deepEqual(await readersOf(db, ownerId, id), [NOBODY], 'no work of the team\'s');
+    assert.deepEqual(await readersOf(db, m, rows[0].id), [m], 'a person in their own account reads all of it');
+
+    const ids = [theirs, shared, mine].map((own) => alone(own, tasks).id);
+    const hiddenAt = async (own: Own, among: Row[], kind?: WorkKind) => named(await hiddenFromReaders(db, ownerId, alone(own, among).id, ids, kind));
+    assert.deepEqual(await hiddenAt(mine, rows.filter(({ kind }) => kind === 'session')), [alone(theirs, tasks).what]);
+    assert.deepEqual(await hiddenAt(shared, projects, 'project'), named([ids[0], ids[2]]), 'whoever joins the team reads what is written at shared work');
+  });
+
+  await t.test('an agent reads for whoever sent the message it answers, and otherwise for everybody who reads its session', async () => {
+    const memberships = new AccountMemberships(db as unknown as PrismaService);
+    const agents = new AgentViewers(db as unknown as PrismaService, memberships);
+    const newRunner = async () => (await db.runner.create({ data: { id: randomUUID(), ownerId, name: 'x', tokenHash: randomUUID() } })).id;
+    const [here, there] = [await newRunner(), await newRunner()];
+    const newSession = async (own: Own) => (await db.session.create({ data: { title: 'x', prompt: 'x', ownerId, creatorId: m, assignedRunnerId: here, ...own } })).id;
+    const [inMine, inShared] = [await newSession(mine), await newSession(shared)];
+    const reads = async (runnerId: string, caller: unknown) => [...(await agents.viewerFor({ id: runnerId, ownerId }, caller)).people].sort();
+    let seq = 0;
+    const turn = async (sessionId: string, sentById: string | null) =>
+      (await db.conversationTurn.create({ data: { sessionId, seq: ++seq, clientTurnId: `turn-${seq}`, content: 'x', status: 'IN_FLIGHT', sentById } })).id;
+
+    await turn(inMine, null);
+    const nobodys = await turn(inShared, null);
+    assert.deepEqual(await reads(here, inMine), [m], 'nobody sent the turn, and one member reads the session');
+    assert.deepEqual(await reads(here, inShared), [NOBODY], 'the team reads it');
+    const makes = async (sessionId: string) => [...(await agents.makerFor({ id: here, ownerId }, sessionId)).people];
+    const inTheirs = await newSession({ visibility: 'TEAM', requestedById: n, responsibleId: m });
+    assert.deepEqual([await reads(here, inTheirs), await makes(inTheirs)], [[NOBODY], [m]], 'what it makes there is for the one who answers for the session');
+    await turn(inTheirs, n);
+    assert.deepEqual([await reads(here, inTheirs), await makes(inTheirs)], [[n], [n]]);
+    const theirMessage = await turn(inShared, n);
+    assert.deepEqual(await reads(here, uuidToBase62(inShared)), [n], 'they asked');
+    await turn(inShared, m);
+    assert.deepEqual(await reads(here, inShared), [m, n].sort(), 'both did, and both read the answer');
+    assert.deepEqual([...(await agents.viewerOfTurn(ownerId, inShared, theirMessage)).people], [n]);
+    assert.deepEqual([...(await agents.viewerOfTurn(ownerId, inShared, nobodys)).people], [NOBODY]);
+    await db.conversationTurn.updateMany({ where: { sessionId: inShared, sentById: { not: null } }, data: { status: 'ANSWERED' } });
+    assert.deepEqual(await reads(here, inShared), [NOBODY], 'a message answered is no longer asking');
+
+    // What a call names is taken from a session this runner hosts, or runs a SubAgent for.
+    for (const caller of [undefined, '', 'not an id', randomUUID()]) assert.deepEqual(await reads(here, caller), [NOBODY]);
+    assert.deepEqual(await reads(there, inMine), [NOBODY], 'it runs on another machine');
+    const { id: runId } = await db.subagentRun.create({ data: {
+      ownerId, sessionId: inMine, toolUseId: 'x', type: 'general', definitionSource: 'builtin', decision: {}, status: 'RUNNING', targetRunnerId: there,
+    } });
+    assert.deepEqual(await reads(there, inMine), [m]);
+    await db.subagentRun.update({ where: { id: runId }, data: { status: 'DONE' } });
+    assert.deepEqual(await reads(there, inMine), [NOBODY]);
+
+    // The sender as they are in the team now.
+    await turn(inShared, n);
+    await db.accountMember.updateMany({ where: { accountId: ownerId, userId: n }, data: { role: 'VIEWER' } });
+    assert.deepEqual(await reads(here, inShared), [NOBODY], 'a viewer sees what is shared');
+    await db.accountMember.updateMany({ where: { accountId: ownerId, userId: n }, data: { role: 'MEMBER', removedAt: new Date() } });
+    assert.deepEqual(await reads(here, inShared), [NOBODY], 'and so does one who has left');
+    await db.accountMember.updateMany({ where: { accountId: ownerId, userId: n }, data: { removedAt: null } });
+
+    assert.deepEqual((await agents.viewerFor({ id: here, ownerId: m }, undefined)).people, [m], 'in a person\'s own account an agent sees all of it');
   });
 
   await t.test('the account itself, as a person in their own is, sees every row and has nothing added to a query', async () => {

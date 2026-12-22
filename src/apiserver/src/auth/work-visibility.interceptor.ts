@@ -34,7 +34,7 @@ import { WorkVisibilityWatch } from './work-visibility-watch';
  * taking rows out of an answer already made leaves its totals and its pages wrong.
  */
 
-const HIDDEN_WORK = 'orbit:hidden-work';
+export const HIDDEN_WORK = 'orbit:hidden-work';
 
 /**
  * What the door does on a route where refusing the whole request is wrong, and why (the reason is for the reader, and
@@ -47,7 +47,7 @@ const MAKES_WORK = 'orbit:makes-work';
 
 /**
  * A route an agent makes a piece of work with. In a team the work is the person's who asked for it (§5), so a call that
- * names no session, and so nobody, is refused.
+ * names no session, and so nobody, is refused, and what it is answered is what that person sees.
  */
 export const MakesWork = () => SetMetadata(MAKES_WORK, true);
 
@@ -84,9 +84,10 @@ export class WorkVisibilityInterceptor implements NestInterceptor {
     if (Reflect.getMetadata(SSE_METADATA, context.getHandler())) {
       return next.handle().pipe(takeUntil(this.watch.hidden(req.user!, named)));
     }
+    const makes = req.runner && this.reflector.get<boolean>(MAKES_WORK, context.getHandler());
     return next.handle().pipe(
       catchError((error: unknown) => from(this.refusal(viewer, error)).pipe(switchMap((shown) => throwError(() => shown)))),
-      switchMap((body) => this.answer(viewer, body)),
+      switchMap(async (body) => this.answer(makes ? await this.agents.makerFor(req.runner!, req.headers['x-orbit-session-id']) : viewer, body)),
     );
   }
 
