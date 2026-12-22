@@ -3936,6 +3936,19 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. After the commit and outside the closure: one `wiki.changed` for the space (nothing depends on it).',
     answer: 'Typed 503 from the global boundary; the owner answers again.',
   },
+  // An Automatic space's pending proposals, taken by its maintenance run (contract `plan.proposals.automatic`): one
+  // transaction a proposal, which stores the version, settles the proposal and confirms the version.
+  {
+    at: 'wiki/wiki-plan.ts#acceptPendingInAutomatic',
+    shape: 'TX_RETRIED',
+    locks: 'For each pending proposal, a transaction of its own. The space\'s wiki_space row (rank 60) by SELECT … FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash, contract `space.trash`, is the 404 and the closure writes nothing); #storeIn and #confirmIn ask for the same lock again, already held. Under it, plain reads: the proposal while pending, the newest draft or confirmed version, and the projects and topics the gate looks up (#applyProposal). Then #storeIn\'s writes (60): the UPDATE that supersedes a draft, which matches none here, since the newest version was just read as confirmed; one INSERT of the new wiki_plan row (its foreign key takes KEY SHARE on the space row this transaction holds), one INSERT of its wiki_plan_doc rows and one of their wiki_plan_section rows (KEY SHARE on the version and the documents just written). Then one UPDATE of the wiki_plan_proposal row by id and status pending (60). Then #confirmIn\'s: the confirmed wiki_plan row UPDATEd to superseded — a document write holding it FOR SHARE (wiki/wiki-docs.ts#store) is waited for — and the new one UPDATEd to confirmed by id.',
+    identity: 'The proposal and its status. Under the space lock a proposal that is no longer pending was decided already, and the closure writes nothing and answers null; so it does when the newest version is a draft the owner has not confirmed, or when the gate refuses the change, and the proposal then stays pending.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The proposal, the version it is applied to, the gate\'s verdict, the next number and the new rows\' ids are all read or made again under the space lock inside the closure, and a rolled-back attempt leaves no version and the proposal pending, so a re-run accepts the same proposal once or finds it decided and writes nothing. The space\'s reviewMode and the list of pending proposals are read once, before the closure and unlocked; the mode is not read again.',
+    effects: 'None inside. After each commit and outside the closure: the build of the version\'s documents is asked for (#buildAfterConfirmation, in writes of its own), whose failure is logged and never thrown. After the last proposal: one `wiki.changed` for the space when any version was confirmed (nothing depends on it); a proposal that throws ends the call before it.',
+    answer: 'A rejected promise to the maintenance run (wiki-worker/wiki-maintain-job.ts), which logs it and goes on: that proposal and the ones after it stay pending for the next run or the owner, and the versions confirmed before it stand.',
+  },
   // The documents (contracts/wiki.contract.json `docs`, migration 0326): sections of one document written
   // by a maintenance run of the space, or the server's own import, and the whole document classified again —
   // and every section it replaces kept as a version (`docs.versions`, migration 0475).
