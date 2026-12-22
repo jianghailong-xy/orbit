@@ -8,7 +8,9 @@
 --                                 as that person, and one whose open_id has no row acts as nobody. A personal
 --                                 account's app keeps its one owner in feishu_app.owner_open_id and has no row here.
 --   feishu_connect_code.user_id   who generated the code. In a team whoever sends the code becomes that member. NULL is
---                                 a code the release before wrote, which lives for 10 minutes.
+--                                 a code the release before wrote, which lives for 10 minutes. No foreign key: using
+--                                 the code reads that person's place in the team first, so one of somebody deleted
+--                                 since is refused until it expires.
 --
 -- No row is written: a team's app has no owner to carry over, since teams are not on sale yet.
 --
@@ -67,7 +69,4 @@ CREATE UNIQUE INDEX "feishu_member_app_id_user_id_key" ON "feishu_member" ("app_
 CREATE INDEX "feishu_member_user_id_idx" ON "feishu_member" ("user_id");
 CREATE INDEX "feishu_member_default_workspace_id_idx" ON "feishu_member" ("default_workspace_id");
 
-ALTER TABLE "feishu_connect_code" ADD COLUMN "user_id" UUID,
-  ADD CONSTRAINT "feishu_connect_code_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user" ("id")
-    ON DELETE CASCADE ON UPDATE CASCADE;
-CREATE INDEX "feishu_connect_code_user_id_idx" ON "feishu_connect_code" ("user_id");
+ALTER TABLE "feishu_connect_code" ADD COLUMN "user_id" UUID;

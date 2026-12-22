@@ -1445,7 +1445,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'feishu/feishu-owner.service.ts#createCode',
     shape: 'TX_RETRIED',
-    locks: "feishu_connect_code rows the person holds in the account, and any expired ones, by a DELETE; then the INSERT of the new code, whose foreign keys take FOR KEY SHARE on the `account` and `user` rows. The table has no trigger, and nothing else is written.",
+    locks: "feishu_connect_code rows the person holds in the account, and any expired ones, by a DELETE; then the INSERT of the new code, whose foreign key takes FOR KEY SHARE on the `account` row. The table has no trigger, and nothing else is written.",
     identity: 'The account, the person and the code chosen, and hashed, before the closure: every attempt deletes the same rows and inserts the same hash.',
     isolation: '',
     attempts: 4,
