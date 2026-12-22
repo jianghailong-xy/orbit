@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.core.i18n.LocalOrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.LocalOrbitColors
