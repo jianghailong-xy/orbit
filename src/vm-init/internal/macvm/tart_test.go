@@ -1,0 +1,283 @@
+//go:build !windows
+
+package macvm
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// These tests run the driver against scripts in the place of Tart and the network filter.
+
+type fakeTart struct {
+	*Tart
+	home string
+}
+
+// fakeRun is a VM: it ends on `tart stop`, by a file, unless the VM hangs.
+const fakeTartScript = `#!/bin/sh
+[ "$1" = --version ] && { echo VERSION; exit 0; }
+echo "VERSION $*" >> "$TART_HOME/calls"
+vm="$TART_HOME/vms/$2"
+case "$1" in
+run) echo $$ > "$vm/pid"; [ -e "$vm/refuse" ] && { echo 'Error: VZErrorDomain Code=12 "permission denied"'; exit 0; }
+  until [ -e "$vm/stop" ]; do sleep 0.02; done; [ -e "$vm/hang" ] && sleep 600; exit 0 ;;
+suspend) echo state > "$vm/state.vzvmsave"; touch "$vm/stop" ;;
+stop) [ -e "$vm/pid" ] || { echo "VM \"$2\" is not running" >&2; exit 2; }; touch "$vm/stop" ;;
+ip) echo 192.168.64.2 ;;
+exec) shift 5; case "$1" in
+  kill) cat; echo "err $1 $2" >&2; exit 7 ;;
+  screenshot) printf '\211PNG\r\n\032\nrest' ;;
+  attach) sleep 600 ;;
+  status) exit 0 ;;
+  esac ;;
+esac
+`
+
+const fakeFilterScript = `#!/bin/sh
+shift; [ -e "$TART_HOME/filter-fails" ] && exit 99
+"$@" & child=$!; wait $child
+`
+
+func newFakeTart(t *testing.T) *fakeTart {
+	home := t.TempDir()
+	write := func(path, content string) string {
+		path = filepath.Join(home, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, f := range []string{"config.json", "nvram.bin", "disk.img", "state.vzvmsave"} {
+		write("vms/clean/"+f, "clean "+f)
+	}
+	bin := write("tart", strings.ReplaceAll(fakeTartScript, "VERSION", TartVersion))
+	execBin := write("tart-exec", strings.ReplaceAll(fakeTartScript, "VERSION", TartExecVersion))
+	filter := write("filter", fakeFilterScript)
+	if _, err := NewTart(context.Background(), execBin, execBin, filter, home); err == nil || !strings.Contains(err.Error(), "not the pinned 2.43.0") {
+		t.Fatalf("another version was taken: %v", err)
+	}
+	d, err := NewTart(context.Background(), bin, execBin, filter, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fakeTart{d, home}
+}
+
+func (f *fakeTart) calls() string {
+	b, _ := os.ReadFile(filepath.Join(f.home, "calls"))
+	return string(b)
+}
+
+func (f *fakeTart) mark(t *testing.T, name, file string) {
+	if err := os.WriteFile(filepath.Join(f.home, "vms", name, file), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fakeTart) start(t *testing.T, name string) Process {
+	t.Helper()
+	if err := f.Clone(context.Background(), "clean", name); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.Run(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if b, _ := os.ReadFile(filepath.Join(f.home, "vms", name, "pid")); len(b) > 0 {
+			return p
+		}
+		if time.Now().After(end) {
+			t.Fatal("the VM did not start")
+		}
+	}
+}
+
+func TestTartLifetime(t *testing.T) {
+	f, ctx := newFakeTart(t), context.Background()
+	f.start(t, "m1")
+	if b, _ := os.ReadFile(filepath.Join(f.home, "vms/m1/state.vzvmsave")); string(b) != "clean state.vzvmsave" {
+		t.Errorf("the clone's state is %q", b)
+	}
+	if ip, err := f.IP(ctx, "m1"); ip != "192.168.64.2" || err != nil {
+		t.Errorf("ip %q, %v", ip, err)
+	}
+	if err := f.Delete(ctx, "m1"); err == nil {
+		t.Error("a running VM was deleted")
+	}
+	if err := f.Stop(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Delete(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, "vms/m1")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the clone is still there: %v", err)
+	}
+	for _, want := range []string{
+		"2.43.0 set m1 --random-mac --random-serial\n",
+		"2.43.0 run m1 --no-graphics --suspendable --net-fd 3\n",
+		"2.43.0 ip m1 --resolver agent\n",
+		"2.43.0 stop m1 --timeout 5\n",
+	} {
+		if !strings.Contains(f.calls(), want) {
+			t.Errorf("no %q in\n%s", want, f.calls())
+		}
+	}
+	// Neither is an error for a VM that is not there, as after a channel's restart.
+	if err := errors.Join(f.Stop(ctx, "m1"), f.Delete(ctx, "m1")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTartCloneFails(t *testing.T) {
+	f, ctx := newFakeTart(t), context.Background()
+	if err := f.Clone(ctx, "none", "m1"); err == nil {
+		t.Error("a missing bundle was cloned")
+	}
+	if _, err := os.Stat(filepath.Join(f.home, "vms/m1")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a failed clone left its directory")
+	}
+	if err := os.Remove(filepath.Join(f.home, "vms/clean/state.vzvmsave")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Clone(ctx, "clean", "m1"); err != nil {
+		t.Errorf("a bundle without a state: %v", err)
+	}
+	if err := f.Clone(ctx, "clean", "m1"); err == nil {
+		t.Error("a clone replaced another")
+	}
+	for _, bad := range []string{"", "../clean", "a/b", "-rf", "A", strings.Repeat("a", 41)} {
+		_, err := f.Run(bad)
+		if err == nil || f.Clone(ctx, "clean", bad) == nil || f.Stop(ctx, bad) == nil || f.Delete(ctx, bad) == nil {
+			t.Errorf("the name %q was taken", bad)
+		}
+	}
+}
+
+func TestTartSuspend(t *testing.T) {
+	f := newFakeTart(t)
+	if err := os.Remove(filepath.Join(f.home, "vms/clean/state.vzvmsave")); err != nil {
+		t.Fatal(err)
+	}
+	f.start(t, "m1")
+	if err := f.Suspend(context.Background(), "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Run("m1"); err != nil {
+		t.Errorf("a suspended VM does not run again: %v", err)
+	}
+	_ = f.Stop(context.Background(), "m1")
+}
+
+func TestTartStopKillsWhatHangs(t *testing.T) {
+	f := newFakeTart(t)
+	p := f.start(t, "m1")
+	f.mark(t, "m1", "hang")
+	if err := f.Stop(context.Background(), "m1"); err != nil {
+		t.Fatal(err)
+	}
+	<-p.Done()
+	if err := syscall.Kill(-p.(*tartProcess).cmd.Process.Pid, 0); err == nil {
+		t.Error("a process of the VM is left")
+	}
+}
+
+func TestTartProcessEnds(t *testing.T) {
+	f, ctx := newFakeTart(t), context.Background()
+	// Tart exits 0 when a state does not restore.
+	if err := f.Clone(ctx, "clean", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	f.mark(t, "m1", "refuse")
+	p, err := f.Run("m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-p.Done()
+	if got := p.Failure(); got.Reason != VMExit || !strings.Contains(got.Message, "exit status 0") || !strings.Contains(got.Message, "permission denied") {
+		t.Errorf("a refused restore: %v", got)
+	}
+	// The filter is killed: Tart runs on until Stop ends it.
+	p = f.start(t, "m2")
+	pid := p.(*tartProcess).cmd.Process.Pid
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	<-p.Done()
+	if got := p.Failure(); got.Reason != HelperExit {
+		t.Errorf("a killed filter: %v", got)
+	}
+	if err := f.Stop(ctx, "m2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(-pid, 0); err == nil {
+		t.Error("Tart outlived its filter and Stop")
+	}
+	// The filter gives up.
+	if err := os.WriteFile(filepath.Join(f.home, "filter-fails"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Clone(ctx, "clean", "m3"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = f.Run("m3"); err != nil {
+		t.Fatal(err)
+	}
+	<-p.Done()
+	if got := p.Failure(); got.Reason != HelperExit {
+		t.Errorf("a failed filter: %v", got)
+	}
+}
+
+func TestTartExec(t *testing.T) {
+	f, ctx := newFakeTart(t), context.Background()
+	var out, errw bytes.Buffer
+	code, err := f.Exec(ctx, "m1", []string{"kill", "id"}, Stdio{In: strings.NewReader("input"), Out: &out, Err: &errw})
+	if code != 7 || err != nil || out.String() != "input" || errw.String() != "err kill id\n" {
+		t.Errorf("code %d, %v, out %q, err %q", code, err, out.String(), errw.String())
+	}
+	if want := "2.42.0 exec -i m1 /usr/local/bin/orbit-mac-agent ctl kill id\n"; !strings.Contains(f.calls(), want) {
+		t.Errorf("no %q in %s", want, f.calls())
+	}
+	// A client whose stdin never ends does not hold a call that has.
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	if code, err := f.Exec(ctx, "m1", []string{"status"}, Stdio{In: pr}); code != 0 || err != nil {
+		t.Errorf("code %d, %v", code, err)
+	}
+	cctx, cancel := context.WithCancelCause(ctx)
+	time.AfterFunc(50*time.Millisecond, func() { cancel(Fenced{"SANDBOX_RESET"}) })
+	if _, err := f.Exec(cctx, "m1", []string{"attach"}, Stdio{}); !errors.Is(err, Fenced{"SANDBOX_RESET"}) {
+		t.Errorf("a call cut short: %v", err)
+	}
+	if png, err := f.Screenshot(ctx, "m1"); err != nil || !bytes.HasPrefix(png, pngMagic) {
+		t.Errorf("screenshot %q, %v", png, err)
+	}
+}
+
+func TestLimited(t *testing.T) {
+	l := limited{max: 4}
+	if _, err := l.Write([]byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Write([]byte("5")); !errors.Is(err, errTooLong) || string(l.b) != "1234" {
+		t.Errorf("%q, %v", l.b, err)
+	}
+	tl := tail{max: 4}
+	_, _ = tl.Write([]byte("123456"))
+	_, _ = tl.Write([]byte("7"))
+	if string(tl.b) != "4567" {
+		t.Errorf("tail %q", tl.b)
+	}
+}

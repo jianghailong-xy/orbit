@@ -111,6 +111,12 @@ func (cl Client) parse(args []string) (wire.Request, bool) {
 	return req, cl.Check(req) == nil
 }
 
+// Accepts reports whether args is a verb of cl with exactly its arguments.
+func (cl Client) Accepts(args []string) bool {
+	_, ok := cl.parse(args)
+	return ok
+}
+
 // decimal is a safe integer written in decimal digits only.
 func decimal(s string) (int64, bool) {
 	if s == "" || len(s) > 16 {
