@@ -516,10 +516,10 @@ public enum DriveLogic {
     }
 
     /// The Trash header: "23 items · 2.6 GB".
-    public static func trashSummary(_ groups: [DriveTrashGroup]) -> String {
+    public static func trashSummary(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
-        return "\(items(count)) · \(formatSize(bytes))"
+        return "\(items(count)) · \(size(bytes))"
     }
 
     public static let trashEmpty = "Trash is empty."
@@ -534,11 +534,11 @@ public enum DriveLogic {
         return "\(what) This can't be undone."
     }
 
-    /// The question before Empty Trash.
-    public static func emptyTrashMessage(_ groups: [DriveTrashGroup]) -> String {
+    /// The question before Empty Trash, its size in the units of the page that asks.
+    public static func emptyTrashMessage(_ groups: [DriveTrashGroup], size: (Int) -> String = formatSize) -> String {
         let count = groups.reduce(0) { $0 + $1.itemCount }
         let bytes = groups.reduce(0) { $0 + $1.sizeBytes }
-        return "\(items(count)) (\(formatSize(bytes))) are deleted for good. This can't be undone."
+        return "\(items(count)) (\(size(bytes))) are deleted for good. This can't be undone."
     }
 
     /// The toast after a restore: "Restored 18 items" / "Restored brief.md", with where to.

@@ -333,6 +333,10 @@ final class DriveLogicTests: XCTestCase {
                        "This earlier version of sign-in-v3.png is deleted for good. This can't be undone.")
         XCTAssertEqual(DriveLogic.emptyTrashMessage([deleted, replaced]),
                        "19 items (47 MB) are deleted for good. This can't be undone.")
+        // The iPhone's Trash opens from a page in binary units, and says the same figure.
+        XCTAssertEqual(DriveLogic.trashSummary([deleted, replaced], size: DriveLogic.storageSize), "19 items · 44.9 MiB")
+        XCTAssertEqual(DriveLogic.emptyTrashMessage([deleted, replaced], size: DriveLogic.storageSize),
+                       "19 items (44.9 MiB) are deleted for good. This can't be undone.")
     }
 
     /// Delete for good says when it ends a share link: a paused link on a file in the group (or deep in a folder of it),

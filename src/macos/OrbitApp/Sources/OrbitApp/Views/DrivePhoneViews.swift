@@ -2106,7 +2106,7 @@ struct DriveTrashPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let groups = model.trash, !groups.isEmpty {
-                    Text(DriveLogic.trashSummary(groups)).font(.orbitSubtext).foregroundStyle(.secondary)
+                    Text(DriveLogic.trashSummary(groups, size: DriveLogic.storageSize)).font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.horizontal, 20).padding(.bottom, 6)
                 }
                 ForEach(model.trash ?? []) { group in
@@ -2157,7 +2157,7 @@ struct DriveTrashPage: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             let groups = model.trash ?? []
-            Text(DriveLogic.emptyTrashMessage(groups)
+            Text(DriveLogic.emptyTrashMessage(groups, size: DriveLogic.storageSize)
                  + (groups.contains(where: model.endsALink) ? " " + DriveLogic.endsAShareLink : ""))
         }
     }
@@ -2235,8 +2235,8 @@ private struct DriveTrashGroupCard: View {
             : DriveLogic.trashLine(row.entry, in: group, writer: writer,
                                        // A group's count includes the folder itself (rm -rf is one row).
                                        folderCount: row.entry.isFolder && group.items.count == 1 ? max(0, group.itemCount - 1) : nil)
-        let size = row.version ? DriveLogic.formatSize(group.version?.sizeBytes ?? 0)
-            : (row.entry.isFile ? DriveLogic.formatSize(row.entry.sizeBytes) : "")
+        let size = row.version ? DriveLogic.storageSize(group.version?.sizeBytes ?? 0)
+            : (row.entry.isFile ? DriveLogic.storageSize(row.entry.sizeBytes) : "")
         return HStack(spacing: 12) {
             // Frame 11: an earlier version shows its own picture; a deleted file keeps its icon.
             if row.version, let version = group.version {

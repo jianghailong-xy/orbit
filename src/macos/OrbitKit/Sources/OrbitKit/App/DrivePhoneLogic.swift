@@ -301,21 +301,21 @@ extension DriveLogic {
     /// A warning's place: "line 14".
     public static func warningLine(_ warning: DriveShareWarning) -> String { "line \(warning.line)" }
 
-    // MARK: Trash (frames 11-12)
+    // MARK: Trash (frames 11-12): sizes in binary units, as the Drive page that opens it
 
     /// A group's heading: "Orbit UI migration · Today 14:20" (the phone draws it in capitals).
     public static func trashHeading(_ group: DriveTrashGroup, now: Date = Date(), calendar: Calendar = .current) -> String {
         "\(groupTitle(group)) · \(formatWhenLong(group.createdAt, now: now, calendar: calendar))"
     }
 
-    /// An item's second line in Trash: a folder "Folder · 18 items · 46 MB · by an agent on Orbit Cloud", a file
+    /// An item's second line in Trash: a folder "Folder · 18 items · 43.9 MiB · by an agent on Orbit Cloud", a file
     /// "Deleted by you", an earlier version "Earlier version · replaced 09:12 by Agent in Redesign".
     public static func trashLine(_ item: DriveEntry, in group: DriveTrashGroup, writer: String,
                                  folderCount: Int? = nil) -> String {
         let who = writer == you || writer == uncheckedAgent ? writer.prefix(1).lowercased() + writer.dropFirst() : writer
         if item.isFolder {
             let count = folderCount.map { " · \(items($0))" } ?? ""
-            return "Folder\(count) · \(formatSize(group.sizeBytes)) · by \(who)"
+            return "Folder\(count) · \(storageSize(group.sizeBytes)) · by \(who)"
         }
         return "Deleted by \(who)"
     }
