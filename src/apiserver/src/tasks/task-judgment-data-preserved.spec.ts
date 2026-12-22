@@ -4082,7 +4082,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
-      '2354_landing_candidate_queued_by'],
+      '2354_landing_candidate_queued_by',
+      // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
+      // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
+      '2375_wiki_plan_job_maintenance_trigger'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
