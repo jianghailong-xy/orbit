@@ -91,7 +91,7 @@ npm run test:docs
 npm run docs:check
 ```
 
-The check reuses `.markdownlint-cli2.jsonc` and `.markdown-link-check.json`. It checks tracked root public
+The check reuses `.markdownlint-cli2.jsonc`. It checks tracked root public
 guides, public `.github/` Markdown, and the current guides listed in
 [`scripts/docs-public-files.txt`](scripts/docs-public-files.txt). Add a new public guide to that list and
 stage the file with Git before checking it locally. Agent instructions, historical design records,
