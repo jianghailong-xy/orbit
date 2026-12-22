@@ -207,14 +207,56 @@ object PermissionModeDisplay {
         else -> ""
     }
 
-    /** Where each line goes among the transcript's rows (as OwnerRequests.place): after the last row stamped at or before it, by the
-     * row's index, or -1 ahead of every row. A line with no readable time is left out. */
-    fun place(rowTimes: List<String?>, lines: List<ModeLine>): Map<Int, List<ModeLine>> {
-        val times = rowTimes.map(::parse)
-        return lines.mapNotNull { line ->
-            val at = parse(line.at) ?: return@mapNotNull null
-            times.indexOfLast { it != null && !it.isAfter(at) } to line
-        }.groupBy({ it.first }, { it.second })
+    /**
+     * Place permission mode change and refusal lines strictly by server-projected
+     * `permission_mode_change` / `permission_mode_refusal` markers (`afterSeq`), with exact
+     * event seq fallback for live stream refusals and optional live-tail placement.
+     */
+    fun place(
+        rowFirstSeqs: List<Long>,
+        markers: List<io.orbitd.android.core.realtime.TimelineMarker>,
+        lines: List<ModeLine>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailKeys: Set<String> = emptySet(),
+    ): Map<Int, List<ModeLine>> {
+        val index = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+        val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, ModeLine>>>()
+        lines.forEach { line ->
+            val marker = when {
+                line.key.startsWith("permission-mode:seq-") ->
+                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
+                        line.key.removePrefix("permission-mode:seq-"))
+                line.key.startsWith("permission-mode-refused:") ->
+                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_REFUSAL,
+                        line.key.removePrefix("permission-mode-refused:"))
+                else -> null
+            }
+            val placement = marker?.afterSeq
+                ?: line.key.takeIf { it.startsWith("permission-mode-refused:") }
+                    ?.removePrefix("permission-mode-refused:")?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                    ?.let { io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(it) }
+                ?: if (line.key in liveTailKeys && liveTailSeq != null) {
+                    if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                    else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+                } else null
+            val slot = placement?.let { SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                ?: return@forEach
+            grouped.getOrPut(slot) { mutableListOf() } += marker to line
+        }
+        return grouped.mapValues { (_, list) ->
+            list.sortedWith { a, b ->
+                val ma = a.first; val mb = b.first
+                when {
+                    ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
+        }
     }
 
     private fun correctingAt(at: String, now: Instant): Boolean = correctionEnds(at)?.isAfter(now) == true

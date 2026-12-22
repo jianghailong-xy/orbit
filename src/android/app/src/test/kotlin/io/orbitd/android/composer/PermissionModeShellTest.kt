@@ -32,6 +32,27 @@ import org.robolectric.annotation.GraphicsMode
 class PermissionModeShellTest : ComposerShellTest() {
     @After fun realClock() { modeClock = Instant::now }
 
+    private fun modeMarkerJson(change: io.orbitd.android.core.protocol.PermissionModeChange, afterSeq: Any) =
+        kotlinx.serialization.json.buildJsonObject {
+            val refId = (change.seq ?: 0L).toString()
+            put("id", JsonPrimitive("permission_mode_change:$refId"))
+            put("kind", JsonPrimitive("permission_mode_change"))
+            put("afterSeq", if (afterSeq is Number) JsonPrimitive(afterSeq.toLong()) else JsonPrimitive(afterSeq.toString()))
+            put("at", JsonPrimitive(change.at))
+            put("refId", JsonPrimitive(refId))
+            put("summary", kotlinx.serialization.json.buildJsonObject {
+                put("meta", kotlinx.serialization.json.buildJsonObject {
+                    change.seq?.let { put("seq", JsonPrimitive(it)) }
+                    change.fromMode?.let { put("fromMode", JsonPrimitive(it)) }
+                    put("toMode", JsonPrimitive(change.toMode))
+                    put("cause", JsonPrimitive(change.cause))
+                    change.client?.let { put("client", JsonPrimitive(it)) }
+                    change.requestedMode?.let { put("requestedMode", JsonPrimitive(it)) }
+                    change.reason?.let { put("reason", JsonPrimitive(it)) }
+                })
+            })
+        }
+
     /** The captured session [name] as the shell's session, on the captured runner [runner]; the conversation's two messages are placed
      * among its mode changes — the question after the claim, the reply after the change at [replyAfter] — as a real one runs. */
     private fun session(name: String, runner: String = "workstation-gpu", replyAfter: Int = 0) {
@@ -43,6 +64,14 @@ class PermissionModeShellTest : ComposerShellTest() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","ts":"$asked","payload":{"text":"Run the staging migration check and tell me what fails."}}"""),
             ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","ts":"$answered","payload":{"text":"Ran it against staging: 14 of 14 checks passed."}}"""))
+        ComposerShell.markers = changes.mapIndexed { idx, ch ->
+            val after: Any = when {
+                idx == 0 -> "head"
+                idx <= replyAfter -> 1L
+                else -> 2L
+            }
+            modeMarkerJson(ch, after)
+        }
     }
 
     /** The moment of [name]'s newest change, plus [seconds]: when a client reads the payload. */
@@ -205,6 +234,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","ts":"$asked","payload":{"text":"Toggle the feature flag until the canary settles."}}"""),
             ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","ts":"$answered","payload":{"text":"The canary settled at 25%."}}"""))
+        ComposerShell.markers = all.map { ch -> modeMarkerJson(ch, 1L) }
         signIn(); openSession()
 
         val lines = PermissionModeDisplay.lines(all, PermissionModes.intent(detail), PermissionModes.actual(detail), noAutoModel = null,
@@ -226,9 +256,10 @@ class PermissionModeShellTest : ComposerShellTest() {
         assertEquals(ys.sorted(), ys)
         assertEquals("each line below the one before", ys.size, ys.toSet().size)
         assertTrue(y("event:1") < ys.first())
-        // Asked for once each, from the oldest held: the detail's oldest, then the first page's.
-        assertEquals(before.map { "GET sessions/${ComposerShell.SESSION}/permission-mode-changes?before=$it" },
-            ComposerShell.calls.filter { it.startsWith("GET sessions/${ComposerShell.SESSION}/permission-mode-changes") })
+        // Mode changes arrive on /events/page markers: no /permission-mode-changes side-pagination calls.
+        assertTrue(
+            ComposerShell.calls.none { it.startsWith("GET sessions/${ComposerShell.SESSION}/permission-mode-changes") },
+        )
         shot("07-older-mode-changes")
         // Scrolled up to where the session started: the lines the pages brought, the owner's picks.
         compose.onNodeWithTag("event:1").performScrollTo()

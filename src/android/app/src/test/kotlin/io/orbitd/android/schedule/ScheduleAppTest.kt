@@ -109,8 +109,16 @@ class ScheduleAppTest {
             runs = mapOf(ScheduledStore.key(session) to ScheduledStore.RunContext(view(schedule), run, null)))
         val inserts = ScheduleInsert.of(state, ObjectId.toPublic(session))
         assertEquals(listOf("schedule-run-strip-r1", "schedule-card-c1", "schedule-record-$schedule@2", "schedule-run-report-r1"), inserts.map { it.key })
-        val rows = listOf("2026-11-14T10:00:00.000Z", "2026-11-14T10:01:00.000Z", null, "2026-11-14T10:08:00.000Z")
-        val placed = ScheduleInsert.place(rows, inserts)
+        val rowSeqs = listOf(10L, 20L, 30L, 40L)
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker("schedule_card:c1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_CARD,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L), card.createdAt, "c1"),
+            io.orbitd.android.core.realtime.TimelineMarker("schedule_record:$schedule:2", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RECORD,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L), record.createdAt, "$schedule:2"),
+            io.orbitd.android.core.realtime.TimelineMarker("schedule_run_report:r1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RUN_REPORT,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(40L), run.endedAt!!, "r1"),
+        )
+        val placed = ScheduleInsert.place(rowSeqs, markers, inserts, hasOlder = false)
         assertEquals(listOf("schedule-run-strip-r1"), placed[-1]?.map { it.key })
         assertEquals(listOf("schedule-card-c1"), placed[0]?.map { it.key })
         assertEquals(listOf("schedule-record-$schedule@2"), placed[1]?.map { it.key })
@@ -133,7 +141,11 @@ class ScheduleAppTest {
             SessionScheduleCardsResponse(cards = listOf(card), records = emptyList(), change = opening)))
         val inserts = ScheduleInsert.of(state, ObjectId.toPublic(session))
         assertEquals(listOf("schedule-change-opening-$schedule", "schedule-card-c1"), inserts.map { it.key })
-        val placed = ScheduleInsert.place(listOf("2026-11-14T10:00:00.000Z"), inserts)
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker("schedule_card:c1", io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_CARD,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L), card.createdAt, "c1"),
+        )
+        val placed = ScheduleInsert.place(listOf(10L), markers, inserts, hasOlder = false)
         assertEquals(listOf("schedule-change-opening-$schedule"), placed[-1]?.map { it.key })
         assertEquals(listOf("schedule-card-c1"), placed[0]?.map { it.key })
         // An ordinary conversation reads no change, and draws none.

@@ -196,11 +196,36 @@ class PermissionModeDisplayTest {
         assertTrue(lines(change(null, "auto", "CLAIM")).isEmpty())
     }
 
-    @Test fun eachLineGoesAfterTheLastRowStampedAtOrBeforeIt() {
-        val rows = listOf("2026-11-22T12:00:01.000Z", null, "2026-11-22T12:00:03.000Z")
-        val (first, second, third, unread) = listOf("2026-11-22T12:00:00.000Z", "2026-11-22T12:00:02.000Z", "2026-11-22T12:00:03.000Z", "yesterday")
-            .map { at -> ModeLine("k$at", at, "Mode set to ", "Auto", "", false) }
-        val placed = PermissionModeDisplay.place(rows, listOf(first, second, third, unread))
+    @Test fun eachLineIsPlacedStrictlyByServerMarkerAfterSeq() {
+        val rowSeqs = listOf(10L, 20L, 30L)
+        val first = ModeLine("permission-mode:seq-1", "2026-11-22T12:00:00.000Z", "Mode set to ", "Auto", "", false)
+        val second = ModeLine("permission-mode:seq-2", "2026-11-22T12:00:02.000Z", "Mode set to ", "Plan", "", false)
+        val third = ModeLine("permission-mode-refused:30", "2026-11-22T12:00:03.000Z", "Claude stays in ", "Default", "", true)
+        val unprojected = ModeLine("permission-mode:seq-99", "2026-11-22T12:00:04.000Z", "Mode set to ", "Auto", "", false)
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "permission_mode_change:1",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head,
+                at = first.at,
+                refId = "1",
+            ),
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "permission_mode_change:2",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L),
+                at = second.at,
+                refId = "2",
+            ),
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "permission_mode_refusal:30",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_REFUSAL,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(30L),
+                at = third.at,
+                refId = "30",
+            ),
+        )
+        val placed = PermissionModeDisplay.place(rowSeqs, markers, listOf(first, second, third, unprojected), hasOlder = false)
         assertEquals(mapOf(-1 to listOf(first), 0 to listOf(second), 2 to listOf(third)), placed)
     }
 

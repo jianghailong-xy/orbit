@@ -192,13 +192,21 @@ class CrossingCardsTest {
         assertEquals(CrossingCards.Answerer.HERE, CrossingCards.answerer(seenLive = false, pressed = false))
     }
 
-    @Test fun cardsArePlacedAfterTheLastRowAtOrBeforeTheirMoment() {
-        val times = listOf("2026-11-10T08:59:00Z", null, "2026-11-10T09:01:00Z", "2026-11-10T09:05:00Z")
+    @Test fun cardsArePlacedStrictlyByServerMarkerAfterSeq() {
+        val rowSeqs = listOf(10L, 20L, 30L)
         val early = batch(row("e", requestedAt = "2026-11-10T08:00:00.000Z"))
         val mid = batch(row("m", requestedAt = "2026-11-10T09:02:00.000Z"))
         val late = batch(row("l", requestedAt = "2026-11-10T10:00:00.000Z"))
-        val placed = CrossingCards.place(times, listOf(early, mid, late))
-        assertEquals(listOf(early), placed[-1]); assertEquals(listOf(mid), placed[2]); assertEquals(listOf(late), placed[3])
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${early.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head, early.since, early.id),
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${mid.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(20L), mid.since, mid.id),
+            io.orbitd.android.core.realtime.TimelineMarker("crossing_batch:${late.id}", io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH,
+                io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(30L), late.since, late.id),
+        )
+        val placed = CrossingCards.place(rowSeqs, markers, listOf(early, mid, late), hasOlder = false)
+        assertEquals(listOf(early), placed[-1]); assertEquals(listOf(mid), placed[1]); assertEquals(listOf(late), placed[2])
     }
 
     // MARK: task moves served to a session (waiting-on-you-removal, owner 11-12)
