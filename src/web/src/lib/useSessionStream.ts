@@ -655,7 +655,9 @@ export function useSessionStream({
     setEvents(cached);
     setSeeding(cached.length === 0); // nothing to paint yet — show the skeleton, not a blank pane
     setSettling(cached.length === 0);
-    setServerBgShells([]); // clear the previous session's list until the fetch below repopulates it
+    // This session's held list, not the previous one's, until the fetch below answers: its row is drawn
+    // at once on a return.
+    setServerBgShells(qc.getQueryData(sessionBackgroundQuery(selectedId).queryKey) ?? []);
     seen.current = new Set(cached.map((e) => e.seq).filter(isSeq));
     oldestSeqRef.current = entry ? entry.oldestSeq : null;
     hasMoreOlderRef.current = entry ? entry.hasMoreOlder : false;

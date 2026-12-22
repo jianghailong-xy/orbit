@@ -89,6 +89,43 @@ final class ControlEventCodableTests: XCTestCase {
         }
     }
 
+    func testErrorNumTurnsAndQueuedReasonDistinguishValueNullAndAbsent() throws {
+        let withValues = try decode("""
+        {"type":"session.updated","sessionId":"s1","agentId":null,"ts":"t",
+         "data":{"id":"s1","status":"PENDING","pendingApprovals":0,
+                 "error":"WORKSPACE_CLONE_FAILED","numTurns":0,"queuedReason":"runner_memory_low"}}
+        """)
+        let s1 = try XCTUnwrap(withValues.payload(ControlSessionSummary.self))
+        XCTAssertEqual(s1.error, .some("WORKSPACE_CLONE_FAILED"))
+        XCTAssertEqual(s1.numTurns, 0)
+        XCTAssertEqual(s1.queuedReason, .some("runner_memory_low"))
+
+        let cleared = try decode("""
+        {"type":"session.updated","sessionId":"s1","agentId":null,"ts":"t",
+         "data":{"id":"s1","status":"PENDING","pendingApprovals":0,
+                 "error":null,"numTurns":2,"queuedReason":null}}
+        """)
+        let s2 = try XCTUnwrap(cleared.payload(ControlSessionSummary.self))
+        switch s2.error {
+        case .some(.none): break
+        default: XCTFail("explicit error null must survive as outer some / inner none")
+        }
+        XCTAssertEqual(s2.numTurns, 2)
+        switch s2.queuedReason {
+        case .some(.none): break
+        default: XCTFail("explicit queuedReason null must survive as outer some / inner none")
+        }
+
+        let omitted = try decode("""
+        {"type":"session.updated","sessionId":"s1","agentId":null,"ts":"t",
+         "data":{"id":"s1","status":"PENDING","pendingApprovals":0}}
+        """)
+        let s3 = try XCTUnwrap(omitted.payload(ControlSessionSummary.self))
+        XCTAssertNil(s3.error)
+        XCTAssertNil(s3.numTurns)
+        XCTAssertNil(s3.queuedReason)
+    }
+
     func testDecodesSessionEndedAndLegacyLifecycleAlias() throws {
         let ev = try decode("""
         {"type":"session.ended","sessionId":"s1","agentId":"a1","ts":"t",

@@ -6344,10 +6344,14 @@ button.toast--pill:focus-visible {
   font-size: 12px;
 }
 /* A merge in the coordinator conversation (owner decision 2026-10-06): one line where each moment
-   happened, the card itself the review it opens. Orange only while it waits on the reader. */
+   happened, the card itself the review it opens. Orange only while it waits on the reader. Exempt
+   from `.workspace-scroll-wrap`'s `--chat-card-max` cap (same specificity, later in the sheet) so
+   the pill centers across the full conversation column like `.coordinator-delivery` and
+   `.owner-answer`, not inside the left 720px card column. */
 .review-card:has(> .promotion-line) {
   display: flex;
   justify-content: center;
+  max-width: none;
 }
 .review-card-preview.promotion-line {
   flex-direction: row;
@@ -7895,6 +7899,14 @@ button.session-folder-toggle::before {
 }
 .workspace-composer {
   flex: none;
+}
+/* The strips docked above the composer, held back until all of them can be drawn (useStripsHeld). Not a
+   box of its own: each strip is laid out as a child of the composer band. */
+.composer-strips {
+  display: contents;
+}
+.composer-strips.strips-held {
+  display: none;
 }
 /* Where this task's current run is — the composer's answer to "you are not the run that has
    this task any more", and the transcript card's. One rule set for both, because a reader meeting

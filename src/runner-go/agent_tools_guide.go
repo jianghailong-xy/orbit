@@ -123,8 +123,7 @@ func agentToolsSections() []agentToolsSection {
 				"task_create with startNow: true records the work and starts it on one card.",
 				"runAt starts it once, at a set time; it is not a deadline (that is dueDate).",
 				"startWhen starts it once, when something outside Orbit becomes true (\"when a third OSD is in\"); a schedule with a WHEN rule runs each time it does. The agent writes a read-only check command, runs it once, and the card shows you that command verbatim before anything is created; your runner then runs it unattended, with no secret in it. When you answer a question with \"wait until X\", the agent proposes that card instead of keeping a note to itself, and condition_get reads either one back.",
-				"autoRunWhenReady is required on every create: true makes an assigned task in a started project start by itself once every prerequisite is DONE, and false holds it until you say so.",
-				"Your own \"Create and start\" on the card starts it even if the agent asked for no start, and the agent does not undo that.",
+				"autoRunWhenReady is required on every create: true starts a standalone task automatically once created (or once its prerequisites are DONE / its project starts), and false holds it until you say so.",
 			},
 			Asks: []string{
 				"File this for later; nobody should start it until I say so.",
