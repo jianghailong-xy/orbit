@@ -391,6 +391,7 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
         <PreviewDoc
           key={doc.slug}
           doc={doc}
+          was={numberWas(groups, doc.slug)}
           at={at}
           decisions={decisions}
           refused={refused}
@@ -734,8 +735,15 @@ function PreviewTree({
   );
 }
 
+/** The number a document had, where the change gives it another. */
+function numberWas(groups: readonly WikiPlanDirGroup[], slug: string): string | null {
+  const rows = groups.flatMap((group) => group.rows.flatMap((one) => ('row' in one ? [one.row] : [])));
+  return rows.find((row) => row.slug === slug && row.kind !== 'ghost')?.was ?? null;
+}
+
 function PreviewDoc({
   doc,
+  was,
   at,
   decisions,
   refused,
@@ -743,6 +751,7 @@ function PreviewDoc({
   onUndo,
 }: {
   doc: WikiPlanPreviewDoc;
+  was: string | null;
   at: number;
   decisions: ReadonlyMap<number, WikiPlanStopDecision>;
   refused: { stop: number; line: string; details: string[] } | null;
@@ -792,6 +801,7 @@ function PreviewDoc({
         <span className={`wk-pv-chip ${doc.added ? 'add' : 'chg'}`}>{doc.added ? 'new' : 'changed'}</span>
         <span className="sp" />
         <span className="ct">
+          {was && `was ${was} · `}
           {doc.sectionsAfter} sections{doc.added ? '' : ` (was ${doc.sectionsBefore})`}
         </span>
       </div>

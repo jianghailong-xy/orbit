@@ -151,7 +151,8 @@ struct SettingsSheet: View {
             case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
             case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
             case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-            // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
+            // Storage's Drive card, then that page's Trash row, pushed through `AppModel.push`.
+            case .driveSpace:                 DriveSpacePage().navigationBarTitleDisplayMode(.inline)
             case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
             case .workspaceSettings(let workspaceID, let opensAddMachine):
                 SettingsWorkspacePage(workspaceID: workspaceID, opensAddMachine: opensAddMachine)
@@ -178,7 +179,7 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
-        // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
+        // Drive's Storage: one card, which opens the Drive's page with Trash on it.
         case .storage:        DriveStoragePage()
         case .sandboxes:      SandboxesSettingsPage()
         case .profile:        ProfileSettingsPage()

@@ -693,6 +693,22 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
   });
 
+  it('lists a workspace whose primary machine is another, with this machine’s own folder and disk', async () => {
+    const m = machine('no CLI signed in and no workspace');
+    const elsewhere = { runnerId: 'runner-elsewhere', workDir: '/srv/primary', workDirFreeBytes: '1', workDirTotalBytes: '100' };
+    const attached = { runnerId: RUNNER_ID, workDir: '/srv/attached', workDirFreeBytes: '60', workDirTotalBytes: '100' };
+    m.workspaces = [
+      { id: 'ws-shared', name: 'shared', ...elsewhere, machines: [elsewhere, attached] } as Workspace,
+      { id: 'ws-other', name: 'other', ...elsewhere, machines: [elsewhere] } as Workspace,
+    ];
+    await mount(m);
+    expect($$('.machine-workspace-row').map((row) => row.getAttribute('href'))).toEqual(['/settings/workspaces/ws-shared']);
+    expect(text($('.machine-workspace-row .machine-workdir'))).toBe('/srv/attached');
+    expect(document.querySelector('.machine-empty')).toBeNull();
+    // The primary machine's nearly full disk is not this one's.
+    expect(text($('.machine-section-resources'))).toContain('40%');
+  });
+
   it('the Mac mini, offline: when it was last seen, how to wake it, and the command that updates it', async () => {
     await mount(machine('real longdeMac-mini.local'));
     expect(text($('[data-testid="machine-status"]'))).toMatch(/^Offline · last seen /);

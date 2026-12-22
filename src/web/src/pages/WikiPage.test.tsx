@@ -565,14 +565,14 @@ describe('the Wiki head', () => {
     expect(html).not.toContain('aria-label="7 waiting on you"');
   });
 
-  it('heads the directory column with ← All wikis over the space’s name, and no search line in the column (board wiki-index Variant 1)', () => {
+  it('heads the directory column with ← All wikis over the space’s name, and the search under it (boards wiki-index Variant 1, wiki-page-search)', () => {
     for (const spaces of [undefined, THREE_SPACES]) {
       const html = paint('home', '/wiki/orbit', spaces ? { spaces } : {});
       const rail = html.slice(html.indexOf('class="wk-rail-top"'), html.indexOf('class="wk-toc'));
       expect(rail).toContain('class="wk-all-wikis-back" href="/wiki"');
       expect(rail).toMatch(/<h1 class="page-title wk-name-title wk-rail-head"><(span class="wk-space-tag"|button[^>]*class="wk-select")/);
       expect(rail).not.toContain('>Wiki<');
-      expect(rail).not.toContain('wk-search');
+      expect(rail.indexOf('class="wk-search"')).toBeGreaterThan(rail.indexOf('</h1>'));
       // The search line above the column stays, for a phone and a docked chat that folds the column away.
       expect(html.indexOf('class="wk-search"')).toBeLessThan(html.indexOf('class="wk-dir-col'));
       // The head row a phone draws is headed by ← All wikis over the name, with no Wiki title beside it.

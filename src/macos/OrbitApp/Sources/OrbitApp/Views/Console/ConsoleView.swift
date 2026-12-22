@@ -2449,9 +2449,15 @@ struct TranscriptView: View {
         switch card.kind {
         case .promotionApproval(let promotionID):
             openPromotionReview(promotionID)
+        #if os(macOS)
+        // The Mac draws the others whole in the conversation, so scrolling to one is all there is.
+        case .startProject, .projectDone:
+            openApprovalReview(.delivered(card))
+        #else
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .criteriaChange,
              .ownerConfirmation, .coordinatorQuestion, .projectDone:
             openApprovalReview(.delivered(card))
+        #endif
         default:
             break
         }

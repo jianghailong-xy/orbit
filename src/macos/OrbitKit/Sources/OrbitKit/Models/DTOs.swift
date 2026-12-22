@@ -2244,6 +2244,8 @@ public struct ApprovalInfo: Codable, Equatable, Sendable, Identifiable {
     public let input: JSONValue?
     /// The engine's call this card asks about: an answered question's record finds its card by it.
     public let toolUseId: String?
+    /// The SubAgent run that asked under this session; absent on a card the session asked itself.
+    public let subagentRunId: String?
     /// Settings › Translation (3A): what the card shows in the owner's language. Raw, read by
     /// `ApprovalTranslation.parse`.
     public let translation: JSONValue?

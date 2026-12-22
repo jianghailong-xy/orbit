@@ -2516,7 +2516,7 @@ type CardDoc = { slug: string; title: string; category: string; sections: Array<
 
 /**
  * What a plan card's change does to the version it was drafted on (contract `chat.drafts.read`, change; C17): each of
- * its documents in the plan's new order — numbered where that version numbers it, a new one where the change puts it —
+ * its documents in the plan's new order — numbered where the change puts it, as the press will —
  * with its own fields that change and each section it adds, changes (with the fields that change) or removes, matched
  * by key, in its new order and the removed ones after, a section's covers with it when it is added or its covers change;
  * and the sections it moves between its documents: one it takes out of a document, and one of the same title another
@@ -2566,7 +2566,7 @@ export function wikiPlanCardChangeOf(base: { categories: unknown; docs: VersionR
       return {
         slug: next.slug,
         title: next.title,
-        number: (before ? docNumberIn(plan, next.slug) : docNumberIn(after, next.slug)) ?? next.slug,
+        number: docNumberIn(after, next.slug) ?? next.slug,
         added: before === null,
         category: {
           key: next.category,
