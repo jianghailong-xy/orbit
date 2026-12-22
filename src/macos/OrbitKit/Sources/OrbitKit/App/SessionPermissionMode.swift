@@ -15,7 +15,7 @@ public struct SessionPermissionModeChange: Codable, Equatable, Sendable {
     public var reason: String? = nil
 
     /// By its seq where the server numbers it, so repeated transitions at one moment are rows apart.
-    var rowID: String {
+    public var rowID: String {
         if let seq { return "permission-mode-seq-\(seq)" }
         return "permission-mode-\(at)-\(fromMode ?? "")-\(toMode)-\(cause)-\(client ?? "")"
     }

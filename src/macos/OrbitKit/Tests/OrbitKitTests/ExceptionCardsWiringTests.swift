@@ -162,7 +162,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                                   to: "var waitingBelow: WaitingBelow? {")
         XCTAssertTrue(placing.contains("assembledWaitingRows()"),
                       "waiting cards are ordered against assembled [TranscriptRow] indices")
-        XCTAssertTrue(placing.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices)"),
+        XCTAssertTrue(placing.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices"),
                       "unrendered cards are omitted and ties break by moment before delivery offset")
     }
 

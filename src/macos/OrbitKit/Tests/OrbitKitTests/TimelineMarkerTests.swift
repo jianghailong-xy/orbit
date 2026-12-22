@@ -143,7 +143,7 @@ final class TimelineMarkerTests: XCTestCase {
         let mModeOld = TimelineMarker(
             kind: .permissionModeChange, refId: "1", at: "2026-12-22T01:00:00.000Z", afterSeq: .seq(2),
             summary: TimelineMarkerSummary(title: "Mode", outcome: "plan", meta: [
-                "seq": .number(1), "fromMode": .string("auto"), "toMode": .string("plan"),
+                "seq": .int(1), "fromMode": .string("auto"), "toMode": .string("plan"),
                 "cause": .string("OWNER_PICK"), "client": .string("web"),
             ]))
         let index = TimelineMarkerIndex([mOpen, mModeOld])
@@ -155,7 +155,7 @@ final class TimelineMarkerTests: XCTestCase {
         let detailChange = SessionPermissionModeChange(fromMode: "plan", toMode: "auto", cause: "OWNER_PICK",
                                                        client: "ios", at: "2026-12-22T02:05:00.000Z", seq: 2)
         let merged = index.permissionModeChanges(merging: [detailChange])
-        XCTAssertEqual(merged.map(\.seq), [1, 2])
+        XCTAssertEqual(merged.map { $0.seq }, [1, 2])
         XCTAssertEqual(merged[0].client, "web")
         XCTAssertEqual(merged[1].client, "ios")
     }

@@ -6783,8 +6783,8 @@ final class ConsoleModel {
         // omitted, and equal positions tie-break by chronological `moment` before delivery offset.
         //
         // Where a card sits is asked only when at least one card is still waiting, reusing the
-        // cached assembled rows and `receiptClocks` so closed records are never re-parsed on every
-        // update (the account owner's iOS report, 2026-09-23).
+        // cached assembled rows so closed records are never re-placed on every update
+        // (the account owner's iOS report, 2026-09-23).
         guard !asking.isEmpty else { return [] }
         let (_, rowIndices) = assembledWaitingRows()
         let candidates: [BelowRowCandidate] = asking.map { entry in

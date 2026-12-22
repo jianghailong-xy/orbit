@@ -42,8 +42,9 @@ final class TranscriptReadOnceTests: XCTestCase {
 
     private func user(_ id: String, _ text: String = "hi", queued: Bool = false,
                       note: String? = nil, at ts: String? = nil, seq: Int? = nil) -> UserBubble {
-        var b = UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued, seq: seq)
+        var b = UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued)
         b.note = note
+        b.seq = seq
         return b
     }
 

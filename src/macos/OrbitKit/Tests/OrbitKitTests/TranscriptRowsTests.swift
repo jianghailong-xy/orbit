@@ -7,7 +7,9 @@ import XCTest
 final class TranscriptRowsTests: XCTestCase {
     private func user(_ id: String, _ text: String = "hi", queued: Bool = false,
                       at ts: String? = nil, seq: Int? = nil) -> UserBubble {
-        UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued, seq: seq)
+        var b = UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued)
+        b.seq = seq
+        return b
     }
 
     /// A row of one of the timeline records, placed by server-projected `afterSeq`.
@@ -244,10 +246,10 @@ final class TranscriptRowsTests: XCTestCase {
                                               decidedAt: "2026-09-11T15:40:00.000Z",
                                               baseSeal: "a", resultingSeal: "b")
         let receipt = record(.criteriaDecisionReceipt(settled: settled),
-                             at: settled.decidedAt)
+                             afterSeq: .seq(1), at: settled.decidedAt)
         let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-11T15:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-11T15:50:00.000Z"))]),
+            state: state(items: [.user(user("i1", at: "2026-09-11T15:00:00.000Z", seq: 1)),
+                                 .user(user("i2", at: "2026-09-11T15:50:00.000Z", seq: 2))]),
             statusCards: [], canPageOlder: false, showWorkingIndicator: false,
             decisionCards: [decision("in-1", after: "i1"), receipt])
         XCTAssertEqual(rows.map(\.id),
@@ -626,14 +628,14 @@ final class TranscriptRowsTests: XCTestCase {
             decision: .confirm, note: nil, decidedAt: "2026-09-16T09:45:00.000Z",
             decidedByType: "USER")
         let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-16T09:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-16T10:00:00.000Z"))]),
+            state: state(items: [.user(user("i1", at: "2026-09-16T09:00:00.000Z", seq: 1)),
+                                 .user(user("i2", at: "2026-09-16T10:00:00.000Z", seq: 2))]),
             statusCards: [], canPageOlder: false, showWorkingIndicator: false,
             decisionCards: [
                 DeliveredDecisionCard(kind: .evidenceDecision(taskID: decided.taskId,
                                                               evidenceRevision: decided.evidenceRevision),
                                       placement: .onArrival(afterItemID: "i1")),
-                record(.evidenceDecisionReceipt(decided: decided), at: decided.decidedAt),
+                record(.evidenceDecisionReceipt(decided: decided), afterSeq: .seq(1), at: decided.decidedAt),
             ])
         XCTAssertEqual(rows.map(\.id),
                        ["i1", "evidence-decision-34LMiluvx0jK63cj8arWl@2",
