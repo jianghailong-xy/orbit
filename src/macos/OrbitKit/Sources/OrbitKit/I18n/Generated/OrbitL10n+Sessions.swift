@@ -2854,10 +2854,115 @@ extension OrbitL10n {
         public static let consoleMoreApprovalFailed = "sessions.consoleMoreApprovalFailed"
         public static let readerLinkRunFailed = "sessions.readerLinkRunFailed"
         public static let readerLinkRunRefused = "sessions.readerLinkRunRefused"
+        public static let workflowBudgetOf = "sessions.workflowBudgetOf"
+        public static let freeTrialCardTitle = "sessions.freeTrialCardTitle"
+        public static let freeTrialTryModel = "sessions.freeTrialTryModel"
+        public static let freeTrialUse = "sessions.freeTrialUse"
+        public static let freeTrialConnect = "sessions.freeTrialConnect"
+        public static let freeTrialConnectTitle = "sessions.freeTrialConnectTitle"
+        public static let freeTrialBack = "sessions.freeTrialBack"
+        public static let freeTrialAddKey = "sessions.freeTrialAddKey"
+        public static let freeTrialAddKeyMeta = "sessions.freeTrialAddKeyMeta"
+        public static let freeTrialSignInMeta = "sessions.freeTrialSignInMeta"
+        public static let freeTrialNotSentYet = "sessions.freeTrialNotSentYet"
+        public static let freeTrialSignIn = "sessions.freeTrialSignIn"
+        public static let freeTrialWhereVendor = "sessions.freeTrialWhereVendor"
+        public static let freeTrialWhereOther = "sessions.freeTrialWhereOther"
+        public static let freeTrialKeptNone = "sessions.freeTrialKeptNone"
+        public static let freeTrialKeptMayTrain = "sessions.freeTrialKeptMayTrain"
+        public static let freeTrialKeptRetained = "sessions.freeTrialKeptRetained"
+        public static let freeTrialCaveat = "sessions.freeTrialCaveat"
+        public static let connectModelTitle = "sessions.connectModelTitle"
+        public static let connectModelSignInGroup = "sessions.connectModelSignInGroup"
+        public static let connectModelKeyGroup = "sessions.connectModelKeyGroup"
+        public static let connectModelGoogleMeta = "sessions.connectModelGoogleMeta"
+        public static let connectModelFoot = "sessions.connectModelFoot"
+        public static let connectModelFor = "sessions.connectModelFor"
+        public static let mentionSending = "sessions.mentionSending"
+        public static let mentionQueued = "sessions.mentionQueued"
+        public static let mentionDelivered = "sessions.mentionDelivered"
+        public static let mentionBlocked = "sessions.mentionBlocked"
+        public static let mentionDead = "sessions.mentionDead"
+        public static let mentionNotTracked = "sessions.mentionNotTracked"
+        public static let mentionNotTrackedTooltip = "sessions.mentionNotTrackedTooltip"
+        public static let openItemHeader = "sessions.openItemHeader"
+        public static let openItemKindConflict = "sessions.openItemKindConflict"
+        public static let openItemKindCheckFailed = "sessions.openItemKindCheckFailed"
+        public static let openItemKindIntegrationError = "sessions.openItemKindIntegrationError"
+        public static let openItemKindDeliveryReview = "sessions.openItemKindDeliveryReview"
+        public static let openItemKindTaskFailed = "sessions.openItemKindTaskFailed"
+        public static let openItemKindPromotionApproval = "sessions.openItemKindPromotionApproval"
+        public static let openItemKindCoordinatorQuestion = "sessions.openItemKindCoordinatorQuestion"
+        public static let openItemKindFusePaused = "sessions.openItemKindFusePaused"
+        public static let openItemGoToCard = "sessions.openItemGoToCard"
+        public static let openItemCardNotHere = "sessions.openItemCardNotHere"
+        public static let openItemHowExitMismatch = "sessions.openItemHowExitMismatch"
+        public static let openItemHowRunFailed = "sessions.openItemHowRunFailed"
+        public static let openItemHowRunnerFinalizedFailed = "sessions.openItemHowRunnerFinalizedFailed"
+        public static let openItemHowReapedApiError = "sessions.openItemHowReapedApiError"
+        public static let openItemHowLostOffline = "sessions.openItemHowLostOffline"
+        public static let openItemHowLostRuntime = "sessions.openItemHowLostRuntime"
+        public static let openItemHowReportedFailed = "sessions.openItemHowReportedFailed"
+        public static let openItemHowTaskFailed = "sessions.openItemHowTaskFailed"
+        public static let openItemExitDetail = "sessions.openItemExitDetail"
+        public static let openItemTaskFailedHeadline = "sessions.openItemTaskFailedHeadline"
+        public static let openItemConflictBranch = "sessions.openItemConflictBranch"
+        public static let openItemConflictNoBranch = "sessions.openItemConflictNoBranch"
+        public static let openItemCheckFailedHeadline = "sessions.openItemCheckFailedHeadline"
+        public static let openItemIntegrationErrorHeadline = "sessions.openItemIntegrationErrorHeadline"
+        public static let openItemIntoTarget = "sessions.openItemIntoTarget"
+        public static let openItemAnError = "sessions.openItemAnError"
+        public static let openItemDeliveryReviewHeadline = "sessions.openItemDeliveryReviewHeadline"
+        public static let openItemLandingOnUpstream = "sessions.openItemLandingOnUpstream"
+        public static let openItemLandingOnIntegration = "sessions.openItemLandingOnIntegration"
+        public static let openItemLandingNoReceipts = "sessions.openItemLandingNoReceipts"
+        public static let openItemLandingReceipts = "sessions.openItemLandingReceipts"
+        public static let openItemTaskLabel = "sessions.openItemTaskLabel"
+        public static let openItemShowFewerFiles = "sessions.openItemShowFewerFiles"
+        public static let openItemShowMoreFiles = "sessions.openItemShowMoreFiles"
+        public static let openItemOpenTask = "sessions.openItemOpenTask"
+        public static let openItemOpenSession = "sessions.openItemOpenSession"
+        public static let openItemItemId = "sessions.openItemItemId"
+        public static let agentToolsTitleWorkspace = "sessions.agentToolsTitleWorkspace"
+        public static let agentToolsSubSession = "sessions.agentToolsSubSession"
+        public static let agentToolsSubWorkspace = "sessions.agentToolsSubWorkspace"
+        public static let agentToolsConnectionAria = "sessions.agentToolsConnectionAria"
+        public static let agentToolsReportedAgo = "sessions.agentToolsReportedAgo"
+        public static let agentToolsVersions = "sessions.agentToolsVersions"
+        public static let agentToolsSecTools = "sessions.agentToolsSecTools"
+        public static let agentToolsSecToolsHint = "sessions.agentToolsSecToolsHint"
+        public static let agentToolsFamilyOff = "sessions.agentToolsFamilyOff"
+        public static let agentToolsFamilyOf = "sessions.agentToolsFamilyOf"
+        public static let agentToolsOrchestrationTurnedOn = "sessions.agentToolsOrchestrationTurnedOn"
+        public static let agentToolsOrchestrationTurnedOff = "sessions.agentToolsOrchestrationTurnedOff"
+        public static let agentToolsWaitingReport = "sessions.agentToolsWaitingReport"
+        public static let agentToolsSecPermission = "sessions.agentToolsSecPermission"
+        public static let agentToolsSecInstructions = "sessions.agentToolsSecInstructions"
+        public static let agentToolsSecInstructionsMeasured = "sessions.agentToolsSecInstructionsMeasured"
+        public static let agentToolsSecInstructionsWorkspace = "sessions.agentToolsSecInstructionsWorkspace"
+        public static let agentToolsSecInstructionsUnmeasured = "sessions.agentToolsSecInstructionsUnmeasured"
+        public static let agentToolsInstructionsUnmeasuredBody = "sessions.agentToolsInstructionsUnmeasuredBody"
+        public static let agentToolsInstructionsAria = "sessions.agentToolsInstructionsAria"
+        public static let agentToolsEngineAria = "sessions.agentToolsEngineAria"
+        public static let agentToolsWorkspaceChars = "sessions.agentToolsWorkspaceChars"
+        public static let agentToolsSecOrchestration = "sessions.agentToolsSecOrchestration"
+        public static let agentToolsSecTryAsking = "sessions.agentToolsSecTryAsking"
+        public static let agentToolsSecTryAskingHint = "sessions.agentToolsSecTryAskingHint"
+        public static let agentToolsSecHowAgentsUse = "sessions.agentToolsSecHowAgentsUse"
+        public static let agentToolsSecHowAgentsUseHint = "sessions.agentToolsSecHowAgentsUseHint"
+        public static let agentToolsSymptoms = "sessions.agentToolsSymptoms"
+        public static let agentToolsExamples = "sessions.agentToolsExamples"
+        public static let agentToolsTryAskingLine = "sessions.agentToolsTryAskingLine"
+        public static let agentToolsProof = "sessions.agentToolsProof"
+        public static let agentToolsSkillNotOffered = "sessions.agentToolsSkillNotOffered"
+        public static let agentToolsSkillNotOfferedReason = "sessions.agentToolsSkillNotOfferedReason"
+        public static let agentToolsSkillLoaded = "sessions.agentToolsSkillLoaded"
+        public static let agentToolsSkillOfferedUnlisted = "sessions.agentToolsSkillOfferedUnlisted"
+        public static let agentToolsSkillOffered = "sessions.agentToolsSkillOffered"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2853)
+        var m = [String: [Node]](minimumCapacity: 2958)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -2887,6 +2992,7 @@ extension OrbitL10n {
         fillSessionsEn26(&m)
         fillSessionsEn27(&m)
         fillSessionsEn28(&m)
+        fillSessionsEn29(&m)
         return m
     }()
 
@@ -5828,10 +5934,118 @@ extension OrbitL10n {
         m["sessions.consoleMoreApprovalFailed"] = [.text("Approval failed")]
         m["sessions.readerLinkRunFailed"] = [.text("Couldn't start the task — "), .arg("reason"), .text(".")]
         m["sessions.readerLinkRunRefused"] = [.text("the server refused it")]
+        m["sessions.workflowBudgetOf"] = [.arg("spent"), .text(" of "), .arg("limit")]
+        m["sessions.freeTrialCardTitle"] = [.text("No model is connected yet")]
+        m["sessions.freeTrialTryModel"] = [.text("Try it now with a free model: "), .arg("model"), .text(", through OpenCode.")]
+        m["sessions.freeTrialUse"] = [.text("Use the free model")]
+        m["sessions.freeTrialConnect"] = [.text("Connect your own")]
+        m["sessions.freeTrialConnectTitle"] = [.text("Connect a model")]
+        m["sessions.freeTrialBack"] = [.text("Back to the free model")]
+        m["sessions.freeTrialAddKey"] = [.text("Add an API key")]
+        m["sessions.freeTrialAddKeyMeta"] = [.text("any vendor")]
+        m["sessions.freeTrialSignInMeta"] = [.text("subscription")]
+        m["sessions.freeTrialNotSentYet"] = [.text("Not sent yet")]
+        m["sessions.freeTrialSignIn"] = [.text("Sign in "), .arg("engine")]
+        m["sessions.freeTrialWhereVendor"] = [.text("Your messages and code go to OpenCode and "), .arg("vendor"), .text(".")]
+        m["sessions.freeTrialWhereOther"] = [.text("Your messages and code go to OpenCode and the model's provider.")]
+        m["sessions.freeTrialKeptNone"] = [.text("They keep nothing and don't train on it.")]
+        m["sessions.freeTrialKeptMayTrain"] = [.text("They may use it to improve the model.")]
+        m["sessions.freeTrialKeptRetained"] = [.text("They keep it and use it to improve the model.")]
+        m["sessions.freeTrialCaveat"] = [.text("Free models can be slower and less capable.")]
+        m["sessions.connectModelTitle"] = [.text("Connect a model")]
+        m["sessions.connectModelSignInGroup"] = [.text("Sign in on this machine")]
+        m["sessions.connectModelKeyGroup"] = [.text("Or use a key")]
+        m["sessions.connectModelGoogleMeta"] = [.text("Google account")]
+        m["sessions.connectModelFoot"] = [.text("Account pools and keys you already have are in Settings › Providers.")]
+        m["sessions.connectModelFor"] = [.text("for "), .arg("machine"), .text(" · your message stays here")]
+        m["sessions.mentionSending"] = [.text("sending…")]
+        m["sessions.mentionQueued"] = [.text("queued")]
+        m["sessions.mentionDelivered"] = [.text("delivered")]
+        m["sessions.mentionBlocked"] = [.text("not delivered yet")]
+        m["sessions.mentionDead"] = [.text("not delivered")]
+        m["sessions.mentionNotTracked"] = [.text("delivery not tracked")]
+        m["sessions.mentionNotTrackedTooltip"] = [.text("This comment predates mention delivery tracking, so whether these agents received it was never recorded.")]
+        m["sessions.openItemHeader"] = [.text("Exception item")]
+        m["sessions.openItemKindConflict"] = [.text("Merge conflict")]
+        m["sessions.openItemKindCheckFailed"] = [.text("Check failed")]
+        m["sessions.openItemKindIntegrationError"] = [.text("Integration error")]
+        m["sessions.openItemKindDeliveryReview"] = [.text("Delivery review")]
+        m["sessions.openItemKindTaskFailed"] = [.text("Task failed")]
+        m["sessions.openItemKindPromotionApproval"] = [.text("Merge approval")]
+        m["sessions.openItemKindCoordinatorQuestion"] = [.text("Question")]
+        m["sessions.openItemKindFusePaused"] = [.text("Project paused")]
+        m["sessions.openItemGoToCard"] = [.text("Go to the item card ↑")]
+        m["sessions.openItemCardNotHere"] = [.text("The item card is not in this conversation.")]
+        m["sessions.openItemHowExitMismatch"] = [.text("The acceptance command disagreed with what the task declared")]
+        m["sessions.openItemHowRunFailed"] = [.text("A turn of the run failed")]
+        m["sessions.openItemHowRunnerFinalizedFailed"] = [.text("The runner finished the run as failed")]
+        m["sessions.openItemHowReapedApiError"] = [.text("The run stopped on an API or sign-in error and was reaped")]
+        m["sessions.openItemHowLostOffline"] = [.text("Its runner went offline and the attempt was taken back")]
+    }
+
+    private static func fillSessionsEn29(_ m: inout [String: [Node]]) {
+        m["sessions.openItemHowLostRuntime"] = [.text("Its runtime never started and the attempt was taken back")]
+        m["sessions.openItemHowReportedFailed"] = [.text("Somebody filed it as failed")]
+        m["sessions.openItemHowTaskFailed"] = [.text("The task failed")]
+        m["sessions.openItemExitDetail"] = [.text(" — exit "), .arg("exit"), .text(", expected "), .arg("expected")]
+        m["sessions.openItemTaskFailedHeadline"] = [.arg("how"), .arg("exit"), .text(" · attempt "), .arg("attempt"), .text(" of "), .arg("limit"), .text(" in this chain.")]
+        m["sessions.openItemConflictBranch"] = [.text("git refused the merge into "), .arg("branch"), .text("; "), .arg("branch"), .text(" did not move.")]
+        m["sessions.openItemConflictNoBranch"] = [.text("git refused the merge; the target branch did not move.")]
+        m["sessions.openItemCheckFailedHeadline"] = [.text("Check "), .arg("name"), .text(" exited "), .arg("exit"), .text(" where "), .arg("expected"), .text(" was declared; the target branch did not move.")]
+        m["sessions.openItemIntegrationErrorHeadline"] = [.text("The integration job ended with "), .arg("error"), .arg("into"), .text("; the target branch did not move.")]
+        m["sessions.openItemIntoTarget"] = [.text(" into "), .arg("target")]
+        m["sessions.openItemAnError"] = [.text("an error")]
+        m["sessions.openItemDeliveryReviewHeadline"] = [.text("A finished delivery whose landing the coordinator decides — accept it as delivered, send it back, replace it or run its landing again. The account owner is asked only if nobody decides it in time.")]
+        m["sessions.openItemLandingOnUpstream"] = [.text("Already on "), .arg("upstream"), .text(" — a merge receipt records this work there.")]
+        m["sessions.openItemLandingOnIntegration"] = [.text("On "), .arg("integration"), .text(", not yet on "), .arg("upstream"), .text(" — a merge receipt records it on the project branch.")]
+        m["sessions.openItemLandingNoReceipts"] = [.text("No merge receipt for this work — Orbit cannot tell whether it has landed.")]
+        m["sessions.openItemLandingReceipts"] = [.plural("count", ["one": [.arg("count"), .text(" merge receipt, none naming "), .arg("upstream"), .text(" — Orbit cannot tell whether this work has landed.")], "other": [.arg("count"), .text(" merge receipts, none naming "), .arg("upstream"), .text(" — Orbit cannot tell whether this work has landed.")]])]
+        m["sessions.openItemTaskLabel"] = [.text("Task")]
+        m["sessions.openItemShowFewerFiles"] = [.text("Show fewer files")]
+        m["sessions.openItemShowMoreFiles"] = [.text("Show "), .arg("count"), .text(" more files")]
+        m["sessions.openItemOpenTask"] = [.text("Open the task ↗")]
+        m["sessions.openItemOpenSession"] = [.text("Open the failed session ↗")]
+        m["sessions.openItemItemId"] = [.text("Item "), .arg("id")]
+        m["sessions.agentToolsTitleWorkspace"] = [.text("Agent tools · "), .arg("name")]
+        m["sessions.agentToolsSubSession"] = [.text("What the agent in this session can reach in Orbit, and what it was told.")]
+        m["sessions.agentToolsSubWorkspace"] = [.text("What a session in this workspace is given. Its live connection is on the session: More actions → Agent tools.")]
+        m["sessions.agentToolsConnectionAria"] = [.text("Orbit connection")]
+        m["sessions.agentToolsReportedAgo"] = [.text("Reported "), .arg("ago")]
+        m["sessions.agentToolsVersions"] = [.text("Agent Contract "), .arg("contract"), .text(" · Operation catalogue "), .arg("catalog"), .text(" · Primer "), .arg("primer"), .text(" · Guide "), .arg("guide")]
+        m["sessions.agentToolsSecTools"] = [.text("Tools in this session")]
+        m["sessions.agentToolsSecToolsHint"] = [.text("by what they act on")]
+        m["sessions.agentToolsFamilyOff"] = [.text("off")]
+        m["sessions.agentToolsFamilyOf"] = [.arg("served"), .text(" of "), .arg("total")]
+        m["sessions.agentToolsOrchestrationTurnedOn"] = [.text("Session orchestration was turned on after this engine started: its session, agent and runner tools arrive when the engine next starts.")]
+        m["sessions.agentToolsOrchestrationTurnedOff"] = [.text("Session orchestration was turned off after this engine started: the tools may still be listed, and Orbit refuses every call to them.")]
+        m["sessions.agentToolsWaitingReport"] = [.text("Shown once this session's engine reports the tools it has.")]
+        m["sessions.agentToolsSecPermission"] = [.text("Permission mode")]
+        m["sessions.agentToolsSecInstructions"] = [.text("Instructions")]
+        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("in the order "), .arg("engine"), .text(" reads them")]
+        m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("in the order the engine reads them")]
+        m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("what the agent reads")]
+        m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" reads Orbit's runtime instructions, which begin with the primer, in the place its runner gives them; the order is laid out here for Claude Code and Codex, where it was measured.")]
+        m["sessions.agentToolsInstructionsAria"] = [.text("Instructions "), .arg("engine"), .text(" reads")]
+        m["sessions.agentToolsEngineAria"] = [.text("Engine")]
+        m["sessions.agentToolsWorkspaceChars"] = [.text(" "), .arg("count"), .text(" characters.")]
+        m["sessions.agentToolsSecOrchestration"] = [.text("Session orchestration")]
+        m["sessions.agentToolsSecTryAsking"] = [.text("Try asking")]
+        m["sessions.agentToolsSecTryAskingHint"] = [.text("what the agent does, and what proves it")]
+        m["sessions.agentToolsSecHowAgentsUse"] = [.text("How agents use Orbit")]
+        m["sessions.agentToolsSecHowAgentsUseHint"] = [.text("generated from the operation catalogue")]
+        m["sessions.agentToolsSymptoms"] = [.arg("count"), .text(" symptoms")]
+        m["sessions.agentToolsExamples"] = [.arg("count"), .text(" examples")]
+        m["sessions.agentToolsTryAskingLine"] = [.text("Try asking: "), .arg("asks")]
+        m["sessions.agentToolsProof"] = [.text("Proof: "), .arg("proof")]
+        m["sessions.agentToolsSkillNotOffered"] = [.text("Not offered. ")]
+        m["sessions.agentToolsSkillNotOfferedReason"] = [.text("Not offered: "), .arg("reason"), .text(" ")]
+        m["sessions.agentToolsSkillLoaded"] = [.text("Loaded. ")]
+        m["sessions.agentToolsSkillOfferedUnlisted"] = [.text("Offered, but the engine did not list it. ")]
+        m["sessions.agentToolsSkillOffered"] = [.text("Offered. ")]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2853)
+        var m = [String: [Node]](minimumCapacity: 2958)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -5861,6 +6075,7 @@ extension OrbitL10n {
         fillSessionsZhHans26(&m)
         fillSessionsZhHans27(&m)
         fillSessionsZhHans28(&m)
+        fillSessionsZhHans29(&m)
         return m
     }()
 
@@ -8802,5 +9017,113 @@ extension OrbitL10n {
         m["sessions.consoleMoreApprovalFailed"] = [.text("批准失败")]
         m["sessions.readerLinkRunFailed"] = [.text("无法启动任务 — "), .arg("reason"), .text("。")]
         m["sessions.readerLinkRunRefused"] = [.text("服务器拒绝了该请求")]
+        m["sessions.workflowBudgetOf"] = [.text("已用 "), .arg("spent"), .text("（上限 "), .arg("limit"), .text("）")]
+        m["sessions.freeTrialCardTitle"] = [.text("尚未连接任何模型")]
+        m["sessions.freeTrialTryModel"] = [.text("立即通过 OpenCode 试用免费模型："), .arg("model"), .text("。")]
+        m["sessions.freeTrialUse"] = [.text("使用免费模型")]
+        m["sessions.freeTrialConnect"] = [.text("连接自己的模型")]
+        m["sessions.freeTrialConnectTitle"] = [.text("连接模型")]
+        m["sessions.freeTrialBack"] = [.text("返回免费模型")]
+        m["sessions.freeTrialAddKey"] = [.text("添加 API 密钥")]
+        m["sessions.freeTrialAddKeyMeta"] = [.text("任意提供商")]
+        m["sessions.freeTrialSignInMeta"] = [.text("订阅账号")]
+        m["sessions.freeTrialNotSentYet"] = [.text("尚未发送")]
+        m["sessions.freeTrialSignIn"] = [.text("登录 "), .arg("engine")]
+        m["sessions.freeTrialWhereVendor"] = [.text("你的消息和代码将发送至 OpenCode 和 "), .arg("vendor"), .text("。")]
+        m["sessions.freeTrialWhereOther"] = [.text("你的消息和代码将发送至 OpenCode 和该模型的提供商。")]
+        m["sessions.freeTrialKeptNone"] = [.text("对方不保留数据，也不会用于模型训练。")]
+        m["sessions.freeTrialKeptMayTrain"] = [.text("对方可能会将其用于改进模型。")]
+        m["sessions.freeTrialKeptRetained"] = [.text("对方会保留数据并将其用于改进模型。")]
+        m["sessions.freeTrialCaveat"] = [.text("免费模型可能速度较慢、能力较弱。")]
+        m["sessions.connectModelTitle"] = [.text("连接模型")]
+        m["sessions.connectModelSignInGroup"] = [.text("在此机器上登录")]
+        m["sessions.connectModelKeyGroup"] = [.text("或使用密钥")]
+        m["sessions.connectModelGoogleMeta"] = [.text("Google 账号")]
+        m["sessions.connectModelFoot"] = [.text("已有的账号池和密钥位于“设置 › 提供商”。")]
+        m["sessions.connectModelFor"] = [.text("用于 "), .arg("machine"), .text(" · 你的消息将保留在此处")]
+        m["sessions.mentionSending"] = [.text("发送中…")]
+        m["sessions.mentionQueued"] = [.text("已排队")]
+        m["sessions.mentionDelivered"] = [.text("已送达")]
+        m["sessions.mentionBlocked"] = [.text("暂未送达")]
+        m["sessions.mentionDead"] = [.text("未送达")]
+        m["sessions.mentionNotTracked"] = [.text("未跟踪送达状态")]
+        m["sessions.mentionNotTrackedTooltip"] = [.text("此评论早于提及送达跟踪功能，因此未记录这些代理是否已收到。")]
+        m["sessions.openItemHeader"] = [.text("异常待办")]
+        m["sessions.openItemKindConflict"] = [.text("合并冲突")]
+        m["sessions.openItemKindCheckFailed"] = [.text("检查失败")]
+        m["sessions.openItemKindIntegrationError"] = [.text("集成错误")]
+        m["sessions.openItemKindDeliveryReview"] = [.text("交付审查")]
+        m["sessions.openItemKindTaskFailed"] = [.text("任务失败")]
+        m["sessions.openItemKindPromotionApproval"] = [.text("合并批准")]
+        m["sessions.openItemKindCoordinatorQuestion"] = [.text("提问")]
+        m["sessions.openItemKindFusePaused"] = [.text("项目已暂停")]
+        m["sessions.openItemGoToCard"] = [.text("前往待办卡片 ↑")]
+        m["sessions.openItemCardNotHere"] = [.text("该待办卡片不在此会话中。")]
+        m["sessions.openItemHowExitMismatch"] = [.text("验收命令的退出码与任务声明不一致")]
+        m["sessions.openItemHowRunFailed"] = [.text("运行中的某轮对话失败")]
+        m["sessions.openItemHowRunnerFinalizedFailed"] = [.text("运行器将该次运行标记为失败")]
+        m["sessions.openItemHowReapedApiError"] = [.text("运行因 API 或登录错误中止并被回收")]
+        m["sessions.openItemHowLostOffline"] = [.text("其运行器离线，该次尝试已被收回")]
+    }
+
+    private static func fillSessionsZhHans29(_ m: inout [String: [Node]]) {
+        m["sessions.openItemHowLostRuntime"] = [.text("其运行时未能启动，该次尝试已被收回")]
+        m["sessions.openItemHowReportedFailed"] = [.text("有人将其标记为失败")]
+        m["sessions.openItemHowTaskFailed"] = [.text("任务失败")]
+        m["sessions.openItemExitDetail"] = [.text(" — 退出码 "), .arg("exit"), .text("，预期 "), .arg("expected")]
+        m["sessions.openItemTaskFailedHeadline"] = [.arg("how"), .arg("exit"), .text(" · 本链第 "), .arg("attempt"), .text("/"), .arg("limit"), .text(" 次尝试。")]
+        m["sessions.openItemConflictBranch"] = [.text("git 拒绝合并到 "), .arg("branch"), .text("；"), .arg("branch"), .text(" 未发生变更。")]
+        m["sessions.openItemConflictNoBranch"] = [.text("git 拒绝合并；目标分支未发生变更。")]
+        m["sessions.openItemCheckFailedHeadline"] = [.text("检查 "), .arg("name"), .text(" 返回退出码 "), .arg("exit"), .text("（声明为 "), .arg("expected"), .text("）；目标分支未发生变更。")]
+        m["sessions.openItemIntegrationErrorHeadline"] = [.text("集成任务以 "), .arg("error"), .text(" 结束"), .arg("into"), .text("；目标分支未发生变更。")]
+        m["sessions.openItemIntoTarget"] = [.text("（目标 "), .arg("target"), .text("）")]
+        m["sessions.openItemAnError"] = [.text("错误")]
+        m["sessions.openItemDeliveryReviewHeadline"] = [.text("协调员需裁定已完成的交付——批准交付、退回修改、替换或重新运行落地。仅当无人及时裁定时才会询问账号所有者。")]
+        m["sessions.openItemLandingOnUpstream"] = [.text("已在 "), .arg("upstream"), .text(" 上——合并回执已记录此工作。")]
+        m["sessions.openItemLandingOnIntegration"] = [.text("已在 "), .arg("integration"), .text(" 上，尚未进入 "), .arg("upstream"), .text("——合并回执已将其记录在项目分支上。")]
+        m["sessions.openItemLandingNoReceipts"] = [.text("此工作尚无合并回执——Orbit 无法判断其是否已落地。")]
+        m["sessions.openItemLandingReceipts"] = [.plural("count", ["one": [.text("已有 "), .arg("count"), .text(" 条合并回执，但均未指向 "), .arg("upstream"), .text("——Orbit 无法判断此工作是否已落地。")], "other": [.text("已有 "), .arg("count"), .text(" 条合并回执，但均未指向 "), .arg("upstream"), .text("——Orbit 无法判断此工作是否已落地。")]])]
+        m["sessions.openItemTaskLabel"] = [.text("任务")]
+        m["sessions.openItemShowFewerFiles"] = [.text("收起文件")]
+        m["sessions.openItemShowMoreFiles"] = [.text("显示其余 "), .arg("count"), .text(" 个文件")]
+        m["sessions.openItemOpenTask"] = [.text("打开任务 ↗")]
+        m["sessions.openItemOpenSession"] = [.text("打开失败的会话 ↗")]
+        m["sessions.openItemItemId"] = [.text("待办 "), .arg("id")]
+        m["sessions.agentToolsTitleWorkspace"] = [.text("Agent 工具 · "), .arg("name")]
+        m["sessions.agentToolsSubSession"] = [.text("此会话中的代理在 Orbit 中可用的工具及其收到的说明。")]
+        m["sessions.agentToolsSubWorkspace"] = [.text("此工作区中的会话所获得的配置。实时连接状态位于会话的“更多操作 → Agent 工具”。")]
+        m["sessions.agentToolsConnectionAria"] = [.text("Orbit 连接状态")]
+        m["sessions.agentToolsReportedAgo"] = [.text("上报于 "), .arg("ago")]
+        m["sessions.agentToolsVersions"] = [.text("Agent 契约 "), .arg("contract"), .text(" · 操作目录 "), .arg("catalog"), .text(" · Primer "), .arg("primer"), .text(" · 指南 "), .arg("guide")]
+        m["sessions.agentToolsSecTools"] = [.text("此会话中的工具")]
+        m["sessions.agentToolsSecToolsHint"] = [.text("按操作对象分类")]
+        m["sessions.agentToolsFamilyOff"] = [.text("已关闭")]
+        m["sessions.agentToolsFamilyOf"] = [.arg("served"), .text(" / "), .arg("total")]
+        m["sessions.agentToolsOrchestrationTurnedOn"] = [.text("会话编排是在此引擎启动后开启的：其会话、代理和运行器工具将在引擎下次启动时生效。")]
+        m["sessions.agentToolsOrchestrationTurnedOff"] = [.text("会话编排是在此引擎启动后关闭的：这些工具可能仍在列表中，但 Orbit 会拒绝所有对其的调用。")]
+        m["sessions.agentToolsWaitingReport"] = [.text("待此会话的引擎上报其拥有的工具后显示。")]
+        m["sessions.agentToolsSecPermission"] = [.text("权限模式")]
+        m["sessions.agentToolsSecInstructions"] = [.text("指令")]
+        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("按 "), .arg("engine"), .text(" 读取的顺序")]
+        m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("按引擎读取的顺序")]
+        m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("代理读取的内容")]
+        m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" 会从其运行器提供的路径读取 Orbit 运行时指令（以 Primer 开头）；仅 Claude Code 和 Codex 测量并列出了具体顺序。")]
+        m["sessions.agentToolsInstructionsAria"] = [.arg("engine"), .text(" 读取的指令")]
+        m["sessions.agentToolsEngineAria"] = [.text("引擎")]
+        m["sessions.agentToolsWorkspaceChars"] = [.text(" "), .arg("count"), .text(" 个字符。")]
+        m["sessions.agentToolsSecOrchestration"] = [.text("会话编排")]
+        m["sessions.agentToolsSecTryAsking"] = [.text("试试这样问")]
+        m["sessions.agentToolsSecTryAskingHint"] = [.text("代理会做什么，以及如何验证")]
+        m["sessions.agentToolsSecHowAgentsUse"] = [.text("代理如何使用 Orbit")]
+        m["sessions.agentToolsSecHowAgentsUseHint"] = [.text("由操作目录生成")]
+        m["sessions.agentToolsSymptoms"] = [.arg("count"), .text(" 个常见问题")]
+        m["sessions.agentToolsExamples"] = [.arg("count"), .text(" 个示例")]
+        m["sessions.agentToolsTryAskingLine"] = [.text("试试这样问："), .arg("asks")]
+        m["sessions.agentToolsProof"] = [.text("验证方式："), .arg("proof")]
+        m["sessions.agentToolsSkillNotOffered"] = [.text("未提供。")]
+        m["sessions.agentToolsSkillNotOfferedReason"] = [.text("未提供："), .arg("reason"), .text(" ")]
+        m["sessions.agentToolsSkillLoaded"] = [.text("已加载。")]
+        m["sessions.agentToolsSkillOfferedUnlisted"] = [.text("已提供，但引擎未列出。")]
+        m["sessions.agentToolsSkillOffered"] = [.text("已提供。")]
     }
 }

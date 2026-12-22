@@ -2260,10 +2260,22 @@ extension OrbitL10n {
         public static let storageFilesOrderNewest = "settings.storageFilesOrderNewest"
         public static let storageFilesShowMore = "settings.storageFilesShowMore"
         public static let storageFilesEmpty = "settings.storageFilesEmpty"
+        public static let guestPeopleWhoCanReply = "settings.guestPeopleWhoCanReply"
+        public static let guestEmailPlaceholder = "settings.guestEmailPlaceholder"
+        public static let guestInvite = "settings.guestInvite"
+        public static let guestRemove = "settings.guestRemove"
+        public static let guestAcknowledge = "settings.guestAcknowledge"
+        public static let guestPrivateDetail = "settings.guestPrivateDetail"
+        public static let guestCouldNotRemove = "settings.guestCouldNotRemove"
+        public static let guestInvitedBefore = "settings.guestInvitedBefore"
+        public static let guestMessagesToday = "settings.guestMessagesToday"
+        public static let guestConsequenceRuns = "settings.guestConsequenceRuns"
+        public static let guestConsequenceWontAsk = "settings.guestConsequenceWontAsk"
+        public static let guestConsequenceOwnerOnly = "settings.guestConsequenceOwnerOnly"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2259)
+        var m = [String: [Node]](minimumCapacity: 2271)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4616,10 +4628,22 @@ extension OrbitL10n {
         m["settings.storageFilesOrderNewest"] = [.text("Newest")]
         m["settings.storageFilesShowMore"] = [.text("Show more")]
         m["settings.storageFilesEmpty"] = [.text("Nothing here is kept any more.")]
+        m["settings.guestPeopleWhoCanReply"] = [.text("People who can reply")]
+        m["settings.guestEmailPlaceholder"] = [.text("Email of an Orbit account")]
+        m["settings.guestInvite"] = [.text("Invite")]
+        m["settings.guestRemove"] = [.text("Remove")]
+        m["settings.guestAcknowledge"] = [.text("I understand the agent won’t ask before acting on their messages")]
+        m["settings.guestPrivateDetail"] = [.text("No public link. People you invite below can still open and reply.")]
+        m["settings.guestCouldNotRemove"] = [.text("Couldn't remove them")]
+        m["settings.guestInvitedBefore"] = [.text("People you’ve invited before")]
+        m["settings.guestMessagesToday"] = [.plural("count", ["one": [.arg("count"), .text(" message today")], "other": [.arg("count"), .text(" messages today")]])]
+        m["settings.guestConsequenceRuns"] = [.text("They can send messages to this session. The agent runs them on "), .arg("runner"), .text(" as "), .arg("mode"), .text(", using your accounts")]
+        m["settings.guestConsequenceWontAsk"] = [.arg("runs"), .text(" — it won’t ask before acting.")]
+        m["settings.guestConsequenceOwnerOnly"] = [.arg("runs"), .text(". Approvals and the agent’s questions still come only to you.")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2259)
+        var m = [String: [Node]](minimumCapacity: 2271)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -6972,5 +6996,17 @@ extension OrbitL10n {
         m["settings.storageFilesOrderNewest"] = [.text("按最新")]
         m["settings.storageFilesShowMore"] = [.text("显示更多")]
         m["settings.storageFilesEmpty"] = [.text("这里已经没有保留的文件了。")]
+        m["settings.guestPeopleWhoCanReply"] = [.text("可回复成员")]
+        m["settings.guestEmailPlaceholder"] = [.text("Orbit 账号邮箱")]
+        m["settings.guestInvite"] = [.text("邀请")]
+        m["settings.guestRemove"] = [.text("移除")]
+        m["settings.guestAcknowledge"] = [.text("我理解代理在执行他们的消息前不会先询问")]
+        m["settings.guestPrivateDetail"] = [.text("无公开链接。你下方邀请的人仍可打开并回复。")]
+        m["settings.guestCouldNotRemove"] = [.text("无法移除")]
+        m["settings.guestInvitedBefore"] = [.text("你之前邀请过的人")]
+        m["settings.guestMessagesToday"] = [.plural("count", ["one": [.text("今日 "), .arg("count"), .text(" 条消息")], "other": [.text("今日 "), .arg("count"), .text(" 条消息")]])]
+        m["settings.guestConsequenceRuns"] = [.text("他们可以向此会话发送消息。代理会使用你的账号在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式运行")]
+        m["settings.guestConsequenceWontAsk"] = [.arg("runs"), .text(" — 执行前不会询问。")]
+        m["settings.guestConsequenceOwnerOnly"] = [.arg("runs"), .text("。审批和代理的提问仍只会发送给你。")]
     }
 }

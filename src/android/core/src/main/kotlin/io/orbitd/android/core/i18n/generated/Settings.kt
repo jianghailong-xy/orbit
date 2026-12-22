@@ -2263,6 +2263,18 @@ object Settings {
     const val storageFilesOrderNewest = "settings.storageFilesOrderNewest"
     const val storageFilesShowMore = "settings.storageFilesShowMore"
     const val storageFilesEmpty = "settings.storageFilesEmpty"
+    const val guestPeopleWhoCanReply = "settings.guestPeopleWhoCanReply"
+    const val guestEmailPlaceholder = "settings.guestEmailPlaceholder"
+    const val guestInvite = "settings.guestInvite"
+    const val guestRemove = "settings.guestRemove"
+    const val guestAcknowledge = "settings.guestAcknowledge"
+    const val guestPrivateDetail = "settings.guestPrivateDetail"
+    const val guestCouldNotRemove = "settings.guestCouldNotRemove"
+    const val guestInvitedBefore = "settings.guestInvitedBefore"
+    const val guestMessagesToday = "settings.guestMessagesToday"
+    const val guestConsequenceRuns = "settings.guestConsequenceRuns"
+    const val guestConsequenceWontAsk = "settings.guestConsequenceWontAsk"
+    const val guestConsequenceOwnerOnly = "settings.guestConsequenceOwnerOnly"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -4591,9 +4603,21 @@ private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
     m["settings.storageFilesOrderNewest"] = listOf(Node.Text("Newest"))
     m["settings.storageFilesShowMore"] = listOf(Node.Text("Show more"))
     m["settings.storageFilesEmpty"] = listOf(Node.Text("Nothing here is kept any more."))
+    m["settings.guestPeopleWhoCanReply"] = listOf(Node.Text("People who can reply"))
+    m["settings.guestEmailPlaceholder"] = listOf(Node.Text("Email of an Orbit account"))
+    m["settings.guestInvite"] = listOf(Node.Text("Invite"))
+    m["settings.guestRemove"] = listOf(Node.Text("Remove"))
+    m["settings.guestAcknowledge"] = listOf(Node.Text("I understand the agent won’t ask before acting on their messages"))
+    m["settings.guestPrivateDetail"] = listOf(Node.Text("No public link. People you invite below can still open and reply."))
+    m["settings.guestCouldNotRemove"] = listOf(Node.Text("Couldn't remove them"))
+    m["settings.guestInvitedBefore"] = listOf(Node.Text("People you’ve invited before"))
+    m["settings.guestMessagesToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" message today")), "other" to listOf(Node.Arg("count"), Node.Text(" messages today")))))
+    m["settings.guestConsequenceRuns"] = listOf(Node.Text("They can send messages to this session. The agent runs them on "), Node.Arg("runner"), Node.Text(" as "), Node.Arg("mode"), Node.Text(", using your accounts"))
+    m["settings.guestConsequenceWontAsk"] = listOf(Node.Arg("runs"), Node.Text(" — it won’t ask before acting."))
+    m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text(". Approvals and the agent’s questions still come only to you."))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2259) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2271) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -6945,9 +6969,21 @@ private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
     m["settings.storageFilesOrderNewest"] = listOf(Node.Text("按最新"))
     m["settings.storageFilesShowMore"] = listOf(Node.Text("显示更多"))
     m["settings.storageFilesEmpty"] = listOf(Node.Text("这里已经没有保留的文件了。"))
+    m["settings.guestPeopleWhoCanReply"] = listOf(Node.Text("可回复成员"))
+    m["settings.guestEmailPlaceholder"] = listOf(Node.Text("Orbit 账号邮箱"))
+    m["settings.guestInvite"] = listOf(Node.Text("邀请"))
+    m["settings.guestRemove"] = listOf(Node.Text("移除"))
+    m["settings.guestAcknowledge"] = listOf(Node.Text("我理解代理在执行他们的消息前不会先询问"))
+    m["settings.guestPrivateDetail"] = listOf(Node.Text("无公开链接。你下方邀请的人仍可打开并回复。"))
+    m["settings.guestCouldNotRemove"] = listOf(Node.Text("无法移除"))
+    m["settings.guestInvitedBefore"] = listOf(Node.Text("你之前邀请过的人"))
+    m["settings.guestMessagesToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("今日 "), Node.Arg("count"), Node.Text(" 条消息")), "other" to listOf(Node.Text("今日 "), Node.Arg("count"), Node.Text(" 条消息")))))
+    m["settings.guestConsequenceRuns"] = listOf(Node.Text("他们可以向此会话发送消息。代理会使用你的账号在 "), Node.Arg("runner"), Node.Text(" 上以“"), Node.Arg("mode"), Node.Text("”模式运行"))
+    m["settings.guestConsequenceWontAsk"] = listOf(Node.Arg("runs"), Node.Text(" — 执行前不会询问。"))
+    m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text("。审批和代理的提问仍只会发送给你。"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2259) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2271) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

@@ -2257,5 +2257,17 @@
   "storageFilesOrderLargest": "按大小",
   "storageFilesOrderNewest": "按最新",
   "storageFilesShowMore": "显示更多",
-  "storageFilesEmpty": "这里已经没有保留的文件了。"
+  "storageFilesEmpty": "这里已经没有保留的文件了。",
+  "guestPeopleWhoCanReply": "可回复成员",
+  "guestEmailPlaceholder": "Orbit 账号邮箱",
+  "guestInvite": "邀请",
+  "guestRemove": "移除",
+  "guestAcknowledge": "我理解代理在执行他们的消息前不会先询问",
+  "guestPrivateDetail": "无公开链接。你下方邀请的人仍可打开并回复。",
+  "guestCouldNotRemove": "无法移除",
+  "guestInvitedBefore": "你之前邀请过的人",
+  "guestMessagesToday": "{count, plural, one {今日 # 条消息} other {今日 # 条消息}}",
+  "guestConsequenceRuns": "他们可以向此会话发送消息。代理会使用你的账号在 {runner} 上以“{mode}”模式运行",
+  "guestConsequenceWontAsk": "{runs} — 执行前不会询问。",
+  "guestConsequenceOwnerOnly": "{runs}。审批和代理的提问仍只会发送给你。"
 }
