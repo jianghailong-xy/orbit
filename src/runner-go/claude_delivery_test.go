@@ -355,9 +355,10 @@ func TestIsReplayedUserTurn(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type settledTurn struct {
-	turnID string
-	status string
-	result string
+	turnID  string
+	status  string
+	subtype string
+	result  string
 }
 
 type reportedDelivery struct {
@@ -375,7 +376,7 @@ func recordingReporter(into *[]reportedDelivery) deliveryReporter {
 
 func recordingCompleter(into *[]settledTurn) turnCompleter {
 	return func(r TurnCompleteRequest, _ ...context.Context) error {
-		*into = append(*into, settledTurn{r.TurnID, r.Status, r.Result})
+		*into = append(*into, settledTurn{r.TurnID, r.Status, r.Subtype, r.Result})
 		return nil
 	}
 }
@@ -418,6 +419,9 @@ func TestSettleUndeliveredDoesNotRetryAnUnconfirmedMessage(t *testing.T) {
 
 	if len(settled) != 1 || settled[0].turnID != "turn-2" || settled[0].status != stFailed {
 		t.Fatalf("settled %v, want turn-2 failed so it is never re-run", settled)
+	}
+	if settled[0].subtype != subtypeDeliveryUnconfirmed {
+		t.Errorf("settled subtype = %q, want %q", settled[0].subtype, subtypeDeliveryUnconfirmed)
 	}
 	if !strings.Contains(settled[0].result, "unconfirmed") {
 		t.Errorf("the turn result %q does not name the ambiguity", settled[0].result)
@@ -502,6 +506,7 @@ func TestOnlyTheSessionsOwnTurnEndsTheRun(t *testing.T) {
 		want bool
 	}{
 		{"a failed turn", TurnCompleteRequest{Status: stFailed}, true},
+		{"an unconfirmed delivery", TurnCompleteRequest{Status: stFailed, Subtype: subtypeDeliveryUnconfirmed}, true},
 		{"a failed steer", TurnCompleteRequest{Status: stFailed, Subtype: subtypeSteer}, false},
 		{"a delivered steer", TurnCompleteRequest{Status: stSucceeded, Subtype: subtypeSteer}, false},
 		{"a turn that succeeded", TurnCompleteRequest{Status: stSucceeded}, false},

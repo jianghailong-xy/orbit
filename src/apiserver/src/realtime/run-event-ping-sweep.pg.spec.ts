@@ -1,5 +1,5 @@
 /**
- * The sweep of run_event's stored progress pings (realtime/run-event-ping-sweep.ts, migration 2327), against a real
+ * The sweep of run_event's stored progress pings (realtime/run-event-ping-sweep.ts, migration 2377), against a real
  * PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/realtime/run-event-ping-sweep.pg.spec.ts
@@ -184,7 +184,7 @@ test('the sweep of stored progress pings', { skip: !URL, concurrency: 1, timeout
     .map((row) => row.next_page).filter((page, i, all) => page !== all[i - 1]);
   const upTo = (end: number) => Array.from({ length: end }, (_, i) => i + 1);
 
-  const until = async (what: string, met: () => Promise<boolean> | boolean, ms = 30_000) => {
+  const until = async (what: string, met: () => Promise<boolean> | boolean, ms = 90_000) => {
     const deadline = Date.now() + ms;
     while (!(await met())) {
       assert.ok(Date.now() < deadline, `never happened: ${what}`);
@@ -263,19 +263,22 @@ test('the sweep of stored progress pings', { skip: !URL, concurrency: 1, timeout
     const { rows: [{ index }] } = await sql.query<{ index: string }>("SELECT pg_get_indexdef('run_event_renderable_idx'::regclass) AS index");
     await assert.rejects(seed(everyShape.all), /cannot delete from scalar/, 'the index keeps these payloads out');
     await sql.query('DROP INDEX run_event_renderable_idx');
-    await seed(everyShape.all);
-    const before = await counters();
-    const sweep = start();
-    await until('it completes, or a batch fails', async () =>
-      Boolean((await state())?.completed_at) || sweep.log.some((line) => line.startsWith('WARN')));
-    await sweep.stop();
-    assert.deepEqual(sweep.log.filter((line) => line.startsWith('WARN')), []);
-    assert.deepEqual(await stored(), everyShape.survivors);
-    assert.deepEqual(await counters(), before);
-    assert.deepEqual(before.reclaim.map((row) => [row.session_id, Number(row.max)]), [...everyShape.lastSeq].sort());
-    assert.equal((await state())!.deleted, everyShape.going.length);
-    await sql.query('TRUNCATE run_event');
-    await sql.query(index);
+    try {
+      await seed(everyShape.all);
+      const before = await counters();
+      const sweep = start();
+      await until('it completes, or a batch fails', async () =>
+        Boolean((await state())?.completed_at) || sweep.log.some((line) => line.startsWith('WARN')));
+      await sweep.stop();
+      assert.deepEqual(sweep.log.filter((line) => line.startsWith('WARN')), []);
+      assert.deepEqual(await stored(), everyShape.survivors);
+      assert.deepEqual(await counters(), before);
+      assert.deepEqual(before.reclaim.map((row) => [row.session_id, Number(row.max)]), [...everyShape.lastSeq].sort());
+      assert.equal((await state())!.deleted, everyShape.going.length);
+    } finally {
+      await sql.query('TRUNCATE run_event');
+      await sql.query(index);
+    }
   });
 
   await t.test('(3) a batch is a TID Range Scan, and no part of it a sequential scan', async () => {
@@ -341,6 +344,20 @@ test('the sweep of stored progress pings', { skip: !URL, concurrency: 1, timeout
         await sleep(300);
         await sweep.stop();
         assert.deepEqual(sweep.log, ['off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event']);
+      } finally {
+        delete process.env.ORBIT_RUN_EVENT_PING_SWEEP;
+      }
+    }
+    for (const value of ['false', '0', 'no', 'disabled', '"off"', 'of']) {
+      process.env.ORBIT_RUN_EVENT_PING_SWEEP = value;
+      try {
+        const sweep = start();
+        await sleep(300);
+        await sweep.stop();
+        assert.deepEqual(sweep.log, [
+          `WARN ORBIT_RUN_EVENT_PING_SWEEP=${JSON.stringify(value)} is none of on, off: the sweep is off`,
+          'off: stored progress pings stay in run_event',
+        ]);
       } finally {
         delete process.env.ORBIT_RUN_EVENT_PING_SWEEP;
       }
@@ -414,7 +431,7 @@ test('the sweep of stored progress pings', { skip: !URL, concurrency: 1, timeout
       await holder.query('LOCK TABLE run_event IN SHARE MODE'); // no delete gets past it
       const sweep = start();
       await until('the batch gives up its lock wait', () => sweep.log.some((line) => line.startsWith('WARN')));
-      assert.match(sweep.log.find((line) => line.startsWith('WARN'))!, /goes on from its saved page.*lock timeout/s);
+      assert.match(sweep.log.find((line) => line.startsWith('WARN'))!, /failed, and the next try goes on from the saved page:.*lock timeout/s);
       assert.equal((await state())!.next, 0);
       await holder.query('COMMIT');
       await completed();

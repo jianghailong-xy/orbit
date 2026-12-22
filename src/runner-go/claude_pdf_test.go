@@ -134,6 +134,84 @@ func TestBuildClaudeAttachmentContentPDFDispatch(t *testing.T) {
 			t.Fatalf("unexpected plain-text upload note: %q", note)
 		}
 	})
+
+	t.Run("PDF size cap at 4 MiB inlines exact limit and spills +1 byte without Read warning", func(t *testing.T) {
+		exactPDF := make([]byte, claudeMaxInlinePDFBytes)
+		overPDF := make([]byte, claudeMaxInlinePDFBytes+1)
+		sizeFetch := func(id string) ([]byte, error) {
+			if id == "att-exact" {
+				return exactPDF, nil
+			}
+			return overPDF, nil
+		}
+
+		res := buildClaudeAttachmentContent("sess-pdf-cap", []TurnAttachment{
+			{ID: "att-exact", MimeType: "application/pdf", FileName: "exact.pdf"},
+			{ID: "att-over", MimeType: "application/pdf", FileName: "over.pdf"},
+		}, true, sizeFetch)
+
+		if len(res.Content) != 1 || res.Content[0]["type"] != "document" {
+			t.Fatalf("expected 1 inline document block, got %d", len(res.Content))
+		}
+		if len(res.WrittenPaths) != 1 || filepath.Base(res.WrittenPaths[0]) != "over.pdf" {
+			t.Fatalf("expected over.pdf written to disk, got %v", res.WrittenPaths)
+		}
+		if res.WrittenPDFs {
+			t.Fatalf("expected WrittenPDFs=false for size-spilled PDF on inlinePDF=true")
+		}
+		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs)
+		if strings.Contains(note, "do not use the Read tool") || !strings.Contains(note, "read or process them with your tools") {
+			t.Fatalf("unexpected upload note for size-spilled PDF: %q", note)
+		}
+	})
+
+	t.Run("PNG size cap at 3932160 bytes inlines 5 MiB base64 and spills +1 byte with extension fallback", func(t *testing.T) {
+		exactPNG := make([]byte, claudeMaxInlineImageBytes)
+		overPNG := make([]byte, claudeMaxInlineImageBytes+1)
+		sizeFetch := func(id string) ([]byte, error) {
+			if id == "att-exact-png" {
+				return exactPNG, nil
+			}
+			return overPNG, nil
+		}
+
+		res := buildClaudeAttachmentContent("sess-png-cap", []TurnAttachment{
+			{ID: "att-exact-png", MimeType: "image/png", FileName: "exact.png"},
+			{ID: "att-over-png", MimeType: "image/png", FileName: ""},
+		}, true, sizeFetch)
+
+		if len(res.Content) != 1 || res.Content[0]["type"] != "image" {
+			t.Fatalf("expected 1 inline image block, got %d", len(res.Content))
+		}
+		src, _ := res.Content[0]["source"].(map[string]interface{})
+		if b64, _ := src["data"].(string); len(b64) != 5<<20 {
+			t.Fatalf("expected 5 MiB (5242880) base64 chars, got %d", len(b64))
+		}
+		if len(res.WrittenPaths) != 1 || filepath.Base(res.WrittenPaths[0]) != "att-over-png.png" {
+			t.Fatalf("expected att-over-png.png written to disk, got %v", res.WrittenPaths)
+		}
+	})
+
+	t.Run("cumulative per-turn cap inlines up to 8 MiB and spills excess", func(t *testing.T) {
+		pdf3M := make([]byte, 3<<20)
+		sizeFetch := func(id string) ([]byte, error) { return pdf3M, nil }
+
+		res := buildClaudeAttachmentContent("sess-turn-cap", []TurnAttachment{
+			{ID: "att-1", MimeType: "application/pdf", FileName: "one.pdf"},
+			{ID: "att-2", MimeType: "application/pdf", FileName: "two.pdf"},
+			{ID: "att-3", MimeType: "application/pdf", FileName: "three.pdf"},
+		}, true, sizeFetch)
+
+		if len(res.Content) != 2 {
+			t.Fatalf("expected 2 inline document blocks (6 MiB <= 8 MiB), got %d", len(res.Content))
+		}
+		if len(res.WrittenPaths) != 1 || filepath.Base(res.WrittenPaths[0]) != "three.pdf" {
+			t.Fatalf("expected three.pdf spilled to disk, got %v", res.WrittenPaths)
+		}
+		if res.WrittenPDFs {
+			t.Fatalf("expected WrittenPDFs=false on inlinePDF=true")
+		}
+	})
 }
 
 func TestClaudeCommandArgsReadHookOnlyOnNonAnthropicEndpoints(t *testing.T) {

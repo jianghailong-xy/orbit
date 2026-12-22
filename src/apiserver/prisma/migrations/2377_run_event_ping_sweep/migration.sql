@@ -1,4 +1,4 @@
--- 2327 — where the sweep of run_event's stored progress pings has got to.
+-- 2377 — where the sweep of run_event's stored progress pings has got to.
 --
 -- Progress pings have not been stored since 2026-09-18; the ones stored before then are deleted by a background sweep
 -- in the apiserver (realtime/run-event-ping-sweep.ts), which walks run_event's heap once, a range of pages at a time.

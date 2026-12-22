@@ -3351,7 +3351,7 @@ model RunEvent {
 }
 
 /// Where the sweep that deletes run_event's stored progress pings has got to (realtime/run-event-ping-sweep.ts,
-/// migration 2327): at most one row, id 1 (`run_event_ping_sweep_one_row_chk`, in the migration alone), written when the
+/// migration 2377): at most one row, id 1 (`run_event_ping_sweep_one_row_chk`, in the migration alone), written when the
 /// sweep first starts. Pages are heap pages of run_event.
 model RunEventPingSweep {
   id          Int       @id @default(1) @db.SmallInt
@@ -10341,7 +10341,7 @@ model WikiPlanJob {
   space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_plan_job_space_fkey")
   /// `draft` | `revise` | `build`.
   kind         String
-  /// `space_created` | `owner` | `support` (an administrator, 0429): what asked for it.
+  /// `space_created` | `owner` | `support` (an administrator, 0429) | `maintenance` (2375): what asked for it.
   trigger      String
   /// A revision's instructions: the owner's words.
   instructions String?

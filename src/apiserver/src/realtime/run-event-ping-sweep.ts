@@ -25,7 +25,7 @@ const PROGRESS_LOG_MS = 5 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The sweep's constants. Nothing provides others in the apiserver; a spec does. */
+/** The sweep's constants. Nothing provides others in the apiserver; a spec can pass them to the constructor. */
 export interface RunEventPingSweepPace {
   /** Heap pages one batch covers. */
   pagesPerBatch: number;
@@ -33,7 +33,7 @@ export interface RunEventPingSweepPace {
   walBytesPerHour: number;
   /** The least time between two batches: one that deleted nothing wrote no WAL to wait for. */
   minPauseMs: number;
-  /** How often a process asks whether it should be sweeping, which is also how long a failed batch waits. */
+  /** How often a process asks whether it should be sweeping. A failed batch waits for the next tick, at most this long. */
   tickMs: number;
 }
 
@@ -47,15 +47,37 @@ const PACE: RunEventPingSweepPace = {
   tickMs: 60_000,
 };
 
-/** The injection token of a spec's pace. */
+/** Optional injection of another pace. The apiserver provides none, so the process uses PACE. */
 export const RUN_EVENT_PING_SWEEP_PACE = Symbol('RUN_EVENT_PING_SWEEP_PACE');
 
+export const RUN_EVENT_PING_SWEEP_MODES = ['on', 'off'] as const;
+
+export interface RunEventPingSweepSwitch {
+  on: boolean;
+  /** Set when the environment named something other than on or off; the sweep is then off. */
+  problem: string | null;
+}
+
 /**
- * ORBIT_RUN_EVENT_PING_SWEEP=off stops the sweep on this process: nothing is read or deleted. Anything else, unset
- * included, is on. Read at start, so a restart is all it takes either way; a sweep stopped halfway goes on from there.
+ * ORBIT_RUN_EVENT_PING_SWEEP: unset, empty or `on` is on; `off` is off. Any other value is off, never the default:
+ * a switch somebody reached for and mistyped must not start a delete that cannot be undone. Read at start, so a
+ * restart is all it takes either way; a sweep stopped halfway goes on from there.
  */
+export function readRunEventPingSweepSwitch(env: NodeJS.ProcessEnv = process.env): RunEventPingSweepSwitch {
+  const raw = env.ORBIT_RUN_EVENT_PING_SWEEP;
+  const value = raw?.trim().toLowerCase() ?? '';
+  if (value === '' || value === 'on') return { on: true, problem: null };
+  if (value === 'off') return { on: false, problem: null };
+  return {
+    on: false,
+    problem:
+      `ORBIT_RUN_EVENT_PING_SWEEP=${JSON.stringify(raw)} is none of ${RUN_EVENT_PING_SWEEP_MODES.join(', ')}: ` +
+      'the sweep is off',
+  };
+}
+
 export function runEventPingSweepOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.ORBIT_RUN_EVENT_PING_SWEEP?.trim().toLowerCase() !== 'off';
+  return readRunEventPingSweepSwitch(env).on;
 }
 
 /**
@@ -131,8 +153,14 @@ export class RunEventPingSweep implements OnApplicationBootstrap, OnModuleDestro
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!runEventPingSweepOn()) {
-      this.logger.log('off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event');
+    const reading = readRunEventPingSweepSwitch();
+    if (reading.problem) this.logger.warn(reading.problem);
+    if (!reading.on) {
+      this.logger.log(
+        reading.problem
+          ? 'off: stored progress pings stay in run_event'
+          : 'off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event',
+      );
       return;
     }
     this.timer = setInterval(() => {
@@ -152,7 +180,7 @@ export class RunEventPingSweep implements OnApplicationBootstrap, OnModuleDestro
   private run(work: () => Promise<void>): void {
     if (this.running) return;
     this.running = work()
-      .catch((error) => this.logger.warn(`stopped, and goes on from its saved page at the next try: ${(error as Error).message}`))
+      .catch((error) => this.logger.warn(`failed, and the next try goes on from the saved page: ${(error as Error).message}`))
       .finally(() => {
         this.running = undefined;
       });

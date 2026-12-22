@@ -19,6 +19,21 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Added
 
+- After an upgrade, the apiserver deletes `run_event`'s stored progress pings in the background
+  (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). The host switch is `ORBIT_RUN_EVENT_PING_SWEEP_MODE`
+  (`on` by default, `off` to stop); Compose maps it to the container's `ORBIT_RUN_EVENT_PING_SWEEP`. Migration
+  `2377_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
+  About a minute after start the leader walks the heap once, paced to about 250 MB of the sweep's own WAL an hour.
+  A million pings take about 1.5 hours (from the rehearsal at this pace). The autovacuum that follows writes about
+  0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not control; sweep and vacuum together
+  write about 0.54 to 0.60 GB per million pings. Installs that ran a release from before 2026-09-18 still hold
+  those pings; a newer install finishes in one quick pass. The table file does not shrink; the space is reused. Progress is in
+  the apiserver log and `scripts/pg-run-event-pings.sh`. Turning the switch off and recreating the apiserver
+  stops the sweep; turning it back on resumes from the saved page. See
+  [self-hosting](docs/self-hosting.md#stored-progress-pings-after-an-upgrade) and
+  [configuration](docs/configuration.md). **Upgrade impact:** no operator step; recreate the apiserver so
+  Compose passes the new mapping. An install that upgrades straight from a release of 2026-08-02 to 2026-09-18
+  should let running OpenCode turns finish first.
 - A public front page on the hosted service (web): a signed-out visitor to `orbitd.io/` now sees what Orbit is
   (every machine, many agents, one project, Orbit Cloud, and the requests that reach a person) instead of the sign-in
   page, with links to sign in, the downloads, the help center and the source. A server you run yourself is unchanged:

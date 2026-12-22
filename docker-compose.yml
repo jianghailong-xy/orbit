@@ -238,6 +238,11 @@ services:
       # a project's lead session when a task's run parks with nothing to wake it; on (default) keeps it. Takes effect on
       # `docker compose up -d apiserver`. Set it on the host as ORBIT_RUN_STOPPED_WAKE_MODE.
       ORBIT_RUN_STOPPED_WAKE: "${ORBIT_RUN_STOPPED_WAKE_MODE:-on}"
+      # Optional: off stops the background sweep that deletes run_event's stored progress pings
+      # (realtime/run-event-ping-sweep.ts); on (default) keeps it. A value that is neither on nor off
+      # is read as off. Takes effect on `docker compose up -d apiserver`. Set it on the host as
+      # ORBIT_RUN_EVENT_PING_SWEEP_MODE.
+      ORBIT_RUN_EVENT_PING_SWEEP: "${ORBIT_RUN_EVENT_PING_SWEEP_MODE:-on}"
       PORT: "3000"
       # How the apiserver writes its log (src/apiserver/src/common/request-log.ts): json, one object a line carrying the
       # web gateway's request id, which Alloy ships to Loki (docs/self-hosting.md, "Logs"); text, Nest's own lines.
