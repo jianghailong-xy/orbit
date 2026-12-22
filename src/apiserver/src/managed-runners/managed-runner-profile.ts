@@ -57,8 +57,11 @@ export interface ManagedRunnerProfile {
    * A runner's data volume (its claim's class and size). Its size follows its CPU: `diskGiBPerCore` GiB for each core
    * of the size it is built at (its own, or the profile's default; managed-runner-size.ts `runnerVolumeBytes`), rounded
    * up to a whole GiB, and never less than `capacity`. A resize to more cores grows the volume; a volume never shrinks.
+   *
+   * `previousClassNames` lists earlier storage classes existing runners may still live on while new runners, the volume
+   * pool, and volume-switch migrations use `className`. Absent: only `className` is accepted.
    */
-  storage: { className: string; capacity: string; diskGiBPerCore: number };
+  storage: { className: string; previousClassNames?: string[]; capacity: string; diskGiBPerCore: number };
   /**
    * The Drive (docs/drive-technical-design.md §6.1). Absent, runner Pods get no drive: the
    * `drive.orbit.dev` CSI plugin (deploy/managed-runner/drive-csi) is not installed in this environment. Present, every
@@ -469,6 +472,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     },
     storage: {
       className: text('storage.className', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
+      ...(at('storage.previousClassNames') === undefined
+        ? {}
+        : { previousClassNames: previousStorageClassesOf(at('storage.previousClassNames'), at('storage.className'), problems) }),
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
       diskGiBPerCore: at('storage.diskGiBPerCore') === undefined
         ? MANAGED_RUNNER_DISK_GIB_PER_CORE
@@ -601,6 +607,46 @@ function hostAliasesOf(value: unknown, serverUrl: unknown, problems: string[]): 
     if (!names.has(server.hostname)) problems.push(`${path} must name runner.serverUrl's host (${server.hostname}): an alias list that misses the server is a mistake`);
   }
   return aliases;
+}
+
+/**
+ * Earlier storage classes accepted for existing runners' PVCs/PVs during a storage-class migration.
+ * New volumes and the warm volume pool always use `storage.className`.
+ */
+function previousStorageClassesOf(value: unknown, currentClassName: unknown, problems: string[]): string[] {
+  const path = 'storage.previousClassNames';
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
+    problems.push(`${path} must be a list of 1 to 8 storage class names`);
+    return [];
+  }
+  const seen = new Set<string>();
+  const names: string[] = [];
+  value.forEach((entry, i) => {
+    const at = `${path}[${i}]`;
+    if (typeof entry !== 'string' || entry !== entry.trim() || entry === '') {
+      problems.push(`${at} must be a non-empty string without surrounding whitespace`);
+      return;
+    }
+    if (PLACEHOLDER.test(entry)) {
+      problems.push(`${at} is still a placeholder`);
+      return;
+    }
+    if (!DNS_SUBDOMAIN.test(entry)) {
+      problems.push(`${at} must be a DNS subdomain`);
+      return;
+    }
+    if (entry === currentClassName) {
+      problems.push(`${at} must not repeat storage.className`);
+      return;
+    }
+    if (seen.has(entry)) {
+      problems.push(`${path} must not repeat ${entry}`);
+      return;
+    }
+    seen.add(entry);
+    names.push(entry);
+  });
+  return names;
 }
 
 const IPV4_CIDR = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\/([0-9]|[12][0-9]|3[0-2])$/;
