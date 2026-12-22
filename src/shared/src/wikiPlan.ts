@@ -425,9 +425,10 @@ export type WikiPlanJobKind = (typeof WIKI_PLAN_JOB_KINDS)[number];
  * The fact that asked for a job: the space was created, or its owner asked on the plan page — for a draft,
  * or, by confirming a version or asking for the documents of the version in force again, for a build of its
  * documents — or an administrator asked for that build again for support (`support`, contract
- * `plan.jobs.rebuild`, migration 0429).
+ * `plan.jobs.rebuild`, migration 0429) — or an Automatic space's maintenance confirmed a version itself
+ * (`maintenance`, contract `plan.proposals.automatic`, migration 2375).
  */
-export const WIKI_PLAN_JOB_TRIGGERS = ['space_created', 'owner', 'support'] as const;
+export const WIKI_PLAN_JOB_TRIGGERS = ['space_created', 'owner', 'support', 'maintenance'] as const;
 export type WikiPlanJobTrigger = (typeof WIKI_PLAN_JOB_TRIGGERS)[number];
 
 /** Where a job stands as it is stored (`wiki_plan_job.state`). */

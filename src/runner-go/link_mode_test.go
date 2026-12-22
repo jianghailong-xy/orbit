@@ -239,9 +239,10 @@ func TestAGatewayInModeHTTPLeavesTheWorkWaitingForTheLink(t *testing.T) {
 }
 
 // The daemon's transport names no caller on any request; every other transport made with the runner credential
-// names its caller on every request (runnerCallerHeader).
+// names its caller on every request (runnerCallerHeader), and the session it runs in (callerSessionHeader).
 func TestTheDaemonNeverSaysWhoIsCalling(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
+	t.Setenv("ORBIT_SESSION_ID", "session-b")
 	cp := newRecordingControlPlane(t)
 	daemon := newCallerTransport(cp.URL, "runner-token", runnerCallerCLI)
 	stop := startLink(daemon) // what runLoop does with its transport
@@ -256,8 +257,10 @@ func TestTheDaemonNeverSaysWhoIsCalling(t *testing.T) {
 		t.Fatalf("%d requests over HTTPS", len(requests))
 	}
 	for _, r := range requests {
-		if v := r.Header.Get(runnerCallerHeader); v != "" {
-			t.Errorf("the daemon's %s %s says %s: %s", r.Method, r.URI, runnerCallerHeader, v)
+		for _, header := range []string{runnerCallerHeader, callerSessionHeader} {
+			if v := r.Header.Get(header); v != "" {
+				t.Errorf("the daemon's %s %s says %s: %s", r.Method, r.URI, header, v)
+			}
 		}
 	}
 }
@@ -304,8 +307,9 @@ func TestTheCursorKeyChecksAndTheJobAlertGoOverTheLink(t *testing.T) {
 }
 
 func TestEveryOtherCallerSaysWhoItIs(t *testing.T) {
-	for _, caller := range []string{runnerCallerMCP, runnerCallerAntigravityHook, runnerCallerCLI} {
+	for caller, sessionID := range map[string]string{runnerCallerMCP: "session-b", runnerCallerAntigravityHook: "session-c", runnerCallerCLI: ""} {
 		t.Run(caller, func(t *testing.T) {
+			t.Setenv("ORBIT_SESSION_ID", sessionID)
 			cp := newRecordingControlPlane(t)
 			tr := newCallerTransport(cp.URL, "runner-token", caller)
 			linkDaemonWorkout(t, tr)
@@ -322,6 +326,12 @@ func TestEveryOtherCallerSaysWhoItIs(t *testing.T) {
 			for _, r := range requests {
 				if v := r.Header.Get(runnerCallerHeader); v != caller {
 					t.Errorf("%s %s says %s %q, want %q", r.Method, r.URI, runnerCallerHeader, v, caller)
+				}
+				if v := r.Header.Get(callerSessionHeader); v != sessionID {
+					t.Errorf("%s %s says %s %q, want %q", r.Method, r.URI, callerSessionHeader, v, sessionID)
+				}
+				if v := r.Header.Get("X-Orbit-Session-Id"); v != "" {
+					t.Errorf("%s %s acts for %q, which it was not told to", r.Method, r.URI, v)
 				}
 			}
 		})
@@ -436,9 +446,10 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
-	// (landing_step_sandbox.go); less /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 62 {
-		t.Errorf("the controller has %d routes; 62 since the abandoned-checkout inventory was removed", n)
+	// (landing_step_sandbox.go), and since 2026-12-18 the guide's machine checks' answer (guide_probe.go); less
+	// /complete, since the cleanup after the cut-over.
+	if n := len(guarded) + len(open); n != 63 {
+		t.Errorf("the controller has %d routes; 63 since the guide's machine checks", n)
 	}
 }
 

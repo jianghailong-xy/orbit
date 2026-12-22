@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -170,6 +171,10 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Other `opencode serve` processes may be running on this host (Orbit sessions using OpenCode):
+	// the leak check below counts only ones started during the probe, and on Linux only those
+	// carrying the probe's own HOME.
+	before := openCodeServePIDs(bin)
 	models, err := fetchOpenCodeModelCatalog(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -185,18 +190,31 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 		if defaultModel == "" {
 			t.Fatal("the probe did not record OpenCode's default model")
 		}
-		// Only a server of this probe has this test's HOME: the host may run others, of a runner or a person.
-		out, err := exec.Command("ps", "axeww", "-o", "pid=,command=").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.Contains(line, " serve ") && strings.Contains(line, " HOME="+home+" ") {
-				pid, _, _ := strings.Cut(strings.TrimSpace(line), " ")
-				t.Errorf("opencode serve left running: pid %s", pid)
+		var leaked []string
+		for pid := range openCodeServePIDs(bin) {
+			if before[pid] {
+				continue
 			}
+			if environ, err := os.ReadFile("/proc/" + pid + "/environ"); err == nil &&
+				!bytes.Contains(append([]byte{0}, environ...), []byte("\x00HOME="+home+"\x00")) {
+				continue
+			}
+			leaked = append(leaked, pid)
+		}
+		if len(leaked) > 0 {
+			t.Fatalf("opencode serve left running: %s", strings.Join(leaked, " "))
 		}
 	}
+}
+
+// openCodeServePIDs is the set of running processes whose command line matches `<bin> serve`.
+func openCodeServePIDs(bin string) map[string]bool {
+	out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
+	pids := map[string]bool{}
+	for _, pid := range strings.Fields(string(out)) {
+		pids[pid] = true
+	}
+	return pids
 }
 
 func TestOpenCode2ModelCatalogOverridesAmbientPassword(t *testing.T) {

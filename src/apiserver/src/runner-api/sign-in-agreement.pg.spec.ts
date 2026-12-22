@@ -157,7 +157,7 @@ test('every reader of an engine sign-in agrees on a runner with several accounts
     assert.ok(pair, `${f.engine} is listed`);
     // planRemoteSubagent's input for the workspace, and its check of a named candidate.
     const input = await subagentRouteInput(db, {
-      ownerId, workspaceId, runnerId,
+      ownerId, responsibleId: null, workspaceId, runnerId,
       dto: { toolUseId: 'toolu_01Agreement', type: 'general', definitionSource: 'builtin' },
       parent: { engine: f.engine, provider: f.engine, model: '', effort: null },
       runnerLabel: `agreement-${n}'s runner`, strictNamedModel: true,

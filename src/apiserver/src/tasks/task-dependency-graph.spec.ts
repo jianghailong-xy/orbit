@@ -11,6 +11,8 @@ import { RUNNER_OFFLINE_AFTER_MS } from '../runners/runner-presence';
 import { TasksService } from './tasks.service';
 
 const OWNER_ID = '00000000-0000-7000-8000-000000000001';
+/** What a route hands on for that owner in their own account. */
+const READER = { ownerId: OWNER_ID, people: [OWNER_ID] };
 const FOCUS = '550e8400-e29b-41d4-a716-446655440000';
 const TASK_B = '550e8400-e29b-41d4-a716-446655440001';
 const TASK_C = '550e8400-e29b-41d4-a716-446655440002';
@@ -316,7 +318,7 @@ test('dependency graph is exposed as an owner-scoped GET route and forwards its 
 
   assert.equal(result, expected);
   assert.deepEqual(seen, [
-    OWNER_ID,
+    READER,
     FOCUS,
     { direction: 'both', maxDepth: '4', maxNodes: '50', pairUnary: 'true' },
   ]);
@@ -350,7 +352,7 @@ test('dependency graph expansion is exposed as an owner-scoped POST delta route'
   );
 
   assert.equal(result, expected);
-  assert.deepEqual(seen, [OWNER_ID, FOCUS, dto]);
+  assert.deepEqual(seen, [READER, FOCUS, dto]);
   const handler = TasksController.prototype.expandDependencyGraph;
   assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ':id/dependency-graph/expand');
   assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST);
@@ -373,7 +375,7 @@ test('dependency graph node refresh is exposed as an owner-scoped POST route', a
   );
 
   assert.equal(result, expected);
-  assert.deepEqual(seen, [OWNER_ID, FOCUS, [FOCUS, TASK_B]]);
+  assert.deepEqual(seen, [READER, FOCUS, [FOCUS, TASK_B]]);
   const handler = TasksController.prototype.dependencyGraphNodes;
   assert.equal(Reflect.getMetadata(PATH_METADATA, handler), ':id/dependency-graph/nodes');
   assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST);

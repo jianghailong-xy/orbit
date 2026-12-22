@@ -1,5 +1,6 @@
 import { Prisma, TaskStatus } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { seenSql, visibleSql, type WorkReader } from '../auth/work-visibility';
 
 /** How far a supersession chain is followed before the row settles for the task it got to. */
 export const SESSION_CREATED_TASKS_MAX_HOPS = 10;
@@ -29,11 +30,11 @@ export interface CreatedTaskTally {
  * (the owner, 2026-11-29), except that a coordinator's tasks in its own project are left out
  * (`taskOutsideCreatorsProjectSql`). Read for the list row's progress
  * badge (docs/mocks/session-row-task-progress), only for the sessions that have one, so a handful.
- * A session with no tasks is absent.
+ * A session with no tasks the reader sees is absent.
  */
 export async function readCreatedTaskTallies(
   prisma: Pick<PrismaService, '$queryRaw'>,
-  ownerId: string,
+  reader: WorkReader,
   creators: readonly string[],
 ): Promise<Map<string, CreatedTaskTally>> {
   if (creators.length === 0) return new Map();
@@ -42,7 +43,7 @@ export async function readCreatedTaskTallies(
     walk ("creator_id", "origin_id", "node_id", "depth") AS (
       SELECT t."creator_session_id", t."id", t."superseded_by_task_id", 1
         FROM "task" t
-       WHERE t."owner_id" = ${ownerId}::uuid
+       WHERE ${seenSql(reader, 'task', 't')}
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
          AND ${taskTakenOverSql('t')}
          AND ${taskOutsideCreatorsProjectSql('t')}
@@ -62,7 +63,7 @@ export async function readCreatedTaskTallies(
     own AS (
       SELECT t."creator_session_id" AS "creator_id", t."status"
         FROM "task" t
-       WHERE t."owner_id" = ${ownerId}::uuid
+       WHERE ${seenSql(reader, 'task', 't')}
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
          AND t."id" NOT IN (SELECT w."origin_id" FROM walk w)
          AND ${taskOutsideCreatorsProjectSql('t')}
@@ -70,7 +71,7 @@ export async function readCreatedTaskTallies(
     beyond AS (
       SELECT r."creator_id", t."status"
         FROM reached r
-        JOIN "task" t ON t."id" = r."head_id"
+        JOIN "task" t ON t."id" = r."head_id" AND ${visibleSql(reader, 'task', 't')}
        WHERE t."creator_session_id" IS DISTINCT FROM r."creator_id"
           OR ${taskTakenOverSql('t')} IS TRUE
     )

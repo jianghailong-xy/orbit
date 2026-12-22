@@ -23,7 +23,7 @@
  *        what makes B's refusal the account's doing — not a path, a body or a state that refuses
  *        everybody.
  *
- * A TEAM account holds a set of its own, and three people are in it (docs/team-design.md §3.1). M, N and V name it in
+ * A TEAM account holds a set of its own, and four people are in it (docs/team-design.md §3.1). M, N, V and O name it in
  * `X-Orbit-Account`; B is in no team:
  *
  *   (3)  B naming the team, on every route behind JwtAuthGuard, the ones that name nothing by path included: 404, and
@@ -34,13 +34,19 @@
  *        403 TEAM_ROLE_REQUIRED and writes nothing; every GET, and every POST that only reads, writes nothing of the
  *        team's; what a VIEWER may write is their comment on shared work, and otherwise nothing of the team's;
  *   (5)  every case, by M acting in the team, on the team's objects: NOT answered 401, 403 or 404, except the few
- *        REFUSED_IN_A_TEAM lists, which are 404 until teams have what they name.
+ *        REFUSED_IN_A_TEAM lists, which are 404 until teams have what they name, and what FAILS_IN_A_TEAM lists;
+ *   (6)  O's private set in the team, h (§7.1), to M, an OWNER, to N, a MEMBER, and to V (private-work-cases.ts). Every
+ *        request that names a piece of it or a row under one is 404 or 403 and writes nothing, and O is answered it. No
+ *        route that reads tells any of them a word of it; and what M is told changes when O shares it on the routes the
+ *        census lists as lists and counts of work, each of them, and on no other.
+ *
+ * A 500 is no answer anywhere here: a route that fails on one says nothing of who may use it.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -52,9 +58,12 @@ import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { call, startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
+import { startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
+import { LEFT_TO_THE_ROUTE, PRIVATE_ROW_CASES, PRIVATE_ROW_LISTS, PRIVATE_WORD, WORK_OBJECTS, namesWork, reads, workNamedBy } from './private-work-cases';
 import { jwtRoutes } from './route-census';
 import {
+  ACCOUNT_STREAMS,
+  FAILS_IN_A_TEAM,
   REFUSED_IN_A_TEAM,
   TENANT_ISOLATION_CASES,
   TENANT_ISOLATION_FIELD_CASES,
@@ -65,7 +74,8 @@ import {
 } from './tenant-isolation-cases';
 import { TEAM_ROLE_REQUIRED } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
-import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, switchedOn, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { reachesHidden } from './work-places';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -96,15 +106,15 @@ test('tenant isolation: every route that names something by path refuses another
 
   const jwtSecret = `tenant-isolation-${randomUUID()}`;
   const jwt = new JwtService({ secret: jwtSecret });
-  const serverEnv = {
+  server = await startApiserver(url, jwtSecret, {
     ORBIT_WIKI: 'on',
     PROVIDER_SECRET_KEY,
     // No reaching models.dev from a spec: the catalogue keeps the lists this build shipped.
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
     ORBIT_DRIVE_DIR: filesDir,
-  };
-  server = await startApiserver(url, jwtSecret, serverEnv);
-  const { api, account, team, tenant } = censusFixtures({ run: RUN, db, sql, server, jwt });
+    ...switchedOn(filesDir),
+  });
+  const { api, account, team, tenant, privateSet } = censusFixtures({ run: RUN, db, sql, server, jwt });
   type Account = CensusAccount;
 
   const userA = await account('a', 'ADMIN');
@@ -116,13 +126,17 @@ test('tenant isolation: every route that names something by path refuses another
   const userB2 = await account('b2', 'MEMBER');
   const b2 = await tenant(userB2, 'b2');
 
-  // A team of three. M is an administrator of the server, as A is, so that M's own requests reach the admin routes; N is not.
+  // A team of four. M is an administrator of the server, as A is, so that M's own requests reach the admin routes; N is not.
   const userM = await account('m', 'ADMIN');
   const userN = await account('n', 'MEMBER');
   const userV = await account('v', 'MEMBER');
-  const teamId = await team('t', [[userM, 'OWNER'], [userN, 'MEMBER'], [userV, 'VIEWER']]);
+  const userO = await account('o', 'ADMIN');
+  const teamId = await team('t', [[userM, 'OWNER'], [userN, 'MEMBER'], [userV, 'VIEWER'], [userO, 'OWNER']]);
   const mInTeam: Account = { ...userM, accountId: teamId };
   const teams = await tenant(mInTeam, 't');
+  // O's private set there: nobody else in the team asked for any of it or answers for it.
+  const oInTeam: Account = { ...userO, accountId: teamId };
+  const h = await privateSet(oInTeam, 'h', teams);
   const n = await tenant(userN, 'n');
 
   // ── the write trap ─────────────────────────────────────────────────────────────────────────
@@ -140,6 +154,8 @@ test('tenant isolation: every route that names something by path refuses another
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   /** Resolves once nothing has been written for three seconds. */
   const quietened = async () => {
+    // A watch whose task a request wrote is evaluated every minute from then on: not until it expires, as it was made.
+    await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "next_evaluate_at" IS NOT NULL`);
     for (let quiet = 0, last = await mark(); quiet < 3;) {
       await sleep(1_000);
       const now = await mark();
@@ -273,6 +289,7 @@ test('tenant isolation: every route that names something by path refuses another
     await sleep(2_000);
     return { faults, written: shown((await writtenSince(since)).filter(counts)) };
   };
+  await quietened();
   const bNamingTeam: Account = { ...userB, accountId: teamId };
   await t.test('B naming the team is answered 404 on every route behind JwtAuthGuard, and writes nothing', async (st) => {
     const routes = [...new Set((await jwtRoutes()).map((r) => r.route))];
@@ -288,12 +305,7 @@ test('tenant isolation: every route that names something by path refuses another
   // ── (4) the team is one more account to its own members ─────────────────────────────────────
   await t.test("N acting in the team is answered 404 or 403 on A's objects, and writes nothing", async () => {
     const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(a, teams)]);
-    // Refused before it reads anything: it asks for the account's own person, and nobody is a team's.
-    const early = (reply: Reply) => reply.status === 400 && reply.json?.message === 'legacy evidence import requires the account owner';
-    assert.deepEqual(
-      await sweep(requests, { ...userN, accountId: teamId }, (reply) => !refused(reply.status) && !early(reply)),
-      { faults: [], written: [] },
-    );
+    assert.deepEqual(await sweep(requests, { ...userN, accountId: teamId }, (reply) => !refused(reply.status)), { faults: [], written: [] });
   });
   await t.test("N acting in their own account is answered 404 or 403 on the team's objects, and writes nothing", async () => {
     const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(teams, n)]);
@@ -308,44 +320,13 @@ test('tenant isolation: every route that names something by path refuses another
     return [route, kase?.request(teams, teams) ?? { params: Object.fromEntries(paramsOf(route).map((param) => [param, randomUUID()])) }];
   };
   const refusedToAViewer = Object.values(TEAM_ROLE_CASES).flat();
-  /** Absent from this server, whose sandbox and browser switches are off: asked of one that has them on. */
-  const switchedOff = refusedToAViewer.filter((route) => /^\w+ \/(sandboxes|runners\/:id\/browser)(\/|$)/.test(route));
   await t.test('V is refused, 403 TEAM_ROLE_REQUIRED, on every route that writes and is not theirs, and nothing is written', async (st) => {
     assert.ok(refusedToAViewer.length > 300, `${refusedToAViewer.length} routes`);
     assert.deepEqual(
-      await sweep(refusedToAViewer.filter((route) => !switchedOff.includes(route)).map(onTheTeams), vInTeam, (reply) => reply.status !== 403 || reply.json?.code !== TEAM_ROLE_REQUIRED),
+      await sweep(refusedToAViewer.map(onTheTeams), vInTeam, (reply) => reply.status !== 403 || reply.json?.code !== TEAM_ROLE_REQUIRED),
       { faults: [], written: [] },
     );
     st.diagnostic(`${refusedToAViewer.length} routes, ${refusedToAViewer.filter((route) => route in TENANT_ISOLATION_CASES).length} of them on the team's own objects`);
-  });
-  await t.test('and so on the sandbox and browser routes, on a server with those switches on', async () => {
-    // The two guards that answer 404 while a switch is off, let through: JwtAuthGuard comes after them.
-    const preload = path.join(filesDir, 'switches-on.cjs');
-    writeFileSync(preload, `require(${JSON.stringify(require.resolve('reflect-metadata'))});
-const built = ${JSON.stringify(path.resolve(__dirname, '..', 'managed-runners'))};
-require(built + '/sandbox.controller.js').SandboxesAvailableGuard.prototype.canActivate = () => true;
-require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.canActivate = () => true;
-`);
-    const on = await startApiserver(url, jwtSecret, { ...serverEnv, NODE_OPTIONS: `--require ${preload}` });
-    try {
-      assert.equal(switchedOff.length, 7, switchedOff.join('\n'));
-      // A server that starts moves what attachments still hold in the database to files (files/attachment-copy-at-boot.ts).
-      const waiting = async () => (await sql.query(`SELECT 1 FROM "attachment" WHERE "sha256" IS NULL LIMIT 1`)).rowCount;
-      for (const until = Date.now() + 120_000; await waiting();) {
-        assert.ok(Date.now() < until, 'the copy of old attachments did not finish');
-        await sleep(500);
-      }
-      await quietened();
-      const since = await mark();
-      for (const route of switchedOff) {
-        const reply = await call(on, methodOf(route), pathOf(route, onTheTeams(route)[1]), undefined, undefined, headersOf(vInTeam));
-        assert.deepEqual([reply.status, reply.json?.code], [403, TEAM_ROLE_REQUIRED], `${route}: ${reply.text}`);
-      }
-      await sleep(1_000);
-      assert.deepEqual(shown(await writtenSince(since)), []);
-    } finally {
-      await on.stop();
-    }
   });
   await t.test('V reads the team: every other GET and every POST that only reads is let through, and none writes', async (st) => {
     // A project's read ends a done request the project has moved past, for whoever reads it, as PLATFORM and not as the
@@ -386,7 +367,90 @@ require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.
     );
   });
 
+  // ── (6) O's private work, to everybody else in the team ─────────────────────────────────────
+  /** Whether an answer says a word of the private set. A search gives back what it was asked for. */
+  const tells = (reply: Reply) => reply.text.replace(`"q":"${PRIVATE_WORD}"`, '').includes(PRIVATE_WORD);
+  const nInTeam: Account = { ...userN, accountId: teamId };
+  const others: ReadonlyArray<readonly [string, Account]> = [['M, an OWNER of the team,', mInTeam], ['N, a MEMBER,', nInTeam], ['V, a VIEWER,', vInTeam]];
+
+  await t.test("the census's list of what is work is the database's: every one of h's objects on it is hidden from M, and no other object of h's or the team's", async () => {
+    const hiddenIn = async (of: object, at = ''): Promise<string[]> => (await Promise.all(Object.entries(of).map(async ([key, value]) =>
+      value && typeof value === 'object' ? hiddenIn(value, `${at}${key}.`)
+        : typeof value === 'string' && /^[0-9a-f]{8}-/.test(value) && await reachesHidden(db, { ownerId: teamId, people: [userM.userId] }, [value]) ? [`${at}${key}`] : []))).flat();
+    assert.deepEqual((await hiddenIn(h)).sort(), [...WORK_OBJECTS].filter((key) => !key.startsWith('runner.')).sort());
+    assert.deepEqual(await hiddenIn(teams), []);
+  });
+
+  const byHand = Object.entries(PRIVATE_ROW_CASES).filter(([route]) => !route.includes(' /runner/'));
+  /** Every request that names some of it: the cross-account cases that do, alone and under the team's own parent, a field that does, and the routes read by hand. */
+  const naming: Array<[string, TenantRequest]> = [
+    ...cases.filter(([route]) => namesWork(route)).map(([route, kase]): [string, TenantRequest] => [route, kase.request(h, teams)]),
+    ...cases.filter(([route, kase]) => kase.nested && namesWork(route)).map(([route, kase]): [string, TenantRequest] => {
+      const [own, theirs] = [kase.request(teams, teams), kase.request(h, teams)];
+      return [route, { ...own, params: { ...own.params, ...Object.fromEntries(kase.nested!.map((param) => [param, theirs.params[param]])) } }];
+    }),
+    ...fieldCases.filter(([key, kase]) => workNamedBy(kase.request as never).length > 0 && !LEFT_TO_THE_ROUTE.includes(routeOfField(key)))
+      .map(([key, kase]): [string, TenantRequest] => [routeOfField(key), kase.request(h, teams)]),
+    ...byHand.map(([route, request]): [string, TenantRequest] => [route, request(h)]),
+  ];
+  for (const [name, who] of others) {
+    await t.test(`${name} is answered 404 or 403 to every request that names O's private work or a row under it, and writes nothing`, async (st) => {
+      assert.deepEqual(await sweep(naming, who, (reply) => !refused(reply.status)), { faults: [], written: [] });
+      st.diagnostic(`${naming.length} requests to ${new Set(naming.map(([route]) => route)).size} routes`);
+    });
+  }
+
+  await t.test("no route that reads tells M, N or V a word of O's private work, and the lists and counts of work say more to M once O shares it, and only they", async (st) => {
+    /** Every route that reads, as the census asks it, and those that name something of the team's of O's own too. */
+    const asked = [...new Set((await jwtRoutes()).map(({ route }) => route))].filter((route) => reads(route) && !ACCOUNT_STREAMS.includes(route))
+      .flatMap((route): Array<[string, TenantRequest]> => {
+        const kase = TENANT_ISOLATION_CASES[route] as TenantCase | undefined;
+        return [
+          [route, PRIVATE_ROW_LISTS[route]?.(teams, h) ?? onTheTeams(route)[1]],
+          ...(kase && !namesWork(route) ? [[route, kase.request(h, teams)] as [string, TenantRequest]] : []),
+        ];
+      });
+    const answersTo = async (who: Account): Promise<Reply[]> => {
+      const replies: Reply[] = [];
+      let next = 0;
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        for (let at = next++; at < asked.length; at = next++) replies[at] = await send(who, ...asked[at]);
+      }));
+      return replies;
+    };
+    const faultsIn = (replies: Reply[]) =>
+      asked.flatMap(([route], at) => (tells(replies[at]) || replies[at].status === 500 ? [`${route}: ${replies[at].status} ${replies[at].text.slice(0, 300)}`] : []));
+    const share = async (visibility: 'TEAM' | 'PRIVATE') => {
+      for (const table of ['session', 'task', 'project', 'schedule']) {
+        await sql.query(`UPDATE "${table}" SET visibility = $1 WHERE owner_id = $2 AND requested_by_id = $3`, [visibility, teamId, userO.userId]);
+      }
+    };
+    for (const [name, who] of others.slice(1)) assert.deepEqual(faultsIn(await answersTo(who)), [], name);
+
+    const hidden = await answersTo(mInTeam);
+    await share('TEAM');
+    const shared = await answersTo(mInTeam);
+    await share('PRIVATE');
+    const again = await answersTo(mInTeam);
+    assert.deepEqual([...faultsIn(hidden), ...faultsIn(again)], [], 'M');
+    /** An answer that says more of it, or that another in its place follows. An answer that is never twice the same says nothing by that. */
+    const changed = asked.filter((_, at) => tells(shared[at])
+      || (answerOf(hidden[at]) === answerOf(again[at]) && answerOf(hidden[at]) !== answerOf(shared[at]))).map(([route]) => route);
+    assert.deepEqual([...new Set(changed)].sort(), Object.keys(PRIVATE_ROW_LISTS).filter((route) => !route.includes(' /runner/')).sort(),
+      'PRIVATE_ROW_LISTS (private-work-cases.ts) names the routes whose answer is made of work it does not name, and only them');
+    st.diagnostic(`${asked.length} requests to ${new Set(asked.map(([route]) => route)).size} routes that read`);
+  });
+
   // ── (2) the same requests from the owner: answered by the route itself ──────────────────────
+  // The routes read by hand first, on O's private work, deletes last. A session's guests' doors let no member in, and its
+  // maker is one: session-guests.pg.spec.ts holds what a guest is answered.
+  for (const [route, request] of [...byHand].sort(([x], [y]) => Number(x.startsWith('DELETE ')) - Number(y.startsWith('DELETE ')))) {
+    if (route.includes(' /guest-sessions/')) continue;
+    await t.test(`${route}: O acting in the team, on their own private work, is answered by the route`, async () => {
+      const reply = await send(oInTeam, route, request(h));
+      assert.ok(![401, 403, 404, 500].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+    });
+  }
   // Deletes last, and a path's deeper deletes before its shallower ones, so that no case takes away
   // what a later one asks for.
   const depth = (route: string) => route.split('/').length;
@@ -399,17 +463,19 @@ require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.
     const controls: Array<[string, Account, TenantRequest]> = [['A on its own', userA, kase.request(a, a)]];
     if (kase.nested) controls.push(['B on its own', userB, kase.request(b, b)]);
     // (5) the same, by a member, in the team. Not the delete of a model tier: the row is the server's, and A has just deleted it.
-    if (route in REFUSED_IN_A_TEAM) {
-      await t.test(`${route}: M acting in the team is still refused`, async () => {
-        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, 404, REFUSED_IN_A_TEAM[route]);
+    if (route in REFUSED_IN_A_TEAM || route in FAILS_IN_A_TEAM) {
+      await t.test(`${route}: M acting in the team is still refused, or failed`, async () => {
+        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, route in FAILS_IN_A_TEAM ? 500 : 404, FAILS_IN_A_TEAM[route] ?? REFUSED_IN_A_TEAM[route]);
       });
     } else if (route !== 'DELETE /admin/model-tiers/:id') {
       controls.push(["M acting in the team, on the team's own", mInTeam, kase.request(teams, teams)]);
+      if (namesWork(route)) controls.push(['O acting in the team, on their own private work', oInTeam, kase.request(h, teams)]);
     }
     for (const [what, who, request] of controls) {
       await t.test(`${route}: ${what} is answered by the route`, async () => {
         const reply = await send(who, route, request);
-        assert.ok(![401, 403, 404].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+        assert.ok(![401, 403, 404, 500].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+        if (who === mInTeam) assert.ok(!tells(reply), `tells of O's private work: ${reply.text.slice(0, 600)}`);
       });
     }
   }
@@ -417,7 +483,7 @@ require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.
   for (const [key, kase] of fieldCases) {
     await t.test(`${key}: B's own request with its own in it is answered by the route`, async () => {
       const reply = await send(userB, routeOfField(key), kase.request(b, b));
-      assert.ok(![401, 403, 404].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+      assert.ok(![401, 403, 404, 500].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
     });
   }
 });

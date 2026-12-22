@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Prisma, type Runner } from '@prisma/client';
-import { HELP_ASK_READS, type HelpAskRead } from '@orbit/shared';
+import { HELP_ASK_READS, RUN_FAILURE_SCOPES, runFailureKind, type HelpAskRead } from '@orbit/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
@@ -19,7 +19,9 @@ import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateOf } from '../sessions/session-turn-state';
+import { AgentViewer } from '../auth/agent-viewer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { seenWhere, type WorkReader } from '../auth/work-visibility';
 
 /**
  * What an Ask may read of the account (docs/mocks/help-center board 02 ②: "machine status and heartbeat, session
@@ -141,13 +143,13 @@ export async function readMachines(prisma: PrismaService, ownerId: string, now =
 }
 
 /** Session status: the account's newest sessions not in Trash (Asks left out), with where each runs and where it stands. */
-export async function readSessions(prisma: PrismaService, ownerId: string) {
+export async function readSessions(prisma: PrismaService, reader: WorkReader) {
   const sessions = await prisma.session.findMany({
-    where: { ownerId, deletedAt: null, helpAsk: { equals: Prisma.DbNull } },
+    where: { ...seenWhere(reader, 'session'), deletedAt: null, helpAsk: { equals: Prisma.DbNull } },
     orderBy: [{ updatedAt: 'desc' }],
     take: READ_ROWS,
     select: {
-      id: true, title: true, ...LEGACY_STATUS_SELECT, error: true, completedAt: true, createdAt: true, updatedAt: true,
+      id: true, title: true, ...LEGACY_STATUS_SELECT, error: true, failureKind: true, failureScope: true, retryAt: true, completedAt: true, createdAt: true, updatedAt: true,
       lastTurnAt: true, engine: true, model: true,
       assignedRunner: { select: { name: true, displayName: true } },
       workspace: { select: { name: true } },
@@ -161,7 +163,9 @@ export async function readSessions(prisma: PrismaService, ownerId: string) {
       status: legacySessionStatus(s, landings.get(s.id)),
       paused: turnStateOf(s) === 'ABANDONED',
       completed: s.completedAt !== null,
-      error: s.error,
+      failureKind: runFailureKind(s),
+      failureScope: RUN_FAILURE_SCOPES.find(scope => scope === s.failureScope) ?? null,
+      retryAt: s.retryAt?.toISOString() ?? null,
       machine: s.assignedRunner ? s.assignedRunner.displayName || s.assignedRunner.name : null,
       workspace: s.workspace?.name ?? null,
       engine: s.engine,
@@ -172,9 +176,9 @@ export async function readSessions(prisma: PrismaService, ownerId: string) {
 }
 
 /** Task status: the account's newest tasks that have not ended, and the newest that failed. */
-export async function readTasks(prisma: PrismaService, ownerId: string) {
+export async function readTasks(prisma: PrismaService, reader: WorkReader) {
   const tasks = await prisma.task.findMany({
-    where: { ownerId, status: { in: ['OPEN', 'IN_PROGRESS', 'FAILED'] } },
+    where: { ...seenWhere(reader, 'task'), status: { in: ['OPEN', 'IN_PROGRESS', 'FAILED'] } },
     orderBy: [{ updatedAt: 'desc' }],
     take: READ_ROWS,
     select: { id: true, title: true, status: true, updatedAt: true, dispatchHold: true, project: { select: { title: true } } },
@@ -191,6 +195,26 @@ export async function readTasks(prisma: PrismaService, ownerId: string) {
   };
 }
 
+function quotaFacts(value: Prisma.JsonValue): Prisma.JsonValue {
+  if (!value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) return value.map(quotaFacts);
+  const facts: Prisma.JsonObject = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    if (key === 'accounts' && item && typeof item === 'object' && !Array.isArray(item)) {
+      facts[key] = Object.fromEntries(Object.entries(item).map(([id, account]) => [id, quotaFacts(account ?? null)]));
+    } else if (['claude', 'codex', 'antigravity', 'cursor', 'kimi', 'primary', 'secondary', 'rateLimits', 'buckets',
+      'fiveHour', 'sevenDay', 'sevenDayOpus', 'sevenDaySonnet', 'month', 'monthCode', 'includedUsage'].includes(key)) {
+      facts[key] = quotaFacts(item);
+    } else if (typeof item === 'number' && ['utilization', 'remainingFraction', 'percentUsed', 'windowDurationMins'].includes(key)) {
+      facts[key] = item;
+    } else if (typeof item === 'string' && ['resetsAt', 'resetTime'].includes(key) && Number.isFinite(Date.parse(item))) {
+      facts[key] = new Date(item).toISOString();
+    }
+  }
+  return facts;
+}
+
 /** Account quota: each machine's engine quota windows as its last heartbeat reported them. */
 export async function readQuota(prisma: PrismaService, ownerId: string) {
   const runners = await prisma.runner.findMany({
@@ -201,7 +225,7 @@ export async function readQuota(prisma: PrismaService, ownerId: string) {
   return {
     machines: runners.map((runner) => ({
       machine: runner.displayName || runner.name,
-      planUsage: runner.planUsage ?? null,
+      planUsage: quotaFacts(runner.planUsage),
       accountPauses: runner.accountPauses ?? null,
     })),
   };
@@ -222,6 +246,7 @@ export class RunnerHelpAskController {
     @CurrentRunner() runner: Runner,
     @Param('read') read: string,
     @Headers('x-orbit-session-id') sessionId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     if (!(HELP_ASK_READS as readonly string[]).includes(read)) throw new NotFoundException('no such help read');
     if (!sessionId || !/^[0-9a-f-]{36}$/iu.test(sessionId)) throw new NotFoundException('these reads answer an Ask session');
@@ -232,8 +257,8 @@ export class RunnerHelpAskController {
     if (!session) throw new NotFoundException('these reads answer an Ask session');
     switch (read as HelpAskRead) {
       case 'machines': return readMachines(this.prisma, runner.ownerId);
-      case 'sessions': return readSessions(this.prisma, runner.ownerId);
-      case 'tasks': return readTasks(this.prisma, runner.ownerId);
+      case 'sessions': return readSessions(this.prisma, viewer);
+      case 'tasks': return readTasks(this.prisma, viewer);
       case 'quota': return readQuota(this.prisma, runner.ownerId);
     }
   }

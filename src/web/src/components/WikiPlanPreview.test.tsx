@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WikiChatDraftView, WikiPlanVersion } from '@orbit/shared';
 import { WikiDraftCard, WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import { WikiPlanPreviewPage } from './WikiPlanPreview';
-import { wikiPlanDirectory, wikiPlanDirFoldLine, wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanPreviewChips } from '../lib/wikiPlanPreview';
+import { WikiContentsProvider, WikiDirectory } from './WikiDirectory';
+import { wikiPlanDirectory, wikiPlanDirFoldLine, wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanPreviewChips, wikiPlanTextDiff, wikiPlanTree, wikiPlanTreeFoldLine } from '../lib/wikiPlanPreview';
 
 /**
  * A plan card's change laid over its version (board docs/mocks/wiki-plan-change-diff): the rows and stops the page and
@@ -74,6 +75,11 @@ describe('wikiPlanPreview', () => {
     expect(preview.fieldNames).toEqual(['question']);
     const fold = wikiPlanPreviewBlocks(doc.rows).find((block) => 'fold' in block) as { fold: typeof doc.rows };
     expect(wikiPlanFoldLine(fold.fold)).toBe('2 unchanged, were §3–§4');
+  });
+
+  it('compares by sentence, and a dot inside a name ends none', () => {
+    const rows = wikiPlanTextDiff('Reads session.status first. Then v1.2 stops。好。', 'Reads session.status first. Then v1.3 stops。好。');
+    expect(rows.map((row) => row.text)).toEqual(['Reads session.status first.', 'Then v1.2 stops。', 'Then v1.3 stops。', '好。']);
   });
 
   it('a long document shares ticks, each wearing its most telling kind', () => {
@@ -163,6 +169,10 @@ async function press(label: string) {
   await settle();
 }
 
+function Plan() {
+  return useLocation().search ? <WikiPlanPreviewPage spaceId={SPACE} spaceSlug="ops" draftId="D1" /> : null;
+}
+
 describe('the Documents block (board 04 ④)', () => {
   const doc = (category: string, slug: string, title: string, sections = [sec('s1', 'One')]) => ({
     id: slug, position: 0, category, slug, title, question: 'q?', audience: ['Server'], scopeIn: [], scopeOut: [],
@@ -194,7 +204,7 @@ describe('the Documents block (board 04 ④)', () => {
     docs: [
       viewDoc('run', 'Session runtime', '1.1', false, 'session', [], []),
       viewDoc('state', 'State model', '1.3', true, 'session', [], [{ key: 's2', title: 'Phases', number: 2, edit: 'added', fields: [], covers: 'Phases.' }]),
-      viewDoc('mv', 'Session resume on the runner', '2.2', false, 'session', ['title', 'category'], []),
+      viewDoc('mv', 'Session resume on the runner', '1.4', false, 'session', ['title', 'category'], []),
       viewDoc('rel', 'Two-stage release', '3.1', true, 'release', [], [{ key: 's1', title: 'One', number: 1, edit: 'added', fields: [], covers: 'One.' }]),
     ],
     moves: [{ title: 'Old states', from: { doc: 'run', number: '1.1', key: 's2', section: 2 }, to: { doc: 'state', number: '1.3', key: 's1', section: 1 }, fields: [], covers: null }],
@@ -239,6 +249,84 @@ describe('the Documents block (board 04 ④)', () => {
     expect('row' in groups[0]!.rows[1]! && groups[0]!.rows[1]!.row.stops).toContain(stop);
     const after = wikiPlanDirectory(base, change, preview, new Set([stop]));
     expect('row' in after[0]!.rows[0]! && after[0]!.rows[0]!.row.note).toBe('1 move dropped');
+  });
+
+  it('the tree lists every document: one neighbour beside a change, the rest of a run and an untouched category folded', () => {
+    const wide = {
+      ...base,
+      categories: [{ key: 'about', title: 'About', question: '', forAgents: false, extra: {} }, ...cats],
+      docs: [doc('about', 'a1', 'What'), doc('about', 'a2', 'Why'), ...base.docs, doc('runner', 'r6', 'Update')],
+    } as unknown as WikiPlanVersion;
+    const tree = wikiPlanTree(wide, change, wikiPlanDirectory(wide, change, wikiPlanPreview(wide, change)!));
+    expect(tree.map((group) => [
+      group.title,
+      group.rows.map((one) => ('fold' in one ? wikiPlanTreeFoldLine(one.fold) : `${one.row.kind} ${one.row.number}`)),
+    ])).toEqual([
+      ['About', ['1.1–1.2 · 2 unchanged']],
+      ['Session', ['changed 2.1', 'same 2.2', 'added 2.3', 'moved 2.4']],
+      ['Runner', ['same 3.1', 'ghost 3.2', 'shifted 3.2', '3.3–3.5 · 3 unchanged, were 3.4–3.6']],
+      ['Release', ['added 4.1']],
+    ]);
+  });
+
+  describe('in the directory column (board 04 ⑤)', () => {
+    const tree = () => container.querySelector('nav .wk-pv-tree');
+    const row = (title: string) => [...container.querySelectorAll<HTMLElement>('nav .wk-pv-tr')].find((one) => one.querySelector('.t')?.textContent?.startsWith(title))!;
+    const click = async (el: Element | null) => {
+      await act(async () => (el as HTMLElement).click());
+      await settle();
+    };
+    beforeEach(async () => {
+      localStorage.removeItem('orbit.wikiDraftDirectoryHidden');
+      card = { ...draft(), change };
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url.includes('/plan/versions/9') ? Promise.resolve(reply(200, base)) : serve(url, init))));
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={client()}>
+            <MemoryRouter initialEntries={['/wiki/ops/plan?preview=D1']}>
+              <Where />
+              <WikiContentsProvider spaceId={SPACE} spaceSlug="ops" at={{ view: 'plan' }}>
+                <WikiDirectory spaceId={SPACE} spaceSlug="ops" at={{ view: 'plan' }} draftSlot />
+                <Routes>
+                  <Route path="/wiki/ops/plan" element={<Plan />} />
+                </Routes>
+              </WikiContentsProvider>
+            </MemoryRouter>
+          </QueryClientProvider>,
+        );
+      });
+      await settle();
+    });
+
+    it('marks the documents, goes to a document’s first open change, and drops and restores a new one', async () => {
+      expect(container.querySelector('nav .wk-pv-strip')!.textContent).toBe('Draft directory2 change, 2 new, 1 new categoryHide');
+      expect(container.querySelector('.wk-pv-page')!.classList.contains('treed')).toBe(true);
+      expect(row('Session resume on the runner').textContent).toContain('from 2.2');
+      expect(row('Sync').querySelector('button')).toBeNull();
+      // The page numbers a document as the tree does, and says the number it had.
+      const heads = [...container.querySelectorAll('.wk-pv-doc > .dh')].map((one) => `${one.querySelector('.no')!.textContent} ${one.querySelector('.tt')!.textContent} | ${one.querySelector('.ct')!.textContent}`);
+      expect(heads).toEqual(['1.1 Session runtime | 2 sections (was 3)', '1.3 State model | 2 sections', '1.4 Session resume on the runner | was 2.2 · 1 sections (was 1)', '3.1 Two-stage release | 1 sections']);
+      await click(row('Two-stage release').querySelector('.go'));
+      expect(row('Two-stage release').classList.contains('cur')).toBe(true);
+      expect(container.querySelector('.wk-pv-doc .cur')!.id).toContain('wk-pv-rel');
+      await click(row('Two-stage release').querySelector('.drop'));
+      expect(writes.at(-1)!.path).toBe('/api/wiki/chat-drafts/D1/check');
+      expect(row('Two-stage release').querySelector('.w')!.textContent).toBe('dropped');
+      await click(row('Two-stage release').querySelector('.lk'));
+      expect(row('Two-stage release').querySelector('.w')!.textContent).toBe('new');
+    });
+
+    it('Hide brings the wiki’s own directory and the block back, and stays; leaving the preview takes it all away', async () => {
+      await click(button('Hide'));
+      expect(tree()).toBeNull();
+      expect(container.querySelector('.wk-pv-page')!.classList.contains('treed')).toBe(false);
+      expect(localStorage.getItem('orbit.wikiDraftDirectoryHidden')).toBe('1');
+      await click(button('Show'));
+      expect(tree()).toBeTruthy();
+      await click(container.querySelector('[aria-label="Close preview"]'));
+      expect(where).toBe('/wiki/ops/plan');
+      expect(container.querySelector('nav .wk-toc-draft')!.childElementCount).toBe(0);
+    });
   });
 });
 

@@ -22,6 +22,9 @@ import { PatDeviceLoginService } from './pat-device-login.service';
 import { PatRefusalInterceptor, PatRequestAudit } from './pat-request-audit';
 import { PatService } from './pat.service';
 import { SignInProvidersService } from './sign-in-providers.service';
+import { AgentViewers } from './agent-viewer';
+import { WorkVisibilityInterceptor } from './work-visibility.interceptor';
+import { WorkVisibilityWatch } from './work-visibility-watch';
 
 @Global()
 @Module({
@@ -61,6 +64,11 @@ import { SignInProvidersService } from './sign-in-providers.service';
     DisabledAccounts,
     // One per process too: RealtimeService tells it whose memberships changed.
     AccountMemberships,
+    // The door of a team's private work. main.ts registers the interceptor, inside the ones that map an answer's ids,
+    // so it reads every id as the uuid it is.
+    WorkVisibilityInterceptor,
+    WorkVisibilityWatch,
+    AgentViewers,
     PatService,
     PatDeviceLoginService,
     PatRequestAudit,
@@ -87,7 +95,11 @@ import { SignInProvidersService } from './sign-in-providers.service';
   // disables one and the pool gateways read it, and Impersonation also because admin/* issues the token for
   // viewing one. AppleSignInClient
   // because deleting an account (users/account-closure.ts) revokes its Apple token. AccountMemberships also because
-  // RealtimeService feeds it and the owner's streams end with it.
-  exports: [JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, AccountMemberships, Impersonation, AppleSignInClient],
+  // RealtimeService feeds it and the owner's streams end with it, and WorkVisibilityWatch for the first of those.
+  // AgentViewers because a message's references are read for whoever sent it.
+  exports: [
+    JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, AccountMemberships, WorkVisibilityWatch,
+    AgentViewers, Impersonation, AppleSignInClient,
+  ],
 })
 export class AuthModule {}

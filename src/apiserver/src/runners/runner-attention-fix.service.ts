@@ -50,6 +50,8 @@ export class RunnerAttentionFixService {
     runnerId: string,
     kind: RunnerAttentionFixKind,
     body: RunnerAttentionFixRequest | undefined,
+    /** The member who pressed it: the session is theirs. */
+    requestedById?: string,
   ): Promise<RunnerAttentionFixResult> {
     let engine: ReportedEngine | null = null;
     if (attentionFixNeedsEngine(kind)) {
@@ -94,7 +96,7 @@ export class RunnerAttentionFixService {
       await this.sessions.create(
         ownerId,
         { workspaceId: where.workspaceId!, assignedRunnerId: runnerId, prompt: opening.prompt, title: opening.title },
-        { id: sessionId },
+        { id: sessionId, requestedById },
       );
     } catch (error) {
       await this.release(runnerId, key, sessionId);

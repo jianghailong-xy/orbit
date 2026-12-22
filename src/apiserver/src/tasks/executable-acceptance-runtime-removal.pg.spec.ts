@@ -765,7 +765,11 @@ suite('(q) the core tables keep every trigger that predates this project', async
   // Scheduled page chat or not, and writes nothing.
   // `session` 30 since 2304 added `session_pi_runner_acquisition_guard`, which does for PI what 0426's and 2227's do
   // for Cursor CLI and Grok Build and writes no other relation either.
-  assert.deepEqual(counts, { run_event: 1, session: 30, task: 37 });
+  // `session` 31 and `task` 38 since 2360 added `session_people_default` and `task_people_default`, which fill in who
+  // asked for a new row and who answers for it when its writer did not say, and `session` 32 and `task` 39 since 2362
+  // added `session_visibility_changed` and `task_visibility_changed`, which announce that who sees a team's work
+  // changed. None of the four writes another relation.
+  assert.deepEqual(counts, { run_event: 1, session: 32, task: 39 });
 
   // And every one that went is named, so a reader can tell a removal from an accident.
   for (const trigger of [

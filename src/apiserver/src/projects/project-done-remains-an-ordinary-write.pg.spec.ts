@@ -103,6 +103,11 @@ const PROJECT_TRIGGERS: Record<string, string> = {
     'AFTER INSERT, per statement — bumps the owner\'s Open list version counter (0484/0487)',
   project_open_list_epoch_update:
     'AFTER UPDATE, per statement — bumps the owner\'s Open list version counter (0484/0487)',
+  project_people_default:
+    'BEFORE INSERT — names the project’s requester and responsible person (2360)',
+  project_visibility_changed:
+    'AFTER UPDATE OF visibility, requested_by_id, responsible_id, coordinator_session_id — announces a team’s project '
+    + 'whose people or scope changed, so that each open stream asks again who may see it (2362)',
   zz_project_completion_contract_project:
     'AFTER INSERT OR UPDATE OF the authorization set (goal, instructions, '
     + 'max_concurrent_tasks, session_budget_per_day, config_revision, '

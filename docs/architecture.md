@@ -54,7 +54,7 @@ engine is missing from this page.
 | Runner and CLI | `src/runner-go` | — | One binary, `orbit`: the daemon (enrollment, claims, engine adapters, worktrees, recovery), the CLI, and `orbit mcp` |
 | Database | PostgreSQL 16 | `postgres`, `pgbackup` | Durable state, the task queue and event history; WAL archive and base backups |
 | Managed runners | `src/apiserver/src/managed-runners`, `deploy/managed-runner` | `docker-channel`, `managed-runner-firewall` | Orbit Cloud: one runner per account, made through a restricted Docker channel or on Kubernetes, behind a host firewall or NetworkPolicy |
-| Sandboxes | `src/sandbox-init`, `src/vm-init`, `src/emu-init` | — | Orbit Cloud: the supervisor of a sandbox Pod, and of a Windows or Android sandbox with the programs inside its guest |
+| Sandboxes | `src/sandbox-init`, `src/vm-init`, `src/emu-init`, `src/mac-netfilter` | — | Orbit Cloud: the supervisor of a sandbox Pod, and of a Windows or Android sandbox with the programs inside its guest. For macOS sandboxes, not offered yet: the guest agent and VM driver, and the filter that keeps a VM off private networks |
 | Drive mount | `src/drive-mount` | — | Orbit Cloud: the account's Drive as a FUSE file system, `~/Drive` on a managed runner |
 | Monitoring | `deploy/monitoring` | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `nginx-exporter`, `nats-exporter`, `postgres-exporter`, `pg-monitor-role` | Metrics, dashboards, logs and alerts for the deployment |
 
@@ -194,6 +194,9 @@ Read [SECURITY.md](../SECURITY.md) before exposing Orbit or a runner to untruste
 
 - **Accounts** are kept apart by owner. A census test requires every signed-in route that names an object by id to
   have a case that tries it across accounts on a real PostgreSQL (`src/apiserver/src/auth/tenant-isolation-cases.ts`).
+- **Members of a team** see the work that is shared with the team and their own. One rule decides it for every read
+  (`src/apiserver/src/auth/work-visibility.ts`), and the same census requires each route to be tried on another
+  member's private work ([team design](team-design.md), §7).
 - **Personal access tokens** act as their user, limited to chosen scopes and workspaces, and can never make the
   owner's decisions: confirmations, approvals, settings, administration, or managing tokens
   ([Personal access tokens](runner-cli.md#personal-access-tokens)).

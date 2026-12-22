@@ -10,8 +10,8 @@
  * off: only opting out is ever written, like the notification switches.
  *
  * `owner` is required rather than optional so a read that forgot to select it fails to compile
- * instead of quietly answering "on". It is the account's user (`owner.user`), null for a team's
- * account, which nobody can have turned it off for.
+ * instead of quietly answering "on". It is the person whose preferences the work runs with
+ * (`preferencesHolderOf`, auth/work-people.ts), null when there is none, whom nobody can have turned it off for.
  */
 export function orchestrationEnabled(owner: { preferences: unknown } | null): boolean {
   const prefs = (owner?.preferences ?? {}) as { enableOrchestration?: unknown };

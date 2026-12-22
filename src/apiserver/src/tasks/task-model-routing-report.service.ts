@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunFailureKind } from '@orbit/shared';
+import { visibleUnderSql } from '../auth/work-places';
+import { viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { failureKindIsSql } from '../common/run-failure-kind-filter';
 import { notCountedSql } from '../common/run-not-counted';
 import { releaseWasFailureSql } from '../common/session-release';
@@ -68,9 +70,10 @@ export interface TaskFirstPassRow {
  */
 export async function taskFirstPassByModel(
   db: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   since: Date,
 ): Promise<TaskFirstPassRow[]> {
+  const { ownerId } = viewerFrom(reader);
   return db.$queryRaw<TaskFirstPassRow[]>(Prisma.sql`
     WITH counted AS (
       SELECT s.id, s.task_id, ${releaseWasFailureSql('s')} AS run_failed, s.created_at, coalesce(s.engine, s.provider) AS engine, s.provider, s.model,
@@ -78,7 +81,7 @@ export async function taskFirstPassByModel(
              lead(s.created_at) OVER history AS next_created_at
         FROM session s
         JOIN task t ON t.id = s.task_id AND t.owner_id = ${ownerId}::uuid AND t.status = 'DONE'
-                   AND t.updated_at >= ${since}
+                   AND t.updated_at >= ${since} AND ${visibleSql(reader, 'task', 't')}
        WHERE s.owner_id = ${ownerId}::uuid AND s.starts_task_work AND NOT ${notCountedSql('s')}
       WINDOW history AS (PARTITION BY s.task_id ORDER BY s.created_at, s.id)
     ),
@@ -120,7 +123,8 @@ export function reportSince(since: string | undefined): Date | null {
 export class TaskModelRoutingReportService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async read(ownerId: string, since?: string, agentId?: string) {
+  async read(reader: WorkReader, since?: string, agentId?: string) {
+    const { ownerId } = viewerFrom(reader);
     const sinceDate = reportSince(since);
     const rows = await this.prisma.$queryRaw<Array<ModelRoutingReportGroup & { applied: boolean }>>(Prisma.sql`
       WITH routed_runs AS (
@@ -131,7 +135,7 @@ export class TaskModelRoutingReportService {
                ${releaseWasFailureSql('s')} AS run_failed, s.effort,
                s.created_at, s.finished_at, t.status AS task_status, t.completion_criterion
           FROM task_route_decision d
-          JOIN task t ON t.id = d.task_id AND t.owner_id = ${ownerId}::uuid
+          JOIN task t ON t.id = d.task_id AND t.owner_id = ${ownerId}::uuid AND ${visibleSql(reader, 'task', 't')}
           JOIN session s ON s.id = d.session_id AND s.task_id = t.id
                         AND s.owner_id = ${ownerId}::uuid AND s.starts_task_work
          WHERE d.owner_id = ${ownerId}::uuid
@@ -226,7 +230,7 @@ export class TaskModelRoutingReportService {
        ORDER BY r.applied, r.policy_version, r.level NULLS FIRST, r.provider, r.model NULLS FIRST
     `);
     const report: { shadow: ModelRoutingReportGroup[]; applied: ModelRoutingReportGroup[]; quotaPaceRuns: number } = {
-      shadow: [], applied: [], quotaPaceRuns: await this.quotaPaceRuns(ownerId, sinceDate, agentId),
+      shadow: [], applied: [], quotaPaceRuns: await this.quotaPaceRuns(reader, sinceDate, agentId),
     };
     for (const { applied, ...group } of rows) report[applied ? 'applied' : 'shadow'].push(group);
     return report;
@@ -237,13 +241,15 @@ export class TaskModelRoutingReportService {
    * (docs/model-routing-design.md §6.1): the decisions that carry the marker (features.quotaPace), of the Agent's runs
    * when one is asked. Settings → Model routing shows the count.
    */
-  private async quotaPaceRuns(ownerId: string, since: Date | null, agentId?: string): Promise<number> {
+  private async quotaPaceRuns(reader: WorkReader, since: Date | null, agentId?: string): Promise<number> {
+    const { ownerId } = viewerFrom(reader);
     const [row] = await this.prisma.$queryRaw<Array<{ runs: number }>>(Prisma.sql`
       SELECT count(*)::int AS runs
         FROM task_route_decision d
         ${agentId ? Prisma.sql`JOIN session s ON s.id = d.session_id AND s.owner_id = ${ownerId}::uuid
                                 AND s.workspace_id = ${agentId}::uuid` : Prisma.empty}
        WHERE d.owner_id = ${ownerId}::uuid AND d.features->'quotaPace' IS NOT NULL
+         AND ${visibleUnderSql(reader, 'task_route_decision', 'd')}
          ${since ? Prisma.sql`AND d.created_at >= ${since}` : Prisma.empty}
     `);
     return row?.runs ?? 0;

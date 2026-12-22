@@ -908,7 +908,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
     + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
-    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:224); help-ask.pg.spec.ts 6 sends them from another machine and another account',
+    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:254); help-ask.pg.spec.ts 6 sends them from another machine and another account',
   // ── scheduled tasks: a session's schedule_* tools (runner-api/runner-schedules.controller.ts) ─────────
   'GET /runner/schedules/:id':
     "read by (id, the runner's owner) and nothing else, 404 for another account's id (schedules/schedule-reads.service.ts:98)",
@@ -1897,6 +1897,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-schedules.controller.ts:174)",
   'PATCH /runner/schedules/:id body workspaceId':
     "read by (id, the runner's owner, not deleted) before anything is written; another account's workspace answers 404 WORKSPACE_NOT_FOUND (schedules/schedules.service.ts:899)",
+  'POST /runner/guide-probe-result body id':
+    'a collection of the guide\'s machine checks, read by (id, the calling runner) while that runner still owes its answer; another account\'s, or another machine\'s, matches nothing and is answered applied: false with nothing stored (help/help-ask-probes.ts:394); help-ask-probes.pg.spec.ts section 4 sends the owner\'s collection from another account\'s machine',
+  'POST /runner/guide-probe-result body outputs[].workspaceId':
+    'never looked up: compared with the workspace ids the collection itself asked about, and an output naming any other is dropped (help/help-ask-probes.ts:139)',
   'POST /runner/main-checkout/:id/result body requestId':
     'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:745)',
   'POST /runner/main-checkout/:id/result body targetSessionId':

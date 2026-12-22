@@ -12,6 +12,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { visibleUnderSql } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { RealtimeService } from '../realtime/realtime.service';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
@@ -25,6 +27,7 @@ import {
   type OwnerRequestSecretSpec,
 } from './owner-request';
 import { enqueueResolutions } from './owner-request-endings';
+import { filedBySession } from './owner-request-origin';
 import {
   SECRET_STORE_UNAVAILABLE,
   grantAad,
@@ -800,7 +803,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           where: { id: result.requestId },
           select: { askedBySessionId: true },
         });
-        if (request) this.realtime?.publishOwnerSignalChanged(runner.ownerId, [request.askedBySessionId]);
+        if (request && filedBySession(request)) this.realtime?.publishOwnerSignalChanged(runner.ownerId, [request.askedBySessionId]);
       }
     }
     if ('ended' in result && result.ended) this.realtime?.markRunnerChanged(runner.id);
@@ -915,7 +918,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * derived from it. A grant still PENDING_DELIVERY or ACTIVE whose scope `LIVE` says has ended is read with the
    * `END_REASON` the sweep will give it; a live one waiting for delivery says why (`deliveryHint`).
    */
-  async listGrants(ownerId: string, withRemoved: boolean): Promise<{ grants: OwnerSecretGrantRow[] }> {
+  async listGrants(reader: WorkReader, withRemoved: boolean): Promise<{ grants: OwnerSecretGrantRow[] }> {
+    const { ownerId } = viewerFrom(reader);
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; request_id: string; title: string; translation: unknown; exposure: string; name: string | null;
       file_path: string | null; runner_id: string | null; runner_name: string | null; runner_status: string | null;
@@ -943,6 +947,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
         LEFT JOIN "session" s ON s."id" = g."session_id" AND s."owner_id" = g."owner_id"
         LEFT JOIN "task" t ON t."id" = g."task_id" AND t."owner_id" = g."owner_id"
        WHERE g."owner_id" = ${ownerId}::uuid
+         AND ${visibleUnderSql(reader, 'owner_request_secret', 'g')}
          AND (g."state" IN ('PENDING_DELIVERY', 'ACTIVE', 'REMOVING')
               OR (${withRemoved} AND g."state" = 'REMOVED' AND g."removed_at" > now() - interval '30 days'))
        ORDER BY g."created_at" DESC, g."id" DESC`;

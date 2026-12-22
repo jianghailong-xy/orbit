@@ -44,13 +44,13 @@ export class ProjectCriterionConfirmationController {
 
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/criteria/:criterionId/checks')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   startCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('criterionId', PublicIdPipe) criterionId: string,
     @Body() dto: StartCriterionCheckDto,
   ) {
-    return this.confirmations.startCheck(user.ownerId, id, criterionId, { kind: 'OWNER' }, dto);
+    return this.confirmations.startCheck(user.ownerId, id, criterionId, { kind: 'OWNER', userId: user.actorId }, dto);
   }
 }

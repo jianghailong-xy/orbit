@@ -11,6 +11,7 @@ import {
   type SessionReplyOption,
   type SessionRequestState,
 } from '@orbit/shared';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, whatItRunsAs } from '../common/permission-mode';
 import { taskRunResumeToken } from '../tasks/task-run-identity';
 import { readExecuteTarget, TASK_RUN_ACTION } from '../tasks/task-run-receipt';
@@ -146,13 +147,13 @@ async function readSender(
     where: { id: senderSessionId, ownerId },
     select: {
       id: true, title: true, taskId: true, workspace: { select: { name: true } },
-      permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } },
+      permissionMode: true, actualPermissionMode: true, engine: true, ...WORK_PREFERENCES,
     },
   });
   if (!row) return null;
-  const { permissionMode, actualPermissionMode, owner, ...sender } = row;
+  const { permissionMode, actualPermissionMode, owner, responsible, ...sender } = row;
   // R3: the sender is judged by the mode it is actually running in.
-  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, owner.user) };
+  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, preferencesHolderOf({ responsible, owner })) };
 }
 
 /** The session a message was sent to, for the comparison. Null when nothing is known of it. */
@@ -164,9 +165,9 @@ async function readRecipientMode(
   if (!recipientSessionId) return null;
   const row = await db.session.findFirst({
     where: { id: recipientSessionId, ownerId },
-    select: { permissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } } },
+    select: { permissionMode: true, engine: true, ...WORK_PREFERENCES },
   });
-  return row ? { mode: resolvePermissionMode(row.permissionMode, row.owner.user), engine: row.engine } : null;
+  return row ? { mode: resolvePermissionMode(row.permissionMode, preferencesHolderOf(row)), engine: row.engine } : null;
 }
 
 /** Whether the sender runs narrower than the session it wrote to: the comparison the ceiling on starting sessions uses. */

@@ -335,6 +335,7 @@ test('both halves of the binding are part of the insert, not a second write', as
     'instructions',
     'members',
     'ownerId',
+    'requestedById',
     'runtime',
     'title',
   ]);

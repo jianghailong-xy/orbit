@@ -236,17 +236,17 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
       ['PURGED', '2026-12-11T08:00:00.000Z', null, 'OWNER', null],
     ]);
 
-    const [listed] = await control.accountList(me);
+    const [listed] = await control.accountList(me, me.accountId);
     assert.deepEqual(
       [listed.id, listed.purpose, listed.state, listed.purgeReason, listed.purgedAt, listed.runsForSessionTitle],
       [sandbox.id, 'Run the apiserver pg specs', 'PURGED', 'OWNER', '2026-12-11T08:00:00.000Z', null],
       'a deleted sandbox stays in the list, with when and why its storage went',
     );
-    assert.deepEqual((await control.list(me)).map((row) => row.id), [], 'the session panel still leaves it out');
+    assert.deepEqual((await control.list(me, me.accountId)).map((row) => row.id), [], 'the session panel still leaves it out');
 
     // Another account: its own list and usage only, and 404 for a sandbox that is not its own.
     const them = owner(stranger);
-    assert.deepEqual((await control.accountList(them)).map((row) => row.id), [theirs.id]);
+    assert.deepEqual((await control.accountList(them, them.accountId)).map((row) => row.id), [theirs.id]);
     assert.deepEqual((await control.usage(them, w.clock.now)).sandboxes.map((row) => row.sandboxId), [theirs.id]);
     assert.equal((await control.usage(me, w.clock.now)).sandboxes.some((row) => row.sandboxId === theirs.id), false);
     // One read at a time: three started at once leave the later refusals unhandled while the first is awaited.

@@ -186,7 +186,7 @@ test('provider_list with workspace: what that workspace runner can run, judged a
   await t.test("usable is what a remote delegate to the workspace can run, and its default check is delegate's", async () => {
     // planRemoteSubagent's input for this workspace: the list SUBAGENT_TARGET_CANNOT_RUN prints, and its default check.
     const input = await subagentRouteInput(prisma, {
-      ownerId, workspaceId, runnerId: runner.id,
+      ownerId, responsibleId: null, workspaceId, runnerId: runner.id,
       dto: { toolUseId: 'toolu_01View', type: 'general', definitionSource: 'builtin' },
       parent: { engine: 'claude', provider: 'claude', model: '', effort: null },
       runnerLabel: 'workstation', strictNamedModel: true,
@@ -252,7 +252,7 @@ test('provider_list with workspace: what that workspace runner can run, judged a
 
     // Routing on that runner — what a local or remote delegate there picks — removes the same with the same reason.
     const input = await subagentRouteInput(prisma, {
-      ownerId: blockedOwner, workspaceId: hpcWorkspace, runnerId: hpc.id,
+      ownerId: blockedOwner, responsibleId: null, workspaceId: hpcWorkspace, runnerId: hpc.id,
       dto: { toolUseId: 'toolu_01Region', type: 'general', definitionSource: 'builtin' },
       parent: { engine: 'claude', provider: 'claude', model: '', effort: null },
       runnerLabel: 'HPC',

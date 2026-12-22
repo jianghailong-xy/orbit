@@ -23,6 +23,7 @@ import { CreateDriveFolderDto, DriveDownloadLinkDto, OpenDriveUploadDto, Restore
 import { DriveSyncsService, type DriveSyncView } from './drive-syncs.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /** What every Drive route declares for a token: the drive scope; Drive holds no workspace, so a confined token is refused. */
 export const DRIVE_PAT = () => PatScope('drive', { workspaceConfinable: false });
@@ -55,26 +56,26 @@ export class DriveController {
   /** Agents' directory syncs for the upload tray: running ones, those ended in the last day and unhandled failures (S4). */
   @DRIVE_PAT()
   @Get('syncs')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   listSyncs(@CurrentUser() user: AuthUser): Promise<{ syncs: DriveSyncView[] }> {
-    return this.syncs.list(user.ownerId);
+    return this.syncs.list(viewerOf(user));
   }
 
   /** One agent's sync, whatever its age: the conversation's sync card for the call that started it. */
   @DRIVE_PAT()
   @Get('syncs/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   getSync(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
-    return this.syncs.get(user.ownerId, id);
+    return this.syncs.get(viewerOf(user), id);
   }
 
   /** The owner has dealt with a sync's failures (the Drive page's Clear): it stops being kept past the day. */
   @DRIVE_PAT()
   @Post('syncs/:id/handled')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   markSyncHandled(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
-    return this.syncs.markHandled(user.ownerId, id);
+    return this.syncs.markHandled(viewerOf(user), id);
   }
 
   // What Files → Storage shows: the drive's share and the rest, each content once (§2.5), and the Drive's quota when it has one.
@@ -230,9 +231,9 @@ export class DriveController {
    */
   @DRIVE_PAT()
   @Get('activity')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   activityPage(@CurrentUser() user: AuthUser, @Query('before') before?: string, @Query('tz') tz?: string): Promise<DriveActivityPage> {
-    return this.activity.page(user.ownerId, { before, tz });
+    return this.activity.page(viewerOf(user), { before, tz });
   }
 
   /** The change feed (§5.4): `since` is the cursor the previous call answered. Also announced as `drive.changed`. */

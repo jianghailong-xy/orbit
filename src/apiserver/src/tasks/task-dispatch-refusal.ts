@@ -14,6 +14,7 @@ import {
 import { Logger } from '@nestjs/common';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { hiddenFromReaders } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { branchName, LANDED_RESULTS } from '../projects/project-criterion-landing';
 import { hasResolvedSource } from '../projects/session-source';
@@ -277,14 +278,17 @@ async function prerequisitesThatLanded(
   tx: Prisma.TransactionClient,
   taskId: string,
   shas: readonly string[],
-): Promise<Map<string, { id: string; title: string }>> {
+): Promise<Map<string, { id: string; title: string | null }>> {
   if (shas.length === 0) return new Map();
   const edges = await tx.taskDependency.findMany({
     where: { taskId },
-    select: { dependsOnTask: { select: { id: true, title: true } } },
+    select: { dependsOnTask: { select: { id: true, title: true, ownerId: true } } },
   });
-  const prerequisites = new Map(edges.map((edge) => [edge.dependsOnTask.id, edge.dependsOnTask]));
-  if (prerequisites.size === 0) return new Map();
+  if (edges.length === 0) return new Map();
+  // One that somebody who reads the task does not see is named there by its id alone.
+  const ids = edges.map((edge) => edge.dependsOnTask.id);
+  const hidden = await hiddenFromReaders(tx, edges[0]!.dependsOnTask.ownerId, taskId, ids, 'task');
+  const prerequisites = new Map(edges.map(({ dependsOnTask: { id, title } }) => [id, { id, title: hidden.has(id) ? null : title }]));
   const receipts = await tx.sessionMergeReceipt.findMany({
     where: {
       taskId: { in: [...prerequisites.keys()] },
@@ -294,7 +298,7 @@ async function prerequisitesThatLanded(
     select: { taskId: true, sourceSha: true, targetShaAfter: true },
     orderBy: { createdAt: 'asc' },
   });
-  const landedBy = new Map<string, { id: string; title: string }>();
+  const landedBy = new Map<string, { id: string; title: string | null }>();
   for (const receipt of receipts) {
     const prerequisite = receipt.taskId ? prerequisites.get(receipt.taskId) : undefined;
     if (!prerequisite) continue;
@@ -319,7 +323,7 @@ export { dispatchRefusalNextStep };
 /** The note the refusal leaves on the task's own timeline, in place of the generic failure note. */
 function dispatchRefusalComment(
   refusal: TaskDispatchRefusal,
-  landedBy: ReadonlyMap<string, { id: string; title: string }>,
+  landedBy: ReadonlyMap<string, { id: string; title: string | null }>,
 ): string {
   const base = refusal.baseSha
     ? `${refusal.ref ? `${branchName(refusal.ref)} @ ` : ''}\`${refusal.baseSha}\``
@@ -327,7 +331,7 @@ function dispatchRefusalComment(
   const missing = refusal.missing.map(({ sha }) => {
     const prerequisite = landedBy.get(sha);
     return prerequisite
-      ? `- \`${sha}\`, the landed commit of prerequisite “${prerequisite.title}” (${uuidToBase62(prerequisite.id)})`
+      ? `- \`${sha}\`, the landed commit of prerequisite ${prerequisite.title === null ? '' : `“${prerequisite.title}” `}(${uuidToBase62(prerequisite.id)})`
       : `- \`${sha}\``;
   });
   return (

@@ -80,6 +80,8 @@ import {
   type StreamedEvent,
 } from './session-stream';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 import { TeamRole } from '../auth/team-role';
 
 /**
@@ -132,7 +134,7 @@ export class SessionsController {
     },
   })
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
@@ -149,6 +151,7 @@ export class SessionsController {
       // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, goes
       // first in the runner's queue, and over a full runner's limit, as Run now would (run-now.ts).
       {
+        requestedById: user.actorId,
         credential: user.credential,
         translate: true,
         ownerSent: true,
@@ -177,7 +180,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   importSession(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
@@ -187,7 +190,7 @@ export class SessionsController {
       claudeSessionId: dto.claudeSessionId,
       workspaceId: dto.workspaceId,
       title: dto.title,
-    });
+    }, { requestedById: user.actorId });
   }
 
   /**
@@ -200,41 +203,41 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import-batch')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   importBatch(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
     dto: { workspaceId: string; transcripts: Array<{ claudeSessionId: string; title?: string }> },
   ) {
-    return this.sessions.importBatch(user.ownerId, dto);
+    return this.sessions.importBatch(user.ownerId, dto, { requestedById: user.actorId });
   }
 
   /** How many of a workspace's sessions arrived as imported transcripts. Declared before the
    *  `:id` routes so "imported" is never read as a session id. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('imported')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   importedCount(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
   ) {
-    return this.sessions.countImported(user.ownerId, workspaceId);
+    return this.sessions.countImported(viewerOf(user), workspaceId);
   }
 
   /** Remove them all again — the promise the import offer's warning line makes. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('remove-imported')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removeImported(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId')) dto: { workspaceId: string },
   ) {
-    return this.sessions.removeImported(user.ownerId, dto.workspaceId);
+    return this.sessions.removeImported(viewerOf(user), dto.workspaceId);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async list(
     @CurrentUser() user: AuthUser,
     @Query('runnerId', PublicIdPipe) runnerId?: string,
@@ -267,7 +270,7 @@ export class SessionsController {
     const scheduled = scheduledParam === '1';
     if (!scheduled && since !== undefined && (view === undefined || view === 'open' || view === 'active')) {
       return this.sessions.listOpenSince(
-        user.ownerId,
+        viewerOf(user),
         { runnerId, workspaceId: workspaceId ?? agentId, tagId, projectId, includeLanding: withLanding, confinedTo },
         since,
       );
@@ -300,7 +303,7 @@ export class SessionsController {
     // 304, so it now keeps Express's body-hash ETag like the plain one, and pays no version at all.
     let version: string | undefined;
     if (res && isOpenListView(view) && projectId === undefined && !scheduled) {
-      version = await this.sessions.openListVersion(user.ownerId);
+      version = await this.sessions.openListVersion(viewerOf(user));
       const etag = openListEtag(version, {
         runnerId: filters.runnerId,
         workspaceId: filters.workspaceId,
@@ -315,16 +318,16 @@ export class SessionsController {
       }
     }
     // Built once per version for every read that asks at it (SessionsService.sharedOpenList).
-    return this.sessions.list(user.ownerId, filters, version);
+    return this.sessions.list(viewerOf(user), filters, version);
   }
 
   // Per-workspace Open-session tallies for the nav sidebar's attention badges. Also above
   // `@Get(':id')`, for the same declaration-order reason as `search` below.
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('counts')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   counts(@CurrentUser() user: AuthUser) {
-    return this.sessions.workspaceSessionCounts(user.ownerId);
+    return this.sessions.workspaceSessionCounts(viewerOf(user));
   }
 
   /**
@@ -340,8 +343,9 @@ export class SessionsController {
    * no-cache`). Above `@Get(':id')` for the reason `search` is.
    */
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
+  @HiddenWork('LEFT_OUT', 'one read for every project of a sidebar, and one that names nothing is left out of it already')
   @Get('project-placement')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async projectPlacement(
     @CurrentUser() user: AuthUser,
     @Query('projectIds') projectIdsParam?: string,
@@ -357,7 +361,7 @@ export class SessionsController {
     }
     const pipe = new PublicIdPipe();
     const projectIds = parts.map((part) => pipe.transform(part, { type: 'query', data: 'projectIds' }) as string);
-    const projects = await this.sessions.projectPlacement(user.ownerId, {
+    const projects = await this.sessions.projectPlacement(viewerOf(user), {
       projectIds, view: lifecycle, confinedTo: workspaceConfinement(user),
     });
     const body = { projects };
@@ -388,7 +392,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
   @Get('listing')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async listing(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId?: string,
@@ -409,7 +413,7 @@ export class SessionsController {
     const confinedTo = workspaceConfinement(user);
     if (res) {
       const [version, folders] = await Promise.all([
-        this.sessions.openListVersion(user.ownerId),
+        this.sessions.openListVersion(viewerOf(user)),
         this.sessions.sessionListingFolderMark(user.ownerId, workspaceId, confinedTo),
       ]);
       const etag = openListEtag(version, {
@@ -428,7 +432,7 @@ export class SessionsController {
         return undefined;
       }
     }
-    return this.sessions.sessionListing(user.ownerId, {
+    return this.sessions.sessionListing(viewerOf(user), {
       workspaceId, view: lifecycle, folderId: folderId || null, limit, after: cursor, confinedTo,
     });
   }
@@ -442,14 +446,14 @@ export class SessionsController {
   // An empty `q` returns recents, which is what makes the palette a session switcher too.
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('search')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   search(
     @CurrentUser() user: AuthUser,
     @Query('q') q?: string,
     @Query('limit') limit?: string,
     @Query('folderId', PublicIdPipe) folderId?: string,
   ) {
-    return this.sessions.search(user.ownerId, q, Number(limit) || 20, folderId || null);
+    return this.sessions.search(viewerOf(user), q, Number(limit) || 20, folderId || null);
   }
 
   /**
@@ -462,7 +466,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('compact')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   listCompact(
     @CurrentUser() user: AuthUser,
     @Query('status') status?: string,
@@ -472,7 +476,7 @@ export class SessionsController {
     // An unknown status is ignored, as on the runner door, rather than handed to Prisma as an enum value
     // it would answer with a 500.
     const known = status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
-    return this.sessions.listForOrchestration(user.ownerId, { status: known, parentSessionId, folderId });
+    return this.sessions.listForOrchestration(viewerOf(user), { status: known, parentSessionId, folderId });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
@@ -586,7 +590,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   turn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -598,6 +602,7 @@ export class SessionsController {
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
     return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
       listed: true,
@@ -608,7 +613,7 @@ export class SessionsController {
    * explicit NEXT_TURN can never be silently interpreted by an old server as auto-steer. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/current-work-routing')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   routedTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -620,6 +625,7 @@ export class SessionsController {
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
     return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
       listed: true,
@@ -709,7 +715,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' }, body: { stopSessionId: 'session' } } })
   @Post(':id/resume')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resume(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -725,6 +731,7 @@ export class SessionsController {
       routeToCurrentRun: true,
       credential: user.credential,
       translate: true,
+      sentById: user.actorId,
       senderClient: senderClientOfRequest(user.credential, client, device),
       listed: true,
     });
@@ -811,14 +818,14 @@ export class SessionsController {
    *  requests. A bodyless POST stays exactly what it was. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/interrupt')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   interrupt(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('attachmentIds')) dto?: SessionInterruptDto,
   ) {
     assertClientTurnIdNotReserved(dto?.clientTurnId);
-    return this.sessions.interrupt(user.ownerId, id, dto, { translate: true, listed: true });
+    return this.sessions.interrupt(user.ownerId, id, dto, { translate: true, listed: true, sentById: user.actorId });
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
@@ -1044,9 +1051,9 @@ export class SessionsController {
    *  cannot move to and why, and whether the move releases it first. See SessionsService.moveTargets. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/move-targets')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   moveTargets(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.moveTargets(user.ownerId, id);
+    return this.sessions.moveTargets(viewerOf(user), id);
   }
 
   /** File this session in one of its workspace's folders, or in none (`folderId` null or omitted);
@@ -1080,13 +1087,13 @@ export class SessionsController {
   // `@Delete(':id')`, which would otherwise take `trash` for an id.
   @PatScope('sessions:write', { workspaceConfinable: { body: { workspaceId: 'workspace' }, requires: ['workspaceId'] } })
   @Delete('trash')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   emptyTrash(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
   ) {
     if (!workspaceId) throw new BadRequestException('workspaceId is required');
-    return this.sessions.emptyTrash(user.ownerId, workspaceId);
+    return this.sessions.emptyTrash(viewerOf(user), workspaceId);
   }
 
   // Soft-delete: moves the session to the trash (deletedAt), retaining all data.

@@ -130,6 +130,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // back: the item in `GET /projects/:id/open-items`, and the job, promotion or pause behind it.
   'itemId',
   'askedBySessionId',
+  // The Ask a card of the guide's was filed from (migration 2330): the id `GET /help/ask/:id` is read by.
+  'askedByHelpAskId',
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
@@ -550,6 +552,11 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // Agent is this now", so it has to survive the round trip in the spelling clients use.
   'legacyWorkspaceId',
   'creatorId',
+  // The people of a piece of work, and the member who sent a turn (docs/team-design.md §5, migration 2360): users, named
+  // the way `creatorId` names one.
+  'requestedById',
+  'responsibleId',
+  'sentById',
   'authorId',
   'createdById',
   'approvedById',
@@ -574,6 +581,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'adminId',
   // The admin's task an Ask was sent as (`help_ask_conversation`, migration 1668).
   'adminTaskId',
+  // The Ask a collection of machine checks is for (`help_ask_probe`, migration 2329): the address /help/ask/:id takes.
+  'askId',
   'mentions',
   // Wire-only aggregates: no column of their own, but they carry the same ids in request and
   // response bodies, so they follow the same rule (see the `@IsPublicId({ each: true })` DTOs).

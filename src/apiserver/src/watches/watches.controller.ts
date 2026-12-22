@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { CreateWatchDto, UpdateWatchDto } from './dto';
 import { WatchesService } from './watches.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @PatForbidden('NO_SCOPE')
@@ -28,7 +29,7 @@ export class WatchesController {
    * watch (at most 100 each), each watch once.
    */
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Query('state') state?: string,
@@ -39,20 +40,20 @@ export class WatchesController {
       if (following !== 'true' || state !== undefined || needsAttention !== undefined) {
         throw new BadRequestException('following is true, alone: it is the union of the other reads');
       }
-      return this.watches.listFollowing(user.ownerId);
+      return this.watches.listFollowing(viewerOf(user));
     }
-    if (needsAttention === undefined) return this.watches.list(user.ownerId, state);
+    if (needsAttention === undefined) return this.watches.list(viewerOf(user), state);
     if (needsAttention !== 'true') {
       throw new BadRequestException('needsAttention is true or left out: there is no read of the watches nobody has to look at');
     }
-    return this.watches.listNeedingAttention(user.ownerId, state);
+    return this.watches.listNeedingAttention(viewerOf(user), state);
   }
 
   /** The account's deliveries in one state, dead letters unless `?state=` names another: the operations entry. */
   @Get('deliveries')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   listDeliveries(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.watches.listDeliveries(user.ownerId, state);
+    return this.watches.listDeliveries(viewerOf(user), state);
   }
 
   /** Redrive a dead letter: back to PENDING for the delivery worker, unless its code says it may not be. */

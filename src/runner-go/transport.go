@@ -160,6 +160,7 @@ func init() {
 		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
+		guideProbeCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV2,
@@ -393,6 +394,11 @@ func (t *Transport) eventStreams() *linkEvents {
 // The daemon's transport never sets it (TestTheDaemonNeverSaysWhoIsCalling).
 const runnerCallerHeader = "X-Orbit-Runner-Caller"
 
+// callerSessionHeader names the Orbit session that process runs in, on every call it makes: in a team, what an agent may
+// read is what the people who read its session see (docs/team-design.md §7.1). It says who reads and nothing more. A call
+// that acts for its session says so in X-Orbit-Session-Id, which some leave out on purpose and some guards refuse by.
+const callerSessionHeader = "X-Orbit-Caller-Session"
+
 // The callers runnerCallerHeader names.
 const (
 	runnerCallerMCP             = "mcp"
@@ -408,11 +414,15 @@ func newCallerTransport(baseURL, token, caller string) *Transport {
 	return t
 }
 
-// setCaller marks a request made with the runner credential as this transport's caller's, when it
-// is not the daemon's.
+// setCaller marks a request made with the runner credential as this transport's caller's, and as made from the session
+// the caller runs in, when it is not the daemon's.
 func (t *Transport) setCaller(h http.Header) {
-	if t.caller != "" {
-		h.Set(runnerCallerHeader, t.caller)
+	if t.caller == "" {
+		return
+	}
+	h.Set(runnerCallerHeader, t.caller)
+	if sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")); sessionID != "" {
+		h.Set(callerSessionHeader, sessionID)
 	}
 }
 
@@ -1388,6 +1398,12 @@ func (t *Transport) claudeHistoryResult(b RunnerClaudeHistoryResult) error {
 // under the path as it was asked, so an answer about a path since retyped is dropped.
 func (t *Transport) dirProbeResult(b RunnerDirProbeResult) error {
 	return t.do(nil, "POST", "/runner/dir-probe-result", b, nil, 15*time.Second)
+}
+
+// guideProbeResult answers a heartbeat-delivered GuideProbeCommand: the checks it asked for, redacted here
+// (guide_probe.go), under the collection's id.
+func (t *Transport) guideProbeResult(b RunnerGuideProbeResult) error {
+	return t.do(nil, "POST", "/runner/guide-probe-result", b, nil, 15*time.Second)
 }
 
 // loginResult reports one step of the browser-less sign-in relay: the URL to approve, then

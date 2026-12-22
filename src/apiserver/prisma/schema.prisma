@@ -314,6 +314,16 @@ model User {
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
   createdSessions  Session[]         @relation("SessionCreator")
+  // The work this person asked for, and what they answer for (docs/team-design.md §5, migration 2360).
+  requestedSessions   Session[]  @relation("SessionRequestedBy")
+  responsibleSessions Session[]  @relation("SessionResponsible")
+  requestedTasks      Task[]     @relation("TaskRequestedBy")
+  responsibleTasks    Task[]     @relation("TaskResponsible")
+  requestedProjects   Project[]  @relation("ProjectRequestedBy")
+  responsibleProjects Project[]  @relation("ProjectResponsible")
+  requestedSchedules   Schedule[] @relation("ScheduleRequestedBy")
+  responsibleSchedules Schedule[] @relation("ScheduleResponsible")
+  sentTurns           ConversationTurn[] @relation("TurnSentBy")
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
@@ -602,6 +612,14 @@ enum AccountRole {
   @@map("account_role")
 }
 
+/// Who in a team sees a piece of work (docs/team-design.md §7.1, migration 2360): its people, or every member.
+enum WorkVisibility {
+  PRIVATE
+  TEAM
+
+  @@map("work_visibility")
+}
+
 /// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
 /// exactly one PERSONAL account, whose id is the user's id: triggers on `user` make it, keep its name the user's and
 /// delete it with the user, so no code creates one. `account_plan_chk` and `account_drive_quota_chk` live only in the
@@ -648,6 +666,7 @@ model Account {
   personalAccessTokens PersonalAccessToken[] // the account's own API tokens (hashed at rest, 0383)
   helpAskAdminRequests     HelpAskAdminRequest[] @relation("HelpAskAdminRequestOwner") // Asks this account sent to an admin (0890)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this account's Asks (1668)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this account's Asks (2329)
   mergeReceipts    SessionMergeReceipt[] // merges recorded against this account's session branches
   agents           Agent[] // Agent identities this account owns (tenant scope)
 
@@ -2321,6 +2340,15 @@ model Session {
   owner                Account   @relation("SessionOwner", fields: [ownerId], references: [id])
   creatorId            String    @map("creator_id") @db.Uuid
   creator              User      @relation("SessionCreator", fields: [creatorId], references: [id])
+  /// Its people (docs/team-design.md §5, migration 2360): who asked for it, and who answers for it now, the requester
+  /// until it is handed over. A personal account's are always its person; a deleted person leaves them null.
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  requestedBy          User?     @relation("SessionRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId        String?   @map("responsible_id") @db.Uuid
+  responsible          User?     @relation("SessionResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  /// Who in a team sees it (§7.1). Read only on a session that stands alone: one that works for a task, a project or a
+  /// schedule follows that. Every read goes through auth/work-visibility.ts.
+  visibility           WorkVisibility @default(PRIVATE)
   assignedRunnerId     String?   @map("assigned_runner_id") @db.Uuid
   assignedRunner       Runner?   @relation(fields: [assignedRunnerId], references: [id])
   workspaceId          String?   @map("workspace_id") @db.Uuid
@@ -3576,6 +3604,11 @@ model ConversationTurn {
   externalSenderSource String? @map("external_sender_source")
   externalSenderId     String? @map("external_sender_id")
   externalSenderName   String? @map("external_sender_name")
+  /// The member who sent this turn (docs/team-design.md §5.1, migration 2360), from the request's own person and never
+  /// from a body. Null for every other turn (a session's, a guest's, a Feishu sender's, the platform's) and for one
+  /// written before 2360, when only the account's own person could send.
+  sentById        String?   @map("sent_by_id") @db.Uuid
+  sentBy          User?     @relation("TurnSentBy", fields: [sentById], references: [id], onDelete: SetNull)
   status          String    @default("PENDING") // PENDING | IN_FLIGHT | ANSWERED | HELD (being translated, or its translation failed)
   /// Which client sent this turn (migration 0662, sessions/turn-sender-client.ts): web, ios, macos, android,
   /// terminal, feishu or runner, from the credential and the `X-Orbit-Client` / `X-Orbit-Device` headers of the
@@ -4554,6 +4587,13 @@ model Project {
   // Tenant scope: list/authorization always filter by this column (like tasks and task lists).
   ownerId String @map("owner_id") @db.Uuid
   owner   Account @relation(fields: [ownerId], references: [id])
+  /// Its people and who in a team sees it, with everything filed in it (docs/team-design.md §5, §7.1, migration 2360),
+  /// as on Session.
+  requestedById String?        @map("requested_by_id") @db.Uuid
+  requestedBy   User?          @relation("ProjectRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId String?        @map("responsible_id") @db.Uuid
+  responsible   User?          @relation("ProjectResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility    WorkVisibility @default(PRIVATE)
 
   /// What this project is trying to achieve, in words. Optional: a project is often filed before
   /// anyone can state the outcome precisely, and refusing to record it until then loses the only
@@ -5321,8 +5361,10 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// An owner approval, or a PASS that needs none, recorded while the J1 serial line was busy (2307); lands when the line frees.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
+  /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
+  approvalQueuedBy   String?   @map("approval_queued_by")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -7110,6 +7152,13 @@ model Task {
   // Polymorphic creator (no FK, cf. Activity.actorId): who/what authored the task.
   creatorType      CreatorType @map("creator_type")
   creatorId        String      @map("creator_id") @db.Uuid
+  /// Its people and who in a team sees it (docs/team-design.md §5, §7.1, migration 2360), as on Session. A task in a
+  /// project follows the project, and its own visibility is not read.
+  requestedById    String?     @map("requested_by_id") @db.Uuid
+  requestedBy      User?       @relation("TaskRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId    String?     @map("responsible_id") @db.Uuid
+  responsible      User?       @relation("TaskResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility       WorkVisibility @default(PRIVATE)
   // The session an in-session agent created this task from (real FK, optional; null for
   // user-created tasks). Deleting the session detaches but keeps the task. Lets the task
   // detail page link back to its origin run.
@@ -9356,7 +9405,14 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  askedBySessionId    String    @map("asked_by_session_id") @db.Uuid
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2330): exactly one of this
+  /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
+  askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
+  /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
+  /// one PENDING per Ask (`owner_request_help_ask_pending_key`). Such a request is read and decided only through the
+  /// guide's own doors (help/help-ask-actions.ts), never the session cards' ones.
+  askedByHelpAskId    String?   @map("asked_by_help_ask_id") @db.Uuid
+  askedByHelpAsk      HelpAskConversation? @relation(fields: [askedByHelpAskId], references: [id], onDelete: Cascade)
   projectId           String?   @map("project_id") @db.Uuid
   kind                String
   state               String    @default("PENDING")
@@ -9385,6 +9441,7 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
+  /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
   /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
   payload             Json?
@@ -10442,7 +10499,7 @@ model WikiPlanJob {
   space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_plan_job_space_fkey")
   /// `draft` | `revise` | `build`.
   kind         String
-  /// `space_created` | `owner` | `support` (an administrator, 0429): what asked for it.
+  /// `space_created` | `owner` | `support` (an administrator, 0429) | `maintenance` (2375): what asked for it.
   trigger      String
   /// A revision's instructions: the owner's words.
   instructions String?
@@ -11550,6 +11607,12 @@ model Schedule {
   nextDueAt                DateTime?           @map("next_due_at") @db.Timestamptz(3)
   consecutiveFailures      Int                 @default(0) @map("consecutive_failures")
   createdFromSessionId     String?             @map("created_from_session_id") @db.Uuid
+  /// Its people and who in a team sees it, with its runs (docs/team-design.md §5, §7.1, migration 2360), as on Session.
+  requestedById            String?             @map("requested_by_id") @db.Uuid
+  requestedBy              User?               @relation("ScheduleRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId            String?             @map("responsible_id") @db.Uuid
+  responsible              User?               @relation("ScheduleResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility               WorkVisibility      @default(PRIVATE)
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   endedAt                  DateTime?           @map("ended_at") @db.Timestamptz(3)
@@ -11861,6 +11924,10 @@ model HelpAskConversation {
   owner         Account   @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
+  origin        Json?
+  stuckRetry    Int       @default(0) @map("stuck_retry")
+  stuckGithub   Int       @default(0) @map("stuck_github")
+  stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
@@ -11870,9 +11937,38 @@ model HelpAskConversation {
   sentToAdminAt DateTime? @map("sent_to_admin_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+  /// The machine checks collected for this Ask (migration 2329).
+  probes        HelpAskProbe[]
+  /// The action cards the guide filed from this Ask (migration 2330).
+  actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
+}
+
+/// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design
+/// docs/guide-in-ask-design.md §4.4). `state`: PENDING → COLLECTING (handed to the machine on one heartbeat) →
+/// COLLECTED (the person can read `result`; nothing was sent) → SENT (the person sent it to the guide) or DISCARDED
+/// (`result` is NULL again). `probes` is `[{ name, engine?, workspaceId?, label }]`, names from @orbit/shared
+/// GUIDE_PROBES; `result` is the runner's redacted outputs. `runnerId` is history, not a foreign key. SQL holds a
+/// runner to one PENDING or COLLECTING collection (`help_ask_probe_runner_open_key`), which Prisma does not model.
+model HelpAskProbe {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  owner       Account             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  askId       String              @map("ask_id") @db.Uuid
+  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  runnerId    String              @map("runner_id") @db.Uuid
+  machine     String
+  probes      Json
+  state       String              @default("PENDING")
+  result      Json?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  collectedAt DateTime?           @map("collected_at")
+  decidedAt   DateTime?           @map("decided_at")
+
+  @@index([askId, createdAt])
+  @@map("help_ask_probe")
 }
 
 /// Yes / No on one article (`kind` article, `itemId` its slug) or one Ask answer (`kind` answer, `itemId`

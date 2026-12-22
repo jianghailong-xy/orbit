@@ -154,7 +154,8 @@ test('the pending queue refuses to answer without the session it would be read f
     await controller.pending({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, SESSION),
     { count: 0, pending: [] },
   );
-  assert.deepEqual(calls, [[OWNER, SESSION]]);
+  const asked = [{ ownerId: OWNER, people: [OWNER] }, SESSION];
+  assert.deepEqual(calls, [asked]);
   // Not optional, and not defaulted to "whoever is signed in": every row says whether THIS session
   // may answer it, so a queue read for nobody could only report questions it could not place.
   // The handler is async (it answers 304 itself), so the refusal arrives as a rejection.
@@ -162,5 +163,5 @@ test('the pending queue refuses to answer without the session it would be read f
     () => controller.pending({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, undefined),
     BadRequestException,
   );
-  assert.deepEqual(calls, [[OWNER, SESSION]], 'the refused read reached no service call');
+  assert.deepEqual(calls, [asked], 'the refused read reached no service call');
 });

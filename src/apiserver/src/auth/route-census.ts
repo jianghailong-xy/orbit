@@ -1,6 +1,9 @@
 import { type DynamicModule, RequestMethod } from '@nestjs/common';
 import { GUARDS_METADATA, METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AppModule } from '../app.module';
+import { MACHINE_PROTOCOL } from '../common/machine-protocol';
+import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
+import { RunnerSessionAuthGuard } from '../runner-api/runner-session-auth.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 /**
@@ -30,6 +33,8 @@ export async function mountedControllers(): Promise<Set<Controller>> {
 }
 
 export const isJwtAuthGuard = (guard: unknown) => guard === JwtAuthGuard || guard instanceof JwtAuthGuard;
+export const isRunnerGuard = (guard: unknown) =>
+  [RunnerAuthGuard, RunnerSessionAuthGuard].some((g) => guard === g || guard instanceof g);
 export const guardsOf = (target: object) => (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[];
 
 /** A controller's handlers, inherited ones included, as Nest's route explorer finds them. */
@@ -48,11 +53,11 @@ export function handlersOf(controller: Controller): Array<[string, (...args: unk
 
 export const join = (...parts: string[]) => '/' + parts.map((p) => p.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
 
-/** Every route behind JwtAuthGuard, as `GET /tasks/:id`, with the handler and controller the guard is asked about. */
-export async function jwtRoutes(): Promise<Array<{ route: string; controller: Controller; handler: (...args: unknown[]) => unknown }>> {
+/** Every route behind such a guard, as `GET /tasks/:id`, with the handler and controller the guard is asked about. */
+async function routesBehind(isGuard: (guard: unknown) => boolean): Promise<Array<{ route: string; controller: Controller; handler: (...args: unknown[]) => unknown }>> {
   return [...(await mountedControllers())].flatMap((controller) =>
     handlersOf(controller)
-      .filter(([, handler]) => [...guardsOf(controller), ...guardsOf(handler)].some(isJwtAuthGuard))
+      .filter(([, handler]) => [...guardsOf(controller), ...guardsOf(handler)].some(isGuard))
       .flatMap(([, handler]) => {
         const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod];
         const paths = (target: object) => [Reflect.getMetadata(PATH_METADATA, target) ?? ''].flat() as string[];
@@ -60,3 +65,13 @@ export async function jwtRoutes(): Promise<Array<{ route: string; controller: Co
           paths(handler).map((sub) => ({ route: `${method} ${join(prefix, sub)}`, controller, handler })));
       }));
 }
+
+/** Every route behind JwtAuthGuard. */
+export const jwtRoutes = () => routesBehind(isJwtAuthGuard);
+
+/**
+ * Every route past the runner gate that an agent calls: all but the daemon's own protocol, which is the machine's. It
+ * hosts everybody's sessions, and says itself which one it speaks of (docs/team-design.md §7.3).
+ */
+export const agentRoutes = async () =>
+  (await routesBehind(isRunnerGuard)).filter(({ controller }) => Reflect.getMetadata(MACHINE_PROTOCOL, controller) !== true);

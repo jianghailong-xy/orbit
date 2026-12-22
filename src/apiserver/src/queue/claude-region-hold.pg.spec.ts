@@ -551,10 +551,10 @@ test('the region check holds Anthropic-bound Claude sessions, refuses them at cr
         creatorId: m.workspaceId, status: 'OPEN', completionCriterion: 'EVIDENCE_JUDGMENT', modelHint: 'M',
       } as never,
     });
-    const route = async () => routeOfPlan(await planTaskRunRoute(taskRouteReads(prisma, ownerId), { id: taskId, modelHint: 'M' }, { id: m.workspaceId, runnerId: m.runnerId }, 'the work'));
+    const route = async () => routeOfPlan(await planTaskRunRoute(taskRouteReads(prisma, ownerId), { id: taskId, responsibleId: null, modelHint: 'M' }, { id: m.workspaceId, runnerId: m.runnerId }, 'the work'));
     // Why Claude's own sign-in leaves the pool, as the route reads that pool for the Agent's runner.
     const claudeRefusal = async () => subagentCandidateRefusal(await subagentRouteInput(db as unknown as Prisma.TransactionClient, {
-      ownerId, workspaceId: m.workspaceId, runnerId: m.runnerId,
+      ownerId, responsibleId: null, workspaceId: m.workspaceId, runnerId: m.runnerId,
       dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
       parent: { engine: AgentProvider.CLAUDE, provider: AgentProvider.CLAUDE, model: '', effort: null },
     }), AgentProvider.CLAUDE, AgentProvider.CLAUDE);
