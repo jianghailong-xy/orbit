@@ -244,6 +244,75 @@ is refused with 409. Not tested: whether a state saved by Tart restores under Lu
 
 **End state** (`bgj_974cf1648ebd`): no VM running, `orbit-spike-1` and its clean state on the SSD, no clones, 22.0 GiB free on `/`.
 
+### M1b results: the network filter (2026-12-22, one VM)
+
+Phase M1 (c) of the [plan](macos-sandbox-plan.md), on the same Mac (host now macOS 27.3), as its ordinary user (uid 501), with no sudo.
+**The plan should use Tart `--net-fd` with our own filter on gvisor-tap-vsock.** It needs no root, refused every private target we tried and
+costs no measurable speed. Softnet does not start without root.
+
+| Option | Runs without root | Public HTTPS | Private targets | 100 MiB public download, 3 runs |
+| --- | --- | --- | --- | --- |
+| Default NAT, the control (`bgj_85474d06f125`) | Yes | 200 | **Reached** the host, the router and the k3s node | 51.1, 52.1, 47.7 MB/s |
+| **`--net-fd` + filter**, cold boot (`bgj_4629877b5c71`) | **Yes** | 200 | **All refused** | 46.2, 47.2, 55.1 MB/s |
+| The same, restored from a saved state (`bgj_4629877b5c71`) | **Yes** | 200 | **All refused** | 51.6, 43.7, 55.9 MB/s |
+| `--net-softnet-block` (`bgj_965bdea66434`, `bgj_1c3a99ae6805`) | **No** | not run | not run | not run |
+
+The host itself downloaded the same file at 52.0–56.5 MB/s, so the internet line sets these numbers and the filter's own ceiling was not measured. It used
+about 0.5 s of CPU per 100 MiB, and 78 MB of memory.
+
+**The matrix, from inside the guest.** The host, LAN and mesh ports below all answered the host itself in the same job as the NAT column, except on
+192.168.64.1. Nothing answered it at 169.254.169.254, 172.16.0.1 or 100.64.0.1, so for those three only the refusal says anything.
+
+| Target | Default NAT | `--net-fd` + filter |
+| --- | --- | --- |
+| `https://www.apple.com`, `github.com`, `one.one.one.one` | 200 | 200 |
+| Host, 192.168.64.1 ports 22, 5000 | **reached** | refused |
+| Host, its LAN address 192.168.1.35 ports 22, 5000 | **reached** | refused |
+| Host, its mesh address 10.66.0.5 ports 22, 5000 | **reached** | refused |
+| LAN router 192.168.1.1, TCP 53, 80, 443 and UDP 53 | **reached** | refused |
+| LAN gateway 192.168.1.254 ports 80, 443 | **reached** | refused |
+| k3s node 192.168.1.11 port 445 | **reached** | refused |
+| 10.66.0.2 ports 22, 8443; 10.66.0.4 port 22; 10.66.0.3 ports 6443, 30500 | no answer | refused |
+| 169.254.169.254 | no answer | refused (see below) |
+| 172.16.0.1, 100.64.0.1 port 80 | no answer | refused |
+| A public name that resolves to 192.168.1.1 (`192.168.1.1.nip.io`) port 80 | **reached** | refused |
+| IPv6 `2606:4700:4700::1111` | no route | no route |
+
+- 192.168.64.1 did not answer the host before the VM started, because the NAT creates it; in the filter runs that address is the filter's own gateway.
+- **169.254.169.254:** macOS treats 169.254/16 as on-link and asks for it by ARP, which the filter does not answer, so an ordinary connect timed out. With a guest route
+  sending it to the gateway, the filter refused it on ports 80 and 443 (`bgj_1c3a99ae6805`).
+- A refused target gets a TCP reset, or "port unreachable" for UDP, in about 1 ms, and a line in the filter's log.
+
+**The filter** is [`scratch/macvm-netfilter`](../scratch/macvm-netfilter/main.go), about 300 lines of Go on gvisor-tap-vsock v0.9.1. It starts `tart run … --net-fd 3` as its child and holds
+the other end of the NIC's datagram socket. It takes the library's switch, DHCP server and UDP proxy, but not its `virtualnetwork` package, whose TCP and UDP forwarders
+call `net.Dial` with no hook for a policy. Each guest flow ends in the filter's own stack and is dialled again from the host user's sockets. One function checks the address of
+each of those sockets just before `connect`, so a DNS name cannot get around it. DNS sent to the gateway goes to 1.1.1.1.
+
+What M3 and M5 must do with it:
+
+1. **Bake `clean` with `--net-fd`.** The state saved on the default NAT does not restore onto a socket: both tries logged `VZErrorDomain Code=1 "Internal Network Error."` and the VM
+   stopped; on the second we read Tart's exit status, which was 0 (`bgj_3db2aec9a223`, `bgj_1c3a99ae6805`). A state saved under the filter restored under a new filter process in 3.3 s, and HTTPS
+   worked 0.3 s later with no DHCP renewal. Keep the gateway's address and MAC fixed, since the guest remembers both.
+2. **Run one filter per VM and watch it.** With the filter killed the guest had no network at all, so it fails closed, but Tart keeps running (`bgj_1c3a99ae6805`).
+3. **Know what it leaves out.** `ping` gets no reply from anywhere, because ICMP is not forwarded, and there is no IPv6. The router's own public address counts as public; whether the
+   router answers on it from inside was not tested.
+4. **Choose the resolver.** The spike used 1.1.1.1. Sent one at a time with a fixed query ID, 82 and 95 of 150 queries to it went unanswered from the host, and 86 of 150 and 53 of 100
+   from the guest. 8.8.8.8 lost 1 of 300 from the host and 0 of 250 from the guest. So the loss is not the filter's, and it explains the one unanswered query in each matrix run
+   (`bgj_c03eeea2c6a8`). With random IDs nothing was lost to either (`bgj_1c3a99ae6805`). We suggest 8.8.8.8.
+
+**Softnet 0.26.0** stops before it creates an interface, both alone and started by Tart with the plan's ranges blocked:
+
+```text
+root privileges are required to run and passwordless sudo was not available
+RuntimeFailed(why: "Softnet process terminated prematurely")
+```
+
+The first line is Softnet's and the second is Tart's, which exits 1. Its README asks for the SUID bit on a root-owned binary, or passwordless sudo, so we stopped there. `sudo` was kept
+out of its `PATH`, so nothing asked for it. Tart's help also says Softnet lets the guest reach the bridge's gateway, which is the host, unless that is blocked too (read, not run).
+
+**End state** (`bgj_f7a91104dbd4`): no VM or filter running, no clones, `orbit-spike-1` and its clean state unchanged (`24672fc1…`), 19.96 GiB free on `/`; the lowest recorded during the
+runs was 18.25 GiB. That clean state was saved on the default NAT, so M3 has to bake a new one under the filter. The filter's binary and the `m1b-*` scripts stay in `~/orbit-macvm`.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
@@ -259,7 +328,7 @@ is refused with 409. Not tested: whether a state saved by Tart restores under Lu
 
 1. On 10.66.0.5's SSD, now that restoring one `clean` state into fresh clones is proven (6–10 s) and the 1 GiB copy is
    measured (§5, M1a): two VMs at once with their own MACs and the host's memory, and a third VM refused.
-2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
+2. Network: settled (§5, M1b): Tart `--net-fd` with our filter on gvisor-tap-vsock. 0 private targets reached, no root.
 3. The [integration plan](macos-sandbox-plan.md) carries these as phase M1.
 
 Lab files on 10.66.0.5: `~/orbit-macvm` (Tart 2.43.0 and 2.42.0, Lume, VM `orbit-spike-1`, 30 GB, scripts) and `/Volumes/long/orbit-macvm`
