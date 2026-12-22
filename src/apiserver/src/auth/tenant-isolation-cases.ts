@@ -533,6 +533,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.projectId, itemId: of.doneRequestItemId }, body: { note: 'not yet' } }),
     nested: ['itemId'],
   },
+  'POST /projects/:id/done/decline': {
+    request: (of) => ({ params: { id: of.projectId }, body: { note: 'not yet' } }),
+  },
   'POST /projects/:id/blockers/:blockerId/resolve': {
     request: (of) => ({ params: { id: of.projectId, blockerId: of.blockerId }, body: { reason: 'the census' } }),
     nested: ['blockerId'],
@@ -1010,12 +1013,14 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /wiki/doc-versions/:id/restore': { request: (of) => ({ params: { id: of.wikiDocVersionId } }) },
   // A chat's cards and the owner's presses (contract `chat.drafts.read`, `chat.presses`): another account's chat or card is
   // the plain 404 before anything is read. The owner's own presses, in this order, apply the census card, find it applied
-  // (edit and discard: 409) and leave it seen; Undo and Try again go to the applied plan card, whose plan moved past the
-  // version its press made (undo: 409 WIKI_REVISION_CONFLICT; retry: 409, that version is not in force) — none a 401,
+  // (edit and discard: 409) and leave it seen; Undo, Try again and check go to the applied plan card, whose plan moved
+  // past the version its press made (undo: 409 WIKI_REVISION_CONFLICT; retry: 409, that version is not in force; check:
+  // 409, it was pressed) — none a 401,
   // 403 or 404.
   'GET /wiki/chats/:id/drafts': { request: (of) => ({ params: { id: of.wikiChatId } }) },
   'GET /wiki/chat-drafts/:id': { request: (of) => ({ params: { id: of.wikiChatDraftId } }) },
   'POST /wiki/chat-drafts/:id/apply': { request: (of) => ({ params: { id: of.wikiChatDraftId } }) },
+  'POST /wiki/chat-drafts/:id/check': { request: (of) => ({ params: { id: of.wikiPlanCardId }, body: { dropped: [] } }) },
   'POST /wiki/chat-drafts/:id/edit': {
     request: (of) => ({ params: { id: of.wikiChatDraftId }, body: { ops: [{ seq: 0, changes: { title: 'From the census' } }] } }),
   },
@@ -1099,13 +1104,27 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:158, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:280, :412); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/messages':
-    'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:142, :146, :260); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
+    'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:264, :271, :412); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:282, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:445, :412); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+  'POST /help/ask/:id/stuck':
+    'the counter update matches both the Ask id and the caller as owner, so another account\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:438, :439); help-ask-stage0.spec.ts sends it as another account',
   'POST /help/ask/:id/admin':
-    'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:300, :260); help-ask.pg.spec.ts "another account" sends it and counts both',
+    'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:464, :412); help-ask.pg.spec.ts "another account" sends it and counts both',
+  // ── The guide's machine checks (docs/guide-in-ask-design.md §4.4): an Ask and a collection, which the fixture has none of ──
+  'POST /help/ask/:id/checks':
+    'the Ask is read by (id, the caller) and the machine by (id, the caller) before anything is written or asked of a machine, so another account\'s Ask or machine answers 404 (help/help-ask-probes.ts:266, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
+  'POST /help/ask/:id/checks/:checkId/send':
+    'the Ask is read by (id, the caller) before anything else, and the collection is marked sent by one UPDATE keyed by (id, the Ask, the caller), so another account\'s answers 404 with nothing sent and the model not asked (help/help-ask.ts:238, help/help-ask-probes.ts:331); help-ask-probes.pg.spec.ts section 3 sends it as another account',
+  'POST /help/ask/:id/checks/:checkId/discard':
+    'the collection is discarded by one UPDATE keyed by (id, the Ask, the caller) and then read by the same key, so another account\'s answers 404 and keeps what it collected (help/help-ask-probes.ts:314); help-ask-probes.pg.spec.ts section 3 sends it as another account and reads the rows unchanged',
+  // ── The guide's action cards (docs/guide-in-ask-design.md §4.3): an Ask and a card, which the fixture has none of ──
+  'POST /help/ask/:id/actions/:actionId/approve':
+    'the card is read by (id, the caller, the Ask) before anything is written, and taken by one UPDATE keyed the same, so another account\'s Ask or card answers 404 with no setting written and no message re-sent (help/help-ask-actions.ts:275, :295); help-ask-actions.pg.spec.ts section 2 presses it as another account and reads the card and the setting unchanged',
+  'POST /help/ask/:id/actions/:actionId/dismiss':
+    'the card is read by (id, the caller, the Ask) and declined by one UPDATE keyed the same, so another account\'s answers 404 and stays as it was (help/help-ask-actions.ts:275, :343); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '
@@ -1458,6 +1477,12 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({
       params: { id: mine.projectId },
       body: { criteriaDigest: 'e'.repeat(64), acceptedGaps: [], requestId: of.doneRequestItemId },
+    }),
+  },
+  'POST /projects/:id/done/decline body requestId': {
+    request: (of, mine) => ({
+      params: { id: mine.projectId },
+      body: { requestId: of.doneRequestItemId, note: 'not yet' },
     }),
   },
   'POST /projects/:id/start body requestId': {

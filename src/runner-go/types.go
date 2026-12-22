@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -617,6 +618,9 @@ type HeartbeatResponse struct {
 	// Handed over once, as ClaudeHistoryRequest is. Nil on older control planes and whenever nobody
 	// is asking.
 	DirProbeRequest *DirProbeCommand `json:"dirProbeRequest,omitempty"`
+	// The guide's checks to collect, answered by POSTing /runner/guide-probe-result (guide_probe.go). Handed
+	// over once, as DirProbeRequest is, and only to a runner that declares guide-probe/v1.
+	GuideProbeRequest *GuideProbeCommand `json:"guideProbeRequest,omitempty"`
 	// This machine's free-space floor in MB (Runner.minFreeDiskMb), which the worktree sweep
 	// reclaims checkouts against. A POINTER because absence is a value, not silence: a machine
 	// with no floor configured sends null, an older control plane sends nothing, and both mean
@@ -1754,6 +1758,9 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// startCtx cancels an asynchronous checkout creation started for this claim (runloop.go) when the session is
+	// cancelled, its lease is lost, or the runner stops. Nil when started synchronously or in tests.
+	startCtx context.Context
 	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
 	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
 	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an

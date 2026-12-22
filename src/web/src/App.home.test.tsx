@@ -183,6 +183,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'machines',
       'agents',
       'projects',
+      'wiki',
       'cloud',
       'anywhere',
       'pricing',
@@ -447,12 +448,16 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('100 core-h / mo · then $0.04/core-h');
     expect(pricing!.textContent).toContain('200 core-h/seat pooled · +$0.04/core-h');
     expect(pricing!.textContent).toContain('$0.04 per core-hour');
-    expect(pricing!.textContent).toContain('$15/ month');
+    expect(pricing!.textContent).toContain('First month $1');
+    expect(pricing!.textContent).toContain('$1first month · then $15 / mo');
+    expect(pricing!.textContent).toContain(
+      'First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled.',
+    );
     expect(pricing!.textContent).toContain('$20/ seat / month');
     expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
     expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
-    expect(hrefOf('Start with Pro')).toEqual(['/login']);
+    expect(hrefOf('Try Pro for $1')).toEqual(['/login']);
     expect(hrefOf('Request early access')).toEqual(['/login']);
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);

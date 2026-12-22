@@ -15,6 +15,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
+  AgentProvider,
   ALL_ENGINES,
   ANDROID_MIN_OS,
   ENGINE_CLI_NAMES,
@@ -31,11 +32,15 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
+import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
 import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
@@ -88,11 +93,11 @@ function Step({ tool, children }: { tool?: string; children: ReactNode }) {
 }
 
 /** A request card as a session shows one: what it asks of you in the amber bar, then the question and its buttons. */
-function RequestCard({ kind, children }: { kind: string; children: ReactNode }) {
+function RequestCard({ kind, settled, children }: { kind: string; settled?: boolean; children: ReactNode }) {
   return (
-    <div className="home-card">
+    <div className={settled ? 'home-card home-card--done' : 'home-card'}>
       <div className="home-card-title">
-        <Dot kind="wait" />
+        <Dot kind={settled ? 'on' : 'wait'} />
         {kind}
       </div>
       <div className="home-card-body">{children}</div>
@@ -100,39 +105,218 @@ function RequestCard({ kind, children }: { kind: string; children: ReactNode }) 
   );
 }
 
+type ChoiceOption = 'recommended' | 'other';
+
 /** A decision's options as the card lists them: the recommended one is marked, and chosen until you pick another. */
-function Choices({ recommended, other }: { recommended: string; other: string }) {
+function Choices({
+  recommended,
+  other,
+  selected,
+  answered,
+  onSelect,
+  onSubmit,
+}: {
+  recommended: string;
+  other: string;
+  selected: ChoiceOption;
+  answered: ChoiceOption | null;
+  onSelect: (choice: ChoiceOption) => void;
+  onSubmit: () => void;
+}) {
+  if (answered) {
+    return (
+      <div className="home-choice-done">
+        <CheckOutlined />
+        <span>{answered === 'recommended' ? recommended : other}</span>
+      </div>
+    );
+  }
+
+  const onRadioKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      onSelect(selected === 'recommended' ? 'other' : 'recommended');
+    }
+  };
+
   return (
     <>
-      <div className="home-choice home-choice--on">
-        <i />
-        {recommended}
-        <span className="home-tag">Recommended</span>
-      </div>
-      <div className="home-choice">
-        <i />
-        {other}
+      <div className="home-choices" role="radiogroup" aria-label="Decision options">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected === 'recommended'}
+          className={selected === 'recommended' ? 'home-choice home-choice--on' : 'home-choice'}
+          onClick={() => onSelect('recommended')}
+          onKeyDown={onRadioKeyDown}
+        >
+          <i aria-hidden="true" />
+          <span>{recommended}</span>
+          <span className="home-tag">Recommended</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected === 'other'}
+          className={selected === 'other' ? 'home-choice home-choice--on' : 'home-choice'}
+          onClick={() => onSelect('other')}
+          onKeyDown={onRadioKeyDown}
+        >
+          <i aria-hidden="true" />
+          <span>{other}</span>
+        </button>
       </div>
       <div className="home-opts">
-        <span className="home-btn home-btn--pri">Send answer</span>
+        <button type="button" className="home-btn home-btn--pri" onClick={onSubmit}>
+          Send answer
+        </button>
       </div>
     </>
   );
 }
 
-function Composer({ placeholder }: { placeholder: string }) {
+type DemoEntry = {
+  id: number;
+  role: 'user' | 'agent';
+  work?: string;
+  body: ReactNode;
+};
+
+function DemoTranscript({ entries }: { entries: DemoEntry[] }) {
   return (
-    <div className="home-composer">
-      {placeholder}
+    <>
+      {entries.map((entry) =>
+        entry.role === 'user' ? (
+          <div key={entry.id} className="home-me home-demo-entry">
+            {entry.body}
+          </div>
+        ) : (
+          <div key={entry.id} className="home-demo-reply">
+            {entry.work && <p className="home-work">{entry.work}</p>}
+            <p>{entry.body}</p>
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
+function projectDemoReply(input: string, answered: ChoiceOption | null): { work: string; body: ReactNode } {
+  const lower = input.toLowerCase();
+  const signInCta = (
+    <>
+      {' '}
+      <Link className="home-demo-link" to="/login">
+        Start for free in Orbit Cloud →
+      </Link>
+    </>
+  );
+
+  if (/\b(v1|webhook|keep|remove|deprecat)/.test(lower)) {
+    return {
+      work: 'Preview · routed to build-server',
+      body: (
+        <>
+          {answered
+            ? 'Noted—forwarding that constraint to Codex on '
+            : 'Use the decision card above to lock in v1 webhooks, or send any extra guidance and Codex on '}
+          <code>build-server</code>
+          {answered ? ' alongside your webhook decision.' : ' will pick it up once you answer.'}
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(test|postgres|pg|ios|mobile|mac|cloud|docs?)/.test(lower)) {
+    return {
+      work: 'Preview · checked active sessions',
+      body: (
+        <>
+          The Postgres 16 run is in a 4-core Orbit Cloud sandbox and the iOS suite is running on <code>mac-studio</code>
+          —both stream back here without interrupting your other tasks.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(pause|stop|hold|cancel|wait)/.test(lower)) {
+    return {
+      work: 'Preview · steering coordinator',
+      body: (
+        <>
+          In a live project, the coordinator would hold the queued tasks and steer running agents without losing their
+          branches or checkouts.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(status|progress|how|eta|done|finish)/.test(lower)) {
+    return {
+      work: 'Preview · checked 6 tasks',
+      body: (
+        <>
+          Rate limits are done. Webhooks (<code>build-server</code>), Postgres 16 tests (Orbit Cloud) and iOS (
+          <code>mac-studio</code>) are running in parallel; docs and the final suite start automatically next.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  return {
+    work: 'Preview · queued for coordinator',
+    body: (
+      <>
+        In a live project, the coordinator would turn that into tasks on the right machines and come back only when a
+        decision is yours.
+        {signInCta}
+      </>
+    ),
+  };
+}
+
+function Composer({
+  placeholder,
+  onSend,
+  inputRef,
+}: {
+  placeholder: string;
+  onSend: (text: string) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const [draft, setDraft] = useState('');
+  const canSend = draft.trim().length > 0;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setDraft('');
+    onSend(text);
+  };
+
+  return (
+    <form className="home-composer" onSubmit={handleSubmit}>
+      <input
+        ref={inputRef}
+        type="text"
+        className="home-composer-input"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        enterKeyHint="send"
+        autoComplete="off"
+      />
       <div className="home-composer-row">
-        <span>+</span>
+        <span aria-hidden="true">+</span>
         <span>Auto</span>
         <span className="home-mono">Claude Code</span>
-        <span className="home-send">
+        <button type="submit" className="home-send" disabled={!canSend} aria-label="Send message">
           <ArrowUpOutlined />
-        </span>
+        </button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -145,32 +329,19 @@ const MACHINES: Array<{ name: string; os: string }> = [
 
 const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
 const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const WIKI_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 5);
+
+/** The sessions the Wiki section's picture starts from: each on its own engine and machine, each learning one thing. */
+const WIKI_SESSIONS: Array<{ engine: AgentProvider; title: string; machine: string; verb: string; kind: string }> = [
+  { engine: AgentProvider.OPENCODE, title: 'Fix the flaky checkout test', machine: 'build-server', verb: 'learned a', kind: 'pitfall' },
+  { engine: AgentProvider.CODEX, title: 'Smoke-test the Windows installer', machine: 'win-dev', verb: 'learned a', kind: 'recipe' },
+  { engine: AgentProvider.CLAUDE, title: 'Move webhooks to the job queue', machine: 'mac-studio', verb: 'made a', kind: 'decision' },
+];
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
-/** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
+/** Monochrome single-color Orbit mark on the homepage. */
 function OrbitHomeMark() {
-  return (
-    <svg className="home-logo" viewBox="0 0 64 64" fill="none" role="img" aria-label="Orbit">
-      <g transform="rotate(-28 32 32)">
-        <g stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" fill="none">
-          <path d="M 39.207 16.911 A 28.400 15.600 0 0 1 51.022 20.416" />
-          <path d="M 60.372 31.306 A 28.400 15.600 0 0 1 45.289 45.787" />
-          <path d="M 24.793 47.089 A 28.400 15.600 0 0 1 18.711 18.213" />
-        </g>
-        <circle cx="57.076" cy="24.676" r="4.6" fill="currentColor" />
-      </g>
-      <rect x="18" y="19.5" width="28" height="25" rx="7" stroke="currentColor" strokeWidth="3.6" fill="none" />
-      <path
-        d="M 24.8 27.4 L 30.0 32.0 L 24.8 36.6"
-        stroke="currentColor"
-        strokeWidth="3.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <line x1="33.2" y1="36.0" x2="39.4" y2="36.0" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
-    </svg>
-  );
+  return <OrbitMark className="home-logo" />;
 }
 
 function Sidebar({ on }: { on: string }) {
@@ -215,6 +386,62 @@ const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string
 ];
 
 function ProjectScene() {
+  const [selected, setSelected] = useState<ChoiceOption>('recommended');
+  const [answered, setAnswered] = useState<ChoiceOption | null>(null);
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (answered === null && entries.length === 0) return;
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [answered, entries]);
+
+  const handleDecisionSubmit = () => {
+    setAnswered(selected);
+    const id = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'agent',
+        work: 'Decision recorded · sent to build-server',
+        body:
+          selected === 'recommended' ? (
+            <>
+              Keeping the v1 webhook endpoint for one more release with a deprecation header. Codex on{' '}
+              <code>build-server</code> has the update and the docs task will note the sunset window.
+            </>
+          ) : (
+            <>
+              Removing the v1 webhook endpoint now. Codex on <code>build-server</code> is updating the routes and tests,
+              and the docs task will call out the breaking change.
+            </>
+          ),
+      },
+    ]);
+  };
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    const reply = projectDemoReply(text, answered);
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      { id: replyId, role: 'agent', work: reply.work, body: reply.body },
+    ]);
+  };
+
+  const handleReset = () => {
+    setSelected('recommended');
+    setAnswered(null);
+    setEntries([]);
+  };
+
+  const hasInteracted = answered !== null || entries.length > 0;
+
   return (
     <>
       <Sidebar on="Projects" />
@@ -282,11 +509,17 @@ function ProjectScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Coordinator</b>
-          <span className="home-tag home-tag--live">
-            <Dot kind="run" />3 agents working
-          </span>
+          {hasInteracted ? (
+            <button type="button" className="home-demo-reset" onClick={handleReset}>
+              Reset
+            </button>
+          ) : (
+            <span className="home-tag home-tag--live">
+              <Dot kind="run" />3 agents working
+            </span>
+          )}
         </div>
-        <div className="home-thread">
+        <div ref={threadRef} className="home-thread">
           <div className="home-me">
             Ship v2 of the billing API: rate limits, webhooks on the job queue, tests on Postgres 16, and the iOS client
             updated.
@@ -296,18 +529,28 @@ function ProjectScene() {
             Six tasks. Rate limits are done and confirmed. Three are running in parallel on <code>build-server</code>,{' '}
             <code>mac-studio</code> and Orbit Cloud; the docs and the final check start when they finish.
           </p>
-          <RequestCard kind="Decision for you">
+          <RequestCard kind={answered ? 'Decision answered' : 'Decision for you'} settled={answered !== null}>
             <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
-            <Choices recommended="Keep it for one release" other="Remove it now" />
+            <Choices
+              recommended="Keep it for one release"
+              other="Remove it now"
+              selected={selected}
+              answered={answered}
+              onSelect={setSelected}
+              onSubmit={handleDecisionSubmit}
+            />
           </RequestCard>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Message the coordinator" />
+        <Composer placeholder="Message the coordinator" onSend={handleSend} />
       </section>
     </>
   );
 }
 
 function MachinesScene() {
+  const [approved, setApproved] = useState(false);
+
   return (
     <>
       <Sidebar on="build-server" />
@@ -399,6 +642,11 @@ function MachinesScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Add a machine</b>
+          {approved && (
+            <button type="button" className="home-demo-reset" onClick={() => setApproved(false)}>
+              Reset
+            </button>
+          )}
         </div>
         <div className="home-stack">
           <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
@@ -407,14 +655,27 @@ function MachinesScene() {
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
           <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
-          <RequestCard kind="Approve this machine?">
-            <p>
-              <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
-            </p>
-            <div className="home-opts">
-              <span className="home-btn home-btn--pri">Approve</span>
-            </div>
-            <p className="home-rec">Approving a machine is always your step. An agent cannot do it for you.</p>
+          <RequestCard kind={approved ? 'Machine approved' : 'Approve this machine?'} settled={approved}>
+            {approved ? (
+              <div className="home-choice-done">
+                <CheckOutlined />
+                <span>
+                  <b>mac-mini</b> is approved and online.
+                </span>
+              </div>
+            ) : (
+              <>
+                <p>
+                  <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
+                </p>
+                <div className="home-opts">
+                  <button type="button" className="home-btn home-btn--pri" onClick={() => setApproved(true)}>
+                    Approve
+                  </button>
+                </div>
+                <p className="home-rec">Approving a machine is always your step. An agent cannot do it for you.</p>
+              </>
+            )}
           </RequestCard>
         </div>
       </section>
@@ -423,6 +684,39 @@ function MachinesScene() {
 }
 
 function CloudScene() {
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const talkRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (entries.length === 0) return;
+    const el = talkRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [entries]);
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      {
+        id: replyId,
+        role: 'agent',
+        work: 'Preview · Orbit Cloud',
+        body: (
+          <>
+            In a live session, Orbit wakes your Cloud Machine, claims a sandbox if needed, and streams every step back
+            here.{' '}
+            <Link className="home-demo-link" to="/login">
+              Try Orbit Cloud →
+            </Link>
+          </>
+        ),
+      },
+    ]);
+  };
+
   return (
     <>
       <Sidebar on="Orbit Cloud" />
@@ -430,12 +724,18 @@ function CloudScene() {
         <div className="home-head">
           <span className="home-crumb">Orbit Cloud ›</span>
           <b>Integration tests on Postgres 16</b>
-          <span className="home-tag home-tag--live">
-            <Dot kind="run" />
-            Running
-          </span>
+          {entries.length > 0 ? (
+            <button type="button" className="home-demo-reset" onClick={() => setEntries([])}>
+              Reset
+            </button>
+          ) : (
+            <span className="home-tag home-tag--live">
+              <Dot kind="run" />
+              Running
+            </span>
+          )}
         </div>
-        <div className="home-talk">
+        <div ref={talkRef} className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
           <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
@@ -452,8 +752,9 @@ function CloudScene() {
             <Chip>~/Drive</Chip>
             <span className="home-row-right">212 passed · 2 failed</span>
           </div>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" />
+        <Composer placeholder="Reply" onSend={handleSend} />
       </section>
       <section className="home-chat">
         <div className="home-head">
@@ -506,6 +807,61 @@ function CloudScene() {
 }
 
 function YouScene() {
+  const [confirmed, setConfirmed] = useState(false);
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!confirmed && entries.length === 0) return;
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [confirmed, entries]);
+
+  const handleConfirm = () => {
+    setConfirmed(true);
+    const id = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'agent',
+        work: 'Task confirmed · unblocked downstream work',
+        body: 'Marked done. The coordinator picked up the confirmation and cleared it from what needs you.',
+      },
+    ]);
+  };
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      {
+        id: replyId,
+        role: 'agent',
+        work: 'Preview · routed to session',
+        body: (
+          <>
+            In a live session, your follow-up stays attached to this card so the agent revises before you confirm.{' '}
+            <Link className="home-demo-link" to="/login">
+              Sign in to try Orbit →
+            </Link>
+          </>
+        ),
+      },
+    ]);
+  };
+
+  const handleReset = () => {
+    setConfirmed(false);
+    setEntries([]);
+  };
+
+  const hasInteracted = confirmed || entries.length > 0;
+
   return (
     <>
       <Sidebar on="Sessions" />
@@ -514,7 +870,8 @@ function YouScene() {
           <b>Open sessions</b>
           <div className="home-counts">
             <span>
-              <Dot kind="wait" />3 need you
+              <Dot kind="wait" />
+              {confirmed ? '2 need you' : '3 need you'}
             </span>
             <span>
               <Dot kind="run" />3 running
@@ -538,11 +895,13 @@ function YouScene() {
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
-            <Dot kind="wait" />
+            <Dot kind={confirmed ? 'on' : 'wait'} />
             <b>Per-key rate limits on the API</b>
             <Chip>build-server · Codex</Chip>
             <span className="home-row-sub">3 acceptance checks ready</span>
-            <span className="home-row-right home-row-right--wait">Confirm for you</span>
+            <span className={confirmed ? 'home-row-right' : 'home-row-right home-row-right--wait'}>
+              {confirmed ? 'Confirmed done' : 'Confirm for you'}
+            </span>
           </div>
           <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
@@ -574,14 +933,19 @@ function YouScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Per-key rate limits on the API</b>
+          {hasInteracted && (
+            <button type="button" className="home-demo-reset" onClick={handleReset}>
+              Reset
+            </button>
+          )}
         </div>
-        <div className="home-thread">
+        <div ref={threadRef} className="home-thread">
           <p className="home-work">Worked for 18m · 3 commits</p>
           <p>
             Limits are counted per API key, and a request over the limit gets a <code>429</code>. The tests and the docs
             are in.
           </p>
-          <RequestCard kind="Confirm for you">
+          <RequestCard kind={confirmed ? 'Confirmed done' : 'Confirm for you'} settled={confirmed}>
             <p>Confirm this task is done?</p>
             <span className="home-card-label">WHAT COUNTS AS DONE</span>
             <ul>
@@ -598,13 +962,25 @@ function YouScene() {
                 The API docs state the limits
               </li>
             </ul>
-            <div className="home-opts">
-              <span className="home-btn home-btn--pri">Confirm done</span>
-              <span className="home-btn">Chat about this</span>
-            </div>
+            {confirmed ? (
+              <div className="home-choice-done">
+                <CheckOutlined />
+                <span>Confirmed done</span>
+              </div>
+            ) : (
+              <div className="home-opts">
+                <button type="button" className="home-btn home-btn--pri" onClick={handleConfirm}>
+                  Confirm done
+                </button>
+                <button type="button" className="home-btn" onClick={() => inputRef.current?.focus()}>
+                  Chat about this
+                </button>
+              </div>
+            )}
           </RequestCard>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" />
+        <Composer placeholder="Reply" onSend={handleSend} inputRef={inputRef} />
       </section>
     </>
   );
@@ -1788,6 +2164,183 @@ export function HomePage() {
           </div>
         </section>
 
+        <section className="home-sec" id="wiki">
+          <h2>
+            Agents that don&rsquo;t start from zero.{' '}
+            <span>Every new session starts with what earlier ones learned, on any engine or machine.</span>
+          </h2>
+          <div className="home-wk-flow">
+            <div className="home-wk-col">
+              <div className="home-wk-label">Sessions do the work</div>
+              <div className="home-wk-stack">
+                {WIKI_SESSIONS.map((s) => (
+                  <div key={s.title} className="home-wk-card home-wk-sess">
+                    <EngineTile engine={s.engine} size={26} />
+                    <b>{s.title}</b>
+                    <small>
+                      {s.machine} · {s.verb} <Chip>{s.kind}</Chip>
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="home-wk-arrow" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 4 40 C 46 40, 46 100, 86 100" />
+                <path d="M 4 100 L 86 100" />
+                <path d="M 4 160 C 46 160, 46 100, 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">written down as they go</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">A wiki that keeps itself</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-hub">
+                  <div className="home-wk-hub-head">
+                    <BookOutlined />
+                    <b>Wiki</b>
+                    <span>api-server</span>
+                    <small>12 documents</small>
+                  </div>
+                  <div className="home-wk-dir">
+                    <div className="home-wk-ch">
+                      <i>1</i>Architecture
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>1.1</i>
+                      <b>Request lifecycle</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--live">
+                      <i>1.2</i>
+                      <b>Webhook delivery</b>
+                      <em>
+                        <span className="home-wk-spin" />
+                        Rewriting · 3 sessions
+                      </em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>2</i>Payments
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>2.1</i>
+                      <b>Checkout flow</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--held">
+                      <i>2.2</i>
+                      <b>Refund retries</b>
+                      <em>Code changed · re-checking</em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>3</i>Releases
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--new">
+                      <i>3.1</i>
+                      <b>Windows installer</b>
+                      <em>New · from win-dev</em>
+                    </div>
+                  </div>
+                  <div className="home-wk-self">
+                    <div>
+                      <span className="home-wk-self-ic" aria-hidden="true">
+                        &#8635;
+                      </span>
+                      <span>
+                        <b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.
+                      </span>
+                    </div>
+                    <div>
+                      <span className="home-wk-commits" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>
+                        <b>Checks itself.</b> After every commit to main. What the code outgrew is held back.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="home-wk-arrow home-wk-arrow--out" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 6 100 L 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">into every new session</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">The next one starts knowing</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-card home-wk-next">
+                  <div className="home-wk-next-head">
+                    <EngineTile engine={AgentProvider.CURSOR} size={26} />
+                    <b>Add Apple Pay to checkout</b>
+                    <small>Orbit Cloud</small>
+                  </div>
+                  <div className="home-wk-ctx">
+                    <span>Started with</span>
+                    <div>
+                      <CheckOutlined />
+                      Reset the payment mock between tests
+                    </div>
+                    <div>
+                      <CheckOutlined />
+                      Webhooks use the job queue
+                    </div>
+                  </div>
+                </div>
+                <div className="home-wk-card home-wk-any">
+                  <span>Same wiki for</span>
+                  <span className="home-wk-any-tiles" aria-hidden="true">
+                    {WIKI_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                  </span>
+                  <span>and the rest</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Nobody has to write it.</b>
+              Agents write down what they learn while they work. You review what goes in, or let it apply on its own.
+            </p>
+            <p>
+              <b>One memory for every engine.</b>
+              Not a CLAUDE.md here and an AGENTS.md there, drifting apart. Every engine on every machine reads the same
+              wiki.
+            </p>
+            <p>
+              <b>It doesn&rsquo;t go stale.</b>
+              Entries are tied to the files they describe. When that code changes, agents stop getting the entry until it
+              is re-checked.
+            </p>
+          </div>
+        </section>
+
         <section className="home-sec" id="cloud">
           <h2>
             Orbit Cloud.{' '}
@@ -2095,7 +2648,7 @@ export function HomePage() {
               <b>Sandboxes: elastic compute on demand.</b>
               Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
               Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
-              return them as soon as the job is done.
+              return them as soon as the job is done. Billed per minute while running, nothing once stopped.
             </p>
             <p>
               <b>Drive: shared files that stay put.</b>
@@ -2308,7 +2861,7 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
+              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -2365,11 +2918,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">Most popular</span>
+                  <span className="home-tag home-tag--live">First month $1</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$15</strong>
-                  <span>/ month</span>
+                  <strong>$1</strong>
+                  <span>first month · then $15 / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -2407,7 +2960,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Start with Pro
+                  Try Pro for $1
                 </Link>
               </div>
             </article>
@@ -2481,8 +3034,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
-            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
+            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

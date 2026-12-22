@@ -442,7 +442,7 @@ func TestTheAllowlistIsTheCapabilitySpecInEverySessionShape(t *testing.T) {
 // command added there is held to this test the moment it exists.
 func orbitTopLevelCommands(t *testing.T) []string {
 	t.Helper()
-	src, err := os.ReadFile("main.go")
+	src, err := readGoSource("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}

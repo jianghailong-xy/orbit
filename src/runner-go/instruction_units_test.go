@@ -119,15 +119,24 @@ func TestEveryUnitRendersOnEveryEngine(t *testing.T) {
 func TestComposedMCPInstructionsAreThePrimer(t *testing.T) {
 	for _, profile := range append(engineProfiles, unknownEngineProfile) {
 		for _, shape := range instructionTestShapes() {
+			rederive := agentPrimerRederive
+			if !shape.InsideRecordedWork && !shape.Standalone {
+				rederive = agentPrimerRederiveFree
+			}
 			want := agentPrimer
 			if shape.Orchestration {
 				want = strings.Replace(want, agentPrimerOrchestration+"\n\n", "", 1)
 			}
+			if shape.Role == roleSubAgent {
+				want = strings.Replace(want, "\n\n"+agentPrimerRederive, "", 1)
+			} else if rederive != agentPrimerRederive {
+				want = strings.Replace(want, agentPrimerRederive, rederive, 1)
+			}
 			if profile.SystemCarrier == probeYes {
 				want = agentPrimerLead
 				// A paragraph the engine's carrier skips is not there, so initialize keeps it.
-				if profile.ResetNote && profile.Engine == providerClaude {
-					want += "\n\n" + agentPrimerRederive
+				if profile.ResetNote && profile.Engine == providerClaude && shape.Role != roleSubAgent {
+					want += "\n\n" + rederive
 				}
 			}
 			if shape.Role == roleHelpAsk {
@@ -139,8 +148,11 @@ func TestComposedMCPInstructionsAreThePrimer(t *testing.T) {
 		}
 	}
 	// It does not need the CLI path, which only the engine's own carrier prints.
-	if got := compose(SessionShape{Role: roleTaskRun}, unknownEngineProfile); got.MCP != agentPrimer || got.System != "" {
+	if got := compose(SessionShape{Role: roleTaskRun, InsideRecordedWork: true}, unknownEngineProfile); got.MCP != agentPrimer || got.System != "" {
 		t.Errorf("with no CLI path: %+v", got)
+	}
+	if got := compose(SessionShape{Role: roleTopLevel, Standalone: true}, unknownEngineProfile); got.MCP != agentPrimer || got.System != "" {
+		t.Errorf("standalone with no CLI path: %+v", got)
 	}
 }
 
@@ -254,19 +266,42 @@ func TestEachShapeIsGivenOnlyTheUnitsThatApplyToIt(t *testing.T) {
 	if has(sub, projects...) || has(sub, orbitNotifyInstructions, "Commit each logical step", orbitEvidenceFileInstructions, orbitProgressInstructions, orbitHandoffInstructions) {
 		t.Errorf("a SubAgent is given project, notify, commit, evidence, progress or delegate text:\n%s", sub)
 	}
+	// Neither Codex system instructions nor Claude MCP initialize tells a SubAgent to re-read a task after a resume.
+	subJob := job(func(j *ClaimedSession) { j.TaskID = ""; j.Agent.Env[envSubagentRunID] = "run-1" })
+	if got := compose(subJob.sessionShape(testOrbitExe), codexProfile).System; has(got, agentPrimerRederive, agentPrimerRederiveFree, "task_get with no id") {
+		t.Errorf("a Codex SubAgent is given primer.rederive:\n%s", got)
+	}
+	if got := compose(subJob.sessionShape(testOrbitExe), claudeCodeProfile).MCP; has(got, agentPrimerRederive, agentPrimerRederiveFree, "task_get with no id") {
+		t.Errorf("a Claude SubAgent initialize is given primer.rederive:\n%s", got)
+	}
 
 	check := system(job(func(j *ClaimedSession) { j.Agent.ScheduledCheckOnly = true }))
 	if has(check, projects...) || has(check, "Commit each logical step", orbitEvidenceFileInstructions, orbitProgressInstructions, orbitHandoffInstructions) {
 		t.Errorf("a check-only run is given a write instruction it cannot use:\n%s", check)
 	}
 
-	free := system(job(func(j *ClaimedSession) { j.TaskID = "" }))
+	freeJob := job(func(j *ClaimedSession) { j.TaskID = "" })
+	free := system(freeJob)
 	if has(free, orbitProgressInstructions) {
 		t.Error("a session that runs no task is given the progress text")
 	}
 	// The evidence paragraph also says how file_upload hands a file over, which a reply in any session needs (I4).
 	if !has(free, orbitEvidenceFileInstructions) {
 		t.Error("a session that runs no task is not given the evidence paragraph")
+	}
+	// A session with no current task (ORBIT_TASK_ID unset) gets the re-read rule without the task_get-with-no-id clause.
+	if got := compose(freeJob.sessionShape(testOrbitExe), codexProfile).System; !has(got, agentPrimerRederiveFree) || has(got, "task_get with no id") {
+		t.Errorf("a free Codex session should get agentPrimerRederiveFree without task_get with no id:\n%s", got)
+	}
+	if got := compose(freeJob.sessionShape(testOrbitExe), claudeCodeProfile).MCP; !has(got, agentPrimerRederiveFree) || has(got, "task_get with no id") {
+		t.Errorf("a free Claude session initialize should get agentPrimerRederiveFree without task_get with no id:\n%s", got)
+	}
+	taskJob := job(func(*ClaimedSession) {})
+	if got := compose(taskJob.sessionShape(testOrbitExe), codexProfile).System; !has(got, agentPrimerRederive) {
+		t.Errorf("a task Codex session lost agentPrimerRederive:\n%s", got)
+	}
+	if got := compose(taskJob.sessionShape(testOrbitExe), claudeCodeProfile).MCP; !has(got, agentPrimerRederive) {
+		t.Errorf("a task Claude session initialize lost agentPrimerRederive:\n%s", got)
 	}
 
 	orch := system(job(func(j *ClaimedSession) { j.AllowOrchestration = true }))

@@ -242,12 +242,12 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
 - **设置**（`settings` jsonb，缺省的键按默认值读）：
   - `push`，默认开（owner 2026-09-25 拍板：推送默认开，每个 space 可以关）；
   - `autoAcceptReinforce`，默认开：非 owner 的 reinforce 立即生效；关掉后进 Review；
-  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `tiered`**（判据 7 的默认）；**阶段 1 就有的
+  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `automatic`**（默认）；**阶段 1 就有的
     space 设置里没有这个键，读作 `manual`**，不回填——在客户端（判据 8）能显示和切换模式之前，已有的 space 若开始直接
     应用 agent 的提议，就是 owner 看不见、也撤不回的行为变化。只能经 owner 门（JWT）的 `PATCH /api/wiki/spaces/:id` 切换，
     带会话头的请求一律 `WIKI_OWNER_CHANNEL_ONLY`；
-  - `automaticSpotChecks`，默认关：Automatic 是否给 owner 发抽检卡；打开后按每 200 条抽 1 条（§7.4）。和 `reviewMode`
-    一样只能经 owner 门修改，带会话头一律 `WIKI_OWNER_CHANNEL_ONLY`；Tiered 的抽检不看它；
+  - `automaticSpotChecks`（已并入 `reviewMode = automatic`，2026-12-21 废弃）：不再作为独立开关；Automatic
+    总是按每 200 条抽 1 条供维护后台自查，不进 owner 的 Review 队列或 `pendingOps`。请求携带时由白名单丢弃；
   - `reviewModeChangedAt` / `reviewModeChangedBy`（`owner`、`spot_checks` 或 `verification`）：服务端写，记录模式最近一次
     在何时、被谁改——`verification` 是核实拒绝率超阈值把 Automatic 退回 Tiered；
   - `chat`（wiki 聊天，2026-11-06，§28.2）：`{ workspaceId }`，默认 `null`。这个 space 的聊天跑在哪个 workspace：第一次聊天时 owner
@@ -586,9 +586,10 @@ Confirm 时，模式对它生效过、还没人答的 op 变 `accepted`（§7.5�
   写的、owner 确认过的条目（trust 是 owner / confirmed，或有任何一版由 owner 写）一律待审；单个变更集经模式直接改动的条目数
   超过开始时 active 条目的 10% 就熔断，越线的 op 拒 `WIKI_QUOTA`（active 少于 100 条时不熔断，让空 space 能写入第一批）；
   每个变更集最多 30 个 op（`limits.opsPerChangeset`）。
-- **抽检**（按事实，不用时钟）：Tiered 直接生效的 op 每 10 个抽 1 个进 Review；Automatic 默认不抽，owner 打开
-  `automaticSpotChecks` 后按结论生效的 op 每 200 个抽 1 个。位置由 space 与块号的哈希决定，重放抽到同一个。
-  抽检卡记 `pending` + `spot_check`，是 Review 里的卡片，但**不占 30 条待审名额**（判据 7 第 3 版：名额只留给需要 owner
+- **抽检**（按事实，不用时钟）：Tiered 直接生效的 op 每 10 个抽 1 个进 Review；Automatic 并入了抽检（不再有独立
+  `automaticSpotChecks` 开关），按结论生效的 op 每 200 个抽 1 个供维护在后台自查处理，不进 owner 的 Review、不计入 `pendingOps`
+  与 `toReview`。位置由 space 与块号的哈希决定，重放抽到同一个。
+  抽检卡记 `pending` + `spot_check`，在 Tiered 下是 Review 里的卡片，但**不占 30 条待审名额**（判据 7 第 3 版：名额只留给需要 owner
   决定的条目），所以队列满时既不拒绝已生效的 op，也不跳过抽检。最近 10 张已答的抽检卡
   （只算模式最近一次变更之后记录的）里被拒超过 30% 时，同一事务把 space 改回 `manual`（对模式做 compare-and-set），
   提交后给 owner 推一次通知；已经是 Manual 的 space 不会再切、也不会再通知。
@@ -834,7 +835,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 | `WIKI_QUOTA` | 429 | op | 超过每个变更集 30 个；或这个 op 要等 owner、且超过每轮或每会话的待审配额；或审阅模式会直接应用它、但变更集会越过熔断线 |
 | `WIKI_REVIEW_QUEUE_FULL` | 429 | op | 这个 op 要进 Review，而 space 已有 30 个等 owner 决定的待审 op（抽检卡、等核实的不计） |
 | `WIKI_PROBE_REFUSED` | 422 | op | 标题或正文像工具探针（test / probe / TEST_WRITE_CHECK）；消息里说明工具正常、不要重试 |
-| `WIKI_OWNER_CHANNEL_ONLY` | 403 | 请求 | decide、整次撤回、逐条 Reject、切换审阅模式或改 `automaticSpotChecks` 带了会话头，不论会话是什么角色 |
+| `WIKI_OWNER_CHANNEL_ONLY` | 403 | 请求 | decide、整次撤回、逐条 Reject 或切换审阅模式带了会话头，不论会话是什么角色 |
 | `WIKI_SESSION_EXCLUDED` | 403 | 请求 | **本契约补**：调用会话是 verifier、foreman 或判断会话。知识不能当证据，这些会话不读也不提议 |
 | `WIKI_IDEMPOTENCY_KEY_REUSED` | 409 | 请求 | **本契约补**：用过的幂等键配了不同的请求 |
 
@@ -3671,7 +3672,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 - **地址**带 `?chat=<session>`：翻页不关，刷新还在。**输入框**就是 session 页的 composer，同一个组件（效果图 43 ②④⑤）：附件行（页面与选区在前，28.4，
   然后是图片与文件，各带 ×）、输入框、工具栏（`+`、模式、模型与思考强度、用量、发送与 Stop）、斜杠菜单，运行中照 session 页插话或排队。新聊天的模型、
   思考强度、速度与模式随建聊天发出，之后照 session 页改会话配置。换 provider 与账号只在完整会话页。
-- **归属**：一场聊天属于一个 space，换 space 看到的是那个 space 的聊天；它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。
+- **归属**：一场聊天属于一个 space，换 space 看到的是那个 space 的聊天；它不进 workspace 的会话列表（Open、Completed、All、Trash、侧栏计数都不算它），只在 wiki 旁的聊天列表里；按 id 打开时页头有来处标签 `From Wiki`。
 - **宽度**（设计 §4.1，做面板时按真页面校准）：
 
 | 窗口宽 | 面板 | 目录栏 |

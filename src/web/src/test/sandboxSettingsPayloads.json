@@ -16,6 +16,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxes": [
@@ -526,6 +527,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxesStopping": [
@@ -1084,6 +1086,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "emptyUsage": {

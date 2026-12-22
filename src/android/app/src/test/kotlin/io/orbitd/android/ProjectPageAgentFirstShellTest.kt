@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.projects.CoordinatorChange
 import io.orbitd.android.projects.ProjectPage
+import io.orbitd.android.projects.ProjectGraphLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -142,6 +143,9 @@ class ProjectPageAgentFirstShellTest {
             assertTrue("task graph above acceptance criteria", top(hasText("Task graph")) < top(hasTestTag("project-criteria")))
         }
         shot("android-running-plan-criteria")
+        scrollTo("project-graph")
+        compose.onNodeWithText("Task graph").assertExists()
+        compose.onNodeWithText(ProjectGraphLayout.empty).assertDoesNotExist()
 
         scrollTo("project-details-nav")
         compose.onNodeWithTag("details-link:tasks").assertExists()
@@ -201,6 +205,27 @@ class ProjectPageAgentFirstShellTest {
         compose.onNodeWithText("Record as cancelled…").assertExists()
         compose.onNodeWithText("Delete project…").assertExists()
         shot("android-unstarted-menu")
+    }
+
+    @Test fun projectWithNoTasksDrawsTheEmptyTaskGraphBeforeAcceptanceCriteria() {
+        ProjectShell.projectTaskCount = 0
+        ProjectShell.panorama = """{"buckets":{"running":0,"ready":0,"blocked":0,"done":0,"failed":0,"cancelled":0},"shape":{"taskCount":0,"edgeCount":0,"ratio":0,"maxDepth":0,"form":"mesh"}}"""
+        ProjectShell.plan = """{"marks":[],"edges":[],"taskCount":0,"folded":false,"truncated":false,"limits":{"maxTasks":1000,"maxMarks":1000}}"""
+        ProjectShell.criteria = """[{"id":"c1","ordinal":1,"text":"A Codex session moves between two machines and continues the same thread","satisfied":false}]"""
+        ProjectShell.tasks = "[]"
+        ProjectShell.readyQueue = """{"readyCount":0,"queuedCount":0,"runningCount":0,"pausedCount":0,"items":[]}"""
+        openProjectPage()
+        await { exists(hasTestTag("project-open-items-calm")) }
+        shot("android-no-tasks-top")
+
+        scrollTo("project-graph-empty")
+        compose.onNodeWithTag("project-graph-empty").assertTextEquals("No tasks to draw yet")
+        compose.onNodeWithTag("project-graph").assertDoesNotExist()
+        val head = top(hasText("Task graph"))
+        val empty = top(hasTestTag("project-graph-empty"))
+        assertTrue("empty state under its section head", head < empty)
+        assertTrue("task graph above acceptance criteria", empty < top(hasText("Acceptance criteria")))
+        shot("android-no-tasks-graph")
     }
 
     @Test fun failedOpenItemsReadSaysCouldntCheckWithRetryAndRecovers() {

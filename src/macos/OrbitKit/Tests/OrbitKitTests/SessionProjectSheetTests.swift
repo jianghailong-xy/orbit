@@ -160,6 +160,16 @@ final class SessionProjectSheetTests: XCTestCase {
                        "approval-a1", "a pending approval, as the transcript draws it")
     }
 
+    /// A landing card is drawn under its own `landing_submit_candidate` call, so that call's row is the card's.
+    func testTheConversationOpensAtALandingCardThatIsWaiting() {
+        func call(_ id: String) -> TranscriptItem {
+            .toolCall(ToolCard(id: id, name: "mcp__orbit__landing_submit_candidate", input: .object([:]), result: nil, status: .ok))
+        }
+        XCTAssertEqual(SessionProjectSheet.waitingCardRowID(
+            rows: [.item(call("declined")), .item(call("waiting")), .bottom],
+            openCards: [BelowRow(rowID: "waiting", isQuestion: false, glyph: .merge)]), "waiting")
+    }
+
     /// A card read before the page it belongs in is not drawn yet (`TranscriptRows.build` drops one it
     /// cannot place): the request waits for the row rather than aiming at nothing.
     func testNothingIsAimedAtUntilTheWaitingCardIsDrawn() {
@@ -389,6 +399,12 @@ final class SessionProjectSheetTests: XCTestCase {
         XCTAssertNil(
             SessionProjectSheet.columnFollowingSelection(current: nil, session: sameMember,
                                                          fallbackAgentID: "w1", view: .open))
+
+        // When no column is open, the project's coordinator brings it back (left for a plain session, then returned).
+        XCTAssertEqual(
+            SessionProjectSheet.columnFollowingSelection(current: nil, session: session("C1", project: "p1", role: .coordinator),
+                                                         fallbackAgentID: "w1", view: .open),
+            p1)
     }
 
     func testWidenedWindowFrameGrowsByTheShortfallSoTheColumnDocks() {

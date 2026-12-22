@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -21,10 +22,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.AttachmentActions
 import io.orbitd.android.attachments.ImageViewer
 import io.orbitd.android.attachments.ImageViewerPage
+import io.orbitd.android.attachments.upright
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
@@ -32,23 +35,29 @@ import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.AttachmentFolder
 import io.orbitd.android.core.net.attachmentFolder
 import io.orbitd.android.navigation.*
+import io.orbitd.android.reader.ImageSizes
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import java.net.URI
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/** Decodes image bytes into a display bitmap bounded to 1440 × 2560 px. */
+/** Decodes image bytes into a display bitmap bounded to 1440 × 2560 px, turned upright as its EXIF says: the way the
+ * viewer draws it, and the way the server measures the size a transcript image reserves. */
 internal fun decodeTranscriptBitmap(bytes: ByteArray): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     require(bounds.outWidth > 0 && bounds.outHeight > 0)
     var sample = 1
     while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?: error("Unreadable image")
+    val orientation = try {
+        ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } catch (_: IOException) { ExifInterface.ORIENTATION_NORMAL } // E.g. GIF has no EXIF.
+    return upright(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: error("Unreadable image"), orientation)
 }
 
 /**
@@ -156,7 +165,9 @@ data class FetchedResource(val bytes: ByteArray, val mime: String? = null, val f
 class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sessionId: String? = null,
     val available: () -> Boolean = { true }, val metadata: (String) -> Pair<String, String>? = { null },
     val images: () -> List<String> = { emptyList() }, val guestSessionId: String? = null,
-    val imageCache: ReaderImageCache = ReaderImageCache()) {
+    val imageCache: ReaderImageCache = ReaderImageCache(),
+    /** The upright pixel size the session's events state for a picture's source, when they state one (`ImageSizes`). */
+    val imageSize: (String) -> IntSize? = { null }) {
     /** Reads of the folder route in flight or answered, by attachment id. A bundle's files never
      * change once it is made, so an answered read is kept for the page's life; a failed one is
      * forgotten, so the next link to it asks again (web's `readFolderOnce`). */
@@ -257,7 +268,12 @@ internal fun resourceRequest(source: String, sessionId: String?, guestSessionId:
         val path = if (guestSessionId != null) listOf("guest-sessions", guestSessionId, "attachments", id) else listOf("attachments", id)
         return ApiRequest(path, maxResponseBytes = 25L * 1024 * 1024)
     }
-    val path = source.replace(Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$"), "")
+    val rawPath = if (source.startsWith("file://", ignoreCase = true)) {
+        runCatching { URI(source).path }.getOrNull() ?: return null
+    } else {
+        source
+    }
+    val path = rawPath.replace(Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$"), "")
     val match = Regex("^/(?:root|home/[^/]+|Users/[^/]+)/\\.orbit/(?:uploads|worktrees)/([^/]+)/(.+)$").matchEntire(path) ?: return null
     if (!ObjectId.same(match.groupValues[1], sessionId) || match.groupValues[2].split('/').any { it == ".." }) return null
     return ApiRequest(listOf("sessions", sessionId!!, "artifacts"), query = listOf("path" to path), maxResponseBytes = 25L * 1024 * 1024)
@@ -347,22 +363,23 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
             }
         }
     }
-    // Fixed placeholder bounds prevent a late decode from displacing the reader's anchor: a sent image holds its cap's
-    // height while it loads, and a prose image holds iOS `MarkdownImageView.placeholder`'s 200 × 140 dp tile.
+    // Fixed placeholder bounds prevent a late decode from displacing the reader's anchor. A picture whose size the events
+    // state holds the very box it will be drawn in, fitted from that size both while it loads and once it has; any other
+    // sent image holds its cap's height, and a prose image iOS `MarkdownImageView.placeholder`'s 200 × 140 dp tile.
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(if (inBubble) 10.dp else 8.dp)
     val bitmap = loaded
     val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     val gone = expired
+    val fit = if (square) null else (resources?.imageSize(source) ?: bitmap?.let { IntSize(it.width, it.height) })
+        ?.let { ImageSizes.fit(it.width, it.height, inBubble) }
+    val placeholderFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val bounds = when {
         square -> Modifier.size(squareSizeDp.dp)
-        bitmap != null && inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
-        bitmap != null -> {
-            val k = minOf(300f / bitmap.width, 460f / bitmap.height, 1f)
-            Modifier.widthIn(max = (bitmap.width * k).dp).heightIn(max = (bitmap.height * k).dp)
-        }
+        bitmap != null && fit != null -> Modifier.widthIn(max = fit.width).heightIn(max = fit.height)
         gone != null || failed -> Modifier
+        fit != null -> Modifier.widthIn(max = fit.width).heightIn(max = fit.height)
         inBubble -> Modifier.size(200.dp, 360.dp)
-        else -> Modifier.size(200.dp, 140.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        else -> Modifier.size(200.dp, 140.dp).clip(shape).background(placeholderFill)
     }
     val borderAlpha = if (inBubble) 0.12f else 0.08f
     Box(bounds, contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -370,7 +387,7 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
             bitmap != null && imageBitmap != null -> Image(
                 imageBitmap,
                 alt.ifBlank { "Image" },
-                (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height))
+                (fit?.let { Modifier.aspectRatio(it.width / it.height) } ?: Modifier.fillMaxSize())
                     .then(
                         if (inBubble) Modifier.shadow(
                             2.dp,
@@ -391,6 +408,13 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
                 (if (square) Modifier.size(squareSizeDp.dp) else Modifier.size(120.dp, 90.dp)).testTag("attachment-expired"),
             )
             failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
+            // The same ratio in the same bounds as the loaded picture's, so the two measure alike.
+            fit != null -> Box(
+                Modifier.aspectRatio(fit.width / fit.height)
+                    .then(if (inBubble) Modifier else Modifier.clip(shape).background(placeholderFill))
+                    .testTag("transcript-image-placeholder"),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) { CircularProgressIndicator() }
             else -> CircularProgressIndicator()
         }
     }

@@ -13,11 +13,13 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { PrismaClient } from '@prisma/client';
 
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
-import { createSandboxRuntime, SANDBOX_RUNTIME, SandboxWorkerHost } from './sandbox-worker';
+import type { SandboxLifecycle } from './sandbox-lifecycle';
+import { createSandboxRuntime, SANDBOX_RUNTIME, SandboxWorker, SandboxWorkerHost } from './sandbox-worker';
 
 test('after a start, the first readiness canary waits for the server to listen, and passes', async () => {
   const profile = testManagedRunnerProfile({ sandbox: true });
@@ -70,4 +72,27 @@ test('after a start, the first readiness canary waits for the server to listen, 
   } finally {
     await app.close();
   }
+});
+
+test('a pass is one timed tick, its items the sandboxes with a step due', async () => {
+  resetBackgroundLoopMetrics();
+  const ticks = () => {
+    const { count, items, failed } = loopTicks('sandbox_worker');
+    return { count, items, failed };
+  };
+  const stepped: string[] = [];
+  const lifecycle = {
+    purgeExpired: async () => undefined,
+    queuePass: async () => undefined,
+    due: async () => ['s-1', 's-2'],
+    advance: async (id: string) => void stepped.push(id),
+  };
+  const worker = new SandboxWorker(lifecycle as unknown as SandboxLifecycle, 60_000, { error: () => undefined });
+  await worker.drain();
+  assert.deepEqual(stepped, ['s-1', 's-2']);
+  assert.deepEqual(ticks(), { count: 1, items: 2, failed: 0 });
+
+  lifecycle.purgeExpired = async () => { throw new Error('the database went away'); };
+  await worker.drain();
+  assert.deepEqual(ticks(), { count: 2, items: 4, failed: 1 }, 'a purge that failed, after which the pass went on');
 });

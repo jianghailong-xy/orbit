@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline File References — Aligning with Task Citations</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: #f5f6f8;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans CJK SC", sans-serif;
+    color: #1f2329;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .board {
+    width: 1760px;
+    padding: 36px 48px 44px;
+    background: #f5f6f8;
+  }
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 32px;
+    margin-bottom: 28px;
+  }
+  h1 {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #1f2329;
+    margin-bottom: 8px;
+  }
+  .lede {
+    font-size: 15px;
+    line-height: 1.6;
+    color: #555c66;
+    max-width: 1120px;
+  }
+  .lede code {
+    font-family: "Noto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.88em;
+    background: #e6e8ee;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #1f2329;
+  }
+
+  /* Reference pill box on top-right */
+  .ref-card {
+    flex: none;
+    width: 500px;
+    background: #fff;
+    border: 1px solid #dcdfe6;
+    border-radius: 12px;
+    padding: 14px 18px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  }
+  .ref-card-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #646a73;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ref-card-title span.commit {
+    font-family: "Noto Mono", monospace;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #8f959e;
+  }
+  .ref-sample {
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: #1f2329;
+  }
+
+  h2.sec {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1f2329;
+    margin: 28px 0 16px;
+    padding-top: 20px;
+    border-top: 1px solid #dcdfe6;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2.sec:first-of-type {
+    margin-top: 0;
+  }
+  .sec-sub {
+    font-size: 13.5px;
+    font-weight: 400;
+    color: #646a73;
+  }
+
+  .row {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+  }
+  .col {
+    flex: 1;
+    min-width: 0;
+  }
+  .col-fixed {
+    flex: none;
+    width: 390px;
+  }
+
+  .fh {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1f2329;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    color: #fff;
+    letter-spacing: 0.02em;
+  }
+  .badge.now { background: #737984; }
+  .badge.rec { background: #1a7f37; }
+  .badge.alt { background: #3370ff; }
+  .badge.dark { background: #2c2c30; }
+
+  /* iPhone frame (390pt logical width) */
+  .phone {
+    width: 390px;
+    background: #ffffff;
+    border-radius: 26px;
+    padding: 18px 18px 22px;
+    box-shadow: 0 0 0 1px #d4d7de, 0 12px 32px rgba(15, 23, 42, 0.08);
+  }
+  .phone.rec-frame {
+    box-shadow: 0 0 0 2.5px #1a7f37, 0 12px 32px rgba(26, 127, 55, 0.12);
+  }
+  .phone.dark {
+    background: #1c1c1e;
+    color: #c9ced5;
+    box-shadow: 0 0 0 1px #343438, 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .thought {
+    font-size: 13px;
+    color: #8f959e;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .phone.dark .thought { color: #8e8e93; }
+
+  .prose {
+    font-size: 15.5px;
+    line-height: 1.66;
+    color: #1f2329;
+    word-break: break-word;
+  }
+  .phone.dark .prose { color: #c9ced5; }
+  .prose p { margin-bottom: 12px; }
+  .prose h3 {
+    font-size: 16.5px;
+    font-weight: 600;
+    margin: 14px 0 8px;
+    color: #1f2329;
+  }
+  .phone.dark .prose h3 { color: #e5e7eb; }
+
+  .prose ul {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 10px;
+  }
+  .prose li {
+    position: relative;
+    padding-left: 16px;
+    margin-bottom: 8px;
+  }
+  .prose li::before {
+    content: "•";
+    position: absolute;
+    left: 2px;
+    top: 0;
+    color: rgba(31, 35, 41, 0.65);
+  }
+  .phone.dark .prose li::before {
+    color: rgba(201, 206, 213, 0.65);
+  }
+
+  /* Inline code chip (kept across all options so code vs file stays distinct) */
+  .ic {
+    font-family: "Noto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.86em;
+    background: #f7f8fa;
+    border: 0.75px solid #dee0e3;
+    border-radius: 4px;
+    padding: 1px 4.5px;
+    color: #1f2329;
+  }
+  .phone.dark .ic {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: #343438;
+    color: #d4d8df;
+  }
+
+  /* TODAY: Bordered paperclip pill (reproducing photo.png including broken wrap!) */
+  .f-today {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.88em;
+    font-weight: 500;
+    color: #1f2329;
+    background: #ffffff;
+    border: 0.75px solid #dee0e3;
+    border-radius: 6px;
+    padding: 0.5px 5.5px;
+    line-height: 1.45;
+    vertical-align: baseline;
+  }
+  .f-today-split-icon {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.88em;
+    background: #ffffff;
+    border: 0.75px solid #e5484d;
+    box-shadow: 0 0 0 2px rgba(229, 72, 77, 0.16);
+    border-radius: 6px;
+    padding: 0.5px 4.5px;
+    line-height: 1.45;
+    vertical-align: baseline;
+  }
+  .f-today-split-text {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.88em;
+    font-weight: 500;
+    color: #1f2329;
+    background: #ffffff;
+    border: 0.75px solid #e5484d;
+    box-shadow: 0 0 0 2px rgba(229, 72, 77, 0.16);
+    border-radius: 6px;
+    padding: 0.5px 5.5px;
+    line-height: 1.45;
+    vertical-align: baseline;
+  }
+
+  /* Inline SVG icons */
+  .ico {
+    display: inline-block;
+    width: 0.92em;
+    height: 0.92em;
+    vertical-align: -0.13em;
+    flex: none;
+  }
+
+  /* Reference task citation (Web commit 023f576779) */
+  .md-ref {
+    color: #3370ff;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .md-ref .ico {
+    margin-right: 3px;
+    color: #3370ff;
+  }
+
+  /* OPTION A (Recommended): No pill — File/doc icon + brand blue text, non-breaking */
+  .f-opt-a {
+    color: #3370ff;
+    font-weight: 450;
+    white-space: nowrap;
+  }
+  .f-opt-a .ico {
+    margin-right: 2.5px;
+    color: #3370ff;
+    opacity: 0.88;
+  }
+  .phone.dark .f-opt-a,
+  .phone.dark .f-opt-a .ico {
+    color: #5b8cff;
+  }
+
+  /* OPTION B: No pill — Paperclip icon + brand blue text, non-breaking */
+  .f-opt-b {
+    color: #3370ff;
+    font-weight: 450;
+    white-space: nowrap;
+  }
+  .f-opt-b .ico {
+    margin-right: 2.5px;
+    color: #3370ff;
+    opacity: 0.88;
+  }
+
+  /* OPTION C: No pill — File icon (blue) + primary body ink (dark) */
+  .f-opt-c {
+    color: #1f2329;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .f-opt-c .ico {
+    margin-right: 2.5px;
+    color: #3370ff;
+    opacity: 0.88;
+  }
+
+  /* Muted / unreachable local path (no pill) */
+  .f-muted {
+    color: #646a73;
+    white-space: nowrap;
+  }
+  .f-muted .ico {
+    margin-right: 2.5px;
+    color: #8f959e;
+  }
+  .phone.dark .f-muted { color: #8e949e; }
+  .phone.dark .f-muted .ico { color: #7a808a; }
+
+  /* Open in right preview panel (Web / macOS active state) */
+  .f-open {
+    color: #3370ff;
+    font-weight: 500;
+    background: #eaf1ff;
+    border-radius: 4px;
+    padding: 0.5px 4px;
+    margin: 0 -2px;
+    white-space: nowrap;
+  }
+  .f-open .ico {
+    margin-right: 2.5px;
+    color: #3370ff;
+  }
+
+  .cap {
+    margin-top: 12px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #4b525c;
+    width: 390px;
+  }
+  .cap strong { color: #1f2329; }
+  .cap .bad { color: #c92a2a; font-weight: 600; }
+  .cap .good { color: #1a7f37; font-weight: 600; }
+
+  /* Section 2 panels */
+  .panel {
+    background: #fff;
+    border: 1px solid #dcdfe6;
+    border-radius: 14px;
+    padding: 20px 22px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+  .panel h3 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    color: #1f2329;
+  }
+
+  .state-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .state-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eceef2;
+    font-size: 14px;
+  }
+  .state-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .state-label {
+    color: #646a73;
+    font-size: 12.5px;
+    width: 170px;
+    flex: none;
+  }
+  .state-demo {
+    flex: 1;
+    font-size: 14.5px;
+    color: #1f2329;
+  }
+  .state-note {
+    font-size: 12px;
+    color: #8f959e;
+    text-align: right;
+    width: 165px;
+    flex: none;
+  }
+
+  /* Standalone file card stays unchanged */
+  .standalone-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    background: #fff;
+    border: 1px solid rgba(51, 112, 255, 0.25);
+    border-radius: 9px;
+    font-size: 13px;
+    color: #1f2329;
+    min-width: 220px;
+  }
+  .standalone-card .sub {
+    font-size: 11px;
+    color: #8f959e;
+  }
+  .standalone-card .chev {
+    margin-left: auto;
+    color: #8f959e;
+    font-size: 12px;
+  }
+
+  /* Desktop Web / macOS preview */
+  .desktop-preview {
+    background: #fff;
+    border: 1px solid #dcdfe6;
+    border-radius: 14px;
+    padding: 20px 24px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+  .desktop-preview .prose {
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .desktop-preview .prose p { margin-bottom: 10px; }
+
+  /* Parity table */
+  table.parity {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #dcdfe6;
+  }
+  table.parity th, table.parity td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid #eceef2;
+    vertical-align: top;
+    line-height: 1.5;
+  }
+  table.parity th {
+    background: #f0f2f5;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #555c66;
+  }
+  table.parity tr:last-child td { border-bottom: none; }
+  .mono {
+    font-family: "Noto Mono", ui-monospace, monospace;
+    font-size: 12px;
+    color: #4b525c;
+  }
+</style>
+</head>
+<body>
+
+<!-- Reusable SVG sprite -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.25 1.75h5.2L12.75 5v9.25a.75.75 0 0 1-.75.75H4.25a.75.75 0 0 1-.75-.75V2.5a.75.75 0 0 1 .75-.75Z"/>
+    <path d="M9.25 1.9V5.25h3.35"/>
+    <path d="M5.75 8.5h4.5M5.75 11h3.2"/>
+  </symbol>
+  <symbol id="ico-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11.6 4.7 6.3 10a1.85 1.85 0 1 0 2.62 2.62l5.3-5.3a3.35 3.35 0 0 0-4.74-4.74l-5.6 5.6a4.85 4.85 0 0 0 6.86 6.86l4.4-4.4"/>
+  </symbol>
+  <symbol id="ico-task" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2" width="12" height="12" rx="2.5"/>
+    <path d="M5.2 8.2 7.2 10.2 11 6"/>
+  </symbol>
+  <symbol id="ico-session" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 3.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H6.5L3.2 14v-2.5H4a1.5 1.5 0 0 1-1.5-1.5Z"/>
+  </symbol>
+  <symbol id="ico-project" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+    <path d="M2 6h12M6.5 6v7.5"/>
+  </symbol>
+</svg>
+
+<div class="board">
+  <div class="header">
+    <div>
+      <h1>Inline File References — Aligning with Task Citations</h1>
+      <p class="lede">
+        Today, inline file links in replies (<code>[LoginPage.tsx](file:///...)</code>) render as heavy bordered paperclip pills that compete with inline <code>code</code> chips — and because the icon and name are joined by a breakable thin space (<code>U+2009</code>), the paperclip orphans at line ends (<code>[📎</code> / <code>homeSeo.ts]</code>). Following Web's recent task-citation update (<code>023f576779</code>: <em>icon + blue text, no pill</em>), this board compares Today against three pill-free options.
+      </p>
+    </div>
+    <div class="ref-card">
+      <div class="ref-card-title">
+        <span>Reference: Task &amp; Object Citations</span>
+        <span class="commit">Web 023f576779</span>
+      </div>
+      <div class="ref-sample">
+        已重新启动 <span class="md-ref"><svg class="ico"><use href="#ico-task"/></svg>T3b 放开池 slug 的写入口</span>，会话 <span class="md-ref"><svg class="ico"><use href="#ico-session"/></svg>执行任务：T3b</span> 正在运行，归属 <span class="md-ref"><svg class="ico"><use href="#ico-project"/></svg>Orbit Cloud</span>。
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: 4-column iPhone comparison -->
+  <h2 class="sec">1. iPhone Transcript Comparison <span class="sec-sub">Exact reply from your screenshot at 390pt width</span></h2>
+  <div class="row">
+
+    <!-- TODAY -->
+    <div class="col-fixed">
+      <div class="fh"><span class="badge now">TODAY</span> Bordered paperclip pills</div>
+      <div class="phone">
+        <div class="thought">Thought for 4s, ran 1 shell command ›</div>
+        <div class="prose">
+          <p>已移除 Web 端及 <span class="ic">orbitd.io</span> 公开资源中残留的 MIT / open-source 文案并提交（<span class="ic">0442e3d420</span>），同时完成了全仓排查。</p>
+          <h3>已修改并验证（Web 端及公开页面）</h3>
+          <ul>
+            <li>
+              <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>LoginPage.tsx</span> &amp; <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>DownloadPage.tsx</span>：将页脚的 <span class="ic">Orbit is open source under the MIT licence.</span> 改为 <span class="ic">Orbit</span>，保持一致。
+            </li>
+            <li>
+              <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>llms.txt</span>（以及 <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>L39</span>）：移除 <span class="ic">open-source (MIT)</span> 描述。
+            </li>
+            <li>
+              <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>homeSeo.test.ts</span> &amp; <span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>DownloadPage.test.tsx</span>：更新并补充断言。
+            </li>
+          </ul>
+          <h3>全仓其他位置排查结果</h3>
+          <ul>
+            <li>
+              Web 其他页面：<span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>HomePage.tsx</span>、<span class="f-today-split-icon"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg></span><br>
+              <span class="f-today-split-text">homeSeo.ts</span>、<span class="f-today"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg>PrivacyPage.tsx</span>、<span class="f-today-split-icon"><svg class="ico" style="color:#3370ff"><use href="#ico-clip"/></svg></span><br>
+              <span class="f-today-split-text">HelpLayout.tsx</span> 及 <span class="ic">docs/help/</span> 全部帮助文档。
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p class="cap">
+        <span class="bad">Issues:</span> Every file adds a white bordered box alongside gray code boxes (visually noisy), and <code>U+2009</code> lets the icon wrap onto its own broken pill (highlighted in red).
+      </p>
+    </div>
+
+    <!-- OPTION A (Recommended) -->
+    <div class="col-fixed">
+      <div class="fh"><span class="badge rec">OPTION A · RECOMMENDED</span> File icon + blue text</div>
+      <div class="phone rec-frame">
+        <div class="thought">Thought for 4s, ran 1 shell command ›</div>
+        <div class="prose">
+          <p>已移除 Web 端及 <span class="ic">orbitd.io</span> 公开资源中残留的 MIT / open-source 文案并提交（<span class="ic">0442e3d420</span>），同时完成了全仓排查。</p>
+          <h3>已修改并验证（Web 端及公开页面）</h3>
+          <ul>
+            <li>
+              <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span> &amp; <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.tsx</span>：将页脚的 <span class="ic">Orbit is open source under the MIT licence.</span> 改为 <span class="ic">Orbit</span>，保持一致。
+            </li>
+            <li>
+              <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>llms.txt</span>（以及 <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>L39</span>）：移除 <span class="ic">open-source (MIT)</span> 描述。
+            </li>
+            <li>
+              <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>homeSeo.test.ts</span> &amp; <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.test.tsx</span>：更新并补充断言。
+            </li>
+          </ul>
+          <h3>全仓其他位置排查结果</h3>
+          <ul>
+            <li>
+              Web 其他页面：<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>HomePage.tsx</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>homeSeo.ts</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>PrivacyPage.tsx</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>HelpLayout.tsx</span> 及 <span class="ic">docs/help/</span> 全部帮助文档。
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p class="cap">
+        <span class="good">Direct parity with task citations:</span> No box, <code>doc</code> / <code>FileOutlined</code> icon + brand blue link, non-breaking joiner (<code>U+202F</code>) keeps icon glued to filename. Clearly separates clickable files from inline <code>code</code> chips.
+      </p>
+    </div>
+
+    <!-- OPTION B -->
+    <div class="col-fixed">
+      <div class="fh"><span class="badge alt">OPTION B</span> Paperclip icon + blue text</div>
+      <div class="phone">
+        <div class="thought">Thought for 4s, ran 1 shell command ›</div>
+        <div class="prose">
+          <p>已移除 Web 端及 <span class="ic">orbitd.io</span> 公开资源中残留的 MIT / open-source 文案并提交（<span class="ic">0442e3d420</span>），同时完成了全仓排查。</p>
+          <h3>已修改并验证（Web 端及公开页面）</h3>
+          <ul>
+            <li>
+              <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>LoginPage.tsx</span> &amp; <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>DownloadPage.tsx</span>：将页脚的 <span class="ic">Orbit is open source under the MIT licence.</span> 改为 <span class="ic">Orbit</span>，保持一致。
+            </li>
+            <li>
+              <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>llms.txt</span>（以及 <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>L39</span>）：移除 <span class="ic">open-source (MIT)</span> 描述。
+            </li>
+            <li>
+              <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>homeSeo.test.ts</span> &amp; <span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>DownloadPage.test.tsx</span>：更新并补充断言。
+            </li>
+          </ul>
+          <h3>全仓其他位置排查结果</h3>
+          <ul>
+            <li>
+              Web 其他页面：<span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>HomePage.tsx</span>、<span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>homeSeo.ts</span>、<span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>PrivacyPage.tsx</span>、<span class="f-opt-b"><svg class="ico"><use href="#ico-clip"/></svg>HelpLayout.tsx</span> 及 <span class="ic">docs/help/</span> 全部帮助文档。
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p class="cap">
+        Same clean pill-free rhythm as Option A, keeping the familiar <strong>paperclip</strong> glyph instead of switching to a document icon. (Paperclip reads slightly more "attachment" than "source file".)
+      </p>
+    </div>
+
+    <!-- OPTION C -->
+    <div class="col-fixed">
+      <div class="fh"><span class="badge alt">OPTION C</span> File icon (blue) + body ink</div>
+      <div class="phone">
+        <div class="thought">Thought for 4s, ran 1 shell command ›</div>
+        <div class="prose">
+          <p>已移除 Web 端及 <span class="ic">orbitd.io</span> 公开资源中残留的 MIT / open-source 文案并提交（<span class="ic">0442e3d420</span>），同时完成了全仓排查。</p>
+          <h3>已修改并验证（Web 端及公开页面）</h3>
+          <ul>
+            <li>
+              <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span> &amp; <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.tsx</span>：将页脚的 <span class="ic">Orbit is open source under the MIT licence.</span> 改为 <span class="ic">Orbit</span>，保持一致。
+            </li>
+            <li>
+              <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>llms.txt</span>（以及 <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>L39</span>）：移除 <span class="ic">open-source (MIT)</span> 描述。
+            </li>
+            <li>
+              <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>homeSeo.test.ts</span> &amp; <span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.test.tsx</span>：更新并补充断言。
+            </li>
+          </ul>
+          <h3>全仓其他位置排查结果</h3>
+          <ul>
+            <li>
+              Web 其他页面：<span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>HomePage.tsx</span>、<span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>homeSeo.ts</span>、<span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>PrivacyPage.tsx</span>、<span class="f-opt-c"><svg class="ico"><use href="#ico-doc"/></svg>HelpLayout.tsx</span> 及 <span class="ic">docs/help/</span> 全部帮助文档。
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p class="cap">
+        Calmer when a reply cites 10+ files, keeping body ink and letting the blue icon signal clickability. Tradeoff: diverges from task citations' blue text and feels less obviously tappable on touch.
+      </p>
+    </div>
+
+  </div>
+
+  <!-- SECTION 2: Dark mode + States + Mixed Desktop Preview -->
+  <h2 class="sec">2. Dark Mode, States &amp; Coexistence with Task Citations <span class="sec-sub">Shown with Option A</span></h2>
+  <div class="row">
+
+    <!-- Dark mode iPhone -->
+    <div class="col-fixed">
+      <div class="fh"><span class="badge dark">DARK MODE</span> Option A on iPhone</div>
+      <div class="phone dark">
+        <div class="prose">
+          <p>已完成 <span class="md-ref" style="color:#5b8cff"><svg class="ico" style="color:#5b8cff"><use href="#ico-task"/></svg>Remove MIT copy</span> 并验证：</p>
+          <ul>
+            <li>
+              <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span> &amp; <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.tsx</span>：页脚改为 <span class="ic">Orbit</span>。
+            </li>
+            <li>
+              Web 其他页面：<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>HomePage.tsx</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>homeSeo.ts</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>PrivacyPage.tsx</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>HelpLayout.tsx</span>。
+            </li>
+            <li>
+              本地不可达路径：<span class="f-muted"><svg class="ico"><use href="#ico-doc"/></svg>hosts</span>（非本会话目录，静默展示）。
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- States & Standalone Card preservation -->
+    <div class="col">
+      <div class="panel" style="margin-bottom: 18px;">
+        <h3>Inline File States vs. Standalone File Cards</h3>
+        <div class="state-list">
+          <div class="state-row">
+            <div class="state-label">Inline tappable file</div>
+            <div class="state-demo">Updated <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span> and <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>L39</span>.</div>
+            <div class="state-note">Brand blue, hover underline (Web), tap opens preview</div>
+          </div>
+          <div class="state-row">
+            <div class="state-label">Open in preview panel</div>
+            <div class="state-demo">Viewing <span class="f-open"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span> in side panel.</div>
+            <div class="state-note">Web / macOS active panel highlight (<code>--brand-tint</code>)</div>
+          </div>
+          <div class="state-row">
+            <div class="state-label">Unreachable local path</div>
+            <div class="state-demo">Checked <span class="f-muted"><svg class="ico"><use href="#ico-doc"/></svg>/etc/hosts</span> on runner.</div>
+            <div class="state-note">Muted secondary ink, inert (no pill, no broken tap)</div>
+          </div>
+          <div class="state-row">
+            <div class="state-label">Standalone / attachment</div>
+            <div class="state-demo">
+              <span class="standalone-card">
+                <svg class="ico" style="color:#3370ff;width:16px;height:16px"><use href="#ico-doc"/></svg>
+                <span>
+                  <div style="font-weight:500;line-height:1.25">audit-report.pdf</div>
+                  <div class="sub">Preview file</div>
+                </span>
+                <span class="chev">›</span>
+              </span>
+            </div>
+            <div class="state-note"><strong>Unchanged:</strong> standalone paragraph &amp; user uploads keep cards</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop mixed message -->
+      <div class="desktop-preview">
+        <div class="fh" style="margin-bottom:8px;">Desktop (Web &amp; macOS) — Task + Session + File + Inline Code in One Reply</div>
+        <div class="prose">
+          <p>
+            已按 <span class="md-ref"><svg class="ico"><use href="#ico-task"/></svg>Web public pages: remove MIT copy</span> 的要求完成修改（详见会话 <span class="md-ref"><svg class="ico"><use href="#ico-session"/></svg>mit-cleanup</span>）：改动集中在 <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>LoginPage.tsx</span>、<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>DownloadPage.tsx</span> 与 <span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>llms.txt</span>（<span class="f-opt-a"><svg class="ico"><use href="#ico-doc"/></svg>L39</span>），验证命令 <span class="ic">vitest run src/homeSeo.test.ts</span> 全部通过。
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Client parity summary -->
+    <div class="col" style="max-width: 470px;">
+      <table class="parity">
+        <thead>
+          <tr>
+            <th>Client</th>
+            <th>Today (inline file)</th>
+            <th>Proposed (Option A)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>iOS</strong></td>
+            <td>Bordered white pill + <code>paperclip</code> + breakable <code>U+2009</code> + dark text</td>
+            <td>No pill; <code>doc.text</code> / <code>doc</code> + <code>U+202F</code> + tint blue (muted when unreachable). Also wire checkout-relative paths.</td>
+          </tr>
+          <tr>
+            <td><strong>macOS</strong></td>
+            <td>Bordered white pill (<code>ProseChips</code> &amp; <code>SelectableText</code>) + breakable <code>U+2009</code></td>
+            <td>No pill; SF Symbol + <code>U+202F</code> + <code>orbitBrand</code> blue; subtle tint when open in preview panel.</td>
+          </tr>
+          <tr>
+            <td><strong>Web</strong></td>
+            <td>Inline <code>button.chat-file</code> / <code>.md-image-unavailable</code> bordered pill inside prose</td>
+            <td>Inline <code>.md-file-ref</code> matching <code>.md-reference</code> (<code>FileOutlined</code> + <code>--brand</code>, no pill; <code>is-open</code> tint). Standalone <code>.chat-files</code> cards unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong>Android</strong></td>
+            <td>Bordered pill (<code>FILE_CHIP_TAG</code>) + dark text, no icon</td>
+            <td>No pill; inline file icon + primary link color (matching task citations), non-breaking joiner.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px; font-size:13px; line-height:1.55; color:#555c66; background:#fff; border:1px solid #dcdfe6; border-radius:10px; padding:12px 14px;">
+        <strong>Optional bonus:</strong> Native inline task/session/project citations (<code>orbit-task:</code> etc.) don't yet have Web's <code>023f576779</code> kind icon (and macOS still draws a blue pill around them). We can align those in the same pass if you'd like.
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

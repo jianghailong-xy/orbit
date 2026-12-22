@@ -26,6 +26,16 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
   // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/apply-landing-policy',
+  // The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6): asking a machine to collect, sending what it
+  // collected to the guide's model, and discarding it are the person's own presses. Each also refuses an acting
+  // session, GUIDE_OWNER_CHANNEL_ONLY.
+  'POST /help/ask/:id/checks',
+  'POST /help/ask/:id/checks/:checkId/send',
+  'POST /help/ask/:id/checks/:checkId/discard',
+  // The guide's action cards (design §4.3, §8 Q2): Approve is the only thing that writes a card's setting or re-sends
+  // its message, and Dismiss declines it. Both also refuse an acting session, GUIDE_OWNER_CHANNEL_ONLY.
+  'POST /help/ask/:id/actions/:actionId/approve',
+  'POST /help/ask/:id/actions/:actionId/dismiss',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -69,6 +79,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // session, as pause and resume do.
   'POST /projects/:id/sessions/complete',
   'POST /projects/:id/done-requests/:itemId/decline',
+  'POST /projects/:id/done/decline',
   // These answer what was put to the owner, on a door no agent has: the commitToken that decides a
   // held criteria change, the fuse that stopped a coordinator, the items escalated to the owner.
   'GET /projects/:id/acceptance/criteria-decisions/pending',
@@ -143,8 +154,10 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/undo'),
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/apply'),
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/questions/:questionId'),
-  // The six presses of a chat's card (contract `chat.presses`): the owner's alone, as decide is.
+  // The six presses of a chat's card (contract `chat.presses`), and a plan card's check before an Apply that drops
+  // some of its changes: the owner's alone, as decide is.
   'POST /wiki/chat-drafts/:id/apply',
+  'POST /wiki/chat-drafts/:id/check',
   'POST /wiki/chat-drafts/:id/edit',
   'POST /wiki/chat-drafts/:id/discard',
   'POST /wiki/chat-drafts/:id/undo',

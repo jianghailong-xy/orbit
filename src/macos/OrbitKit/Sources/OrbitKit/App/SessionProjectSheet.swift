@@ -72,13 +72,20 @@ public enum SessionProjectSheet {
     /// - A session in no project (or a landing) closes an open column.
     /// - A member of the same project keeps the current column.
     /// - A member of another project switches the column to that project.
-    /// - When no column is open, a plain selection leaves it closed (project rows and the header
-    ///   button open it explicitly).
+    /// - When no column is open, a project's coordinator brings its project's column back (leaving
+    ///   for a plain session and returning must not lose it); any other selection leaves it closed
+    ///   (project rows and the header button open it explicitly).
     public static func columnFollowingSelection(current: SessionProjectAddress?,
                                                 session: Session?,
                                                 fallbackAgentID: String,
                                                 view: SessionView) -> SessionProjectAddress? {
-        guard let current else { return nil }
+        guard let current else {
+            guard let session, session.projectMembership?.role == .coordinator,
+                  let projectID = projectID(of: session) else { return nil }
+            return SessionProjectAddress(projectID: projectID,
+                                         agentID: session.agent?.id ?? session.agentId ?? fallbackAgentID,
+                                         view: view)
+        }
         // Wait until the session record is known before closing the column on a cold selection.
         guard let session else { return current }
         guard let projectID = projectID(of: session) else { return nil }
@@ -157,7 +164,8 @@ public enum SessionProjectSheet {
     /// The row a conversation opened from such a row lands on: the top of the card waiting on you,
     /// not the transcript's end, so a card taller than the screen shows its header and title. The
     /// first such row the transcript DRAWS (`TranscriptRows.build`): a pending approval, or a
-    /// delivered card that is still open (`ConsoleModel.openBelowRows`). Nil until one is drawn — a
+    /// delivered card that is still open (`ConsoleModel.openBelowRows`), or the call a landing card
+    /// waiting on the owner is drawn under (`ConsoleModel.waitingLandingRows`). Nil until one is drawn — a
     /// card read before the page it belongs in has nowhere to be placed yet, and a scroll aimed at a
     /// row nothing draws is a scroll nobody makes.
     public static func waitingCardRowID(rows: [TranscriptRow], openCards: [BelowRow]) -> String? {
@@ -166,6 +174,7 @@ public enum SessionProjectSheet {
             switch row {
             case .approval: return true
             case .decisionCard(let card): return open.contains(card.id)
+            case .item(let item): return open.contains(item.id)
             default: return false
             }
         }?.id

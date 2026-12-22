@@ -1,6 +1,8 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { WarningFilled } from '@ant-design/icons';
 import {
   dispatchRefusalNextStep,
+  isConnectionFailureText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   SOURCE_FIX_ACTIONS,
@@ -146,6 +148,9 @@ export interface NeverStartedSession extends SessionStateSource {
 
 export interface NeverStartedFacts {
   cause: NeverStartedCause;
+  providerKey?: boolean;
+  /** The engine is signed back in, so nothing is left to explain: the card offers no help for it. */
+  signedIn?: boolean;
   /** What the run was pinned to, as `<code> · <ref>` — null when the refusal named neither. */
   subject: string | null;
   /** The machine's own words (git's stderr, the engine's startup line), when there are any. */
@@ -398,6 +403,7 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
     const bad = dsh === 'invalidKey';
     return {
       cause: 'ENGINE_SIGNED_OUT',
+      providerKey: true,
       subject: null,
       detail: null,
       why: bad ? MACHINE_COPY.dshBadKeyWhy : MACHINE_COPY.dshKeyWhy,
@@ -407,10 +413,12 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       foot: MACHINE_COPY.waitingFoot,
     };
   }
-  if (antigravity === 'needsKey' || SIGNED_OUT_SENTENCE.test(error)) {
+  // A dropped or blocked connection can open with the same "Failed to authenticate"; the credentials are fine there.
+  if (antigravity === 'needsKey' || (SIGNED_OUT_SENTENCE.test(error) && !isConnectionFailureText(error))) {
     const ready = !!input.signedIn && sessionRunStateOf(session) !== 'QUEUED';
     return {
       cause: 'ENGINE_SIGNED_OUT',
+      signedIn: ready,
       subject: null,
       detail: null,
       why: ready
@@ -502,6 +510,8 @@ export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | n
   if (input.session.queuedReason === 'WORKSPACE_CLONING') return null;
   // Held by Keep Free: a wait that ends once the runner reports space, which the queued notice says.
   if (input.session.queuedReason === 'disk_below_floor') return null;
+  // Held by its Cloud Runner's memory: the same kind of wait, said by the same notice.
+  if (input.session.queuedReason === 'runner_memory_low') return null;
   if (input.session.queuedReason === 'WORKSPACE_CLONE_FAILED') return cloneFailed(input);
   // Nothing failed and nothing said why: a session merely waiting to be claimed is not a story, and
   // this card would be inventing one. Failed with no words at all IS the story (the engine exited
@@ -579,8 +589,13 @@ export function RunNeverStartedCard({
   };
   const drawable = never.actions.filter((id) => handlers[id]);
   const primary = drawable[0];
+  const helpError = never.cause === 'RUNNER_UPGRADE' ? 'runner.outdated'
+    : never.cause === 'RUNNER_OFFLINE' ? 'runner.offline'
+    : never.cause === 'ENGINE_NOT_INSTALLED' ? 'engine.not-installed'
+    : never.providerKey ? 'provider.key-invalid'
+    : never.cause === 'ENGINE_SIGNED_OUT' && !never.signedIn ? 'engine.signed-out' : undefined;
   return (
-    <div className="chat-authfix" data-run-never-started={never.cause}>
+    <div className="chat-authfix" data-run-never-started={never.cause} data-help-error={helpError}>
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">{NEVER_STARTED_TITLE}</div>
@@ -621,6 +636,7 @@ export function RunNeverStartedCard({
         </div>
       ) : null}
       <div className="chat-authfix-msg run-never-started-foot">{never.foot}</div>
+      <HelpForError error={helpError} />
     </div>
   );
 }

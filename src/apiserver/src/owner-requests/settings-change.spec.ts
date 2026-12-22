@@ -10,6 +10,7 @@ import {
   sameSettingsChanges,
   settingsChangeDeclinedMessage,
   settingsChangeEntries,
+  settingsView,
   validateSettingsChanges,
   wideningKeys,
 } from './settings-change';
@@ -173,4 +174,15 @@ test('a declined card blocks exactly the same keys and new values', async () => 
 test('the card is alerted as a settings confirmation', () => {
   assert.deepEqual(ownerRequestAlert('SETTINGS_CHANGE', 'Change 2 settings?'), { title: 'Confirm settings', body: 'Change 2 settings?' });
   assert.equal(ownerRequestPushCategory('SETTINGS_CHANGE'), 'ORBIT_OWNER_REQUEST_SETTINGS_CHANGE');
+});
+
+test('settingsView emits null link for rowless keys and orbit-settings link for subagentBlockedProviders', () => {
+  const views = settingsView({});
+  const byKey = new Map(views.map((v) => [v.key, v]));
+  for (const key of ['coordinatorLivenessWindowSeconds', 'defaultModel', 'defaultModels', 'defaultEffort'] as const) {
+    assert.equal(byKey.get(key)?.path, null, key);
+    assert.equal(byKey.get(key)?.link, null, key);
+  }
+  assert.equal(byKey.get('subagentBlockedProviders')?.path, '/settings/providers/routing');
+  assert.equal(byKey.get('subagentBlockedProviders')?.link, 'orbit-settings:subagentBlockedProviders');
 });

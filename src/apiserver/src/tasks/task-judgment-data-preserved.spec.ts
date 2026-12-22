@@ -4058,7 +4058,31 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2320_source_work_dir_not_git',
       // 2327 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
       // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
-      '2327_run_event_ping_sweep'],
+      '2327_run_event_ping_sweep',
+      // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
+      '2328_help_ask_origin',
+      // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
+      // changes, and it creates or replaces no function.
+      '2329_help_ask_probe',
+      // 2330 gives owner_request an Ask origin: asked_by_session_id becomes nullable, asked_by_help_ask_id and its
+      // foreign key are added, and the kind, payload and origin CHECKs are set. Catalog changes on owner_request only:
+      // no row is written, no task or judgment data changes, and it creates or replaces no function.
+      '2330_owner_request_ask_origin',
+      // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
+      // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
+      // preserved relation or DONE fence changes, and no row is written.
+      '2331_session_non_live_trigger_fast_path',
+      // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2335_attachment_image_size',
+      // 2340 widens two CHECKs on `wiki_plan` and `wiki_plan_proposal` (maintenance confirms an Automatic space's
+      // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
+      // is named.
+      '2340_wiki_plan_accepted_by_maintenance',
+      // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
+      // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
+      // not another writer of the DONE fence.
+      '2354_landing_candidate_queued_by'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -201,6 +201,15 @@ final class OrbitExchangeFoldTests: XCTestCase {
         XCTAssertEqual(groups(built).map { $0.map(\.reply) }, [["I confirmed B1."]])
     }
 
+    func testATurnThatSubmittedALandingStaysInViewWithItsCard() throws {
+        exchange(0, delivery(0, "EVIDENCE_SUBMITTED", Self.b4, "B4", revision: 1), reply: "Submitted B4 to land.",
+                 tools: ["mcp__orbit__landing_submit_candidate"])
+        exchange(10, ["text": "ok"], reply: "Done.", tools: [])
+        let built = try rows()
+        XCTAssertTrue(texts(built).contains("Submitted B4 to land."))
+        XCTAssertEqual(groups(built).count, 0)
+    }
+
     func testAStoppedRunARunNoticeAndATaskRunsMessageFoldUnderTheirTasks() throws {
         let note = [
             "<orbit-run-notice task=\"\(Self.b4)\" run-session=\"\(Self.runOfB1)\" from-session=\"\(Self.runOfB1)\" from-mode=\"auto\">",
