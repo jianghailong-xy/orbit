@@ -1,4 +1,4 @@
-module orbit/scratch/macvm-netfilter
+module orbit/mac-netfilter
 
 go 1.27.1
 
