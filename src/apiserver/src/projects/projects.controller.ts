@@ -473,7 +473,7 @@ export class ProjectsController {
     // off from a client that still has the switch, is the start's own refusal, so it is not read
     // for anything first.
     if (dto.automatic !== false && !actingSessionId) {
-      await this.projects.assertStartCanOpenCoordinator(user.ownerId, id);
+      await this.projects.assertStartCanOpenCoordinator(user.ownerId, id, user.actorId);
     }
     const started = await this.acceptance.startProject(user.ownerId, id, dto, actingSessionId, user.actorId);
     const coordinator = await this.projects.coordinatorAfterStart(user.ownerId, id);

@@ -5588,9 +5588,11 @@ export class ProjectsService {
    * read rather than opened, and the two refusals `sessions.create` would give for it.
    *
    * Nothing to check, and nothing refused here, for a project that is not there or already started
-   * (the start's own 404 and 409 say so), or that already has a coordinator.
+   * (the start's own 404 and 409 say so), or that already has a coordinator. In a team, whoever may
+   * not start it is told that first.
    */
-  async assertStartCanOpenCoordinator(ownerId: string, id: string): Promise<void> {
+  async assertStartCanOpenCoordinator(ownerId: string, id: string, actorId = ownerId): Promise<void> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
       select: { startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },
