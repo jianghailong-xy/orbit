@@ -90,6 +90,7 @@ import {
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -138,20 +139,21 @@ export class RunnersService {
     this.deviceLookups.set(userId, recent);
   }
 
-  async listRunners(ownerId: string) {
-    return this.runnerViews({ ownerId });
+  async listRunners(reader: WorkReader) {
+    return this.runnerViews(reader);
   }
 
   /** One of this owner's runners, in exactly the shape the list gives each of them. */
-  async getRunner(ownerId: string, id: string) {
-    const [runner] = await this.runnerViews({ ownerId, id });
+  async getRunner(reader: WorkReader, id: string) {
+    const [runner] = await this.runnerViews(reader, id);
     if (!runner) throw new NotFoundException('runner not found');
     return runner;
   }
 
-  private async runnerViews(where: { ownerId: string; id?: string }) {
+  private async runnerViews(reader: WorkReader, id?: string) {
+    const { ownerId } = viewerFrom(reader);
     const runners = await this.prisma.runner.findMany({
-      where,
+      where: { ownerId, ...(id ? { id } : {}) },
       orderBy: [
         { position: { sort: 'asc', nulls: 'last' } },
         { enrolledAt: 'asc' },
@@ -260,27 +262,27 @@ export class RunnersService {
     const openCodeEntries = used.flatMap(
       (engines) => engines?.filter((entry) => entry.engine === 'opencode' && entry.installed && entry.auth !== 'yes') ?? [],
     );
-    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, where.ownerId)).some(runsOnOpenCode)) {
+    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, ownerId)).some(runsOnOpenCode)) {
       for (const entry of openCodeEntries) {
         delete entry.openCodeNoKey;
         entry.openCodeOrbitKeys = true;
       }
     }
-    const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
-    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners, now);
+    const updateTurns = await this.updateTurnsOf(ownerId, runners);
+    const drainWaiting = await drainWaitingOf(this.prisma, reader, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
-    const agentFixes = await agentFixesOf(this.prisma, where.ownerId, runners, now);
+    const agentFixes = await agentFixesOf(this.prisma, ownerId, runners, now);
     // The sessions a refused account removal named, by title, for the row that asked.
-    const removalSessions = await accountRemoveSessionsOf(this.prisma, where.ownerId, runners);
+    const removalSessions = await accountRemoveSessionsOf(this.prisma, ownerId, runners);
     // The sessions a pending Set as default waits on, by title.
-    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, where.ownerId, runners);
+    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, ownerId, runners);
     // Whether the account opts into beta releases, for `betaHeld` on self-managed runners alone
     // (docs/runner-beta-updates-design.md §2; Orbit Cloud is handled by the managed runner status).
     const ownerAcceptsBetas =
       this.releases && runners.some((r) => !r.managedRunner) && this.prisma.user?.findUnique
         ? acceptsBetaUpdates(
-            (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
+            (await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } }))?.preferences,
           )
         : false;
     return runners.map(({
@@ -414,7 +416,8 @@ export class RunnersService {
    * are ignored; owned runners omitted by a stale client retain their current
    * relative order at the end of the submitted list.
    */
-  async reorderRunners(ownerId: string, ids: string[]) {
+  async reorderRunners(reader: WorkReader, ids: string[]) {
+    const { ownerId } = viewerFrom(reader);
     const current = await this.prisma.runner.findMany({
       where: { ownerId },
       orderBy: [
@@ -445,7 +448,7 @@ export class RunnersService {
       .sort((left, right) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );
-    if (ranked.length === 0) return this.listRunners(ownerId);
+    if (ranked.length === 0) return this.listRunners(reader);
     // Retried whole, for the residual conflict the id ordering above cannot rule out: a heartbeat
     // writes these same rows. Safe to re-run because `ranked` is computed once, outside the
     // closure, so every attempt writes exactly the same positions to exactly the same rows.
@@ -458,7 +461,7 @@ export class RunnersService {
       },
       loggedRetry(this.logger, 'runners.reorder'),
     );
-    return this.listRunners(ownerId);
+    return this.listRunners(reader);
   }
 
   async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto) {
