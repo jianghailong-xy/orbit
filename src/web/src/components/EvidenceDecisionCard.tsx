@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightOutlined } from '@ant-design/icons';
 import { Alert } from './ui/Alert';
+import { AppLink } from './AppLink';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
 import { citesFiles } from '../lib/evidenceFiles';
+import { routeId } from '../lib/idCodec';
 import { pendingDecisionsQuery, taskEvidenceQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
 import { CardActionButton, CardActions } from './CardAction';
@@ -956,13 +958,19 @@ function SentToCoordinatorLine({ sent }: { sent: SentToCoordinatorRow }): JSX.El
 
 /** A receipt's heading when a run of this session, rather than the owner, recorded the decision. */
 export const EVIDENCE_DECISION_AGENT_RECORDED_HEADING = 'An agent recorded a decision';
+/** The receipt's verdict-first headings on the compact quiet card. */
+export const DECISION_RECEIPT_CONFIRMED = 'Confirmed done';
+export const DECISION_RECEIPT_SENT_BACK = 'Sent back';
 /** The fold over the evidence a receipt answered, and what it says while that is read. */
-export const DECISION_RECEIPT_OPEN = 'Show the claim and the gaps';
+export const DECISION_RECEIPT_OPEN = 'Claim & gaps';
+export const DECISION_RECEIPT_HIDE = 'Hide';
 export const DECISION_RECEIPT_LOADING = 'Reading…';
 export const DECISION_RECEIPT_UNREAD = 'This version of the evidence could not be read back just now.';
-export const DECISION_RECEIPT_REASON = 'the reason it was sent back';
+export const DECISION_RECEIPT_REASON = 'Reason';
 /** The label over a confirm's note: it is not a reason anything was sent back. */
 export const DECISION_RECEIPT_NOTE = 'Note';
+/** Quiet provenance mark for settled receipts (distinct from the amber active-prompt badge). */
+export const DECISION_RECEIPT_PROVENANCE = 'ORBIT';
 
 /** When a receipt says it was decided: the clock on the day it happened, the date as well after. */
 export function decisionReceiptTime(decidedAt: string, now: Date = new Date()): string {
@@ -1011,49 +1019,77 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
   const revisions = useQuery({ ...taskEvidenceQuery(decided.taskId), enabled: open });
   const answered = revisions.data?.find((each) => each.revision === decided.evidenceRevision);
   const facts = answered ? receiptFacts(answered.evidence) : null;
+  const isConfirm = decided.decision === 'CONFIRM';
+  const taskPublic = routeId(decided.taskId);
+  const byWho = decided.decidedByType === 'AGENT' ? 'by agent' : 'by you';
+  const noteLabel = decided.decision === 'CONFIRM' ? DECISION_RECEIPT_NOTE : DECISION_RECEIPT_REASON;
   return (
     <div
       className="approval-card decision-ask evidence-decision evidence-decision-receipt"
       data-decision-receipt={decisionRowKey(decided)}
+      data-decision={decided.decision}
     >
-      <div className="approval-head decision-ask-head">
-        <span className="evidence-decision-receipt-mark" aria-hidden="true">✓</span>
-        <span className="evidence-decision-heading">
-          {decided.decidedByType === 'AGENT'
-            ? EVIDENCE_DECISION_AGENT_RECORDED_HEADING
-            : EVIDENCE_DECISION_RECORDED_HEADING}
-        </span>
-        <Tooltip content={EVIDENCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+      <div className="evidence-decision-receipt-main">
+        <div className="evidence-decision-receipt-top">
+          <span
+            className={`evidence-decision-receipt-mark ${isConfirm ? 'is-confirm' : 'is-send-back'}`}
+            aria-hidden="true"
+          >
+            {isConfirm ? '✓' : '↩'}
           </span>
-        </Tooltip>
-      </div>
-      <div className="approval-body is-questions decision-ask-body">
-        <section className="decision-ask-q">
-          <div className="decision-ask-chip">{decided.title}</div>
-          <div className="decision-ask-picked">{decisionReceiptLine(decided)}</div>
+          <span className="evidence-decision-receipt-verdict">
+            {isConfirm ? DECISION_RECEIPT_CONFIRMED : DECISION_RECEIPT_SENT_BACK}
+          </span>
+          <span className="evidence-decision-receipt-meta">
+            {`· rev ${decided.evidenceRevision} · ${byWho}`}
+          </span>
+          <span className="evidence-decision-receipt-right">
+            <span className="evidence-decision-receipt-time">{decisionReceiptTime(decided.decidedAt)}</span>
+            <Tooltip content={EVIDENCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="criteria-provenance is-quiet">
+                {DECISION_RECEIPT_PROVENANCE}
+              </span>
+            </Tooltip>
+          </span>
+        </div>
+        <div className="evidence-decision-receipt-subject">
+          {taskPublic ? (
+            <AppLink
+              className="evidence-decision-receipt-title"
+              to={`/tasks/${encodeURIComponent(taskPublic)}`}
+            >
+              <span>{decided.title}</span>
+              <span className="evidence-decision-receipt-ext" aria-hidden="true">↗</span>
+            </AppLink>
+          ) : (
+            <span className="evidence-decision-receipt-title">{decided.title}</span>
+          )}
           <button
             type="button"
-            className="decision-ask-toggle"
+            className="decision-ask-toggle evidence-decision-receipt-toggle"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {open ? 'Show less' : `${DECISION_RECEIPT_OPEN} ▾`}
+            {open ? DECISION_RECEIPT_HIDE : DECISION_RECEIPT_OPEN}
+            <span className="decision-ask-caret" aria-hidden="true">{open ? '▴' : '▾'}</span>
           </button>
-          {/* Folded with the evidence: a record is a few lines, and its note can be thirty. */}
-          {open && decided.note ? (
-            <div className="decision-ask-picked">
-              {`${decided.decision === 'CONFIRM' ? DECISION_RECEIPT_NOTE : DECISION_RECEIPT_REASON}：${decided.note}`}
+        </div>
+      </div>
+      {open ? (
+        <div className="evidence-decision-receipt-body">
+          {/* Folded with the evidence: a record is two lines at rest, and its note can be thirty. */}
+          {decided.note ? (
+            <div className="evidence-decision-receipt-note">
+              <strong>{`${noteLabel}:`}</strong>{' '}{decided.note}
             </div>
           ) : null}
-          {!open ? null : revisions.isPending ? (
+          {revisions.isPending ? (
             <div className="decision-ask-quiet">{DECISION_RECEIPT_LOADING}</div>
           ) : facts === null ? (
             <p className="evidence-decision-stale">{DECISION_RECEIPT_UNREAD}</p>
           ) : (
             <>
-              <div className="decision-ask-claim">
+              <div className="decision-ask-claim evidence-decision-receipt-claim">
                 {facts.claim === '' ? (
                   <span className="decision-ask-quiet">{DECISION_NO_CLAIM}</span>
                 ) : (
@@ -1072,8 +1108,8 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
               <div className="decision-ask-gaps">
                 <div className="decision-ask-gaps-head">
                   {facts.gaps.length === 0
-                  ? DECISION_NO_GAPS
-                  : `WHAT THIS EVIDENCE DOES NOT ESTABLISH · ${facts.gaps.length}`}
+                    ? DECISION_NO_GAPS
+                    : `WHAT THIS EVIDENCE DOES NOT ESTABLISH · ${facts.gaps.length}`}
                 </div>
                 {facts.gaps.length > 0 && (
                   <ul className="decision-ask-gaps-list">
@@ -1085,8 +1121,8 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
               </div>
             </>
           )}
-        </section>
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

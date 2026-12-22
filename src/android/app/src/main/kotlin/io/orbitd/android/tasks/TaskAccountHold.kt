@@ -34,7 +34,7 @@ internal object TaskAccountHold {
     const val OPEN_ACCOUNT = "Open account"
     const val RUN_ELSEWHERE = "Run elsewhere"
     const val ACCOUNTS_PAGE = "machines"
-    const val SETTINGS_PAGE = io.orbitd.android.core.cards.SettingsFromConversation.GENERAL_PAGE
+    const val SETTINGS_PAGE = io.orbitd.android.core.cards.SettingsFromConversation.MODEL_ROUTING_PAGE
 
     fun of(task: JsonObject): JsonObject? = (task["accountHold"] as? JsonObject)
 
@@ -63,9 +63,11 @@ internal object TaskAccountHold {
 
     fun accountRoute() = OrbitRoute(Destination.SETTINGS, ACCOUNTS_PAGE)
 
-    /** A pinned task held with relaxation off (`setting`: `orbit-settings:relaxBlockedPins`) offers the Sessions page, where Android keeps
-     * the routing settings; it has no row of its own for this one yet. */
-    fun settingRoute(hold: JsonObject): OrbitRoute? = hold.str("setting")?.let { OrbitRoute(Destination.SETTINGS, SETTINGS_PAGE) }
+    /** A pinned task held with relaxation off (`setting`: `orbit-settings:relaxBlockedPins`) offers Providers › Model routing,
+     * where the `relaxBlockedPins` toggle lives. */
+    fun settingRoute(hold: JsonObject): OrbitRoute? = hold.str("setting")?.let {
+        OrbitRoute(Destination.SETTINGS, SETTINGS_PAGE, recordId = "relaxBlockedPins")
+    }
 }
 
 /** The hold on a list or project row: ONE quiet line under the title, in the row's secondary style, with an account hold's Open account at its end. */

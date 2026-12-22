@@ -5021,14 +5021,20 @@ export function WorkspaceView({
   // folder and project rows' live readings are `liveListing`'s below.
   // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
   // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
+  // While a newly selected session's detail is still loading (for example one inside an expanded
+  // folder, which is absent from the top-level listing), `resolvedWorkspaceId` is transiently null
+  // while `scopeWorkspaceId` keeps the list on the current workspace. Keep the list's workspace
+  // identity aligned with `scopeWorkspaceId` so project rows don't drop their coordinator/members
+  // and flip out of Needs you mid-switch.
+  const listWorkspaceId = resolvedWorkspaceId ?? scopeWorkspaceId;
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
   const waitingHere = useMemo((): WaitingTally => {
-    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
-      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const counts = runner.online === false || !listWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(listWorkspaceId));
     const capacityHeld = counts?.capacityHeld ?? 0;
     // A control plane from before `queued` counted only the full runner's.
     return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
-  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
+  }, [runner.online, listWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
@@ -5039,14 +5045,14 @@ export function WorkspaceView({
     byTag: listByTag,
     folderId: openFolder?.id,
     coordinators: projectData.coordinators,
-    workspaceId: resolvedWorkspaceId,
+    workspaceId: listWorkspaceId,
     contentSessions: projectData.contentSessions,
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
     queued: (s: SessionListItem) => isSessionQueued(s),
-  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
+  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, listWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
     () => openFolder && listByTag

@@ -325,7 +325,8 @@ export async function hydrateLandingCandidateDtos(
               why: s.why,
               spec: s.spec as unknown as ProjectLandingPlanStepDto['spec'],
               fromHardGuardrail: s.fromHardGuardrail,
-              status: s.status as LandingPlanStepStatus,
+              // A carried step cites its receipt the way a reused one does, and every installed client draws that.
+              status: (s.status === 'FAST_CARRIED' ? 'REUSED' : s.status) as LandingPlanStepStatus,
               integrationJobId: s.integrationJobId,
               verifierSessionId: s.verifierSessionId,
               verifierRetryCount: s.verifierRetryCount,
@@ -344,7 +345,8 @@ export async function hydrateLandingCandidateDtos(
               baseline: s.baselineOutcome
                 ? {
                     outcome: s.baselineOutcome as BaselineOutcome,
-                    baseSha7: (c.baseSha ?? '').slice(0, 7),
+                    // A step carried from another candidate was compared on that one's base.
+                    baseSha7: (s.originalReceiptBaseSha ?? c.baseSha ?? '').slice(0, 7),
                     exitCode: s.baselineExitCode,
                     summary: s.baselineSummary,
                   }

@@ -5535,6 +5535,9 @@ export interface IntegrationJobCommand {
   baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
+  /** LAND_CANDIDATE: may be carried onto a target that moved. Handed only to a runner that declared
+   *  LANDING_FAST_CARRY_CAPABILITY, and absent when the candidate has to be checked again on any move. */
+  fastCarry?: LandingFastCarryOffer;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -6144,6 +6147,62 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
 
+/**
+ * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
+ * declares this (docs/design/parallel-landing-queue.md §3.9).
+ */
+export const LANDING_FAST_CARRY_CAPABILITY = 'landing-fast-carry/v1';
+
+/** What a `LAND_CANDIDATE` needs to carry its candidate onto a target that moved. */
+export interface LandingFastCarryOffer {
+  /** The target commit the candidate was checked on. `.orbit/landing-scopes.json` is read from it and nowhere else. */
+  baseSha: string;
+  /** The holding ref for the candidate a carry makes. */
+  candidateRef: string;
+}
+
+/**
+ * Why a carried candidate needed no new checks, in terms anybody with the repository can work out again from the
+ * request's commits. A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+ */
+export interface LandingFastCarryRunnerProof {
+  /** `.orbit/landing-scopes.json` as it was at `fromBaseSha`. */
+  scopesBlobSha: string;
+  candidateScopes: string[];
+  candidateFilesChanged: number;
+  /** One digest for both: the change is the same on the old base and on the new one. */
+  candidateDeltaDigest: string;
+  upstreamScopes: string[];
+  upstreamFilesChanged: number;
+  upstreamDeltaDigest: string;
+  /** The first 200 paths the target changed; the count and the digest cover all of them. */
+  upstreamPaths: string[];
+}
+
+/**
+ * What `POST /runner/integration-jobs/:jobId/fast-carry-attest` is sent: a carried candidate, for the server to
+ * record as what this job lands before anything reaches the target.
+ */
+export interface LandingFastCarryAttestRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** The target commit the candidate was checked on, and the one it was carried onto. */
+  fromBaseSha: string;
+  toBaseSha: string;
+  /** The candidate that was checked, and what it became. */
+  fromCandidateCommitSha: string;
+  fromCandidateTreeSha: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  proof: LandingFastCarryRunnerProof;
+}
+
+/** Its answer: the recorded candidate. Asked again with the same carry, it answers the same. */
+export interface LandingFastCarryAttestResponse {
+  candidateId: string;
+  candidateRef: string;
+}
+
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {
   leaseOwner: string;
@@ -6209,6 +6268,11 @@ export interface InspectionPlan {
   requiresOwnerReview?: {
     reason: string;
   };
+  /**
+   * Every move of the target can change what this plan proves, so this candidate is never fast-carried. It can only
+   * widen what `.orbit/landing-scopes.json` says (docs/design/parallel-landing-queue.md §3.9).
+   */
+  scopeWidenedToAll?: boolean;
 }
 
 /** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */

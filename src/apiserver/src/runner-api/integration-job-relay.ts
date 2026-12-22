@@ -21,6 +21,7 @@ import {
   UpstreamMovedCommits,
   UpstreamMovedCommitsEnriched,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
+  LANDING_FAST_CARRY_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
   LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
@@ -180,6 +181,7 @@ import {
   assertLandTreePreconditions,
   isCandidateJobKind,
 } from '../projects/landing-candidate';
+import { fastCarryOffer } from '../projects/landing-fast-carry';
 import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
@@ -418,6 +420,7 @@ export async function dispatchIntegrationJobs(
   const landing: LandingHandOut = {
     runnerDeclares: heartbeat.capabilities?.includes(INTEGRATION_PULL_REQUEST_CAPABILITY) === true,
     pushAsMeDeclared: heartbeat.capabilities?.includes(PUSH_AS_ME_CAPABILITY) === true,
+    fastCarryDeclared: heartbeat.capabilities?.includes(LANDING_FAST_CARRY_CAPABILITY) === true,
     pullRequestsGranted,
   };
 
@@ -647,7 +650,7 @@ async function handOut(
   // Agent-First Landing §7.1: populate candidate-specific command fields for PREPARE_CANDIDATE,
   // LANDING_STEP_SHELL, and LAND_CANDIDATE.
   const candidateFields = isCandidateJobKind(row.kind)
-    ? await readCandidateCommandFields(prisma, row)
+    ? await readCandidateCommandFields(prisma, row, landing?.fastCarryDeclared === true)
     : {};
   // §10.5 O-L5: a runner that declared integration-observe/v1 reads a TASK_BRANCH source that names
   // its commit as that commit, out of its own object store. One that has not is handed the check as it
@@ -759,6 +762,7 @@ async function landCandidateHandOutRefusal(
 async function readCandidateCommandFields(
   prisma: PrismaService,
   row: { id: string; kind: string; landingId?: string | null },
+  fastCarryDeclared: boolean,
 ): Promise<Partial<IntegrationJobCommand>> {
   if (!row.landingId) return {};
   const candidate = await prisma.projectLandingCandidate.findFirst({
@@ -774,6 +778,8 @@ async function readCandidateCommandFields(
       baseSha: true,
       candidateCommitSha: true,
       candidateTreeSha: true,
+      needsOwnerReason: true,
+      fastCarried: true,
     },
   });
   if (!candidate) return {};
@@ -835,6 +841,15 @@ async function readCandidateCommandFields(
       (g) => g && typeof g === 'object' && (g as { kind?: unknown }).kind === 'REQUIRE_GITHUB_PR',
     );
     if (requireGithubPr) out.requireGithubPr = true;
+    // docs/design/parallel-landing-queue.md §3.9: a target that moved past this base may be carried onto, instead of
+    // sending the candidate through its checks again.
+    const offer = fastCarryDeclared
+      ? fastCarryOffer(candidate, await prisma.projectLandingPlan.findUnique({
+        where: { candidateId: candidate.id },
+        select: { scopeWidenedToAll: true },
+      }))
+      : null;
+    if (offer) out.fastCarry = offer;
   }
   return out;
 }
@@ -845,6 +860,8 @@ interface LandingHandOut {
   runnerDeclares: boolean;
   /** The process declared `push-as-me/v1`: it asks for the owner's token at the push boundary (§5.2). */
   pushAsMeDeclared?: boolean;
+  /** The process declared `landing-fast-carry/v1`: it can carry a checked candidate onto a target that moved. */
+  fastCarryDeclared?: boolean;
   pullRequestsGranted?: (installationId: string) => Promise<boolean | null>;
 }
 

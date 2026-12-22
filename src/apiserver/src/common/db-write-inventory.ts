@@ -439,7 +439,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     at: 'projects/landing-candidate.service.ts#cancelOrSupersedeCandidate',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), read of any RUNNING LAND_CANDIDATE job for synchronous PUSH boundary check, then rank-60 UPDATEs on project_landing_candidate (CANCELLED/SUPERSEDED), project_landing_plan_step (CANCELLED), QUEUED project_integration_job (CANCELLED), and RUNNING project_integration_job (cancel_requested_at). No session row is locked.',
-    identity: 'Candidate id and non-terminal predicate (already-terminal candidate returns no-op; past-PUSH LANDING refuses 409; refuseIfLanding refuses QUEUED_TO_LAND/LANDING/PULL_REQUEST with 409 CANDIDATE_LANDING_IN_PROGRESS).',
+    identity: 'Candidate id and non-terminal predicate (already-terminal candidate returns no-op; one that was fast-carried is asked of its carried candidate instead, by a call and a transaction of its own; past-PUSH LANDING refuses 409; refuseIfLanding refuses QUEUED_TO_LAND/LANDING/PULL_REQUEST with 409 CANDIDATE_LANDING_IN_PROGRESS).',
     isolation: '',
     attempts: 4,
     replay: 'Re-locks candidate and re-reads steps/jobs inside the closure; rollback discards all rank-60 cancellation writes together.',
@@ -456,6 +456,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: 'Re-locks parent candidate and re-checks state inside the closure; rollback discards parent supersession/failure and child/item creation together.',
     effects: 'After commit only: cleans parent holding ref, settles parent ProjectLanding, wakes the runners that would claim the child PREPARE_CANDIDATE job, or delivers TARGET_MOVED_EXHAUSTED open item; onIntegrationJobSettled then promotes the line the parent held (promoteQueue).',
     answer: 'Typed 503 after retry exhaustion with nothing written.',
+  },
+  {
+    at: 'projects/landing-candidate.service.ts#attestFastCarry',
+    shape: 'TX_RETRIED',
+    locks: 'Reads the job\'s landing_id without a lock, then takes project_landing_candidate FOR UPDATE by (landing_id, owner_id) and that RUNNING LAND_CANDIDATE project_integration_job FOR NO KEY UPDATE, fenced on (runner_id, claim_lease_owner, claim_generation): the candidate before its job, both rank 60. Then reads project_landing_policy, project_landing_plan and project_landing_plan_step, and writes rank 60 only: the parent UPDATE to SUPERSEDED (releasing J1), child project_landing (openCandidateLanding), child project_landing_candidate INSERT in LANDING (taking J1), its project_landing_plan and project_landing_plan_step INSERTs, the job UPDATE onto the child\'s landing, commit and tree, and one project_integration_job_event INSERT. No second candidate row and no session row is locked.',
+    identity: 'The claim fence, then the parent in LANDING with the base, commit and tree the request names, still able to land on the authority that queued it. The child\'s id is fastCarriedCandidateId(parent), so a second copy of the request finds the job on a fast-carried candidate: the same carry is answered the same and writes nothing, any other is refused.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Every fact is read again under the locks inside the closure; rollback leaves the parent LANDING with its job and nothing of the child.',
+    effects: 'After commit only: settles the parent ProjectLanding and cleans its holding ref (settleAndCleanHoldingRefPostCommit).',
+    answer: 'Typed 503 after retry exhaustion with nothing written, which the runner asks again within its 90 seconds and then reports as TARGET_MOVED; 409 FAST_CARRY_REFUSED, STALE_CLAIM or ALREADY_FINAL with nothing written.',
   },
   {
     at: 'projects/landing-candidate.service.ts#failCandidateWithRouting',
@@ -3617,6 +3628,19 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'After the last commit and outside every closure: one `wiki.changed` for the space when anything moved (nothing depends on it).',
     answer: 'Typed 503 from the global boundary; the caller calls again, and what already moved is not found a second time.',
   },
+  // What an automatic space's ops still wait for the owner for that Automatic would verify today: the maintain
+  // job hands them to their verification before it verifies (contract `maintenance.job.run.steps` verify).
+  {
+    at: 'wiki/wiki.service.ts#verifyWaitingOpsForMaintenance',
+    shape: 'TX_RETRIED',
+    locks: 'Per op, in a transaction of its own: the op, wiki_changeset_op (rank 60), by one UPDATE predicated on it still waiting for the owner (#verifyWaitingOp). Reads of the space, the op and the entry it names are unlocked and come first.',
+    identity: 'Each op and its decision: the UPDATE matches only `decision = pending`, so of two calls racing only one moves it, and the other matches no row and writes nothing. A second call finds nothing left to move.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The op, the space\'s settings and the entry are re-read inside each closure, so a retried attempt decides against the committed world.',
+    effects: 'None inside. After the last commit and outside every closure: one `wiki.changed` for the space when anything moved (nothing depends on it).',
+    answer: 'The error reaches the maintain job, whose run is tried again; what already moved is not found a second time.',
+  },
   // The Wiki maintenance run (contracts/wiki.contract.json `maintenance`, migration 0315): the owner's
   // maintenance settings, and what a dossier page records it handed out.
   {
@@ -3835,6 +3859,19 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: 'A compare-and-set on the proposal\'s status, re-evaluated by the statement itself, so a re-run settles the same pending proposal or finds it settled.',
     effects: 'None inside. After the commit and outside the closure: one `wiki.changed` for the space (nothing depends on it).',
     answer: 'Typed 503 from the global boundary; the owner answers again.',
+  },
+  // An Automatic space's maintenance accepting and confirming the plan's proposals itself (contract
+  // `plan.proposals.automatic`): `store`'s writes, the settling and `confirm`'s, one proposal a transaction.
+  {
+    at: 'wiki/wiki-plan.ts#acceptPendingInAutomatic',
+    shape: 'TX_RETRIED',
+    locks: 'Per proposal, in a transaction of its own: the space\'s wiki_space row (rank 60) by SELECT … FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404 and nothing is written); then wiki.storePlanVersion\'s writes (#storeIn), one UPDATE of the wiki_plan_proposal row by id and status pending (60), and wiki.confirmPlan\'s (#confirmIn). The proposal, the newest version and the references the gate checks are read under that lock.',
+    identity: 'The proposal and its status: read pending under the space lock and settled by an UPDATE that matches only a pending one, so one already decided, or a plan whose newest version is a draft, writes nothing. A second call finds no proposal pending.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The proposal, the version it is applied to and the gate are read and run again inside the closure, so a re-run stores the same version once, or finds the proposal settled.',
+    effects: 'None inside. After each commit and outside the closure: the build of the version\'s documents is asked for, as a confirmation\'s is, never failing it; after the last, one `wiki.changed` for the space.',
+    answer: 'The error reaches the maintain job\'s documents step, which logs it and leaves the proposal pending: the next run takes it up again.',
   },
   // The documents (contracts/wiki.contract.json `docs`, migration 0326): sections of one document written
   // by a maintenance run of the space, or the server's own import, and the whole document classified again —
@@ -4799,7 +4836,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // Revision 4's reopening (0314): one op at a time, each inside `reopenVerifications`' own
   // per-op transaction and in the order it states.
   { at: 'wiki/wiki.service.ts#reopenRejectedOp', under: 'wiki.reopenVerifications — an add\'s lineage proposed again through applyOp, then the op\'s verdict moved into its history by one UPDATE predicated on the rejection still standing, then its changeset opened again' },
-  { at: 'wiki/wiki.service.ts#verifyTaintedOp', under: 'wiki.reopenVerifications — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the space and an amend\'s entry that decide whether Automatic takes it' },
+  { at: 'wiki/wiki.service.ts#verifyWaitingOp', under: 'wiki.reopenVerifications and wiki.verifyWaitingOps (#verifyWaitingOpsForMaintenance) — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the space and an amend\'s entry that decide whether Automatic takes it' },
   // The follow job's facts (migration 0477): joined under the space's lock, and a press's sections marked stale.
   { at: 'wiki/wiki-docs-follow.ts#joinFact', under: 'wiki.followDocs, and a chat\'s press (C6, contract `docs.follow.triggers.press`) after the documents it marked — the wiki_space row (rank 60) FOR NO KEY UPDATE, then the space\'s newest queued docs_follow wiki_job (60) FOR UPDATE and one UPDATE of it, or one INSERT of a new one; it takes no lock above rank 60 and none its caller did not state' },
   { at: 'wiki/wiki-docs-follow.ts#markWikiDocSectionsStale', under: 'wiki.followDocsMarkStale, and a chat\'s press after the entries it wrote (entries first, documents after) — the sections\' wiki_doc rows (rank 60) FOR NO KEY UPDATE in id order, then their wiki_doc_section rows (60) by one UPDATE of stale_at where it is NULL, the order wiki.writeDoc and the entry withdrawal take them in; it takes no lock above rank 60 and none its caller did not state' },
@@ -4807,12 +4844,12 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'wiki/wiki-plan-job.ts#queueIsolationBuildIn', under: 'wiki.isolationCleanup, after the replacement confirmed plan, upserting the waiting build before making it or holding it for the maintenance workspace' },
   { at: 'wiki/wiki-plan-job.ts#holdJob', under: 'The isolation cleanup holds its waiting plan job for a missing maintenance workspace in its transaction. The normal plan job maker uses the same single autocommit compare-and-set. Only jobs still queued or held match, and an unchanged hold keeps its original timestamp.' },
   { at: 'wiki/wiki-plan-job.ts#makePlanJobIn', under: 'wiki.planJobOnServer or wiki.isolationCleanup: the waiting plan job is updated before its wiki_job is inserted' },
-  { at: 'wiki/wiki-plan.ts#storeIn', under: 'wiki.storePlanVersion (#store), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), then its wiki_plan rows, the new version\'s documents and sections; for a plan card\'s press or Undo after the card (rank 60), as every press takes it first' },
-  { at: 'wiki/wiki-plan.ts#confirmIn', under: 'wiki.confirmPlan (#confirm), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), the version in force superseded and the draft confirmed; a document write holding the version in force FOR SHARE (wiki/wiki-docs.ts#store) is waited for' },
+  { at: 'wiki/wiki-plan.ts#storeIn', under: 'wiki.storePlanVersion (#store), wiki.acceptPlanProposalInAutomatic (#acceptPendingInAutomatic), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), then its wiki_plan rows, the new version\'s documents and sections; for a plan card\'s press or Undo after the card (rank 60), as every press takes it first' },
+  { at: 'wiki/wiki-plan.ts#confirmIn', under: 'wiki.confirmPlan (#confirm), wiki.acceptPlanProposalInAutomatic (#acceptPendingInAutomatic), and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (#applyCardChangeIn, #undoCardChangeIn) — the space\'s wiki_space row FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404), the version in force superseded and the draft confirmed; a document write holding the version in force FOR SHARE (wiki/wiki-docs.ts#store) is waited for' },
   { at: 'wiki/wiki-chat-drafts.ts#writeEntryCard', under: 'wiki.draftChatOps — after the ops were checked, which writes nothing, the card it replaces FOR UPDATE (#lockCard) and one INSERT of the card; it takes no lock above rank 60 and none its caller did not state' },
   { at: 'wiki/wiki-trash.ts#moveWikiSpaceToTrash', under: 'wiki.moveSpaceToTrash — the whole of what that unit states: the space FOR UPDATE, its UPDATE, then its unfinished plan jobs and server jobs deleted; it takes no lock above rank 60' },
   { at: 'wiki/wiki-trash.ts#restoreWikiSpace', under: 'wiki.restoreSpace — the whole of what that unit states: the space FOR UPDATE, unlocked reads of the owner\'s other spaces, then its UPDATE; it takes no lock above rank 60' },
-  { at: 'wiki/wiki-plan.ts#lockSpaceInUse', under: 'wiki/wiki-plan.ts#store, #confirm and #decide, and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (C12, C17), through #storeIn and #confirmIn and first in #applyCardChangeIn and #undoCardChangeIn — the wiki_space row (rank 60) FOR NO KEY UPDATE, only while it is in use, which is the lock each of those units already took first (a plan card\'s press or Undo takes it after its card); it writes nothing, and a space moved to Trash meanwhile ends the unit with the 404' },
+  { at: 'wiki/wiki-plan.ts#lockSpaceInUse', under: 'wiki/wiki-plan.ts#store, #confirm, #decide and #acceptPendingInAutomatic, and wiki.pressChatDraft and wiki.undoChatDraft for a plan card (C12, C17), through #storeIn and #confirmIn and first in #applyCardChangeIn and #undoCardChangeIn — the wiki_space row (rank 60) FOR NO KEY UPDATE, only while it is in use, which is the lock each of those units already took first (a plan card\'s press or Undo takes it after its card); it writes nothing, and a space moved to Trash meanwhile ends the unit with the 404' },
   { at: 'wiki/wiki-chat-drafts.ts#lockCard', under: 'wiki.draftChatOps, wiki.draftChatRewrite, wiki.pressChatDraft, wiki.discardChatDraft, wiki.undoChatDraft and wiki.retryChatDraft — the card, wiki_chat_draft (rank 60), by one SELECT … FOR UPDATE: the first lock a press takes, before any entry or document; it writes nothing' },
   { at: 'wiki/wiki-chat-drafts.ts#autoBounds', under: 'wiki.draftChatRewrite — option A\'s bounds (contract `chat.drafts.auto`): #openBlocker\'s card locks, then the space\'s transaction-scoped advisory lock (pg_advisory_xact_lock of the space id), taken by no other path and before any document, held to the commit so two drafts of the space count the day\'s automatic sections one after the other; the count itself a plain read; it writes nothing' },
   { at: 'wiki/wiki-chat-drafts.ts#openBlocker', under: 'wiki.draftChatRewrite, wiki.pressChatDraft and wiki.discardChatDraft — each open card of the chat that would rewrite one of the sections, wiki_chat_draft (rank 60) FOR SHARE in creation order, read again under it; it writes nothing. In a press it runs after the documents the press locked: the cards it holds are open drafts, which no follow job holds, and a deadlock with a draft of the same chat is broken by PostgreSQL and the loser tried again' },

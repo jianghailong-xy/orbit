@@ -665,6 +665,7 @@ export class PolicyGateService {
           wikiSourcesUsed: resolvedWikiSources as unknown as Prisma.InputJsonValue,
           explicitlySkipped: plan.explicitlySkipped as unknown as Prisma.InputJsonValue,
           requiresOwnerNote,
+          scopeWidenedToAll: plan.scopeWidenedToAll === true,
         },
         select: { id: true },
       });
@@ -2735,6 +2736,8 @@ export class PolicyGateService {
   ): Promise<Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }>> {
     const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
     const seen = new Set<string>();
+    // A fast-carried candidate took over its parent's landing job, and the approval on it with it.
+    let approvedInCarry = false;
     let cursor: string | null = catchUpFromId;
     for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
       if (seen.has(cursor)) break;
@@ -2746,6 +2749,7 @@ export class PolicyGateService {
         gateVerdict: string | null;
         policyRevision: number;
         catchUpFromId: string | null;
+        fastCarried: boolean;
       } | null = await tx.projectLandingCandidate.findFirst({
         where: { id: cursor, ownerId },
         select: {
@@ -2755,6 +2759,7 @@ export class PolicyGateService {
           gateVerdict: true,
           policyRevision: true,
           catchUpFromId: true,
+          fastCarried: true,
         },
       });
       if (!row) break;
@@ -2773,14 +2778,16 @@ export class PolicyGateService {
              AND e."actor_type" = 'OWNER'
            LIMIT 1`,
       ]);
+      const ownerApproved: boolean =
+        row.state === 'SUPERSEDED'
+        && row.gateVerdict === 'PASS'
+        && (ownerApprovedRows.length > 0 || approvedInCarry);
       ancestors.push({
         policyRevision: row.policyRevision,
         riskLevel: plan?.riskLevel ?? null,
-        ownerApproved:
-          row.state === 'SUPERSEDED'
-          && row.gateVerdict === 'PASS'
-          && ownerApprovedRows.length > 0,
+        ownerApproved,
       });
+      approvedInCarry = row.fastCarried && ownerApproved;
       cursor = row.catchUpFromId;
     }
     return ancestors;
@@ -2858,8 +2865,8 @@ export class PolicyGateService {
     const parentGreenReceipts: PolicyGatePriorReceipt[] = [];
     const seenStepIds = new Set<string>();
 
-    // For Smart Catch-Up children (D3): walk the immediate parent's green steps (PASSED + REUSED)
-    // and resolve every REUSED step back to its original platform-executed PASSED receipt and true
+    // For Smart Catch-Up children (D3): walk the immediate parent's green steps (PASSED + REUSED + FAST_CARRIED)
+    // and resolve every step that cites a receipt back to that original platform-executed PASSED receipt and true
     // `originalReceiptBaseSha` (preventing drift across cycles 1 -> 2 -> 3).
     if (input.catchUpFromId && ancestorIds.length > 0) {
       const parentSteps = await this.prisma.$queryRaw<Array<{
@@ -2885,12 +2892,12 @@ export class PolicyGateService {
           JOIN "project_landing_candidate" c ON c."id" = s."candidate_id"
          WHERE s."owner_id" = ${input.ownerId}::uuid
            AND s."candidate_id" = ${input.catchUpFromId}::uuid
-           AND s."status" IN ('PASSED', 'REUSED')
+           AND s."status" IN ('PASSED', 'REUSED', 'FAST_CARRIED')
          ORDER BY s."stage_index" ASC, s."id" ASC`;
 
       const underlyingIds = [...new Set(
         parentSteps
-          .filter((s) => s.status === 'REUSED' && s.reusedStepId)
+          .filter((s) => s.status !== 'PASSED' && s.reusedStepId)
           .map((s) => s.reusedStepId!),
       )];
       const underlyingById = new Map<string, {
@@ -2928,7 +2935,7 @@ export class PolicyGateService {
       }
 
       for (const s of parentSteps) {
-        const resolved = s.status === 'REUSED' && s.reusedStepId
+        const resolved = s.status !== 'PASSED' && s.reusedStepId
           ? underlyingById.get(s.reusedStepId)
           : {
               stepId: s.stepId,

@@ -365,7 +365,7 @@ export async function freezeVerifierEvidenceFilesInTx(
   const orderedIds: string[] = [];
   for (const step of stepReceipts) {
     if (step.kind !== 'AGENT_CHECK') continue;
-    if (step.status === 'PASSED' || step.status === 'REUSED') continue;
+    if (step.status === 'PASSED' || step.status === 'REUSED' || step.status === 'FAST_CARRIED') continue;
     for (const rawId of step.evidenceFileIds) {
       const uuid = tryNormalizeUuid(rawId);
       if (!uuid || stepByFileId.has(uuid)) continue;
@@ -979,6 +979,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
         gateVerdict: true,
         needsOwnerReason: true,
         catchUpFromId: true,
+        fastCarried: true,
         nonCleanCatchUpCount: true,
       },
     }),

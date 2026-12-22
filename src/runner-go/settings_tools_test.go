@@ -92,6 +92,7 @@ func TestSettingsToolsAreCatalogued(t *testing.T) {
 		"Tiers", "1 personal", "2 defaults for new work", "applies to new sessions only", "3 agent reach",
 		"SETTING_OWNER_ONLY", "SETTINGS_ALREADY_SET", "SETTINGS_CHANGE_DECLINED",
 		"A declined card is a refusal: do not file it again", "orbit-settings:", "does NOT block", "as request_owner_action does",
+		"on its own line", "do not invent a link when null",
 	} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("settings_propose's description does not say %q:\n%s", want, desc)
@@ -102,7 +103,7 @@ func TestSettingsToolsAreCatalogued(t *testing.T) {
 			t.Errorf("settings_propose's description does not name tier-3 key %s", key)
 		}
 	}
-	for _, want := range []string{"tier", "Tier 1 is personal", "tier 2 is defaults for new work", "tier 3 is agent reach", "Reads only"} {
+	for _, want := range []string{"tier", "Tier 1 is personal", "tier 2 is defaults for new work", "tier 3 is agent reach", "Reads only", "do not invent a link when null"} {
 		if !strings.Contains(get.MCP.Description, want) {
 			t.Errorf("settings_get's description does not say %q", want)
 		}
