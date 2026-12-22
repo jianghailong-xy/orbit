@@ -70,6 +70,7 @@ test('a team account is reached by its members alone, and a membership that ends
     return session(ownerId, await workspace(ownerId, runnerId, `${title}-workspace`), runnerId, title, m.userId);
   };
   const teamSession = await sessionOf(teamId, 'team');
+  await db.session.update({ where: { id: teamSession }, data: { visibility: 'TEAM' } });
   const ownSession = await sessionOf(m.userId, 'own');
   const read = async (who: CensusAccount, id = teamSession) => (await api(who, 'GET', `/api/sessions/${id}`)).status;
   const newTask = (title: string) => ({
@@ -100,6 +101,8 @@ test('a team account is reached by its members alone, and a membership that ends
   await t.test("what a member makes in the team is the team's", async () => {
     const id = idOf(await api(inTeam(m), 'POST', '/api/tasks', newTask('made in the team')), 'a task');
     assert.equal((await db.task.findUniqueOrThrow({ where: { id } })).ownerId, teamId);
+    assert.equal((await api(inTeam(k), 'GET', `/api/tasks/${id}`)).status, 404, "private to who made it, whatever the reader's role");
+    await db.task.update({ where: { id }, data: { visibility: 'TEAM' } });
     assert.equal((await api(inTeam(k), 'GET', `/api/tasks/${id}`)).status, 200);
     assert.equal((await api(m, 'GET', `/api/tasks/${id}`)).status, 404);
   });

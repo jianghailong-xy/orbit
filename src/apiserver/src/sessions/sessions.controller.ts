@@ -80,6 +80,7 @@ import {
   type StreamedEvent,
 } from './session-stream';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 import { TeamRole } from '../auth/team-role';
 
 /**
@@ -341,6 +342,7 @@ export class SessionsController {
    * no-cache`). Above `@Get(':id')` for the reason `search` is.
    */
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
+  @HiddenWork('LEFT_OUT', 'one read for every project of a sidebar, and one that names nothing is left out of it already')
   @Get('project-placement')
   @Reads('ownerId')
   async projectPlacement(

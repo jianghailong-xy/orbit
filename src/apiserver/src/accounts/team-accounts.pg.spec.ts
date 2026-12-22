@@ -241,6 +241,7 @@ test('a team: made, its people invited by email, and each role held to what it m
       refusedAs(await api(who, 'POST', '/api/runners/enrollment-tokens', {}), 403, TEAM_ROLE_REQUIRED, `${what} adding a runner`);
     }
     const task = idOf(await api(member, 'POST', '/api/tasks', newTask('a task to talk about')), "a MEMBER's task");
+    await db.task.update({ where: { id: task }, data: { visibility: 'TEAM' } });
     refusedAs(await api(viewer, 'POST', '/api/tasks', newTask("a VIEWER's")), 403, TEAM_ROLE_REQUIRED);
     refusedAs(await api(viewer, 'PATCH', `/api/tasks/${task}`, { title: 'renamed' }), 403, TEAM_ROLE_REQUIRED);
     refusedAs(await api(viewer, 'DELETE', `/api/tasks/${task}`), 403, TEAM_ROLE_REQUIRED);
@@ -263,6 +264,7 @@ test('a team: made, its people invited by email, and each role held to what it m
     });
     assert.ok(made.outcome === 'CREATED', JSON.stringify(made));
     const { schedule } = made;
+    await db.schedule.update({ where: { id: schedule.id }, data: { visibility: 'TEAM' } });
     // A session asks for more than was allowed, which leaves a card.
     const asked = await schedules.update({ kind: 'SESSION', ownerId: teamId, sessionId: teamSession }, schedule.id, { accessLevel: 'LAND' });
     assert.ok(asked.outcome === 'PENDING', JSON.stringify(asked));

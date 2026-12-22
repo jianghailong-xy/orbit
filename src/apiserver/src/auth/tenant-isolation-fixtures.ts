@@ -177,8 +177,17 @@ export interface CensusWorld {
 /** The token of a runner `runner()` made: its row stores this one's hash. */
 export const runnerTokenOf = (runnerId: string, run: string) => `${runnerId}-${run}`;
 
-export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) {
+export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: CensusWorld) {
   type Account = CensusAccount;
+  /** The person making each team's objects, whose the work among them is (docs/team-design.md §5): a row written here says so, as the server's own writes do. */
+  const making = new Map<string, string>();
+  const named = <A extends { data: object }, R>({ args, query }: { args: A; query: (args: A) => R }): R => {
+    const person = making.get((args.data as { ownerId?: string }).ownerId ?? '');
+    return query({ ...args, data: { ...(person && { requestedById: person }), ...args.data } });
+  };
+  const db = plain.$extends({ query: {
+    session: { create: named }, task: { create: named }, project: { create: named }, schedule: { create: named },
+  } }) as unknown as PrismaClient;
   const pats = new PatService(db as unknown as PrismaService);
   const attempts = new SessionAttemptService(db as unknown as PrismaService, new ConvergenceLedgerService(db as unknown as PrismaService));
 
@@ -251,6 +260,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         prompt: title,
         ownerId,
         creatorId,
+        requestedById: creatorId,
         workspaceId,
         assignedRunnerId: runnerId,
         workspaceMachineId: machine?.id ?? null,
@@ -261,10 +271,12 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return id;
   }
 
-  async function tenant(who: Account, name: string): Promise<Tenant> {
+  /** A set of objects. In a team its work is shared with every member, unless it is `private` to the one who makes it. */
+  async function tenant(who: Account, name: string, scope: 'shared' | 'private' = 'shared'): Promise<Tenant> {
     // What the account owns, and what is the person's whichever account they act in.
     const ownerId = who.accountId ?? who.userId;
     const personId = who.userId;
+    if (who.accountId) making.set(ownerId, personId);
     const as = (method: string, path: string, body?: unknown) => api(who, method, `/api${path}`, body);
 
     const runnerId = await runner(ownerId, `${name}-runner`);
@@ -857,7 +869,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       [codexResetOperationId, ownerId, runnerId, `cxa1_${'1'.repeat(32)}`],
     );
 
-    return {
+    const made: Tenant = {
       userId: ownerId,
       runnerId,
       runnerAccount: { engine: 'codex', account: 'c0ffee01' },
@@ -988,6 +1000,10 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         driveRestoreItemEntryId: spareDriveRestoreItemEntryId,
       },
     };
+    if (who.accountId && scope === 'shared') {
+      for (const table of ['session', 'task', 'project', 'schedule']) await sql.query(`UPDATE "${table}" SET visibility = 'TEAM' WHERE owner_id = $1`, [ownerId]);
+    }
+    return made;
   }
 
   return { api, ok, idOf, account, team, runner, workspace, session, tenant };

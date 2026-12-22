@@ -248,7 +248,10 @@ import {
 } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
-import { askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
+import {
+  askerInSession, askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+} from '../auth/work-people';
+import { hiddenWork } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
@@ -2402,12 +2405,14 @@ export class SessionsService {
       assignedRunnerId?: string;
       /** The person it is for — see `create`'s own. */
       requestedById?: string;
+      /** The session whose agent asks (CLI door): the import is for whoever asked it. */
+      fromSessionId?: string;
     },
   ) {
     if (!SessionsService.CLAUDE_SESSION_ID_RE.test(dto.claudeSessionId)) {
       throw new BadRequestException('claudeSessionId must be a UUID');
     }
-    const person = opts?.requestedById ?? ownerId;
+    const person = opts?.requestedById ?? (await askerInSession(this.prisma, opts?.fromSessionId)) ?? ownerId;
     // The reporting runner already has the transcript. Without one, use the primary AUTO machine.
     const runnerId = opts?.assignedRunnerId;
     const onThisMachine = runnerId ? ' on this machine' : '';
@@ -2504,9 +2509,10 @@ export class SessionsService {
           select: { id: true, title: true },
         });
         if (claimed) {
-          throw new ConflictException(
-            `this Claude session is already imported as Orbit session ${claimed.id} ("${claimed.title}")`,
-          );
+          const theirs = (await hiddenWork(tx, { ownerId, people: [person] }, [claimed.id])).size > 0;
+          throw new ConflictException(theirs
+            ? 'this Claude session is already imported as an Orbit session of another member'
+            : `this Claude session is already imported as Orbit session ${claimed.id} ("${claimed.title}")`);
         }
         return tx.session.create({
           data: {

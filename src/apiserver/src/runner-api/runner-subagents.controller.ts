@@ -113,6 +113,7 @@ import { rateSubagentRun, SubagentRatingDto } from './subagent-rating';
 import { WORKFLOW_SCRIPT_MAX_BYTES, WorkflowRunCreateDto, WorkflowRunUpdateDto } from './workflow-run';
 import { isReleased } from '../common/session-release';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 import { preferencesHolderOf, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
 
 /** How a SubAgent's child runs on one candidate: the claim-shaped config, and what it resolved to. */
@@ -231,6 +232,7 @@ async function assertWorkflowRunning(tx: Prisma.TransactionClient, sessionId: st
  * id that names nothing.
  */
 @UseGuards(RunnerAuthGuard)
+@HiddenWork('OPEN', "the machine's own record of the runs it hosts, reported for no session: each route takes only its own runner's")
 @Controller('runner')
 @ReadsNeither()
 export class RunnerSubagentsController {

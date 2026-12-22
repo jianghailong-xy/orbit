@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { ControlEventType, RunEventType } from '@orbit/shared';
+import { type ControlEvent, ControlEventType, RunEventType } from '@orbit/shared';
+import type { WorkSeen } from '../auth/work-visibility';
 import {
   approvalIdOf,
   backgroundPayloadOf,
   controlTypeFor,
   errorPayloadOf,
+  eventAsSeen,
   isUserScopedType,
 } from './control-events';
 
@@ -133,4 +136,34 @@ test('approvalIdOf reads payload.id', () => {
   assert.equal(approvalIdOf({ id: 'ap1', toolName: 'Bash' }), 'ap1');
   assert.equal(approvalIdOf({ approvalId: 'ap2' }), 'ap2');
   assert.equal(approvalIdOf({}), '');
+});
+
+test('a member of a team is sent what is about work they see, and nothing of what they do not', () => {
+  const [mine, theirs, mySession, theirSession] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const work = new Map<string, WorkSeen>([
+    [mine, { kind: 'task', visible: true }], [theirs, { kind: 'task', visible: false }],
+    [mySession, { kind: 'session', visible: true }], [theirSession, { kind: 'session', visible: false }],
+  ]);
+  const sent = (type: ControlEventType, sessionId: string, data: Record<string, unknown>) =>
+    eventAsSeen({ type, sessionId, agentId: null, ts: 't', data } as ControlEvent, work);
+
+  assert.equal(sent(ControlEventType.SESSION_UPDATED, theirSession, { id: theirSession, title: 'theirs' }), null);
+  assert.equal(sent(ControlEventType.APPROVAL_REQUESTED, theirSession, { toolName: 'Bash' }), null);
+  assert.equal(sent(ControlEventType.SESSION_ERROR, randomUUID(), { message: 'x' }), null, 'one whose session is not found');
+  assert.equal(sent(ControlEventType.PROJECT_CHANGED, '', { id: theirs }), null);
+  const updated = sent(ControlEventType.SESSION_UPDATED, mySession, {
+    id: mySession, title: 'mine', taskId: mine, awaitingReplyFrom: [{ sessionId: theirSession, title: 'theirs' }], lastUserFromId: theirSession, lastUserFromTitle: 'theirs',
+  });
+  assert.deepEqual(updated?.data, { id: mySession, title: 'mine', taskId: mine, awaitingReplyFrom: [], lastUserFromId: theirSession, lastUserFromTitle: null });
+
+  // A task's change is told by whichever session made it, and names the tasks its reader sees.
+  const changed = (taskIds: string[], more: Record<string, unknown> = {}) =>
+    sent(ControlEventType.TASK_CHANGED, theirSession, { taskIds, creatorSessionIds: [theirSession], resync: false, ...more });
+  assert.equal(changed([theirs]), null);
+  assert.deepEqual(changed([mine, theirs], { taskId: theirs }), {
+    type: ControlEventType.TASK_CHANGED, sessionId: '', agentId: null, ts: 't', data: { taskIds: [mine], creatorSessionIds: [], resync: false },
+  });
+  assert.deepEqual(changed([], { resync: true })?.data, { taskIds: [], creatorSessionIds: [], resync: true });
+  assert.equal(sent(ControlEventType.SCHEDULE_CARDS_CHANGED, '', { cardSessionIds: [theirSession], resync: false }), null);
+  assert.deepEqual(sent(ControlEventType.TAG_CHANGED, '', { id: 'a tag' })?.data, { id: 'a tag' });
 });

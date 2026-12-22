@@ -5,7 +5,7 @@
  *   bash scripts/run-pg-spec.sh src/apiserver/src/auth/work-visibility.pg.spec.ts
  *
  * The rule is written twice there, as SQL and as a Prisma `where`. Both are held to a third reading of it, `sees` below,
- * for a member, another member and one who sees only what is shared: every combination of the row's own columns, and
+ * for a member, another member, the two at once and one who sees only what is shared: every combination of the row's own columns, and
  * under each of them every way a task or a session can follow another piece of work.
  *
  * Not destructive: every row belongs to an account this run creates.
@@ -20,7 +20,7 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { workOver } from './work-places';
-import { hiddenWork, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
+import { hiddenWork, NOBODY, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -30,10 +30,10 @@ type Own = { visibility: 'PRIVATE' | 'TEAM'; requestedById: string | null; respo
 type Row = { kind: WorkKind; id: string; what: string; own: Own; under: Row[]; landing?: true };
 
 /** The rule, read off the design: a row that follows others is seen by whoever sees all of them, and any other by its own. */
-const sees = (personId: string | null, row: Row): boolean =>
+const sees = (person: string, row: Row): boolean =>
   row.under.length > 0
-    ? row.under.every((parent) => sees(personId, parent))
-    : row.own.visibility === 'TEAM' || (personId !== null && [row.own.requestedById, row.own.responsibleId].includes(personId));
+    ? row.under.every((parent) => sees(person, parent))
+    : row.own.visibility === 'TEAM' || [row.own.requestedById, row.own.responsibleId].includes(person);
 
 test('both forms of the rule show each reader the same work, whatever it follows', { skip: !URL, timeout: 180_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
@@ -60,7 +60,7 @@ test('both forms of the rule show each reader the same work, whatever it follows
     [null, m, n].flatMap((requestedById) => [null, m, n].map((responsibleId) => ({ visibility, requestedById, responsibleId }))));
   /** What a row that follows another says of itself: the opposite of it, so a reader of the wrong columns is caught. */
   const opposite = (parent: Row): Own =>
-    ({ visibility: sees(null, parent) ? 'PRIVATE' : 'TEAM', requestedById: null, responsibleId: null });
+    ({ visibility: sees(NOBODY, parent) ? 'PRIVATE' : 'TEAM', requestedById: null, responsibleId: null });
   const rows: Row[] = [];
   const row = (kind: WorkKind, what: string, own: Own, under: Row[] = []): Row => {
     const made: Row = { kind, id: randomUUID(), what, own, under };
@@ -185,9 +185,10 @@ test('both forms of the rule show each reader the same work, whatever it follows
     return rows.filter(({ id }) => asked.has(id)).map(({ what }) => what).sort();
   };
 
-  for (const [who, personId] of [['a member', m], ['another member', n], ['a viewer', null]] as const) {
-    const viewer: WorkViewer = { ownerId, personId };
-    const seen = rows.filter((each) => sees(personId, each));
+  for (const [who, people] of [['a member', [m]], ['another member', [n]], ['the two at once', [m, n]], ['a viewer', [NOBODY]]] as const) {
+    const viewer: WorkViewer = { ownerId, people };
+    const seenByAll = (each: Row) => people.every((person) => sees(person, each));
+    const seen = rows.filter(seenByAll);
     for (const kind of kinds) {
       const expected = seen.filter((each) => each.kind === kind);
       assert.ok(expected.length > 0 && expected.length < rows.filter((each) => each.kind === kind).length, `${who}: some ${kind}s and not others`);
@@ -200,7 +201,7 @@ test('both forms of the rule show each reader the same work, whatever it follows
     }
     await t.test(`${who} is told which ids are hidden, and nothing of an id that is no work of the account's`, async () => {
       const hidden = await hiddenWork(db, viewer, [...rows.map(({ id }) => id), randomUUID(), workspaceId]);
-      assert.deepEqual(named(hidden), named(rows.filter((each) => !sees(personId, each)).map(({ id }) => id)));
+      assert.deepEqual(named(hidden), named(rows.filter((each) => !seenByAll(each)).map(({ id }) => id)));
       assert.equal(hidden.size, rows.length - seen.length);
     });
   }
@@ -222,7 +223,7 @@ test('both forms of the rule show each reader the same work, whatever it follows
   });
 
   await t.test('the account itself, as a person in their own is, sees every row and has nothing added to a query', async () => {
-    for (const reader of [ownerId, { ownerId, personId: ownerId }]) {
+    for (const reader of [ownerId, { ownerId, people: [ownerId] }]) {
       assert.equal(visibleSql(reader, 'session', 's').sql, 'TRUE');
       assert.deepEqual(visibleWhere(reader, 'session'), {});
       assert.equal((await hiddenWork(db, reader, rows.map(({ id }) => id))).size, 0);

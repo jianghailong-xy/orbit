@@ -1,10 +1,11 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { toUuid } from '@orbit/shared';
+import { hiddenWork, viewerOf } from '../auth/work-visibility';
 import type { AuthUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Refuses a session the caller does not have before its handler runs — for the event stream, whose
+ * Refuses a session the caller does not have, or does not see, before its handler runs — for the event stream, whose
  * own check cannot refuse in time: a stream's 200 is on the wire before the handler has read
  * anything, so that check's refusal arrives as an `error` frame inside a 200. Here it is the 403
  * the stream's check gives, as a status (the tenant isolation census, docs/google-sign-in-design.md
@@ -23,9 +24,9 @@ export class SessionOwnerGuard implements CanActivate {
     } catch {
       return true;
     }
-    const ownerId = req.user?.ownerId;
-    const own = ownerId ? await this.prisma.session.findFirst({ where: { id, ownerId }, select: { id: true } }) : null;
-    if (!own) throw new ForbiddenException('session not found');
+    const { user } = req;
+    const own = user ? await this.prisma.session.findFirst({ where: { id, ownerId: user.ownerId }, select: { id: true } }) : null;
+    if (!own || (await hiddenWork(this.prisma, viewerOf(user!), [id])).size > 0) throw new ForbiddenException('session not found');
     return true;
   }
 }

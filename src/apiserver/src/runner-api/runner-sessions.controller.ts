@@ -42,6 +42,7 @@ import { CurrentServiceGrant, RunnerSessionAuthGuard } from './runner-session-au
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { ServiceTokenGrant, ServiceTokenScope } from './service-token.authorizer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /** No calling session => the request comes from a headless process, not from a workspace. */
 function isHeadlessCaller(callingSessionId: string | undefined): boolean {
@@ -155,6 +156,7 @@ export class RunnerSessionsController {
     }
   }
 
+  @MakesWork()
   @Post('sessions')
   async createSession(
     @CurrentRunner() runner: Runner,
@@ -264,6 +266,7 @@ export class RunnerSessionsController {
    * a service token needs the session:create scope, and — that scope is only mintable pinned — may
    * import into exactly its pinned workspace, resolved from the transcript's cwd or given explicitly.
    */
+  @MakesWork()
   @Post('sessions/import')
   async importSession(
     @CurrentRunner() runner: Runner,
@@ -302,7 +305,7 @@ export class RunnerSessionsController {
       },
       // The transcript lives on this machine, so the import runs here whatever the workspace's
       // own runner binding says.
-      { assignedRunnerId: runner.id },
+      { assignedRunnerId: runner.id, ...(isHeadlessCaller(callingSessionId) ? {} : { fromSessionId: callingSessionId }) },
     );
   }
 

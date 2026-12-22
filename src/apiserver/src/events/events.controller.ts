@@ -7,6 +7,8 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
 import { declaresDriveChanged, declaresDriveSyncs, declaresListChanged, declaresListScopes, declaresOwnerRequests, declaresScheduleCards } from '../realtime/open-list-hints';
+import { seesAll, viewerOf } from '../auth/work-visibility';
+import { WorkVisibilityWatch } from '../auth/work-visibility-watch';
 import { RealtimeService } from '../realtime/realtime.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 
@@ -30,6 +32,7 @@ export class EventsController {
   constructor(
     private readonly realtime: RealtimeService,
     @Optional() private readonly memberships?: AccountMemberships,
+    @Optional() private readonly visibility?: WorkVisibilityWatch,
   ) {}
 
   @AllowQueryToken() // browser EventSource can't set headers; native clients use Authorization
@@ -54,6 +57,8 @@ export class EventsController {
         driveChanged: declaresDriveChanged(hints),
         driveSyncs: declaresDriveSyncs(hints),
         scheduleCards: declaresScheduleCards(hints),
+        // In a team, what is about work the caller does not see is not sent (§7.1).
+        viewer: this.visibility && !seesAll(viewerOf(user)) ? () => this.visibility!.viewerNow(user) : undefined,
       }).pipe(map((e) => ({ data: e }) as MessageEvent)),
       interval(KEEPALIVE_MS).pipe(map(() => ({ data: { type: 'ping' } }) as MessageEvent)),
     ).pipe(untilMembershipEnds(this.memberships, user), untilStopping());

@@ -42,6 +42,7 @@ import { SchedulesService, type ScheduleActor, type SchedulePatch } from '../sch
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
@@ -54,6 +55,7 @@ export class RunnerSchedulesController {
     private readonly reads: ScheduleReadsService,
   ) {}
 
+  @MakesWork()
   @Post('schedules')
   async create(
     @CurrentRunner() runner: Runner,
