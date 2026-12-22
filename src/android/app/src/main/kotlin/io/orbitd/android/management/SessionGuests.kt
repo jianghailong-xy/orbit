@@ -72,10 +72,10 @@ internal object SessionGuestsCopy {
     fun modeWords(mode: String, l10n: OrbitL10n = en) = when (mode) {
         "default" -> l10n.t(Sessions.pickerModeDefault)
         "plan" -> l10n.t(Sessions.pickerModePlan)
-        "acceptEdits" -> l10n.t(Sessions.pickerModeAcceptEdits)
+        "acceptEdits" -> "Accept edits"
         "auto" -> l10n.t(Sessions.pickerModeAuto)
-        "dontAsk" -> l10n.t(Sessions.pickerModeDontAsk)
-        "bypassPermissions" -> l10n.t(Sessions.pickerModeBypass)
+        "dontAsk" -> "Don’t ask"
+        "bypassPermissions" -> "Bypass permissions"
         else -> mode
     }
 

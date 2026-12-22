@@ -114,27 +114,48 @@ class TranscriptDeliveryCardTest {
     private val root = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
         .first { java.io.File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
 
-    /** Every word is OrbitKit's (`OpenItemDeliveryCard`), byte for byte, and the board's new ones are the web's own constants. */
+    /** Every word is OrbitKit's (`OpenItemDeliveryCard`) and the web's (`OpenItemDeliveryCard.tsx`) via shared catalog keys. */
     @Test fun theWordsAreTheSwiftsAndTheWebs() {
         val swift = java.io.File(root, "src/macos/OrbitKit/Sources/OrbitKit/Transcript/OpenItemDelivery.swift").readText()
-        listOf(OpenItemDeliveryCopy.openSession, OpenItemDeliveryCopy.openLanding, OpenItemDeliveryCopy.openTask, OpenItemDeliveryCopy.header,
-            OpenItemDeliveryCopy.goToItemCard, OpenItemDeliveryCopy.itemCardNotHere, OpenItemDeliveryCopy.sentToCoordinator,
-            OpenItemDeliveryCopy.undelivered, OpenItemDeliveryCopy.rawSummary, "Merge conflict", "Checks failed", "Integration error", "Task failed",
-            "Merge approval", "Question", "Project paused", "The acceptance command disagreed with what the task declared", "A turn of the run failed",
-            "The runner finished the run as failed", "The run stopped on an API or sign-in error and was reaped",
-            "Its runner went offline and the attempt was taken back", "Its runtime never started and the attempt was taken back",
-            "Somebody filed it as failed", "The task failed", "Show fewer files", "git refused the merge; the target branch did not move.",
-        ).forEach { assertTrue("OpenItemDelivery.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
-        listOf("git refused the merge into \\(branch); \\(branch) did not move.", "\"\\(sentToCoordinator) · \\(relative)\"",
-            "\"Item \\(PublicID.toPublic(card.itemId))\"", "public static let filesShown = ${OpenItemDeliveryCopy.filesShown}",
-        ).forEach { assertTrue("OpenItemDelivery.swift no longer says $it", swift.contains(it)) }
+        val web = java.io.File(root, "src/web/src/components/OpenItemDeliveryCard.tsx").readText()
+        val sharedKeys = listOf(
+            "sessions.openItemOpenSession",
+            "sessions.openItemOpenLanding",
+            "sessions.openItemOpenTask",
+            "sessions.openItemHeader",
+            "sessions.openItemGoToCard",
+            "sessions.openItemCardNotHere",
+            "sessions.ownerAnswerSentNoTime",
+            "sessions.ownerAnswerUndelivered",
+            "sessions.openItemRawSummary",
+            "sessions.openItemKindConflict",
+            "sessions.openItemKindCheckFailed",
+            "sessions.openItemKindIntegrationError",
+            "sessions.openItemKindTaskFailed",
+            "sessions.openItemKindPromotionApproval",
+            "sessions.openItemKindCoordinatorQuestion",
+            "sessions.openItemKindFusePaused",
+            "sessions.openItemHowExitMismatch",
+            "sessions.openItemHowRunFailed",
+            "sessions.openItemHowRunnerFinalizedFailed",
+            "sessions.openItemHowReapedApiError",
+            "sessions.openItemHowLostOffline",
+            "sessions.openItemHowLostRuntime",
+            "sessions.openItemHowReportedFailed",
+            "sessions.openItemHowTaskFailed",
+            "sessions.openItemShowFewerFiles",
+            "sessions.openItemConflictDefault",
+        )
+        for (key in sharedKeys) {
+            assertTrue("OpenItemDeliveryCard.tsx missing $key", web.contains(key))
+            val prop = key.removePrefix("sessions.")
+            assertTrue("OpenItemDelivery.swift missing $prop", swift.contains(prop))
+            assertTrue("en missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(key).isNotEmpty())
+            assertTrue("zh-Hans missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS).t(key).isNotEmpty())
+        }
+        assertTrue(swift.contains("public static let filesShown = ${OpenItemDeliveryCopy.filesShown}"))
         // The chips and their sentences are gone from OrbitKit; this end draws none either.
         listOf("The coordinator can:", "a notification, not an interruption", "The platform will not retry it by itself.")
             .forEach { assertFalse("OpenItemDelivery.swift says \"$it\" again", swift.contains(it)) }
-        val web = java.io.File(root, "src/web/src/components/OpenItemDeliveryCard.tsx").readText()
-        assertTrue(web.contains("export const GO_TO_ITEM_CARD = '${OpenItemDeliveryCopy.goToItemCard}';"))
-        assertTrue(web.contains("export const ITEM_CARD_NOT_HERE = '${OpenItemDeliveryCopy.itemCardNotHere}';"))
-        assertTrue(web.contains("export const SENT_TO_COORDINATOR = '${OpenItemDeliveryCopy.sentToCoordinator}';"))
-        assertTrue(web.contains("`git refused the merge into \${branch}; \${branch} did not move.`"))
     }
 }
