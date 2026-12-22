@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // Windows commands (§7 "Agent ops"): CreateProcess with the argv quoted by Windows rules, or a ConPTY for a terminal.

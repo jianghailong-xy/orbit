@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"orbit/win-init/internal/qmp"
+	"orbit/vm-init/internal/qmp"
 )
 
 // The machine (§6): swtpm for win11-dev, then passt, then QEMU, all children of PID 1 with their sockets in

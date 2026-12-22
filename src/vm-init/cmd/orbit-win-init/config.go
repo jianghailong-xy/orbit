@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"orbit/win-init/internal/probe"
+	"orbit/vm-init/internal/probe"
 )
 
 // The image's layout and the Pod's paths (docs/windows-sandbox-design.md §2, §4, §6).

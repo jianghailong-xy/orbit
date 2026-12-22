@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/winpath"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/winpath"
+	"orbit/vm-init/internal/wire"
 )
 
 // tar-in PATH and tar-out PATH (§7): Go's archive/tar with the Windows path rule. tar-out writes PATH as

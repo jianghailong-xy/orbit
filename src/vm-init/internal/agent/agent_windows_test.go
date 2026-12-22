@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/wire"
 )
 
 // The port's overlapped I/O, over a named pipe in place of the virtio-serial port: the agent serves a whole call

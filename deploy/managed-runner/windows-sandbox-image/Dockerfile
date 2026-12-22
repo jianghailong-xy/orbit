@@ -6,7 +6,7 @@ FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOARCH=amd64
 ARG REVISION=unknown
 WORKDIR /src
-COPY src/win-init/ ./
+COPY src/vm-init/ ./
 RUN GOOS=linux go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o /out/orbit-win-init ./cmd/orbit-win-init \
  && GOOS=windows go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui -X main.version=${REVISION}" \
     -o /out/orbit-win-agent.exe ./cmd/orbit-win-agent

@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // The Linux build's commands: a process group, or a session on a pseudo-terminal, as in sandbox-init.

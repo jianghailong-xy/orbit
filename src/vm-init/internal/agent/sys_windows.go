@@ -22,8 +22,8 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"orbit/win-init/internal/winpath"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/winpath"
+	"orbit/vm-init/internal/wire"
 )
 
 // fsPath is a path that passed winpath.Check, with Windows separators.

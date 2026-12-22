@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/wire"
 )
 
 // agentLink is PID 1's side of the agent channel (§7). Everything the guest sends is untrusted: stream 0 must be

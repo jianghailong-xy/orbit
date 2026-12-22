@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"orbit/win-init/internal/probe"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/probe"
+	"orbit/vm-init/internal/wire"
 )
 
 var (

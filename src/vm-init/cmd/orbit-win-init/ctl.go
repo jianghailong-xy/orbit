@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // ctl is what a pods/exec into the Windows Pod runs (§4, §6): one call to PID 1 over its control socket, with the

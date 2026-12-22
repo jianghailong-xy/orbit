@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // CheckNetwork is §5 check 5, run in the guest. Every blocked endpoint must give no connection and no data: a refusal

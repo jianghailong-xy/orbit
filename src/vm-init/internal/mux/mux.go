@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 type Role int

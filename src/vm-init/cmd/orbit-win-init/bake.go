@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // The bake (§2) makes what a profile image carries under /opt/orbit/base. bake.sh runs it twice in the baker image, in

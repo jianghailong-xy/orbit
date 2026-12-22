@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/winpath"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/winpath"
+	"orbit/vm-init/internal/wire"
 )
 
 // The command store, as sandbox-init's (§7 "Command store"): records and offsets are the Linux ones, a command with

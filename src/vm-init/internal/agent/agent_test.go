@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/wire"
 )
 
 // These tests drive the agent the way PID 1 does, over a mux connection, and run on Linux and on Windows. The test

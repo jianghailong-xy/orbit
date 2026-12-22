@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"orbit/win-init/internal/qmp"
+	"orbit/vm-init/internal/qmp"
 )
 
 // bakeHarness is a bake against the fakes: a work directory, install media, and a guest whose powershell.exe is a

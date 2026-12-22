@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"orbit/win-init/internal/agent"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/agent"
+	"orbit/vm-init/internal/wire"
 )
 
 // The supervisor's tests run it against fakes of its helpers: this test binary, linked as qemu-system-x86_64,

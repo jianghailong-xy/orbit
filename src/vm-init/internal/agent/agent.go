@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/winpath"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/winpath"
+	"orbit/vm-init/internal/wire"
 )
 
 const (

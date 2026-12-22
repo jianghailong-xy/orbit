@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 // The Linux build: a drive-absolute path C:\x names Root/c/x, and the guest checks that only Windows can answer say

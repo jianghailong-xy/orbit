@@ -15,9 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"orbit/win-init/internal/mux"
-	"orbit/win-init/internal/winpath"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/winpath"
+	"orbit/vm-init/internal/wire"
 )
 
 // PID 1's control socket (§6). Every ctl verb is one SEQPACKET connection to /scratch/run/control.sock (0600). The

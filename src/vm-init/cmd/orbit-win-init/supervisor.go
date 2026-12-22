@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"orbit/win-init/internal/probe"
-	"orbit/win-init/internal/qmp"
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/probe"
+	"orbit/vm-init/internal/qmp"
+	"orbit/vm-init/internal/wire"
 )
 
 // statusView is `ctl status` (§6).

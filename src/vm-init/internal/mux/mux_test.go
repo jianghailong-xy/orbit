@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"orbit/win-init/internal/wire"
+	"orbit/vm-init/internal/wire"
 )
 
 func pair(t *testing.T) (*Conn, *Conn) {

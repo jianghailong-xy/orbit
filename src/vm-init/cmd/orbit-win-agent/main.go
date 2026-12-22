@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"time"
 
-	"orbit/win-init/internal/agent"
+	"orbit/vm-init/internal/agent"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
