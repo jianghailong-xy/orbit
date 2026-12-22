@@ -78,6 +78,7 @@ object SessionCardPlacement {
                 return@forEach
             }
             val historical = moment.isRecord || CoordinatorQueue.isSent(card) ||
+                (card.family == CardFamily.EXCEPTION && card.source["outcome"]?.let { it !is kotlinx.serialization.json.JsonNull } == true) ||
                 (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "returned")
             if (historical && beyondWindow(windowTimes, instant, detached)) return@forEach
             when (val placed = CoordinatorCleanStart.place(if (moment.isRecord) createdAt else null, rowTimes, stamp)) {

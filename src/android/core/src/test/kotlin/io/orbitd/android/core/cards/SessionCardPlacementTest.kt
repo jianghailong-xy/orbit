@@ -26,7 +26,7 @@ class SessionCardPlacementTest {
         status = "Recorded",
     )
 
-    private fun exceptionCard(id: String, escalatedAt: String? = null, waitingSince: String? = null) = InteractionCard(
+    private fun exceptionCard(id: String, escalatedAt: String? = null, waitingSince: String? = null, settled: Boolean = false) = InteractionCard(
         key = "item:$id",
         family = CardFamily.EXCEPTION,
         title = "Check failed",
@@ -35,6 +35,7 @@ class SessionCardPlacementTest {
             put("kind", "INTEGRATION_CHECK_FAILED")
             escalatedAt?.let { put("escalatedAt", it) }
             waitingSince?.let { put("waitingSince", it) }
+            if (settled) putJsonObject("outcome") { put("state", "RESOLVED") }
         },
         sessionId = "s1",
         projectId = "p1",
@@ -74,6 +75,18 @@ class SessionCardPlacementTest {
         assertEquals(listOf(oldMerge), SessionCardPlacement.placeMerges(created, rowTimes, listOf(oldMerge)).head)
         assertFalse(SessionCardPlacement.beyondWindow(rowTimes, rowTimes.last(), true))
         assertFalse(SessionCardPlacement.place(created, rowTimes, listOf(future), detached = true, windowTimes = rowTimes + future.binding).isEmpty)
+    }
+
+    @Test fun settledExceptionsObeyBothWindowBoundsWhileLiveExceptionsRemainReachable() {
+        val old = exceptionCard("old", escalatedAt = "2026-12-07T16:15:00Z", settled = true)
+        val future = exceptionCard("future", escalatedAt = "2026-12-08T00:00:00Z", settled = true)
+        val live = exceptionCard("live", escalatedAt = "2026-12-07T16:20:00Z")
+        val placed = SessionCardPlacement.place(created, rowTimes, listOf(old, future, live), hasOlder = true, detached = true)
+        assertEquals(listOf(live), placed.head)
+        assertTrue(placed.after.isEmpty())
+        assertEquals(listOf(old), SessionCardPlacement.place(created, rowTimes, listOf(old)).head)
+        val paged = listOf("2026-12-07T16:00:00Z") + rowTimes
+        assertEquals(listOf(old), SessionCardPlacement.place(created, paged, listOf(old), hasOlder = true).after[0])
     }
 
     @Test fun startReceiptIsPlacedAtItsConfirmedMomentNeverAtTail() {

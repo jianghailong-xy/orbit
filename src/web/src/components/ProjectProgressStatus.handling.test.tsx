@@ -16,6 +16,7 @@ import {
   itemStandingLine,
 } from './ProjectProgressStatus';
 import { projectIntegrationQuery, projectOpenItemsQuery } from '../lib/queries';
+import { insertsInWindow } from '../lib/decisionReceipt';
 
 /**
  * An exception card through the coordinator's handling of it (contract §4.7 H1–H5): handling while
@@ -287,6 +288,20 @@ describe('where exception cards are drawn', () => {
   it('keeps only owner items in the conversation, including settled owner items', () => {
     const rows = exceptionCardRows(items, [{ seq: 1, ts: at(60 * MINUTE) }]);
     expect(rows.map(({ row }) => row.itemId)).toEqual([ESCALATED_WHILE_HANDLING.itemId, ownerSettled.itemId]);
+  });
+
+  it('withholds settled exceptions outside a paged or detached window and keeps open ones reachable', () => {
+    const events = [{ seq: 1, ts: at(30 * MINUTE) }, { seq: 2, ts: at(20 * MINUTE) }];
+    const make = (row: ProjectOpenItemRow) => ({
+      anchor: exceptionCardRows({ needsYou: [], withCoordinator: [], settled: [row] }, events)[0].anchor!,
+      moment: row.escalatedAt ?? row.waitingSince,
+      live: isOwnerExceptionCard(row),
+    });
+    const old = make({ ...ownerSettled, escalatedAt: at(40 * MINUTE) });
+    const future = make({ ...ownerSettled, escalatedAt: at(10 * MINUTE) });
+    const live = make({ ...ESCALATED_WHILE_HANDLING, escalatedAt: at(40 * MINUTE) });
+    expect(insertsInWindow([old, future, live], events, true, true)).toEqual([live]);
+    expect(insertsInWindow([old], events, false, false)).toEqual([old]);
   });
 
   it('never points the owner’s pinned line at a card that has ended', () => {
