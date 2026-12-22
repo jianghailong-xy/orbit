@@ -6,12 +6,17 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksSidePanel } from './TasksSidePanel';
 import { HelpDrawer } from './HelpDrawer';
+import { GuidePanel } from './GuidePanel';
 import { HELP_DRAWER_EVENT, HelpDrawerProvider } from '../lib/helpDrawer';
+import { GuideProvider } from '../lib/guide';
 
 /**
  * The ways into help on the web (board docs/mocks/help-center/01-web.png ⓪): the account menu's Help center row (the
  * full /help) and the ? key, which is a character while typing; Esc closes the drawer. The sidebar's foot holds the
- * account button alone. The drawer's frame (①): Help, Articles | Ask, ↗ to /help, and close.
+ * account button and the guide's ✦ entrance (board docs/mocks/guide-in-ask/04 B), which opens the guide's own panel
+ * and stays on the collapsed rail. The drawer's frame (①): Help center, articles only — the Ask tab is the guide's now.
+ * The guide is there only when the server's capability read says it holds a DeepSeek key (§8 Q1 = A); without one
+ * there is no ✦.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -30,14 +35,17 @@ function RouterProbe() {
   return null;
 }
 
-function serve(role: 'ADMIN' | 'MEMBER') {
+/** `helpAsk`: what `GET /auth/capabilities` says of the guide; null is a server from before the field. */
+function serve(role: 'ADMIN' | 'MEMBER', helpAsk: { enabled: boolean } | null = { enabled: true }) {
   vi.mocked(api).mockImplementation((async (path: string) => {
+    if (path === '/auth/capabilities') return { managedRunners: { enabled: false, contractVersion: 1 }, ...(helpAsk ? { helpAsk } : {}) };
     if (path === '/projects/sidebar') return [];
     if (path === '/runners') return [];
     if (path === '/workspaces') return [];
     if (path === '/sessions/counts') return [];
     if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role, avatarUpdatedAt: null };
     if (path === '/wiki/spaces') return [];
+    if (path === '/help') return { categories: [], articles: [] };
     throw new Error(`unstubbed ${path}`);
   }) as never);
 }
@@ -61,11 +69,14 @@ async function visit(path: string): Promise<void> {
       <MemoryRouter initialEntries={[path]}>
         <QueryClientProvider client={client}>
           <HelpDrawerProvider>
-            <TasksSidePanel />
-            <input aria-label="A field" />
-            <textarea aria-label="A text area" />
-            <div aria-label="An editor" contentEditable suppressContentEditableWarning />
-            <HelpDrawer />
+            <GuideProvider>
+              <TasksSidePanel />
+              <input aria-label="A field" />
+              <textarea aria-label="A text area" />
+              <div aria-label="An editor" contentEditable suppressContentEditableWarning />
+              <HelpDrawer />
+              <GuidePanel />
+            </GuideProvider>
           </HelpDrawerProvider>
           <RouterProbe />
         </QueryClientProvider>
@@ -76,6 +87,8 @@ async function visit(path: string): Promise<void> {
 }
 
 const drawer = () => document.querySelector<HTMLElement>('aside.help-drawer');
+const guide = () => document.querySelector<HTMLElement>('aside.guide-panel');
+const guideButton = () => container!.querySelector<HTMLButtonElement>('.tp-user .tp-guide');
 
 async function press(node: HTMLElement): Promise<void> {
   await act(async () => node.click());
@@ -104,6 +117,7 @@ const menuRows = () =>
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false,
@@ -131,26 +145,107 @@ afterEach(async () => {
 });
 
 describe('the sidebar foot', () => {
-  it('holds the account button and no ? button', async () => {
+  it('holds the account button and, beside the avatar, the guide’s ✦ entrance', async () => {
     serve('MEMBER');
     await visit('/projects');
     const foot = container!.querySelector('.tp-user')!;
-    expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger']);
+    expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
+    expect(guideButton()!.textContent).toBe('✦');
+    expect(guideButton()!.getAttribute('aria-label')).toBe('Guide');
+    expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
+  it('opens the guide’s panel and closes it again', async () => {
+    serve('MEMBER');
+    await visit('/projects');
+    expect(guide()).toBeNull();
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
+    expect(guide()!.getAttribute('aria-label')).toBe('Guide');
+    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Guide');
+    expect(guideButton()!.getAttribute('aria-pressed')).toBe('true');
+    expect(drawer(), 'the guide is not the Help center').toBeNull();
+
+    await press(guideButton()!);
+    expect(guide()).toBeNull();
+    expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('is there on the collapsed rail, beside the avatar, and opens and closes the panel from it', async () => {
+    localStorage.setItem('orbit:sidebar-collapsed', '1');
+    serve('MEMBER');
+    await visit('/projects');
+    expect(container!.querySelector('.app-nav')!.className).toContain('collapsed');
+    const foot = container!.querySelector('.app-nav.collapsed .tp-user')!;
+    expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
+    await press(guideButton()!);
+    expect(guide()).toBeNull();
+  });
+
+  it('opens over the Help center, and closing it gives the Help center back', async () => {
+    serve('MEMBER');
+    await visit('/projects');
+    await key(QUESTION);
+    expect(drawer()).toBeTruthy();
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
+    expect(drawer()).toBeNull();
+    expect(guide()!.querySelector('[aria-label="Back to Help center"]')).toBeTruthy();
+
+    await press(guideButton()!);
+    expect(guide()).toBeNull();
+    expect(drawer()).toBeTruthy();
+  });
+});
+
+describe('a server with no DeepSeek key (§8 Q1 = A)', () => {
+  for (const [server, helpAsk] of [
+    ['says it has no key', { enabled: false }],
+    ['predates the capability', null],
+  ] as const) {
+    it(`${server}: no ✦ beside the avatar, expanded or on the collapsed rail`, async () => {
+      serve('MEMBER', helpAsk);
+      await visit('/projects');
+      expect([...container!.querySelector('.tp-user')!.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger']);
+      expect(guideButton()).toBeNull();
+      expect(container!.textContent).not.toContain('✦');
+      await act(async () => root!.unmount());
+      container!.remove();
+      root = null;
+
+      localStorage.setItem('orbit:sidebar-collapsed', '1');
+      serve('MEMBER', helpAsk);
+      await visit('/projects');
+      expect(container!.querySelector('.app-nav')!.className).toContain('collapsed');
+      expect(container!.querySelector('.tp-guide')).toBeNull();
+    });
+  }
+
+  it('the Help center still opens from the ? key, with nothing of the guide in it', async () => {
+    serve('MEMBER', { enabled: false });
+    await visit('/projects');
+    await key(QUESTION);
+    expect(drawer()).toBeTruthy();
+    expect(guide()).toBeNull();
   });
 });
 
 describe('the help drawer', () => {
-  it('opens the drawer frame: Help, Articles | Ask, open in /help and close', async () => {
+  it('opens the drawer frame: Help center, articles only (the Ask tab is the guide’s now), open in /help and close', async () => {
     serve('MEMBER');
     await visit('/projects');
     await key(QUESTION);
     const frame = drawer()!;
-    expect(frame.querySelector('.help-drawer-title')?.textContent).toBe('Help');
-    expect([...frame.querySelectorAll('[role="radio"]')].map((tab) => tab.textContent)).toEqual(['Articles', 'Ask']);
+    expect(frame.getAttribute('aria-label')).toBe('Help center');
+    expect(frame.querySelector('.help-drawer-title')?.textContent).toBe('Help center');
+    expect(frame.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(frame.textContent).not.toContain('Ask');
+    expect(frame.querySelector('[data-help-pane="ask"]')).toBeNull();
     expect(frame.querySelector('[data-help-pane="articles"]')).toBeTruthy();
-
-    await press(frame.querySelectorAll<HTMLElement>('[role="radio"]')[1]!);
-    expect(drawer()!.querySelector('[data-help-pane="ask"]')).toBeTruthy();
 
     await press(drawer()!.querySelector<HTMLElement>('[aria-label="Open in help center"]')!);
     expect(pathname).toBe('/help');
@@ -161,17 +256,14 @@ describe('the help drawer', () => {
     expect(drawer()).toBeNull();
   });
 
-  it('opens at an article or a tab when asked by the window event others send', async () => {
+  it('opens at an article when asked by the window event others send', async () => {
     serve('MEMBER');
     await visit('/projects');
     await act(async () => {
       window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { slug: 'machine-offline' } }));
     });
     expect(drawer()!.querySelector('[data-help-pane="article"]')?.getAttribute('data-help-slug')).toBe('machine-offline');
-    await act(async () => {
-      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { tab: 'ask', query: 'offline' } }));
-    });
-    expect(drawer()!.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-query')).toBe('offline');
+    expect(guide()).toBeNull();
   });
 });
 

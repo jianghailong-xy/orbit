@@ -31,3 +31,6 @@ func stdoutIsTerminal() bool {
 	var mode uint32
 	return windows.GetConsoleMode(windows.Stdout, &mode) == nil
 }
+
+// detach does nothing: a Job Object holds every descendant.
+func detach(*exec.Cmd) {}

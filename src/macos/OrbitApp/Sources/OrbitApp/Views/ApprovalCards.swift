@@ -2787,6 +2787,11 @@ struct DeliveredDecisionCardView: View {
                 OwnerItemCardView(console: console, itemID: itemID, isPause: true)
             case .promotionApproval(let promotionID):
                 PromotionEventLine(console: console, promotionID: promotionID)
+            case .landingCandidate(let projectID, let candidateID):
+                InlineLandingCandidateCardView(
+                    call: LandingCandidateCall(projectId: projectID, candidateId: candidateID,
+                                               initialState: .awaitingOwner),
+                    showsToolHeader: false, rowID: card.id)
             case .promotionReceipt(let promotion):
                 PromotionReceiptLine(promotion: promotion)
             case .ownerRequest(let requestID):

@@ -21,6 +21,7 @@ The machine must be online. It runs the engine's own recommended installer.
 
 ## Sign it in
 
+<!-- why: engine.signed-out -->
 An installed engine needs an account to think with. Its row says **Signed in**, **Signed out** or **Unknown**. Press **Sign in** and follow the panel: it opens the engine's own sign-in page (for Antigravity, **Sign in with Google**). The sign-in stays on that machine. See [Sign in with a subscription](orbit:/help/models-keys-and-accounts/sign-in-with-a-subscription).
 
 ## Updates
@@ -37,6 +38,7 @@ orbit engine-update
 
 ## If a session says the engine is missing
 
+<!-- why: engine.not-installed -->
 The engine may be installed for your shell but not on the runner service's PATH, or under another user account. Run `orbit doctor` as the runner's user and compare.
 
 Full guide: [Runner troubleshooting, section C](../../runner-troubleshooting.md#c-runner-is-online-but-a-task-cannot-start-its-runtime).

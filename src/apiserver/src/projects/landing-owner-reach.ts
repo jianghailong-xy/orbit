@@ -98,6 +98,18 @@ export async function readOwnerReach(db: Db, candidateId: string): Promise<Owner
   };
 }
 
+/** Whether another candidate holds the J1 serial line (`LANDING` on the same `repo#branch`, any project). */
+export async function serialLineBusyInTx(
+  tx: Prisma.TransactionClient,
+  candidate: { id: string; serialKey: string },
+): Promise<boolean> {
+  const holder = await tx.projectLandingCandidate.findFirst({
+    where: { serialKey: candidate.serialKey, state: 'LANDING', id: { not: candidate.id } },
+    select: { id: true },
+  });
+  return holder !== null;
+}
+
 /** The names of the current steps that did not finish clean, for the words agents read. */
 export function unfinishedStepNames(steps: ReadonlyArray<{ name: string; status: string }>): string[] {
   return currentPlanSteps(steps)
@@ -230,7 +242,7 @@ export async function regateWaitingCandidatesInTx(
     // keeps a racing approval (which also locks the row) from being overwritten.
     const moved = await tx.projectLandingCandidate.updateMany({
       where: { id: old.id, state: 'AWAITING_OWNER' },
-      data: { state: 'SUPERSEDED', settledAt: input.now, ownerApprovalQueuedAt: null },
+      data: { state: 'SUPERSEDED', settledAt: input.now, ownerApprovalQueuedAt: null, approvalQueuedBy: null },
     });
     if (moved.count === 0) continue;
     await tx.projectLandingPlanStep.updateMany({

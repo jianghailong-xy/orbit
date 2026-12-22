@@ -42,14 +42,8 @@ final class ScheduledModel {
     /// The Mac's column shows the schedule's detail (Schedule ›, web `view=schedule`), not the run's session or the
     /// schedule's change conversation a row click opens there (docs/mocks/schedule-run-session 01 ①, 02 ①).
     var inspectedAsSchedule = false
-    /// A phone's page a row pushes, and a regular iPad's detail column (docs/mocks/schedule-run-session-ios): a run's
-    /// session, or the schedule's Not started column. The schedule's sheet (`inspectedID`) opens over it.
-    var column: Column?
-    struct Column: Hashable, Identifiable {
-        let scheduleID: String
-        let runID: String?
-        var id: String { "\(scheduleID)-\(runID ?? "")" }
-    }
+    /// Called after a schedule is deleted so the shell can pop its pushed page off the Scheduled stack.
+    var onDeleted: ((String) -> Void)?
     /// Each schedule's change conversation as last read (`GET /schedules/:id/change`): the Mac's column draws it.
     private(set) var changes: [String: ScheduleChangeConversationResponse] = [:]
     /// The run the column's Run now just started, until the list's read carries it.
@@ -301,7 +295,7 @@ final class ScheduledModel {
     @discardableResult func delete(_ id: String) async -> String? {
         let said = await control(id) { try await self.api.deleteSchedule(id) }
         if said == nil, inspectedID == id { inspectedID = nil }
-        if said == nil, column?.scheduleID == id { column = nil }
+        if said == nil { onDeleted?(id) }
         return said
     }
 
@@ -384,31 +378,31 @@ final class ScheduledModel {
         changes[id] = ScheduleChangeConversationResponse(sessionId: sessionID, opening: opening)
     }
 
+    #if os(iOS)
+    /// The session a column frame draws (a run's, or the schedule's change conversation): the one that
+    /// streams while Scheduled is shown (`AppModel.syncConsoleFocus`), read off the Scheduled stack.
+    func columnSessionID(for column: ScheduleColumnAddress?) -> String? {
+        guard let column, schedule(column.scheduleID) != nil else { return nil }
+        if let runID = column.runID, let run = run(runID, of: column.scheduleID) { return run.sessionId }
+        return changes[column.scheduleID]?.sessionId
+    }
+    #else
     /// The session the Mac's column draws, read off the selection (a run's, or the schedule's change conversation):
     /// the one that streams while Scheduled is shown (`AppModel.syncConsoleFocus`), as a console on top of a stack
     /// does, by state and not by a view's appearing.
     var columnSessionID: String? {
-        #if os(iOS)
-        guard let column, schedule(column.scheduleID) != nil else { return nil }
-        let id = column.scheduleID, runID = column.runID
-        #else
         guard let id = inspectedID, !inspectedAsSchedule, changeDraft == nil, draftPanel == nil,
               schedule(id) != nil else { return nil }
-        let runID = inspectedRunID
-        #endif
-        if let runID, let run = run(runID, of: id) { return run.sessionId }
+        if let runID = inspectedRunID, let run = run(runID, of: id) { return run.sessionId }
         return changes[id]?.sessionId
     }
 
-    /// The column shows a run (Run now, Open run ›): the Mac's detail column, a phone's pushed page.
+    /// The column shows a run (Run now, Open run ›): the Mac's detail column.
     func showRun(_ scheduleID: String, runID: String) {
-        #if os(iOS)
-        column = Column(scheduleID: scheduleID, runID: runID)
-        #else
         inspectedID = scheduleID
         inspectedRunID = runID
-        #endif
     }
+    #endif
 
     /// The column's Schedule ›: the schedule's detail in its place on a Mac, its sheet over it on a phone.
     func showSchedule(_ scheduleID: String) {

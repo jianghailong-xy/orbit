@@ -513,6 +513,34 @@ describe('Show both languages', () => {
     expect(text()).toContain('And one more:');
   });
 
+  it('a standalone orbit-settings: link renders only one SettingsLinkCard in bilingual mode without a duplicate in .chat-bilingual-original', async () => {
+    const link = '[SubAgent providers](orbit-settings:subagentBlockedProviders)';
+    const itemLink = '- [Optimize For](orbit-settings:optimizeFor)';
+    const event: RunEvent = {
+      seq: 2,
+      type: 'assistant',
+      payload: {
+        text: `You can edit blocked providers here:\n\n${link}\n\n${itemLink}`,
+        translation: {
+          lang: 'zh-Hans',
+          text: `你可以在这里编辑被屏蔽的提供方：\n\n[SubAgent 提供方](orbit-settings:subagentBlockedProviders)\n\n- [优化目标](orbit-settings:optimizeFor)`,
+        },
+      },
+      ts: TS,
+    };
+    await both(<Transcript events={[user(1, done), event]} />);
+    expect(container.querySelectorAll('.chat-interleaved .settings-link-card')).toHaveLength(2);
+    expect(container.querySelectorAll('.chat-interleaved [data-settings-link="subagentBlockedProviders"]')).toHaveLength(1);
+    expect(container.querySelectorAll('.chat-interleaved [data-settings-link="optimizeFor"]')).toHaveLength(1);
+    expect(container.querySelectorAll('.chat-bilingual-original .settings-link-card')).toHaveLength(0);
+    // Standalone list item card wears no bullet around it, and the prose sentence keeps its original.
+    const pairs = [...container.querySelectorAll('.chat-interleaved-pair')];
+    expect(pairs[2].querySelector('li')).toBeNull();
+    expect(text()).toContain('You can edit blocked providers here:');
+    // Foot rides on the last pair (which has no .chat-bilingual-original).
+    expect(container.querySelector('.chat-translate-foot.is-reply')!.closest('.chat-interleaved-pair')).toBe(pairs.at(-1));
+  });
+
   it('code blocks and tables are drawn once, from the translation, between the pairs', async () => {
     await both(<Transcript events={[user(1, done), fixtureReply(2, CODE)]} />);
     expect(container.querySelectorAll('.chat-interleaved pre')).toHaveLength(2);

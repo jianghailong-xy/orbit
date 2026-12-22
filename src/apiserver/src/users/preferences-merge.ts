@@ -71,7 +71,9 @@ export const CHANGED_BY = 'changedBy';
 
 /** One setting's mark: the session whose card the owner approved, that card, when, and the value it replaced. */
 export interface SettingChangedBy {
-  sessionId: string;
+  /** The conversation whose card changed it, or the Ask whose card did (help/help-ask-actions.ts): one of the two. */
+  sessionId?: string;
+  helpAskId?: string;
   requestId: string;
   at: string;
   from: unknown;

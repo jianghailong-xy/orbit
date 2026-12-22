@@ -53,6 +53,12 @@
   --fixing: #5b4bd6;
   --fixing-bg: #f1effd;
   --fixing-border: #d7d1f7;
+  /* the guide's ✦ (docs/mocks/guide-in-ask 04): its own purple beside the brand's blue */
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f1edff;
+  --guide-tint-hover: #e7e1ff;
+  --guide-border: #d9d0ff;
   /* high-contrast inverted button (dark CTA on light, light CTA on dark) */
   --invert-surface: #1f2329;
   --invert-surface-hover: #000000;
@@ -101,6 +107,11 @@
   --fixing: #a99bf5;
   --fixing-bg: rgba(124, 108, 240, 0.16);
   --fixing-border: rgba(124, 108, 240, 0.36);
+  --guide: #a594ff;
+  --guide-strong: #b9abff;
+  --guide-tint: rgba(123, 97, 255, 0.18);
+  --guide-tint-hover: rgba(123, 97, 255, 0.28);
+  --guide-border: rgba(123, 97, 255, 0.4);
   --invert-surface: #e6e8eb;
   --invert-surface-hover: #ffffff;
   --invert-text: #16171a;
@@ -1429,14 +1440,43 @@ button.toast--pill:focus-visible {
 }
 .tp-user {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
+}
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+.tp-guide {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tp-guide:hover,
+.tp-guide.active {
+  background: var(--guide-tint-hover);
+}
+.tp-guide.active {
+  box-shadow: inset 0 0 0 1px var(--guide-border);
+}
+.tp-guide:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: -2px;
 }
 .tp-user-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   padding: 0 8px;
   border: 0;
@@ -1801,7 +1841,14 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    flex: none;
+    width: 100%;
     justify-content: center;
+  }
+  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user {
+    flex-direction: column;
+    align-items: center;
   }
 }
 
@@ -15136,20 +15183,116 @@ a.md-reference:hover .md-reference-name {
   margin-top: 12px;
 }
 /* A decision recorded from the conversation, kept where it was made (`EvidenceDecisionReceipt`):
-   the card's frame at rest, without the brand tone of a question that is waiting for somebody.
-   Two classes, because `.approval-card` is written further down and would win at one. It is kept
-   to the width of the conversation's other cards (`.crc`), not stretched across the stream. */
+   a compact 2-line quiet card on one surface (no heavy header divider or amber warning glare),
+   capped to `--chat-card-max` (720px). */
 .approval-card.evidence-decision-receipt {
   max-width: var(--chat-card-max, 720px);
   border-color: var(--border);
   background: var(--bg-raised);
 }
-.evidence-decision-receipt .approval-head {
-  background: var(--bg-raised);
-  border-bottom-color: var(--border-subtle);
+.evidence-decision-receipt-main {
+  padding: 10px 14px;
+}
+.evidence-decision-receipt-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
 }
 .evidence-decision-receipt-mark {
+  flex: none;
+  font-weight: 700;
   color: var(--success-solid);
+}
+.evidence-decision-receipt-mark.is-send-back {
+  color: var(--warning);
+}
+.evidence-decision-receipt-verdict {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.evidence-decision-receipt-meta {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-right {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-decision-receipt-time {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.evidence-decision-receipt-subject {
+  margin-top: 5px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence-decision-receipt-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-1);
+  text-decoration: none;
+}
+a.evidence-decision-receipt-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.evidence-decision-receipt-ext {
+  margin-left: 4px;
+  color: var(--brand);
+  font-size: 12px;
+}
+.evidence-decision-receipt-toggle {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-body {
+  padding: 10px 14px 12px 34px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.evidence-decision-receipt-note {
+  margin-bottom: 8px;
+  color: var(--text-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.evidence-decision-receipt-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.evidence-decision-receipt-claim {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .evidence-decision-receipt-subject {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-decision-receipt-body {
+    padding-left: 14px;
+  }
 }
 /* Handed to the coordinator: the conversation's one-line pill, as a merge's line is drawn. */
 .evidence-sent {
@@ -15250,56 +15393,130 @@ a.md-reference:hover .md-reference-name {
   justify-content: center;
   row-gap: 2px;
 }
-/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): the owner's answer's pill,
-   saying what happened, then when it was sent. The sentence gives way with an ellipsis and the time
-   does not; at phone width the two take a row each, the sentence first, and the dot between them goes. */
-.coordinator-delivery .owner-answer-line {
-  border-color: var(--border-subtle);
+/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): unified compact left-aligned
+   bordered strip matching `.orbitwake`, capped to `--chat-card-max` (720px), with bold event head,
+   muted subject, clock timestamp, and integrated fold drawer. */
+.coordinator-delivery {
+  align-items: flex-start;
+  margin: 8px 0;
+  max-width: var(--chat-card-max, 720px);
+}
+.coordinator-delivery .owner-answer-fold {
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-hover);
+  overflow: hidden;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.coordinator-delivery .owner-answer-fold:hover {
+  border-color: var(--scrollbar-hover);
+}
+.coordinator-delivery .owner-answer-line {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color 0.15s ease;
+}
 .coordinator-delivery .owner-answer-line:hover {
-  border-color: var(--border);
-  background: var(--bg-hover-strong);
+  background: rgba(127, 127, 127, 0.06);
 }
 .coordinator-delivery-icon {
   flex: none;
+  color: var(--text-3);
 }
-.coordinator-delivery.is-attention .owner-answer-line {
+.coordinator-delivery.is-attention .owner-answer-fold {
   border-color: var(--warning-border);
   background: var(--warning-bg);
-  color: var(--text-1);
 }
-.coordinator-delivery.is-attention .owner-answer-line:hover {
+.coordinator-delivery.is-attention .owner-answer-fold:hover {
   border-color: var(--warning);
-  background: var(--warning-bg);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-icon {
+.coordinator-delivery.is-attention .coordinator-delivery-icon,
+.coordinator-delivery.is-attention .coordinator-delivery-head {
   color: var(--warning);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-sentence {
-  font-weight: 500;
-}
-.coordinator-delivery.is-queued .owner-answer-line {
+.coordinator-delivery.is-queued .owner-answer-fold {
   border-style: dashed;
 }
+.coordinator-delivery.is-queued .owner-answer-line {
+  border: 0;
+}
 .coordinator-delivery .owner-answer-told {
-  max-width: var(--chat-card-max, 720px);
+  width: 100%;
+  margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
   background: var(--bg-raised);
+}
+.coordinator-delivery.is-attention .owner-answer-told {
+  border-top-color: var(--warning-border);
+}
+.coordinator-delivery-told-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .coordinator-delivery-words {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.coordinator-delivery-sep,
+.coordinator-delivery-head {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.coordinator-delivery-sentence {
+  flex: 1 1 auto;
+  color: var(--text-2);
+}
+.coordinator-delivery-sentence.coordinator-delivery-head {
+  color: var(--text-1);
+}
+.coordinator-delivery-sep {
+  flex: none;
+  color: var(--text-3);
+}
 .coordinator-delivery-sent {
   flex: none;
   color: var(--text-3);
+  font-size: 11.5px;
   white-space: nowrap;
+}
+.coordinator-delivery-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.coordinator-delivery .owner-answer-chev {
+  color: var(--text-4);
+  opacity: 1;
+}
+.coordinator-delivery .owner-answer-undelivered,
+.coordinator-delivery .owner-answer-queued {
+  margin-left: 12px;
+}
+.coordinator-delivery .owner-answer-queued .chat-queued-meta {
+  justify-content: flex-start;
 }
 .coordinator-delivery-task {
   display: inline-block;
@@ -15308,11 +15525,13 @@ a.md-reference:hover .md-reference-name {
 }
 @media (max-width: 600px) {
   .coordinator-delivery .owner-answer-line {
-    width: 100%;
-    border-radius: 12px;
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
   .coordinator-delivery-words {
-    flex: 1;
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 20px;
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
@@ -15320,8 +15539,8 @@ a.md-reference:hover .md-reference-name {
   .coordinator-delivery-sep {
     display: none;
   }
-  .coordinator-delivery .owner-answer-chev {
-    align-self: center;
+  .coordinator-delivery-trail {
+    order: 1;
   }
 }
 /* The same turn when the conversation can draw the question it answers: that question's card. */
@@ -17618,6 +17837,14 @@ a.md-reference:hover .md-reference-name {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+.criteria-provenance.is-quiet {
+  margin-left: 0;
+  padding: 1px 6px;
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10.5px;
 }
 .evidence-decision-submitted {
   flex: none;
@@ -27911,7 +28138,7 @@ a.md-reference:hover .md-reference-name {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .orbitwake .bgwake-fold:hover {
-  border-color: var(--border);
+  border-color: var(--scrollbar-hover);
 }
 .orbitwake.is-queued .bgwake-fold {
   border-style: dashed;
@@ -27922,7 +28149,7 @@ a.md-reference:hover .md-reference-name {
 .orbitwake .bgwake-row {
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-radius: 0;
 }
 .orbitwake .bgwake-row:hover {
@@ -27939,7 +28166,7 @@ a.md-reference:hover .md-reference-name {
 }
 .orbitwake-sep {
   flex: none;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 .orbitwake .bgwake-name {
   flex: 1 1 auto;
@@ -27948,9 +28175,19 @@ a.md-reference:hover .md-reference-name {
 .orbitwake-trail {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
   margin-left: auto;
+}
+.orbitwake-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.orbitwake .bgwake-fold[open] > .bgwake-row .orbitwake-chev {
+  transform: rotate(90deg);
 }
 .orbitwake.is-tone-ok .bgwake-mark {
   color: var(--success-solid);
@@ -30595,8 +30832,10 @@ button.project-open-item-action:disabled {
 .wk-jobs { list-style: none; margin: 0; padding: 0; }
 .wk-job { border-top: 1px solid var(--border-subtle); }
 .wk-job:first-child { border-top: 0; }
-.wk-job-row { display: grid; grid-template-columns: 10px 104px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
-              width: 100%; padding: 9px 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.wk-job-row { display: grid; grid-template-columns: 10px 96px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
+              width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border: 0; border-radius: 6px; background: none;
+              font: inherit; text-align: left; color: inherit; cursor: pointer; transition: background .12s; }
+.wk-job-row:hover { background: var(--bg-hover); }
 .wk-job-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .wk-job-row .k { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
 .wk-job-row .s { min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
@@ -30725,10 +30964,13 @@ button.project-open-item-action:disabled {
 /* A long word breaks where the card ends, rather than being cut off in its middle (mock 33 ⑤). */
 .wk-rv-row .t { flex: 1; min-width: 0; color: var(--text-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
                 overflow-wrap: anywhere; }
-.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; }
-.wk-rv-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); }
-.wk-card .tp-count.needs-you { font-size: 12px; }
+.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-rv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); line-height: 1.4; }
+.wk-card .tp-count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--fill-muted); color: var(--text-3); }
+.wk-card .tp-count.needs-you { font-size: 12px; color: var(--warning); background: var(--warning-bg); }
+:root[data-theme='dark'] .wk-card .tp-count { background: transparent; padding: 1px 2px; }
+.wk-act-cards > .wk-card.has-waiting { border-color: var(--warning-border); background: color-mix(in srgb, var(--warning-bg) 40%, var(--bg-raised)); }
 .wk-tl { list-style: none; margin: 4px 0 0; padding: 0; }
 .wk-tl li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
 .wk-tl li::before { content: ""; position: absolute; left: 3px; top: 20px; bottom: -8px; width: 1px; background: var(--border); }
@@ -30741,18 +30983,21 @@ button.project-open-item-action:disabled {
 .wk-tl-n { font-size: 12px; color: var(--text-3); }
 .wk-tl .retired .wk-tl-t { color: var(--text-2); text-decoration: line-through; }
 .wk-tl .retired .wk-tl-t a { color: inherit; }
-.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 8px; background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
-.wk-stats > div { background: var(--bg-raised); padding: 8px 10px 9px; }
-.wk-stats .n { font-size: 26px; font-weight: 650; line-height: 1.2; color: var(--text-1); }
-.wk-stats .l { font-size: 12px; line-height: 1.35; color: var(--text-3); }
-.wk-bars { margin-top: 12px; }
-.wk-bars .h { margin: 0 0 2px; font-size: 11.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); }
-.wk-bar { padding: 5px 0 4px; }
+.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 8px; border: 1px solid var(--border-subtle);
+            background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
+.wk-stats > div { background: var(--bg-subtle); padding: 10px 12px; }
+.wk-stats .n { font-size: 24px; font-weight: 650; line-height: 1.2; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.wk-stats .l { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-3); }
+.wk-bars { margin-top: 14px; }
+.wk-bars .h { margin: 0 0 6px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.wk-bar { padding: 4px 0; }
 .wk-bar .t { font-size: 12.5px; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-bar .t a { color: inherit; text-decoration: none; }
+.wk-bar .t a:hover { color: var(--brand); text-decoration: underline; }
 .wk-bar .b { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.wk-bar .b i { display: block; height: 6px; border-radius: 0 4px 4px 0; background: var(--brand); }
-.wk-bar .b .v { font-size: 12px; color: var(--text-2); }
+.wk-bar .b .track { flex: 1; height: 6px; border-radius: 3px; background: var(--fill-muted); overflow: hidden; }
+.wk-bar .b i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+.wk-bar .b .v { flex: none; min-width: 24px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ── the entry drawer ────────────────────────────────────────────────────────────────────────── */
 .wk-with-drawer { position: relative; display: flex; align-items: stretch; min-height: 100%; }
@@ -31338,16 +31583,15 @@ button.project-open-item-action:disabled {
   }
   .wk-page--activity > .wk-layout > .wk-main { container: wk-act / inline-size; }
   @container wk-act (min-width: 760px) {
-    .wk-act-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(290px, 26%, 380px);
-                    grid-template-rows: auto auto auto 1fr; align-items: start; }
-    .wk-act-cards > .wk-card { grid-column: 1 / span 2; }
-    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; border-color: var(--warning-border);
-                                      background: color-mix(in srgb, var(--warning-bg) 45%, var(--bg-raised)); }
-    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; }
-    .wk-act-cards > .wk-jobs-card { grid-column: 1 / span 2; }
-    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 2; }
-    /* Agents used the wiki, the card after Recently changed. */
-    .wk-act-cards > .wk-changed-card + .wk-card { grid-column: 3; grid-row: 1 / -1; }
+    .wk-act-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .wk-act-cards > .wk-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > :is(.wk-review-card, .wk-plan-card) .wk-rv-foot { margin-top: auto; padding-top: 12px; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 0; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 0; }
     /* Recently changed: a run per line — who, what it applied, its links, when. */
     .wk-act-cards .wk-tl li.wk-tl-run { padding: 9px 0; border-top: 1px solid var(--border-subtle); }
     .wk-act-cards .wk-tl li.wk-tl-run:first-child { border-top: 0; }
@@ -31360,13 +31604,25 @@ button.project-open-item-action:disabled {
     .wk-tl-run .wk-tl-t { grid-row: 1; }
     .wk-tl-run .wk-tl-acts { grid-column: 3; grid-row: 1; margin: 0; white-space: nowrap; }
   }
-  @container wk-act (min-width: 1400px) {
-    /* Recent decisions beside Recently changed. */
-    .wk-act-cards { grid-template-rows: auto auto 1fr; }
-    .wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }
-    /* With the server's runs, they take the row under Review and Plan, and the two cards the next one. */
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-jobs-card { grid-row: 2; }
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card, .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
+  @container wk-act (min-width: 1160px) {
+    /* Wide desktop: three balanced top cards (Review, Plan, Agents used the wiki), full-width Runs, then
+       Recent decisions beside Recently changed — no dead column under Usage. */
+    .wk-act-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .wk-act-cards > .wk-review-card { grid-column: 1 / span 2; grid-row: 1; }
+    .wk-act-cards > .wk-plan-card { grid-column: 3 / span 2; grid-row: 1; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 4; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / span 3; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-plan-card { grid-column: 4 / span 3; }
+    .wk-act-cards:not(:has(> .wk-plan-card)):not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-usage-card { grid-column: 5 / span 2; grid-row: 1; align-self: stretch; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: block; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 8px; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 14px; }
+    .wk-act-cards > .wk-jobs-card { grid-column: 1 / -1; grid-row: 2; }
+    .wk-act-cards > .wk-decisions-card { grid-column: 1 / span 3; grid-row: 2; }
+    .wk-act-cards > .wk-changed-card { grid-column: 4 / span 3; grid-row: 2; }
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card,
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
   }
 }
 
@@ -32876,13 +33132,17 @@ button.agent-progress-agent:hover {
 /* The compact card (02 ②): one target, opening the preview; its own buttons act without opening it. */
 .wk-pv-door { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 /* Hover is honest: not while the pointer is on the card's own buttons, which do not open the preview. */
-.wk-pv-door:hover:not(:has(.wk-draft-acts .orbit-button:hover)), .wk-pv-door:has(.wk-pv-door-b:focus-visible) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
+.wk-pv-door:hover:not(.previewing, :has(.wk-draft-acts .orbit-button:hover)) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
 .wk-pv-door-b { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.wk-pv-door-b:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-/* While its preview is open, the card wears the preview's amber. */
+/* While its preview is open, the card wears the preview's amber, hovered or not. */
 .wk-pv-door.previewing { border-color: var(--warning-border); box-shadow: 0 0 0 3px var(--warning-bg); }
+/* The whole card is the target, so keyboard focus rings the card, once, and not the heading inside it. */
+.wk-pv-door-b:focus-visible { outline: none; }
+.wk-pv-door:has(.wk-pv-door-b:focus-visible) { outline: 2px solid var(--brand); outline-offset: 1px; }
 .wk-pv-pill { margin-left: 8px; padding: 1px 7px; border-radius: 7px; background: var(--warning-bg); color: var(--warning); font-size: 11px;
   font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.wk-pv-door > .wk-draft-k { flex-wrap: wrap; }
+.wk-pv-door > .wk-draft-k > span { white-space: nowrap; }
 .wk-pv-door-b .wk-draft-ti { display: flex; align-items: baseline; gap: 6px; }
 .wk-pv-door-b .wk-draft-ti .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-pv-door-b .wk-draft-ti .chev { flex: none; font-size: 11px; color: var(--text-3); }
@@ -32933,7 +33193,8 @@ button.agent-progress-agent:hover {
 
 .wk-pv-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; min-height: calc(100dvh - 140px); }
 /* The bar floats at the bottom of the page, and sits there on a short one too (margin-top: auto). */
-.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto;
+  container: wk-pv-dock / inline-size; }
 .wk-pv-dock > .wk-draft-failed { margin: 0; background: var(--bg-raised); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
 .wk-pv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px;
   /* The amber tint over the raised background: dark mode's tint is translucent, and the page scrolls under the bar. */
@@ -32941,7 +33202,7 @@ button.agent-progress-agent:hover {
   border: 1px solid var(--warning-border); border-radius: 10px; font-size: 13px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
 .wk-pv-bar > .ttl { color: var(--warning); white-space: nowrap; }
-.wk-pv-bar > .sub { color: var(--text-2); }
+.wk-pv-bar > .sub { color: var(--text-2); white-space: nowrap; }
 .wk-pv-bar > .sp { flex: 1; }
 .wk-pv-bar > .vbar { width: 1px; height: 22px; background: var(--warning-border); }
 .wk-pv-step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
@@ -32976,7 +33237,7 @@ button.agent-progress-agent:hover {
 .wk-pv-doc > .dh > .sp { flex: 1; }
 .wk-pv-doc > .dh > .ct { font-size: 12px; color: var(--text-3); }
 .wk-pv-fieldbox { margin-top: 8px; border-radius: 6px; cursor: pointer; }
-.wk-pv-secs { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.wk-pv-secs { container: wk-pv-secs / inline-size; margin-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-pv-secs > .h { padding: 10px 0 4px; font-size: 13px; font-weight: 650; color: var(--text-1); }
 .wk-pv-secs > .h .c { font-weight: 400; color: var(--text-3); font-size: 12px; }
 .wk-pv-sec { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr) 86px 64px minmax(0, 120px) auto; gap: 10px; align-items: baseline;
@@ -33015,6 +33276,8 @@ button.agent-progress-agent:hover {
 /* The Documents block (board 04 ④): pinned at the top of the preview, the plan's documents as the change leaves them. */
 .wk-pv-dir { position: sticky; top: 0; z-index: 2; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; max-height: 45vh; overflow: auto; }
+/* It stops short of the Agent button, which is pinned in the same corner. */
+.wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 120px; }
 .wk-pv-dir > .hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .wk-pv-dir > .hd > .sub { color: var(--text-3); font-size: 12.5px; }
 .wk-pv-dir > .hd > .sp { flex: 1; }
@@ -33063,20 +33326,79 @@ button.agent-progress-agent:hover {
 .wk-pv-waiting .t b { color: var(--text-1); }
 .wk-pv-waiting .lk { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
 @media (max-width: 640px) {
+  /* The Documents block is its one line of numbers. */
+  .wk-pv-dir > .line { display: block; }
+  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
+  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 44px; }
+}
+/* A narrow column (a phone, or beside the chat panel) keeps a section's title and its decision. */
+@container wk-pv-secs (max-width: 620px) {
   .wk-pv-sec { grid-template-columns: 14px 32px minmax(0, 1fr) auto; }
   .wk-pv-sec > .ty, .wk-pv-sec > .len, .wk-pv-sec > .was { display: none; }
-  /* Two rows on a phone (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
-  .wk-pv-bar > .ttl, .wk-pv-bar > .vbar, .wk-pv-bar > .sp, .wk-pv-step > .at > .long { display: none; }
-  .wk-pv-step > .at > .short { display: inline; }
-  .wk-pv-bar > .sub { flex: 1; min-width: 0; }
-  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1; }
+}
+/* The draft directory (board 04 ⑤): the directory column lists the plan as the change leaves it, in place of its own rows. */
+.wk-toc-draft:has(> .wk-pv-tree) ~ .wk-toc-group { display: none; }
+.wk-pv-strip { display: flex; align-items: baseline; gap: 6px; margin: 10px 2px 6px; padding: 6px 9px; border: 1px solid var(--warning-border);
+  border-radius: 8px; background: var(--warning-bg); font-size: 12px; white-space: nowrap; }
+.wk-pv-strip > b { color: var(--warning); }
+.wk-pv-strip > .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.wk-toc-draft .lk { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--brand); cursor: pointer; }
+.wk-pv-tree .wk-toc-cat.opens { color: var(--success); }
+.wk-pv-tree .wk-toc-cat .wk-pv-chip { margin-left: 6px; }
+.wk-pv-tr { display: flex; align-items: baseline; gap: 6px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text-2); }
+.wk-pv-tr + .wk-pv-tr { margin-top: 2px; }
+.wk-pv-tr > .go { flex: 1; min-width: 0; display: grid; grid-template-columns: 12px 26px minmax(0, 1fr); gap: 4px; align-items: baseline; padding: 5px 0;
+  border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; text-align: left; }
+.wk-pv-tr > button.go { cursor: pointer; color: var(--text-1); }
+.wk-pv-tr > button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-pv-tr .m { font-weight: 700; text-align: center; }
+.wk-pv-tr .n { font-size: 12px; font-variant-numeric: tabular-nums; }
+.wk-pv-tr .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-pv-tr .was { display: block; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-tr > .w { flex: none; font-size: 11px; color: var(--text-2); }
+.wk-pv-tr.fold { display: block; padding: 3px 6px 3px 22px; font-size: 11.5px; font-style: italic; color: var(--text-3); }
+.wk-pv-tr.changed { background: var(--warning-bg); }
+.wk-pv-tr.changed :is(.m, .n) { color: var(--warning); }
+.wk-pv-tr.added { background: var(--success-bg); }
+.wk-pv-tr.added :is(.m, .n, .t) { color: var(--success); }
+.wk-pv-tr.moved { background: var(--fill-muted); }
+.wk-pv-tr.ghost :is(.n, .t) { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-tr.cur { box-shadow: inset 3px 0 0 var(--warning-solid); }
+.wk-pv-tr.dropped { background: var(--fill-muted); }
+.wk-pv-tr.dropped :is(.m, .n, .t) { color: var(--text-3); }
+.wk-pv-tr.dropped :is(.n, .t) { text-decoration: line-through; }
+/* A new document's Drop takes the place of its "new" under the pointer or the focus, and always shows on a touch screen. */
+@media (hover: hover) {
+  .wk-pv-tr:not(:hover, :focus-within) > .drop { display: none; }
+  .wk-pv-tr:is(:hover, :focus-within):has(> .drop) > .w { display: none; }
+}
+/* With the documents in the column, the block above the preview is its heading alone. A chat docked over the column, and
+   a window too narrow for one, have the block. */
+@media (min-width: 961px) {
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir { position: static; padding: 6px 0; border-color: transparent; background: none; box-shadow: none; }
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir > :is(.line, .groups),
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir > .hd > .lk { display: none; }
+}
+/* The bar keeps to one row by its own width, which the sidebar and the chat panel take from: the title goes first, then
+   Discard draft moves under ⋯, then the stepper shortens. */
+@container wk-pv-dock (max-width: 1040px) {
+  .wk-pv-bar > .ttl { display: none; }
+}
+@container wk-pv-dock (max-width: 880px) {
   .wk-pv-bar > .wk-pv-more { display: inline-flex; order: 11; }
   .wk-pv-bar > .wk-pv-x { order: 12; }
   .wk-pv-bar > .wk-pv-discard { display: none; order: 13; flex-basis: 100%; }
   .wk-pv-bar.menu > .wk-pv-discard { display: inline-flex; }
-  /* The Documents block is its one line of numbers. */
-  .wk-pv-dir > .line { display: block; }
-  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
+}
+@container wk-pv-dock (max-width: 780px) {
+  .wk-pv-bar > .vbar, .wk-pv-step > .at > .long { display: none; }
+  .wk-pv-step > .at > .short { display: inline; }
+}
+/* Two rows on a phone, or as narrow beside the chat panel (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
+@container wk-pv-dock (max-width: 680px) {
+  .wk-pv-bar > .sp { display: none; }
+  .wk-pv-bar > .sub { flex: 1; min-width: 0; white-space: normal; }
+  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1 1 calc(100% - 90px); }
 }
 
 /* See changes (components/WikiSeeChanges.tsx): a section's write sentence by sentence — removed struck through, added
@@ -34646,16 +34968,16 @@ td > .routing-report-tier + .model-routing-flag {
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -34861,6 +35183,19 @@ td > .routing-report-tier + .model-routing-flag {
   width: var(--panel-gap, 8px);
   z-index: 2;
   cursor: col-resize;
+}
+/* The Help center's and the guide's handle straddles the panel's edge; on the canvas it fills the gap beside it. */
+.side-panel-resizer.help-panel-resizer {
+  width: 8px;
+  margin: 0 -4px;
+}
+.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+  background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+}
+@media (min-width: 961px) {
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .side-panel-resizer.help-panel-resizer {
+    margin: 0 0 0 -8px;
+  }
 }
 
 /* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the

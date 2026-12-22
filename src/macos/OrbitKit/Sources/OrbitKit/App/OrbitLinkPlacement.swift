@@ -34,7 +34,7 @@ public enum OrbitLinkPlacement {
     private static let loneReference = Pattern("^\\[([^\\]]*)\\]\\((orbit-(?:task|session|project|list|wiki):[^)\\s]+)\\)$")
 
     /// The paragraph that is nothing but a link to a row of Settings.
-    private static let loneSettings = Pattern("^\\[([^\\]]*)\\]\\(orbit-settings:([^)\\s]+)\\)$")
+    private static let loneSettings = Pattern("^\\[([^\\]]*)\\]\\(([oO][rR][bB][iI][tT]-[sS][eE][tT][tT][iI][nN][gG][sS]:[^)\\s]+)\\)$")
 
     /// Rewrite a parsed conversation so every link a card can stand for is one.
     ///
@@ -52,8 +52,7 @@ public enum OrbitLinkPlacement {
         guard case .paragraph(let text) = block else { return [.markdown(block)] }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let groups = loneSettings.groups(trimmed), groups.count > 2, let name = groups[2],
-           let place = SettingsFromConversation.place(name) {
+        if let place = loneSettingsPlace(trimmed) {
             return [.settings(place)]
         }
         if let groups = loneReference.groups(trimmed), groups.count > 2,
@@ -75,6 +74,17 @@ public enum OrbitLinkPlacement {
         }
         append(&out, .paragraph(text: String(text[cursor...])))
         return out
+    }
+
+    /// The Settings row a block names when it is nothing but `[title](orbit-settings:<name>)`:
+    /// what a paragraph of its own draws as a `SettingsLinkCardView`. Nil for anything else, or
+    /// for a name with no row in Settings.
+    public static func loneSettingsPlace(_ text: String) -> SettingPlace? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let groups = loneSettings.groups(trimmed), groups.count > 2,
+              let destination = groups[2],
+              let url = URL(string: destination) else { return nil }
+        return SettingsFromConversation.place(for: url)
     }
 
     /// The task a block names when it is nothing but `[名字](orbit-task:<id>)`: what a paragraph of
