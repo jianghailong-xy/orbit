@@ -1,6 +1,5 @@
-//go:build linux
-
-package main
+// Package agentlink is the supervisor's end of the channel to a guest agent.
+package agentlink
 
 import (
 	"context"
@@ -15,7 +14,16 @@ import (
 	"orbit/vm-init/internal/wire"
 )
 
-// agentLink is PID 1's side of the agent channel (§7). Everything the guest sends is untrusted: stream 0 must be
+// Failure is a termination reason (docs/windows-sandbox-design.md §6) and its English message.
+type Failure struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
+func (f *Failure) Error() string          { return f.Reason + ": " + f.Message }
+func Failed(reason, message string) error { return &Failure{reason, message} }
+
+// Link is PID 1's side of the agent channel (§7). Everything the guest sends is untrusted: stream 0 must be
 // well-formed JSON, the mux enforces the frame rules, and either failure ends the machine with AGENT_PROTOCOL.
 
 const (
@@ -23,11 +31,11 @@ const (
 	helloEvery    = time.Second
 )
 
-var heartbeatEvery = 5 * time.Second // tests shorten it
+var HeartbeatEvery = 5 * time.Second // tests shorten it
 
 var errAgentRestarted = errors.New("the guest agent started again, and its commands are gone")
 
-type agentLink struct {
+type Link struct {
 	rw      io.ReadWriteCloser
 	mc      *mux.Conn
 	session string
@@ -40,20 +48,20 @@ type agentLink struct {
 	greeted   bool
 	failure   error // AGENT_PROTOCOL or a restarted agent
 	failed    chan struct{}
-	offline   chan struct{}
+	Offline   chan struct{}
 	stopBeats chan struct{}
 	beating   bool
 }
 
-func newAgentLink(rw io.ReadWriteCloser, session string) *agentLink {
-	l := &agentLink{rw: rw, mc: mux.New(rw, mux.Opener), session: session, calls: map[uint64]chan wire.Agent{},
+func New(rw io.ReadWriteCloser, session string) *Link {
+	l := &Link{rw: rw, mc: mux.New(rw, mux.Opener), session: session, calls: map[uint64]chan wire.Agent{},
 		pongs: map[int64]chan wire.Pong{}, hello: make(chan wire.Hello, 1), failed: make(chan struct{}),
-		offline: make(chan struct{}), stopBeats: make(chan struct{})}
+		Offline: make(chan struct{}), stopBeats: make(chan struct{})}
 	go l.read()
 	return l
 }
 
-func (l *agentLink) read() {
+func (l *Link) read() {
 	for {
 		select {
 		case <-l.mc.Done():
@@ -61,7 +69,7 @@ func (l *agentLink) read() {
 		case b := <-l.mc.ControlMessages():
 			var m wire.Agent
 			if err := json.Unmarshal(b, &m); err != nil {
-				l.fail(&mux.ProtocolError{Msg: "a malformed message on stream 0"})
+				l.Fail(&mux.ProtocolError{Msg: "a malformed message on stream 0"})
 				return
 			}
 			l.dispatch(m)
@@ -69,7 +77,7 @@ func (l *agentLink) read() {
 	}
 }
 
-func (l *agentLink) dispatch(m wire.Agent) {
+func (l *Link) dispatch(m wire.Agent) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
@@ -96,13 +104,13 @@ func (l *agentLink) dispatch(m wire.Agent) {
 	}
 }
 
-func (l *agentLink) fail(err error) {
+func (l *Link) Fail(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.failLocked(err)
 }
 
-func (l *agentLink) failLocked(err error) {
+func (l *Link) failLocked(err error) {
 	if l.failure != nil {
 		return
 	}
@@ -110,13 +118,13 @@ func (l *agentLink) failLocked(err error) {
 	close(l.failed)
 }
 
-// broken is closed when the link has failed for a reason of the agent's own (see failure), as opposed to the
+// Broken is closed when the link has failed for a reason of the agent's own (see failure), as opposed to the
 // channel ending.
-func (l *agentLink) broken() <-chan struct{} { return l.failed }
+func (l *Link) Broken() <-chan struct{} { return l.failed }
 
 // reason is why the agent link cannot go on: a ProtocolError (AGENT_PROTOCOL), errAgentRestarted, or the channel
 // ending.
-func (l *agentLink) reason() error {
+func (l *Link) reason() error {
 	l.mu.Lock()
 	f := l.failure
 	l.mu.Unlock()
@@ -126,22 +134,22 @@ func (l *agentLink) reason() error {
 	return l.mc.Err()
 }
 
-// classify turns why the link ended into a termination reason.
-func (l *agentLink) classify() error {
+// Classify turns why the link ended into a termination reason.
+func (l *Link) Classify() error {
 	err := l.reason()
 	var pe *mux.ProtocolError
 	switch {
 	case errors.As(err, &pe):
-		return failed("AGENT_PROTOCOL", "The guest broke the agent channel's rules: "+pe.Msg+".")
+		return Failed("AGENT_PROTOCOL", "The guest broke the agent channel's rules: "+pe.Msg+".")
 	case errors.Is(err, errAgentRestarted):
-		return failed("AGENT_OFFLINE", "The guest agent started again, and its commands are gone.")
+		return Failed("AGENT_OFFLINE", "The guest agent started again, and its commands are gone.")
 	}
-	return failed("AGENT_OFFLINE", "The agent channel closed.")
+	return Failed("AGENT_OFFLINE", "The agent channel closed.")
 }
 
-func (l *agentLink) done() <-chan struct{} { return l.mc.Done() }
+func (l *Link) Done() <-chan struct{} { return l.mc.Done() }
 
-func (l *agentLink) close() {
+func (l *Link) Close() {
 	l.mu.Lock()
 	if l.beating {
 		close(l.stopBeats)
@@ -151,10 +159,10 @@ func (l *agentLink) close() {
 	_ = l.rw.Close()
 }
 
-// greet waits for the agent's hello. A restored agent answers PID 1's, which greet sends every second when send is
+// Greet waits for the agent's hello. A restored agent answers PID 1's, which Greet sends every second when send is
 // set; a freshly booted one sends its own when it opens the port, so a cold boot waits without sending (a guest with
 // its port closed takes nothing, and the hellos would wait in QEMU's socket for it).
-func (l *agentLink) greet(ctx context.Context, profile string, send bool) (wire.Hello, error) {
+func (l *Link) Greet(ctx context.Context, profile string, send bool) (wire.Hello, error) {
 	t := time.NewTicker(helloEvery)
 	defer t.Stop()
 	for {
@@ -167,9 +175,9 @@ func (l *agentLink) greet(ctx context.Context, profile string, send bool) (wire.
 		case h := <-l.hello:
 			return h, nil
 		case <-l.failed:
-			return wire.Hello{}, l.classify()
+			return wire.Hello{}, l.Classify()
 		case <-l.mc.Done():
-			return wire.Hello{}, l.classify()
+			return wire.Hello{}, l.Classify()
 		case <-ctx.Done():
 			return wire.Hello{}, ctx.Err()
 		case <-t.C:
@@ -177,8 +185,8 @@ func (l *agentLink) greet(ctx context.Context, profile string, send bool) (wire.
 	}
 }
 
-// call sends one stream 0 call and waits for its reply.
-func (l *agentLink) call(ctx context.Context, m wire.Agent) (wire.Agent, error) {
+// Call sends one stream 0 call and waits for its reply.
+func (l *Link) Call(ctx context.Context, m wire.Agent) (wire.Agent, error) {
 	l.mu.Lock()
 	l.next++
 	id := l.next
@@ -201,16 +209,16 @@ func (l *agentLink) call(ctx context.Context, m wire.Agent) (wire.Agent, error) 
 		}
 		return r, nil
 	case <-l.failed:
-		return wire.Agent{}, l.classify()
+		return wire.Agent{}, l.Classify()
 	case <-l.mc.Done():
-		return wire.Agent{}, l.classify()
+		return wire.Agent{}, l.Classify()
 	case <-ctx.Done():
 		return wire.Agent{}, ctx.Err()
 	}
 }
 
 // ping measures the round trip and the guest clock's offset from this one, taken at the round trip's middle.
-func (l *agentLink) ping(ctx context.Context) (rtt, skew time.Duration, err error) {
+func (l *Link) ping(ctx context.Context) (rtt, skew time.Duration, err error) {
 	l.mu.Lock()
 	l.next++
 	seq := int64(l.next)
@@ -232,20 +240,20 @@ func (l *agentLink) ping(ctx context.Context) (rtt, skew time.Duration, err erro
 		rtt = got.Sub(sent)
 		utc, err := time.Parse(time.RFC3339Nano, p.UTC)
 		if err != nil {
-			return rtt, 0, failed("AGENT_PROTOCOL", "The guest agent's pong carries no time.")
+			return rtt, 0, Failed("AGENT_PROTOCOL", "The guest agent's pong carries no time.")
 		}
 		return rtt, utc.Sub(sent.Add(rtt / 2)), nil
 	case <-l.failed:
-		return 0, 0, l.classify()
+		return 0, 0, l.Classify()
 	case <-l.mc.Done():
-		return 0, 0, l.classify()
+		return 0, 0, l.Classify()
 	case <-ctx.Done():
 		return 0, 0, ctx.Err()
 	}
 }
 
-// skew is the guest clock's offset from the best of three pings.
-func (l *agentLink) skew(ctx context.Context) (time.Duration, error) {
+// Skew is the guest clock's offset from the best of three pings.
+func (l *Link) Skew(ctx context.Context) (time.Duration, error) {
 	best, bestRTT := time.Duration(0), time.Duration(-1)
 	for i := 0; i < 3; i++ {
 		rtt, s, err := l.ping(ctx)
@@ -259,9 +267,9 @@ func (l *agentLink) skew(ctx context.Context) (time.Duration, error) {
 	return best, nil
 }
 
-// heartbeat pings the agent every heartbeatEvery and closes offline after heartbeatMiss pings in a row go
+// Heartbeat pings the agent every HeartbeatEvery and closes Offline after heartbeatMiss pings in a row go
 // unanswered, until the link closes.
-func (l *agentLink) heartbeat() {
+func (l *Link) Heartbeat() {
 	l.mu.Lock()
 	if l.beating {
 		l.mu.Unlock()
@@ -272,10 +280,10 @@ func (l *agentLink) heartbeat() {
 	l.mu.Unlock()
 	go func() {
 		missed := 0
-		t := time.NewTicker(heartbeatEvery)
+		t := time.NewTicker(HeartbeatEvery)
 		defer t.Stop()
 		for {
-			ctx, cancel := context.WithTimeout(context.Background(), heartbeatEvery)
+			ctx, cancel := context.WithTimeout(context.Background(), HeartbeatEvery)
 			_, _, err := l.ping(ctx)
 			cancel()
 			if err != nil {
@@ -284,7 +292,7 @@ func (l *agentLink) heartbeat() {
 				missed = 0
 			}
 			if missed >= heartbeatMiss {
-				close(l.offline)
+				close(l.Offline)
 				return
 			}
 			select {
@@ -299,7 +307,7 @@ func (l *agentLink) heartbeat() {
 }
 
 // pause stops the heartbeat, so that nothing is in flight on the channel (before a capture).
-func (l *agentLink) pause() {
+func (l *Link) pause() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.beating {
@@ -309,4 +317,4 @@ func (l *agentLink) pause() {
 	}
 }
 
-func (l *agentLink) open(req wire.Request) (*mux.Stream, error) { return l.mc.Open(req) }
+func (l *Link) Open(req wire.Request) (*mux.Stream, error) { return l.mc.Open(req) }

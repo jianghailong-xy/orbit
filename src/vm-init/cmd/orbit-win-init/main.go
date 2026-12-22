@@ -17,22 +17,21 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"orbit/vm-init/internal/agentlink"
+	"orbit/vm-init/internal/ctl"
 )
 
 // failure is a termination reason (§6) and its English message.
-type failure struct {
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
-}
+type failure = agentlink.Failure
 
-func (f *failure) Error() string          { return f.Reason + ": " + f.Message }
-func failed(reason, message string) error { return &failure{reason, message} }
+func failed(reason, message string) error { return agentlink.Failed(reason, message) }
 func failureOf(err error) *failure {
 	var f *failure
 	if errors.As(err, &f) {
 		return f
 	}
-	return &failure{"INIT_FAILED", err.Error()}
+	return &failure{Reason: "INIT_FAILED", Message: err.Error()}
 }
 
 // terminate writes §6's termination message, one bounded JSON object, and returns it.
@@ -40,7 +39,7 @@ func terminate(path string, err error) []byte {
 	f := failureOf(err)
 	b, _ := json.Marshal(f)
 	if len(b) > 2048 {
-		b, _ = json.Marshal(&failure{f.Reason, "The Windows supervisor failed."})
+		b, _ = json.Marshal(&failure{Reason: f.Reason, Message: "The Windows supervisor failed."})
 	}
 	_ = os.WriteFile(path, b, 0o644)
 	return b
@@ -49,7 +48,7 @@ func terminate(path string, err error) []byte {
 func main() {
 	p := paths{base: baseDir, scratch: scratch}
 	if len(os.Args) >= 2 && os.Args[1] == "ctl" {
-		os.Exit(ctlMain(os.Args[2:], p.control(), os.Stdin, os.Stdout, os.Stderr))
+		os.Exit(ctl.Main(os.Args[2:], p.control(), os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "bake" {
 		os.Exit(bakeMain(os.Args[2:]))

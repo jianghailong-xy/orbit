@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"orbit/vm-init/internal/agentlink"
+	"orbit/vm-init/internal/ctl"
 	"orbit/vm-init/internal/qmp"
 )
 
@@ -34,7 +36,6 @@ const (
 	// The D1 Hyper-V enlightenments, and hv_crash so that a bugcheck reaches QMP as GUEST_PANICKED without a driver.
 	hvFlags      = "hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_synic,hv_stimer,hv_vpindex,hv_runtime,hv_frequencies,hv_crash"
 	guestMAC     = "52:54:00:12:34:56"
-	maxScreen    = 32 << 20
 	migrationFDs = 4
 )
 
@@ -214,7 +215,7 @@ type machine struct {
 	passt    *child
 	swtpm    *child
 	qmp      *qmp.Client
-	link     *agentLink
+	link     *agentlink.Link
 	launched time.Time
 	shots    int
 	// When swtpm and passt opened their sockets and when PID 1 had connected to QEMU's: the proof's steps.
@@ -285,7 +286,7 @@ func startMachine(ctx context.Context, r *reaper, spec machineSpec, session stri
 	if err != nil {
 		return nil, failed("QEMU_EXIT", "QEMU's agent channel did not accept PID 1: "+err.Error())
 	}
-	m.link = newAgentLink(conn, session)
+	m.link = agentlink.New(conn, session)
 	m.connected = time.Now()
 	ok = true
 	return m, nil
@@ -377,11 +378,11 @@ func (m *machine) screenshot(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxScreen+1))
+	b, err := io.ReadAll(io.LimitReader(f, ctl.MaxScreen+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > maxScreen {
+	if len(b) > ctl.MaxScreen {
 		return nil, errors.New("the screenshot is over 32 MiB")
 	}
 	return b, nil
@@ -396,7 +397,7 @@ func (m *machine) stop() {
 	}
 	m.qemu.stop(10 * time.Second)
 	if m.link != nil {
-		m.link.close()
+		m.link.Close()
 	}
 	if m.qmp != nil {
 		m.qmp.Close()

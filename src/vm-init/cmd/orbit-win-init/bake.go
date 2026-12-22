@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"orbit/vm-init/internal/agentlink"
 	"orbit/vm-init/internal/wire"
 )
 
@@ -234,8 +235,8 @@ func (b *baker) capture(ctx context.Context) error {
 	b.log.Printf("cold boot: agent %s answered %d ms after the launch; settling for %s", hello.AgentVersion, b.img.ColdBootMs, b.settle)
 	select {
 	case <-time.After(b.settle):
-	case <-m.link.done():
-		return failureOf(m.link.classify())
+	case <-m.link.Done():
+		return failureOf(m.link.Classify())
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -244,14 +245,14 @@ func (b *baker) capture(ctx context.Context) error {
 	if code, err := guestRun(cctx, m.link, powershell(decryptedScript), b.out, b.out, time.Minute); err != nil || code != 0 {
 		return fmt.Errorf("checking that C: is decrypted: exit %d, %v", code, err)
 	}
-	r, err := m.link.call(cctx, wire.Agent{Check: &wire.Check{Name: wire.CheckEvaluation}})
+	r, err := m.link.Call(cctx, wire.Agent{Check: &wire.Check{Name: wire.CheckEvaluation}})
 	if err != nil || r.Check == nil || !r.Check.OK || r.Check.DaysLeft == nil {
 		return fmt.Errorf("reading the evaluation clock: %s", checkDetail(r, err))
 	}
 	if *r.Check.DaysLeft < minBakedDays {
 		return fmt.Errorf("the evaluation ends in %.1f days: was it activated?", *r.Check.DaysLeft)
 	}
-	r, err = m.link.call(cctx, wire.Agent{Df: &wire.Df{Path: `C:\`}})
+	r, err = m.link.Call(cctx, wire.Agent{Df: &wire.Df{Path: `C:\`}})
 	if err != nil || r.Df == nil || r.Df.FreeBytes == 0 {
 		return fmt.Errorf("reading C: free space: %s", checkDetail(r, err))
 	}
@@ -315,7 +316,7 @@ func readable(dir string) error {
 func (b *baker) waitAgent(ctx context.Context, m *machine, limit time.Duration) (wire.Hello, error) {
 	wctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	hello, err := m.link.greet(wctx, b.img.Profile, false)
+	hello, err := m.link.Greet(wctx, b.img.Profile, false)
 	if err != nil {
 		select {
 		case <-m.qemu.exited():
@@ -433,10 +434,10 @@ func powershell(script string) []string {
 
 // guestRun runs argv in the guest through the agent, with no stdin, and copies its output; it returns the command's
 // exit code.
-func guestRun(ctx context.Context, l *agentLink, argv []string, stdout, stderr io.Writer, limit time.Duration) (int, error) {
+func guestRun(ctx context.Context, l *agentlink.Link, argv []string, stdout, stderr io.Writer, limit time.Duration) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	st, err := l.open(wire.Request{Op: "run", Argv: argv})
+	st, err := l.Open(wire.Request{Op: "run", Argv: argv})
 	if err != nil {
 		return 0, err
 	}

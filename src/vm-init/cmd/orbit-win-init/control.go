@@ -3,72 +3,28 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"orbit/vm-init/internal/agentlink"
+	"orbit/vm-init/internal/ctl"
 	"orbit/vm-init/internal/mux"
-	"orbit/vm-init/internal/winpath"
 	"orbit/vm-init/internal/wire"
 )
 
-// PID 1's control socket (§6). Every ctl verb is one SEQPACKET connection to /scratch/run/control.sock (0600). The
-// first packet is a wire.Request as JSON. After it every packet is one kind byte and its payload, as in sandbox-init:
-// 0 stdin (an empty one ends it), 1 stdout, 2 stderr, and 3 a wire.Control as JSON.
-
 const (
-	maxPacket  = wire.MaxOpenPayload // the request, or one kind byte and at most 64 KiB of data
-	stdinChunk = 32 << 10
-	maxDiag    = 64 << 10 // the stderr one copy passes on: a bounded diagnostic
-	maxText    = 2 << 10  // the longest agent message a client sees
-	maxSafe    = 1<<53 - 1
+	maxDiag = 64 << 10 // the stderr one copy passes on: a bounded diagnostic
+	maxText = 2 << 10  // the longest agent message a client sees
 )
 
-var errOversized = errors.New("a control packet over the limit")
-
-// readPacket reads one packet into buf, which holds maxPacket+1 bytes. A packet that did not fit is an error, never
-// a shorter one.
-func readPacket(c *net.UnixConn, buf []byte) ([]byte, error) {
-	n, _, flags, _, err := c.ReadMsgUnix(buf, nil)
-	if err != nil {
-		return nil, err
-	}
-	if flags&syscall.MSG_TRUNC != 0 || n > maxPacket {
-		return nil, errOversized
-	}
-	if n == 0 {
-		return nil, io.EOF
-	}
-	return buf[:n], nil
-}
-
-func writePacket(c *net.UnixConn, kind byte, p []byte) error {
-	b := make([]byte, 1+len(p))
-	b[0] = kind
-	copy(b[1:], p)
-	_, err := c.Write(b)
-	return err
-}
-
-// encode is JSON without HTML escaping, so that a command's < > and & stay one byte each.
-func encode(v any) []byte {
-	var b bytes.Buffer
-	e := json.NewEncoder(&b)
-	e.SetEscapeHTML(false)
-	_ = e.Encode(v)
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
-}
-
 func writeControl(c *net.UnixConn, m wire.Control) error {
-	return writePacket(c, wire.KindControl, encode(m))
+	return ctl.WritePacket(c, wire.KindControl, ctl.Encode(m))
 }
 
 func writeError(c *net.UnixConn, msg string) error { return writeControl(c, wire.Control{Error: msg}) }
@@ -77,33 +33,6 @@ func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func exitWith(code int) wire.Control {
 	return wire.Control{Exit: &wire.Ended{Code: &code, At: now()}}
-}
-
-// checkRequest is §4's argument rules, checked again where they take effect.
-func checkRequest(r wire.Request) error {
-	switch r.Op {
-	case "status", "screenshot":
-	case "reset":
-		if !wire.ValidResetID(r.Reset) {
-			return errors.New("A reset ID is 32 lowercase hex digits.")
-		}
-	case "run": // no argv is an interactive pwsh in C:\work on a ConPTY, which the agent starts
-		if r.Cwd != "" {
-			return winpath.Check(r.Cwd)
-		}
-	case "attach", "kill":
-		if !wire.ValidID(r.ID) {
-			return errors.New("A command ID is 16 lowercase hex digits.")
-		}
-		if r.Offset < 0 || r.Offset > maxSafe {
-			return errors.New("An offset is a whole number of bytes.")
-		}
-	case "tar-in", "tar-out":
-		return winpath.Check(r.Path)
-	default:
-		return fmt.Errorf("There is no operation %q.", r.Op)
-	}
-	return nil
 }
 
 func (s *supervisor) serveControl(l *net.UnixListener) {
@@ -118,9 +47,9 @@ func (s *supervisor) serveControl(l *net.UnixListener) {
 
 func (s *supervisor) handle(c *net.UnixConn) {
 	defer c.Close()
-	buf := make([]byte, maxPacket+1)
+	buf := make([]byte, ctl.MaxPacket+1)
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	b, err := readPacket(c, buf)
+	b, err := ctl.ReadPacket(c, buf)
 	if err != nil {
 		return
 	}
@@ -130,13 +59,13 @@ func (s *supervisor) handle(c *net.UnixConn) {
 		_ = writeError(c, "The request is not valid JSON.")
 		return
 	}
-	if err := checkRequest(req); err != nil {
+	if err := ctl.CheckRequest(req); err != nil {
 		_ = writeError(c, err.Error())
 		return
 	}
 	switch req.Op {
 	case "status":
-		_ = writeControl(c, wire.Control{Status: encode(s.status())})
+		_ = writeControl(c, wire.Control{Status: ctl.Encode(s.status())})
 	case "screenshot":
 		png, err := s.screenshot()
 		if err != nil {
@@ -145,7 +74,7 @@ func (s *supervisor) handle(c *net.UnixConn) {
 		}
 		for len(png) > 0 {
 			n := min(len(png), wire.MaxDataPayload)
-			if writePacket(c, wire.KindStdout, png[:n]) != nil {
+			if ctl.WritePacket(c, wire.KindStdout, png[:n]) != nil {
 				return
 			}
 			png = png[n:]
@@ -181,7 +110,7 @@ type relayCall struct {
 	s       *supervisor
 	c       *net.UnixConn
 	st      *mux.Stream
-	link    *agentLink
+	link    *agentlink.Link
 	req     wire.Request
 	gen     int
 	started bool
@@ -205,7 +134,7 @@ func (s *supervisor) relay(c *net.UnixConn, buf []byte, req wire.Request) {
 			return
 		}
 	}
-	st, err := m.link.open(req)
+	st, err := m.link.Open(req)
 	if err != nil {
 		switch {
 		case errors.Is(err, mux.ErrTooMany):
@@ -256,7 +185,7 @@ func (s *supervisor) relay(c *net.UnixConn, buf []byte, req wire.Request) {
 // fromClient passes the client's stdin and resizes to the agent until the client goes.
 func (rc *relayCall) fromClient(ctx context.Context, buf []byte) {
 	for {
-		p, err := readPacket(rc.c, buf)
+		p, err := ctl.ReadPacket(rc.c, buf)
 		if err != nil {
 			return
 		}
@@ -281,7 +210,7 @@ func (rc *relayCall) forward(ev mux.Event) bool {
 	if ev.Kind == wire.KindControl {
 		m, err := rc.screen(ev.Control)
 		if err != nil {
-			rc.link.fail(&mux.ProtocolError{Msg: fmt.Sprintf("%v on stream %d", err, rc.st.ID())})
+			rc.link.Fail(&mux.ProtocolError{Msg: fmt.Sprintf("%v on stream %d", err, rc.st.ID())})
 			return true
 		}
 		if m == nil {
@@ -301,11 +230,11 @@ func (rc *relayCall) forward(ev mux.Event) bool {
 	data := ev.Data
 	switch {
 	case ev.Kind == wire.KindStdin:
-		rc.link.fail(&mux.ProtocolError{Msg: fmt.Sprintf("stdin data from the agent on stream %d", rc.st.ID())})
+		rc.link.Fail(&mux.ProtocolError{Msg: fmt.Sprintf("stdin data from the agent on stream %d", rc.st.ID())})
 		return true
 	case rc.records():
 		if !rc.started || len(data) > wire.MaxRecord {
-			rc.link.fail(&mux.ProtocolError{Msg: fmt.Sprintf("a record of %d bytes on stream %d out of turn", len(data), rc.st.ID())})
+			rc.link.Fail(&mux.ProtocolError{Msg: fmt.Sprintf("a record of %d bytes on stream %d out of turn", len(data), rc.st.ID())})
 			return true
 		}
 		rc.offset += int64(wire.RecordHeader + len(data))
@@ -323,7 +252,7 @@ func (rc *relayCall) forward(ev mux.Event) bool {
 	case rc.req.Op != "tar-out":
 		return false // tar-in writes no stdout
 	}
-	if writePacket(rc.c, ev.Kind, data) != nil {
+	if ctl.WritePacket(rc.c, ev.Kind, data) != nil {
 		rc.st.Close()
 		return true
 	}

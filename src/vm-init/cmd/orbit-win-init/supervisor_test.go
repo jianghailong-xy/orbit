@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"orbit/vm-init/internal/agentlink"
+	"orbit/vm-init/internal/ctl"
 	"orbit/vm-init/internal/probe"
 	"orbit/vm-init/internal/wire"
 )
@@ -49,7 +51,7 @@ func setup(t *testing.T) *reaper {
 		}
 		qemuBin, qemuImgBin = filepath.Join(dir, "qemu-system-x86_64"), filepath.Join(dir, "qemu-img")
 		passtBin, swtpmBin = filepath.Join(dir, "passt"), filepath.Join(dir, "swtpm")
-		heartbeatEvery = 200 * time.Millisecond
+		agentlink.HeartbeatEvery = 200 * time.Millisecond
 		shared = newReaper()
 	})
 	return shared
@@ -205,7 +207,7 @@ func (h *harness) ctl(stdin io.Reader, args ...string) (code int, stdout, stderr
 	if args[0] == "run" || args[0] == "attach" {
 		stdin = &blockingAfter{r: stdin}
 	}
-	code = ctlMain(args, h.p.control(), stdin, &out, &errw)
+	code = ctl.Main(args, h.p.control(), stdin, &out, &errw)
 	return code, out.String(), errw.String()
 }
 
@@ -305,12 +307,12 @@ func TestBootRelaysAndReset(t *testing.T) {
 	})
 
 	t.Run("refusals", func(t *testing.T) {
-		if code, out, _ := h.ctl(strings.NewReader("not a record"), "run", "--frames"); code != exitRefused ||
+		if code, out, _ := h.ctl(strings.NewReader("not a record"), "run", "--frames"); code != ctl.ExitRefused ||
 			!strings.Contains(out, "request record") {
 			t.Fatalf("a run without its request: %d %q", code, out)
 		}
 		in := runRecord(t, wire.RunRequest{Argv: []string{"sh"}, Cwd: `C:\..\x`})
-		if code, out, _ := h.ctl(bytes.NewReader(in), "run", "--frames"); code != exitRefused || !strings.Contains(out, "drive-absolute") {
+		if code, out, _ := h.ctl(bytes.NewReader(in), "run", "--frames"); code != ctl.ExitRefused || !strings.Contains(out, "drive-absolute") {
 			t.Fatalf("a bad cwd: %d %q", code, out)
 		}
 		for _, args := range [][]string{{"run"}, {"attach", "--frames", "0123456789abcdef"}, {"attach", "--frames", "XYZ", "0"},
@@ -329,7 +331,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr, pw := io.Pipe()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctlMain([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
 		if _, err := pw.Write(in); err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +346,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		longID = recs[0].ctl.Started.ID
 		firstEnd = int64(wire.RecordHeader + len(recs[1].data))
 		pw.Close() // the client goes; the command waits for its stdin
-		if code := <-codeCh; code != exitLost {
+		if code := <-codeCh; code != ctl.ExitLost {
 			t.Fatalf("a client that went: %d", code)
 		}
 		var stdin bytes.Buffer
@@ -365,7 +367,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		if code != 0 || !strings.Contains(out3, "first") || !strings.Contains(out3, "last") {
 			t.Fatalf("attach from 0: %d %q", code, out3)
 		}
-		if code, out4, _ := h.ctl(nil, "attach", "--frames", longID, "3"); code != exitRefused || !strings.Contains(out4, "not the start of a record") {
+		if code, out4, _ := h.ctl(nil, "attach", "--frames", longID, "3"); code != ctl.ExitRefused || !strings.Contains(out4, "not the start of a record") {
 			t.Fatalf("attach mid-record: %d %q", code, out4)
 		}
 	})
@@ -374,7 +376,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr, pw := io.Pipe()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctlMain([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
 		_, _ = pw.Write(runRecord(t, wire.RunRequest{Argv: []string{"sleep", "30"}}))
 		var id string
 		deadline := time.Now().Add(10 * time.Second)
@@ -466,7 +468,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		defer pw.Close()
 		var out syncBuffer
 		codeCh := make(chan int, 1)
-		go func() { codeCh <- ctlMain([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
+		go func() { codeCh <- ctl.Main([]string{"run", "--frames"}, h.p.control(), pr, &out, io.Discard) }()
 		_, _ = pw.Write(runRecord(t, wire.RunRequest{Argv: []string{"sleep", "30"}}))
 		deadline := time.Now().Add(10 * time.Second)
 		for !strings.Contains(out.String(), "started") {
@@ -485,7 +487,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 			}
 			resetDone <- code
 		}()
-		if code := <-codeCh; code != exitLost {
+		if code := <-codeCh; code != ctl.ExitLost {
 			t.Fatalf("the fenced command's client: %d", code)
 		}
 		recs := records(t, out.String())
@@ -493,7 +495,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 			t.Fatalf("the fenced command's end: %+v", recs[len(recs)-1])
 		}
 		// A different reset while this one runs is refused; the same one waits for its result.
-		if code, _, errs := h.ctl(nil, "reset", strings.Repeat("e", 32)); code != exitRefused || !strings.Contains(errs, "WINDOWS_RESET_IN_PROGRESS") {
+		if code, _, errs := h.ctl(nil, "reset", strings.Repeat("e", 32)); code != ctl.ExitRefused || !strings.Contains(errs, "WINDOWS_RESET_IN_PROGRESS") {
 			t.Fatalf("a concurrent reset: %d %q", code, errs)
 		}
 		if code, _, errs := h.ctl(nil, "reset", r1); code != 0 {
@@ -519,7 +521,7 @@ func TestBootRelaysAndReset(t *testing.T) {
 		// The old machine's commands are gone, and say so.
 		code, out2, _ := h.ctl(nil, "attach", "--frames", longID, fmt.Sprint(firstEnd))
 		recs = records(t, out2)
-		if code != exitLost || len(recs) != 2 || recs[1].ctl.Exit == nil || recs[1].ctl.Exit.Killed != wire.KilledReset {
+		if code != ctl.ExitLost || len(recs) != 2 || recs[1].ctl.Exit == nil || recs[1].ctl.Exit.Killed != wire.KilledReset {
 			t.Fatalf("attach across the reset: %d %+v", code, recs)
 		}
 		if code, kout, _ := h.ctl(nil, "kill", longID); code != 0 || !strings.Contains(kout, `"processes":0`) {
@@ -966,82 +968,12 @@ func TestSettingsAndImage(t *testing.T) {
 	}
 }
 
-func TestExitCodes(t *testing.T) {
-	code := func(c int) *int { return &c }
-	for _, c := range []struct {
-		e    wire.Ended
-		want int
-	}{
-		{wire.Ended{Code: code(0)}, 0},
-		{wire.Ended{Code: code(3)}, 3},
-		{wire.Ended{Code: code(-1073741819)}, 1},
-		{wire.Ended{Code: code(259)}, 1},
-		{wire.Ended{Code: code(137), Killed: wire.KilledByCtl}, 137},
-		{wire.Ended{Killed: wire.KilledUnattached, Code: code(137)}, exitLost},
-		{wire.Ended{Killed: wire.KilledReset}, exitLost},
-		{wire.Ended{Killed: wire.KilledSandboxStop}, exitLost},
-	} {
-		if got := exitCode(&c.e); got != c.want {
-			t.Errorf("%+v: %d, want %d", c.e, got, c.want)
-		}
-	}
-}
-
-// The agent channel is untrusted: what breaks its rules ends the machine with AGENT_PROTOCOL, and a restarted agent
-// with AGENT_OFFLINE.
-func TestAgentLinkRules(t *testing.T) {
-	cases := map[string]struct {
-		send   func(w io.Writer)
-		reason string
-	}{
-		"malformed stream 0": {func(w io.Writer) {
-			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: []byte("{")}))
-		}, "AGENT_PROTOCOL"},
-		"oversized control": {func(w io.Writer) {
-			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: bytes.Repeat([]byte(" "), wire.MaxControlPayload+1)}))
-		}, "AGENT_PROTOCOL"},
-		"unopened stream": {func(w io.Writer) {
-			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 7, Kind: wire.KindStdout, Payload: []byte("x")}))
-		}, "AGENT_PROTOCOL"},
-		"restarted agent": {func(w io.Writer) {
-			b, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win11-dev"}})
-			w.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: b}))
-		}, "AGENT_OFFLINE"},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			pid1, guest := net.Pipe()
-			defer guest.Close()
-			go io.Copy(io.Discard, guest)
-			l := newAgentLink(pid1, "s1")
-			defer l.close()
-			hello, _ := json.Marshal(wire.Agent{Hello: &wire.Hello{Proto: 1, Profile: "win11-dev", Session: "s1"}})
-			guest.Write(wire.AppendFrame(nil, wire.Frame{Stream: 0, Kind: wire.KindControl, Payload: hello}))
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if _, err := l.greet(ctx, "win11-dev", true); err != nil {
-				t.Fatal(err)
-			}
-			c.send(guest)
-			select {
-			case <-l.broken():
-			case <-l.done():
-			case <-ctx.Done():
-				t.Fatal("the link did not end")
-			}
-			if f := failureOf(l.classify()); f.Reason != c.reason {
-				t.Fatalf("%s: %v", c.reason, f)
-			}
-		})
-	}
-}
-
 func TestRecordsFromTheAgentAreBounded(t *testing.T) {
 	// A record over 32 KiB, or output before started, ends the machine with AGENT_PROTOCOL.
 	pid1, guest := net.Pipe()
 	defer guest.Close()
-	l := newAgentLink(pid1, "s1")
-	defer l.close()
+	l := agentlink.New(pid1, "s1")
+	defer l.Close()
 	go func() {
 		// The fake guest opens nothing; it reads PID 1's open, then answers on that stream with a huge record.
 		f, err := wire.ReadFrame(guest, wire.MaxOpenPayload)
@@ -1053,7 +985,7 @@ func TestRecordsFromTheAgentAreBounded(t *testing.T) {
 		guest.Write(wire.AppendFrame(nil, wire.Frame{Stream: f.Stream, Kind: wire.KindStdout, Payload: make([]byte, wire.MaxRecord+1)}))
 		io.Copy(io.Discard, guest)
 	}()
-	st, err := l.open(wire.Request{Op: "run", Argv: []string{"x"}})
+	st, err := l.Open(wire.Request{Op: "run", Argv: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1062,9 +994,9 @@ func TestRecordsFromTheAgentAreBounded(t *testing.T) {
 	defer client.Close()
 	rc.c = server
 	go func() {
-		buf := make([]byte, maxPacket+1)
+		buf := make([]byte, ctl.MaxPacket+1)
 		for {
-			if _, err := readPacket(client, buf); err != nil {
+			if _, err := ctl.ReadPacket(client, buf); err != nil {
 				return
 			}
 		}
@@ -1080,7 +1012,7 @@ func TestRecordsFromTheAgentAreBounded(t *testing.T) {
 			break
 		}
 	}
-	if f := failureOf(l.classify()); f.Reason != "AGENT_PROTOCOL" || !strings.Contains(f.Message, "record of 32769 bytes") {
+	if f := failureOf(l.Classify()); f.Reason != "AGENT_PROTOCOL" || !strings.Contains(f.Message, "record of 32769 bytes") {
 		t.Fatalf("%v", f)
 	}
 }
@@ -1106,10 +1038,10 @@ func TestOversizedPacketIsRefused(t *testing.T) {
 	client, server := socketPair(t)
 	defer client.Close()
 	defer server.Close()
-	if _, err := client.Write(make([]byte, maxPacket+1)); err != nil {
+	if _, err := client.Write(make([]byte, ctl.MaxPacket+1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPacket(server, make([]byte, maxPacket+1)); !errors.Is(err, errOversized) {
+	if _, err := ctl.ReadPacket(server, make([]byte, ctl.MaxPacket+1)); !errors.Is(err, ctl.ErrOversized) {
 		t.Fatalf("%v, want errOversized", err)
 	}
 }

@@ -380,7 +380,7 @@ func (s *supervisor) boot(ctx context.Context, accepted time.Time, st *stepTimes
 	}
 	restored := time.Now()
 	st.at("restore", restored)
-	hello, err := m.link.greet(bctx, s.img.Profile, true)
+	hello, err := m.link.Greet(bctx, s.img.Profile, true)
 	if err != nil {
 		if bctx.Err() != nil && ctx.Err() == nil {
 			return m, nil, failed("BOOT_TIMEOUT", fmt.Sprintf("The guest agent did not answer within %s of the launch.", s.set.bootLimit))
@@ -405,7 +405,7 @@ func (s *supervisor) boot(ctx context.Context, accepted time.Time, st *stepTimes
 	st.lap("listeners")
 	pr.ReadyMs = time.Since(m.launched).Milliseconds()
 	st.finish(pr)
-	m.link.heartbeat()
+	m.link.Heartbeat()
 	return m, pr, nil
 }
 
@@ -420,15 +420,15 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 	defer cancel()
 	l := m.link
 	off := s.set.clockOffset
-	before, err := l.skew(cctx)
+	before, err := l.Skew(cctx)
 	if err != nil {
 		return failureOf(err)
 	}
 	pr.SkewBeforeMs = ms(before - off)
-	if _, err := l.call(cctx, wire.Agent{SetTime: &wire.SetTime{UTC: time.Now().Add(off).UTC().Format(time.RFC3339Nano)}}); err != nil {
+	if _, err := l.Call(cctx, wire.Agent{SetTime: &wire.SetTime{UTC: time.Now().Add(off).UTC().Format(time.RFC3339Nano)}}); err != nil {
 		return failed("GUEST_CHECK_FAILED", "Setting the guest clock failed: "+err.Error())
 	}
-	after, err := l.skew(cctx)
+	after, err := l.Skew(cctx)
 	if err != nil {
 		return failureOf(err)
 	}
@@ -455,7 +455,7 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 	}
 	side("postRestoreAndNetwork", func() {
 		t0 := time.Now()
-		if r, err := l.call(cctx, wire.Agent{PostRestore: &wire.PostRestore{}}); err == nil && r.PostRestore != nil {
+		if r, err := l.Call(cctx, wire.Agent{PostRestore: &wire.PostRestore{}}); err == nil && r.PostRestore != nil {
 			pr.PostRestore = r.PostRestore.Detail
 		} else if err != nil {
 			pr.PostRestore = err.Error()
@@ -467,7 +467,7 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 	})
 	if s.prof.secureBoot {
 		side("secureBoot", func() {
-			r, err := l.call(cctx, wire.Agent{Check: &wire.Check{Name: wire.CheckSecureBoot}})
+			r, err := l.Call(cctx, wire.Agent{Check: &wire.Check{Name: wire.CheckSecureBoot}})
 			if err != nil || r.Check == nil || !r.Check.OK {
 				secure = failed("GUEST_CHECK_FAILED", "Secure Boot and TPM 2.0 are not both present: "+checkDetail(r, err))
 				return
@@ -476,7 +476,7 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 		})
 	}
 	side("df", func() {
-		r, err := l.call(cctx, wire.Agent{Df: &wire.Df{Path: `C:\`}})
+		r, err := l.Call(cctx, wire.Agent{Df: &wire.Df{Path: `C:\`}})
 		if err != nil || r.Df == nil {
 			free = failed("GUEST_CHECK_FAILED", "Reading C: free space failed: "+checkDetail(r, err))
 			return
@@ -521,7 +521,7 @@ func checkDetail(r wire.Agent, err error) string {
 // strict (at a restore).
 func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, strict bool) error {
 	nc := s.guestNetwork()
-	r, err := m.link.call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &nc}})
+	r, err := m.link.Call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &nc}})
 	first := ""
 	if err == nil && r.Check != nil && !r.Check.OK && !r.Check.Breach {
 		// Every blocked endpoint gave nothing and only a public probe failed: one UDP packet lost on the way to a
@@ -532,7 +532,7 @@ func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, st
 		pub := wire.NetworkCheck{Resolvers: nc.Resolvers, PublicHost: nc.PublicHost, PublicURL: nc.PublicURL,
 			TimeoutMs: nc.TimeoutMs}
 		rctx, cancel := context.WithTimeout(ctx, publicRetryLimit)
-		r, err = m.link.call(rctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &pub}})
+		r, err = m.link.Call(rctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &pub}})
 		cancel()
 	}
 	if err != nil || r.Check == nil {
@@ -569,7 +569,7 @@ func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, st
 // grace period as minutes that stop at zero, so an expired evaluation reads as 0 days, never below it: the re-check
 // (min 0) must fail on 0 itself.
 func (s *supervisor) evaluationCheck(ctx context.Context, m *machine, pr *proof, min float64) error {
-	r, err := m.link.call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckEvaluation}})
+	r, err := m.link.Call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckEvaluation}})
 	if err != nil || r.Check == nil || !r.Check.OK || r.Check.DaysLeft == nil {
 		return failed("GUEST_CHECK_FAILED", "The Windows evaluation clock could not be read: "+checkDetail(r, err))
 	}
@@ -706,18 +706,18 @@ func (s *supervisor) watch(ctx context.Context) error {
 			if ev.Name == "GUEST_PANICKED" {
 				return failed("GUEST_PANIC", panicMessage(ev.Data))
 			}
-		case <-m.link.offline:
+		case <-m.link.Offline:
 			return failed("AGENT_OFFLINE", "Three heartbeats in a row went unanswered.")
-		case <-m.link.broken():
-			return m.link.classify()
-		case <-m.link.done():
+		case <-m.link.Broken():
+			return m.link.Classify()
+		case <-m.link.Done():
 			// The channel closes when QEMU goes; give its exit a moment to be seen as the cause.
 			select {
 			case <-m.qemu.exited():
 				return failed("QEMU_EXIT", lastLine(s.p.log("qemu"), m.qemu.describe()+"."))
 			case <-time.After(2 * time.Second):
 			}
-			return m.link.classify()
+			return m.link.Classify()
 		case <-reprobe.C:
 			if err := s.reprobe(m); err != nil {
 				return err

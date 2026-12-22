@@ -1,6 +1,8 @@
-//go:build linux
+//go:build !windows
 
-package main
+// Package ctl is the client of a VM supervisor's control socket and the packets both ends speak. Main dials a
+// SEQPACKET socket, which Linux has and macOS does not.
+package ctl
 
 import (
 	"bufio"
@@ -23,8 +25,8 @@ import (
 // and 255 when the call was lost.
 
 const (
-	exitRefused = 125
-	exitLost    = 255
+	ExitRefused = 125
+	ExitLost    = 255
 )
 
 const ctlUsage = `usage:
@@ -65,7 +67,7 @@ func parseCtl(args []string) (wire.Request, bool) {
 	if req.Op == "run" {
 		return req, true // the command comes in the first stdin record
 	}
-	return req, checkRequest(req) == nil
+	return req, CheckRequest(req) == nil
 }
 
 // decimal is a safe integer written in decimal digits only.
@@ -83,8 +85,8 @@ func decimal(s string) (int64, bool) {
 	return v, v <= maxSafe
 }
 
-// ctlMain runs one verb against the control socket at addr.
-func ctlMain(args []string, addr string, in io.Reader, out, errw io.Writer) int {
+// Main runs one verb against the control socket at addr.
+func Main(args []string, addr string, in io.Reader, out, errw io.Writer) int {
 	req, ok := parseCtl(args)
 	if !ok {
 		fmt.Fprintln(errw, ctlUsage)
@@ -101,27 +103,27 @@ func ctlMain(args []string, addr string, in io.Reader, out, errw io.Writer) int 
 		req, msg = readRunRequest(in)
 		if msg != "" {
 			_ = fw.control(wire.Control{Error: msg})
-			return exitRefused
+			return ExitRefused
 		}
 	}
-	b := encode(req)
-	if len(b) > maxPacket {
+	b := Encode(req)
+	if len(b) > MaxPacket {
 		if frames {
 			_ = fw.control(wire.Control{Error: "The command and its environment are too long."})
 		} else {
 			say("the request is too long")
 		}
-		return exitRefused
+		return ExitRefused
 	}
 	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
 	if err != nil {
 		say("the supervisor is not running: " + err.Error())
-		return exitLost
+		return ExitLost
 	}
 	defer c.Close()
 	if _, err := c.Write(b); err != nil {
 		say(err.Error())
-		return exitLost
+		return ExitLost
 	}
 	if frames {
 		return session(c, in, fw, errw)
@@ -146,7 +148,7 @@ func readRunRequest(in io.Reader) (wire.Request, string) {
 	if (rr.Rows == 0) != (rr.Cols == 0) {
 		return req, "A terminal size needs both rows and cols."
 	}
-	if err := checkRequest(req); err != nil {
+	if err := CheckRequest(req); err != nil {
 		return req, err.Error()
 	}
 	return req, ""
@@ -167,7 +169,7 @@ func (f *frameWriter) record(kind byte, p []byte) error {
 	return f.w.Flush()
 }
 
-func (f *frameWriter) control(m wire.Control) error { return f.record(wire.KindControl, encode(m)) }
+func (f *frameWriter) control(m wire.Control) error { return f.record(wire.KindControl, Encode(m)) }
 
 // session is run and attach: PID 1's packets go to the client as records, and once the command has started, the
 // client's stdin records and resizes go to the command.
@@ -183,22 +185,22 @@ func session(c *net.UnixConn, in io.Reader, fw *frameWriter, errw io.Writer) int
 		clientGone.Store(true)
 		c.Close() // the client is gone: detach, and leave the command running
 	}()
-	buf := make([]byte, maxPacket+1)
+	buf := make([]byte, MaxPacket+1)
 	isStarted := false
 	for {
-		p, err := readPacket(c, buf)
+		p, err := ReadPacket(c, buf)
 		if err != nil {
 			switch {
 			case refused.Load():
-				return exitRefused
+				return ExitRefused
 			case clientGone.Load():
-				return exitLost
+				return ExitLost
 			}
 			fmt.Fprintln(errw, "orbit-win-init: the connection to the supervisor was lost; the command's state is unknown")
-			return exitLost
+			return ExitLost
 		}
 		if fw.record(p[0], p[1:]) != nil {
-			return exitLost // the client is gone
+			return ExitLost // the client is gone
 		}
 		if p[0] != wire.KindControl {
 			continue
@@ -209,7 +211,7 @@ func session(c *net.UnixConn, in io.Reader, fw *frameWriter, errw io.Writer) int
 		}
 		switch {
 		case m.Error != "":
-			return exitRefused
+			return ExitRefused
 		case m.Started != nil && !isStarted:
 			isStarted = true
 			close(started)
@@ -230,13 +232,13 @@ func relayRecords(c *net.UnixConn, in io.Reader) string {
 		switch kind {
 		case wire.KindStdin:
 			if len(p) == 0 {
-				if writePacket(c, wire.KindStdin, nil) != nil {
+				if WritePacket(c, wire.KindStdin, nil) != nil {
 					return ""
 				}
 			}
 			for len(p) > 0 {
 				n := min(len(p), stdinChunk)
-				if writePacket(c, wire.KindStdin, p[:n]) != nil {
+				if WritePacket(c, wire.KindStdin, p[:n]) != nil {
 					return ""
 				}
 				p = p[n:]
@@ -246,7 +248,7 @@ func relayRecords(c *net.UnixConn, in io.Reader) string {
 			if json.Unmarshal(p, &keys) == nil && keys["argv"] != nil {
 				return "A run takes one request record."
 			}
-			if len(p) <= wire.MaxControlPayload && writePacket(c, wire.KindControl, p) != nil {
+			if len(p) <= wire.MaxControlPayload && WritePacket(c, wire.KindControl, p) != nil {
 				return ""
 			}
 		}
@@ -259,9 +261,9 @@ func relayRecords(c *net.UnixConn, in io.Reader) string {
 func exitCode(e *wire.Ended) int {
 	switch {
 	case e.Killed == wire.KilledUnattached:
-		return exitLost
+		return ExitLost
 	case (e.Killed == wire.KilledSandboxStop || e.Killed == wire.KilledReset) && e.Code == nil:
-		return exitLost
+		return ExitLost
 	case e.Code != nil && *e.Code >= 0 && *e.Code <= 255:
 		return *e.Code
 	case e.Code != nil:
@@ -269,7 +271,7 @@ func exitCode(e *wire.Ended) int {
 	case e.Signal != 0:
 		return 128 + e.Signal
 	}
-	return exitLost
+	return ExitLost
 }
 
 // sendRaw is tar-in's archive: stdin as it comes, then an empty packet for its end.
@@ -292,23 +294,23 @@ func sendRaw(c *net.UnixConn, in io.Reader) {
 
 // answer is every other verb: PID 1's packets until its final message. stdout data goes to out raw, stderr to errw.
 func answer(c *net.UnixConn, op string, out, errw io.Writer) int {
-	buf := make([]byte, maxPacket+1)
+	buf := make([]byte, MaxPacket+1)
 	var wrote int64
 	for {
-		p, err := readPacket(c, buf)
+		p, err := ReadPacket(c, buf)
 		if err != nil {
 			fmt.Fprintln(errw, "orbit-win-init: no answer from the supervisor")
-			return exitLost
+			return ExitLost
 		}
 		switch p[0] {
 		case wire.KindStdout:
 			wrote += int64(len(p) - 1)
-			if op == "screenshot" && wrote > maxScreen {
+			if op == "screenshot" && wrote > MaxScreen {
 				fmt.Fprintln(errw, "orbit-win-init: the screenshot is over 32 MiB")
-				return exitLost
+				return ExitLost
 			}
 			if _, err := out.Write(p[1:]); err != nil {
-				return exitLost
+				return ExitLost
 			}
 			continue
 		case wire.KindStderr:
@@ -325,7 +327,7 @@ func answer(c *net.UnixConn, op string, out, errw io.Writer) int {
 		switch {
 		case m.Error != "":
 			fmt.Fprintln(errw, "orbit-win-init: "+m.Error)
-			return exitRefused
+			return ExitRefused
 		case m.Status != nil:
 			fmt.Fprintln(out, string(m.Status))
 			return 0
