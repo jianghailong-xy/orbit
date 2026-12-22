@@ -324,7 +324,7 @@ from a clean state saved under the filter** (`bgj_c9d39aa866f6`).
 | Create, from the clone to a proven guest | 5.9–7.1 s. The agent answers after 5.4–5.6 s; the rest is `set-time` and the network matrix |
 | `status` | The agent instance the clean state was saved with, which is the driver's proof that the guest was restored and not booted |
 | `run` with stdin, stdout, stderr and an exit code; `run` on a terminal | Pass, exit code 7 came back |
-| `attach` from an offset, then `kill` | Output resumed at byte 9; both processes ended, one of them a child that had left the group |
+| `attach` from an offset, then `kill` | Output resumed at the offset asked for; both processes ended, one of them a child that had left the group |
 | `tar-in` and `tar-out` of a directory | Names, contents, modes and a link kept |
 | `tar-in` and `tar-out` of 300 MiB | 213 MB/s in, 110 MB/s out, same SHA-256 |
 | Screenshot by `screencapture` as a child of `tart exec` | 205 KB of PNG in 0.48 s |
