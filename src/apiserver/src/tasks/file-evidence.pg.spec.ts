@@ -465,11 +465,13 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
     };
     const ancestor = await makeCandidate('SUPERSEDED');
     const candidate = await makeCandidate('VERIFYING', ancestor.id);
+    const otherCandidate = await makeCandidate('SUPERSEDED');
     const ancestorShot = await uploaded(neighbour.sessionId, 'ancestor.png');
     const verifierShot = await uploaded(landingVerifier, 'verifier.png');
     const child = await uploaded(landingVerifier, 'child.png');
     const bundle = await bundled(landingVerifier, [{ path: 'child.png', file: child }]);
     const unrelated = await uploaded(neighbour.sessionId, 'unrelated.png');
+    const otherCandidateShot = await uploaded(neighbour.sessionId, 'other-candidate.png');
     const foreignSession = await sessionOf('foreign', undefined, stranger);
     const foreign = await uploaded(foreignSession, 'foreign.png', randomBytes(300), 'application/octet-stream', stranger);
     const step = async (which: { id: string; planId: string }, ids: string[], verifierSessionId?: string) => {
@@ -479,13 +481,15 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
         ...(verifierSessionId ? { verifierSessionId } : {}),
       } });
     };
-    await step(ancestor, [ancestorShot.id]);
-    await step(candidate, [verifierShot.id, bundle.id], landingVerifier);
+    await step(ancestor, [ancestorShot.publicId]);
+    await step(candidate, [verifierShot.publicId, bundle.publicId], landingVerifier);
+    await step(otherCandidate, [otherCandidateShot.publicId]);
     for (const session of [gate, landingVerifier]) {
       for (const file of [shot, folder, one, ancestorShot, verifierShot, bundle, child]) {
         await reads(session, file, 'landing session');
       }
       await readsNothing(session, unrelated, 'unrelated conversation file');
+      await readsNothing(session, otherCandidateShot, 'other candidate evidence');
       await readsNothing(session, foreign, 'foreign file');
     }
     await db.projectLandingCandidate.update({ where: { id: candidate.id }, data: { state: 'FAILED' } });
