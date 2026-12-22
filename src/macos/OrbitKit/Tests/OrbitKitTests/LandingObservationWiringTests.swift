@@ -78,7 +78,7 @@ final class LandingObservationWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("ApprovalActions(stacked: true) {"), "the card's doors stack")
         let stack = try section(try source(Self.cards), from: "struct ApprovalActions<Content: View>: View {",
                                 to: "/// Answer an approval.")
-        XCTAssertTrue(stack.contains("if stacked {\n            VStack(alignment: .leading, spacing: 8) { content() }"),
+        XCTAssertTrue(stack.contains("if stacked || stackedInCard {\n            VStack(alignment: .leading, spacing: 8) { content() }"),
                       "stacked is a column on the Mac too")
         XCTAssertTrue(stack.contains("HStack(spacing: 8) { content() }"), "and every other card keeps its row")
     }

@@ -134,7 +134,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
       <div className="wk-index-head">
         <h1 className="page-title">{WIKI_TITLE}</h1>
         <div className="wk-index-actions">
-          <button type="button" className="wk-index-search" onClick={openWikiSearch}>
+          <button type="button" className="wk-index-search" onClick={() => openWikiSearch()}>
             <SearchOutlined className="ic" />
             <span>{WIKI_SEARCH_ALL_PLACEHOLDER}</span>
           </button>
