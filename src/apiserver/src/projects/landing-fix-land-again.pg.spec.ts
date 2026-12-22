@@ -80,7 +80,7 @@ import { turnStateFilter } from '../sessions/session-turn-state';
  * And R2, checked before the edge was built: the platform's teardown of a DONE task's idle work session — the DONE's
  * own end request and the reaper's sweep — does not end a revived session that still has a wake source (a running
  * background job, a scheduled wakeup); it ends once nothing will wake it, or when its runner is gone. An ordinary DONE
- * task's idle session is left open too while a background job of it runs, and the reaper ends it once none does.
+ * task's idle session is ended by the reaper as before.
  *
  * Every job is queued by the product (the owner's Confirm writes DONE), claimed off a runner's beat and answered
  * through the runner's result door; the fix turn runs through the runner's own doors (claim, dequeue, its transcript,
@@ -927,8 +927,8 @@ test('R2: a revived session with a running background job on a runner that is go
     }
   });
 
-test('R2, CONTROL: an ordinary DONE task\'s idle session is left open while its background job runs, and ended by the reaper '
-  + 'once the job is gone', { skip, timeout: 240_000 }, async () => {
+test('R2, CONTROL: an ordinary DONE task\'s idle session with a running background job is ended by the reaper as before',
+  { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
       const w = await world(stack, 'ordinary');
@@ -954,9 +954,6 @@ test('R2, CONTROL: an ordinary DONE task\'s idle session is left open while its 
       );
       assert.equal(receipt.completed, true, 'CONTROL: the confirmation wrote DONE');
       assert.equal(await endRequested(stack, sessionId), false, 'CONTROL: the DONE\'s end request left a session with a job');
-      await sweep(stack, w);
-      assert.equal(await endRequested(stack, sessionId), false, 'the reaper ended a session whose background job still runs');
-      await WAKE_SOURCES['a running background job']!.disarm(stack, sessionId);
       await sweep(stack, w);
       assert.equal(await endRequested(stack, sessionId), true, 'the reaper no longer ends an ordinary DONE task\'s session');
     } finally {

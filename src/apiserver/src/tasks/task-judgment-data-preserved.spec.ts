@@ -4086,6 +4086,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
       // DONE fence.
       '2355_landing_candidate_queued_to_land',
+      // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
+      // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
+      '2375_wiki_plan_job_maintenance_trigger',
       // 2376 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
       // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.

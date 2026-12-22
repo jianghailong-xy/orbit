@@ -2246,18 +2246,10 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
-    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
-      ? await this.queuedGateSnapshot(runner.id)
-      : undefined;
-    try {
-      if (link?.admission) {
-        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
-      }
-      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
-    } finally {
-      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    if (link?.admission) {
+      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
     }
+    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2351,6 +2343,9 @@ export class RunnerApiController {
         // The plan usage it overwrote was read with the beat (planUsageRead): a plan that changed makes trials due.
         if (written.planUsageStored && row.planUsageRead && verdict.reports.includes('planUsage')) {
           await this.makePlanChangeTrialsDue(runnerId, admission.ownerId, row.planUsage, dto?.planUsage);
+        }
+        for (const sessionId of written.diskHoldChangedSessions) {
+          this.realtime.publishSessionUpdated(sessionId);
         }
         if (reposChanged) {
           for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? [])) {
@@ -2507,7 +2502,14 @@ export class RunnerApiController {
         ...(dto?.expiredCommitErrors ?? []).map((e) => e?.sessionId),
       ], (runner as { ownerId?: string }).ownerId);
     }
-    // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    // Quiet/report link beats handle disk-hold flips inside writeLinkBeatReports (and non-managed runners
+    // have no memory gate); full reconciles (HTTPS, managed runners, FULL link beats) snapshot here.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
     const unwritten = new Set<HeartbeatFactKind>();
     const reportedEngines = dto?.engines == null ? null : (sanitizeRunnerEngines(dto.engines) ?? []);
     // Whether each engine is signed in, as the runner list says it: an engine whose Default the owner
@@ -3326,8 +3328,11 @@ export class RunnerApiController {
       // Only on a link call, which the gateway takes it out of: an HTTPS response keeps its shape.
       ...(linkHints ? { linkHints } : {}),
     };
-    if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
-    return answer;
+      if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
+      return answer;
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    }
   }
 
   /**
