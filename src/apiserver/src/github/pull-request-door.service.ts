@@ -143,7 +143,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       }),
       this.prisma.githubPullRequest.findMany({
         where: { sessionId: { in: ids }, state: { in: ['OPENING', 'OPEN'] } },
-        select: { sessionId: true, headSha: true, baseRef: true },
+        select: { sessionId: true, headSha: true, headRef: true, baseRef: true },
       }),
     ]);
     const pushAsMeOwners = pushAsMeDeclared
@@ -166,7 +166,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         runnerDeclares,
         permissionsGranted: granted,
         landingKey: command.sessionId,
-        openPullRequest: pr ? { headSha: pr.headSha } : null,
+        openPullRequest: pr,
         pushAsMe: workspace?.landingMode === 'PUSH_AS_ME' && !!session && pushAsMeOwners.has(session.ownerId),
       });
       return { ...command, ...landingCommandFields(mode, runnerDeclares) };

@@ -503,11 +503,11 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#handleUpstreamMoved',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60); when catchUpAttempt < 3 transitions parent to SUPERSEDED (releasing J1 immediately), cancels any QUEUED parent jobs, and in the same transaction inserts child project_landing (openCandidateLanding), child project_landing_candidate (catch_up_from_id = parent.id, catch_up_attempt + 1), and child PREPARE_CANDIDATE project_integration_job (all rank 60), queued under the session a plain read picks (candidateHostSession: the coordinator, or the parent\'s PREPARE_CANDIDATE session when it has no checkout); when catchUpAttempt >= 3 transitions parent to FAILED (TARGET_MOVED_EXHAUSTED) and opens Coordinator exception item via openCandidateFailureItemInTx (rank 60). No session row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60); when catchUpAttempt < 3 transitions parent to SUPERSEDED (releasing J1 immediately), cancels any QUEUED parent jobs, and in the same transaction inserts child project_landing (openCandidateLanding), takes the parent landing\'s OPENING/OPEN github_pull_request FOR UPDATE and moves its landing_id to the child\'s, and inserts child project_landing_candidate (catch_up_from_id = parent.id, catch_up_attempt + 1, pull_request_id = that row) and child PREPARE_CANDIDATE project_integration_job (all rank 60), queued under the session a plain read picks (candidateHostSession: the coordinator, or the parent\'s PREPARE_CANDIDATE session when it has no checkout); when catchUpAttempt >= 3 transitions parent to FAILED (TARGET_MOVED_EXHAUSTED) and opens Coordinator exception item via openCandidateFailureItemInTx (rank 60). No session row is locked.',
     identity: 'Parent candidate id in LANDING or PULL_REQUEST; already-terminal parent returns idempotent no-op.',
     isolation: '',
     attempts: 4,
-    replay: 'Re-locks parent candidate and re-checks state inside the closure; rollback discards parent supersession/failure and child/item creation together.',
+    replay: 'Re-locks parent candidate and re-checks state inside the closure; rollback discards parent supersession/failure, the pull request\'s move and child/item creation together.',
     effects: 'After commit only: cleans parent holding ref, settles parent ProjectLanding, wakes runner for child PREPARE_CANDIDATE, or delivers TARGET_MOVED_EXHAUSTED open item.',
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },

@@ -2495,7 +2495,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    *     candidate terminally to `SUPERSEDED` (releasing J1 immediately while keeping parent
    *     receipts 100% immutable) and in the same transaction creates a child
    *     `ProjectLandingCandidate` (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`)
-   *     + `PREPARE_CANDIDATE` job.
+   *     + `PREPARE_CANDIDATE` job, and hands the parent's open pull request to the child.
    *   - On cycle 4 (`catchUpAttempt == 3` moved again): transitions terminally to
    *     `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item with full step
    *     receipts.
@@ -2659,6 +2659,21 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         codebaseId: parent.codebaseId,
       });
 
+      // The parent's open pull request goes on with the child, which updates it on the branch it is on. Handed over
+      // here, before the parent's landing settles: a settled landing's open pull request is closed
+      // (protected-branch-landing.md §4.8).
+      const [openPr] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "github_pull_request"
+         WHERE "landing_id" = ${parent.landingId}::uuid AND "state" IN ('OPENING', 'OPEN')
+           FOR UPDATE`;
+      if (openPr) {
+        await tx.githubPullRequest.update({
+          where: { id: openPr.id },
+          data: { landingId: openedChildLanding.id },
+          select: { id: true },
+        });
+      }
+
       const childCandidateId = randomUUID();
       const childCandidateRef = candidateHoldingRef(childCandidateId);
       const nextAttempt = parent.catchUpAttempt + 1;
@@ -2681,6 +2696,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           state: 'PREPARING',
           catchUpFromId: parent.id,
           catchUpAttempt: nextAttempt,
+          pullRequestId: openPr?.id ?? null,
         },
         select: { id: true },
       });

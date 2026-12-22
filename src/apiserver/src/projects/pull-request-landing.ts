@@ -45,8 +45,9 @@ export interface LandingModeFacts {
   /** The id the landing branch is named after: the landing session's, or a session's own for its Merge. Null for a
    *  job from before landing subjects (0436), which has nothing to name the branch or the pull request after. */
   landingKey: string | null;
-  /** The subject's open pull request, which it finishes through whatever the rules say now (§3). */
-  openPullRequest: { headSha: string | null } | null;
+  /** The subject's open pull request, which it finishes through whatever the rules say now (§3), and the branch it is
+   *  on: one a Smart Catch-Up handed on is on the branch of the landing that opened it (agent-first-landing.md §7.4). */
+  openPullRequest: { headSha: string | null; headRef: string } | null;
   /**
    * §3 rule 4: the workspace's landing mode is PUSH_AS_ME, the owner's GitHub connection is live, and the process can
    * carry the owner's token (it declared `push-as-me/v1` and, for an integration job, the claim is v2, whose push
@@ -93,7 +94,7 @@ export function landingModeOf(facts: LandingModeFacts): LandingMode {
     return {
       landVia: 'PULL_REQUEST',
       rule: 'OPEN_PULL_REQUEST',
-      landingRef: landingRefFor(facts.landingKey),
+      landingRef: facts.openPullRequest.headRef,
       ...(sha && SHA40.test(sha) ? { landingRefSha: sha } : {}),
       pullRequestOpen: true,
     };

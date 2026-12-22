@@ -365,6 +365,7 @@ interface HeldClaim {
   githubInstallationId?: bigint | null;
   landingSessionId?: string | null;
   openPullRequestHeadSha?: string | null;
+  openPullRequestHeadRef?: string | null;
   pullRequestOpen?: boolean | null;
   /** §3 rule 4: the workspace's landing setting, and whether the owner's GitHub connection is live. */
   workspaceLandingMode?: string | null;
@@ -850,7 +851,9 @@ async function landingModeAtHandOut(
     runnerDeclares: landing.runnerDeclares,
     permissionsGranted: granted,
     landingKey: row.landingSessionId ?? null,
-    openPullRequest: row.pullRequestOpen ? { headSha: row.openPullRequestHeadSha ?? null } : null,
+    openPullRequest: row.openPullRequestHeadRef
+      ? { headSha: row.openPullRequestHeadSha ?? null, headRef: row.openPullRequestHeadRef }
+      : null,
     requireGithubPr: options.requireGithubPr === true,
     // §3 rule 4 and §5.2: the owner's token is answered only after a v2 claim's synchronous PUSH report, so a legacy
     // claim never lands as the owner.
@@ -1187,6 +1190,9 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       (SELECT pr."head_sha" FROM "github_pull_request" pr
         WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')
         LIMIT 1) AS "openPullRequestHeadSha",
+      (SELECT pr."head_ref" FROM "github_pull_request" pr
+        WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')
+        LIMIT 1) AS "openPullRequestHeadRef",
       EXISTS (SELECT 1 FROM "github_pull_request" pr
         WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')) AS "pullRequestOpen",
       -- §3 rule 4: the owner chose Push as me for this workspace, and their GitHub connection is one GitHub still
