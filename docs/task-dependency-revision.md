@@ -148,13 +148,13 @@ CREATE CONSTRAINT TRIGGER "session_dispatch_dependency_check"
 ```
 
 COMMIT 时重读该 Session（**不信 `NEW`**——延迟约束触发器在 COMMIT 才跑，拿到的却是事件当时的行），
-若它是 `dispatch_origin = 'PROJECT_COORDINATOR'` 且其 Task 还有未完成前置，就 `RAISE EXCEPTION
-DISPATCH_DEPENDENCY_CHANGED`，整个 dispatch（action、Session、状态写）一起回滚，交给 reconciler 重试。
+若它开始任务工作（`starts_task_work` 且 `task_id` 非空）且该 Task 还有某个前置的 supersession 尾部任务不是
+`DONE`，就 `RAISE EXCEPTION DISPATCH_DEPENDENCY_CHANGED`，插入该 Session 的事务整笔回滚。这是 0200 起的函数体，
+不再看 `dispatch_origin`。
 
 它不是装饰，它是**滚动升级期间的那张网**（HISTORY: the 0132 rollout）：新副本靠 revision 行锁互斥，旧副本不知道要取它——这条检查是
-两个版本都绕不过去的。谓词与授权适配器计数的那条完全同形（同 owner、只有 `DONE` 算满足），并且只对
-Coordinator 派发生效：用户手动"开始执行"一个前置未完成的任务是合法的，`dependenciesReady` 是准入事实
-不是数据规则。
+两个版本都绕不过去的。HISTORY: 0132 的谓词与授权适配器计数的那条同形，且只对 Coordinator 派发生效；
+0200 之后手动、即时、定时、sweep 与批量开始的 session 都受同一条检查。
 
 ## 4. (HISTORY) 连带去掉的东西
 
