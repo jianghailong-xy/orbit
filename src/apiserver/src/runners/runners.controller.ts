@@ -397,13 +397,13 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/claude-history')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   claudeHistory(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('workDir') workDir?: string,
   ) {
-    return this.runners.getClaudeHistory(user.ownerId, id, workDir ?? '');
+    return this.runners.getClaudeHistory(viewerOf(user), id, workDir ?? '');
   }
 
   // What is at a path on this machine, asked while the folder for its first workspace is being chosen

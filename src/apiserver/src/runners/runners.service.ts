@@ -19,6 +19,7 @@ import type {
   RunnerAccountRemoveSession,
   RunnerAccountRemoveState,
   RunnerClaudeAccountSwapState,
+  RunnerClaudeHistoryResult,
   RunnerEngineAccount,
   RunnerInstallState,
   RunnerLoginState,
@@ -90,7 +91,8 @@ import {
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
+import { importForkSessionId } from '../sessions/import-fork';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -1463,7 +1465,8 @@ export class RunnersService {
    * an abandoned one must read as nothing-yet rather than as the verdict on what is in the field
    * now — offering to import another project's history would be the worst possible misread.
    */
-  async getClaudeHistory(ownerId: string, id: string, workDir: string) {
+  async getClaudeHistory(reader: WorkReader, id: string, workDir: string) {
+    const { ownerId } = viewerFrom(reader);
     const path = (workDir ?? '').trim();
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
@@ -1476,7 +1479,7 @@ export class RunnersService {
     });
     if (!runner) throw new NotFoundException('runner not found');
     const asked = (runner.claudeHistoryPath ?? '').trim();
-    const stored = runner.claudeHistoryResult as { workDir?: string } | null;
+    const stored = runner.claudeHistoryResult as unknown as RunnerClaudeHistoryResult | null;
     const answers = !!path && asked === path && stored?.workDir === path;
     return {
       workDir: path,
@@ -1484,7 +1487,26 @@ export class RunnersService {
       // rest. A machine that has never been asked reports 'idle' rather than an empty string.
       status: asked === path ? (runner.claudeHistoryStatus ?? 'idle') : 'idle',
       requestedAt: asked === path ? (runner.claudeHistoryAt?.toISOString() ?? null) : null,
-      result: answers ? stored : null,
+      result: answers ? await this.historySeen(reader, stored) : null,
+    };
+  }
+
+  /** A directory's history less the conversations the reader does not see: Orbit's own leave transcripts there too. */
+  private async historySeen(reader: WorkReader, history: RunnerClaudeHistoryResult): Promise<RunnerClaudeHistoryResult> {
+    const viewer = viewerFrom(reader);
+    if (seesAll(viewer)) return history;
+    const idsOf = ({ claudeSessionId }: { claudeSessionId: string }) => [claudeSessionId, importForkSessionId(claudeSessionId)];
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.runtime_session_id AS id FROM session s
+       WHERE s.owner_id = ${viewer.ownerId}::uuid AND s.runtime_session_id = ANY(${history.transcripts.flatMap(idsOf)})
+         AND NOT ${visibleSql(viewer, 'session', 's')}`;
+    const hidden = new Set(rows.map((row) => row.id));
+    const [transcripts, left] = [false, true].map((theirs) =>
+      history.transcripts.filter((transcript) => idsOf(transcript).some((id) => hidden.has(id)) === theirs));
+    return {
+      ...history, transcripts,
+      conversations: history.conversations - left.length,
+      events: history.events - left.reduce((sum, { messages }) => sum + messages, 0),
     };
   }
 

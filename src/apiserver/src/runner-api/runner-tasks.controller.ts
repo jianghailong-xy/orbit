@@ -245,8 +245,9 @@ export class RunnerTasksController {
     @CurrentRunner() runner: Runner,
     @Body() dto: BatchPinTasksDto,
     @Headers('x-orbit-session-id') sessionId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.pinMany(runner.ownerId, dto, sessionId);
+    return this.tasks.pinMany(viewer, dto, sessionId);
   }
 
   /**
@@ -466,8 +467,9 @@ export class RunnerTasksController {
     @CurrentRunner() runner: Runner,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ProposeDagDto,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
-    return this.tasks.previewDag(runner.ownerId, id, dto.ops);
+    return this.tasks.previewDag(viewer, id, dto.ops);
   }
 
   /**
@@ -481,6 +483,7 @@ export class RunnerTasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ProposeDagDto,
     @Headers('x-orbit-session-id') sessionId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     // A restructure can release a column of work into the dispatcher at once, so on the machine
     // credential it takes the acting session and the answered card — the same one
@@ -492,7 +495,7 @@ export class RunnerTasksController {
       listId: id,
       ops: dto.ops,
     });
-    return this.tasks.applyDag(runner.ownerId, id, dto.ops, sessionId);
+    return this.tasks.applyDag(viewer, id, dto.ops, sessionId);
   }
 
   /**

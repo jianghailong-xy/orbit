@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
-import { seenSql, seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -14103,7 +14103,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * a list-local check would pass a batch that closes a loop through a task somewhere else and
    * wedge the completion trigger for good.
    */
-  async previewDag(ownerId: string, listId: string, ops: DagOp[]) {
+  async previewDag(reader: WorkReader, listId: string, ops: DagOp[]) {
+    const { ownerId } = viewerFrom(reader);
     if (ops.length === 0) throw new BadRequestException('no dependency changes proposed');
     if (ops.length > MAX_DAG_OPS) {
       throw new BadRequestException(`at most ${MAX_DAG_OPS} dependency changes at a time`);
@@ -14148,7 +14149,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: { in: [...touched] }, ownerId },
       select: { id: true, title: true, status: true },
     });
-    const titleOf = new Map(tasks.map((t) => [t.id, t.title]));
+    // A task the reader does not see moves with the rest, and is named by its id alone.
+    const hidden = await hiddenWork(this.prisma, reader, touched);
+    const titleOf = new Map(tasks.filter((t) => !hidden.has(t.id)).map((t) => [t.id, t.title]));
     const changes = stateChanges(
       current,
       after,
@@ -14196,8 +14199,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * under the same owner-wide lock the single-edge paths take, so no dispatch decision is made
    * against a half-applied restructure — which is the reason this exists as a batch at all.
    */
-  async applyDag(ownerId: string, listId: string, ops: DagOp[], actingSessionId?: string) {
-    const preview = await this.previewDag(ownerId, listId, ops);
+  async applyDag(reader: WorkReader, listId: string, ops: DagOp[], actingSessionId?: string) {
+    const { ownerId } = viewerFrom(reader);
+    const preview = await this.previewDag(reader, listId, ops);
     if (preview.cycle) {
       throw new BadRequestException(
         `These changes would create a cycle: ${preview.cycle.map((c) => c.title).join(' → ')}`,
@@ -18262,7 +18266,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * rather than holding a project's rows — or the owner's writes — for the length of the whole
    * operation.
    */
-  async pinMany(ownerId: string, dto: BatchPinTasksDto, actingSessionId?: string) {
+  async pinMany(reader: WorkReader, dto: BatchPinTasksDto, actingSessionId?: string) {
+    const { ownerId } = viewerFrom(reader);
     if (dto.engine === undefined && dto.provider === undefined && dto.model === undefined) {
       throw new BadRequestException({
         code: 'PIN_BATCH_NOTHING_TO_WRITE',
@@ -18289,7 +18294,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // holds, so it is checked here, before anything is written. An engine written alone keeps each
     // task's provider pin, so every provider pin the selection holds is checked against it first.
     const pins = await this.resolvePins(ownerId, dto, null);
-    const selector = Prisma.join(selectors, ' AND ');
+    // A task the caller does not see is not in the selection, whatever else of a list or a label is.
+    const selector = Prisma.join([...selectors, visibleSql(reader, 'task', 'task')], ' AND ');
     await this.assertPinSparesVerifiers(ownerId, selector, actingSessionId);
     const keeps = dto.engine !== undefined && dto.provider === undefined && pins.engine
       ? await this.pinnedProvidersRunOn(ownerId, selector, pins.engine)
