@@ -152,6 +152,8 @@ object CoordinatorDeliveryLine {
             "LOOKS_FINISHED" -> l10n.t(Sessions.deliveryLineLooksFinished)
             "SETTLED_UNMERGED" -> l10n.t(Sessions.deliveryLineSettledUnmerged, mapOf("count" to count))
             "MERGED_INTO_MAIN" -> l10n.t(Sessions.deliveryLineMerged, mapOf("count" to count))
+            "LANDING_WORK_READY" -> l10n.t(Sessions.deliveryLineLandingWorkReady, mapOf("count" to count))
+            "LANDING_CANDIDATE_DECLINED" -> l10n.t(Sessions.deliveryLineLandingCandidateDeclined)
             "CRITERIA_APPROVED" -> l10n.t(Sessions.deliveryLineCriteriaApproved)
             "CRITERIA_REJECTED" -> l10n.t(Sessions.deliveryLineCriteriaRejected)
             "NOBODY_HAS_THIS" -> l10n.t(Sessions.deliveryLineNobodyHasThis, mapOf("task" to task))

@@ -243,6 +243,8 @@ public enum CoordinatorDeliveryCard {
         case .looksFinished: return l10n.t(OrbitL10n.Sessions.deliveryLineLooksFinished)
         case .settledUnmerged: return l10n.t(OrbitL10n.Sessions.deliveryLineSettledUnmerged, ["count": count])
         case .mergedIntoMain: return l10n.t(OrbitL10n.Sessions.deliveryLineMerged, ["count": count])
+        case .landingWorkReady: return l10n.t(OrbitL10n.Sessions.deliveryLineLandingWorkReady, ["count": count])
+        case .landingCandidateDeclined: return l10n.t(OrbitL10n.Sessions.deliveryLineLandingCandidateDeclined)
         case .criteriaApproved: return l10n.t(OrbitL10n.Sessions.deliveryLineCriteriaApproved)
         case .criteriaRejected: return l10n.t(OrbitL10n.Sessions.deliveryLineCriteriaRejected)
         case .nobodyHasThis: return l10n.t(OrbitL10n.Sessions.deliveryLineNobodyHasThis, ["task": task])
