@@ -6450,11 +6450,9 @@ final class ConsoleModel {
         }
     }
 
-    /// `startAfterCreate` is the single-task create card's Create and start: the yes that also starts
-    /// the new task's run.
     func decide(_ approval: PendingApproval, behavior: ApprovalBehavior,
                 answers: [String: [String]]? = nil, remember: Bool = false,
-                startAfterCreate: Bool = false, sendAsWritten: Bool = false) async {
+                sendAsWritten: Bool = false) async {
         var rules: [PermissionRule]?
         if remember, behavior == .allow, !executesDsh, let input = approval.input {
             rules = Approvals.rememberRules(toolName: approval.toolName ?? "", input: input)
@@ -6464,12 +6462,8 @@ final class ConsoleModel {
         reducer.removeApproval(id: approval.id)
         publishStateNow()
         approvalAnswers[approval.id] = .sending
-        // Create and start sends its own body; every other press sends the one it always has, with
-        // no startAfterCreate key in it at all.
-        let req = startAfterCreate
-            ? Approvals.createAndStartRequest
-            : ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
-                                      sendAsWritten: sendAsWritten ? true : nil)
+        let req = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
+                                          sendAsWritten: sendAsWritten ? true : nil)
         do {
             try await api.decideApproval(sessionID: sessionID, approvalID: approval.id, req)
             untranslatedDecisions[approval.id] = nil
@@ -7576,11 +7570,6 @@ final class ConsoleModel {
     func crossingStanding(_ batch: CrossingBatch) -> CrossingBatches.Standing {
         CrossingBatches.standing(batch, sawLive: crossingBatchesSeenLive.contains(batch.id),
                                  pressedAt: crossingBatchesPressedAt[batch.id])
-    }
-
-    /// Pressed here, and every row now answered — what lets the review sheet leave.
-    func crossingAnsweredHere(_ batchID: String) -> Bool {
-        crossingBatchesPressedAt[batchID] != nil && crossingBatch(batchID)?.answered == true
     }
 
     /// Adopt a handoffs read: remember which batches were seen waiting, and put one card per batch

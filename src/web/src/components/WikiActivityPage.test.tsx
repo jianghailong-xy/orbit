@@ -525,13 +525,16 @@ describe('a desktop over two spaces', () => {
     expect(shown).toBe(wikiWaitingIn(SPACES[0]));
   });
 
-  it('with nothing to review here, says so though another space waits', () => {
+  it('with nothing to review here, says so calmly though another space waits', () => {
     const spaces = [row(ORBIT, 'github.com/jianghailong-xy/orbit', 0, 1, 5), row(WIKOVA, 'github.com/jianghailong-xy/wikova', 2, 2, 12)];
     const cache = client(spaces);
     cache.setQueryData(['wiki', 'review', ORBIT], []);
     const page = wiki('/wiki/orbit/activity', cache);
     const review = card(page, 'wk-review-card');
     expect(cardCount(page, 'wk-review-card')).toBe(0);
+    expect(page).not.toContain('wk-review-card has-waiting');
+    expect(page).toContain('wk-plan-card look-draftReady has-waiting');
+    expect(review).toContain('<span class="tp-count">0</span>');
     expect(review).not.toContain('wk-rv-row');
     expect(review).not.toContain('in wikova');
     expect(review).toContain('Nothing is waiting for you.');
@@ -553,10 +556,10 @@ describe('a desktop over two spaces', () => {
       'wk-plan-card',
       'wk-decisions-card',
       'wk-changed-card',
-      '',
+      'wk-usage-card',
     ]);
     expect(card(page, 'wk-changed-card')).toContain('>Recently changed<');
-    expect(cards).toMatch(/<\/section><section class="project-open-items wk-card"><div class="project-open-items-head"><span class="project-open-items-title">Agents used the wiki</);
+    expect(cards).toMatch(/<\/section><section class="project-open-items wk-card wk-usage-card"><div class="project-open-items-head"><span class="project-open-items-title">Agents used the wiki</);
   });
 });
 
