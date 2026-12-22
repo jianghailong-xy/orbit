@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 646 |
+| `user` | 649 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1039** |
+| **Total** | **1042** |
 
 ## Public routes
 
@@ -166,12 +166,15 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/account-secrets/:id` | body `ReplaceAccountSecretDto`; path `id` | `AccountSecretsController.replace` |
 | `GET` | `/api/account-secrets/grants` | query `removed` | `AccountSecretsController.grants` |
 | `POST` | `/api/account-secrets/grants/:id/revoke` | path `id` | `AccountSecretsController.revokeGrant` |
+| `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
+| `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `POST` | `/api/account/leave` | — | `AccountController.leave` |
 | `GET` | `/api/account/members` | — | `AccountController.members` |
 | `DELETE` | `/api/account/members/:userId` | path `userId` | `AccountController.removeMember` |
 | `PATCH` | `/api/account/members/:userId` | body `ChangeRoleDto`; path `userId` | `AccountController.changeRole` |
+| `PATCH` | `/api/account/work/:kind/:id/responsible` | body `HandOverDto`; path `id`, `kind` | `AccountController.handOver` |
 | `GET` | `/api/accounts` | — | `AccountsController.list` |
 | `POST` | `/api/accounts` | body `TeamNameDto` | `AccountsController.create` |
 | `POST` | `/api/accounts/invites/accept` | body `AcceptInviteDto` | `AccountsController.accept` |
