@@ -515,6 +515,7 @@ function PreviewDirectory({
             {i > 0 && ' · '}
             <button type="button" className={`lk ${row.kind}${row.stops.includes(at) ? ' cur' : ''}${allDropped(row) ? ' dropped' : ''}`} onClick={() => onGo(first(row))}>
               {row.number}
+              {mine.length === 1 && ` ${row.title}`}
               {row.kind === 'added' && ' new'}
               {row.stops.every((stop) => decisions.has(stop)) && !allDropped(row) && ' ✓'}
             </button>

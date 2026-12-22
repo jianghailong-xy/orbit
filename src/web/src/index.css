@@ -32895,13 +32895,17 @@ button.agent-progress-agent:hover {
 /* The compact card (02 ②): one target, opening the preview; its own buttons act without opening it. */
 .wk-pv-door { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 /* Hover is honest: not while the pointer is on the card's own buttons, which do not open the preview. */
-.wk-pv-door:hover:not(:has(.wk-draft-acts .orbit-button:hover)), .wk-pv-door:has(.wk-pv-door-b:focus-visible) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
+.wk-pv-door:hover:not(.previewing, :has(.wk-draft-acts .orbit-button:hover)) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
 .wk-pv-door-b { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.wk-pv-door-b:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-/* While its preview is open, the card wears the preview's amber. */
+/* While its preview is open, the card wears the preview's amber, hovered or not. */
 .wk-pv-door.previewing { border-color: var(--warning-border); box-shadow: 0 0 0 3px var(--warning-bg); }
+/* The whole card is the target, so keyboard focus rings the card, once, and not the heading inside it. */
+.wk-pv-door-b:focus-visible { outline: none; }
+.wk-pv-door:has(.wk-pv-door-b:focus-visible) { outline: 2px solid var(--brand); outline-offset: 1px; }
 .wk-pv-pill { margin-left: 8px; padding: 1px 7px; border-radius: 7px; background: var(--warning-bg); color: var(--warning); font-size: 11px;
   font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.wk-pv-door > .wk-draft-k { flex-wrap: wrap; }
+.wk-pv-door > .wk-draft-k > span { white-space: nowrap; }
 .wk-pv-door-b .wk-draft-ti { display: flex; align-items: baseline; gap: 6px; }
 .wk-pv-door-b .wk-draft-ti .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-pv-door-b .wk-draft-ti .chev { flex: none; font-size: 11px; color: var(--text-3); }
@@ -32952,7 +32956,8 @@ button.agent-progress-agent:hover {
 
 .wk-pv-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; min-height: calc(100dvh - 140px); }
 /* The bar floats at the bottom of the page, and sits there on a short one too (margin-top: auto). */
-.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto;
+  container: wk-pv-dock / inline-size; }
 .wk-pv-dock > .wk-draft-failed { margin: 0; background: var(--bg-raised); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
 .wk-pv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px;
   /* The amber tint over the raised background: dark mode's tint is translucent, and the page scrolls under the bar. */
@@ -32960,7 +32965,7 @@ button.agent-progress-agent:hover {
   border: 1px solid var(--warning-border); border-radius: 10px; font-size: 13px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
 .wk-pv-bar > .ttl { color: var(--warning); white-space: nowrap; }
-.wk-pv-bar > .sub { color: var(--text-2); }
+.wk-pv-bar > .sub { color: var(--text-2); white-space: nowrap; }
 .wk-pv-bar > .sp { flex: 1; }
 .wk-pv-bar > .vbar { width: 1px; height: 22px; background: var(--warning-border); }
 .wk-pv-step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
@@ -32995,7 +33000,7 @@ button.agent-progress-agent:hover {
 .wk-pv-doc > .dh > .sp { flex: 1; }
 .wk-pv-doc > .dh > .ct { font-size: 12px; color: var(--text-3); }
 .wk-pv-fieldbox { margin-top: 8px; border-radius: 6px; cursor: pointer; }
-.wk-pv-secs { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.wk-pv-secs { container: wk-pv-secs / inline-size; margin-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-pv-secs > .h { padding: 10px 0 4px; font-size: 13px; font-weight: 650; color: var(--text-1); }
 .wk-pv-secs > .h .c { font-weight: 400; color: var(--text-3); font-size: 12px; }
 .wk-pv-sec { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr) 86px 64px minmax(0, 120px) auto; gap: 10px; align-items: baseline;
@@ -33034,6 +33039,8 @@ button.agent-progress-agent:hover {
 /* The Documents block (board 04 ④): pinned at the top of the preview, the plan's documents as the change leaves them. */
 .wk-pv-dir { position: sticky; top: 0; z-index: 2; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; max-height: 45vh; overflow: auto; }
+/* It stops short of the Agent button, which is pinned in the same corner. */
+.wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 120px; }
 .wk-pv-dir > .hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .wk-pv-dir > .hd > .sub { color: var(--text-3); font-size: 12.5px; }
 .wk-pv-dir > .hd > .sp { flex: 1; }
@@ -33082,20 +33089,36 @@ button.agent-progress-agent:hover {
 .wk-pv-waiting .t b { color: var(--text-1); }
 .wk-pv-waiting .lk { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
 @media (max-width: 640px) {
+  /* The Documents block is its one line of numbers. */
+  .wk-pv-dir > .line { display: block; }
+  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
+  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 44px; }
+}
+/* A narrow column (a phone, or beside the chat panel) keeps a section's title and its decision. */
+@container wk-pv-secs (max-width: 620px) {
   .wk-pv-sec { grid-template-columns: 14px 32px minmax(0, 1fr) auto; }
   .wk-pv-sec > .ty, .wk-pv-sec > .len, .wk-pv-sec > .was { display: none; }
-  /* Two rows on a phone (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
-  .wk-pv-bar > .ttl, .wk-pv-bar > .vbar, .wk-pv-bar > .sp, .wk-pv-step > .at > .long { display: none; }
-  .wk-pv-step > .at > .short { display: inline; }
-  .wk-pv-bar > .sub { flex: 1; min-width: 0; }
-  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1; }
+}
+/* The bar keeps to one row by its own width, which the sidebar and the chat panel take from: the title goes first, then
+   Discard draft moves under ⋯, then the stepper shortens. */
+@container wk-pv-dock (max-width: 1040px) {
+  .wk-pv-bar > .ttl { display: none; }
+}
+@container wk-pv-dock (max-width: 880px) {
   .wk-pv-bar > .wk-pv-more { display: inline-flex; order: 11; }
   .wk-pv-bar > .wk-pv-x { order: 12; }
   .wk-pv-bar > .wk-pv-discard { display: none; order: 13; flex-basis: 100%; }
   .wk-pv-bar.menu > .wk-pv-discard { display: inline-flex; }
-  /* The Documents block is its one line of numbers. */
-  .wk-pv-dir > .line { display: block; }
-  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
+}
+@container wk-pv-dock (max-width: 780px) {
+  .wk-pv-bar > .vbar, .wk-pv-step > .at > .long { display: none; }
+  .wk-pv-step > .at > .short { display: inline; }
+}
+/* Two rows on a phone, or as narrow beside the chat panel (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
+@container wk-pv-dock (max-width: 680px) {
+  .wk-pv-bar > .sp { display: none; }
+  .wk-pv-bar > .sub { flex: 1; min-width: 0; white-space: normal; }
+  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1 1 calc(100% - 90px); }
 }
 
 /* See changes (components/WikiSeeChanges.tsx): a section's write sentence by sentence — removed struck through, added
