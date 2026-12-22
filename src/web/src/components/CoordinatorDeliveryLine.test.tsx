@@ -127,6 +127,8 @@ const EVERY_KIND: Array<{ card: CoordinatorDeliveryCard; says: string }> = [
     says: 'Settled with work not on main: 2 commits',
   },
   { card: { ...CARD, kind: 'MERGED_INTO_MAIN', task: null, revision: null, count: 14 }, says: 'Merged into main: 14 tasks' },
+  { card: { ...CARD, kind: 'LANDING_WORK_READY', task: null, revision: null, count: 8 }, says: 'Staged work ready to land: 8 tasks' },
+  { card: { ...CARD, kind: 'LANDING_CANDIDATE_DECLINED', task: null, revision: null }, says: 'Landing candidate declined' },
   { card: { ...CARD, kind: 'CRITERIA_APPROVED', task: null, revision: null }, says: 'Criteria proposal approved' },
   { card: { ...CARD, kind: 'CRITERIA_REJECTED', task: null, revision: null }, says: 'Criteria proposal rejected' },
   { card: { ...CARD, kind: 'NOBODY_HAS_THIS', revision: null }, says: `Nobody has this: ${TITLE}` },
@@ -200,6 +202,7 @@ describe('a fact told to this session', () => {
     expect(one('ACCEPTANCE_LANDED_DONE')).toBe('The only criterion landed, recorded Done');
     expect(one('SETTLED_UNMERGED')).toBe('Settled with work not on main: 1 commit');
     expect(one('MERGED_INTO_MAIN')).toBe('Merged into main: 1 task');
+    expect(one('LANDING_WORK_READY')).toBe('Staged work ready to land: 1 task');
   });
 
   it('writes a title as the words it is, never as a pattern', () => {
