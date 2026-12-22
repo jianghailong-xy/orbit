@@ -145,7 +145,7 @@ export interface SettingView {
   value: unknown;
   title: string;
   path: string | null;
-  link: string;
+  link: string | null;
 }
 
 /** Every key a conversation can propose, tier by tier, as `settings_get` answers it. */
