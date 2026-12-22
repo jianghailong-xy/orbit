@@ -397,6 +397,12 @@ private const val ORBIT_REF_INLINE_PREFIX = "orbit_ref_"
 private const val ORBIT_REF_ALT = "\u2060"
 private const val FILE_ICON_ACTIVE_ID = "orbit_file_icon_active"
 private const val FILE_ICON_MUTED_ID = "orbit_file_icon_muted"
+private const val LINK_GAP_ID = "orbit_link_gap"
+
+/** A zero-width space, so a line may still end where the gap stands. */
+private const val LINK_GAP_ALT = "\u200B"
+private val ENDS_IN_WORD = Regex("[\\p{L}\\p{N}]\\z")
+private val STARTS_WITH_WORD = Regex("\\A[\\p{L}\\p{N}]")
 private val SOURCE_LINE_SUFFIX = Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$")
 
 private val ORBIT_REFERENCE_KINDS = mapOf(
@@ -421,7 +427,7 @@ internal fun orbitReferenceKind(dest: String): String? {
 /** Drawable resource for an Orbit reference kind (web `REFERENCE_KIND_ICONS` parity). */
 internal fun orbitReferenceIconRes(kind: String): Int? = ORBIT_REFERENCE_KINDS[kind.lowercase()]
 
-/** Inline icon placeholders for Orbit references in [Text] (blue text after its kind's icon, no pill). */
+/** Inline icon placeholders for Orbit references in [Text] (blue text after its kind's icon, no pill), and the room beside them. */
 @Composable
 internal fun orbitReferenceInlineContent(tint: Color = MaterialTheme.colorScheme.primary): Map<String, InlineTextContent> =
     remember(tint) {
@@ -442,7 +448,9 @@ internal fun orbitReferenceInlineContent(tint: Color = MaterialTheme.colorScheme
                     )
                 }
             }
-        }.toMap()
+        }.toMap() +
+            // The room beside an icon link (web `margin: 0 0.2em`).
+            (LINK_GAP_ID to InlineTextContent(Placeholder(0.2.em, 0.1.em, PlaceholderVerticalAlign.TextCenter)) {})
     }
 
 internal fun isSourceFileLink(dest: String): Boolean {
@@ -580,6 +588,15 @@ internal fun ChippedText(
     )
 }
 
+/**
+ * Whether a link drawn as an icon and a name (an Orbit reference, an inline file) needs room before and after it: only where it
+ * touches a letter, digit or ideograph (web `rehypeReferenceGaps`). Chinese prose has no spaces, so the link runs into the words
+ * on either side; beside a space or punctuation the gap is already there, and adding one would double it.
+ */
+internal fun linkGaps(link: Link): Pair<Boolean, Boolean> =
+    (link.previous?.let { ENDS_IN_WORD.containsMatchIn(plain(it)) } == true) to
+        (link.next?.let { STARTS_WITH_WORD.containsMatchIn(plain(it)) } == true)
+
 @Composable
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
@@ -589,6 +606,12 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
     val resources = LocalReaderResources.current
     val findHighlight = LocalFindHighlight.current
     val base = remember(nodes, color, mutedColor, orbitColors, strongWeight, bilingual, open, resources) { buildAnnotatedString {
+        fun spaced(link: Link, content: () -> Unit) {
+            val (before, after) = linkGaps(link)
+            if (before) appendInlineContent(LINK_GAP_ID, LINK_GAP_ALT)
+            content()
+            if (after) appendInlineContent(LINK_GAP_ID, LINK_GAP_ALT)
+        }
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -617,7 +640,7 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                         when {
                             bilingual && isSourceFileLink(dest) ->
                                 withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
-                            !bilingual && isSourceFileLink(dest) -> {
+                            !bilingual && isSourceFileLink(dest) -> spaced(n) {
                                 val reachable = resourceRequest(dest, resources?.sessionId, resources?.guestSessionId) != null
                                 if (reachable) {
                                     withLink(LinkAnnotation.Clickable(dest,
@@ -634,7 +657,7 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                                     }
                                 }
                             }
-                            refKind != null -> {
+                            refKind != null -> spaced(n) {
                                 // An inline Orbit reference reads as the composer's chip does: its kind's icon,
                                 // then the title in the link colour, with no pill or underline (web `.md-reference` parity).
                                 withLink(LinkAnnotation.Clickable(dest, TextLinkStyles(SpanStyle(color = color))) { click() }) {

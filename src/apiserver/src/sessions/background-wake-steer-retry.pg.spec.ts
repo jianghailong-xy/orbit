@@ -288,7 +288,7 @@ test('a transient failure of the turn a job\'s exit was steered into re-sends th
     assert.deepEqual([off.kind, off.status, off.deliveryStatus], ['steer', 'ANSWERED', 'FAILED']);
 
     // What the failure card's Retry offers is what the sweep re-sends: the person's words.
-    assert.deepEqual(await retries.retryMessage(ownerId, id), { text: words });
+    assert.deepEqual(await retries.retryMessage(ownerId, id), { text: words, displayPrompt: words, turnId: target });
     await sweep(id);
     const resent = await resentOf(id);
     assert.deepEqual(resent.map((turn) => turn.content), [words],
@@ -314,7 +314,7 @@ test('a transient failure of the turn a job\'s exit was steered into re-sends th
     await say(id, target, RunEventType.ASSISTANT, { text: 'The build failed; reading its output.' });
     await overloaded(id, target);
 
-    assert.deepEqual(await retries.retryMessage(ownerId, id), { text: words });
+    assert.deepEqual(await retries.retryMessage(ownerId, id), { text: words, displayPrompt: words, turnId: target });
     await sweep(id);
     const resent = await resentOf(id);
     assert.deepEqual(resent.map((turn) => turn.content), [words],
@@ -359,7 +359,9 @@ test('a transient failure of the turn a job\'s exit was steered into re-sends th
 
       // The door's answer is what the card renders: nothing of anybody's to re-send, so the control
       // it offers is Continue rather than a dead Retry.
-      assert.deepEqual(await retries.retryMessage(ownerId, id), { text: '', nothingToResend: true });
+      assert.deepEqual(await retries.retryMessage(ownerId, id), {
+        text: '', displayPrompt: '', turnId: null, nothingToResend: true,
+      });
       await sweep(id);
       const resent = await resentOf(id);
       assert.deepEqual(resent.map((turn) => turn.content), [CONTINUE_MESSAGE],

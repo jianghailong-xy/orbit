@@ -64,6 +64,20 @@ internal class RealtimeRest(private val api: OrbitApi, private val background: C
         }
     }
 
+    /** Patches the cached Open list base in place for a live `session.updated` summary so a subsequent
+     * delta that does not upsert this row cannot revert heartbeat-driven gate updates. */
+    suspend fun mergeOpenSession(handle: SessionHandle, id: String, merge: (JsonObject) -> JsonObject) {
+        openLock.withLock {
+            val base = openBase?.takeIf { it.handle === handle } ?: return@withLock
+            var changed = false
+            val nextRows = base.rows.map { row ->
+                if (!sameId(row.text("id"), id)) row
+                else merge(row).also { if (it !== row) changed = true }
+            }
+            if (changed) openBase = OpenBase(handle, base.cursor, nextRows)
+        }
+    }
+
     /**
      * The Open list as `GET sessions?view=open&since=<cursor>` (docs/list-freshness-design.md §3, OrbitKit `OpenListReader`): the delta
      * is applied to the list the server last sent under the cursor, and a `full: true` answer replaces it whole. An empty `since` asks
