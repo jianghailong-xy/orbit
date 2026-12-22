@@ -329,7 +329,7 @@ public struct TimelineMarker: Identifiable, Equatable, Sendable, Codable {
             return nil
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .projectDone,
              .projectNotDone, .criteriaChange, .acceptanceConfirmationReceipt,
-             .evidenceDecision, .ownerConfirmation, .coordinatorQuestion:
+             .evidenceDecision, .ownerConfirmation, .coordinatorQuestion, .landingCandidate:
             return nil
         }
     }
@@ -494,7 +494,7 @@ public struct TimelineMarkerIndex: Equatable, Sendable {
         case .ownerConfirmation(_, let requestID):
             return marker(kind: .reviewerReturn, refId: requestID)
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .projectNotDone,
-             .criteriaChange, .evidenceDecision, .coordinatorQuestion:
+             .criteriaChange, .evidenceDecision, .coordinatorQuestion, .landingCandidate:
             return nil
         }
     }

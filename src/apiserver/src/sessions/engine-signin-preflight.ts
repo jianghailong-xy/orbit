@@ -31,7 +31,7 @@ export const ENGINE_LABELS: Record<LoginEngine, string> = {
  *  has none: `agy` signed in at a terminal keeps that login where Orbit's sessions never look. Nor has
  *  Cursor CLI yet: where its sessions read a login is still to be decided (contract §8.4, D4), and its
  *  sign-in is not judged here (LOGIN_ENGINES). */
-const LOGIN_COMMANDS: Record<Exclude<LoginEngine, 'antigravity' | 'cursor'>, string> = {
+export const LOGIN_COMMANDS: Record<Exclude<LoginEngine, 'antigravity' | 'cursor'>, string> = {
   claude: 'claude auth login',
   codex: 'codex login --device-auth',
   kimi: 'kimi login',

@@ -185,22 +185,23 @@ struct ConsoleView: View {
         }
         #else
         VStack(spacing: 0) {
-            // The title row sits on the window bar above the conversation's card (project "macOS one window
-            // bar", layout A), outside the transcript's frame so no scrolled message shows through it.
-            macHeader
             ZStack(alignment: .topTrailing) {
                 transcript
-                    // The web's wide header has no rule: the conversation fades softly out under the card's
-                    // top edge through a frosted glass strip, keeping the fade's room clear at its top
-                    // (docs/mocks/session-header-compact). Mounting that room as a top safe-area inset
-                    // keeps the transcript's scroll content and scrollbar inset below it while layering
-                    // the frost above scrolled rows: `.contentMargins` doesn't reach the Mac's
-                    // table-backed List, which left the first message starting under the fade.
+                    // The web's wide header has no rule: the conversation scrolls under a frosted glass
+                    // title row (`macHeader`'s backdrop) and fades softly out below it, keeping the
+                    // fade's room clear at its top (docs/mocks/session-header-compact). Mounting
+                    // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
+                    // scrollbar inset cleanly below the 44pt header while layering the frosted header
+                    // above scrolled rows instead of letting unclipped rows bleed behind the title.
+                    // The fade's room is part of the inset (the backdrop's overhang covers it):
+                    // `.contentMargins` doesn't reach the Mac's table-backed List, which left the
+                    // first message starting under the fade.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        macHeaderFade
+                        macHeader.padding(.bottom, Self.headerFade)
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)
+                        .padding(.top, MacChromeLayout.panelHeaderHeight)
                 }
             }
             composerBand(console)
@@ -261,7 +262,8 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // The row's own width, for the jump-up pill; the window-bar band (`macWindowBarHead`) is laid around it below.
+        // The band at the panel's top edge that the session list's and the right-hand column's heads share.
+        .frame(height: MacChromeLayout.panelHeaderHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
         // the owner 2026-12-09: in the title bar rather than over the messages).
@@ -274,25 +276,17 @@ struct ConsoleView: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: pillShown)
+        .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        // On the grey window bar, centred on y = 30pt above the conversation's card, at the pane's 20pt gutter: the
-        // chat is never the leftmost column, so it has no chrome to clear.
-        .macWindowBarHead(leading: OrbitTokens.Space.paneGutter)
-    }
-
-    /// The fade's room at the top of the conversation's card, under the title row on the bar: scrolled messages blur
-    /// and fade out under the card's top edge through it rather than being cut at it.
-    private var macHeaderFade: some View {
-        Color.clear
-            .frame(height: Self.headerFade)
-            .background {
-                MacFrostedHeaderBackdrop(
-                    fadeHeight: Self.headerFade,
-                    tint: OrbitTokens.Palette.bgBase
-                )
-                .allowsHitTesting(false)
-            }
+        .background {
+            MacFrostedHeaderBackdrop(
+                fadeHeight: Self.headerFade,
+                tint: OrbitTokens.Palette.bgBase
+            )
+            .padding(.bottom, -Self.headerFade)
+            .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)
+        }
     }
 
     /// The fade under the header row (web `.workspace-sessions { padding-top: 16px }` and its mask).
@@ -2511,9 +2505,15 @@ struct TranscriptView: View {
         switch card.kind {
         case .promotionApproval(let promotionID):
             openPromotionReview(promotionID)
+        #if os(macOS)
+        // The Mac draws the others whole in the conversation, so scrolling to one is all there is.
+        case .startProject, .projectDone:
+            openApprovalReview(.delivered(card))
+        #else
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .criteriaChange,
              .ownerConfirmation, .coordinatorQuestion, .projectDone:
             openApprovalReview(.delivered(card))
+        #endif
         default:
             break
         }

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { filedBySession } from './owner-request-origin';
 import {
   LANDING_POLICY_CHANGE_KIND,
   MAX_LANDING_POLICY_REASON,
@@ -72,5 +73,5 @@ export async function settlePendingLandingPolicyChanges(
     select: { id: true, askedBySessionId: true },
   });
   await enqueueResolutions(tx, rows.map((row) => row.id));
-  return rows;
+  return rows.filter(filedBySession);
 }

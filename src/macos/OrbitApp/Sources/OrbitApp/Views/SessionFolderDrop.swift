@@ -156,30 +156,17 @@ private struct EnclosingScrollViewProbe: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.attach() }
         }
 
-        func attach() {
-            guard let drag, drag.scrollView == nil, window != nil else { return }
-            if let scrollView = enclosingScrollView {
-                drag.scrollView = scrollView
-                return
-            }
-            var ancestor = superview
-            while let view = ancestor {
-                if let scrollView = Self.firstScrollView(in: view) {
-                    drag.scrollView = scrollView
-                    return
-                }
-                ancestor = view.superview
-            }
+        override func layout() {
+            super.layout()
+            attach()
         }
 
-        private static func firstScrollView(in view: NSView) -> NSScrollView? {
-            var queue = [view]
-            while !queue.isEmpty {
-                let next = queue.removeFirst()
-                if let scrollView = next as? NSScrollView { return scrollView }
-                queue.append(contentsOf: next.subviews)
+        func attach() {
+            guard let drag, let window else { return }
+            if let existing = drag.scrollView, MacHostedViewLocator.isUsable(existing, in: window) {
+                return
             }
-            return nil
+            drag.scrollView = MacHostedViewLocator.matchingScrollView(for: self)
         }
     }
 

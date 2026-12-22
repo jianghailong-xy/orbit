@@ -118,6 +118,10 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// is being asked about (§3.6). The candidate is the address because a new one is a new
         /// question: the tasks it carries and the tree it was checked on are both different.
         case promotionApproval(promotionID: String)
+        /// The landing candidate waiting on the owner's Merge, when no `landing_submit_candidate` call in
+        /// the loaded window draws its card: submitted from the CLI, or on an older page (web's
+        /// `unanchoredLiveCandidate`).
+        case landingCandidate(projectID: String, candidateID: String)
         /// A merge this project has already MADE, drawn where it happened (§3.6) — the record the
         /// conversation it was made in is left with, which is not the candidate on offer above
         /// (`PromotionCards.receipts`).
@@ -275,6 +279,7 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         // The two owner cards, in the web's own DOM spelling (`question-<itemId>`), because the bar
         // above the transcript and the push that opens it both point at these by id.
         case .promotionApproval(let promotionID): return "promotion-\(promotionID)"
+        case .landingCandidate(_, let candidateID): return "landing-\(PublicID.storageKey(candidateID))"
         // The web receipt's element id, `promotion-receipt-${promotion.promotionId}` — beside the
         // live card's id rather than equal to it: for one merge both rows can be on screen at once
         // while the card is being let go of, and a duplicate id costs the List its diff.
@@ -357,7 +362,7 @@ public enum DeliveryAnchor {
         case .criteriaDecisionReceipt, .projectNotDone,
              .acceptanceConfirmationReceipt,
              .ownerDecisionReceipt, .evidenceDecisionReceipt,
-             .promotionReceipt,
+             .landingCandidate, .promotionReceipt,
              .coordinatorQuestionRecord, .escalatedItem, .fusePause, .ownerRequest, .crossingBatch,
              .scheduleCard, .scheduleRecord, .scheduleRunReport,
              .permissionModeLine:
