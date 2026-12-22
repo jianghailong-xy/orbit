@@ -115,6 +115,7 @@ export const MOVE_OUT_MANY_APPROVE_CONSEQUENCE =
   "Confirming takes the tasks out of this project as soon as you answer; no project's acceptance counts them any more.";
 export const CROSSING_LINK_LIVE = 'View details & act';
 export const CROSSING_LINK_ANSWERED = 'View details';
+export const CROSSING_HIDE_DETAILS = 'Hide details';
 export const CROSSING_RECORDED = 'Decision recorded';
 export const CROSSING_NOT_RECORDED = 'That answer was not recorded';
 export const CROSSING_SHOWN_ROWS = 3;

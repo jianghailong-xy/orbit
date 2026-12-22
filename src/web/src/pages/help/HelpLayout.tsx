@@ -10,7 +10,7 @@ import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
 import { servesPublicHome } from '../../lib/publicHome';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { OrbitAppIcon } from '../LoginPage';
+import { OrbitMark } from '../../components/OrbitMark';
 import './Help.css';
 
 /** Below this width (board 01 §3) the nav folds into a menu button above the page. */
@@ -58,7 +58,7 @@ export function HelpLayout() {
         ref={mainRef}
         className="help-main"
         onScroll={(e) => {
-          const next = e.currentTarget.scrollTop > 8;
+          const next = e.currentTarget.scrollTop > 4;
           setScrolled((prev) => (prev === next ? prev : next));
         }}
       >
@@ -66,7 +66,7 @@ export function HelpLayout() {
           <div className="help-wrap">
             <nav className="help-top-nav" aria-label="Orbit">
               <Link className="help-brand" to="/">
-                <OrbitAppIcon />
+                <OrbitMark />
                 Orbit
               </Link>
               <div className="help-top-links">
