@@ -304,6 +304,7 @@ object Wiki {
     const val confirm = "wiki.confirm"
     const val confirmed = "wiki.confirmed"
     const val contents = "wiki.contents"
+    const val createAnswer = "wiki.createAnswer"
     const val createChangeSettings = "wiki.createChangeSettings"
     const val createMaintenance = "wiki.createMaintenance"
     const val createMaintenanceText = "wiki.createMaintenanceText"
@@ -314,6 +315,8 @@ object Wiki {
     const val createRepositoryNote = "wiki.createRepositoryNote"
     const val createWiki = "wiki.createWiki"
     const val createWikiOpen = "wiki.createWikiOpen"
+    const val createdWiki = "wiki.createdWiki"
+    const val createdWikiUnnamed = "wiki.createdWikiUnnamed"
     const val dailyLimit = "wiki.dailyLimit"
     const val dailyLimitHit = "wiki.dailyLimitHit"
     const val dailyLimitNote = "wiki.dailyLimitNote"
@@ -780,6 +783,7 @@ object Wiki {
     const val planRedraftAlready = "wiki.planRedraftAlready"
     const val planRedraftAsked = "wiki.planRedraftAsked"
     const val planRedraftFailed = "wiki.planRedraftFailed"
+    const val planRedraftWriteFailed = "wiki.planRedraftWriteFailed"
     const val planRedraftGo = "wiki.planRedraftGo"
     const val planRedraftNote = "wiki.planRedraftNote"
     const val planRedraftNoteDraft = "wiki.planRedraftNoteDraft"
@@ -973,6 +977,8 @@ object Wiki {
     const val proposalsFrom = "wiki.proposalsFrom"
     const val proposalsToReview = "wiki.proposalsToReview"
     const val proposedBy = "wiki.proposedBy"
+    const val proposedBySession = "wiki.proposedBySession"
+    const val proposedByYou = "wiki.proposedByYou"
     const val purgeFailed = "wiki.purgeFailed"
     const val pushedAtStart = "wiki.pushedAtStart"
     const val pushedBadge = "wiki.pushedBadge"
@@ -1180,10 +1186,14 @@ object Wiki {
     const val showThePages = "wiki.showThePages"
     const val similarEntries = "wiki.similarEntries"
     const val similarNone = "wiki.similarNone"
+    const val sourceCommit = "wiki.sourceCommit"
     const val sourceCount = "wiki.sourceCount"
+    const val sourceCriterion = "wiki.sourceCriterion"
+    const val sourceEvent = "wiki.sourceEvent"
     const val sourceMergeReceipt = "wiki.sourceMergeReceipt"
     const val sourceTaskComment = "wiki.sourceTaskComment"
     const val sourceToolCall = "wiki.sourceToolCall"
+    const val sourceTurn = "wiki.sourceTurn"
     const val sourceYourDecision = "wiki.sourceYourDecision"
     const val spaceDocsProgress = "wiki.spaceDocsProgress"
     const val spacePickerHint = "wiki.spacePickerHint"
@@ -1255,6 +1265,7 @@ object Wiki {
     const val trashComesBack = "wiki.trashComesBack"
     const val trashConfirm = "wiki.trashConfirm"
     const val trashDeletePermanently = "wiki.trashDeletePermanently"
+    const val trashDeleteSwipe = "wiki.trashDeleteSwipe"
     const val trashFailed = "wiki.trashFailed"
     const val trashHolds = "wiki.trashHolds"
     const val trashHoldsWhenEmpty = "wiki.trashHoldsWhenEmpty"
@@ -1642,6 +1653,7 @@ private fun putWikiEn2(m: MutableMap<String, List<Node>>) {
 }
 
 private fun putWikiEn3(m: MutableMap<String, List<Node>>) {
+    m["wiki.createAnswer"] = listOf(Node.Text("Create"))
     m["wiki.createChangeSettings"] = listOf(Node.Text("Change settings…"))
     m["wiki.createMaintenance"] = listOf(Node.Text("Maintenance"))
     m["wiki.createMaintenanceText"] = listOf(Node.Text("On · "), Node.Arg("runs"), Node.Text(" · last "), Node.Arg("days"), Node.Text(" days"))
@@ -1652,6 +1664,8 @@ private fun putWikiEn3(m: MutableMap<String, List<Node>>) {
     m["wiki.createRepositoryNote"] = listOf(Node.Text("This wiki will describe "), Node.Arg("repository"), Node.Text(". The server reads the repository through this workspace’s runner."))
     m["wiki.createWiki"] = listOf(Node.Text("Create wiki"))
     m["wiki.createWikiOpen"] = listOf(Node.Text("Create wiki…"))
+    m["wiki.createdWiki"] = listOf(Node.Text("Created the wiki "), Node.Arg("name"))
+    m["wiki.createdWikiUnnamed"] = listOf(Node.Text("Wiki created"))
     m["wiki.dailyLimit"] = listOf(Node.Text("Daily limit"))
     m["wiki.dailyLimitHit"] = listOf(Node.Text("Daily limit reached"))
     m["wiki.dailyLimitNote"] = listOf(Node.Text("A run starts when 20 sessions have settled, or when the oldest waits a day. Each run writes at most 30 changes."))
@@ -1739,12 +1753,12 @@ private fun putWikiEn3(m: MutableMap<String, List<Node>>) {
     m["wiki.fieldErrorSignature"] = listOf(Node.Text("Error signature"))
     m["wiki.fieldExample"] = listOf(Node.Text("Example"))
     m["wiki.fieldExpectedExit"] = listOf(Node.Text("Expected exit code"))
-    m["wiki.fieldFix"] = listOf(Node.Text("Fix"))
-    m["wiki.fieldNotToConfuseWith"] = listOf(Node.Text("Not to be confused with"))
-    m["wiki.fieldRationale"] = listOf(Node.Text("Rationale"))
 }
 
 private fun putWikiEn4(m: MutableMap<String, List<Node>>) {
+    m["wiki.fieldFix"] = listOf(Node.Text("Fix"))
+    m["wiki.fieldNotToConfuseWith"] = listOf(Node.Text("Not to be confused with"))
+    m["wiki.fieldRationale"] = listOf(Node.Text("Rationale"))
     m["wiki.fieldRule"] = listOf(Node.Text("Rule"))
     m["wiki.fieldScope"] = listOf(Node.Text("Scope"))
     m["wiki.fieldStatement"] = listOf(Node.Text("Statement"))
@@ -1842,12 +1856,12 @@ private fun putWikiEn4(m: MutableMap<String, List<Node>>) {
     m["wiki.lookback"] = listOf(Node.Text("Look back"))
     m["wiki.lookbackAll"] = listOf(Node.Text("All history"))
     m["wiki.lookbackDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Last "), Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Text("Last "), Node.Arg("count"), Node.Text(" days")))))
-    m["wiki.lookbackNote"] = listOf(Node.Text("How far back maintenance starts reading when you turn it on. Changing it later never moves maintenance back."))
-    m["wiki.lookbackNow"] = listOf(Node.Text("From now on"))
-    m["wiki.lookbackUnit"] = listOf(Node.Text("days"))
 }
 
 private fun putWikiEn5(m: MutableMap<String, List<Node>>) {
+    m["wiki.lookbackNote"] = listOf(Node.Text("How far back maintenance starts reading when you turn it on. Changing it later never moves maintenance back."))
+    m["wiki.lookbackNow"] = listOf(Node.Text("From now on"))
+    m["wiki.lookbackUnit"] = listOf(Node.Text("days"))
     m["wiki.maintained"] = listOf(Node.Text("Maintained "), Node.Arg("ago"))
     m["wiki.maintainingNow"] = listOf(Node.Text("Maintaining now · started "), Node.Arg("ago"))
     m["wiki.maintenance"] = listOf(Node.Text("Maintenance"))
@@ -1945,12 +1959,12 @@ private fun putWikiEn5(m: MutableMap<String, List<Node>>) {
     m["wiki.openTheSession"] = listOf(Node.Text("Open the session"))
     m["wiki.openTheTask"] = listOf(Node.Text("Open the task"))
     m["wiki.originAgent"] = listOf(Node.Text("A session"))
-    m["wiki.originCode"] = listOf(Node.Text("code"))
-    m["wiki.originContract"] = listOf(Node.Text("a contract"))
-    m["wiki.originDesignDoc"] = listOf(Node.Text("a design doc"))
 }
 
 private fun putWikiEn6(m: MutableMap<String, List<Node>>) {
+    m["wiki.originCode"] = listOf(Node.Text("code"))
+    m["wiki.originContract"] = listOf(Node.Text("a contract"))
+    m["wiki.originDesignDoc"] = listOf(Node.Text("a design doc"))
     m["wiki.originImport"] = listOf(Node.Text("Import"))
     m["wiki.originOwner"] = listOf(Node.Text("You"))
     m["wiki.originRecord"] = listOf(Node.Text("a record"))
@@ -2048,12 +2062,12 @@ private fun putWikiEn6(m: MutableMap<String, List<Node>>) {
     m["wiki.planEmptyNoteServer"] = listOf(Node.Text("Runs on the server with the System model — usually 1–2 hours. Until you confirm a plan, the Wiki shows its topic articles."))
     m["wiki.planEmptyText"] = listOf(Node.Text("A plan lays out this wiki’s documents: the categories, the documents in each, who each one is for and what it covers, and where each section’s material comes from. The System model drafts it; nothing is written until you confirm it."))
     m["wiki.planEmptyTitle"] = listOf(Node.Text("No plan yet"))
-    m["wiki.planEndedNoDraft"] = listOf(Node.Text("Its run ended without a draft."))
-    m["wiki.planFailedConfirmedStays"] = listOf(Node.Arg("why"), Node.Text(" v"), Node.Arg("version"), Node.Text(" stays in force."))
-    m["wiki.planFailedDraftUnchanged"] = listOf(Node.Arg("why"), Node.Text(" Draft v"), Node.Arg("version"), Node.Text(" is unchanged."))
 }
 
 private fun putWikiEn7(m: MutableMap<String, List<Node>>) {
+    m["wiki.planEndedNoDraft"] = listOf(Node.Text("Its run ended without a draft."))
+    m["wiki.planFailedConfirmedStays"] = listOf(Node.Arg("why"), Node.Text(" v"), Node.Arg("version"), Node.Text(" stays in force."))
+    m["wiki.planFailedDraftUnchanged"] = listOf(Node.Arg("why"), Node.Text(" Draft v"), Node.Arg("version"), Node.Text(" is unchanged."))
     m["wiki.planFailedNothingSaved"] = listOf(Node.Arg("why"), Node.Text(" Nothing was saved."))
     m["wiki.planFound"] = listOf(Node.Text("✓ found"))
     m["wiki.planFrom"] = listOf(Node.Text("From"))
@@ -2130,6 +2144,7 @@ private fun putWikiEn7(m: MutableMap<String, List<Node>>) {
     m["wiki.planRedraftAlready"] = listOf(Node.Text("A draft is already on its way"))
     m["wiki.planRedraftAsked"] = listOf(Node.Text("Redraft asked for — it runs on the server with the System model"))
     m["wiki.planRedraftFailed"] = listOf(Node.Text("The redraft didn’t finish"))
+    m["wiki.planRedraftWriteFailed"] = listOf(Node.Text("Couldn't redraft the plan"))
     m["wiki.planRedraftGo"] = listOf(Node.Text("Redraft"))
     m["wiki.planRedraftNote"] = listOf(Node.Text("The System model drafts it again with what you write here."))
     m["wiki.planRedraftNoteDraft"] = listOf(Node.Text("The System model drafts it again from draft v"), Node.Arg("version"), Node.Text(", with what you write here."))
@@ -2150,13 +2165,13 @@ private fun putWikiEn7(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefCountEntryKind"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" entry kind")), "other" to listOf(Node.Arg("formatted"), Node.Text(" entry kinds")))))
     m["wiki.planRefCountProject"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" project")), "other" to listOf(Node.Arg("formatted"), Node.Text(" projects")))))
     m["wiki.planRefCountReference"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" reference")), "other" to listOf(Node.Arg("formatted"), Node.Text(" references")))))
+}
+
+private fun putWikiEn8(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefCountSymbol"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" symbol")), "other" to listOf(Node.Arg("formatted"), Node.Text(" symbols")))))
     m["wiki.planRefCountTopic"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" topic")), "other" to listOf(Node.Arg("formatted"), Node.Text(" topics")))))
     m["wiki.planRefDocPath"] = listOf(Node.Text("Doc path"))
     m["wiki.planRefDocSection"] = listOf(Node.Text("Doc section"))
-}
-
-private fun putWikiEn8(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefDocument"] = listOf(Node.Text("Document"))
     m["wiki.planRefEntryKind"] = listOf(Node.Text("Entry kind"))
     m["wiki.planRefProject"] = listOf(Node.Text("Project"))
@@ -2253,13 +2268,13 @@ private fun putWikiEn8(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirChangeCount"] = listOf(Node.Arg("count"), Node.Text(" change"))
     m["wiki.previewDirChanged"] = listOf(Node.Text("~"), Node.Arg("count"), Node.Text(" changed"))
     m["wiki.previewDirFold"] = listOf(Node.Arg("first"), Node.Text("–"), Node.Arg("last"), Node.Text(" · "), Node.Arg("count"), Node.Text(" "), Node.Arg("how"), Node.Text(", were "), Node.Arg("wasFirst"), Node.Text("–"), Node.Arg("wasLast"))
+}
+
+private fun putWikiEn9(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirFrom"] = listOf(Node.Text("from "), Node.Arg("was"), Node.Text(" · "), Node.Arg("category"))
     m["wiki.previewDirMeta"] = listOf(Node.Text("· "), Node.Arg("summary"), Node.Text(" · over plan v"), Node.Arg("version"), Node.Text(" · "), Node.Arg("decided"), Node.Text(" of "), Node.Arg("total"), Node.Text(" reviewed"))
     m["wiki.previewDirMoveDown"] = listOf(Node.Text("move down "), Node.Arg("count"))
     m["wiki.previewDirMoveDownOne"] = listOf(Node.Text("move down one"))
-}
-
-private fun putWikiEn9(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirMoveDropped"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" move dropped")), "other" to listOf(Node.Arg("count"), Node.Text(" moves dropped")))))
     m["wiki.previewDirMoveUp"] = listOf(Node.Text("move up "), Node.Arg("count"))
     m["wiki.previewDirMoveUpOne"] = listOf(Node.Text("move up one"))
@@ -2329,6 +2344,8 @@ private fun putWikiEn9(m: MutableMap<String, List<Node>>) {
     m["wiki.proposalsFrom"] = listOf(Node.Arg("proposals"), Node.Text(" from "), Node.Arg("sessions"))
     m["wiki.proposalsToReview"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" proposal to review")), "other" to listOf(Node.Arg("count"), Node.Text(" proposals to review")))))
     m["wiki.proposedBy"] = listOf(Node.Text("Proposed by"))
+    m["wiki.proposedBySession"] = listOf(Node.Text("a session"))
+    m["wiki.proposedByYou"] = listOf(Node.Text("you"))
     m["wiki.purgeFailed"] = listOf(Node.Text("Couldn't delete the wiki"))
     m["wiki.pushedAtStart"] = listOf(Node.Text("in its Wiki context at start"))
     m["wiki.pushedBadge"] = listOf(Node.Text("Pushed"))
@@ -2354,15 +2371,15 @@ private fun putWikiEn9(m: MutableMap<String, List<Node>>) {
     m["wiki.reasonPlaceholder"] = listOf(Node.Text("Why it no longer holds"))
     m["wiki.reasonRunnerOffline"] = listOf(Node.Text("Waiting for the runner to come online"))
     m["wiki.reasonRunnerUpgrade"] = listOf(Node.Text("Upgrade the runner to read the repository"))
+}
+
+private fun putWikiEn10(m: MutableMap<String, List<Node>>) {
     m["wiki.reasonUnconfigured"] = listOf(Node.Text("System model not configured"))
     m["wiki.reasonUnreachable"] = listOf(Node.Text("System model unreachable"))
     m["wiki.reasonWorker"] = listOf(Node.Text("wiki worker not running"))
     m["wiki.recentDecisions"] = listOf(Node.Text("Recent decisions"))
     m["wiki.recentDecisionsHint"] = listOf(Node.Text("decision log · newest first"))
     m["wiki.recentlyChanged"] = listOf(Node.Text("Recently changed"))
-}
-
-private fun putWikiEn10(m: MutableMap<String, List<Node>>) {
     m["wiki.reconfirm"] = listOf(Node.Text("Keep"))
     m["wiki.recordApproval"] = listOf(Node.Text("approval"))
     m["wiki.recordApprovalLabel"] = listOf(Node.Text("approval of "), Node.Arg("label"))
@@ -2457,15 +2474,15 @@ private fun putWikiEn10(m: MutableMap<String, List<Node>>) {
     m["wiki.runKindVerify"] = listOf(Node.Text("Verification"))
     m["wiki.runNextCallAhead"] = listOf(Node.Text("next call "), Node.Arg("ahead"), Node.Text(" ahead, waited "), Node.Arg("duration"))
     m["wiki.runNextCallFirst"] = listOf(Node.Text("next call first in line, waited "), Node.Arg("duration"))
+}
+
+private fun putWikiEn11(m: MutableMap<String, List<Node>>) {
     m["wiki.runNextInLine"] = listOf(Node.Text("next in line"))
     m["wiki.runNoResult"] = listOf(Node.Text("It ended without a result"))
     m["wiki.runNow"] = listOf(Node.Text("Run now"))
     m["wiki.runProgressCount"] = listOf(Node.Arg("done"), Node.Text(" of "), Node.Arg("total"))
     m["wiki.runProgressStep"] = listOf(Node.Arg("step"), Node.Text(" "), Node.Arg("done"), Node.Text(" of "), Node.Arg("total"))
     m["wiki.runQueued"] = listOf(Node.Text("Queued"))
-}
-
-private fun putWikiEn11(m: MutableMap<String, List<Node>>) {
     m["wiki.runRefused"] = listOf(Node.Text("Couldn't start the run"))
     m["wiki.runReinforced"] = listOf(Node.Text("Reinforced"))
     m["wiki.runRetryingIn"] = listOf(Node.Text("retrying in "), Node.Arg("duration"))
@@ -2542,10 +2559,14 @@ private fun putWikiEn11(m: MutableMap<String, List<Node>>) {
     m["wiki.showThePages"] = listOf(Node.Text("Show the pages"))
     m["wiki.similarEntries"] = listOf(Node.Text("Similar entries"))
     m["wiki.similarNone"] = listOf(Node.Text("None"))
+    m["wiki.sourceCommit"] = listOf(Node.Text("Commit"))
     m["wiki.sourceCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" source")), "other" to listOf(Node.Arg("count"), Node.Text(" sources")))))
+    m["wiki.sourceCriterion"] = listOf(Node.Text("Criterion"))
+    m["wiki.sourceEvent"] = listOf(Node.Text("Event"))
     m["wiki.sourceMergeReceipt"] = listOf(Node.Text("Merge receipt"))
     m["wiki.sourceTaskComment"] = listOf(Node.Text("Task comment"))
     m["wiki.sourceToolCall"] = listOf(Node.Text("Tool call"))
+    m["wiki.sourceTurn"] = listOf(Node.Text("Turn"))
     m["wiki.sourceYourDecision"] = listOf(Node.Text("Your decision"))
     m["wiki.spaceDocsProgress"] = listOf(Node.Arg("written"), Node.Text(" of "), Node.Arg("total"), Node.Text(" written"))
     m["wiki.spacePickerHint"] = listOf(Node.Text("The codebase this wiki describes"))
@@ -2556,6 +2577,9 @@ private fun putWikiEn11(m: MutableMap<String, List<Node>>) {
     m["wiki.spotCheckNoteAdd"] = listOf(Node.Text("This entry is already live: the wiki applied it on its own and picked it for you to check. Accept confirms it, Reject takes it out, and if you leave it, it stays."))
     m["wiki.spotCheckNoteAmend"] = listOf(Node.Text("This change is already live: the wiki applied it on its own and picked it for you to check. Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."))
     m["wiki.startConfirm"] = listOf(Node.Text("Confirm the plan"))
+}
+
+private fun putWikiEn12(m: MutableMap<String, List<Node>>) {
     m["wiki.startConfirmTodo"] = listOf(Node.Text("The System model drafts the documents this wiki should have. Nothing is written until you confirm it."))
     m["wiki.startConfirmed"] = listOf(Node.Text("v"), Node.Arg("version"), Node.Text(" confirmed · "), Node.Arg("docs"))
     m["wiki.startConfirmedOn"] = listOf(Node.Text("v"), Node.Arg("version"), Node.Text(" confirmed "), Node.Arg("day"), Node.Text(" · "), Node.Arg("docs"))
@@ -2566,9 +2590,6 @@ private fun putWikiEn11(m: MutableMap<String, List<Node>>) {
     m["wiki.startConnected"] = listOf(Node.Text("Connected"))
     m["wiki.startDraftQueued"] = listOf(Node.Text("Draft queued · "), Node.Arg("text"), Node.Text("."))
     m["wiki.startDraftingAttempt"] = listOf(Node.Text("Drafting the plan · attempt "), Node.Arg("attempt"), Node.Text(" of "), Node.Arg("max"), Node.Text(" · started "), Node.Arg("ago"))
-}
-
-private fun putWikiEn12(m: MutableMap<String, List<Node>>) {
     m["wiki.startDraftingNote"] = listOf(Node.Text("Usually 1–2 hours. You can leave this page."))
     m["wiki.startDraftingSoon"] = listOf(Node.Text("Drafting the plan · "), Node.Arg("text"))
     m["wiki.startFirstLead"] = listOf(Node.Text("A wiki is documents for one codebase, written from its repository and sessions, for you and your agents."))
@@ -2620,6 +2641,7 @@ private fun putWikiEn12(m: MutableMap<String, List<Node>>) {
     m["wiki.trashComesBack"] = listOf(Node.Text("Until you restore it, the next session on "), Node.Arg("repository"), Node.Text(" to use the wiki starts a new, empty one."))
     m["wiki.trashConfirm"] = listOf(Node.Text("Move to Trash"))
     m["wiki.trashDeletePermanently"] = listOf(Node.Text("Delete permanently…"))
+    m["wiki.trashDeleteSwipe"] = listOf(Node.Text("Delete"))
     m["wiki.trashFailed"] = listOf(Node.Text("Couldn't move the wiki to Trash"))
     m["wiki.trashHolds"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Trash holds "), Node.Arg("formatted"), Node.Text(" wiki.")), "other" to listOf(Node.Text("Trash holds "), Node.Arg("formatted"), Node.Text(" wikis.")))))
     m["wiki.trashHoldsWhenEmpty"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" wiki is in Trash.")), "other" to listOf(Node.Arg("formatted"), Node.Text(" wikis are in Trash.")))))
@@ -2658,6 +2680,9 @@ private fun putWikiEn12(m: MutableMap<String, List<Node>>) {
     m["wiki.verdictCardVerified"] = listOf(Node.Text("quote verified ✓"))
     m["wiki.verdictDuplicate"] = listOf(Node.Text("a duplicate"))
     m["wiki.verdictListNoQuote"] = listOf(Node.Text("✗ no quote"))
+}
+
+private fun putWikiEn13(m: MutableMap<String, List<Node>>) {
     m["wiki.verdictListNotFound"] = listOf(Node.Text("✗ quote not found"))
     m["wiki.verdictListUnresolved"] = listOf(Node.Text("✗ not found"))
     m["wiki.verdictListVerified"] = listOf(Node.Text("✓"))
@@ -2669,9 +2694,6 @@ private fun putWikiEn12(m: MutableMap<String, List<Node>>) {
     m["wiki.viaRetired"] = listOf(Node.Text("Retired"))
     m["wiki.viaSentenceWithdrawn"] = listOf(Node.Text("its sentence in "), Node.Arg("sections"), Node.Text(" is withdrawn"))
     m["wiki.viaSentencesWithdrawn"] = listOf(Node.Text("its sentences in "), Node.Arg("sections"), Node.Text(" are withdrawn"))
-}
-
-private fun putWikiEn13(m: MutableMap<String, List<Node>>) {
     m["wiki.viaSuperseded"] = listOf(Node.Text("Superseded"))
     m["wiki.viewAllWikis"] = listOf(Node.Text("View all wikis"))
     m["wiki.viewRun"] = listOf(Node.Text("View run"))
@@ -2700,7 +2722,7 @@ private fun putWikiEn13(m: MutableMap<String, List<Node>>) {
     m["wiki.workspacesLead"] = listOf(Node.Text("Agents in these workspaces read this wiki, and maintenance learns from their sessions."))
 }
 
-internal val wikiEn: Map<String, List<Node>> = buildMap(1326) {
+internal val wikiEn: Map<String, List<Node>> = buildMap(1337) {
     putWikiEn0(this)
     putWikiEn1(this)
     putWikiEn2(this)
@@ -3027,6 +3049,7 @@ private fun putWikiZhHans2(m: MutableMap<String, List<Node>>) {
 }
 
 private fun putWikiZhHans3(m: MutableMap<String, List<Node>>) {
+    m["wiki.createAnswer"] = listOf(Node.Text("创建"))
     m["wiki.createChangeSettings"] = listOf(Node.Text("更改设置…"))
     m["wiki.createMaintenance"] = listOf(Node.Text("维护"))
     m["wiki.createMaintenanceText"] = listOf(Node.Text("已开启 · "), Node.Arg("runs"), Node.Text(" · 最近 "), Node.Arg("days"), Node.Text(" 天"))
@@ -3037,6 +3060,8 @@ private fun putWikiZhHans3(m: MutableMap<String, List<Node>>) {
     m["wiki.createRepositoryNote"] = listOf(Node.Text("此知识库将描述 "), Node.Arg("repository"), Node.Text("。服务端通过此工作区的运行器读取仓库。"))
     m["wiki.createWiki"] = listOf(Node.Text("创建知识库"))
     m["wiki.createWikiOpen"] = listOf(Node.Text("创建知识库…"))
+    m["wiki.createdWiki"] = listOf(Node.Text("已创建知识库 "), Node.Arg("name"))
+    m["wiki.createdWikiUnnamed"] = listOf(Node.Text("已创建知识库"))
     m["wiki.dailyLimit"] = listOf(Node.Text("每日上限"))
     m["wiki.dailyLimitHit"] = listOf(Node.Text("已达每日上限"))
     m["wiki.dailyLimitNote"] = listOf(Node.Text("每累计 20 个已结束会话或最早待处理会话等待满一天时触发运行。每次运行最多写入 30 项变更。"))
@@ -3124,12 +3149,12 @@ private fun putWikiZhHans3(m: MutableMap<String, List<Node>>) {
     m["wiki.fieldErrorSignature"] = listOf(Node.Text("错误特征"))
     m["wiki.fieldExample"] = listOf(Node.Text("示例"))
     m["wiki.fieldExpectedExit"] = listOf(Node.Text("预期退出码"))
-    m["wiki.fieldFix"] = listOf(Node.Text("修复方法"))
-    m["wiki.fieldNotToConfuseWith"] = listOf(Node.Text("勿混淆"))
-    m["wiki.fieldRationale"] = listOf(Node.Text("理由"))
 }
 
 private fun putWikiZhHans4(m: MutableMap<String, List<Node>>) {
+    m["wiki.fieldFix"] = listOf(Node.Text("修复方法"))
+    m["wiki.fieldNotToConfuseWith"] = listOf(Node.Text("勿混淆"))
+    m["wiki.fieldRationale"] = listOf(Node.Text("理由"))
     m["wiki.fieldRule"] = listOf(Node.Text("规则"))
     m["wiki.fieldScope"] = listOf(Node.Text("适用范围"))
     m["wiki.fieldStatement"] = listOf(Node.Text("陈述"))
@@ -3227,12 +3252,12 @@ private fun putWikiZhHans4(m: MutableMap<String, List<Node>>) {
     m["wiki.lookback"] = listOf(Node.Text("回溯范围"))
     m["wiki.lookbackAll"] = listOf(Node.Text("全部历史"))
     m["wiki.lookbackDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 "), Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Text("最近 "), Node.Arg("count"), Node.Text(" 天")))))
-    m["wiki.lookbackNote"] = listOf(Node.Text("开启维护时向前读取历史会话的时间范围。之后修改此项不会让维护回退重跑。"))
-    m["wiki.lookbackNow"] = listOf(Node.Text("从现在开始"))
-    m["wiki.lookbackUnit"] = listOf(Node.Text("天"))
 }
 
 private fun putWikiZhHans5(m: MutableMap<String, List<Node>>) {
+    m["wiki.lookbackNote"] = listOf(Node.Text("开启维护时向前读取历史会话的时间范围。之后修改此项不会让维护回退重跑。"))
+    m["wiki.lookbackNow"] = listOf(Node.Text("从现在开始"))
+    m["wiki.lookbackUnit"] = listOf(Node.Text("天"))
     m["wiki.maintained"] = listOf(Node.Text("维护于 "), Node.Arg("ago"))
     m["wiki.maintainingNow"] = listOf(Node.Text("正在维护 · 开始于 "), Node.Arg("ago"))
     m["wiki.maintenance"] = listOf(Node.Text("维护"))
@@ -3330,12 +3355,12 @@ private fun putWikiZhHans5(m: MutableMap<String, List<Node>>) {
     m["wiki.openTheSession"] = listOf(Node.Text("打开会话"))
     m["wiki.openTheTask"] = listOf(Node.Text("打开任务"))
     m["wiki.originAgent"] = listOf(Node.Text("会话"))
-    m["wiki.originCode"] = listOf(Node.Text("代码"))
-    m["wiki.originContract"] = listOf(Node.Text("契约"))
-    m["wiki.originDesignDoc"] = listOf(Node.Text("设计文档"))
 }
 
 private fun putWikiZhHans6(m: MutableMap<String, List<Node>>) {
+    m["wiki.originCode"] = listOf(Node.Text("代码"))
+    m["wiki.originContract"] = listOf(Node.Text("契约"))
+    m["wiki.originDesignDoc"] = listOf(Node.Text("设计文档"))
     m["wiki.originImport"] = listOf(Node.Text("导入"))
     m["wiki.originOwner"] = listOf(Node.Text("你"))
     m["wiki.originRecord"] = listOf(Node.Text("记录"))
@@ -3433,12 +3458,12 @@ private fun putWikiZhHans6(m: MutableMap<String, List<Node>>) {
     m["wiki.planEmptyNoteServer"] = listOf(Node.Text("在服务端由系统模型运行 — 通常需要 1–2 小时。在你确认计划前，知识库将展示按主题生成的文章。"))
     m["wiki.planEmptyText"] = listOf(Node.Text("计划用于规划此知识库的文档结构：包含分类、各分类下的文档、目标读者、涵盖范围，以及每个章节的素材来源。由系统模型负责起草，在你确认前不会开始撰写。"))
     m["wiki.planEmptyTitle"] = listOf(Node.Text("尚无计划"))
-    m["wiki.planEndedNoDraft"] = listOf(Node.Text("运行已结束但未生成草稿。"))
-    m["wiki.planFailedConfirmedStays"] = listOf(Node.Arg("why"), Node.Text(" v"), Node.Arg("version"), Node.Text(" 继续生效。"))
-    m["wiki.planFailedDraftUnchanged"] = listOf(Node.Arg("why"), Node.Text(" 草稿 v"), Node.Arg("version"), Node.Text(" 未受影响。"))
 }
 
 private fun putWikiZhHans7(m: MutableMap<String, List<Node>>) {
+    m["wiki.planEndedNoDraft"] = listOf(Node.Text("运行已结束但未生成草稿。"))
+    m["wiki.planFailedConfirmedStays"] = listOf(Node.Arg("why"), Node.Text(" v"), Node.Arg("version"), Node.Text(" 继续生效。"))
+    m["wiki.planFailedDraftUnchanged"] = listOf(Node.Arg("why"), Node.Text(" 草稿 v"), Node.Arg("version"), Node.Text(" 未受影响。"))
     m["wiki.planFailedNothingSaved"] = listOf(Node.Arg("why"), Node.Text(" 未保存任何更改。"))
     m["wiki.planFound"] = listOf(Node.Text("✓ 已找到"))
     m["wiki.planFrom"] = listOf(Node.Text("源自"))
@@ -3515,6 +3540,7 @@ private fun putWikiZhHans7(m: MutableMap<String, List<Node>>) {
     m["wiki.planRedraftAlready"] = listOf(Node.Text("已有草稿正在生成中"))
     m["wiki.planRedraftAsked"] = listOf(Node.Text("已发起重新起草 — 将在服务端由系统模型运行"))
     m["wiki.planRedraftFailed"] = listOf(Node.Text("重新起草未能完成"))
+    m["wiki.planRedraftWriteFailed"] = listOf(Node.Text("无法重新起草计划"))
     m["wiki.planRedraftGo"] = listOf(Node.Text("重新起草"))
     m["wiki.planRedraftNote"] = listOf(Node.Text("系统模型将根据你在此处的说明重新起草计划。"))
     m["wiki.planRedraftNoteDraft"] = listOf(Node.Text("系统模型将基于草稿 v"), Node.Arg("version"), Node.Text("，根据你在此处的说明重新起草。"))
@@ -3535,13 +3561,13 @@ private fun putWikiZhHans7(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefCountEntryKind"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" 种条目类型")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 种条目类型")))))
     m["wiki.planRefCountProject"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" 个项目")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个项目")))))
     m["wiki.planRefCountReference"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" 处引用")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 处引用")))))
+}
+
+private fun putWikiZhHans8(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefCountSymbol"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" 个符号")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个符号")))))
     m["wiki.planRefCountTopic"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("formatted"), Node.Text(" 个主题")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个主题")))))
     m["wiki.planRefDocPath"] = listOf(Node.Text("文档路径"))
     m["wiki.planRefDocSection"] = listOf(Node.Text("文档章节"))
-}
-
-private fun putWikiZhHans8(m: MutableMap<String, List<Node>>) {
     m["wiki.planRefDocument"] = listOf(Node.Text("文档"))
     m["wiki.planRefEntryKind"] = listOf(Node.Text("条目类型"))
     m["wiki.planRefProject"] = listOf(Node.Text("项目"))
@@ -3638,13 +3664,13 @@ private fun putWikiZhHans8(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirChangeCount"] = listOf(Node.Arg("count"), Node.Text(" 篇变更"))
     m["wiki.previewDirChanged"] = listOf(Node.Text("~"), Node.Arg("count"), Node.Text(" 处变更"))
     m["wiki.previewDirFold"] = listOf(Node.Arg("first"), Node.Text("–"), Node.Arg("last"), Node.Text(" · "), Node.Arg("count"), Node.Text(" 篇"), Node.Arg("how"), Node.Text("，原为 "), Node.Arg("wasFirst"), Node.Text("–"), Node.Arg("wasLast"))
+}
+
+private fun putWikiZhHans9(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirFrom"] = listOf(Node.Text("来自 "), Node.Arg("was"), Node.Text(" · "), Node.Arg("category"))
     m["wiki.previewDirMeta"] = listOf(Node.Text("· "), Node.Arg("summary"), Node.Text(" · 基于计划 v"), Node.Arg("version"), Node.Text(" · 已审核 "), Node.Arg("decided"), Node.Text("/"), Node.Arg("total"))
     m["wiki.previewDirMoveDown"] = listOf(Node.Text("后移 "), Node.Arg("count"), Node.Text(" 位"))
     m["wiki.previewDirMoveDownOne"] = listOf(Node.Text("后移 1 位"))
-}
-
-private fun putWikiZhHans9(m: MutableMap<String, List<Node>>) {
     m["wiki.previewDirMoveDropped"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已放弃 "), Node.Arg("count"), Node.Text(" 处移动")), "other" to listOf(Node.Text("已放弃 "), Node.Arg("count"), Node.Text(" 处移动")))))
     m["wiki.previewDirMoveUp"] = listOf(Node.Text("前移 "), Node.Arg("count"), Node.Text(" 位"))
     m["wiki.previewDirMoveUpOne"] = listOf(Node.Text("前移 1 位"))
@@ -3714,6 +3740,8 @@ private fun putWikiZhHans9(m: MutableMap<String, List<Node>>) {
     m["wiki.proposalsFrom"] = listOf(Node.Text("来自 "), Node.Arg("sessions"), Node.Text(" 的 "), Node.Arg("proposals"))
     m["wiki.proposalsToReview"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条提案待审核")), "other" to listOf(Node.Arg("count"), Node.Text(" 条提案待审核")))))
     m["wiki.proposedBy"] = listOf(Node.Text("提出方"))
+    m["wiki.proposedBySession"] = listOf(Node.Text("一个会话"))
+    m["wiki.proposedByYou"] = listOf(Node.Text("你"))
     m["wiki.purgeFailed"] = listOf(Node.Text("无法删除知识库"))
     m["wiki.pushedAtStart"] = listOf(Node.Text("启动时位于知识库上下文中"))
     m["wiki.pushedBadge"] = listOf(Node.Text("已推送"))
@@ -3739,15 +3767,15 @@ private fun putWikiZhHans9(m: MutableMap<String, List<Node>>) {
     m["wiki.reasonPlaceholder"] = listOf(Node.Text("不再适用的原因"))
     m["wiki.reasonRunnerOffline"] = listOf(Node.Text("等待运行器上线"))
     m["wiki.reasonRunnerUpgrade"] = listOf(Node.Text("请升级运行器以读取仓库"))
+}
+
+private fun putWikiZhHans10(m: MutableMap<String, List<Node>>) {
     m["wiki.reasonUnconfigured"] = listOf(Node.Text("系统模型未配置"))
     m["wiki.reasonUnreachable"] = listOf(Node.Text("系统模型无法访问"))
     m["wiki.reasonWorker"] = listOf(Node.Text("知识库工作进程未运行"))
     m["wiki.recentDecisions"] = listOf(Node.Text("近期决策"))
     m["wiki.recentDecisionsHint"] = listOf(Node.Text("决策记录 · 最新优先"))
     m["wiki.recentlyChanged"] = listOf(Node.Text("近期变更"))
-}
-
-private fun putWikiZhHans10(m: MutableMap<String, List<Node>>) {
     m["wiki.reconfirm"] = listOf(Node.Text("保留"))
     m["wiki.recordApproval"] = listOf(Node.Text("审批"))
     m["wiki.recordApprovalLabel"] = listOf(Node.Arg("label"), Node.Text(" 的审批"))
@@ -3842,15 +3870,15 @@ private fun putWikiZhHans10(m: MutableMap<String, List<Node>>) {
     m["wiki.runKindVerify"] = listOf(Node.Text("验证"))
     m["wiki.runNextCallAhead"] = listOf(Node.Text("下次调用前方 "), Node.Arg("ahead"), Node.Text(" 项，已等待 "), Node.Arg("duration"))
     m["wiki.runNextCallFirst"] = listOf(Node.Text("下次调用排首位，已等待 "), Node.Arg("duration"))
+}
+
+private fun putWikiZhHans11(m: MutableMap<String, List<Node>>) {
     m["wiki.runNextInLine"] = listOf(Node.Text("即将开始"))
     m["wiki.runNoResult"] = listOf(Node.Text("运行结束但无结果"))
     m["wiki.runNow"] = listOf(Node.Text("立即运行"))
     m["wiki.runProgressCount"] = listOf(Node.Arg("done"), Node.Text("/"), Node.Arg("total"))
     m["wiki.runProgressStep"] = listOf(Node.Arg("step"), Node.Text(" "), Node.Arg("done"), Node.Text("/"), Node.Arg("total"))
     m["wiki.runQueued"] = listOf(Node.Text("排队中"))
-}
-
-private fun putWikiZhHans11(m: MutableMap<String, List<Node>>) {
     m["wiki.runRefused"] = listOf(Node.Text("无法启动运行"))
     m["wiki.runReinforced"] = listOf(Node.Text("已佐证"))
     m["wiki.runRetryingIn"] = listOf(Node.Arg("duration"), Node.Text(" 后重试"))
@@ -3927,10 +3955,14 @@ private fun putWikiZhHans11(m: MutableMap<String, List<Node>>) {
     m["wiki.showThePages"] = listOf(Node.Text("查看网页"))
     m["wiki.similarEntries"] = listOf(Node.Text("相似条目"))
     m["wiki.similarNone"] = listOf(Node.Text("无"))
+    m["wiki.sourceCommit"] = listOf(Node.Text("提交"))
     m["wiki.sourceCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个来源")), "other" to listOf(Node.Arg("count"), Node.Text(" 个来源")))))
+    m["wiki.sourceCriterion"] = listOf(Node.Text("验收标准"))
+    m["wiki.sourceEvent"] = listOf(Node.Text("事件"))
     m["wiki.sourceMergeReceipt"] = listOf(Node.Text("合并凭据"))
     m["wiki.sourceTaskComment"] = listOf(Node.Text("任务评论"))
     m["wiki.sourceToolCall"] = listOf(Node.Text("工具调用"))
+    m["wiki.sourceTurn"] = listOf(Node.Text("轮次"))
     m["wiki.sourceYourDecision"] = listOf(Node.Text("你的决策"))
     m["wiki.spaceDocsProgress"] = listOf(Node.Text("已撰写 "), Node.Arg("written"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 篇"))
     m["wiki.spacePickerHint"] = listOf(Node.Text("此知识库所描述的代码库"))
@@ -3941,6 +3973,9 @@ private fun putWikiZhHans11(m: MutableMap<String, List<Node>>) {
     m["wiki.spotCheckNoteAdd"] = listOf(Node.Text("此条目已生效：知识库自动应用了它并抽取供你核查。点击“接受”予以确认，“驳回”将其移除；若不处理，它将保持生效。"))
     m["wiki.spotCheckNoteAmend"] = listOf(Node.Text("此变更已生效：知识库自动应用了它并抽取供你核查。点击“接受”予以确认，“驳回”恢复到之前版本；若不处理，它将保持生效。"))
     m["wiki.startConfirm"] = listOf(Node.Text("确认文档计划"))
+}
+
+private fun putWikiZhHans12(m: MutableMap<String, List<Node>>) {
     m["wiki.startConfirmTodo"] = listOf(Node.Text("系统模型会规划此知识库应包含的文档。在你确认之前不会开始撰写。"))
     m["wiki.startConfirmed"] = listOf(Node.Text("v"), Node.Arg("version"), Node.Text(" 已确认 · "), Node.Arg("docs"))
     m["wiki.startConfirmedOn"] = listOf(Node.Text("v"), Node.Arg("version"), Node.Text(" 已于 "), Node.Arg("day"), Node.Text(" 确认 · "), Node.Arg("docs"))
@@ -3951,9 +3986,6 @@ private fun putWikiZhHans11(m: MutableMap<String, List<Node>>) {
     m["wiki.startConnected"] = listOf(Node.Text("已连接"))
     m["wiki.startDraftQueued"] = listOf(Node.Text("起草排队中 · "), Node.Arg("text"), Node.Text("。"))
     m["wiki.startDraftingAttempt"] = listOf(Node.Text("正在起草计划 · 第 "), Node.Arg("attempt"), Node.Text("/"), Node.Arg("max"), Node.Text(" 次尝试 · 开始于 "), Node.Arg("ago"))
-}
-
-private fun putWikiZhHans12(m: MutableMap<String, List<Node>>) {
     m["wiki.startDraftingNote"] = listOf(Node.Text("通常需要 1–2 小时，你可以随时离开此页面。"))
     m["wiki.startDraftingSoon"] = listOf(Node.Text("正在起草计划 · "), Node.Arg("text"))
     m["wiki.startFirstLead"] = listOf(Node.Text("知识库是面向单个代码库的文档集合，基于仓库与会话为你和智能体撰写。"))
@@ -4005,6 +4037,7 @@ private fun putWikiZhHans12(m: MutableMap<String, List<Node>>) {
     m["wiki.trashComesBack"] = listOf(Node.Text("在你恢复之前，"), Node.Arg("repository"), Node.Text(" 上下一个使用知识库的会话将创建一个新的空知识库。"))
     m["wiki.trashConfirm"] = listOf(Node.Text("移至废纸篓"))
     m["wiki.trashDeletePermanently"] = listOf(Node.Text("永久删除…"))
+    m["wiki.trashDeleteSwipe"] = listOf(Node.Text("删除"))
     m["wiki.trashFailed"] = listOf(Node.Text("无法将知识库移至废纸篓"))
     m["wiki.trashHolds"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("废纸篓中有 "), Node.Arg("formatted"), Node.Text(" 个知识库。")), "other" to listOf(Node.Text("废纸篓中有 "), Node.Arg("formatted"), Node.Text(" 个知识库。")))))
     m["wiki.trashHoldsWhenEmpty"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("有 "), Node.Arg("formatted"), Node.Text(" 个知识库在废纸篓中。")), "other" to listOf(Node.Text("有 "), Node.Arg("formatted"), Node.Text(" 个知识库在废纸篓中。")))))
@@ -4043,6 +4076,9 @@ private fun putWikiZhHans12(m: MutableMap<String, List<Node>>) {
     m["wiki.verdictCardVerified"] = listOf(Node.Text("引用已验证 ✓"))
     m["wiki.verdictDuplicate"] = listOf(Node.Text("重复"))
     m["wiki.verdictListNoQuote"] = listOf(Node.Text("✗ 无引文"))
+}
+
+private fun putWikiZhHans13(m: MutableMap<String, List<Node>>) {
     m["wiki.verdictListNotFound"] = listOf(Node.Text("✗ 未找到引文"))
     m["wiki.verdictListUnresolved"] = listOf(Node.Text("✗ 未找到"))
     m["wiki.verdictListVerified"] = listOf(Node.Text("✓"))
@@ -4054,9 +4090,6 @@ private fun putWikiZhHans12(m: MutableMap<String, List<Node>>) {
     m["wiki.viaRetired"] = listOf(Node.Text("已停用"))
     m["wiki.viaSentenceWithdrawn"] = listOf(Node.Text("其在 "), Node.Arg("sections"), Node.Text(" 中的句子已撤回"))
     m["wiki.viaSentencesWithdrawn"] = listOf(Node.Text("其在 "), Node.Arg("sections"), Node.Text(" 中的句子已撤回"))
-}
-
-private fun putWikiZhHans13(m: MutableMap<String, List<Node>>) {
     m["wiki.viaSuperseded"] = listOf(Node.Text("已被替代"))
     m["wiki.viewAllWikis"] = listOf(Node.Text("查看全部知识库"))
     m["wiki.viewRun"] = listOf(Node.Text("查看运行"))
@@ -4085,7 +4118,7 @@ private fun putWikiZhHans13(m: MutableMap<String, List<Node>>) {
     m["wiki.workspacesLead"] = listOf(Node.Text("这些工作区中的智能体会读取此知识库，维护任务也会从其会话中学习。"))
 }
 
-internal val wikiZhHans: Map<String, List<Node>> = buildMap(1326) {
+internal val wikiZhHans: Map<String, List<Node>> = buildMap(1337) {
     putWikiZhHans0(this)
     putWikiZhHans1(this)
     putWikiZhHans2(this)

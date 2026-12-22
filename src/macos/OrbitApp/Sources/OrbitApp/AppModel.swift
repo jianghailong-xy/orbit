@@ -904,7 +904,9 @@ final class AppModel {
         }
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
-        wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
+        let wikiModel = WikiModel(baseURL: url, tokenStore: tokenStore)
+        wikiModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        wiki = wikiModel
         scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
         driveModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
@@ -913,9 +915,15 @@ final class AppModel {
         }
         driveModel.openSession = { [weak self] id in self?.route(to: .session(id)) }
         drive = driveModel
-        wikiChat = WikiChatModel(baseURL: url, tokenStore: tokenStore)
-        driveChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)
-        scheduledChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
+        let wikiChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore)
+        wikiChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        wikiChat = wikiChatModel
+        let driveChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)
+        driveChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        driveChat = driveChatModel
+        let scheduledChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
+        scheduledChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        scheduledChat = scheduledChatModel
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
         launchSnapshots = LaunchSnapshotStore.defaultStore(for: url)

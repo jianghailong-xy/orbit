@@ -76,11 +76,16 @@ enum ChatOrigin: Equatable {
     func copy(_ l10n: OrbitL10n) -> Copy {
         switch self {
         case .wiki:
-            return Copy(history: WikiChatCopy.history, noHistory: WikiChatCopy.noHistory, emptyHint: WikiChatCopy.emptyHint,
-                        emptyNote: WikiChatCopy.emptyNote, placeholder: WikiChatCopy.placeholder)
+            return Copy(history: WikiChatCopy.history(l10n), noHistory: WikiChatCopy.noHistory(l10n),
+                        emptyHint: WikiChatCopy.emptyHint(l10n), emptyNote: WikiChatCopy.emptyNote(l10n),
+                        placeholder: WikiChatCopy.placeholder(l10n),
+                        chooseWorkspace: WikiChatCopy.chooseWorkspace(l10n),
+                        noWorkspace: WikiChatCopy.noWorktree(l10n))
         case .drive:
-            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: nil,
-                        emptyNote: nil, placeholder: DriveChatCopy.placeholder)
+            return Copy(history: DriveChatCopy.history(l10n), noHistory: DriveChatCopy.noHistory(l10n),
+                        emptyHint: nil, emptyNote: nil, placeholder: DriveChatCopy.placeholder(l10n),
+                        chooseWorkspace: WikiChatCopy.chooseWorkspace(l10n),
+                        noWorkspace: WikiChatCopy.noWorktree(l10n))
         case .scheduled:
             // The opening's own words come from the server (`WikiChatModel.copy`); these stand until it is read.
             return Copy(history: l10n.t(ScheduledChatCopy.history), noHistory: l10n.t(ScheduledChatCopy.noHistory), emptyHint: "",
@@ -190,6 +195,8 @@ final class WikiChatModel {
     private(set) var workspaceChoices: [WikiChatWorkspace] = []
 
     private let api: APIClient
+    @ObservationIgnored var l10nProvider: () -> OrbitL10n = { OrbitL10n(.en) }
+    var l10n: OrbitL10n { l10nProvider() }
     @ObservationIgnored private var nudgeTask: Task<Void, Never>?
     /// The cards on screen, by how many views show each: what a nudge re-reads beyond the open chat's.
     @ObservationIgnored private var cardsOnScreen: [String: Int] = [:]
@@ -201,7 +208,7 @@ final class WikiChatModel {
 
     /// The words this chat says where they differ by origin.
     var copy: ChatOrigin.Copy {
-        let base = origin.copy(OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)))
+        let base = origin.copy(l10n)
         guard origin == .scheduled, let opening = scheduledRead?.opening else { return base }
         // Orbit's opening (§4.1): the counts and the next run, then the examples, then what applies at once.
         return ChatOrigin.Copy(history: base.history, noHistory: base.noHistory,
@@ -233,11 +240,11 @@ final class WikiChatModel {
     /// The round button's look, from the space's chats read; at rest before it is read. Drive's counts the held groups
     /// and the open questions beside the approvals, and its check is the drive's (`driveChatFab`).
     func fab(_ spaceID: String?) -> WikiChatLogic.FabLook {
-        guard origin == .drive else { return WikiChatLogic.fab(list(spaceID)?.fab) }
-        guard let read = driveRead else { return DriveChatLogic.fab(nil) }
+        guard origin == .drive else { return WikiChatLogic.fab(list(spaceID)?.fab, l10n: l10n) }
+        guard let read = driveRead else { return DriveChatLogic.fab(nil, l10n: l10n) }
         let waiting = DriveChatLogic.needYou(groups: driveGroups.values.flatMap { $0 }, questions: driveQuestions.values.flatMap { $0 })
         return DriveChatLogic.fab(WikiChatFabCounts(needsYou: read.fab.needsYou + waiting, working: read.fab.working,
-                                                    updated: driveUpdated ? 1 : 0))
+                                                    updated: driveUpdated ? 1 : 0), l10n: l10n)
     }
 
     func card(_ id: String) -> WikiChatDraftView? {
@@ -273,7 +280,7 @@ final class WikiChatModel {
     var placeholder: String {
         guard origin == .wiki else { return copy.placeholder }
         return openChatCards.contains { $0.state == .draft || $0.state == .changed }
-            ? WikiChatCopy.placeholderDraft : WikiChatCopy.placeholder
+            ? WikiChatCopy.placeholderDraft(l10n) : WikiChatCopy.placeholder(l10n)
     }
 
     // MARK: reads
@@ -749,11 +756,11 @@ final class WikiChatModel {
             refusal = nil
             await loadDrive()
             if DriveChatLogic.composerSeed(driveRead?.cloud) != nil {
-                refusal = WikiChatCopy.sendFailed
+                refusal = WikiChatCopy.sendFailed(l10n)
             }
             return false
         } catch {
-            refusal = WikiChatCopy.sendFailed
+            refusal = WikiChatCopy.sendFailed(l10n)
             return false
         }
     }
@@ -772,7 +779,7 @@ final class WikiChatModel {
             store(try await api.pressWikiChatDraft(card.id, press).draft)
         } catch {
             // A plan card's change the plan's gate refused says every error under the reason (C12).
-            if press != .seen { pressFailures[key] = WikiChatLogic.pressRefusal(error) }
+            if press != .seen { pressFailures[key] = WikiChatLogic.pressRefusal(error, l10n: l10n) }
             await loadCard(card.id)
         }
         if let space = spaceID { await load(spaceID: space) }
@@ -792,7 +799,7 @@ final class WikiChatModel {
             if let space = spaceID { await load(spaceID: space) }
             return nil
         } catch {
-            return WikiChatLogic.pressError(error)
+            return WikiChatLogic.pressError(error, l10n: l10n)
         }
     }
 
@@ -865,7 +872,7 @@ extension WikiChatModel {
             let chatKey = PublicID.storageKey(group.sessionId)
             driveGroups[chatKey] = (driveGroups[chatKey] ?? []).map { $0.id == answer.id ? answer : $0 }
         } catch {
-            pressFailures[key] = WikiChatLogic.pressError(error)
+            pressFailures[key] = WikiChatLogic.pressError(error, l10n: l10n)
         }
         await loadDrive()
     }
@@ -882,7 +889,7 @@ extension WikiChatModel {
             let chatKey = PublicID.storageKey(question.sessionId)
             driveQuestions[chatKey] = (driveQuestions[chatKey] ?? []).map { $0.id == answer.id ? answer : $0 }
         } catch {
-            pressFailures[key] = WikiChatLogic.pressError(error)
+            pressFailures[key] = WikiChatLogic.pressError(error, l10n: l10n)
         }
         await loadDrive()
     }

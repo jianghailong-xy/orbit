@@ -50,6 +50,7 @@ struct WikiDocOpenMark: Identifiable, Equatable {
 /// a document past the threshold, the reader and scope, the text section by section, the footnotes, and the
 /// entries its quotes came through — `WikiDocLogic.Section`'s order, which is the web phone's.
 struct WikiDocPage: View {
+    @Environment(\.l10n) private var l10n
     let doc: WikiDoc
     /// The space's repository on GitHub, when it is there: where a code or design-doc footnote opens.
     let github: String?
@@ -129,7 +130,7 @@ struct WikiDocPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
         // A footnote number and a mark's label are links inside the text; a press opens its card or its bubble.
@@ -200,7 +201,7 @@ struct WikiDocPage: View {
         switch section {
         case .crumb:
             Button(action: actions.openBrowse) {
-                Text([WikiCopy.title, doc.category?.title].compactMap { $0 }.joined(separator: " · "))
+                Text([WikiCopy.title(l10n), doc.category?.title].compactMap { $0 }.joined(separator: " · "))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
@@ -215,7 +216,7 @@ struct WikiDocPage: View {
                 .accessibilityAddTraits(.isHeader)
         case .tags:
             WikiTagFlow(tags: [WikiTag(text: doc.category?.title ?? doc.category?.key ?? "", category: true)]
-                + WikiDocLogic.tags(doc).map { WikiTag(text: $0, category: false) })
+                + WikiDocLogic.tags(doc, l10n: l10n).map { WikiTag(text: $0, category: false) })
                 .listRowSeparator(.hidden)
         case .updated:
             updated
@@ -238,14 +239,14 @@ struct WikiDocPage: View {
                     .onDisappear { headingMoved(section.key, top: nil) }
                 if would.contains(WikiChatLogic.sectionID(doc: doc.slug, key: section.key)) {
                     // An open card of the chat beside the page would rewrite it: marked before the press (board 42 ②).
-                    Label(WikiChatCopy.cardWouldRewrite, systemImage: "pencil.line")
+                    Label(WikiChatCopy.cardWouldRewrite(l10n), systemImage: "pencil.line")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .listRowSeparator(.hidden)
                         .accessibilityIdentifier("wiki-section-would-rewrite")
                 }
                 if section.written == false {
-                    Text(WikiDocCopy.sectionNotWritten)
+                    Text(WikiDocCopy.sectionNotWritten(l10n))
                         .font(.orbitSubtext)
                         .foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
@@ -259,19 +260,19 @@ struct WikiDocPage: View {
             }
         case .footnotes:
             if let footnotes = doc.footnotes, !footnotes.isEmpty {
-                header(WikiDocCopy.footnotes, hint: WikiDocLogic.footnotesSummary(footnotes))
+                header(WikiDocCopy.footnotes(l10n), hint: WikiDocLogic.footnotesSummary(footnotes, l10n: l10n))
                 let shown = allFootnotes ? footnotes : Array(footnotes.prefix(WikiDocCopy.footnotesShown))
                 ForEach(shown, id: \.n) { footnote in footnoteRow(footnote) }
                 if footnotes.count > shown.count {
-                    Button(WikiArticleCopy.showMore(footnotes.count - shown.count)) { allFootnotes = true }
+                    Button(WikiArticleCopy.showMore(footnotes.count - shown.count, l10n: l10n)) { allFootnotes = true }
                         .font(.orbitSubtext)
                         .listRowSeparator(.hidden)
                 }
             }
         case .entries:
             if let entries = doc.entries, !entries.isEmpty {
-                header(WikiDocCopy.entries, hint: WikiDocCopy.entriesHint(entries.count))
-                ForEach(WikiDocLogic.entryGroups(entries)) { group in entryGroup(group) }
+                header(WikiDocCopy.entries(l10n), hint: WikiDocCopy.entriesHint(entries.count, l10n: l10n))
+                ForEach(WikiDocLogic.entryGroups(entries, l10n: l10n)) { group in entryGroup(group) }
             }
         }
     }
@@ -282,17 +283,17 @@ struct WikiDocPage: View {
     private var updated: some View {
         if doc.written {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(WikiDocLogic.updatedParts(doc).joined(separator: " · "))
+                Text(WikiDocLogic.updatedParts(doc, l10n: l10n).joined(separator: " · "))
                     .foregroundStyle(.secondary)
-                if let warn = WikiDocLogic.updatedWarn(doc) {
+                if let warn = WikiDocLogic.updatedWarn(doc, l10n: l10n) {
                     Text("· \(warn)").foregroundStyle(.orange)
                 }
             }
             .font(.orbitLabel)
             .fixedSize(horizontal: false, vertical: true)
         } else {
-            (Text(WikiDocCopy.notWritten).bold() + Text(" ")
-                + Text(WikiDocLogic.notWrittenNote(written: written?.written, total: written?.total)))
+            (Text(WikiDocCopy.notWritten(l10n)).bold() + Text(" ")
+                + Text(WikiDocLogic.notWrittenNote(written: written?.written, total: written?.total, l10n: l10n)))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -305,19 +306,19 @@ struct WikiDocPage: View {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 8) {
-                (Text(WikiDocCopy.needsReview).bold().foregroundColor(.orange) + Text(" · ") + Text(WikiDocLogic.needsReviewText(doc)))
+                (Text(WikiDocCopy.needsReview(l10n)).bold().foregroundColor(.orange) + Text(" · ") + Text(WikiDocLogic.needsReviewText(doc, l10n: l10n)))
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
                 WikiFlowLayout(spacing: 8) {
-                    ForEach(WikiDocLogic.legend(doc), id: \.mark) { item in
+                    ForEach(WikiDocLogic.legend(doc, l10n: l10n), id: \.mark) { item in
                         HStack(spacing: 4) {
                             WikiDocMarkLabel(mark: item.mark)
-                            Text(WikiArticleCopy.count(item.count))
+                            Text(WikiArticleCopy.count(item.count, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Button(WikiDocCopy.nextMarked) {
+                    Button(WikiDocCopy.nextMarked(l10n)) {
                         let rows = markedRows
                         guard !rows.isEmpty else { return }
                         let row = rows[nextMark % rows.count]
@@ -336,7 +337,7 @@ struct WikiDocPage: View {
     /// The reader and scope (mock 24 ①): the question, then the three fields folded into one row on a phone.
     private var scope: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiDocCopy.question)
+            Text(WikiDocCopy.question(l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
             Text(doc.question ?? "")
@@ -347,10 +348,10 @@ struct WikiDocPage: View {
                 withAnimation { scopeOpen.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Text(WikiDocCopy.scopeFolded)
+                    Text(WikiDocCopy.scopeFolded(l10n))
                         .font(.orbitSubtext)
                         .foregroundStyle(Color.primary)
-                    Text(WikiDocLogic.scopeCounts(doc))
+                    Text(WikiDocLogic.scopeCounts(doc, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
@@ -362,10 +363,10 @@ struct WikiDocPage: View {
             }
             .buttonStyle(.plain)
             if scopeOpen {
-                field(WikiDocCopy.writtenFor, doc.audience ?? [])
-                field(WikiDocCopy.covers, doc.scopeIn ?? [])
+                field(WikiDocCopy.writtenFor(l10n), doc.audience ?? [])
+                field(WikiDocCopy.covers(l10n), doc.scopeIn ?? [])
                 if let out = doc.scopeOut, !out.isEmpty {
-                    Text(WikiDocCopy.notCovered)
+                    Text(WikiDocCopy.notCovered(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                     ForEach(Array(out.enumerated()), id: \.offset) { _, line in
@@ -416,7 +417,7 @@ struct WikiDocPage: View {
                 Button {
                     if let seeChanges = actions.seeChanges { present { seeChanges(section) } }
                 } label: {
-                    Text(WikiChatCopy.sectionUpdated)
+                    Text(WikiChatCopy.sectionUpdated(l10n))
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
@@ -427,7 +428,7 @@ struct WikiDocPage: View {
                 .accessibilityIdentifier("wiki-section-updated")
             }
             if section.stale == true {
-                Label(WikiDocCopy.rewritePending, systemImage: "arrow.triangle.2.circlepath")
+                Label(WikiDocCopy.rewritePending(l10n), systemImage: "arrow.triangle.2.circlepath")
                     .font(.orbitMeta.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -534,7 +535,7 @@ struct WikiDocPage: View {
                 out += number
             }
             if let mark {
-                var label = AttributedString(" \(mark.label) ")
+                var label = AttributedString(" \(mark.label(l10n)) ")
                 label.link = Self.url(mark: WikiDocOpenMark(section: section.key, block: index, sentence: s))
                 label[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = Font.orbitMeta.weight(.semibold)
                 label[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = WikiDocMarkLabel.color(mark)
@@ -556,7 +557,7 @@ struct WikiDocPage: View {
         guard let section = doc.sections?.first(where: { $0.key == mark.section }),
               let blocks = section.blocks, mark.block < blocks.count,
               let sentences = blocks[mark.block].sentences, mark.sentence < sentences.count else { return nil }
-        return WikiDocLogic.markNote(sentences[mark.sentence], section: section, doc: doc)
+        return WikiDocLogic.markNote(sentences[mark.sentence], section: section, doc: doc, l10n: l10n)
     }
 
     private static func url(n: Int) -> URL? { URL(string: "orbit-footnote://note?n=\(n)") }
@@ -613,30 +614,30 @@ struct WikiDocPage: View {
                     .frame(minWidth: 26, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(WikiDocCopy.footnoteKind(footnote.kind))
+                        Text(WikiDocCopy.footnoteKind(footnote.kind, l10n: l10n))
                             .font(.orbitMeta.weight(.medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .foregroundStyle(footnote.kind.opensAtASessionRecord ? Color.accentColor : Color.secondary)
                             .background((footnote.kind.opensAtASessionRecord ? Color.accentColor : Color.secondary).opacity(0.12),
                                         in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        Text(WikiDocLogic.footnoteWhere(footnote))
+                        Text(WikiDocLogic.footnoteWhere(footnote, l10n: l10n))
                             .font(WikiDocLogic.isRepo(footnote) ? .system(.footnote, design: .monospaced) : .orbitSubtext)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(WikiDocCopy.verdictList(footnote.verdict))
+                        Text(WikiDocCopy.verdictList(footnote.verdict, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(checked ? Color.green : Color.red)
                             .lineLimit(1)
                     }
-                    Text(footnote.quote.map(WikiDocLogic.quoted) ?? WikiDocCopy.noQuoteGiven)
+                    Text(footnote.quote.map(WikiDocLogic.quoted) ?? WikiDocCopy.noQuoteGiven(l10n))
                         .font(.orbitListSubtitle)
                         .strikethrough(footnote.verdict == .notFound)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if let entry {
-                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry).map { " · \($0)" } ?? "")")
+                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n).map { " · \($0)" } ?? "")")
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -670,7 +671,7 @@ struct WikiDocPage: View {
             entryRow(entry)
         }
         if group.entries.count > WikiDocCopy.groupShownPhone && !all {
-            Button(WikiArticleCopy.showMore(group.entries.count - WikiDocCopy.groupShownPhone)) { expanded.insert(group.title) }
+            Button(WikiArticleCopy.showMore(group.entries.count - WikiDocCopy.groupShownPhone, l10n: l10n)) { expanded.insert(group.title) }
                 .font(.orbitSubtext)
                 .listRowSeparator(.hidden)
         }
@@ -680,7 +681,7 @@ struct WikiDocPage: View {
     /// the wiki, what became of it and of its sentences.
     private func entryRow(_ entry: WikiDocViaEntry) -> some View {
         let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
-        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc) : summaries[PublicID.storageKey(entry.id)]
+        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n) : summaries[PublicID.storageKey(entry.id)]
         return Button { actions.openEntry(entry.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -694,9 +695,9 @@ struct WikiDocPage: View {
                         .foregroundStyle(Color.accentColor)
                     Spacer(minLength: 8)
                     if gone, let status = entry.status {
-                        WikiBadge(text: WikiCopy.statusLabel(status), tone: .muted)
+                        WikiBadge(text: WikiCopy.statusLabel(status, l10n: l10n), tone: .muted)
                     } else if let trust = entry.trust, trust != .unknown {
-                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                        WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                     }
                 }
                 if let line, !line.isEmpty {
@@ -723,6 +724,7 @@ private final class WikiDocHeadingTops {
 /// Ask on a paragraph (wiki chat design §9, board 42 ⑤): a long press — a right click on a Mac — offers Ask, which
 /// opens the chat's Ask sheet over the paragraph's sentences. A paragraph with none, or a page with no chat, has none.
 private struct WikiDocAsk: ViewModifier {
+    @Environment(\.l10n) private var l10n
     let request: WikiChatAskRequest?
     let ask: ((WikiChatAskRequest) -> Void)?
 
@@ -732,7 +734,7 @@ private struct WikiDocAsk: ViewModifier {
                 Button {
                     ask(request)
                 } label: {
-                    Label(WikiChatCopy.ask, systemImage: "ellipsis.bubble")
+                    Label(WikiChatCopy.ask(l10n), systemImage: "ellipsis.bubble")
                 }
             }
         } else {
@@ -758,6 +760,7 @@ struct WikiDocCode: View {
 
 /// A mark's label: No source (amber), Not verified (red), Withdrawn (grey).
 struct WikiDocMarkLabel: View {
+    @Environment(\.l10n) private var l10n
     let mark: WikiDocLogic.Mark
 
     static func color(_ mark: WikiDocLogic.Mark) -> Color {
@@ -769,7 +772,7 @@ struct WikiDocMarkLabel: View {
     }
 
     var body: some View {
-        Text(mark.label)
+        Text(mark.label(l10n))
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(Self.color(mark))
             .padding(.horizontal, 6)
@@ -780,6 +783,7 @@ struct WikiDocMarkLabel: View {
 
 /// What a marked sentence's mark means (mock 24 ②): the web's hover note, as a bubble.
 struct WikiDocMarkBubble: View {
+    @Environment(\.l10n) private var l10n
     let note: WikiDocLogic.MarkNote
     let openFootnote: (Int) -> Void
     let openEntry: (String) -> Void
@@ -790,12 +794,12 @@ struct WikiDocMarkBubble: View {
                 .font(.orbitSubtext)
                 .fixedSize(horizontal: false, vertical: true)
             if let see = note.see {
-                Button(WikiDocCopy.seeFootnote(see)) { openFootnote(see) }
+                Button(WikiDocCopy.seeFootnote(see, l10n: l10n)) { openFootnote(see) }
                     .font(.orbitSubtext)
                     .buttonStyle(.borderless)
             }
             if let entry = note.entryId {
-                Button(WikiDocCopy.openTheEntry) { openEntry(entry) }
+                Button(WikiDocCopy.openTheEntry(l10n)) { openEntry(entry) }
                     .font(.orbitSubtext)
                     .buttonStyle(.borderless)
             }
@@ -811,6 +815,7 @@ struct WikiDocMarkBubble: View {
 /// wrong; where the original is; the entry it came through as one row; and one button, which opens the
 /// original — `WikiDocLogic.CardPart`'s order.
 struct WikiDocFootnoteSheet: View {
+    @Environment(\.l10n) private var l10n
     let footnote: WikiDocFootnote
     let entry: WikiDocViaEntry?
     let github: String?
@@ -840,15 +845,15 @@ struct WikiDocFootnoteSheet: View {
                 Image(systemName: Self.glyph(footnote.kind))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
-                Text(WikiDocCopy.footnoteKind(footnote.kind))
+                Text(WikiDocCopy.footnoteKind(footnote.kind, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold))
-                if let sub = WikiDocLogic.subLabel(footnote) {
+                if let sub = WikiDocLogic.subLabel(footnote, l10n: l10n) {
                     Text("· \(sub)")
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Text(WikiDocCopy.verdictCard(footnote.verdict))
+                Text(WikiDocCopy.verdictCard(footnote.verdict, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(footnote.verdict == .verified ? Color.green : Color.red)
             }
@@ -876,7 +881,7 @@ struct WikiDocFootnoteSheet: View {
                         .padding(10)
                     }
                     if excerpt.more > 0 {
-                        Text(WikiDocCopy.moreLines(excerpt.more))
+                        Text(WikiDocCopy.moreLines(excerpt.more, l10n: l10n))
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .padding([.horizontal, .bottom], 10)
@@ -893,14 +898,14 @@ struct WikiDocFootnoteSheet: View {
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         case .problem:
-            if let problem = WikiDocLogic.footnoteProblem(footnote) {
+            if let problem = WikiDocLogic.footnoteProblem(footnote, l10n: l10n) {
                 Text(problem)
                     .font(.orbitSubtext)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
         case .place:
-            Text(WikiDocLogic.footnotePlace(footnote))
+            Text(WikiDocLogic.footnotePlace(footnote, l10n: l10n))
                 .font(WikiDocLogic.isRepo(footnote) ? .system(.footnote, design: .monospaced) : .orbitSubtext)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -908,7 +913,7 @@ struct WikiDocFootnoteSheet: View {
             if let entry {
                 Button { openEntry(entry.id) } label: {
                     HStack(spacing: 6) {
-                        Text(WikiDocCopy.viaEntry)
+                        Text(WikiDocCopy.viaEntry(l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                         Image(systemName: WikiGlyph.kind(entry.kind))
@@ -920,7 +925,7 @@ struct WikiDocFootnoteSheet: View {
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         if let trust = entry.trust, trust != .unknown {
-                            WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                            WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                         }
                     }
                     .contentShape(Rectangle())
@@ -928,7 +933,7 @@ struct WikiDocFootnoteSheet: View {
                 .buttonStyle(.plain)
             }
         case .open:
-            if let open = WikiDocLogic.footnoteOpen(footnote, github: github) {
+            if let open = WikiDocLogic.footnoteOpen(footnote, github: github, l10n: l10n) {
                 Button { openSource(open.target) } label: {
                     Text(open.label)
                         .frame(maxWidth: .infinity, minHeight: 34)
@@ -957,6 +962,7 @@ struct WikiDocFootnoteSheet: View {
 /// each with its documents — an amber dot for one past the threshold, grey for one not written yet — and
 /// the open one's sections under it.
 struct WikiDocContentsRows: View {
+    @Environment(\.l10n) private var l10n
     let groups: [WikiDocLogic.DirectoryGroup]
     let open: String?
     var macColumn = false
@@ -995,7 +1001,7 @@ struct WikiDocContentsRows: View {
                             Spacer(minLength: 8)
                             if doc.needsReview {
                                 Circle().fill(.orange).frame(width: 7, height: 7)
-                                    .accessibilityLabel(WikiDocCopy.needsReview)
+                                    .accessibilityLabel(WikiDocCopy.needsReview(l10n))
                             }
                             Image(systemName: doc.slug == open ? "chevron.down" : "chevron.forward")
                                 .font(.orbitMeta.weight(.semibold))
@@ -1060,8 +1066,8 @@ struct WikiDocContentsRows: View {
                                 Circle()
                                     .fill(OrbitTokens.Palette.warningSolid)
                                     .frame(width: 7, height: 7)
-                                    .accessibilityLabel(WikiDocCopy.needsReview)
-                                    .help(WikiDocCopy.needsReview)
+                                    .accessibilityLabel(WikiDocCopy.needsReview(l10n))
+                                    .help(WikiDocCopy.needsReview(l10n))
                             }
                         }
                     }
@@ -1098,6 +1104,7 @@ struct WikiDocContentsRows: View {
 /// Browse by document (mock 28 ①): the plan's categories — what each answers — its documents with the
 /// reader's question and their state, and each document's sections, one document open at a time.
 struct WikiDocsBrowsePage: View {
+    @Environment(\.l10n) private var l10n
     let directory: WikiDocsDirectory
     var actions = WikiDocActions()
     /// A document's page at one of its sections.
@@ -1118,10 +1125,10 @@ struct WikiDocsBrowsePage: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(WikiArticleCopy.browse)
+                    Text(WikiArticleCopy.browse(l10n))
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(WikiDocLogic.browseSummary(directory).joined(separator: " · "))
+                    Text(WikiDocLogic.browseSummary(directory, l10n: l10n).joined(separator: " · "))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1140,7 +1147,7 @@ struct WikiDocsBrowsePage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -1152,7 +1159,7 @@ struct WikiDocsBrowsePage: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(category.number ?? 0) \(category.title)")
                     .font(.orbitSubtext.weight(.bold))
-                Text(WikiDocLogic.categoryLine(category))
+                Text(WikiDocLogic.categoryLine(category, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1172,7 +1179,7 @@ struct WikiDocsBrowsePage: View {
     @ViewBuilder
     private func docRow(_ doc: WikiDocsDirectory.Doc) -> some View {
         let expanded = open == doc.slug
-        let line = WikiDocLogic.docLine(doc)
+        let line = WikiDocLogic.docLine(doc, l10n: l10n)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button { actions.openDoc(doc.slug) } label: {
@@ -1237,7 +1244,7 @@ struct WikiDocsBrowsePage: View {
                 .buttonStyle(.plain)
             }
             if sections.count > shown.count {
-                Button(WikiDocCopy.moreSections(sections.count - shown.count)) { all.insert(doc.slug) }
+                Button(WikiDocCopy.moreSections(sections.count - shown.count, l10n: l10n)) { all.insert(doc.slug) }
                     .font(.orbitSubtext)
                     .padding(.leading, 16)
             }
@@ -1251,6 +1258,7 @@ struct WikiDocsBrowsePage: View {
 /// document in bold with its number and category, a section with where it is — and the system's section
 /// index down the side.
 struct WikiDocsIndexPage: View {
+    @Environment(\.l10n) private var l10n
     let items: [WikiDocsIndex.Item]
     var actions = WikiDocActions()
     var openSection: (String, String) -> Void = { _, _ in }
@@ -1268,10 +1276,10 @@ struct WikiDocsIndexPage: View {
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(WikiArticleCopy.azIndex)
+                    Text(WikiArticleCopy.azIndex(l10n))
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(WikiDocLogic.indexSummary(items))
+                    Text(WikiDocLogic.indexSummary(items, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1291,7 +1299,7 @@ struct WikiDocsIndexPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -1313,7 +1321,7 @@ struct WikiDocsIndexPage: View {
                             .font(.orbitProse.weight(item.kind == "doc" ? .semibold : .regular))
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                        Text(WikiDocLogic.indexMeta(item))
+                        Text(WikiDocLogic.indexMeta(item, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

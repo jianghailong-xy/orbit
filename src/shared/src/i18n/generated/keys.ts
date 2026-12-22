@@ -10860,6 +10860,7 @@ export interface MessageParams {
   "wiki.confirm": undefined;
   "wiki.confirmed": undefined;
   "wiki.contents": undefined;
+  "wiki.createAnswer": undefined;
   "wiki.createChangeSettings": undefined;
   "wiki.createMaintenance": undefined;
   "wiki.createMaintenanceText": { runs: string; days: string };
@@ -10870,6 +10871,8 @@ export interface MessageParams {
   "wiki.createRepositoryNote": { repository: string };
   "wiki.createWiki": undefined;
   "wiki.createWikiOpen": undefined;
+  "wiki.createdWiki": { name: string };
+  "wiki.createdWikiUnnamed": undefined;
   "wiki.dailyLimit": undefined;
   "wiki.dailyLimitHit": undefined;
   "wiki.dailyLimitNote": undefined;
@@ -11336,6 +11339,7 @@ export interface MessageParams {
   "wiki.planRedraftAlready": undefined;
   "wiki.planRedraftAsked": undefined;
   "wiki.planRedraftFailed": undefined;
+  "wiki.planRedraftWriteFailed": undefined;
   "wiki.planRedraftGo": undefined;
   "wiki.planRedraftNote": undefined;
   "wiki.planRedraftNoteDraft": { version: string };
@@ -11529,6 +11533,8 @@ export interface MessageParams {
   "wiki.proposalsFrom": { proposals: string; sessions: string };
   "wiki.proposalsToReview": { count: number };
   "wiki.proposedBy": undefined;
+  "wiki.proposedBySession": undefined;
+  "wiki.proposedByYou": undefined;
   "wiki.purgeFailed": undefined;
   "wiki.pushedAtStart": undefined;
   "wiki.pushedBadge": undefined;
@@ -11736,10 +11742,14 @@ export interface MessageParams {
   "wiki.showThePages": undefined;
   "wiki.similarEntries": undefined;
   "wiki.similarNone": undefined;
+  "wiki.sourceCommit": undefined;
   "wiki.sourceCount": { count: number };
+  "wiki.sourceCriterion": undefined;
+  "wiki.sourceEvent": undefined;
   "wiki.sourceMergeReceipt": undefined;
   "wiki.sourceTaskComment": undefined;
   "wiki.sourceToolCall": undefined;
+  "wiki.sourceTurn": undefined;
   "wiki.sourceYourDecision": undefined;
   "wiki.spaceDocsProgress": { written: string; total: string };
   "wiki.spacePickerHint": undefined;
@@ -11811,6 +11821,7 @@ export interface MessageParams {
   "wiki.trashComesBack": { repository: string };
   "wiki.trashConfirm": undefined;
   "wiki.trashDeletePermanently": undefined;
+  "wiki.trashDeleteSwipe": undefined;
   "wiki.trashFailed": undefined;
   "wiki.trashHolds": { count: number; formatted: string };
   "wiki.trashHoldsWhenEmpty": { count: number; formatted: string };

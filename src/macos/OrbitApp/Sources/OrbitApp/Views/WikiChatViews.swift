@@ -85,6 +85,7 @@ private enum WikiChatInk {
 /// over the detail pane (and the `WikiChatUpdatedPill` at bottom-leading when folded); on iOS the top-bar
 /// `WikiChatToolbarButton` toggles the sheet (iPhone) or side card (iPad).
 struct WikiChatHost: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
@@ -182,7 +183,7 @@ struct WikiChatHost: ViewModifier {
             }
             .alert(chat.refusal ?? "", isPresented: Binding(get: { chat.refusal != nil && !chat.presented },
                                                             set: { if !$0 { chat.refusal = nil } })) {
-                Button("OK", role: .cancel) { chat.refusal = nil }
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { chat.refusal = nil }
             }
     }
 
@@ -192,7 +193,7 @@ struct WikiChatHost: ViewModifier {
             return
         case .wikiEntry(let id)?:
             let title = model.wiki?.detail(id)?.entry.title
-            chat.follow(spaceID: space.id, page: .entry(entryId: id, label: title ?? WikiCopy.entryWord))
+            chat.follow(spaceID: space.id, page: .entry(entryId: id, label: title ?? WikiCopy.entryWord(l10n)))
         case .wikiPlanDoc(let slug, _)?:
             let number = model.wiki?.docsDirectory?.categories.flatMap { $0.docs ?? [] }.first { $0.slug == slug }?.number
             chat.follow(spaceID: space.id, page: .plan(docSlug: slug, label: number ?? slug))
@@ -277,12 +278,13 @@ extension View {
 /// `✓ Wiki updated · 3.1 §3  See changes`: once the chat is folded away and a rewrite came out updated. The line opens
 /// the chat at its card; See changes opens the comparison, which marks the card seen.
 struct WikiChatUpdatedPill: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiChatDraftView
     let chat: WikiChatModel
     let space: WikiSpace
 
     var body: some View {
-        if let rewrite = card.rewrite, let line = WikiChatLogic.updatedPill(rewrite.card) {
+        if let rewrite = card.rewrite, let line = WikiChatLogic.updatedPill(rewrite.card, l10n: l10n) {
             HStack(spacing: 10) {
                 Button {
                     chat.open(chat: card.sessionId, spaceID: space.id, card: card.id)
@@ -298,7 +300,7 @@ struct WikiChatUpdatedPill: View {
                 }
                 .buttonStyle(.plain)
                 if let target = WikiChatSeeChanges.of(card, spaceID: space.id) {
-                    Button(WikiChatCopy.actionSeeChanges) {
+                    Button(WikiChatCopy.actionSeeChanges(l10n)) {
                         chat.seeChanges = target
                     }
                     .buttonStyle(.plain)
@@ -385,18 +387,18 @@ struct WikiChatPanel: View {
         }
         .alert(chat.refusal ?? "", isPresented: Binding(get: { chat.refusal != nil && chat.presented },
                                                         set: { if !$0 { chat.refusal = nil } })) {
-            Button("OK", role: .cancel) { chat.refusal = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { chat.refusal = nil }
         }
     }
 
     private var title: String {
-        if chat.history != nil { return WikiChatCopy.historyTitle }
+        if chat.history != nil { return WikiChatCopy.historyTitle(l10n) }
         guard chat.chat != WikiChatLogic.newChat else {
-            return chat.origin == .scheduled ? l10n.t(ScheduledChatCopy.title) : WikiChatCopy.newChat
+            return chat.origin == .scheduled ? l10n.t(ScheduledChatCopy.title) : WikiChatCopy.newChat(l10n)
         }
         let row = chat.openChatRow?.title
         let session = model.session(id: chat.chat)?.title
-        return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat
+        return [session, row].compactMap { $0 }.first { !$0.isEmpty } ?? WikiChatCopy.newChat(l10n)
     }
 
     /// Clearance under the sheet's drag indicator while collapsed; tapping expands the sheet to reveal the header.
@@ -410,7 +412,7 @@ struct WikiChatPanel: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Expand chat")
+        .accessibilityLabel(l10n.t(OrbitL10n.Wiki.chatExpand))
         .accessibilityIdentifier("chat-sheet-expand")
     }
 
@@ -419,14 +421,14 @@ struct WikiChatPanel: View {
             if compact { historyMenu } else { historyTitle }
             Spacer(minLength: 8)
             if compact {
-                headButton("square.and.pencil", WikiChatCopy.newChat,
+                headButton("square.and.pencil", WikiChatCopy.newChat(l10n),
                            disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {
                     chat.newChat()
                 }
             } else {
-                headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
+                headButton("plus", WikiChatCopy.newChat(l10n)) { chat.newChat() }
             }
-            headButton("arrow.right", WikiChatCopy.openSession,
+            headButton("arrow.right", WikiChatCopy.openSession(l10n),
                        disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
                 // The full session page, where #-references, model switching and slash commands are (design §4.1).
                 let session = chat.chat
@@ -438,7 +440,7 @@ struct WikiChatPanel: View {
                 }
             }
             // ✕ is the owner saying no: the page no longer opens with the panel until the Chat button opens it.
-            headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
+            headButton("xmark", WikiChatCopy.close(l10n)) { chat.closeByOwner() }
         }
         // The web's `.wk-chat-head`: 9 above and below, 14 in on the left, 10 on the right.
         .padding(.leading, wide ? 14 : 16)
@@ -481,7 +483,7 @@ struct WikiChatPanel: View {
     private var historyMenu: some View {
             OrbitMenu(align: .leading, minWidth: 240) {
                 OrbitMenuSection {
-                    OrbitMenuAction(WikiChatCopy.newChat, systemImage: "plus") {
+                    OrbitMenuAction(WikiChatCopy.newChat(l10n), systemImage: "plus") {
                         chat.newChat()
                     }
                 }
@@ -491,7 +493,7 @@ struct WikiChatPanel: View {
                         OrbitMenuAction(chat.copy.noHistory, disabled: true) {}
                     } else {
                         for row in rows {
-                            let label = row.title.isEmpty ? WikiChatCopy.newChat : row.title
+                            let label = row.title.isEmpty ? WikiChatCopy.newChat(l10n) : row.title
                             OrbitMenuAction(
                                 label,
                                 trailing: row.needsYou > 0 ? .text("\(row.needsYou)", tone: .warning) : nil
@@ -565,6 +567,7 @@ private struct WikiChatHeadIcon: View {
 /// holds the session list's Rename…, Open as a full session, Complete and Move to Trash, through the same doors, with
 /// Undo; Trash itself stays the session list's.
 struct WikiChatHistoryList: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
 
@@ -582,9 +585,9 @@ struct WikiChatHistoryList: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField(WikiChatCopy.search, text: $words)
+                TextField(WikiChatCopy.search(l10n), text: $words)
                     .textFieldStyle(.plain)
-                    .accessibilityLabel(WikiChatCopy.search)
+                    .accessibilityLabel(WikiChatCopy.search(l10n))
                     .onChange(of: words) { _, value in chat.searchHistory(value) }
             }
             .padding(.horizontal, 10)
@@ -596,13 +599,13 @@ struct WikiChatHistoryList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if read.loaded && read.rows.isEmpty {
-                        Text(searching ? WikiChatCopy.noMatch : chat.copy.noHistory)
+                        Text(searching ? WikiChatCopy.noMatch(l10n) : chat.copy.noHistory)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .padding(8)
                     }
                     if !groups.open.isEmpty {
-                        groupHeader(WikiChatCopy.groupOpen, count: groups.open.count)
+                        groupHeader(WikiChatCopy.groupOpen(l10n), count: groups.open.count)
                         ForEach(groups.open) { row in rowView(row) }
                     }
                     if !groups.completed.isEmpty {
@@ -611,7 +614,7 @@ struct WikiChatHistoryList: View {
                             completedOpen.toggle()
                         } label: {
                             HStack {
-                                groupHeader(WikiChatCopy.groupCompleted, count: groups.completed.count)
+                                groupHeader(WikiChatCopy.groupCompleted(l10n), count: groups.completed.count)
                                 Spacer()
                                 Image(systemName: shown ? "chevron.down" : "chevron.right")
                                     .font(.orbitMeta.weight(.semibold))
@@ -628,7 +631,7 @@ struct WikiChatHistoryList: View {
                         }
                     }
                     if read.more {
-                        Button(WikiChatCopy.showMore) { chat.moreHistory() }
+                        Button(WikiChatCopy.showMore(l10n)) { chat.moreHistory() }
                             .buttonStyle(.plain)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.accentColor)
@@ -636,7 +639,7 @@ struct WikiChatHistoryList: View {
                             .padding(.horizontal, 8)
                             .padding(.top, 8)
                     }
-                    Text(WikiChatCopy.trashNote)
+                    Text(WikiChatCopy.trashNote(l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -647,10 +650,10 @@ struct WikiChatHistoryList: View {
                 .padding(.horizontal, 8)
             }
         }
-        .alert(WikiChatCopy.rename, isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField(WikiChatCopy.renameField, text: $newTitle)
-            Button(WikiChatCopy.cancel, role: .cancel) { renaming = nil }
-            Button("Save") {
+        .alert(WikiChatCopy.rename(l10n), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(WikiChatCopy.renameField(l10n), text: $newTitle)
+            Button(WikiChatCopy.cancel(l10n), role: .cancel) { renaming = nil }
+            Button(l10n.t(OrbitL10n.Common.save)) {
                 if let row = renaming { rename(row, to: newTitle) }
                 renaming = nil
             }
@@ -673,8 +676,8 @@ struct WikiChatHistoryList: View {
 
     private func rowView(_ row: WikiChatRow) -> some View {
         let current = PublicID.storageKey(row.sessionId) == PublicID.storageKey(chat.chat)
-        let line = WikiChatLogic.historyLine(row, now: Date())
-        let name = row.title.isEmpty ? WikiChatCopy.newChat : row.title
+        let line = WikiChatLogic.historyLine(row, now: Date(), l10n: l10n)
+        let name = row.title.isEmpty ? WikiChatCopy.newChat(l10n) : row.title
         return HStack(spacing: 6) {
             Button {
                 chat.pick(chat: row.sessionId)
@@ -700,22 +703,22 @@ struct WikiChatHistoryList: View {
             .accessibilityAddTraits(current ? .isSelected : [])
             OrbitMenu(align: .trailing, minWidth: 190) {
                 OrbitMenuSection {
-                    OrbitMenuAction(WikiChatCopy.rename, systemImage: "pencil") {
+                    OrbitMenuAction(WikiChatCopy.rename(l10n), systemImage: "pencil") {
                         newTitle = row.title
                         renaming = row
                     }
-                    OrbitMenuAction(WikiChatCopy.openSession, systemImage: "arrow.up.right") {
+                    OrbitMenuAction(WikiChatCopy.openSession(l10n), systemImage: "arrow.up.right") {
                         chat.close()
                         model.route(to: .session(row.sessionId))
                     }
                     if !row.completed {
-                        OrbitMenuAction(WikiChatCopy.complete, systemImage: "checkmark.circle") {
+                        OrbitMenuAction(WikiChatCopy.complete(l10n), systemImage: "checkmark.circle") {
                             complete(row)
                         }
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction(WikiChatCopy.moveToTrash, systemImage: "trash", role: .destructive) {
+                    OrbitMenuAction(WikiChatCopy.moveToTrash(l10n), systemImage: "trash", role: .destructive) {
                         trash(row)
                     }
                 }
@@ -731,7 +734,7 @@ struct WikiChatHistoryList: View {
                     .contentShape(Rectangle())
                 #endif
             }
-            .accessibilityLabel("\(WikiChatCopy.rowActions): \(name)")
+            .accessibilityLabel("\(WikiChatCopy.rowActions(l10n)): \(name)")
         }
         .padding(.leading, 8)
         .padding(.trailing, 4)
@@ -742,19 +745,19 @@ struct WikiChatHistoryList: View {
 
     @ViewBuilder
     private func actions(_ row: WikiChatRow) -> some View {
-        Button(WikiChatCopy.rename) {
+        Button(WikiChatCopy.rename(l10n)) {
             newTitle = row.title
             renaming = row
         }
-        Button(WikiChatCopy.openSession) {
+        Button(WikiChatCopy.openSession(l10n)) {
             chat.close()
             model.route(to: .session(row.sessionId))
         }
         if !row.completed {
-            Button(WikiChatCopy.complete) { complete(row) }
+            Button(WikiChatCopy.complete(l10n)) { complete(row) }
         }
         Divider()
-        Button(WikiChatCopy.moveToTrash, role: .destructive) { trash(row) }
+        Button(WikiChatCopy.moveToTrash(l10n), role: .destructive) { trash(row) }
     }
 
     private func rename(_ row: WikiChatRow, to title: String) {
@@ -794,7 +797,7 @@ struct WikiChatHistoryList: View {
     }
 
     private func failed(_ error: Error) {
-        model.showToast(WikiChatCopy.actionFailed, detail: error.localizedDescription, tone: .error)
+        model.showToast(WikiChatCopy.actionFailed(l10n), detail: error.localizedDescription, tone: .error)
     }
 }
 
@@ -802,6 +805,7 @@ struct WikiChatHistoryList: View {
 /// gone once the first message makes the chat (board 43 ②) — the empty panel's two sentences, and the composer whose
 /// first message makes the chat.
 private struct WikiChatNewBody: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let chat: WikiChatModel
     let scope: String
@@ -817,7 +821,7 @@ private struct WikiChatNewBody: View {
                 // A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18).
                 if chat.origin != .wiki { runsInLine(workspace, choices: choices) }
                 if !workspace.online, let machine = workspace.runner {
-                    note(WikiChatCopy.offline(machine))
+                    note(WikiChatCopy.offline(machine, l10n: l10n))
                 }
             default:
                 EmptyView()
@@ -879,7 +883,7 @@ private struct WikiChatNewBody: View {
         let row = app.agents?.agent(workspace.id)
         let nameAlone = (row?.machines?.count ?? 0) > 1 || row?.hasNoMachines == true
         return HStack(spacing: runsInGap) {
-            Text(WikiChatCopy.runsIn)
+            Text(WikiChatCopy.runsIn(l10n))
                 .foregroundStyle(runsInKey)
             OrbitMenu(align: .leading, minWidth: 200) {
                 for choice in choices {
@@ -909,7 +913,7 @@ private struct WikiChatNewBody: View {
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
                 #endif
             }
-            .accessibilityLabel(WikiChatCopy.workspace)
+            .accessibilityLabel(WikiChatCopy.workspace(l10n))
             Spacer(minLength: 0)
         }
         .font(.orbitLabel)
@@ -1021,6 +1025,7 @@ private struct WikiChatOfflineNote: View {
 /// A chat that runs: its conversation — the session page's transcript, the cards in it — and the session page's
 /// composer over the session's own console. No workspace is shown, as on the session page (board 43 ④ ⑤).
 private struct WikiChatRunningBody: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
     let sessionID: String
@@ -1029,7 +1034,7 @@ private struct WikiChatRunningBody: View {
         let console = model.consoleRegistry?.peek(sessionID)
         VStack(spacing: 0) {
             if !waking, let machine = offlineMachine {
-                WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
+                WikiChatOfflineNote(text: WikiChatCopy.offline(machine, l10n: l10n))
             }
             if let console {
                 // The session page's own transcript, its surroundings the session page's too: `transcriptHost`, outermost.
@@ -1044,9 +1049,9 @@ private struct WikiChatRunningBody: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(DriveChatCopy.waking).fontWeight(.semibold)
+                            Text(DriveChatCopy.waking(l10n)).fontWeight(.semibold)
                         }
-                        Text(DriveChatCopy.queued).foregroundStyle(.secondary)
+                        Text(DriveChatCopy.queued(l10n)).foregroundStyle(.secondary)
                     }
                     .font(.orbitSubtext)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1095,8 +1100,8 @@ private struct WikiChatRunningBody: View {
     /// retried. Nil until its record is read.
     private func endedLine(_ console: ConsoleModel) -> String? {
         let trashed = session?.deletedAt != nil || console.worktree.detail?.lifecycleState == .trash
-        guard let session else { return trashed ? WikiChatCopy.trashed : nil }
-        return WikiChatLogic.endedLine(trashed: trashed, status: session.effectiveRunStatus, retryPending: session.retryPending())
+        guard let session else { return trashed ? WikiChatCopy.trashed(l10n) : nil }
+        return WikiChatLogic.endedLine(trashed: trashed, status: session.effectiveRunStatus, retryPending: session.retryPending(), l10n: l10n)
     }
 
     /// A runner's entry in one of the workspaces' runner maps, whichever spelling of its id the map keeps.
@@ -1114,6 +1119,7 @@ private struct WikiChatRunningBody: View {
 
 /// The composer's place once its chat takes no more messages: why, and a new chat.
 private struct WikiChatEndedLine: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.wikiChatWide) private var wide
     let text: String
     let newChat: () -> Void
@@ -1136,7 +1142,7 @@ private struct WikiChatEndedLine: View {
                 Button(action: newChat) {
                     HStack(spacing: 5) {
                         Image(systemName: "plus")
-                        Text(WikiChatCopy.newChat)
+                        Text(WikiChatCopy.newChat(l10n))
                     }
                     .font(Self.noteFont)
                     .foregroundStyle(WikiChatInk.text1)
@@ -1167,7 +1173,7 @@ private struct WikiChatEndedLine: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button(action: newChat) {
-                    Label(WikiChatCopy.newChat, systemImage: "plus")
+                    Label(WikiChatCopy.newChat(l10n), systemImage: "plus")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -1189,6 +1195,7 @@ private struct WikiChatEndedLine: View {
 /// The page and the selection lead its attachment row, each with its cross: what they show is what the message sends,
 /// beside the words (`ConsoleModel.wikiChat`), and they go once the server took it.
 struct WikiChatComposer: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.wikiChatWide) private var wide
     let chat: WikiChatModel
@@ -1223,7 +1230,7 @@ struct WikiChatComposer: View {
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
                              ? nil : AnyView(WikiChatChips(chat: chat)),
                          machinePicker: machinePill)
-            if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
+            if drive, let scope = DriveChatLogic.scopeLine(chat.attachments, l10n: l10n) {
                 Label(scope, systemImage: "folder")
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
@@ -1317,6 +1324,7 @@ struct WikiChatNewComposer: View {
 /// The page and the selection, the first chips of the composer's attachment row (board 43 ②: drawn as its file chips
 /// are), each with its cross.
 private struct WikiChatChips: View {
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -1345,7 +1353,7 @@ private struct WikiChatChips: View {
     /// `Nightly dependency audit ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
     private func scheduleRowChip(_ files: WikiChatLogic.Files) -> some View {
         let label = files.names.first ?? ""
-        return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {
+        return chip(remove: WikiChatCopy.remove(label, l10n: l10n), cross: { chat.crossFiles() }) {
             HStack(spacing: 4) {
                 Image(systemName: "calendar").font(.orbitMeta)
                 Text(label).lineLimit(1).truncationMode(.middle)
@@ -1356,7 +1364,7 @@ private struct WikiChatChips: View {
     }
 
     private func pageChip(_ page: WikiChatLogic.Page) -> some View {
-        chip(remove: WikiChatCopy.remove(page.label), cross: { chat.crossPage() }) {
+        chip(remove: WikiChatCopy.remove(page.label, l10n: l10n), cross: { chat.crossPage() }) {
             HStack(spacing: 4) {
                 Image(systemName: { if case .folder = page { return "folder" } else { return "book" } }())
                     .font(.orbitMeta)
@@ -1368,7 +1376,7 @@ private struct WikiChatChips: View {
     }
 
     private func quoteChip(_ quote: WikiChatLogic.Quote) -> some View {
-        chip(remove: WikiChatCopy.remove(quote.first), cross: { chat.crossQuote() }) {
+        chip(remove: WikiChatCopy.remove(quote.first, l10n: l10n), cross: { chat.crossQuote() }) {
             HStack(spacing: 5) {
                 Rectangle()
                     .fill(Color.orange)
@@ -1376,13 +1384,13 @@ private struct WikiChatChips: View {
                 Text(quote.first)
                     .lineLimit(1)
                     .frame(maxWidth: 120, alignment: .leading)
-                Text(WikiChatLogic.quoteCounts(sentences: quote.sentenceIds.count, sources: narrow ? 0 : quote.sources))
+                Text(WikiChatLogic.quoteCounts(sentences: quote.sentenceIds.count, sources: narrow ? 0 : quote.sources, l10n: l10n))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
             }
         }
-        .help(quote.selected > quote.sentenceIds.count ? WikiChatCopy.capped(quote.selected) : "")
+        .help(quote.selected > quote.sentenceIds.count ? WikiChatCopy.capped(quote.selected, l10n: l10n) : "")
         .accessibilityIdentifier("wiki-chat-quote-chip")
     }
 
@@ -1411,6 +1419,7 @@ private struct WikiChatChips: View {
 /// Ask on a paragraph: its sentences, one row each, a tap picking or unpicking it — at least one — and Ask, which puts
 /// them into the composer as the quote. Drawn in the panel, over its chat, so the phone's one sheet stays the chat's.
 struct WikiChatAskSheet: View {
+    @Environment(\.l10n) private var l10n
     let request: WikiChatAskRequest
     let chat: WikiChatModel
 
@@ -1423,12 +1432,12 @@ struct WikiChatAskSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Cancel") { chat.asking = nil }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { chat.asking = nil }
                 Spacer()
-                Text(WikiChatCopy.ask)
+                Text(WikiChatCopy.ask(l10n))
                     .font(.headline)
                 Spacer()
-                Button(WikiChatCopy.ask) {
+                Button(WikiChatCopy.ask(l10n)) {
                     if let quote { chat.quote(quote) }
                 }
                 .fontWeight(.semibold)
@@ -1443,10 +1452,10 @@ struct WikiChatAskSheet: View {
                         row(sentence)
                     }
                 } header: {
-                    Text("\(request.place) · \(WikiChatCopy.pickSentences)")
+                    Text("\(request.place) · \(WikiChatCopy.pickSentences(l10n))")
                 } footer: {
                     if let quote {
-                        Text(WikiChatLogic.quoteCounts(sentences: quote.sentenceIds.count, sources: quote.sources))
+                        Text(WikiChatLogic.quoteCounts(sentences: quote.sentenceIds.count, sources: quote.sources, l10n: l10n))
                     }
                 }
             }
@@ -1485,6 +1494,7 @@ struct WikiChatAskSheet: View {
 
 /// Where a card's presses go, decided by the page around it: the panel folds a phone's sheet before another page.
 struct WikiDraftCardSlot: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.inWikiChatPanel) private var inPanel
     let draftID: String
@@ -1507,7 +1517,7 @@ struct WikiDraftCardSlot: View {
                 .onChange(of: card.rewrite?.result) { _, _ in if inPanel && chat.presented { chat.markSeen(card) } }
             } else if model.wikiChat?.isUnread(draftID) == true {
                 // The call stands; its card cannot be read now.
-                Text(WikiChatCopy.cardUnread)
+                Text(WikiChatCopy.cardUnread(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1548,7 +1558,7 @@ struct WikiDraftCardSlot: View {
         case .redo:
             // The owner's next message, as the design writes it: the agent drafts again (design §7.3).
             if let console = model.consoleRegistry?.peek(card.sessionId) {
-                Task { await console.send(overrideText: WikiChatCopy.cardRedoMessage, queueForNextTurn: true) }
+                Task { await console.send(overrideText: WikiChatCopy.cardRedoMessage(l10n), queueForNextTurn: true) }
             }
         case .seeChanges:
             // Each section the rewrite wrote or read the same; opening it marks the rewrite seen.
@@ -1612,6 +1622,7 @@ enum WikiDraftCardTarget: Equatable {
 /// it rewrites and the entries it may duplicate; then its buttons, a draft's own press full width on top; what a press
 /// that did not go said; and, once applied, the line its rewrite reads with Settings, Try again or See changes.
 struct WikiDraftCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiChatDraftView
     var busy = false
     var focused = false
@@ -1623,8 +1634,8 @@ struct WikiDraftCardView: View {
     private var isOpen: Bool { card.state == .draft || card.state == .changed }
 
     var body: some View {
-        let look = WikiChatLogic.cardLook(card)
-        let face = WikiChatLogic.cardFace(card)
+        let look = WikiChatLogic.cardLook(card, l10n: l10n)
+        let face = WikiChatLogic.cardFace(card, l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 stateLine(look)
@@ -1643,7 +1654,7 @@ struct WikiDraftCardView: View {
                     }
                 }
                 if card.tainted {
-                    (Text(WikiChatCopy.cardWeb).bold() + Text(" · " + WikiChatCopy.cardWebNote))
+                    (Text(WikiChatCopy.cardWeb(l10n)).bold() + Text(" · " + WikiChatCopy.cardWebNote(l10n)))
                         .font(.orbitLabel)
                         .foregroundStyle(Color.orange)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1674,7 +1685,7 @@ struct WikiDraftCardView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(focused ? Color.accentColor : Color.secondary.opacity(0.28), lineWidth: focused ? 1.5 : 1)
             }
-            if let result = WikiChatLogic.resultLook(card) {
+            if let result = WikiChatLogic.resultLook(card, l10n: l10n) {
                 resultLine(result, actions: look.rewriteActions)
             }
         }
@@ -1728,7 +1739,7 @@ struct WikiDraftCardView: View {
                 }
                 if !face.sources.isEmpty {
                     GridRow {
-                        label(WikiChatCopy.cardSources)
+                        label(WikiChatCopy.cardSources(l10n))
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(face.sources, id: \.self) { line in
                                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1745,7 +1756,7 @@ struct WikiDraftCardView: View {
                 }
                 if !card.rewrites.isEmpty {
                     GridRow {
-                        label(WikiChatCopy.cardRewrites)
+                        label(WikiChatCopy.cardRewrites(l10n))
                         // A link each section; a plan card's rebuild over several documents, a link each document (C17).
                         links(WikiChatLogic.rewriteLinks(kind: card.kind, rewrites: card.rewrites)
                             .map { ($0.label, WikiDraftCardTarget.section(doc: $0.doc, key: $0.key)) })
@@ -1754,7 +1765,7 @@ struct WikiDraftCardView: View {
                 }
                 if !similar.isEmpty {
                     GridRow {
-                        label(WikiChatCopy.similar)
+                        label(WikiChatCopy.similar(l10n))
                         links(similar.map { ($0.title ?? $0.id, WikiDraftCardTarget.entry($0.id)) })
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1803,7 +1814,7 @@ struct WikiDraftCardView: View {
         VStack(spacing: 8) {
             if let primary {
                 Button { act(primary) } label: {
-                    Text(WikiChatCopy.action(primary))
+                    Text(WikiChatCopy.action(primary, l10n: l10n))
                         .frame(maxWidth: .infinity, minHeight: 30)
                 }
                 .buttonStyle(.borderedProminent)
@@ -1813,7 +1824,7 @@ struct WikiDraftCardView: View {
                 HStack(spacing: 8) {
                     ForEach(rest, id: \.self) { action in
                         Button { act(action) } label: {
-                            Text(WikiChatCopy.action(action))
+                            Text(WikiChatCopy.action(action, l10n: l10n))
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, minHeight: 30)
                         }
@@ -1837,14 +1848,14 @@ struct WikiDraftCardView: View {
             Spacer(minLength: 0)
             ForEach(actions, id: \.self) { action in
                 if action == .seeChanges {
-                    Button(WikiChatCopy.action(action)) { act(action) }
+                    Button(WikiChatCopy.action(action, l10n: l10n)) { act(action) }
                         .buttonStyle(.plain)
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .fixedSize()
                         .accessibilityIdentifier("wiki-chat-card-\(action.rawValue)")
                 } else {
-                    Button(WikiChatCopy.action(action)) { act(action) }
+                    Button(WikiChatCopy.action(action, l10n: l10n)) { act(action) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .fixedSize()
@@ -1874,6 +1885,7 @@ struct WikiDraftCardView: View {
 /// supersede and amend the card holds, applied as Review's Edit in one press. Only what changed is sent; with nothing
 /// changed Apply waits, since that would be Apply. A refusal stays here, with the text it is about.
 struct WikiDraftEditForm: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiChatDraftView
     /// The answer: nil once it landed and the form can close, else the refusal, which stays here.
     let submit: ([WikiChatEditRequest.Op]) async -> String?
@@ -1891,14 +1903,14 @@ struct WikiDraftEditForm: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(WikiChatCopy.editNote)
+                    Text(WikiChatCopy.editNote(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(editable) { op in
                     Section {
-                        TextField(WikiChatCopy.editTitleField, text: binding(op.seq, \.title))
-                        TextField(WikiChatCopy.editLine, text: binding(op.seq, \.summary), axis: .vertical)
+                        TextField(WikiChatCopy.editTitleField(l10n), text: binding(op.seq, \.title))
+                        TextField(WikiChatCopy.editLine(l10n), text: binding(op.seq, \.summary), axis: .vertical)
                             .lineLimit(2...5)
                     }
                 }
@@ -1906,16 +1918,16 @@ struct WikiDraftEditForm: View {
                     Section { Text(refusal).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle(WikiChatCopy.editTitle)
+            .navigationTitle(WikiChatCopy.editTitle(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiChatCopy.cancel) { dismiss() }
+                    Button(WikiChatCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiChatCopy.actionApply) {
+                    Button(WikiChatCopy.actionApply(l10n)) {
                         saving = true
                         let ops = edits
                         Task {
@@ -1946,6 +1958,7 @@ struct WikiDraftEditForm: View {
 /// with up to four versions before it folded under Earlier changes. The comparison is the server's. Opening it marks
 /// the card's rewrite seen.
 struct WikiSeeChangesSheet: View {
+    @Environment(\.l10n) private var l10n
     let target: WikiChatSeeChanges
     let chat: WikiChatModel
 
@@ -1964,13 +1977,13 @@ struct WikiSeeChangesSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle(target.sections.count == 1
-                             ? WikiChatCopy.seeChangesTitle(target.sections[0].place) : WikiChatCopy.actionSeeChanges)
+                             ? WikiChatCopy.seeChangesTitle(target.sections[0].place, l10n: l10n) : WikiChatCopy.actionSeeChanges(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
         }
@@ -1983,6 +1996,7 @@ struct WikiSeeChangesSheet: View {
 
 /// One section of See changes: the write it opens on, or why there is nothing to read.
 private struct WikiSeeChangesSection: View {
+    @Environment(\.l10n) private var l10n
     let spaceID: String
     let section: WikiChatSeeChanges.Section
     let chat: WikiChatModel
@@ -2001,23 +2015,23 @@ private struct WikiSeeChangesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if titled {
-                Text(WikiChatCopy.seeChangesTitle(section.place))
+                Text(WikiChatCopy.seeChangesTitle(section.place, l10n: l10n))
                     .font(.orbitSubtext.weight(.semibold))
             }
             switch read {
             case .same:
-                nothing(WikiChatCopy.seeChangesSame)
+                nothing(WikiChatCopy.seeChangesSame(l10n))
             case .failed:
-                nothing(WikiChatCopy.seeChangesFailed)
+                nothing(WikiChatCopy.seeChangesFailed(l10n))
             case .loading:
                 ProgressView().frame(maxWidth: .infinity)
             case .none:
-                nothing(WikiChatCopy.seeChangesNone)
+                nothing(WikiChatCopy.seeChangesNone(l10n))
             case .shown(let current, let earlier):
                 WikiSeeChangesVersion(version: current)
                 if !earlier.isEmpty {
                     Button { older.toggle() } label: {
-                        Label(WikiChatCopy.earlierChanges(earlier.count), systemImage: older ? "chevron.down" : "chevron.right")
+                        Label(WikiChatCopy.earlierChanges(earlier.count, l10n: l10n), systemImage: older ? "chevron.down" : "chevron.right")
                     }
                     .buttonStyle(.plain)
                     .font(.orbitLabel)
@@ -2044,18 +2058,19 @@ private struct WikiSeeChangesSection: View {
 
 /// One kept write: why, how many sentences and when, then the rows it changed.
 private struct WikiSeeChangesVersion: View {
+    @Environment(\.l10n) private var l10n
     let version: WikiDocSectionVersion
     var earlier = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiChatLogic.seeChangesCause(version))
+            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(earlier ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             let rows = WikiChatLogic.changedRows(version.rows)
             if rows.isEmpty {
-                Text(WikiChatCopy.seeChangesSame)
+                Text(WikiChatCopy.seeChangesSame(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             } else {

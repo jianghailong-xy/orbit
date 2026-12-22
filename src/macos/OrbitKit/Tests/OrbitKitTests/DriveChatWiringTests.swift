@@ -52,7 +52,7 @@ final class DriveChatWiringTests: XCTestCase {
     /// read again when Drive changes, and streaming while its panel shows.
     func testTheDriveChatIsTheWikiChatsModelDockedOnDrive() throws {
         let model = code(try source("AppModel.swift"))
-        XCTAssertTrue(model.contains("driveChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)"))
+        XCTAssertTrue(model.contains("let driveChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)"))
         let drive = try slice(model, from: "whenSeen(\"drive\") {", to: "case .wiki:")
         XCTAssertTrue(drive.contains("$0.driveChat?.nudge()"), "a Drive write reads the cards and the marks again")
         XCTAssertTrue(model.contains(": selectedSection == .drive ? driveChat?.focusedSessionID : nil)"),

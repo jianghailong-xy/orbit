@@ -1300,7 +1300,7 @@ function PlanRedraftModal({
       setWords('');
       onClose();
     } catch (error) {
-      message.error(currentTranslator().t('wiki.planRedraftFailed'), error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planRedraftWriteFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   return (

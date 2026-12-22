@@ -16,88 +16,162 @@ import Foundation
 
 /// Every sentence the plan pages say. The web's constant each one mirrors is named beside it.
 public enum WikiPlanCopy {
-    public static let title = "Plan"                                        // WIKI_PLAN_TITLE
-    public static let redraft = "Redraft…"                                  // WIKI_PLAN_REDRAFT
-    public static let confirm = "Confirm plan"                              // WIKI_PLAN_CONFIRM
-    public static let draft = "Draft plan"                                  // WIKI_PLAN_DRAFT
-    public static let open = "Open plan"                                    // WIKI_PLAN_OPEN
-    public static let edit = "Edit"                                         // WIKI_PLAN_EDIT
-    public static let accept = "Accept"                                     // WIKI_PLAN_ACCEPT
-    public static let reject = "Reject"                                     // WIKI_PLAN_REJECT
-    public static let cancel = "Cancel"                                     // WIKI_PLAN_CANCEL
-    public static let viewRun = "View run"                                  // WIKI_PLAN_VIEW_RUN
-    public static let setUp = "Set up maintenance"                          // WIKI_PLAN_SET_UP
-    public static let viewRunners = "View runners"                          // WIKI_PLAN_VIEW_RUNNERS
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.directoryPlan) }                  // WIKI_PLAN_TITLE
+    public static var title: String { title(OrbitL10n(.en)) }
+    public static func redraft(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraft) }                  // WIKI_PLAN_REDRAFT
+    public static var redraft: String { redraft(OrbitL10n(.en)) }
+    public static func confirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planConfirm) }                  // WIKI_PLAN_CONFIRM
+    public static var confirm: String { confirm(OrbitL10n(.en)) }
+    public static func draft(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDraft) }                      // WIKI_PLAN_DRAFT
+    public static var draft: String { draft(OrbitL10n(.en)) }
+    public static func open(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planOpen) }                        // WIKI_PLAN_OPEN
+    public static var open: String { open(OrbitL10n(.en)) }
+    public static func edit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEdit) }                        // WIKI_PLAN_EDIT
+    public static var edit: String { edit(OrbitL10n(.en)) }
+    public static func accept(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planAccept) }                    // WIKI_PLAN_ACCEPT
+    public static var accept: String { accept(OrbitL10n(.en)) }
+    public static func reject(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planReject) }                    // WIKI_PLAN_REJECT
+    public static var reject: String { reject(OrbitL10n(.en)) }
+    public static func cancel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.cancel) }                        // WIKI_PLAN_CANCEL
+    public static var cancel: String { cancel(OrbitL10n(.en)) }
+    public static func viewRun(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planViewRun) }                  // WIKI_PLAN_VIEW_RUN
+    public static var viewRun: String { viewRun(OrbitL10n(.en)) }
+    public static func setUp(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSetUp) }                      // WIKI_PLAN_SET_UP
+    public static var setUp: String { setUp(OrbitL10n(.en)) }
+    public static func viewRunners(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planViewRunners) }          // WIKI_PLAN_VIEW_RUNNERS
+    public static var viewRunners: String { viewRunners(OrbitL10n(.en)) }
     /// The empty page (mock 22 ①).
-    public static let none = "This space has no plan yet"                   // WIKI_PLAN_NONE
-    public static let emptyTitle = "No plan yet"                            // WIKI_PLAN_EMPTY_TITLE
-    public static let documents = "Documents"                               // WIKI_PLAN_DOCUMENTS
-    public static let inForce = "the plan in force"                         // WIKI_PLAN_IN_FORCE
+    public static func none(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planNone) }                        // WIKI_PLAN_NONE
+    public static var none: String { none(OrbitL10n(.en)) }
+    public static func emptyTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEmptyTitle) }            // WIKI_PLAN_EMPTY_TITLE
+    public static var emptyTitle: String { emptyTitle(OrbitL10n(.en)) }
+    public static func documents(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDocuments) }              // WIKI_PLAN_DOCUMENTS
+    public static var documents: String { documents(OrbitL10n(.en)) }
+    public static func inForce(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planInForce) }                  // WIKI_PLAN_IN_FORCE
+    public static var inForce: String { inForce(OrbitL10n(.en)) }
     /// The job's card (mock 22 ⑩).
-    public static let queued = "Queued"                                     // WIKI_PLAN_QUEUED
-    public static let drafting = "Drafting"                                 // WIKI_PLAN_DRAFTING
-    public static let held = "Held"                                         // WIKI_PLAN_HELD
-    public static let ready = "Ready for review"                            // WIKI_PLAN_READY
-    public static let passed = "Passed the plan check"                      // WIKI_PLAN_PASSED
-    public static let writing = "Writing documents"                         // WIKI_PLAN_WRITING
-    public static let writingNow = "Writing now:"                           // WIKI_PLAN_WRITING_NOW
-    public static let jobFailed = "The draft didn’t finish"                 // WIKI_PLAN_JOB_FAILED
-    public static let redraftFailed = "The redraft didn’t finish"           // WIKI_PLAN_REDRAFT_FAILED
-    public static let buildFailed = "Writing documents didn’t finish"       // WIKI_PLAN_BUILD_FAILED
-    public static let queuedText = "starts after the Wiki maintenance run that’s going now"   // WIKI_PLAN_QUEUED_TEXT
-    public static let writingSoon = "waiting for its run to start"         // WIKI_PLAN_WRITING_SOON
+    public static func queued(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planQueued) }                    // WIKI_PLAN_QUEUED
+    public static var queued: String { queued(OrbitL10n(.en)) }
+    public static func drafting(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDrafting) }                // WIKI_PLAN_DRAFTING
+    public static var drafting: String { drafting(OrbitL10n(.en)) }
+    public static func held(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planHeld) }                        // WIKI_PLAN_HELD
+    public static var held: String { held(OrbitL10n(.en)) }
+    public static func ready(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planReady) }                      // WIKI_PLAN_READY
+    public static var ready: String { ready(OrbitL10n(.en)) }
+    public static func passed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planPassed) }                    // WIKI_PLAN_PASSED
+    public static var passed: String { passed(OrbitL10n(.en)) }
+    public static func writing(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planWriting) }                  // WIKI_PLAN_WRITING
+    public static var writing: String { writing(OrbitL10n(.en)) }
+    public static func writingNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planWritingNow) }            // WIKI_PLAN_WRITING_NOW
+    public static var writingNow: String { writingNow(OrbitL10n(.en)) }
+    public static func jobFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planJobFailed) }              // WIKI_PLAN_JOB_FAILED
+    public static var jobFailed: String { jobFailed(OrbitL10n(.en)) }
+    public static func redraftFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftFailed) }      // WIKI_PLAN_REDRAFT_FAILED
+    public static var redraftFailed: String { redraftFailed(OrbitL10n(.en)) }
+    public static func buildFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planBuildFailed) }          // WIKI_PLAN_BUILD_FAILED
+    public static var buildFailed: String { buildFailed(OrbitL10n(.en)) }
+    public static func queuedText(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planQueuedText) }            // WIKI_PLAN_QUEUED_TEXT
+    public static var queuedText: String { queuedText(OrbitL10n(.en)) }
+    public static func writingSoon(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planWritingSoon) }          // WIKI_PLAN_WRITING_SOON
+    public static var writingSoon: String { writingSoon(OrbitL10n(.en)) }
     /// A document's fields (mock 22 ③).
-    public static let question = "Question"                                 // WIKI_PLAN_QUESTION
-    public static let writtenFor = "Written for"                            // WIKI_PLAN_WRITTEN_FOR
-    public static let covers = "Covers"                                     // WIKI_PLAN_COVERS
-    public static let notCovered = "Not covered"                            // WIKI_PLAN_NOT_COVERED
-    public static let length = "Length"                                     // WIKI_PLAN_LENGTH
-    public static let protected = "Protected"                               // WIKI_PLAN_PROTECTED
-    public static let drawsOn = "Draws on"                                  // WIKI_PLAN_DRAWS_ON
-    public static let sections = "Sections"                                 // WIKI_PLAN_SECTIONS
-    public static let protectedNote = "Protected — a redraft keeps it as it is; only you can change it"   // WIKI_PLAN_PROTECTED_NOTE
-    public static let notProtectedNote = "Not protected — a redraft may change it"                        // WIKI_PLAN_NOT_PROTECTED_NOTE
+    public static func question(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.docQuestion) }                 // WIKI_PLAN_QUESTION
+    public static var question: String { question(OrbitL10n(.en)) }
+    public static func writtenFor(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.docWrittenFor) }             // WIKI_PLAN_WRITTEN_FOR
+    public static var writtenFor: String { writtenFor(OrbitL10n(.en)) }
+    public static func covers(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.docCovers) }                     // WIKI_PLAN_COVERS
+    public static var covers: String { covers(OrbitL10n(.en)) }
+    public static func notCovered(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.docNotCovered) }             // WIKI_PLAN_NOT_COVERED
+    public static var notCovered: String { notCovered(OrbitL10n(.en)) }
+    public static func length(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planLength) }                    // WIKI_PLAN_LENGTH
+    public static var length: String { length(OrbitL10n(.en)) }
+    public static func protected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planProtected) }              // WIKI_PLAN_PROTECTED
+    public static var protected: String { protected(OrbitL10n(.en)) }
+    public static func drawsOn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDrawsOn) }                  // WIKI_PLAN_DRAWS_ON
+    public static var drawsOn: String { drawsOn(OrbitL10n(.en)) }
+    public static func sections(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSections) }                // WIKI_PLAN_SECTIONS
+    public static var sections: String { sections(OrbitL10n(.en)) }
+    public static func protectedNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planProtectedNote) }      // WIKI_PLAN_PROTECTED_NOTE
+    public static var protectedNote: String { protectedNote(OrbitL10n(.en)) }
+    public static func notProtectedNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planNotProtectedNote) } // WIKI_PLAN_NOT_PROTECTED_NOTE
+    public static var notProtectedNote: String { notProtectedNote(OrbitL10n(.en)) }
     /// A section's sources (mock 22 ④⑤).
-    public static let sourceDocs = "Design docs"                            // WIKI_PLAN_SOURCE_DOCS
-    public static let sourceCode = "Code"                                   // WIKI_PLAN_SOURCE_CODE
-    public static let sourceContracts = "Contracts"                         // WIKI_PLAN_SOURCE_CONTRACTS
-    public static let sourceSessions = "Where to look for the words"        // WIKI_PLAN_SOURCE_SESSIONS_SHORT
-    public static let sessionProjects = "Projects"                          // WIKI_PLAN_SESSION_PROJECTS
-    public static let sessionTime = "Time"                                  // WIKI_PLAN_SESSION_TIME
-    public static let sessionKeywords = "Keywords"                          // WIKI_PLAN_SESSION_KEYWORDS
-    public static let sessionAnchors = "Anchor paths"                       // WIKI_PLAN_SESSION_ANCHORS
-    public static let sessionKinds = "Entry kinds"                          // WIKI_PLAN_SESSION_KINDS
-    public static let sessionTopics = "Topics"                              // WIKI_PLAN_SESSION_TOPICS
-    public static let sessionEvidence = "Looking for"                       // WIKI_PLAN_SESSION_EVIDENCE
-    public static let found = "✓ found"                                     // WIKI_PLAN_FOUND
-    public static let notFound = "✗ not found"                              // WIKI_PLAN_NOT_FOUND
+    public static func sourceDocs(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSourceDocs) }            // WIKI_PLAN_SOURCE_DOCS
+    public static var sourceDocs: String { sourceDocs(OrbitL10n(.en)) }
+    public static func sourceCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSourceCode) }            // WIKI_PLAN_SOURCE_CODE
+    public static var sourceCode: String { sourceCode(OrbitL10n(.en)) }
+    public static func sourceContracts(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSourceContracts) }  // WIKI_PLAN_SOURCE_CONTRACTS
+    public static var sourceContracts: String { sourceContracts(OrbitL10n(.en)) }
+    public static func sourceSessions(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSourceSessionsShort) } // WIKI_PLAN_SOURCE_SESSIONS_SHORT
+    public static var sourceSessions: String { sourceSessions(OrbitL10n(.en)) }
+    public static func sessionProjects(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionProjects) }  // WIKI_PLAN_SESSION_PROJECTS
+    public static var sessionProjects: String { sessionProjects(OrbitL10n(.en)) }
+    public static func sessionTime(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionTime) }          // WIKI_PLAN_SESSION_TIME
+    public static var sessionTime: String { sessionTime(OrbitL10n(.en)) }
+    public static func sessionKeywords(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionKeywords) }  // WIKI_PLAN_SESSION_KEYWORDS
+    public static var sessionKeywords: String { sessionKeywords(OrbitL10n(.en)) }
+    public static func sessionAnchors(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionAnchors) }    // WIKI_PLAN_SESSION_ANCHORS
+    public static var sessionAnchors: String { sessionAnchors(OrbitL10n(.en)) }
+    public static func sessionKinds(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionKinds) }        // WIKI_PLAN_SESSION_KINDS
+    public static var sessionKinds: String { sessionKinds(OrbitL10n(.en)) }
+    public static func sessionTopics(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionTopics) }      // WIKI_PLAN_SESSION_TOPICS
+    public static var sessionTopics: String { sessionTopics(OrbitL10n(.en)) }
+    public static func sessionEvidence(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSessionEvidence) }  // WIKI_PLAN_SESSION_EVIDENCE
+    public static var sessionEvidence: String { sessionEvidence(OrbitL10n(.en)) }
+    public static func found(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planFound) }                      // WIKI_PLAN_FOUND
+    public static var found: String { found(OrbitL10n(.en)) }
+    public static func notFound(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planNotFound) }                // WIKI_PLAN_NOT_FOUND
+    public static var notFound: String { notFound(OrbitL10n(.en)) }
     /// The changes proposed (mock 22 ⑥⑦).
-    public static let changes = "Changes to review"                         // WIKI_PLAN_CHANGES
-    public static let proposedBy = "Proposed by"                            // WIKI_PLAN_PROPOSED_BY
-    public static let why = "Why"                                           // WIKI_PLAN_WHY
-    public static let change = "Change"                                     // WIKI_PLAN_CHANGE
-    public static let sources = "Sources"                                   // WIKI_PLAN_SOURCES
-    public static let from = "From"                                         // WIKI_PLAN_FROM
-    public static let check = "Check"                                       // WIKI_PLAN_CHECK
-    public static let changeRejected = "Change rejected"                    // WIKI_PLAN_CHANGE_REJECTED
-    public static let redraftAsked = "Redraft asked for — it runs on the server with the System model"   // WIKI_PLAN_REDRAFT_ASKED
-    public static let redraftAlready = "A draft is already on its way"      // WIKI_PLAN_REDRAFT_ALREADY
-    public static let acceptRefused = "This change no longer passes the plan check, so nothing was confirmed:"   // WIKI_PLAN_ACCEPT_REFUSED
+    public static func changes(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planChanges) }                  // WIKI_PLAN_CHANGES
+    public static var changes: String { changes(OrbitL10n(.en)) }
+    public static func proposedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planProposedBy) }            // WIKI_PLAN_PROPOSED_BY
+    public static var proposedBy: String { proposedBy(OrbitL10n(.en)) }
+    public static func why(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planWhy) }                          // WIKI_PLAN_WHY
+    public static var why: String { why(OrbitL10n(.en)) }
+    public static func change(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planChange) }                    // WIKI_PLAN_CHANGE
+    public static var change: String { change(OrbitL10n(.en)) }
+    public static func sources(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSources) }                  // WIKI_PLAN_SOURCES
+    public static var sources: String { sources(OrbitL10n(.en)) }
+    public static func from(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planFrom) }                        // WIKI_PLAN_FROM
+    public static var from: String { from(OrbitL10n(.en)) }
+    public static func check(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planCheck) }                      // WIKI_PLAN_CHECK
+    public static var check: String { check(OrbitL10n(.en)) }
+    public static func changeRejected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planChangeRejected) }    // WIKI_PLAN_CHANGE_REJECTED
+    public static var changeRejected: String { changeRejected(OrbitL10n(.en)) }
+    public static func redraftAsked(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftAsked) }        // WIKI_PLAN_REDRAFT_ASKED
+    public static var redraftAsked: String { redraftAsked(OrbitL10n(.en)) }
+    public static func redraftAlready(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftAlready) }    // WIKI_PLAN_REDRAFT_ALREADY
+    public static var redraftAlready: String { redraftAlready(OrbitL10n(.en)) }
+    public static func acceptRefused(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planAcceptRefused) }      // WIKI_PLAN_ACCEPT_REFUSED
+    public static var acceptRefused: String { acceptRefused(OrbitL10n(.en)) }
     /// Redraft… (mock 22 ⑧).
-    public static let redraftTitle = "Redraft the plan"                     // WIKI_PLAN_REDRAFT_TITLE
-    public static let redraftGo = "Redraft"                                 // WIKI_PLAN_REDRAFT_GO
-    public static let redraftPlaceholder = "What should change: what to merge, add or leave out"   // WIKI_PLAN_REDRAFT_PLACEHOLDER
+    public static func redraftTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftTitle) }        // WIKI_PLAN_REDRAFT_TITLE
+    public static var redraftTitle: String { redraftTitle(OrbitL10n(.en)) }
+    public static func redraftGo(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftGo) }              // WIKI_PLAN_REDRAFT_GO
+    public static var redraftGo: String { redraftGo(OrbitL10n(.en)) }
+    public static func redraftPlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftPlaceholder) } // WIKI_PLAN_REDRAFT_PLACEHOLDER
+    public static var redraftPlaceholder: String { redraftPlaceholder(OrbitL10n(.en)) }
     /// Start over…: the ⋯ menu's item, and its confirmation.
-    public static let more = "More"
-    public static let startOver = "Start over…"                             // WIKI_PLAN_START_OVER
-    public static let startOverTitle = "Start over"                         // WIKI_PLAN_START_OVER_TITLE
-    public static let startOverGo = "Start over"                            // WIKI_PLAN_START_OVER_GO
+    public static func more(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.more) }
+    public static var more: String { more(OrbitL10n(.en)) }
+    public static func startOver(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planStartOver) }              // WIKI_PLAN_START_OVER
+    public static var startOver: String { startOver(OrbitL10n(.en)) }
+    public static func startOverTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planStartOverTitle) }    // WIKI_PLAN_START_OVER_TITLE
+    public static var startOverTitle: String { startOverTitle(OrbitL10n(.en)) }
+    public static func startOverGo(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planStartOverGo) }          // WIKI_PLAN_START_OVER_GO
+    public static var startOverGo: String { startOverGo(OrbitL10n(.en)) }
     /// Edit (mock 22 ⑨).
-    public static let editTitleField = "Title"                              // WIKI_PLAN_EDIT_TITLE_FIELD
-    public static let editKind = "Kind"                                     // WIKI_PLAN_EDIT_KIND
-    public static let protectedSwitch = "A redraft keeps it as it is"       // WIKI_PLAN_PROTECTED_SWITCH
-    public static let addSection = "Add section"                            // WIKI_PLAN_ADD_SECTION
-    public static let saveDraft = "Save draft"                              // WIKI_PLAN_SAVE_DRAFT
+    public static func editTitleField(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEditTitleField) }    // WIKI_PLAN_EDIT_TITLE_FIELD
+    public static var editTitleField: String { editTitleField(OrbitL10n(.en)) }
+    public static func editKind(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEditKind) }                // WIKI_PLAN_EDIT_KIND
+    public static var editKind: String { editKind(OrbitL10n(.en)) }
+    public static func protectedSwitch(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planProtectedSwitch) }  // WIKI_PLAN_PROTECTED_SWITCH
+    public static var protectedSwitch: String { protectedSwitch(OrbitL10n(.en)) }
+    public static func addSection(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planAddSection) }            // WIKI_PLAN_ADD_SECTION
+    public static var addSection: String { addSection(OrbitL10n(.en)) }
+    public static func saveDraft(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planSaveDraft) }              // WIKI_PLAN_SAVE_DRAFT
+    public static var saveDraft: String { saveDraft(OrbitL10n(.en)) }
 
     /// The references not found a draft's report lists on a phone before `Show N more` (`WIKI_PLAN_REFS_SHOWN_PHONE`).
     public static let refsShownPhone = 3
@@ -106,10 +180,22 @@ public enum WikiPlanCopy {
     /// The length a section added in Edit is written to until the owner says otherwise (`WIKI_PLAN_NEW_SECTION_LENGTH`).
     public static let newSectionLength = 500
     /// What a reference not found was looked for in, by its kind: why the report lists it (`MISS_WHY`).
-    public static let missWhy = ["file": "no such file", "docSection": "no such heading", "symbol": "not in the file", "contract": "no such file"]
-
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(WikiArticleCopy.count(n)) \(n == 1 ? one : many)"
+    public static func missWhy(_ kind: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        switch kind {
+        case "file": return l10n.t(OrbitL10n.Wiki.planMissFile)
+        case "docSection": return l10n.t(OrbitL10n.Wiki.planMissDocSection)
+        case "symbol": return l10n.t(OrbitL10n.Wiki.planMissSymbol)
+        case "contract": return l10n.t(OrbitL10n.Wiki.planMissContract)
+        default: return ""
+        }
+    }
+    public static var missWhy: [String: String] {
+        [
+            "file": missWhy("file"),
+            "docSection": missWhy("docSection"),
+            "symbol": missWhy("symbol"),
+            "contract": missWhy("contract"),
+        ]
     }
 
     /// A version as the head and the version menu name it: `v2` (`wikiPlanVersionLabel`).
@@ -117,48 +203,79 @@ public enum WikiPlanCopy {
 
     /// Who drafts the plan (`WIKI_PLAN_DRAFTER_SERVER`): the wiki-worker's System model, never the account's provider.
     /// Every sentence that names the drafter takes it (owner's call 2026-10-08).
-    public static let drafterServer = "System model"                        // WIKI_PLAN_DRAFTER_SERVER
+    public static func drafterServer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDrafterServer) }      // WIKI_PLAN_DRAFTER_SERVER
+    public static var drafterServer: String { drafterServer(OrbitL10n(.en)) }
 
     /// The empty page's sentence (`WIKI_PLAN_EMPTY_TEXT`).
-    public static let emptyText = "A plan lays out this wiki’s documents: the categories, the documents in each, who each one is for and what it covers, "
-        + "and where each section’s material comes from. The \(drafterServer) drafts it; nothing is written until you confirm it."
+    public static func emptyText(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEmptyText) }              // WIKI_PLAN_EMPTY_TEXT
+    public static var emptyText: String { emptyText(OrbitL10n(.en)) }
 
     /// Where a draft runs and how long it takes, under Draft plan: the plan's empty page says the sentence
     /// (`WIKI_PLAN_EMPTY_NOTE_SERVER`, owner's call 2026-10-08), Activity's Plan card the short one (`noteServer`,
     /// `WIKI_PLAN_NOTE_SERVER`).
-    public static let noteServer = "System model · about 1–2 hours"         // WIKI_PLAN_NOTE_SERVER
-    public static let emptyNoteServer = "Runs on the server with the System model — usually 1–2 hours. Until you confirm a plan, the Wiki shows its topic articles."   // WIKI_PLAN_EMPTY_NOTE_SERVER
+    public static func noteServer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planNoteServer) }            // WIKI_PLAN_NOTE_SERVER
+    public static var noteServer: String { noteServer(OrbitL10n(.en)) }
+    public static func emptyNoteServer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planEmptyNoteServer) }  // WIKI_PLAN_EMPTY_NOTE_SERVER
+    public static var emptyNoteServer: String { emptyNoteServer(OrbitL10n(.en)) }
 
-    public static func chars(_ length: WikiPlanRange) -> String {                                  // wikiPlanChars
-        length.min == length.max ? "\(WikiArticleCopy.count(length.min)) chars"
-            : "\(WikiArticleCopy.count(length.min))–\(WikiArticleCopy.count(length.max)) chars"
+    public static func chars(_ length: WikiPlanRange, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                 // wikiPlanChars
+        if length.min == length.max {
+            return l10n.t(OrbitL10n.Wiki.planCharsExact, ["count": .text(WikiArticleCopy.count(length.min, l10n: l10n))])
+        }
+        return l10n.t(OrbitL10n.Wiki.planCharsRange, [
+            "min": .text(WikiArticleCopy.count(length.min, l10n: l10n)),
+            "max": .text(WikiArticleCopy.count(length.max, l10n: l10n)),
+        ])
     }
-    public static func sectionChars(_ n: Int) -> String { "~\(WikiArticleCopy.count(n)) chars" }        // wikiPlanSectionChars
-    public static func notFoundCount(_ n: Int) -> String { "\(WikiArticleCopy.count(n)) not found" }     // wikiPlanNotFoundCount
-    public static func changeCount(_ n: Int) -> String { plural(n, "change", "changes") }               // wikiPlanChangeCount
-    public static func andMore(_ n: Int) -> String { "and \(WikiArticleCopy.count(n)) more" }           // wikiPlanAndMore
-    public static func saveNote(_ next: Int) -> String { "Saving makes draft v\(next); it goes through the plan check again." }   // wikiPlanSaveNote
-    public static func editTitle(_ number: String) -> String { "Edit \(number)" }                       // wikiPlanEditTitle
-    public static func confirmed(_ version: Int) -> String { "Plan v\(version) confirmed" }              // wikiPlanConfirmed
-    public static func changeAdded(_ version: Int) -> String { "Change added to draft v\(version)" }     // wikiPlanChangeAdded
-    public static func draftSaved(_ version: Int) -> String { "Draft v\(version) saved" }                // wikiPlanDraftSaved
-    public static func protectedKept(_ numbers: [String]) -> String { "Protected, kept as they are: \(numbers.joined(separator: " · "))" }   // wikiPlanProtectedKept
+    public static func sectionChars(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                         // wikiPlanSectionChars
+        l10n.t(OrbitL10n.Wiki.planSectionChars, ["count": .text(WikiArticleCopy.count(n, l10n: l10n))])
+    }
+    public static func notFoundCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                        // wikiPlanNotFoundCount
+        l10n.t(OrbitL10n.Wiki.planNotFoundCount, ["count": .text(WikiArticleCopy.count(n, l10n: l10n))])
+    }
+    public static func changeCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                          // wikiPlanChangeCount
+        l10n.t(OrbitL10n.Wiki.planChangeCount, ["count": .number(n), "formatted": .text(WikiArticleCopy.count(n, l10n: l10n))])
+    }
+    public static func andMore(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                              // wikiPlanAndMore
+        l10n.t(OrbitL10n.Wiki.planAndMore, ["count": .text(WikiArticleCopy.count(n, l10n: l10n))])
+    }
+    public static func saveNote(_ next: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                          // wikiPlanSaveNote
+        l10n.t(OrbitL10n.Wiki.planSaveNote, ["next": .text("\(next)")])
+    }
+    public static func editTitle(_ number: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                    // wikiPlanEditTitle
+        l10n.t(OrbitL10n.Wiki.planEditTitle, ["number": .text(number)])
+    }
+    public static func confirmed(_ version: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                      // wikiPlanConfirmed
+        l10n.t(OrbitL10n.Wiki.planConfirmed, ["version": .text("\(version)")])
+    }
+    public static func changeAdded(_ version: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                    // wikiPlanChangeAdded
+        l10n.t(OrbitL10n.Wiki.planChangeAdded, ["version": .text("\(version)")])
+    }
+    public static func draftSaved(_ version: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {                     // wikiPlanDraftSaved
+        l10n.t(OrbitL10n.Wiki.planDraftSaved, ["version": .text("\(version)")])
+    }
+    public static func protectedKept(_ numbers: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {             // wikiPlanProtectedKept
+        l10n.t(OrbitL10n.Wiki.planProtectedKept, ["numbers": .text(numbers.joined(separator: " · "))])
+    }
 
     /// A session condition's window: `2026-08-19 → now` (`wikiPlanTime`).
-    public static func time(since: String?, until: String?) -> String {
-        if since == nil && until == nil { return "any time" }
-        return "\(since ?? "the start") → \(until ?? "now")"
+    public static func time(since: String?, until: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if since == nil && until == nil { return l10n.t(OrbitL10n.Wiki.planTimeAny) }
+        return "\(since ?? l10n.t(OrbitL10n.Wiki.planTimeStart)) → \(until ?? l10n.t(OrbitL10n.Wiki.planTimeNow))"
     }
 
     /// The dialog's sentence (`wikiPlanRedraftNote`): what drafts it again, and from which version.
-    public static func redraftNote(from: (version: Int, inForce: Bool)?) -> String {
-        let base = from.map { $0.inForce ? " from v\($0.version), the plan in force," : " from draft v\($0.version)," } ?? ""
-        return "The \(drafterServer) drafts it again\(base) with what you write here."
+    public static func redraftNote(from: (version: Int, inForce: Bool)?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let from else { return l10n.t(OrbitL10n.Wiki.planRedraftNote) }
+        if from.inForce {
+            return l10n.t(OrbitL10n.Wiki.planRedraftNoteInForce, ["version": .text("\(from.version)")])
+        }
+        return l10n.t(OrbitL10n.Wiki.planRedraftNoteDraft, ["version": .text("\(from.version)")])
     }
 
     /// What Start over…'s confirmation says of what it costs (`wikiPlanStartOverText`).
-    public static func startOverText(_ version: Int) -> String {
-        "Writes a new plan from the repository. It doesn’t read v\(version): only protected documents stay. Once you confirm it, most documents are written again."
+    public static func startOverText(_ version: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.planStartOverText, ["version": .text("\(version)")])
     }
 }
 
@@ -185,8 +302,8 @@ public enum WikiPlanLogic {
         case head, title, why, change, sources, from, check, actions
     }
 
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(WikiArticleCopy.count(n)) \(n == 1 ? one : many)"
+    private static func counted(_ key: String, _ n: Int, _ l10n: OrbitL10n) -> String {
+        l10n.t(key, ["count": .number(n), "formatted": .text(WikiArticleCopy.count(n, l10n: l10n))])
     }
 
     // MARK: a plan, as the page draws it
@@ -271,13 +388,14 @@ public enum WikiPlanLogic {
         case draft, confirmed, superseded
 
         /// The version menu's and the head's word (`WIKI_PLAN_STATUS_LABELS`).
-        public var label: String {
+        public func label(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .draft: return "Draft"
-            case .confirmed: return "Confirmed"
-            case .superseded: return "Superseded"
+            case .draft: return l10n.t(OrbitL10n.Wiki.planStatusDraft)
+            case .confirmed: return l10n.t(OrbitL10n.Wiki.planStatusConfirmed)
+            case .superseded: return l10n.t(OrbitL10n.Wiki.planStatusSuperseded)
             }
         }
+        public var label: String { label(OrbitL10n(.en)) }
     }
 
     /// A version, read into the shape the page draws (`WikiPlanShown`).
@@ -428,38 +546,53 @@ public enum WikiPlanLogic {
 
     // MARK: the head
 
-    private static func counts(_ shown: Shown) -> String {
+    private static func counts(_ shown: Shown, l10n: OrbitL10n) -> String {
         let sections = shown.docs.reduce(0) { $0 + $1.sections.count }
-        return "\(plural(shown.categories.count, "category", "categories")) · \(plural(shown.docs.count, "document", "documents")) · "
-            + plural(sections, "section", "sections")
+        return "\(counted(OrbitL10n.Wiki.categoryCount, shown.categories.count, l10n)) · "
+            + "\(counted(OrbitL10n.Wiki.documentCount, shown.docs.count, l10n)) · "
+            + counted(OrbitL10n.Wiki.sectionCount, sections, l10n)
     }
 
     /// The line under the head (`wikiPlanMeta`): where the version came from, the model and when, what it
     /// holds — and on the version in force, how far its documents are written.
-    public static func meta(_ shown: Shown, job: WikiPlanJob?, docs: (written: Int, total: Int)?, timeZone: TimeZone = .current) -> [String] {
+    public static func meta(_ shown: Shown, job: WikiPlanJob?, docs: (written: Int, total: Int)?, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         switch shown.status {
         case .confirmed:
-            var parts = ["Confirmed \(shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone) } ?? "") by you"
-                .replacingOccurrences(of: "  ", with: " "), counts(shown)]
+            let day = shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone, l10n: l10n) }
+            let lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByYou, ["day": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Wiki.planConfirmedByYou)
+            var parts = [lead, counts(shown, l10n: l10n)]
             if let docs, docs.written < docs.total {
-                parts.append("\(WikiArticleCopy.count(docs.written)) written, \(WikiArticleCopy.count(docs.total - docs.written)) to write")
+                parts.append(l10n.t(OrbitL10n.Wiki.planDocsWrittenProgress, [
+                    "written": .text(WikiArticleCopy.count(docs.written, l10n: l10n)),
+                    "left": .text(WikiArticleCopy.count(docs.total - docs.written, l10n: l10n)),
+                ]))
             }
             return parts
         case .superseded:
-            return ["Superseded · made \(WikiDocCopy.monthDayTime(shown.createdAt, timeZone: timeZone) ?? "")", counts(shown)]
+            return [
+                l10n.t(OrbitL10n.Wiki.planSupersededMade, ["when": .text(WikiDocCopy.monthDayTime(shown.createdAt, timeZone: timeZone, l10n: l10n) ?? "")]),
+                counts(shown, l10n: l10n),
+            ]
         case .draft:
             var parts: [String] = []
             let asked = job?.trigger == .owner
             if shown.origin == .owner {
-                parts.append(shown.proposalId != nil ? "v\(shown.baseVersion ?? 0) with the change you accepted" : "v\(shown.baseVersion ?? 0) with your edit")
+                parts.append(shown.proposalId != nil
+                    ? l10n.t(OrbitL10n.Wiki.planOriginAccepted, ["base": .text("\(shown.baseVersion ?? 0)")])
+                    : l10n.t(OrbitL10n.Wiki.planOriginEdit, ["base": .text("\(shown.baseVersion ?? 0)")]))
             } else if let base = shown.baseVersion {
-                parts.append("Redrafted from v\(base)\(asked ? " at your request" : "")")
+                parts.append(asked
+                    ? l10n.t(OrbitL10n.Wiki.planOriginRedraftedAsked, ["base": .text("\(base)")])
+                    : l10n.t(OrbitL10n.Wiki.planOriginRedrafted, ["base": .text("\(base)")]))
             } else {
-                parts.append(asked ? "First draft · at your request" : "First draft")
+                parts.append(asked
+                    ? l10n.t(OrbitL10n.Wiki.planOriginFirstDraftAsked)
+                    : l10n.t(OrbitL10n.Wiki.planOriginFirstDraft))
             }
-            let made = [shown.model, WikiDocCopy.monthDayTime(shown.createdAt, timeZone: timeZone)].compactMap { $0 }.joined(separator: " · ")
+            let made = [shown.model, WikiDocCopy.monthDayTime(shown.createdAt, timeZone: timeZone, l10n: l10n)].compactMap { $0 }.joined(separator: " · ")
             if !made.isEmpty { parts.append(made) }
-            parts.append(counts(shown))
+            parts.append(counts(shown, l10n: l10n))
             return parts
         }
     }
@@ -473,22 +606,28 @@ public enum WikiPlanLogic {
     }
 
     /// Every stored version, newest first (`wikiPlanVersionRows`).
-    public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current) -> [VersionRow] {
+    public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [VersionRow] {
         let rows = versions.map { row -> VersionRow in
-            let at = WikiDocCopy.monthDayTime(row.confirmedAt ?? row.createdAt, timeZone: timeZone) ?? ""
-            let made = row.origin == .owner ? (row.proposalId != nil ? "Accepted change" : "Your edit") : row.baseVersion != nil ? "Redraft" : "First draft"
+            let at = WikiDocCopy.monthDayTime(row.confirmedAt ?? row.createdAt, timeZone: timeZone, l10n: l10n) ?? ""
+            let made = row.origin == .owner
+                ? (row.proposalId != nil ? l10n.t(OrbitL10n.Wiki.planVerAccepted) : l10n.t(OrbitL10n.Wiki.planVerEdit))
+                : row.baseVersion != nil ? l10n.t(OrbitL10n.Wiki.planVerRedraft) : l10n.t(OrbitL10n.Wiki.planVerFirstDraft)
             let status = shownStatus(row.status)
-            let note = status == .confirmed ? "\(at) · confirmed by you" : status == .draft ? "\(made) · \(at) · waiting for you" : "\(made) · \(at)"
+            let note = status == .confirmed
+                ? l10n.t(OrbitL10n.Wiki.planVerConfirmed, ["at": .text(at)])
+                : status == .draft
+                    ? l10n.t(OrbitL10n.Wiki.planVerWaiting, ["made": .text(made), "at": .text(at)])
+                    : "\(made) · \(at)"
             return VersionRow(version: row.version, status: status, note: note)
         }
         return rows.sorted { $0.version > $1.version }
     }
 
     /// The head of a job that has no version to show yet (`wikiPlanJobHead`).
-    public static func jobHead(_ job: WikiPlanJob, timeZone: TimeZone = .current) -> String {
-        let what = job.kind == .revise ? "Redraft" : "First draft"
-        if job.trigger == .spaceCreated { return "\(what) · asked when the space was made" }
-        return "\(what) · you asked \(WikiDocCopy.monthDayTime(job.requestedAt, timeZone: timeZone) ?? "")"
+    public static func jobHead(_ job: WikiPlanJob, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let what = job.kind == .revise ? l10n.t(OrbitL10n.Wiki.planVerRedraft) : l10n.t(OrbitL10n.Wiki.planVerFirstDraft)
+        if job.trigger == .spaceCreated { return l10n.t(OrbitL10n.Wiki.planJobHeadSpaceCreated, ["what": .text(what)]) }
+        return l10n.t(OrbitL10n.Wiki.planJobHeadAsked, ["what": .text(what), "when": .text(WikiDocCopy.monthDayTime(job.requestedAt, timeZone: timeZone, l10n: l10n) ?? "")])
     }
 
     // MARK: the job
@@ -501,26 +640,26 @@ public enum WikiPlanLogic {
     }
 
     /// Why a draft or a revision is held (`WIKI_PLAN_HELD_TEXT`).
-    public static func heldText(_ held: Held) -> String {
+    public static func heldText(_ held: Held, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch held {
-        case .noMaintenanceWorkspace: return "No maintenance workspace is set up — a draft runs where maintenance runs."
-        case .maintenanceProviderUnusable: return "No usable maintenance provider is set up — a draft runs on the provider maintenance uses."
-        case .runnerOffline: return "The maintenance runner is offline — the draft starts once it’s back."
+        case .noMaintenanceWorkspace: return l10n.t(OrbitL10n.Wiki.planHeldNoWorkspace)
+        case .maintenanceProviderUnusable: return l10n.t(OrbitL10n.Wiki.planHeldProvider)
+        case .runnerOffline: return l10n.t(OrbitL10n.Wiki.planHeldRunnerOffline)
         }
     }
 
     /// Why the documents of a confirmed version are held (`WIKI_PLAN_BUILD_HELD_TEXT`).
-    public static func buildHeldText(_ held: Held) -> String {
+    public static func buildHeldText(_ held: Held, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch held {
-        case .noMaintenanceWorkspace: return "No maintenance workspace is set up — documents are written where maintenance runs."
-        case .maintenanceProviderUnusable: return "No usable maintenance provider is set up — documents are written on the provider maintenance uses."
-        case .runnerOffline: return "The maintenance runner is offline — writing starts once it’s back."
+        case .noMaintenanceWorkspace: return l10n.t(OrbitL10n.Wiki.planBuildHeldNoWorkspace)
+        case .maintenanceProviderUnusable: return l10n.t(OrbitL10n.Wiki.planBuildHeldProvider)
+        case .runnerOffline: return l10n.t(OrbitL10n.Wiki.planBuildHeldRunnerOffline)
         }
     }
 
     /// A held job's sentence, by what it does (`wikiPlanHeldText`).
-    public static func heldText(_ job: WikiPlanJob, _ held: Held) -> String {
-        job.kind == .build ? buildHeldText(held) : heldText(held)
+    public static func heldText(_ job: WikiPlanJob, _ held: Held, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        job.kind == .build ? buildHeldText(held, l10n: l10n) : heldText(held, l10n: l10n)
     }
 
     /// Why a job is held, if it is (`wikiPlanHeld`): what the server stored, or a job whose run has not
@@ -599,62 +738,86 @@ public enum WikiPlanLogic {
 
     /// Why a job left no draft, and what stands (`wikiPlanFailedText`): its own words, then the version nothing
     /// happened to.
-    public static func failedText(_ job: WikiPlanJob, state: WikiPlanState) -> String {
-        let why = job.error ?? "Its run ended without a draft."
-        if let draft = state.draft { return "\(why) Draft v\(draft.version) is unchanged." }
-        return "\(why) \(state.confirmed.map { "v\($0.version) stays in force." } ?? "Nothing was saved.")"
+    public static func failedText(_ job: WikiPlanJob, state: WikiPlanState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let why = job.error ?? l10n.t(OrbitL10n.Wiki.planEndedNoDraft)
+        if let draft = state.draft {
+            return l10n.t(OrbitL10n.Wiki.planFailedDraftUnchanged, ["why": .text(why), "version": .text("\(draft.version)")])
+        }
+        if let confirmed = state.confirmed {
+            return l10n.t(OrbitL10n.Wiki.planFailedConfirmedStays, ["why": .text(why), "version": .text("\(confirmed.version)")])
+        }
+        return l10n.t(OrbitL10n.Wiki.planFailedNothingSaved, ["why": .text(why)])
     }
 
-    private static func runLink(_ sessionId: String?) -> JobCard.Link? {
-        sessionId.map { JobCard.Link(label: WikiPlanCopy.viewRun, to: .run, sessionId: $0) }
+    private static func runLink(_ sessionId: String?, l10n: OrbitL10n) -> JobCard.Link? {
+        sessionId.map { JobCard.Link(label: WikiPlanCopy.viewRun(l10n), to: .run, sessionId: $0) }
     }
 
     /// The job's card (`wikiPlanJobCard`): queued, drafting with its round, held with why, failed with how —
     /// and, on the version in force, its documents being written, or that the writing stopped short. `failed`
     /// is the job that left no draft, if the plan shows one, with the versions it left as they were.
     public static func jobCard(_ job: WikiPlanJob?, now: Date, runnerOnline: Bool?, failed: (job: WikiPlanJob, state: WikiPlanState)?,
-                               inForce: Bool, directory: WikiDocsDirectory?) -> JobCard? {
+                               inForce: Bool, directory: WikiDocsDirectory?, l10n: OrbitL10n = OrbitL10n(.en)) -> JobCard? {
         let open: [WikiPlanJobState] = [.queued, .held, .running]
         let draft = job.flatMap { $0.kind != .build && open.contains($0.state) ? $0 : nil }
         let build = inForce ? job.flatMap { $0.kind == .build && open.contains($0.state) ? $0 : nil } : nil
         let going = draft ?? build
         if let going, let why = held(going, runnerOnline: runnerOnline) {
-            let link = why == .runnerOffline ? JobCard.Link(label: WikiPlanCopy.viewRunners, to: .runners, sessionId: nil)
-                : JobCard.Link(label: WikiPlanCopy.setUp, to: .settings, sessionId: nil)
-            return JobCard(look: .held, title: WikiPlanCopy.held, text: heldText(going, why), link: link, progress: nil)
+            let link = why == .runnerOffline ? JobCard.Link(label: WikiPlanCopy.viewRunners(l10n), to: .runners, sessionId: nil)
+                : JobCard.Link(label: WikiPlanCopy.setUp(l10n), to: .settings, sessionId: nil)
+            return JobCard(look: .held, title: WikiPlanCopy.held(l10n), text: heldText(going, why, l10n: l10n), link: link, progress: nil)
         }
         if let going, going.state == .queued {
-            return JobCard(look: .queued, title: WikiPlanCopy.queued, text: WikiPlanCopy.queuedText, link: nil, progress: nil)
+            return JobCard(look: .queued, title: WikiPlanCopy.queued(l10n), text: WikiPlanCopy.queuedText(l10n), link: nil, progress: nil)
         }
         if let draft, draft.state == .running {
-            let who = WikiPlanCopy.drafterServer
-            let text = draft.startedAt.map { "\(who) · attempt \(draft.attempt ?? 1) of \(draft.attemptsMax ?? 3) · started \(WikiHealthLogic.ago($0, now: now))" }
-                ?? "\(who) · waiting for its run to start"
-            return JobCard(look: .drafting, title: WikiPlanCopy.drafting, text: text, link: runLink(draft.sessionId), progress: nil)
+            let who = WikiPlanCopy.drafterServer(l10n)
+            let text = draft.startedAt.map {
+                l10n.t(OrbitL10n.Wiki.planDraftingAttempt, [
+                    "drafter": .text(who),
+                    "attempt": .text("\(draft.attempt ?? 1)"),
+                    "max": .text("\(draft.attemptsMax ?? 3)"),
+                    "ago": .text(WikiHealthLogic.ago($0, now: now, l10n: l10n)),
+                ])
+            } ?? l10n.t(OrbitL10n.Wiki.planDraftingWaiting, ["drafter": .text(who)])
+            return JobCard(look: .drafting, title: WikiPlanCopy.drafting(l10n), text: text, link: runLink(draft.sessionId, l10n: l10n), progress: nil)
         }
         if let build, build.state == .running {
             var docs: (written: Int, total: Int)?
             if let directory, directory.plan != nil, let written = directory.docs { docs = (written.written, written.total) }
             let counts = buildCounts(build, docs: docs)
-            let written = counts.map { "\(WikiArticleCopy.count($0.done)) of \(WikiArticleCopy.count($0.total)) written" } ?? WikiPlanCopy.writingSoon
-            let text = build.startedAt.map { "\(written) · started \(WikiHealthLogic.ago($0, now: now))" } ?? written
-            return JobCard(look: .writing, title: WikiPlanCopy.writing, text: text, link: runLink(build.sessionId),
+            let written = counts.map {
+                l10n.t(OrbitL10n.Wiki.planWritingProgress, [
+                    "done": .text(WikiArticleCopy.count($0.done, l10n: l10n)),
+                    "total": .text(WikiArticleCopy.count($0.total, l10n: l10n)),
+                ])
+            } ?? WikiPlanCopy.writingSoon(l10n)
+            let text = build.startedAt.map {
+                l10n.t(OrbitL10n.Wiki.planWritingProgressStarted, [
+                    "written": .text(written),
+                    "ago": .text(WikiHealthLogic.ago($0, now: now, l10n: l10n)),
+                ])
+            } ?? written
+            return JobCard(look: .writing, title: WikiPlanCopy.writing(l10n), text: text, link: runLink(build.sessionId, l10n: l10n),
                            progress: counts.map { JobCard.Progress(done: $0.done, total: $0.total, now: writingDoc(build, directory: directory)) })
         }
         if let failed {
-            let title = failed.state.confirmed != nil || failed.state.draft != nil ? WikiPlanCopy.redraftFailed : WikiPlanCopy.jobFailed
-            return JobCard(look: .failed, title: title, text: failedText(failed.job, state: failed.state),
-                           link: runLink(failed.job.sessionId), progress: nil)
+            let title = failed.state.confirmed != nil || failed.state.draft != nil ? WikiPlanCopy.redraftFailed(l10n) : WikiPlanCopy.jobFailed(l10n)
+            return JobCard(look: .failed, title: title, text: failedText(failed.job, state: failed.state, l10n: l10n),
+                           link: runLink(failed.job.sessionId, l10n: l10n), progress: nil)
         }
         if inForce, let stopped = job, stopped.kind == .build, stopped.state == .failed {
-            return JobCard(look: .failed, title: WikiPlanCopy.buildFailed, text: buildFailedText(stopped), link: runLink(stopped.sessionId), progress: nil)
+            return JobCard(look: .failed, title: WikiPlanCopy.buildFailed(l10n), text: buildFailedText(stopped, l10n: l10n), link: runLink(stopped.sessionId, l10n: l10n), progress: nil)
         }
         return nil
     }
 
     /// Why the writing stopped short, and what writes the rest (`wikiPlanBuildFailedText`).
-    public static func buildFailedText(_ job: WikiPlanJob) -> String {
-        "\(job.error.map { "\($0) · " } ?? "")Wiki maintenance writes what’s left on its next run"
+    public static func buildFailedText(_ job: WikiPlanJob, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let error = job.error {
+            return l10n.t(OrbitL10n.Wiki.planBuildFailedWithError, ["error": .text(error)])
+        }
+        return l10n.t(OrbitL10n.Wiki.planBuildFailedText)
     }
 
     // MARK: the gate's report
@@ -663,12 +826,12 @@ public enum WikiPlanLogic {
     public static let gateOrder: [WikiPlanGateCheck] = [.docCount, .protected, .references, .schema]
 
     /// A check's title (`WIKI_PLAN_GATE_TITLES`).
-    public static func gateTitle(_ check: WikiPlanGateCheck) -> String {
+    public static func gateTitle(_ check: WikiPlanGateCheck, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch check {
-        case .docCount: return "Documents"
-        case .protected: return "Protected documents"
-        case .references: return "References"
-        case .schema, .unknown: return "Fields"
+        case .docCount: return l10n.t(OrbitL10n.Wiki.planGateDocCount)
+        case .protected: return l10n.t(OrbitL10n.Wiki.planGateProtected)
+        case .references: return l10n.t(OrbitL10n.Wiki.planGateReferences)
+        case .schema, .unknown: return l10n.t(OrbitL10n.Wiki.planGateSchema)
         }
     }
 
@@ -703,29 +866,61 @@ public enum WikiPlanLogic {
         return (0..<match.numberOfRanges).map { i in Range(match.range(at: i), in: text).map { String(text[$0]) } ?? "" }
     }
 
-    /// A kind's plural made one, as the web makes it: `categories` → `category`, `symbols` → `symbol`.
-    private static func singular(_ many: String) -> String {
-        many.replacingOccurrences(of: "ies$", with: "y", options: .regularExpression)
-            .replacingOccurrences(of: "s$", with: "", options: .regularExpression)
+    private enum RefKindKey: Equatable {
+        case symbol, codePath, docSection, docPath, contract, project, topic, anchorPath, entryKind, document, category, reference
+
+        var labelKey: String {
+            switch self {
+            case .symbol: return OrbitL10n.Wiki.planRefSymbol
+            case .codePath: return OrbitL10n.Wiki.planRefCodePath
+            case .docSection: return OrbitL10n.Wiki.planRefDocSection
+            case .docPath: return OrbitL10n.Wiki.planRefDocPath
+            case .contract: return OrbitL10n.Wiki.planRefContract
+            case .project: return OrbitL10n.Wiki.planRefProject
+            case .topic: return OrbitL10n.Wiki.planRefTopic
+            case .anchorPath: return OrbitL10n.Wiki.planRefAnchorPath
+            case .entryKind: return OrbitL10n.Wiki.planRefEntryKind
+            case .document: return OrbitL10n.Wiki.planRefDocument
+            case .category: return OrbitL10n.Wiki.planRefCategory
+            case .reference: return OrbitL10n.Wiki.planRefReference
+            }
+        }
+
+        var countKey: String {
+            switch self {
+            case .symbol: return OrbitL10n.Wiki.planRefCountSymbol
+            case .codePath: return OrbitL10n.Wiki.planRefCountCodePath
+            case .docSection: return OrbitL10n.Wiki.planRefCountDocSection
+            case .docPath: return OrbitL10n.Wiki.planRefCountDocPath
+            case .contract: return OrbitL10n.Wiki.planRefCountContract
+            case .project: return OrbitL10n.Wiki.planRefCountProject
+            case .topic: return OrbitL10n.Wiki.planRefCountTopic
+            case .anchorPath: return OrbitL10n.Wiki.planRefCountAnchorPath
+            case .entryKind: return OrbitL10n.Wiki.planRefCountEntryKind
+            case .document: return OrbitL10n.Wiki.planRefCountDocument
+            case .category: return OrbitL10n.Wiki.planRefCountCategory
+            case .reference: return OrbitL10n.Wiki.planRefCountReference
+            }
+        }
     }
 
-    /// The kind of reference a gate error's path points at, singular and plural.
-    private static func refKind(_ path: String) -> (one: String, many: String) {
-        let kinds: [(String, String, String)] = [
-            (#"\.sources\.code\[\d+\]\.symbols\[\d+\]$"#, "Symbol", "symbols"),
-            (#"\.sources\.code\[\d+\](\.path)?$"#, "Code path", "code paths"),
-            (#"\.sources\.docs\[\d+\]\.section$"#, "Doc section", "doc sections"),
-            (#"\.sources\.docs\[\d+\](\.path)?$"#, "Doc path", "doc paths"),
-            (#"\.sources\.contracts\[\d+\]"#, "Contract", "contracts"),
-            (#"\.sessions\.projects\[\d+\]$"#, "Project", "projects"),
-            (#"\.sessions\.topics\[\d+\]$"#, "Topic", "topics"),
-            (#"\.sessions\.anchorPaths\[\d+\]$"#, "Anchor path", "anchor paths"),
-            (#"\.sessions\.entryKinds\[\d+\]$"#, "Entry kind", "entry kinds"),
-            (#"\.scopeOut\[\d+\]"#, "Document", "documents"),
-            (#"\.category$"#, "Category", "categories"),
+    /// The kind of reference a gate error's path points at.
+    private static func refKind(_ path: String) -> RefKindKey {
+        let kinds: [(String, RefKindKey)] = [
+            (#"\.sources\.code\[\d+\]\.symbols\[\d+\]$"#, .symbol),
+            (#"\.sources\.code\[\d+\](\.path)?$"#, .codePath),
+            (#"\.sources\.docs\[\d+\]\.section$"#, .docSection),
+            (#"\.sources\.docs\[\d+\](\.path)?$"#, .docPath),
+            (#"\.sources\.contracts\[\d+\]"#, .contract),
+            (#"\.sessions\.projects\[\d+\]$"#, .project),
+            (#"\.sessions\.topics\[\d+\]$"#, .topic),
+            (#"\.sessions\.anchorPaths\[\d+\]$"#, .anchorPath),
+            (#"\.sessions\.entryKinds\[\d+\]$"#, .entryKind),
+            (#"\.scopeOut\[\d+\]"#, .document),
+            (#"\.category$"#, .category),
         ]
-        for (pattern, one, many) in kinds where firstMatch(pattern, in: path) != nil { return (one, many) }
-        return ("Reference", "references")
+        for (pattern, key) in kinds where firstMatch(pattern, in: path) != nil { return key }
+        return .reference
     }
 
     /// The document and section a reference's path names (`wikiPlanErrorWhere`): `plan.docs[12].sections[2]…` is `7.2 §3`.
@@ -755,30 +950,49 @@ public enum WikiPlanLogic {
     }
 
     /// `3.1, 4.2 and 7.1`.
-    private static func joinAnd(_ items: [String]) -> String {
+    private static func joinAnd(_ items: [String], l10n: OrbitL10n) -> String {
         guard items.count > 1 else { return items.first ?? "" }
-        return "\(items.dropLast().joined(separator: ", ")) and \(items[items.count - 1])"
+        return l10n.t(OrbitL10n.Wiki.listJoinAnd, [
+            "head": .text(items.dropLast().joined(separator: ", ")),
+            "tail": .text(items[items.count - 1]),
+        ])
     }
 
     /// The protection row's sentence (`wikiPlanProtectedText`).
-    public static func protectedText(_ shown: Shown, base: Shown?) -> String {
+    public static func protectedText(_ shown: Shown, base: Shown?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let kept = (base?.docs ?? []).filter(\.protected)
-        if kept.isEmpty { return "No document is protected" }
+        if kept.isEmpty { return l10n.t(OrbitL10n.Wiki.planGateNoProtected) }
         var changed: [String] = []
         var unchanged: [String] = []
         for doc in kept {
             let now = shown.docs.first { $0.slug == doc.slug }
             let number = now?.number ?? doc.number
             let lost = lostSections(shown, base: base, slug: doc.slug)
-            if now == nil { changed.append("\(number) is left out") }
-            else if !lost.isEmpty {
-                changed.append("\(number) lost " + lost.map { "§\($0.number) \($0.title)\($0.movedTo.map { " (moved to \($0))" } ?? "")" }.joined(separator: ", "))
-            } else if let now, !sameDoc(doc, now) { changed.append("\(number) is changed") }
-            else { unchanged.append(number) }
+            if now == nil {
+                changed.append(l10n.t(OrbitL10n.Wiki.planGateProtectedLeftOut, ["number": .text(number)]))
+            } else if !lost.isEmpty {
+                let sections = lost.map {
+                    let moved = $0.movedTo.map { target in l10n.t(OrbitL10n.Wiki.planGateProtectedMovedTo, ["target": .text(target)]) } ?? ""
+                    return "§\($0.number) \($0.title)\(moved)"
+                }.joined(separator: ", ")
+                changed.append(l10n.t(OrbitL10n.Wiki.planGateProtectedLost, ["number": .text(number), "sections": .text(sections)]))
+            } else if let now, !sameDoc(doc, now) {
+                changed.append(l10n.t(OrbitL10n.Wiki.planGateProtectedChanged, ["number": .text(number)]))
+            } else {
+                unchanged.append(number)
+            }
         }
-        if changed.isEmpty { return "\(joinAnd(unchanged)) unchanged" }
-        let rest = unchanged.isEmpty ? "" : " \(joinAnd(unchanged)) \(unchanged.count == 1 ? "is" : "are") unchanged."
-        return "\(changed.joined(separator: "; ")).\(rest)"
+        if changed.isEmpty {
+            return l10n.t(OrbitL10n.Wiki.planGateProtectedUnchanged, ["list": .text(joinAnd(unchanged, l10n: l10n))])
+        }
+        if !unchanged.isEmpty {
+            return l10n.t(OrbitL10n.Wiki.planGateProtectedRestUnchanged, [
+                "count": .number(unchanged.count),
+                "changed": .text(changed.joined(separator: "; ")),
+                "list": .text(joinAnd(unchanged, l10n: l10n)),
+            ])
+        }
+        return "\(changed.joined(separator: "; "))."
     }
 
     /// How many things a stored draft says to look at (`wikiPlanToLook`): its references not found, a count
@@ -794,9 +1008,9 @@ public enum WikiPlanLogic {
     /// look at — the references not found, each placed where it stands, a count outside the target, and the
     /// notes of its last round under the check each belongs to. A stored draft can always be confirmed: the
     /// amber look says read this, and nothing here stands in the way.
-    public static func gate(_ shown: Shown, base: Shown?, job: WikiPlanJob?) -> Gate {
+    public static func gate(_ shown: Shown, base: Shown?, job: WikiPlanJob?, l10n: OrbitL10n = OrbitL10n(.en)) -> Gate {
         let sha = shown.repoCheck.map { WikiLogic.shortSha($0.sha) }
-        let at = sha.map { " · references checked at \($0)" } ?? ""
+        let at = sha.map { l10n.t(OrbitL10n.Wiki.planGateRefsCheckedAt, ["sha": .text($0)]) } ?? ""
         let gate = shown.gate
         let docs = gate?.docs ?? shown.docs.count
         let target = gate?.target ?? shown.target
@@ -806,63 +1020,88 @@ public enum WikiPlanLogic {
         let missing = shown.repoCheck?.missing ?? []
         let outside = docs < target.min || docs > target.max
         let look = toLook(shown)
-        let attempt = job?.version == shown.version ? job?.attempt.map { "attempt \($0)" } : nil
+        let attempt = job?.version == shown.version ? job?.attempt.map { l10n.t(OrbitL10n.Wiki.planGateAttempt, ["attempt": .text("\($0)")]) } : nil
         func row(_ check: WikiPlanGateCheck) -> GateRow {
-            let title = gateTitle(check)
+            let title = gateTitle(check, l10n: l10n)
             switch check {
             case .docCount:
+                let docsStr = counted(OrbitL10n.Wiki.documentCount, docs, l10n)
                 if outside {
                     return GateRow(check: check, ok: false, title: title,
-                                   text: "\(plural(docs, "document", "documents")) — the plan asks for \(target.min)–\(target.max). "
-                                       + "Confirm it as it is, or Redraft with what to merge or split.")
+                                   text: l10n.t(OrbitL10n.Wiki.planGateDocsOutside, [
+                                       "docs": .text(docsStr),
+                                       "min": .text("\(target.min)"),
+                                       "max": .text("\(target.max)"),
+                                   ]))
                 }
-                return GateRow(check: check, ok: true, title: title, text: "\(plural(docs, "document", "documents")) — within \(target.min)–\(target.max)")
+                return GateRow(check: check, ok: true, title: title,
+                               text: l10n.t(OrbitL10n.Wiki.planGateDocsWithin, [
+                                   "docs": .text(docsStr),
+                                   "min": .text("\(target.min)"),
+                                   "max": .text("\(target.max)"),
+                               ]))
             case .protected:
                 return GateRow(check: check, ok: true, title: title,
-                               text: skipped ? "Not checked — the version is your own edit" : protectedText(shown, base: base))
+                               text: skipped ? l10n.t(OrbitL10n.Wiki.planGateProtectedSkipped) : protectedText(shown, base: base, l10n: l10n))
             case .references:
                 if !missing.isEmpty {
                     let checked = shown.repoCheck?.checked ?? 0
                     return GateRow(check: check, ok: false, title: title,
-                                   text: "\(WikiArticleCopy.count(max(0, checked - missing.count))) of \(WikiArticleCopy.count(checked)) found at \(sha ?? "")"
-                                       + " — the rest stay on their sections, and a document is written without any that’s still missing")
+                                   text: l10n.t(OrbitL10n.Wiki.planGateRefsMissing, [
+                                       "found": .text(WikiArticleCopy.count(max(0, checked - missing.count), l10n: l10n)),
+                                       "checked": .text(WikiArticleCopy.count(checked, l10n: l10n)),
+                                       "sha": .text(sha ?? ""),
+                                   ]))
                 }
                 return GateRow(check: check, ok: true, title: title,
-                               text: shown.repoCheck.map { "All \(WikiArticleCopy.count($0.checked ?? 0)) found at \(sha ?? "")" }
-                                   ?? "Every project and topic is this space’s")
+                               text: shown.repoCheck.map {
+                                   l10n.t(OrbitL10n.Wiki.planGateRefsAllFound, [
+                                       "checked": .text(WikiArticleCopy.count($0.checked ?? 0, l10n: l10n)),
+                                       "sha": .text(sha ?? ""),
+                                   ])
+                               } ?? l10n.t(OrbitL10n.Wiki.planGateRefsLocal))
             default:
                 return GateRow(check: check, ok: true, title: title,
-                               text: newFields.isEmpty ? "Every field is one the plan has"
-                                   : "\(plural(newFields.count, "field", "fields")) to add: \(newFields.map { "\($0.name) (\($0.at))" }.joined(separator: ", "))")
+                               text: newFields.isEmpty
+                                   ? l10n.t(OrbitL10n.Wiki.planGateFieldsOk)
+                                   : l10n.t(OrbitL10n.Wiki.planGateFieldsToAdd, [
+                                       "count": .number(newFields.count),
+                                       "formatted": .text(WikiArticleCopy.count(newFields.count, l10n: l10n)),
+                                       "list": .text(newFields.map { "\($0.name) (\($0.at))" }.joined(separator: ", ")),
+                                   ]))
             }
         }
-        var kinds: [(many: String, one: String, count: Int)] = []
+        var kinds: [(key: RefKindKey, count: Int)] = []
         let refs = missing.map { miss -> RefRow in
             let path = miss.at ?? ""
             let kind = refKind(path)
-            if let i = kinds.firstIndex(where: { $0.many == kind.many }) { kinds[i].count += 1 } else { kinds.append((kind.many, kind.one, 1)) }
-            return RefRow(where_: errorWhere(shown, path: path).where_, kind: kind.one, ref: miss.ref, why: WikiPlanCopy.missWhy[miss.kind] ?? "")
+            if let i = kinds.firstIndex(where: { $0.key == kind }) { kinds[i].count += 1 } else { kinds.append((kind, 1)) }
+            return RefRow(where_: errorWhere(shown, path: path).where_, kind: l10n.t(kind.labelKey), ref: miss.ref, why: WikiPlanCopy.missWhy(miss.kind, l10n: l10n))
         }
         let rows = gateOrder.flatMap { check -> [GateRow] in
-            [row(check)] + notes.filter { $0.check == check }.map { GateRow(check: check, ok: false, title: gateTitle(check), text: $0.text) }
+            [row(check)] + notes.filter { $0.check == check }.map { GateRow(check: check, ok: false, title: gateTitle(check, l10n: l10n), text: $0.text) }
         }
         let order = kinds.enumerated().sorted { a, b in a.element.count != b.element.count ? a.element.count > b.element.count : a.offset < b.offset }
-        return Gate(passed: look == 0, title: look == 0 ? WikiPlanCopy.passed : WikiPlanCopy.ready,
-                    line: look == 0 ? "4 checks\(at)" : "\(WikiArticleCopy.count(look)) to look at\(at)",
+        return Gate(passed: look == 0, title: look == 0 ? WikiPlanCopy.passed(l10n) : WikiPlanCopy.ready(l10n),
+                    line: look == 0
+                        ? "\(l10n.t(OrbitL10n.Wiki.planGateChecks, ["count": .text("4")]))\(at)"
+                        : "\(l10n.t(OrbitL10n.Wiki.planGateToLookAt, ["count": .text(WikiArticleCopy.count(look, l10n: l10n))]))\(at)",
                     aside: attempt,
                     rows: rows,
-                    refKinds: order.map { "\(WikiArticleCopy.count($0.element.count)) \($0.element.count == 1 ? singular($0.element.many) : $0.element.many)" },
+                    refKinds: order.map { counted($0.element.key.countKey, $0.element.count, l10n) },
                     refs: refs)
     }
 
     // MARK: categories, documents and sections
 
     /// A category's line beside its title: `3 documents` (`wikiPlanCategoryLine`).
-    public static func categoryLine(_ category: ShownCategory) -> String { plural(category.docs.count, "document", "documents") }
+    public static func categoryLine(_ category: ShownCategory, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        counted(OrbitL10n.Wiki.documentCount, category.docs.count, l10n)
+    }
 
     /// A document's line: `5 sections · 1,200–2,000 chars` (`wikiPlanDocLine`).
-    public static func docLine(_ doc: ShownDoc) -> String {
-        "\(plural(doc.sections.count, "section", "sections")) · \(WikiPlanCopy.chars(doc.length))"
+    public static func docLine(_ doc: ShownDoc, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(counted(OrbitL10n.Wiki.sectionCount, doc.sections.count, l10n)) · \(WikiPlanCopy.chars(doc.length, l10n: l10n))"
     }
 
     /// The references not found in one document (`wikiPlanDocMissing`).
@@ -874,7 +1113,7 @@ public enum WikiPlanLogic {
     }
 
     /// What a document's sections draw on, together (`wikiPlanDrawsOn`).
-    public static func drawsOn(_ doc: ShownDoc) -> String {
+    public static func drawsOn(_ doc: ShownDoc, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var docs: [String] = [], code: [String] = [], contracts: [String] = [], topics: [String] = [], projects: [String] = []
         func add(_ value: String, to list: inout [String]) { if !list.contains(value) { list.append(value) } }
         var sessions = false
@@ -889,37 +1128,37 @@ public enum WikiPlanLogic {
             }
         }
         var parts: [String] = []
-        if !docs.isEmpty { parts.append(plural(docs.count, "design doc", "design docs")) }
-        if !code.isEmpty { parts.append(plural(code.count, "code path", "code paths")) }
-        if !contracts.isEmpty { parts.append(plural(contracts.count, "contract", "contracts")) }
-        if !topics.isEmpty { parts.append("topics \(topics.joined(separator: ", "))") } else if sessions { parts.append("sessions") }
-        if !projects.isEmpty { parts.append(plural(projects.count, "project", "projects")) }
-        return parts.isEmpty ? "Nothing yet" : parts.joined(separator: " · ")
+        if !docs.isEmpty { parts.append(counted(OrbitL10n.Wiki.planDesignDocCount, docs.count, l10n)) }
+        if !code.isEmpty { parts.append(counted(OrbitL10n.Wiki.planCodePathCount, code.count, l10n)) }
+        if !contracts.isEmpty { parts.append(counted(OrbitL10n.Wiki.planContractCount, contracts.count, l10n)) }
+        if !topics.isEmpty { parts.append(l10n.t(OrbitL10n.Wiki.planTopicsList, ["topics": .text(topics.joined(separator: ", "))])) } else if sessions { parts.append(l10n.t(OrbitL10n.Wiki.planSessionsWord)) }
+        if !projects.isEmpty { parts.append(counted(OrbitL10n.Wiki.planProjectCount, projects.count, l10n)) }
+        return parts.isEmpty ? l10n.t(OrbitL10n.Wiki.planNothingYet) : parts.joined(separator: " · ")
     }
 
     /// A section's sources in one line (`wikiPlanSourcesSummary`).
-    public static func sourcesSummary(_ section: ShownSection) -> String {
+    public static func sourcesSummary(_ section: ShownSection, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
-        if !section.sources.docs.isEmpty { parts.append(plural(section.sources.docs.count, "doc section", "doc sections")) }
-        if !section.sources.code.isEmpty { parts.append(plural(section.sources.code.count, "code file", "code files")) }
-        if !section.sources.contracts.isEmpty { parts.append(plural(section.sources.contracts.count, "contract", "contracts")) }
-        if section.sources.sessions != nil { parts.append("sessions") }
+        if !section.sources.docs.isEmpty { parts.append(counted(OrbitL10n.Wiki.planDocSectionCount, section.sources.docs.count, l10n)) }
+        if !section.sources.code.isEmpty { parts.append(counted(OrbitL10n.Wiki.planCodeFileCount, section.sources.code.count, l10n)) }
+        if !section.sources.contracts.isEmpty { parts.append(counted(OrbitL10n.Wiki.planContractCount, section.sources.contracts.count, l10n)) }
+        if section.sources.sessions != nil { parts.append(l10n.t(OrbitL10n.Wiki.planSessionsWord)) }
         if !parts.isEmpty { return parts.joined(separator: " · ") }
-        return section.kind == .overview ? "Sums up the sections after it" : "No sources yet"
+        return section.kind == .overview ? l10n.t(OrbitL10n.Wiki.planOverviewSumsUp) : l10n.t(OrbitL10n.Wiki.planNoSourcesYet)
     }
 
     /// A section's second line on a phone (`wikiPlanSectionLine`): `Flow · ~800 chars · 3 doc sections · 3 code files`.
-    public static func sectionLine(_ section: ShownSection) -> String {
-        [WikiDocCopy.sectionKind(section.kind), WikiPlanCopy.sectionChars(section.length), sourcesSummary(section)].joined(separator: " · ")
+    public static func sectionLine(_ section: ShownSection, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [WikiDocCopy.sectionKind(section.kind, l10n: l10n), WikiPlanCopy.sectionChars(section.length, l10n: l10n), sourcesSummary(section, l10n: l10n)].joined(separator: " · ")
     }
 
     /// A section page's line under its title (`wikiPlanSectionMeta`).
-    public static func sectionMeta(_ shown: Shown, section: ShownSection) -> String {
-        var parts = [WikiDocCopy.sectionKind(section.kind), WikiPlanCopy.sectionChars(section.length)]
+    public static func sectionMeta(_ shown: Shown, section: ShownSection, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var parts = [WikiDocCopy.sectionKind(section.kind, l10n: l10n), WikiPlanCopy.sectionChars(section.length, l10n: l10n)]
         if section.sources.sessions != nil && section.sources.docs.isEmpty && section.sources.code.isEmpty && section.sources.contracts.isEmpty {
-            parts.append("sessions")
+            parts.append(l10n.t(OrbitL10n.Wiki.planSessionsWord))
         } else if let check = shown.repoCheck {
-            parts.append("references checked at \(WikiLogic.shortSha(check.sha))")
+            parts.append(l10n.t(OrbitL10n.Wiki.planRefsCheckedAt, ["sha": .text(WikiLogic.shortSha(check.sha))]))
         }
         return parts.joined(separator: " · ")
     }
@@ -939,14 +1178,15 @@ public enum WikiPlanLogic {
         case addSection, removeSection, addDocument, changeDocument
 
         /// The card's chip (`WIKI_PLAN_OP_LABELS`).
-        public var label: String {
+        public func label(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .addSection: return "ADD SECTION"
-            case .removeSection: return "REMOVE SECTION"
-            case .addDocument: return "ADD DOCUMENT"
-            case .changeDocument: return "CHANGE DOCUMENT"
+            case .addSection: return l10n.t(OrbitL10n.Wiki.planOpAddSection)
+            case .removeSection: return l10n.t(OrbitL10n.Wiki.planOpRemoveSection)
+            case .addDocument: return l10n.t(OrbitL10n.Wiki.planOpAddDocument)
+            case .changeDocument: return l10n.t(OrbitL10n.Wiki.planOpChangeDocument)
             }
         }
+        public var label: String { label(OrbitL10n(.en)) }
     }
 
     /// One row of a change's section list: kept (for context), added or taken out (`WikiPlanChangeRow`).
@@ -977,22 +1217,30 @@ public enum WikiPlanLogic {
         return a.title == b.title
     }
 
-    private static func renumbered(_ text: String?) -> String? {
-        guard let text, let m = firstMatch(#"^§(\d+)–(\d+) become §(\d+)–(\d+)$"#, in: text), m[1] == m[2], m[3] == m[4] else { return text }
-        return "§\(m[1]) becomes §\(m[3])"
+    private static func fmtRenumber(_ from: Int, _ end: Int, delta: Int, l10n: OrbitL10n) -> String? {
+        guard from <= end else { return nil }
+        if from == end {
+            return l10n.t(OrbitL10n.Wiki.planRenumberSingle, ["from": .text("\(from)"), "to": .text("\(from + delta)")])
+        }
+        return l10n.t(OrbitL10n.Wiki.planRenumberRange, [
+            "fromStart": .text("\(from)"),
+            "fromEnd": .text("\(end)"),
+            "toStart": .text("\(from + delta)"),
+            "toEnd": .text("\(end + delta)"),
+        ])
     }
 
     /// What a proposal does to the version in force (`wikiPlanChange`).
-    public static func change(_ proposal: WikiPlanProposal, base: Shown?) -> Change {
+    public static func change(_ proposal: WikiPlanProposal, base: Shown?, l10n: OrbitL10n = OrbitL10n(.en)) -> Change {
         let doc = proposal.change?.doc
         let slug = doc?.slug ?? ""
         let title = doc?.title ?? slug
         let sections = doc?.sections ?? []
         func note(_ section: ProposedSection) -> String {
-            "\(WikiDocCopy.sectionKind(section.kind)) · \(WikiPlanCopy.sectionChars(section.length ?? 0))"
+            "\(WikiDocCopy.sectionKind(section.kind, l10n: l10n)) · \(WikiPlanCopy.sectionChars(section.length ?? 0, l10n: l10n))"
         }
         guard let before = base?.docs.first(where: { $0.slug == slug }) else {
-            return Change(op: .addDocument, target: title, title: "Add document “\(title)”",
+            return Change(op: .addDocument, target: title, title: l10n.t(OrbitL10n.Wiki.planChangeAddDoc, ["title": .text(title)]),
                           rows: sections.enumerated().map { ChangeRow(mark: .add, n: "+\($0.offset + 1)", title: $0.element.title, note: note($0.element)) },
                           renumber: nil, added: sections)
         }
@@ -1004,55 +1252,65 @@ public enum WikiPlanLogic {
             var rows: [ChangeRow] = []
             if first.offset > 0 {
                 let prev = sections[first.offset - 1]
-                rows.append(ChangeRow(mark: .same, n: "\(first.offset)", title: prev.title, note: WikiDocCopy.sectionKind(prev.kind)))
+                rows.append(ChangeRow(mark: .same, n: "\(first.offset)", title: prev.title, note: WikiDocCopy.sectionKind(prev.kind, l10n: l10n)))
             }
             rows += added.map { ChangeRow(mark: .add, n: "+\($0.offset + 1)", title: $0.element.title, note: note($0.element)) }
             let from = first.offset + 1
-            let renumber = from <= count ? "§\(from)–\(count) become §\(from + added.count)–\(count + added.count)" : nil
             return Change(op: .addSection, target: target,
-                          title: added.count == 1 ? "Add §\(from) “\(first.element.title)”" : "Add \(added.count) sections",
-                          rows: rows, renumber: renumbered(renumber), added: added.map(\.element))
+                          title: added.count == 1
+                              ? l10n.t(OrbitL10n.Wiki.planChangeAddSection, ["number": .text("\(from)"), "title": .text(first.element.title)])
+                              : l10n.t(OrbitL10n.Wiki.planChangeAddSections, ["count": .text("\(added.count)")]),
+                          rows: rows, renumber: fmtRenumber(from, count, delta: added.count, l10n: l10n), added: added.map(\.element))
         }
         if let first = removed.first, added.isEmpty {
-            let rows = removed.map { ChangeRow(mark: .remove, n: "−\($0.offset + 1)", title: $0.element.title, note: WikiDocCopy.sectionKind($0.element.kind)) }
+            let rows = removed.map { ChangeRow(mark: .remove, n: "−\($0.offset + 1)", title: $0.element.title, note: WikiDocCopy.sectionKind($0.element.kind, l10n: l10n)) }
             let from = first.offset + 2
-            let renumber = from <= count ? "§\(from)–\(count) become §\(from - removed.count)–\(count - removed.count)" : nil
             return Change(op: .removeSection, target: target,
-                          title: removed.count == 1 ? "Remove §\(first.offset + 1) “\(first.element.title)”" : "Remove \(removed.count) sections",
-                          rows: rows, renumber: renumbered(renumber), added: [])
+                          title: removed.count == 1
+                              ? l10n.t(OrbitL10n.Wiki.planChangeRemoveSection, ["number": .text("\(first.offset + 1)"), "title": .text(first.element.title)])
+                              : l10n.t(OrbitL10n.Wiki.planChangeRemoveSections, ["count": .text("\(removed.count)")]),
+                          rows: rows, renumber: fmtRenumber(from, count, delta: -removed.count, l10n: l10n), added: [])
         }
-        return Change(op: .changeDocument, target: target, title: "Change “\(before.title)”",
+        return Change(op: .changeDocument, target: target, title: l10n.t(OrbitL10n.Wiki.planChangeDoc, ["title": .text(before.title)]),
                       rows: added.map { ChangeRow(mark: .add, n: "+\($0.offset + 1)", title: $0.element.title, note: note($0.element)) }
-                          + removed.map { ChangeRow(mark: .remove, n: "−\($0.offset + 1)", title: $0.element.title, note: WikiDocCopy.sectionKind($0.element.kind)) },
+                          + removed.map { ChangeRow(mark: .remove, n: "−\($0.offset + 1)", title: $0.element.title, note: WikiDocCopy.sectionKind($0.element.kind, l10n: l10n)) },
                       renumber: nil, added: added.map(\.element))
     }
 
     /// A section's sources as a change's card lists them (`wikiPlanSourceLines`); a proposal names projects by id.
-    public static func sourceLines(_ sources: WikiPlanSourcesInput?, projectTitle: (String) -> String? = { _ in nil }) -> [String] {
+    public static func sourceLines(_ sources: WikiPlanSourcesInput?, projectTitle: (String) -> String? = { _ in nil }, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         guard let sources else { return [] }
         var lines: [String] = []
-        for source in sources.docs ?? [] { lines.append("Design doc \(source.path)\(source.section.map { " § \($0)" } ?? "")") }
+        for source in sources.docs ?? [] {
+            lines.append(l10n.t(OrbitL10n.Wiki.planSourceLineDoc, ["path": .text("\(source.path)\(source.section.map { " § \($0)" } ?? "")")]))
+        }
         for source in sources.code ?? [] {
             let symbols = source.symbols ?? []
-            lines.append("Code \(source.path)\(symbols.isEmpty ? "" : " · \(symbols.joined(separator: " · "))")")
+            lines.append(l10n.t(OrbitL10n.Wiki.planSourceLineCode, ["path": .text("\(source.path)\(symbols.isEmpty ? "" : " · \(symbols.joined(separator: " · "))")")]))
         }
-        for source in sources.contracts ?? [] { lines.append("Contract \(source.path)") }
+        for source in sources.contracts ?? [] {
+            lines.append(l10n.t(OrbitL10n.Wiki.planSourceLineContract, ["path": .text(source.path)]))
+        }
         if let sessions = sources.sessions {
             let projects = (sessions.projects ?? []).map { "「\(projectTitle($0) ?? $0)」" }
             let words = sessions.keywords ?? []
-            lines.append("Sessions\(projects.isEmpty ? "" : " in \(projects.joined(separator: ", "))")\(sessions.since.map { " since \($0)" } ?? "")"
-                + (words.isEmpty ? "" : " · \(words.joined(separator: " · "))"))
+            let inClause = projects.isEmpty ? "" : l10n.t(OrbitL10n.Wiki.planSourceLineSessionsIn, ["projects": .text(projects.joined(separator: ", "))])
+            let sinceClause = sessions.since.map { l10n.t(OrbitL10n.Wiki.planSourceLineSessionsSince, ["since": .text($0)]) } ?? ""
+            lines.append("\(l10n.t(OrbitL10n.Wiki.planSourceLineSessions))\(inClause)\(sinceClause)\(words.isEmpty ? "" : " · \(words.joined(separator: " · "))")")
         }
         return lines
     }
 
     /// What pressing Accept will do, under the buttons (`wikiPlanAcceptNote`).
-    public static func acceptNote(_ state: WikiPlanState, op: ChangeOp) -> String {
+    public static func acceptNote(_ state: WikiPlanState, op: ChangeOp, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let next = nextVersion(state)
         if let draft = state.draft {
-            return "Draft v\(draft.version) is waiting for you — accepting adds this change to a new draft, v\(next), for you to confirm"
+            return l10n.t(OrbitL10n.Wiki.planAcceptNoteDraft, ["draft": .text("\(draft.version)"), "next": .text("\(next)")])
         }
-        return "Accepting confirms plan v\(next) · Wiki maintenance writes the \(op == .addDocument || op == .changeDocument ? "document" : "section") next"
+        if op == .addDocument || op == .changeDocument {
+            return l10n.t(OrbitL10n.Wiki.planAcceptNoteConfirmDoc, ["next": .text("\(next)")])
+        }
+        return l10n.t(OrbitL10n.Wiki.planAcceptNoteConfirmSection, ["next": .text("\(next)")])
     }
 
     /// Whether Accept confirms too: only with no other unconfirmed draft (`wikiPlanAcceptConfirms`).
@@ -1201,22 +1459,27 @@ public enum WikiPlanLogic {
 
     /// What the web's Plan card says of a draft that failed the plan check (`wikiPlanCard`'s `draftFailed`), which the
     /// home's setup card says too.
-    public static func draftFailedText(_ job: WikiPlanJob, state: WikiPlanState) -> String {
-        "\(state.confirmed != nil || state.draft != nil ? WikiPlanCopy.redraftFailed : WikiPlanCopy.jobFailed). \(failedText(job, state: state))"
+    public static func draftFailedText(_ job: WikiPlanJob, state: WikiPlanState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(state.confirmed != nil || state.draft != nil ? WikiPlanCopy.redraftFailed(l10n) : WikiPlanCopy.jobFailed(l10n)). \(failedText(job, state: state, l10n: l10n))"
     }
 
     /// What the web's Plan card says of a draft that waits for the owner (`wikiPlanCard`'s `draftReady`), which the home's
     /// setup card says too: how it went, and how many things to look at.
-    public static func draftReadyText(_ draft: WikiPlanVersion) -> String {
+    public static func draftReadyText(_ draft: WikiPlanVersion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let look = toLook(fromVersion(draft))
-        let how = look == 0 ? "passed the plan check and waits for you" : "is ready for review, with \(WikiArticleCopy.count(look)) to look at"
-        return "Draft v\(draft.version) \(how). Documents are written once you confirm it."
+        if look == 0 {
+            return l10n.t(OrbitL10n.Wiki.planCardDraftPassed, ["version": .text("\(draft.version)")])
+        }
+        return l10n.t(OrbitL10n.Wiki.planCardDraftToLook, [
+            "version": .text("\(draft.version)"),
+            "toLook": .text(WikiArticleCopy.count(look, l10n: l10n)),
+        ])
     }
 
     /// What the web's Plan card notes of a draft that waits for the owner (`wikiPlanCard`'s `draftReady`), which the home's
     /// setup card notes too: `8 categories · 34 documents`.
-    public static func draftCounts(_ draft: WikiPlanVersion) -> String {
-        "\(plural(draft.categories?.count ?? 0, "category", "categories")) · \(plural(draft.docs?.count ?? 0, "document", "documents"))"
+    public static func draftCounts(_ draft: WikiPlanVersion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(counted(OrbitL10n.Wiki.categoryCount, draft.categories?.count ?? 0, l10n)) · \(counted(OrbitL10n.Wiki.documentCount, draft.docs?.count ?? 0, l10n))"
     }
 
     /// How many things of the plan wait on the owner: the Contents sheet's count beside Plan (`wikiPlanPending`).
@@ -1235,25 +1498,35 @@ public enum WikiPlanLogic {
     }
 
     /// The banner (`wikiPlanBanner`), pressed into the plan — or, held for want of a setting, into Maintenance.
-    public static func banner(_ look: Look, state: WikiPlanState, now: Date, docs: (written: Int, total: Int)?, runnerOnline: Bool?) -> Banner {
+    public static func banner(_ look: Look, state: WikiPlanState, now: Date, docs: (written: Int, total: Int)?, runnerOnline: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> Banner {
         let job = openJob(state)
         switch look {
         case .held:
             let why = held(job ?? buildJob(state), runnerOnline: runnerOnline)
-            let what = job != nil ? "Plan draft held" : "Writing documents held"
-            return why == .runnerOffline ? Banner(text: "\(what) — the runner is offline", tone: .amber, to: .plan)
-                : Banner(text: "\(what) — set up maintenance", tone: .amber, to: .settings)
-        case .draftFailed: return Banner(text: "Plan draft didn’t finish", tone: .amber, to: .plan)
-        case .draftReady: return Banner(text: "Plan draft ready to confirm", tone: .amber, to: .plan)
+            if job != nil {
+                return why == .runnerOffline
+                    ? Banner(text: l10n.t(OrbitL10n.Wiki.planBannerHeldDraftOffline), tone: .amber, to: .plan)
+                    : Banner(text: l10n.t(OrbitL10n.Wiki.planBannerHeldDraftSetup), tone: .amber, to: .settings)
+            }
+            return why == .runnerOffline
+                ? Banner(text: l10n.t(OrbitL10n.Wiki.planBannerHeldWriteOffline), tone: .amber, to: .plan)
+                : Banner(text: l10n.t(OrbitL10n.Wiki.planBannerHeldWriteSetup), tone: .amber, to: .settings)
+        case .draftFailed: return Banner(text: l10n.t(OrbitL10n.Wiki.planBannerDraftFailed), tone: .amber, to: .plan)
+        case .draftReady: return Banner(text: l10n.t(OrbitL10n.Wiki.planBannerDraftReady), tone: .amber, to: .plan)
         case .changes:
-            return Banner(text: "\(plural((state.proposals ?? []).count, "plan change", "plan changes")) to review", tone: .amber, to: .plan)
+            return Banner(text: counted(OrbitL10n.Wiki.planBannerChanges, (state.proposals ?? []).count, l10n), tone: .amber, to: .plan)
         case .drafting:
-            return Banner(text: "Drafting the plan\(job?.startedAt.map { " · started \(WikiHealthLogic.ago($0, now: now))" } ?? "")", tone: .blue, to: .plan)
-        case .queued: return Banner(text: "Plan draft queued", tone: .blue, to: .plan)
+            let text = job?.startedAt.map { l10n.t(OrbitL10n.Wiki.planBannerDraftingStarted, ["ago": .text(WikiHealthLogic.ago($0, now: now, l10n: l10n))]) }
+                ?? l10n.t(OrbitL10n.Wiki.planBannerDrafting)
+            return Banner(text: text, tone: .blue, to: .plan)
+        case .queued: return Banner(text: l10n.t(OrbitL10n.Wiki.planBannerQueued), tone: .blue, to: .plan)
         case .writing:
             let counts = buildCounts(buildJob(state), docs: docs) ?? (0, 0)
-            return Banner(text: "Writing documents · \(WikiArticleCopy.count(counts.done)) of \(WikiArticleCopy.count(counts.total))", tone: .blue, to: .plan)
-        case .noPlan: return Banner(text: "No plan yet — draft one", tone: .blue, to: .plan)
+            return Banner(text: l10n.t(OrbitL10n.Wiki.planBannerWriting, [
+                "done": .text(WikiArticleCopy.count(counts.done, l10n: l10n)),
+                "total": .text(WikiArticleCopy.count(counts.total, l10n: l10n)),
+            ]), tone: .blue, to: .plan)
+        case .noPlan: return Banner(text: l10n.t(OrbitL10n.Wiki.planBannerNoPlan), tone: .blue, to: .plan)
         }
     }
 
@@ -1270,7 +1543,7 @@ public enum WikiPlanLogic {
     /// failed, the draft to confirm, the changes — each with how many of `pending` it is, so a page's amber
     /// banners add up to the number on the bar's Activity badge. Empty when nothing waits.
     public static func waitingBanners(_ state: WikiPlanState, now: Date, docs: (written: Int, total: Int)?,
-                                      runnerOnline: Bool?) -> [WaitingBanner] {
+                                      runnerOnline: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> [WaitingBanner] {
         let held = held(openJob(state) ?? buildJob(state), runnerOnline: runnerOnline) != nil ? 1 : 0
         let waiting: [(Look, Int)] = [
             (.held, held),
@@ -1279,7 +1552,7 @@ public enum WikiPlanLogic {
             (.changes, (state.proposals ?? []).count),
         ]
         return waiting.filter { $0.1 > 0 }.map { look, count in
-            WaitingBanner(banner: banner(look, state: state, now: now, docs: docs, runnerOnline: runnerOnline),
+            WaitingBanner(banner: banner(look, state: state, now: now, docs: docs, runnerOnline: runnerOnline, l10n: l10n),
                           look: look, count: count)
         }
     }

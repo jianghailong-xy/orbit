@@ -61,8 +61,8 @@ const SOURCE_WORDS: Partial<Record<string, string>> = {
 export function wikiSourceWord(source: Pick<WikiSource, 'kind'>): string {
   const t = currentTranslator().t;
   switch (source.kind) {
-    case 'turn': return t('wiki.recordTurn').replace(/^./u, (c) => c.toUpperCase());
-    case 'event': return t('wiki.recordEvent').replace(/^./u, (c) => c.toUpperCase());
+    case 'turn': return t('wiki.sourceTurn');
+    case 'event': return t('wiki.sourceEvent');
     case 'tool_call': return t('wiki.sourceToolCall');
     case 'task': return t('wiki.fnKindTask');
     case 'task_comment': return t('wiki.sourceTaskComment');
@@ -70,6 +70,8 @@ export function wikiSourceWord(source: Pick<WikiSource, 'kind'>): string {
     case 'evidence': return t('wiki.evidenceLabel');
     case 'owner_decision': return t('wiki.sourceYourDecision');
     case 'merge_receipt': return t('wiki.sourceMergeReceipt');
+    case 'criterion': return t('wiki.sourceCriterion');
+    case 'commit': return t('wiki.sourceCommit');
     case 'note': return t('wiki.fnKindNote');
     default: return SOURCE_WORDS[source.kind] ?? source.kind;
   }

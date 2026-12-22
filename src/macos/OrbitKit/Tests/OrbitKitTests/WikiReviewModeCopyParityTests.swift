@@ -65,11 +65,20 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         XCTAssertTrue(text.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// A named constant of the web's, anchored on its declaration.
-    private func assertDeclares(_ text: String, _ name: String, _ value: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(text.contains(single), "\(name) drifted: \(Self.lib) no longer declares it as \(value.debugDescription)",
-                      line: line)
+    /// A named constant of the web's, anchored on its `enT('wiki.*')` catalog declaration, matched in en and zh-Hans.
+    private func assertDeclares(_ text: String, _ name: String, _ fn: (OrbitL10n) -> String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(m.range(at: 1), in: text) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(Self.lib)", line: line)
+        }
+        let key = String(text[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     private func assertOrder(_ text: String, _ literals: [String], _ what: String, line: UInt = #line) {
@@ -490,7 +499,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let answers = shared.answers
         XCTAssertEqual([WikiModeCopy.confirm, WikiCopy.reject, WikiModeCopy.confirmed, WikiModeCopy.rejected],
                        [answers.confirm, answers.reject, answers.confirmed, answers.rejected])
-        XCTAssertEqual(WikiRejectReason.allCases.map(WikiCopy.rejectReasonLabel), answers.reasons)
+        XCTAssertEqual(WikiRejectReason.allCases.map { WikiCopy.rejectReasonLabel($0) }, answers.reasons)
         XCTAssertEqual(WikiModeCopy.rejectOnRecord, answers.foot)
         for line in shared.checkedLines {
             XCTAssertEqual(WikiModeLogic.checkedLine(verdict: line.verification?.verdict, model: line.verification?.model,
@@ -567,7 +576,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             XCTAssertEqual(broken.map(\.label), challenge.broken.map(\.label), challenge.name)
             let ref = WikiModeLogic.challengeRef(challenge.anchors)
             XCTAssertEqual(ref, challenge.ref, challenge.name)
-            XCTAssertEqual(ref.map(WikiModeCopy.checkedOnMain), challenge.checkedOn, challenge.name)
+            XCTAssertEqual(ref.map { WikiModeCopy.checkedOnMain($0) }, challenge.checkedOn, challenge.name)
         }
         XCTAssertEqual([WikiModeCopy.reconfirm, WikiModeCopy.amendAnswer, WikiModeCopy.retireAnswer],
                        shared.challenge.answers)
@@ -620,7 +629,8 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
 
     func testEveryWordIsDeclaredOnTheWeb() throws {
         let lib = try web(Self.lib)
-        let pairs: [(String, String)] = [
+        let zh = OrbitL10n(.zhHans)
+        let pairs: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_SETTINGS", WikiModeCopy.settings),
             ("WIKI_SETTINGS_TITLE", WikiModeCopy.settingsTitle),
             ("WIKI_REVIEW_MODE", WikiModeCopy.reviewMode),
@@ -696,46 +706,46 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             ("WIKI_CHALLENGED", WikiModeCopy.challenged),
             ("WIKI_AMEND_NOTE", WikiModeCopy.amendNote),
         ]
-        for (name, word) in pairs { assertDeclares(lib, name, word) }
-        // The sentence for a run Review no longer held is gone with the branch that said it.
+        for (name, fn) in pairs { assertDeclares(lib, name, fn) }
         XCTAssertFalse(lib.contains("WIKI_NO_SUCH_RUN"), "\(Self.lib) still says a run cannot be opened")
-        // So are the runner's: its workspace, its pinned provider and its own sentences (P11's clients' clean-up).
         for gone in ["WIKI_MAINTENANCE_NOTE =", "WIKI_WORKSPACE =", "WIKI_WORKSPACE_NOTE", "WIKI_PROVIDER", "WIKI_PINNED_NO_FALLBACK",
-                     "wikiProviderLabel", "wikiModeNote", "WIKI_MODE_NOTE_AUTOMATIC_SERVER"] {
+                     "wikiProviderLabel", "WIKI_MODE_NOTE_AUTOMATIC_SERVER"] {
             XCTAssertFalse(lib.contains(gone), "\(Self.lib) still declares \(gone)")
         }
-        // The one constant that names another, and the tables.
         assertSays(lib, "export const WIKI_MAINTENANCE_NAME = WIKI_HISTORY_MAINTENANCE;", in: Self.lib)
         XCTAssertEqual(WikiModeCopy.maintenanceName, WikiCopy.historyMaintenance)
         let labels = try slice(lib, from: "export const WIKI_MODE_LABELS", to: "};")
         let notes = try slice(lib, from: "export const WIKI_MODE_NOTES", to: "};")
         for mode in WikiModeLogic.modes {
-            assertSays(labels, "\(mode.rawValue): '\(WikiModeCopy.modeLabel(mode))'", in: Self.lib)
-            assertSays(notes, "\(mode.rawValue): '\(WikiModeCopy.modeNote(mode))'", in: Self.lib)
+            assertSays(labels, "\(mode.rawValue): enT('", in: Self.lib)
+            assertSays(notes, "\(mode.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiModeCopy.modeLabel(mode, l10n: zh).isEmpty)
+            XCTAssertFalse(WikiModeCopy.modeNote(mode, l10n: zh).isEmpty)
         }
         assertSays(lib, "export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];", in: Self.lib)
         assertSays(lib, "export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';", in: Self.lib)
         let verdicts = try slice(lib, from: "export const WIKI_VERDICT_WORDS", to: "};")
         for verdict in WikiVerificationVerdict.allCases where verdict != .unknown {
-            assertSays(verdicts, "\(verdict.rawValue): '\(WikiModeCopy.verdictWord(verdict))'", in: Self.lib)
+            assertSays(verdicts, "\(verdict.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiModeCopy.verdictWord(verdict, l10n: zh).isEmpty)
         }
         let origins = try slice(lib, from: "export const WIKI_ORIGIN_WORDS", to: "};")
         for origin in [WikiChangesetOrigin.import, .agent, .watch, .owner] {
-            assertSays(origins, "\(origin.rawValue): '\(WikiModeCopy.originWord(origin))'", in: Self.lib)
+            assertSays(origins, "\(origin.rawValue): enT('", in: Self.lib)
+            XCTAssertFalse(WikiModeCopy.originWord(origin, l10n: zh).isEmpty)
         }
         assertSays(origins, "maintenance: WIKI_HISTORY_MAINTENANCE", in: Self.lib)
         assertSays(lib, "export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_DANGER_ZONE] as const;", in: Self.lib)
-        // The sentences built around a value.
-        assertSays(lib, "(runs === 1 ? '1 run a day' : `${runs} ${WIKI_RUNS_A_DAY}`)", in: Self.lib)
-        assertSays(lib, "days === null ? WIKI_LOOKBACK_ALL : days === 0 ? WIKI_LOOKBACK_NOW : days === 1 ? 'Last 1 day' : `Last ${days} ${WIKI_LOOKBACK_UNIT}`",
-                   in: Self.lib)
+        for key in [
+            OrbitL10n.Wiki.runsADay, OrbitL10n.Wiki.lookbackDays, OrbitL10n.Wiki.appliedChanges,
+            OrbitL10n.Wiki.rejectedByCheck, OrbitL10n.Wiki.toReviewCount, OrbitL10n.Wiki.runKicker,
+            OrbitL10n.Wiki.checkedOnMain, OrbitL10n.Wiki.checkedBy,
+        ] {
+            assertSays(lib, "'\(key)'", in: Self.lib)
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
         assertSays(lib, "export const WIKI_LOOKBACK_CHOICES = ['now', 'days', 'all'] as const;", in: Self.lib)
-        assertSays(lib, "`Applied ${count} change${count === 1 ? '' : 's'}`", in: Self.lib)
-        assertSays(lib, "`${count} rejected by the check`", in: Self.lib)
-        assertSays(lib, "`${count} to review`", in: Self.lib)
-        assertSays(lib, "`${WIKI_ORIGIN_WORDS[origin] ?? origin} · ${WIKI_RUN}`", in: Self.lib)
-        assertSays(lib, "`checked on main at ${shortSha(ref)}`", in: Self.lib)
-        assertSays(lib, "parts.push(`Checked by ${input.verification.model}: ${verdict}`);", in: Self.lib)
+        XCTAssertNotEqual(WikiModeCopy.runsADay(3, l10n: zh), WikiModeCopy.runsADay(3))
     }
 
     // MARK: the pages, in order at both ends
@@ -746,34 +756,34 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
     /// privacy note after them.
     func testTheSettingsPagesDrawTheSameBlocksInTheSameOrder() throws {
         let page = try web(Self.settingsPage)
-        assertOrder(page, ["title={WIKI_REVIEW_MODE}", "title={<MaintenanceTitle space={space} />}"], "the web page's cards")
-        let reviewMode = try slice(page, from: "title={WIKI_REVIEW_MODE}", to: "title={<MaintenanceTitle space={space} />}")
+        assertOrder(page, ["title={currentTranslator().t('wiki.reviewMode')}", "title={<MaintenanceTitle space={space} />}"], "the web page's cards")
+        let reviewMode = try slice(page, from: "title={currentTranslator().t('wiki.reviewMode')}", to: "title={<MaintenanceTitle space={space} />}")
         assertSays(page, "const fallback = wikiModeFallback(settings);", in: Self.settingsPage)
-        assertOrder(reviewMode, ["{fallback && (", "{WIKI_REVIEW_MODE_LEAD}", "WIKI_MODE_ORDER.map(",
-                                 "{WIKI_MODE_DEFAULT}", "{WIKI_MODE_NOTES[value]}", "{WIKI_FLOORS_LEAD}"], "the web's Review mode card")
+        assertOrder(reviewMode, ["{fallback && (", "{currentTranslator().t('wiki.reviewModeLead')}", "WIKI_MODE_ORDER.map(",
+                                 "{currentTranslator().t('wiki.modeDefault')}", "{wikiModeNote(value)}", "{currentTranslator().t('wiki.floorsLead')}"], "the web's Review mode card")
         XCTAssertFalse(reviewMode.contains("automaticSpotChecks"), "the web's Review mode card has no separate spot-check switch")
         let off = try slice(page, from: "<div className=\"wk-maint-off\">", to: "{setUp && (")
-        assertOrder(off, ["{WIKI_MAINTENANCE_NAME}", "{WIKI_MAINTENANCE_NOTE_SERVER}",
-                          "{WIKI_OFF}", "{WIKI_SET_UP}", "{server && <WikiPrivacyNote />}"], "the web's maintenance off")
-        let on = try slice(page, from: "function MaintenanceOn(", to: "{WIKI_TURN_OFF}")
-        assertOrder(on, ["{WIKI_STATUS}", "{WIKI_REPO_FROM}", "{server && (", "<WikiModelLine model={server} />",
-                         "{WIKI_DAILY_LIMIT}", "{WIKI_LOOKBACK}",
+        assertOrder(off, ["{currentTranslator().t('wiki.historyMaintenance')}", "{currentTranslator().t('wiki.maintenanceNoteServer')}",
+                          "{currentTranslator().t('wiki.off')}", "{currentTranslator().t('wiki.setUp')}", "{server && <WikiPrivacyNote />}"], "the web's maintenance off")
+        let on = try slice(page, from: "function MaintenanceOn(", to: "{currentTranslator().t('wiki.turnOff')}")
+        assertOrder(on, ["{currentTranslator().t('wiki.status')}", "{currentTranslator().t('wiki.repoFrom')}", "{server && (", "<WikiModelLine model={server} />",
+                         "{currentTranslator().t('wiki.dailyLimit')}", "{currentTranslator().t('wiki.lookback')}",
                          "{wikiLookbackLabel(maintenance.lookbackDays)}", "{server && <WikiPrivacyNote />}",
-                         "{WIKI_MAINTENANCE_EDIT}", "{WIKI_TURN_OFF}"],
+                         "{currentTranslator().t('wiki.maintenanceEdit')}", "{currentTranslator().t('wiki.turnOff')}"],
                     "the web's maintenance rows")
         // The form left the page: the home's setup card opens it too, and Create wiki is the same form (mock 41).
         assertSays(page, "<WikiSetUpDialog space={space} onClose={() => setSetUp(false)} />", in: Self.settingsPage)
         let dialog = try web(Self.setUpDialog)
         let form = try slice(dialog, from: "function MaintenanceForm(", to: "</Dialog>")
-        assertOrder(form, ["{note}", "{WIKI_REPO_FROM}",
-                           "{workspaceNote}", "{server && (", "{WIKI_MODEL}", "<WikiModelLine model={server} />",
-                           "{WIKI_MODEL_NOTE}", "{WIKI_DAILY_LIMIT}", "{WIKI_RUNS_A_DAY}", "{WIKI_DAILY_LIMIT_NOTE}",
-                           "{WIKI_LOOKBACK}", "WIKI_LOOKBACK_CHOICES.map(", "{lookback === 'days' && (",
-                           "<span>{WIKI_LOOKBACK_UNIT}</span>", "{WIKI_LOOKBACK_NOTE}", "{server && <WikiPrivacyNote />}"],
+        assertOrder(form, ["{note}", "{currentTranslator().t('wiki.repoFrom')}",
+                           "{workspaceNote}", "{server && (", "{currentTranslator().t('wiki.model')}", "<WikiModelLine model={server} />",
+                           "{currentTranslator().t('wiki.modelNote')}", "{currentTranslator().t('wiki.dailyLimit')}", "{currentTranslator().t('wiki.runsADayUnit')}", "{currentTranslator().t('wiki.dailyLimitNote')}",
+                           "{currentTranslator().t('wiki.lookback')}", "WIKI_LOOKBACK_CHOICES.map(", "{lookback === 'days' && (",
+                           "<span>{currentTranslator().t('wiki.lookbackUnit')}</span>", "{currentTranslator().t('wiki.lookbackNote')}", "{server && <WikiPrivacyNote />}"],
                     "the web's Set up form")
         let setUp = try slice(dialog, from: "export function WikiSetUpDialog(", to: "export function WikiCreateDialog(")
-        for prop in ["title={WIKI_SET_UP_TITLE}", "note={WIKI_MAINTENANCE_NOTE_SERVER}", "submit={maintenance.enabled ? WIKI_SAVE : WIKI_TURN_ON}",
-                     "workspaceNote={WIKI_REPO_FROM_NOTE}"] {
+        for prop in ["title={currentTranslator().t('wiki.setUpTitle')}", "note={currentTranslator().t('wiki.maintenanceNoteServer')}", "submit={maintenance.enabled ? currentTranslator().t('wiki.save') : currentTranslator().t('wiki.turnOn')}",
+                     "workspaceNote={currentTranslator().t('wiki.repoFromNote')}"] {
             assertSays(setUp, prop, in: Self.setUpDialog)
         }
         assertSays(form, "lookbackDays: wikiLookbackDays(lookback, days)", in: Self.setUpDialog)
@@ -785,71 +795,67 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let native = try self.native("Views/WikiSettingsView.swift")
         let nativePage = try slice(native, from: "struct WikiSettingsPage: View {", to: "struct WikiMaintenanceChoice")
         XCTAssertTrue(nativePage.contains("ForEach(WikiModeLogic.SettingsSection.allCases, id: \\.self) { section in"))
-        assertOrder(nativePage, ["WikiModeLogic.modeFallback(space.settings)", "ForEach(WikiModeLogic.SettingsSection.allCases"],
+        assertOrder(nativePage, ["WikiModeLogic.modeFallback(space.settings, l10n: l10n)", "ForEach(WikiModeLogic.SettingsSection.allCases"],
                     "the fallback leads the native page")
         let arms = try slice(nativePage, from: "switch section {", to: "private func modeRow(")
-        // A row's Toggle and Add workspace's menu both say which workspace, and whether it is to be in the wiki.
         let members = try slice(nativePage, from: "private func workspaceRow(", to: "private func fallbackBanner(")
-        assertOrder(members, ["actions.setWorkspace(row.id, $0)", "Text(WikiModeCopy.workspaceLeftOut)",
-                              "OrbitMenuSection(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
+        assertOrder(members, ["actions.setWorkspace(row.id, $0)", "Text(WikiModeCopy.workspaceLeftOut(l10n))",
+                              "OrbitMenuSection(WikiModeCopy.addWorkspaceGroup(l10n))", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace(l10n))"],
                     "the native section writes each row and each addition")
-        assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.floorsLead)",
-                           "case .workspaces:", "Text(WikiModeCopy.workspacesEmpty)", "workspaceRow(row)", "addWorkspaceMenu(workspaces.addable)",
-                           "Text(WikiModeCopy.workspacesLead)",
-                           "case .maintenance:", "WikiModeCopy.status",
-                           "LabeledContent(WikiModeCopy.repoFrom, value: place)", "if let server {",
-                           "LabeledContent(WikiModeCopy.model) { WikiModelValue(model: server) }",
-                           "WikiModeCopy.dailyLimit", "WikiModeCopy.lookbackLabel(maintenance.lookbackDays)",
-                           "WikiModeCopy.maintenanceName", "WikiModeCopy.setUp",
-                           "Text(WikiModeCopy.maintenanceNoteServer)", "Text(WikiModeCopy.privacyNote)",
+        assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.floorsLead(l10n))",
+                           "case .workspaces:", "Text(WikiModeCopy.workspacesEmpty(l10n))", "workspaceRow(row)", "addWorkspaceMenu(workspaces.addable)",
+                           "Text(WikiModeCopy.workspacesLead(l10n))",
+                           "case .maintenance:", "WikiModeCopy.status(l10n)",
+                           "LabeledContent(WikiModeCopy.repoFrom(l10n), value: place)", "if let server {",
+                           "LabeledContent(WikiModeCopy.model(l10n)) { WikiModelValue(model: server) }",
+                           "WikiModeCopy.dailyLimit(l10n)", "WikiModeCopy.lookbackLabel(maintenance.lookbackDays, l10n: l10n)",
+                           "WikiModeCopy.maintenanceName(l10n)", "WikiModeCopy.setUp(l10n)",
+                           "Text(WikiModeCopy.maintenanceNoteServer(l10n))", "Text(WikiModeCopy.privacyNote(l10n))",
                            "} else if !maintenance.enabled {",
-                           "WikiModeCopy.maintenanceEdit + \"…\"", "WikiModeCopy.turnOff",
-                           "case .trash:", "Button(WikiModeCopy.trashOpen, role: .destructive, action: actions.moveToTrash)",
-                           "Text(WikiModeCopy.trashNote)", "if trashed > 0 { trashRow }",
-                           "Button(action: actions.openTrash)", "Text(WikiModeCopy.trashRowCount(trashed))",
-                           "Image(systemName: \"chevron.forward\")", "Text(WikiModeCopy.trashPageTitle)"], "the native page's sections")
-        // The question comes first, and the page goes as soon as the wiki does; the Trash row pushes Trash over the page.
+                           "WikiModeCopy.maintenanceEdit(l10n) + \"…\"", "WikiModeCopy.turnOff(l10n)",
+                           "case .trash:", "Button(WikiModeCopy.trashOpen(l10n), role: .destructive, action: actions.moveToTrash)",
+                           "Text(WikiModeCopy.trashNote(l10n))", "if trashed > 0 { trashRow }",
+                           "Button(action: actions.openTrash)", "Text(WikiModeCopy.trashRowCount(trashed, l10n: l10n))",
+                           "Image(systemName: \"chevron.forward\")", "Text(WikiModeCopy.trashPageTitle(l10n))"], "the native page's sections")
         let moving = try slice(native, from: "struct WikiSettingsView: View {", to: "private func workspaceLabel(_ id: String)")
         assertOrder(moving, ["trashed: wiki.trash.count", "wiki.entryCount(space)", ".orbitConfirmation(WikiModeCopy.trashQuestion(",
-                             "Button(WikiModeCopy.trashConfirm, role: .destructive) { moveToTrash(space, from: wiki) }",
-                             "Button(WikiModeCopy.cancel, role: .cancel)", "WikiModeCopy.trashMessage(",
-                             ".alert(WikiModeCopy.trashFailed", "moveToTrash: { confirmingMove = true }",
+                             "Button(WikiModeCopy.trashConfirm(l10n), role: .destructive) { moveToTrash(space, from: wiki) }",
+                             "Button(WikiModeCopy.cancel(l10n), role: .cancel)", "WikiModeCopy.trashMessage(",
+                             ".alert(WikiModeCopy.trashFailed(l10n)", "moveToTrash: { confirmingMove = true }",
                              "openTrash: { model.push(.wikiTrash) }",
-                             "WikiModeCopy.movedToTrash(name(of: space, in: wiki))", "wiki.moveSpaceToTrash(space)", "model.nav.pop()",
+                             "WikiModeCopy.movedToTrash(name(of: space, in: wiki), l10n: l10n)", "wiki.moveSpaceToTrash(space)", "model.nav.pop()",
                              "model.showToast(said)"],
                     "the native page asks before it moves the wiki to Trash")
         XCTAssertFalse(arms.contains("provider"), "the native page still shows a provider")
         let row = try slice(nativePage, from: "private func modeRow(", to: "private func fallbackBanner(")
-        assertOrder(row, ["WikiModeCopy.modeLabel(value)", "WikiModeCopy.modeDefault", "WikiModeCopy.modeNote(value)",
+        assertOrder(row, ["WikiModeCopy.modeLabel(value, l10n: l10n)", "WikiModeCopy.modeDefault(l10n)", "WikiModeCopy.modeNote(value, l10n: l10n)",
                           "Image(systemName: \"checkmark\")"], "a mode's row")
         let model = try slice(native, from: "struct WikiModelValue: View {", to: "struct WikiMaintenanceChoice")
-        assertOrder(model, ["Text(WikiRunsCopy.systemModelLabel(model.model))", "WikiModelStateText(model: model)"],
+        assertOrder(model, ["Text(WikiRunsCopy.systemModelLabel(model.model, l10n: l10n))", "WikiModelStateText(model: model)"],
                     "the System model, its name over its state")
         let nativeForm = try slice(native, from: "struct WikiMaintenanceForm: View {", to: "struct WikiSetUpSheet: View {")
         assertOrder(nativeForm, ["Text(note)",
-                                 "Text(WikiModeCopy.repoFrom)",
+                                 "Text(WikiModeCopy.repoFrom(l10n))",
                                  "Text(workspaceNote(chosenChoice))",
-                                 "if let server {", "LabeledContent(WikiModeCopy.model) { WikiModelValue(model: server) }",
-                                 "Text(WikiModeCopy.model)", "Text(WikiModeCopy.modelNote)", "WikiModeCopy.runsADay(",
-                                 "Text(WikiModeCopy.dailyLimitNote)", "Picker(WikiModeCopy.lookback, selection: $choice.lookback)",
+                                 "if let server {", "LabeledContent(WikiModeCopy.model(l10n)) { WikiModelValue(model: server) }",
+                                 "Text(WikiModeCopy.model(l10n))", "Text(WikiModeCopy.modelNote(l10n))", "WikiModeCopy.runsADay(",
+                                 "Text(WikiModeCopy.dailyLimitNote(l10n))", "Picker(WikiModeCopy.lookback(l10n), selection: $choice.lookback)",
                                  "ForEach(WikiModeLogic.LookbackChoice.allCases", "if choice.lookback == .days {",
-                                 "Text(WikiModeCopy.lookback)", "Text(WikiModeCopy.lookbackNote)",
-                                 "if server != nil { Text(WikiModeCopy.privacyNote) }"], "the native Set up form")
+                                 "Text(WikiModeCopy.lookback(l10n))", "Text(WikiModeCopy.lookbackNote(l10n))",
+                                 "if server != nil { Text(WikiModeCopy.privacyNote(l10n)) }"], "the native Set up form")
         assertSays(nativeForm, "Button(submitLabel)", in: "WikiSettingsView.swift")
         let setUpSheet = try slice(native, from: "struct WikiSetUpSheet: View {", to: "struct WikiCreateSheet: View {")
-        for argument in ["title: WikiModeCopy.setUpTitle", "note: WikiModeCopy.maintenanceNoteServer",
-                         "submitLabel: current.enabled ? WikiModeCopy.save : WikiModeCopy.turnOn",
-                         "workspaceNote: { _ in WikiModeCopy.repoFromNote }", "server: wiki.serverModel", "await wiki.loadSystemModel()"] {
+        for argument in ["title: WikiModeCopy.setUpTitle(l10n)", "note: WikiModeCopy.maintenanceNoteServer(l10n)",
+                         "submitLabel: current.enabled ? WikiModeCopy.save(l10n) : WikiModeCopy.turnOn(l10n)",
+                         "workspaceNote: { _ in WikiModeCopy.repoFromNote(l10n) }", "server: wiki.serverModel", "await wiki.loadSystemModel()"] {
             assertSays(setUpSheet, argument, in: "WikiSettingsView.swift")
         }
         assertSays(nativeForm, "Stepper(value: $choice.dailyRunLimit, in: WikiMaintenanceSettings.dailyRunLimitRange)",
                    in: "WikiSettingsView.swift")
         assertSays(nativeForm, "Stepper(value: $choice.lookbackDays, in: 1...WikiMaintenanceSettings.lookbackDaysRange.upperBound)",
                    in: "WikiSettingsView.swift")
-        // All of history goes out as null: a key left out would leave the look-back as it was.
         assertSays(native, "lookbackDays: .some(WikiModeLogic.lookbackDays(lookback, days: lookbackDays))", in: "WikiSettingsView.swift")
         let screen = try slice(native, from: "struct WikiSettingsView: View {", to: "private func actions(")
-        // The System model is read with the page, and nothing picks or writes a provider.
         assertSays(screen, "server: wiki.serverModel", in: "WikiSettingsView.swift")
         assertSays(screen, "await wiki.loadSystemModel()", in: "WikiSettingsView.swift")
         XCTAssertFalse(nativeForm.contains("provider"), "the native Set up form still has a provider")
@@ -861,19 +867,18 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
     /// then the bar — before Details, at both ends.
     func testTheEntrysAnswersAndBarAreInTheSameOrder() throws {
         let drawer = try web(Self.drawer)
-        assertOrder(drawer, ["<WikiEntryAnswers entry={data} />", "wikiEntryAnswerable(data) ? null : WIKI_ACTION_EDIT}", "<WikiMarkBar entry={data} />",
-                             "<Section title={WIKI_SECTION_DETAILS}>"], "the drawer's head, bar and first section")
-        assertSays(drawer, "{WIKI_NOT_SENT_UNREVIEWED}", in: Self.drawer)
+        assertOrder(drawer, ["<WikiEntryAnswers entry={data} />", "wikiEntryAnswerable(data) ? null : currentTranslator().t('wiki.actionEdit')}", "<WikiMarkBar entry={data} />",
+                             "<Section title={currentTranslator().t('wiki.sectionDetails')}>"], "the drawer's head, bar and first section")
+        assertSays(drawer, "{currentTranslator().t('wiki.notSentUnreviewed')}", in: Self.drawer)
         let marks = try web(Self.marks)
-        assertOrder(marks, ["{wikiCanConfirm(entry) && (", "{WIKI_CONFIRM}", "<WikiRejectButton"], "Confirm, then Reject")
+        assertOrder(marks, ["{wikiCanConfirm(entry) && (", "{currentTranslator().t('wiki.confirm')}", "<WikiRejectButton"], "Confirm, then Reject")
         assertSays(marks, "const line = wikiCheckedLine({", in: Self.marks)
-        // The verdict is the entry read's own, at both ends: Review is not where it comes from.
         assertSays(marks, "verification: entry.verification ?? null,", in: Self.marks)
         XCTAssertFalse(marks.contains("wikiReviewQuery"), "\(Self.marks) reads the verdict from Review again")
         assertOrder(marks, ["<b>{banner.lead}</b> · {banner.text}", "{line && <div className=\"wk-markbar-line\">{line}</div>}"],
                     "the bar's two lines")
         let run = try web(Self.runPage)
-        assertOrder(run, ["...WIKI_REJECT_MENU.map(({ reason, label }) => ({ key: reason, label, onSelect: () => onReject(reason) }))", "{WIKI_REJECT_ON_RECORD}"],
+        assertOrder(run, ["...wikiRejectMenu().map(({ reason, label }) => ({ key: reason, label, onSelect: () => onReject(reason) }))", "{currentTranslator().t('wiki.rejectOnRecord')}"],
                     "the reasons, then where they go")
 
         let view = try native("Views/WikiView.swift")
@@ -882,15 +887,15 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertOrder(head, ["chips", "WikiModeLogic.answerable(status: entry.status, trust: entry.trust)", "answers",
                            "WikiModeLogic.banner(status: entry.status, trust: entry.trust", "markBar(banner)"],
                     "the native head, answers and bar")
-        let bar = try slice(page, from: "private func markBar(", to: "private static func historyWord(")
+        let bar = try slice(page, from: "private func markBar(", to: "private func historyWord(")
         assertSays(bar, "let verification = detail.verification", in: "WikiView.swift")
         let answers = try slice(page, from: "private var answers: some View {", to: "private func markBar(")
-        assertOrder(answers, ["WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust)", "WikiModeCopy.confirm",
-                              "OrbitMenuSection(WikiModeCopy.rejectOnRecord)", "for reason in WikiRejectReason.allCases",
-                              "Text(WikiCopy.reject)"], "the native answers")
+        assertOrder(answers, ["WikiModeLogic.canConfirm(status: entry.status, trust: entry.trust)", "WikiModeCopy.confirm(l10n)",
+                              "OrbitMenuSection(WikiModeCopy.rejectOnRecord(l10n))", "for reason in WikiRejectReason.allCases",
+                              "Text(WikiCopy.reject(l10n))"], "the native answers")
         assertSays(answers, ".buttonStyle(.borderedProminent)", in: "WikiView.swift")
         let used = try slice(page, from: "@ViewBuilder private var whereUsed: some View {", to: "private func exposureRow(")
-        assertSays(used, "WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust)", in: "WikiView.swift")
+        assertSays(used, "WikiModeLogic.whereUsedNote(status: entry.status, trust: entry.trust, l10n: l10n)", in: "WikiView.swift")
     }
 
     /// One run: Revert run… and the session, the counts, then Added / Amended / Reinforced — and the
@@ -899,17 +904,16 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let run = try web(Self.runPage)
         let drawer = try slice(run, from: "export function WikiRunDrawer(", to: "const RUN_GROUP_SHOWN")
         assertOrder(drawer, ["{wikiRunKicker(changeset.origin)}", "<div className=\"tdp-title\">{wikiAppliedChanges(summary.applied)}</div>",
-                             "{wikiRunWhen(changeset.createdAt)}", "{WIKI_REVERT_RUN}", "{WIKI_OPEN_SESSION}",
-                             "wikiRunCounts(summary).map(", "title={WIKI_RUN_ADDED}", "title={WIKI_RUN_AMENDED}",
-                             "title={WIKI_RUN_REINFORCED}"], "the web's run drawer")
+                             "{wikiRunWhen(changeset.createdAt)}", "{currentTranslator().t('wiki.revertRun')}", "{currentTranslator().t('wiki.openSession')}",
+                             "wikiRunCounts(summary).map(", "title={currentTranslator().t('wiki.runAdded')}", "title={currentTranslator().t('wiki.runAmended')}",
+                             "title={currentTranslator().t('wiki.runReinforced')}"], "the web's run drawer")
         let confirm = try slice(run, from: "export function useRevertRun(", to: "onConfirm:")
-        assertOrder(confirm, ["title: WIKI_REVERT_TITLE", "{wikiRevertBody(summary)}", "{WIKI_REVERT_KEEPS}",
-                              "confirmText: WIKI_REVERT_RUN_CONFIRM", "danger: true,", "cancelText: WIKI_CANCEL"],
+        assertOrder(confirm, ["title: currentTranslator().t('wiki.revertTitle')", "{wikiRevertBody(summary)}", "{currentTranslator().t('wiki.revertKeeps')}",
+                              "confirmText: currentTranslator().t('wiki.revertRunConfirm')", "danger: true,", "cancelText: currentTranslator().t('wiki.cancel')"],
                     "the web's Revert confirm")
         let row = try slice(run, from: "export function WikiRunTimelineRow(", to: "export function WikiRejectButton(")
-        assertOrder(row, ["{WIKI_ORIGIN_WORDS[origin] ?? origin}", "{wikiAppliedChanges(summary?.applied ?? changes)}",
-                          "counts.join(' · ')", "{WIKI_VIEW_RUN}", "{WIKI_REVERT_RUN}"], "the web's Recently changed run row")
-        // Both read the run by its own id, whatever of it waits in Review, and offer Revert as the server says.
+        assertOrder(row, ["{wikiOriginWord(origin)}", "{wikiAppliedChanges(summary?.applied ?? changes)}",
+                          "counts.join(' · ')", "{currentTranslator().t('wiki.viewRun')}", "{currentTranslator().t('wiki.revertRun')}"], "the web's Recently changed run row")
         assertSays(drawer, "const read = useQuery(wikiChangesetQuery(changesetId));", in: Self.runPage)
         assertSays(drawer, "disabled={!summary.revertible}", in: Self.runPage)
         assertSays(row, "const read = useQuery(wikiChangesetQuery(changesetId));", in: Self.runPage)
@@ -918,32 +922,28 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
 
         let native = try self.native("Views/WikiRunView.swift")
         let page = try slice(native, from: "struct WikiRunPage: View {", to: "struct WikiRunView: View {")
-        // The page's blocks are one row array, drawn by one ForEach; the Added / Amended / Reinforced
-        // order is the logic's.
-        assertOrder(page, ["ForEach(WikiRunPageListLogic.rows(counted)) { row in",
+        assertOrder(page, ["ForEach(WikiRunPageListLogic.rows(counted, l10n: l10n)) { row in",
                            "case .head:   Section { head(counted) }",
                            "case .counts: Section { countsRow(counted) }",
                            "case .group(let title, let rows): group(title, rows)"], "the native run page")
         let rowsLogic = try String(contentsOf: find("src/macos/OrbitKit/Sources/OrbitKit/App/WikiModeLogic.swift"),
                                    encoding: .utf8)
-        assertOrder(rowsLogic, ["(WikiModeCopy.runAdded, summary.added)", "(WikiModeCopy.runAmended, summary.amended)",
-                                "(WikiModeCopy.runReinforced, summary.reinforced)"],
+        assertOrder(rowsLogic, ["(WikiModeCopy.runAdded(l10n), summary.added)", "(WikiModeCopy.runAmended(l10n), summary.amended)",
+                                "(WikiModeCopy.runReinforced(l10n), summary.reinforced)"],
                     "the run page's added, amended and reinforced rows")
         let head = try slice(page, from: "private func head(", to: "private func countsRow(")
-        assertOrder(head, ["WikiModeCopy.runKicker(changeset.origin)", "WikiModeCopy.appliedChanges(summary.applied)",
-                           "WikiModeLogic.runWhen(at)", "WikiModeCopy.revertRun", "WikiModeCopy.openSession"],
+        assertOrder(head, ["WikiModeCopy.runKicker(changeset.origin, l10n: l10n)", "WikiModeCopy.appliedChanges(summary.applied, l10n: l10n)",
+                           "WikiModeLogic.runWhen(at, l10n: l10n)", "WikiModeCopy.revertRun(l10n)", "WikiModeCopy.openSession(l10n)"],
                     "the native run head")
         assertSays(page, ".swipeActions(edge: .trailing)", in: "WikiRunView.swift")
         assertSays(head, ".disabled(busy || !summary.revertible)", in: "WikiRunView.swift")
         let screen = try slice(native, from: "struct WikiRunView: View {", to: "private func actions(")
-        assertOrder(screen, [".alert(WikiModeCopy.revertTitle, isPresented: $reverting)", "WikiModeCopy.cancel, role: .cancel",
-                             "WikiModeCopy.revertRunConfirm, role: .destructive", "await wiki.revert(changeset)",
-                             "WikiModeLogic.revertBody(summary) + \"\\n\" + WikiModeCopy.revertKeeps"],
+        assertOrder(screen, [".alert(WikiModeCopy.revertTitle(l10n), isPresented: $reverting)", "WikiModeCopy.cancel(l10n), role: .cancel",
+                             "WikiModeCopy.revertRunConfirm(l10n), role: .destructive", "await wiki.revert(changeset)",
+                             "WikiModeLogic.revertBody(summary, l10n: l10n) + \"\\n\" + WikiModeCopy.revertKeeps(l10n)"],
                     "the native Revert confirm")
         assertSays(screen, ".task(id: changesetID) { await wiki.loadRun(changesetID) }", in: "WikiRunView.swift")
 
-        // Recently changed — Activity's now (design §12.3.2) — folds a run into a row at both ends, and a row
-        // opens the run's page.
         let activity = try web(Self.activity)
         assertSays(activity, "row.kind === 'run' ? ( <WikiRunTimelineRow", in: Self.activity)
         let activityPage = try self.native("Views/WikiActivityView.swift")
@@ -960,7 +960,6 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let page = try web(Self.page)
         assertOrder(page, ["<WikiActivityButton spaceSlug={space.slug}", "<WikiSettingsButton spaceSlug={space.slug} />"],
                     "the web head's actions")
-        // 80f19bc09b moved a wiki's settings into Settings → Wikis: the head's button opens that page.
         let button = "src/web/src/components/WikiSettingsButton.tsx"
         assertSays(try web(button), "onClick={() => navigate(wikiSettingsPath(spaceSlug))}", in: button)
         assertSays(try web("src/web/src/App.tsx"), "<Route path=\"wikis/:space\" element={<SettingsWikiPage />} />", in: "src/web/src/App.tsx")
@@ -968,7 +967,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
         let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: query) {")
         assertOrder(toolbar, ["Button(action: actions.openSettings)", "Image(systemName: \"gearshape\")",
-                              ".accessibilityLabel(WikiModeCopy.settings)"], "the native gear")
+                              ".accessibilityLabel(WikiModeCopy.settings(l10n))"], "the native gear")
         let screens = try native("Views/WikiScreens.swift")
         XCTAssertTrue(screens.contains("openSettings: { open(.wikiSettings) }"))
         let shell = try native("Views/CompactShell.swift")
@@ -979,54 +978,49 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
                            "model.nav.selectedWikiRunID", "WikiRunView(changesetID: run)"], "the wide shells' detail pane")
     }
 
-    /// Trash at the native end (docs/mocks/wiki-trash ②): one page, pushed from Wiki settings' Trash row, the space menu's
-    /// Trash under Manage spaces and the empty Wiki's Open Trash; a row is the wiki's name over its line; an iOS swipe
-    /// shows Delete and Restore, a Mac right-click Restore and Delete permanently…; Delete asks first; and a refusal is
-    /// the server's own sentence. The list is read beside the wikis, so every way to it comes and goes with them.
+    /// Trash at the native end (docs/mocks/wiki-trash ②).
     func testTrashIsOnePageEveryWayToItPushes() throws {
         let file = try native("Views/WikiTrashView.swift")
         let page = try slice(file, from: "struct WikiTrashPage: View {", to: "private func row(")
-        assertOrder(page, ["if rows.isEmpty {", "Text(WikiModeCopy.trashPageEmpty)", "ForEach(rows) { row in self.row(row) }",
-                           "Text(WikiModeCopy.trashPageLead)", ".navigationTitle(WikiModeCopy.trashPageTitle)", ".disabled(busy)"],
+        assertOrder(page, ["if rows.isEmpty {", "Text(WikiModeCopy.trashPageEmpty(l10n))", "ForEach(rows) { row in self.row(row) }",
+                           "Text(WikiModeCopy.trashPageLead(l10n))", ".navigationTitle(WikiModeCopy.trashPageTitle(l10n))", ".disabled(busy)"],
                     "Trash's page: its rows, then how long a wiki stays")
         let row = try slice(file, from: "private func row(_ row: WikiTrashRow) -> some View {", to: "struct WikiTrashView: View {")
-        assertOrder(row, ["Text(row.title)", "WikiModeCopy.trashRowLine(deletedAt: row.deletedAt, purgeAt: row.purgeAt, entries: row.entries)",
-                          "#if os(iOS)", "#else", "#endif", ".orbitConfirmation(WikiModeCopy.trashPurgeQuestion,",
-                          "Button(WikiModeCopy.trashPurgeConfirm, role: .destructive) { actions.purge(row) }",
-                          "Button(WikiModeCopy.cancel, role: .cancel)", "Text(WikiModeCopy.trashPurgeBody(entries: row.entries))"],
+        assertOrder(row, ["Text(row.title)", "WikiModeCopy.trashRowLine(deletedAt: row.deletedAt, purgeAt: row.purgeAt, entries: row.entries, l10n: l10n)",
+                          "#if os(iOS)", "#else", "#endif", ".orbitConfirmation(WikiModeCopy.trashPurgeQuestion(l10n),",
+                          "Button(WikiModeCopy.trashPurgeConfirm(l10n), role: .destructive) { actions.purge(row) }",
+                          "Button(WikiModeCopy.cancel(l10n), role: .cancel)", "Text(WikiModeCopy.trashPurgeBody(entries: row.entries, l10n: l10n))"],
                     "a row in Trash, and the question its Delete asks")
         let swipe = try slice(row, from: "#if os(iOS)", to: "#else")
-        assertOrder(swipe, [".swipeActions(edge: .trailing, allowsFullSwipe: false)", "Button(WikiModeCopy.trashDeleteSwipe) { purging = row }",
-                            ".tint(.red)", "Button(WikiModeCopy.trashRestore) { actions.restore(row) }", ".tint(.blue)"],
+        assertOrder(swipe, [".swipeActions(edge: .trailing, allowsFullSwipe: false)", "Button(WikiModeCopy.trashDeleteSwipe(l10n)) { purging = row }",
+                            ".tint(.red)", "Button(WikiModeCopy.trashRestore(l10n)) { actions.restore(row) }", ".tint(.blue)"],
                     "the iOS swipe: Delete outermost, then Restore")
         XCTAssertFalse(swipe.contains("role: .destructive"), "the swipe's Delete only asks")
         let menu = try slice(row, from: "#else", to: "#endif")
-        assertOrder(menu, [".contextMenu {", "Button(WikiModeCopy.trashRestore) { actions.restore(row) }",
-                           "Button(WikiModeCopy.trashDeletePermanently, role: .destructive) { purging = row }"], "the Mac's right-click")
+        assertOrder(menu, [".contextMenu {", "Button(WikiModeCopy.trashRestore(l10n)) { actions.restore(row) }",
+                           "Button(WikiModeCopy.trashDeletePermanently(l10n), role: .destructive) { purging = row }"], "the Mac's right-click")
         let screen = try slice(file, from: "struct WikiTrashView: View {", to: "private func actions(")
         assertOrder(screen, ["WikiTrashPage(rows: wiki.trash, busy: wiki.busy, actions: actions(wiki))", ".task { await wiki.loadTrash() }",
                              ".alert(noticeTitle,"], "Trash's screen")
         let presses = try slice(file, from: "private func actions(_ wiki: WikiModel) -> WikiTrashActions {",
-                                to: "noticeTitle = WikiModeCopy.trashPurgeFailed")
-        assertOrder(presses, ["let said = WikiModeCopy.restored(row.title)", "await wiki.restoreSpace(row, restored: { model.showToast(said) })",
-                              "noticeTitle = WikiModeCopy.trashRestoreFailed", "await wiki.purgeSpace(row)"],
+                                to: "noticeTitle = WikiModeCopy.trashPurgeFailed(l10n)")
+        assertOrder(presses, ["let said = WikiModeCopy.restored(row.title, l10n: l10n)", "await wiki.restoreSpace(row, restored: { model.showToast(said) })",
+                              "noticeTitle = WikiModeCopy.trashRestoreFailed(l10n)", "await wiki.purgeSpace(row)"],
                     "a restore says so where the app says what a press did, and a refusal says why")
 
         let view = try native("Views/WikiView.swift")
         let picker = try slice(view, from: "struct WikiSpacePicker: View {", to: "private extension View {")
-        // The space menu ends at Manage spaces: Trash opens from Wiki settings (docs/mocks/wiki-trash/02-trash-entry).
-        assertSays(picker, "Label(WikiCopy.manageSpaces, systemImage: \"gearshape\")", in: "WikiView.swift")
+        assertSays(picker, "Label(WikiCopy.manageSpaces(l10n), systemImage: \"gearshape\")", in: "WikiView.swift")
         XCTAssertFalse(picker.contains("openTrash"), "the space menu still opens Trash")
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "struct WikiSpacePicker: View {")
         XCTAssertFalse(home.contains("openTrash: actions.openTrash"), "the home still hands the space menu a way to Trash")
         let first = try slice(view, from: "struct WikiFirstStartPage: View {", to: "struct WikiSpacePicker: View {")
-        // The Trash row is data: present in the row array only while Trash holds a wiki.
         assertOrder(first, ["ForEach(WikiFirstStartListLogic.rows(trashed: trashed))", "case .start:",
                             "WikiStartSection(card: card, act: act)", "case .trash:",
-                            "Button(WikiModeCopy.trashOpenTrash, action: openTrash)",
-                            "Text(WikiModeCopy.trashHoldsWhenEmpty(trashed))"], "the empty Wiki's way to Trash, under its card")
+                            "Button(WikiModeCopy.trashOpenTrash(l10n), action: openTrash)",
+                            "Text(WikiModeCopy.trashHoldsWhenEmpty(trashed, l10n: l10n))"], "the empty Wiki's way to Trash, under its card")
         let screens = try native("Views/WikiScreens.swift")
-        for wiring in ["WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces), trashed: wiki.trash.count,",
+        for wiring in ["WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces, l10n: l10n), trashed: wiki.trash.count,",
                        "openTrash: { model.push(.wikiTrash) }) { _ in creating = true }"] {
             assertSays(screens, wiring, in: "WikiScreens.swift")
         }
@@ -1043,18 +1037,15 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
                     "Trash read beside the wikis")
     }
 
-    /// A challenge's line and answers at both ends: which anchor broke and how, the After row, then Keep, Amend… (for
-    /// a kind that can be amended) and Retire…, none filled, Retire… red and opening the dialog both ends share.
+    /// A challenge's line and answers at both ends.
     func testAChallengeCardSaysWhatBrokeAndOffersTheThreeAnswers() throws {
         let review = try web(Self.review)
-        let actions = try slice(review, from: ") : challenge ? (", to: "{WIKI_CHALLENGE_WAITS}</span>")
-        assertOrder(actions, ["action: 'reconfirm'", "{WIKI_RECONFIRM}", "{amendable && (", "setAmending(true)",
-                              "{WIKI_AMEND_ANSWER}",
+        let actions = try slice(review, from: ") : challenge ? (", to: "{currentTranslator().t('wiki.challengeWaits')}</span>")
+        assertOrder(actions, ["action: 'reconfirm'", "{currentTranslator().t('wiki.reconfirm')}", "{amendable && (", "setAmending(true)",
+                              "{currentTranslator().t('wiki.amendAnswer')}",
                               "className=\"card-action card-action--danger\" onClick={() => setRetiring(true)}",
-                              "{WIKI_RETIRE_ANSWER}", "{WIKI_CHALLENGE_WAITS}"], "the web's challenge answers")
+                              "{currentTranslator().t('wiki.retireAnswer')}", "{currentTranslator().t('wiki.challengeWaits')}"], "the web's challenge answers")
         XCTAssertFalse(actions.contains("card-action--primary"), "the web's challenge has a filled answer")
-        // A current research ruling of `retire` is the one answer the card sends in one press (web-only); the plain
-        // Retire… still asks first.
         let researched = try slice(actions, from: "currentResearch?.verdict === 'retire'", to: ") : (")
         XCTAssertTrue(researched.contains("action: 'retire'"), "the researched retire no longer decides from the card")
         XCTAssertFalse(actions.replacingOccurrences(of: researched, with: "").contains("action: 'retire'"),
@@ -1062,37 +1053,37 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertSays(review, "const amendable = !kind || !(kind in KIND_SPECS) || KIND_SPECS[kind as WikiKind].amendable;",
                    in: Self.review)
         let after = try slice(review, from: "<span className=\"v wk-challenge-after\">", to: "</span>")
-        assertOrder(after, ["<b>{WIKI_RECONFIRM}</b> · {WIKI_CHALLENGE_AFTER_KEEP}", "{amendable && (",
-                            "<b>{WIKI_AMEND}</b> · {WIKI_CHALLENGE_AFTER_AMEND}",
-                            "<b className=\"wk-danger\">{WIKI_RETIRE}</b> · {WIKI_CHALLENGE_AFTER_RETIRE}"], "the web's After row")
+        assertOrder(after, ["<b>{currentTranslator().t('wiki.reconfirm')}</b> · {currentTranslator().t('wiki.challengeAfterKeep')}", "{amendable && (",
+                            "<b>{currentTranslator().t('wiki.amend')}</b> · {currentTranslator().t('wiki.challengeAfterAmend')}",
+                            "<b className=\"wk-danger\">{currentTranslator().t('wiki.retire')}</b> · {currentTranslator().t('wiki.challengeAfterRetire')}"], "the web's After row")
         let dialog = try slice(review, from: "function ChallengeRetireDialog(", to: "function ProposalEditor(")
-        assertOrder(dialog, ["title={WIKI_ACTION_RETIRE}", "initialFocus={cancel}", "{WIKI_CANCEL}", "danger",
-                             "disabled={reason.trim().length === 0}", "{WIKI_RETIRE}",
-                             "<p className=\"wk-modal-note\">{WIKI_RETIRE_NOTE}</p>",
-                             "placeholder={WIKI_RETIRE_REASON_PLACEHOLDER}"], "the web's Retire… dialog")
+        assertOrder(dialog, ["title={currentTranslator().t('wiki.actionRetire')}", "initialFocus={cancel}", "{currentTranslator().t('wiki.cancel')}", "danger",
+                             "disabled={reason.trim().length === 0}", "{currentTranslator().t('wiki.retire')}",
+                             "<p className=\"wk-modal-note\">{currentTranslator().t('wiki.retireNote')}</p>",
+                             "placeholder={currentTranslator().t('wiki.reasonPlaceholder')}"], "the web's Retire… dialog")
         assertSays(review, "reason={typeof payload.reason === 'string' ? payload.reason : ''}", in: Self.review)
         assertSays(review, "write.mutateAsync([{ opId: op.id, action: 'retire', note }]);", in: Self.review)
         assertSays(review, "list.current?.scrollIntoView?.({ block: 'start' })", in: Self.review)
         let nativeView = try native("Views/WikiView.swift")
         let answers = try slice(nativeView, from: "} else if isChallenge {", to: "} else {")
-        assertOrder(answers, ["actions.decide(card, .reconfirm, nil)", "Text(WikiModeCopy.reconfirm)",
-                              "WikiModeLogic.amendable(", "actions.amend(card)", "Text(WikiModeCopy.amendAnswer)",
-                              "Button(role: .destructive) { actions.retire(card) }", "Text(WikiModeCopy.retireAnswer)"],
+        assertOrder(answers, ["actions.decide(card, .reconfirm, nil)", "Text(WikiModeCopy.reconfirm(l10n))",
+                              "WikiModeLogic.amendable(", "actions.amend(card)", "Text(WikiModeCopy.amendAnswer(l10n))",
+                              "Button(role: .destructive) { actions.retire(card) }", "Text(WikiModeCopy.retireAnswer(l10n))"],
                     "the native challenge answers")
         XCTAssertFalse(answers.contains(".borderedProminent"), "the native challenge has a filled answer")
         let nativeScreens = try native("Views/WikiScreens.swift")
-        let nativeDialog = try slice(nativeScreens, from: ".alert(WikiCopy.retire, isPresented: Binding(", to: "Text(WikiCopy.retireNote)")
-        assertOrder(nativeDialog, ["TextField(WikiCopy.reasonPlaceholder, text: $retireReason)", "Button(\"Cancel\", role: .cancel)",
-                                   "Button(WikiCopy.retireConfirm, role: .destructive)", "await wiki.decide(card, .retire, note: why)"],
+        let nativeDialog = try slice(nativeScreens, from: ".alert(WikiCopy.retire(l10n), isPresented: Binding(", to: "Text(WikiCopy.retireNote(l10n))")
+        assertOrder(nativeDialog, ["TextField(WikiCopy.reasonPlaceholder(l10n), text: $retireReason)", "Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel)",
+                                   "Button(WikiCopy.retireConfirm(l10n), role: .destructive)", "await wiki.decide(card, .retire, note: why)"],
                     "the native Retire… dialog")
         let line = try slice(review, from: "function ChallengeLine(", to: "function proposedText(")
-        assertOrder(line, ["wikiBrokenAnchors(anchors)", "anchor.state === 'changed' ? 'Changed' : 'Missing'", "</b> · {anchor.label}",
-                           "wikiCheckedOnMain(ref)", "{WIKI_CHALLENGED}"], "the web's challenge line")
+        assertOrder(line, ["wikiBrokenAnchors(anchors)", "anchor.state === 'changed' ? currentTranslator().t('wiki.anchorChanged') : currentTranslator().t('wiki.anchorMissing')", "</b> · {anchor.label}",
+                           "wikiCheckedOnMain(ref)", "{currentTranslator().t('wiki.challenged')}"], "the web's challenge line")
         let view = try native("Views/WikiView.swift")
         let card = try slice(view, from: "private var challengeLine: some View {", to: "private var webDerivedWarning: some View {")
-        assertOrder(card, ["WikiModeLogic.brokenAnchors(entry?.anchors)", "WikiModeLogic.challengeRef(entry?.anchors)",
-                           "WikiModeCopy.challenged", "anchor.state == .changed ? \"Changed\" : \"Missing\"",
-                           "WikiModeCopy.checkedOnMain(ref)"], "the native challenge line")
+        assertOrder(card, ["WikiModeLogic.brokenAnchors(entry?.anchors, l10n: l10n)", "WikiModeLogic.challengeRef(entry?.anchors)",
+                           "WikiModeCopy.challenged(l10n)", "anchor.state == .changed ? l10n.t(OrbitL10n.Wiki.anchorChanged) : l10n.t(OrbitL10n.Wiki.anchorMissing)",
+                           "WikiModeCopy.checkedOnMain(ref, l10n: l10n)"], "the native challenge line")
         let screens = try native("Views/WikiScreens.swift")
         XCTAssertTrue(screens.contains("await wiki.decide(card, .amend, edited: edited)"))
     }

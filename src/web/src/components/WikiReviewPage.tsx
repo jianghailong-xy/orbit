@@ -490,7 +490,7 @@ function ReviewCard({
         <WikiOpChip op={op.op} />
         <span className="kind">{kindWord}</span>
         <span className="by">
-          · Proposed by{' '}
+          · {currentTranslator().t('wiki.proposedBy')}{' '}
           {changeset.sessionId ? (
             <Link to={`/sessions/${encodeURIComponent(changeset.sessionId)}`}>
               {changeset.rationale ? shortRationale(changeset.rationale) : 'a session'}
