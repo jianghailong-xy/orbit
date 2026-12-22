@@ -12,6 +12,7 @@
  *   5. It takes the candidate before its job, as a cancel does: two copies of one request make one candidate, and a
  *      candidate cancelled first is not carried.
  *   6. A cancel that still names the checked candidate stops the carried one, until its push is reported.
+ *   7. One that lands by pull request lands the same way: the pull request is the carried candidate's.
  *
  * Which moves matter is the runner's to say (src/runner-go/integrate_candidate_test.go). Both sides together, with the
  * real runner, are runner-api/landing-fast-carry-e2e.pg.spec.ts.
@@ -238,12 +239,14 @@ test('a checked candidate is carried onto a target that moved without touching w
     assert.ok(command, `the landing is claimed (${warnings.join('; ')})`);
     return command;
   }
-  /** What a runner answers about a landing it holds, delivered the way the result door delivers it. */
-  async function settle(held: IntegrationJobCommand, body: Record<string, unknown>) {
+  /** What a runner answers about a landing it holds, or GitHub about its pull request, delivered as either is. */
+  async function settle(held: IntegrationJobCommand, body: Record<string, unknown>, underPullRequest?: string) {
     const applied = await applyIntegrationJobResult(db, {
-      jobId: held.jobId, ownerId, runnerId,
-      body: { claimGeneration: held.claimGeneration, leaseOwner: held.leaseOwner, ...body } as never,
-    });
+      jobId: held.jobId, ownerId, ...(underPullRequest ? {} : { runnerId }),
+      body: { claimGeneration: held.claimGeneration, leaseOwner: underPullRequest ? '' : held.leaseOwner, ...body } as never,
+    }, undefined, undefined, underPullRequest
+      ? { pullRequestId: underPullRequest, number: 42, url: 'https://github.com/acme/fast-carry/pull/42', mergeMethod: null, mergedBy: null }
+      : undefined);
     await deliverIntegrationAftermath({ prisma: db, logger, openItems, landingCandidates: candidates }, applied.after, applied.answer.openItemId);
     return applied;
   }
@@ -583,6 +586,42 @@ test('a checked candidate is carried onto a target that moved without touching w
         assert.deepEqual([(await rowOf(a.id)).state, (await rowOf(candidateId)).state], ['SUPERSEDED', 'CANCELLED']);
       }
     }
+  });
+
+  await t.test('7. by pull request, it is the carried candidate that GitHub merges', async () => {
+    const line = newLine();
+    const [a, b] = [await ready(line), await ready(line)];
+    for (const one of [a, b]) await pass(one);
+    const held = await claim(a);
+    const carry = carryOf(a, held);
+    const { candidateId } = await attest(held, carry);
+    const pushed = {
+      upstreamSha: carry.toBaseSha, targetShaBefore: carry.toBaseSha, testedSha: carry.candidateCommitSha, testedTreeSha: carry.candidateTreeSha,
+    };
+    await settle(held, { ...pushed, state: 'PULL_REQUEST', phase: 'PUSH', landingRefSha: carry.candidateCommitSha });
+    const waiting = await rowOf(candidateId);
+    assert.equal(waiting.state, 'PULL_REQUEST');
+    assert.deepEqual(await landing(line), [b.id], 'the next one lands while GitHub decides');
+    // Its branch is the one the runner was handed before the carry, and pushed to after it.
+    const opened = await prisma.githubPullRequest.findUniqueOrThrow({ where: { id: waiting.pullRequestId! } });
+    assert.deepEqual([opened.landingId, opened.headRef, opened.headSha, opened.baseSha, opened.testedTreeSha], [
+      waiting.landingId, held.landingRef, carry.candidateCommitSha, carry.toBaseSha, carry.candidateTreeSha,
+    ]);
+
+    await prisma.githubPullRequest.update({
+      where: { id: opened.id }, data: { state: 'OPEN', number: 42, url: 'https://github.com/acme/fast-carry/pull/42' },
+    });
+    const merged = sha();
+    const { answer } = await settle(held, {
+      ...pushed, state: 'LANDED', phase: 'VERIFY', landedSha: merged, landedTreeSha: carry.candidateTreeSha,
+    }, opened.id);
+    assert.deepEqual([(await rowOf(candidateId)).state, (await rowOf(candidateId)).landedSha], ['LANDED', merged]);
+    const receipt = await prisma.sessionMergeReceipt.findUniqueOrThrow({ where: { id: answer.receiptIds![0]! } });
+    const { landedTreeSha, fastCarry } = receipt.detail as Record<string, unknown>;
+    assert.deepEqual([receipt.targetShaAfter, landedTreeSha, fastCarry], [
+      merged, carry.candidateTreeSha, { verifiedTreeSha: a.tree, fromBaseSha: a.base },
+    ]);
+    await landTheRest(line);
     assert.deepEqual(warnings, []);
   });
 });
