@@ -29,6 +29,7 @@ import { SchedulesService } from '../schedules/schedules.service';
 import { DriveChunksService } from '../drive/drive-chunks.service';
 import { DriveService, OWNER_WRITER } from '../drive/drive.service';
 import { encryptSecret } from '../providers/provider-crypto';
+import { ownersWithPossibleCards, readOwnerCards } from '../push/owner-cards';
 import { PatService } from './pat.service';
 import { call, type Apiserver, type Reply } from './pat-test-apiserver';
 import { PRIVATE_WORD, type PrivateSet } from './private-work-cases';
@@ -81,6 +82,23 @@ export const WRITE_TRAP = `
     END LOOP;
   END $$;
 `;
+
+/**
+ * Claims as pushed (`owner_card_push`) every card waiting on somebody, before a census records writes. The server's minute
+ * tick claims one the first time it finds it (`PushService.notifyDecisionCards`): a card a request filed minutes ago would
+ * be read as a write of whichever request the tick fell beside. Claimed here, the tick has none to write; a card that a
+ * request files after this is still claimed by it, and noted. Read as an hour from now, for the cards that become
+ * somebody's by the clock.
+ */
+export async function claimWaitingCards(db: PrismaClient): Promise<void> {
+  const readAt = new Date(Date.now() + 3_600_000);
+  for (const ownerId of await ownersWithPossibleCards(db)) {
+    const cards = await readOwnerCards(db, ownerId, readAt);
+    await db.ownerCardPush.createMany({
+      data: cards.map((card) => ({ ownerId, cardKey: card.key, kind: card.kind, sessionId: card.sessionId })), skipDuplicates: true,
+    });
+  }
+}
 
 /**
  * A census server's environment with Orbit Cloud's sandboxes and browsers on, which there is no cluster for: the guards

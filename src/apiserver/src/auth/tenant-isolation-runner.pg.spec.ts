@@ -72,6 +72,7 @@ import {
   WRITE_TRAP,
   answerOf,
   censusFixtures,
+  claimWaitingCards,
   methodOf,
   pathOf,
   runnerTokenOf,
@@ -634,8 +635,9 @@ test('tenant isolation: past the runner gate and through the share links, anothe
     )).rows.map((w) => `${w.op} ${w.tbl} ${JSON.stringify(w.row).split(userA.userId).join('<A>').split(userB.userId).join('<B>')}`);
   const shown = (written: string[]) => written.map((row) => row.slice(0, 300));
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  /** Resolves once nothing has been written for three seconds. */
+  /** Resolves once nothing has been written for three seconds, and no card is left for the server to push. */
   const quietened = async () => {
+    await claimWaitingCards(db);
     // A watch whose task a request wrote is evaluated every minute from then on: not until it expires, as it was made.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "next_evaluate_at" IS NOT NULL`);
     for (let quiet = 0, last = await mark(); quiet < 3;) {
