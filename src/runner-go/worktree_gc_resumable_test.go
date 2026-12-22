@@ -64,6 +64,11 @@ type resumableFixture struct {
 	atRequest func(ids []string)
 	// alsoAnswer is what the reply calls resumable besides, asked or not.
 	alsoAnswer []string
+
+	// Focused Linux process table (see worktree_gc_resumable_fixture_proc_*_test.go).
+	procTableDir     string
+	procTableRestore string
+	procTableMu      sync.Mutex
 }
 
 func newResumableFixture(t *testing.T) *resumableFixture {
@@ -84,6 +89,7 @@ func newResumableFixture(t *testing.T) *resumableFixture {
 	server := httptest.NewServer(http.HandlerFunc(f.answer))
 	t.Cleanup(server.Close)
 	f.transport = NewTransport(server.URL, "gc-token")
+	f.installFocusedProcessTable(t)
 	return f
 }
 
@@ -233,11 +239,12 @@ func writeUnder(t *testing.T, path, rel, content string) string {
 }
 
 // startProcess starts cmd, a sleeper, and stops it when the test ends.
-func startProcess(t *testing.T, cmd *exec.Cmd) {
+func (f *resumableFixture) startProcess(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %v: %v", cmd.Args, err)
 	}
+	f.trackProcTablePID(t, cmd.Process.Pid)
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -439,7 +446,7 @@ func TestResumableSweepKeeps(t *testing.T) {
 		{name: "a process working in it", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
 			dir := filepath.Dir(writeUnder(t, path, "sub/tracked.txt", "x\n"))
 			commitAndPush(t, path, "sub/tracked.txt", "x\n")
-			startProcess(t, sleeper(dir))
+			f.startProcess(t, sleeper(dir))
 			ageCheckout(t, path, 20)
 		}},
 		{name: "a process holding one of its files open from elsewhere", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
@@ -450,7 +457,7 @@ func TestResumableSweepKeeps(t *testing.T) {
 			}
 			cmd := sleeper(t.TempDir())
 			cmd.Stdout = held
-			startProcess(t, cmd)
+			f.startProcess(t, cmd)
 			_ = held.Close()
 			ageCheckout(t, path, 20)
 		}},
@@ -467,7 +474,7 @@ func TestResumableSweepKeeps(t *testing.T) {
 			}
 			cmd := exec.Command(copied, args...)
 			cmd.Dir = t.TempDir()
-			startProcess(t, cmd)
+			f.startProcess(t, cmd)
 			ageCheckout(t, path, 20)
 		}},
 		{name: "a background shell of its session", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
@@ -642,6 +649,25 @@ func TestResumableSweepKeeps(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestResumableSweepSeesAProcessOnTheWholeHostProcessTable is the resumable-sweep tests' one case
+// against the real host process table. Every other newResumableFixture test reads a table limited
+// to this process and the processes that fixture starts.
+func TestResumableSweepSeesAProcessOnTheWholeHostProcessTable(t *testing.T) {
+	f := newResumableFixture(t)
+	f.useWholeHostProcessTable(t)
+	const session = "sess-proc"
+	path := f.checkout(t, session)
+	neighbour := f.checkout(t, "sess-neighbour")
+	dir := filepath.Dir(writeUnder(t, path, "sub/tracked.txt", "x\n"))
+	commitAndPush(t, path, "sub/tracked.txt", "x\n")
+	f.startProcess(t, sleeper(dir))
+	ageCheckout(t, path, 20)
+	ageCheckout(t, neighbour, 20)
+	gcResumableCheckouts(f.transport, f.pool, diskUnderTheFloor())
+	requireCheckoutOnDisk(t, path, "a process working in it, on the whole host process table")
+	requireCheckoutReclaimed(t, neighbour, "its neighbour goes, so occupiedCheckouts read the real /proc")
 }
 
 // The kernel writes a space in a mount point as \\040, and read raw that names some other directory.
@@ -1036,7 +1062,7 @@ func TestResumableSweepLooksAgainImmediatelyBeforeItRemoves(t *testing.T) {
 			}
 		}},
 		{"a process moved in", func(t *testing.T, f *resumableFixture, path string) {
-			startProcess(t, sleeper(path))
+			f.startProcess(t, sleeper(path))
 			ageCheckout(t, path, 20)
 		}},
 	}
@@ -2652,7 +2678,7 @@ func TestResumableLookThatTheSecondLookKeptStartsAWait(t *testing.T) {
 			s.set(func() { s.answers[session] = "kept" })
 		}},
 		{"a process moved in", func(t *testing.T, s *resumableSchedule, path string) {
-			startProcess(t, sleeper(path))
+			s.startProcess(t, sleeper(path))
 		}},
 		{"a repository turned up in a dependency directory, which only this look searches", func(t *testing.T, s *resumableSchedule, path string) {
 			ignoring(t, path, "node_modules/")
