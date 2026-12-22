@@ -18,6 +18,7 @@ export const TIMELINE_MARKER_KINDS = [
   'promotion_receipt',
   'promotion_blocked',
   'closed_question',
+  'project_ruling',
   'project_done_receipt',
   'permission_mode_change',
   'permission_mode_refusal',
@@ -32,6 +33,99 @@ export const TIMELINE_MARKER_KINDS = [
 export type TimelineMarkerKind = (typeof TIMELINE_MARKER_KINDS)[number];
 
 const TIMELINE_MARKER_KIND_SET: ReadonlySet<string> = new Set(TIMELINE_MARKER_KINDS);
+
+/**
+ * Marker kinds safe to project and render as read-only summaries on non-owner surfaces
+ * (public share pages, guest views, and offline HTML exports). Deliberately excludes
+ * owner-only live action/request cards (`open_item`, `owner_request`, `crossing_batch`,
+ * `schedule_card`) so non-owner surfaces never leak owner-only requests or cross-project scope.
+ */
+export const VIEWER_TIMELINE_MARKER_KINDS = [
+  'criteria_decision_receipt',
+  'evidence_decision_receipt',
+  'acceptance_confirmation_receipt',
+  'owner_decision_receipt',
+  'reviewer_return',
+  'promotion_receipt',
+  'promotion_blocked',
+  'closed_question',
+  'project_ruling',
+  'project_done_receipt',
+  'permission_mode_change',
+  'permission_mode_refusal',
+  'schedule_record',
+  'schedule_run_report',
+] as const;
+
+export type ViewerTimelineMarkerKind = (typeof VIEWER_TIMELINE_MARKER_KINDS)[number];
+
+const VIEWER_TIMELINE_MARKER_KIND_SET: ReadonlySet<string> = new Set(VIEWER_TIMELINE_MARKER_KINDS);
+
+/** Scalar `summary.meta` keys permitted on non-owner marker projections (excludes red-line/internal fields). */
+const VIEWER_MARKER_META_KEYS: ReadonlySet<string> = new Set([
+  'seq',
+  'fromMode',
+  'toMode',
+  'cause',
+  'client',
+  'requestedMode',
+  'reason',
+  'mode',
+  'requested',
+  'sourceKind',
+  'commitsAhead',
+  'filesChanged',
+  'blockedReason',
+  'confirmedAt',
+  'started',
+  'evidenceRevision',
+  'revision',
+  'changedBy',
+]);
+
+export function isViewerTimelineMarkerKind(value: string): value is ViewerTimelineMarkerKind {
+  return VIEWER_TIMELINE_MARKER_KIND_SET.has(value);
+}
+
+/**
+ * Sanitize a `TimelineMarker` for non-owner and offline surfaces (public share pages, guest views,
+ * HTML exports). Returns null for owner-only marker families and strips `live` plus any non-allowlisted
+ * metadata or capability fields.
+ */
+export function sanitizeTimelineMarkerForViewer(marker: TimelineMarker): TimelineMarker | null {
+  if (!isViewerTimelineMarkerKind(marker.kind)) return null;
+  let sanitizedSummary: TimelineMarkerSummary | undefined;
+  if (marker.summary) {
+    const title = typeof marker.summary.title === 'string' ? marker.summary.title : '';
+    const outcome = typeof marker.summary.outcome === 'string' ? marker.summary.outcome : undefined;
+    const detail = typeof marker.summary.detail === 'string' ? marker.summary.detail : undefined;
+    let safeMeta: Record<string, string | number | boolean | null> | undefined;
+    if (marker.summary.meta && typeof marker.summary.meta === 'object') {
+      const picked: Record<string, string | number | boolean | null> = {};
+      for (const [key, val] of Object.entries(marker.summary.meta)) {
+        if (!VIEWER_MARKER_META_KEYS.has(key)) continue;
+        if (val === null || typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+          picked[key] = val;
+        }
+      }
+      if (Object.keys(picked).length > 0) safeMeta = picked;
+    }
+    sanitizedSummary = {
+      title,
+      ...(outcome !== undefined ? { outcome } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+      ...(safeMeta !== undefined ? { meta: safeMeta } : {}),
+    };
+  }
+  return {
+    id: marker.id,
+    kind: marker.kind,
+    refId: marker.refId,
+    at: marker.at,
+    afterSeq: marker.afterSeq,
+    ...(sanitizedSummary ? { summary: sanitizedSummary } : {}),
+  };
+}
 
 export type TimelineMarkerPlacement = number | 'head';
 
