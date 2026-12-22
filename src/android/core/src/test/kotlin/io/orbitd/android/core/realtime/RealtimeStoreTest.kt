@@ -35,6 +35,7 @@ class RealtimeStoreTest {
         val data = MemoryData()
         val streams = Streams { reads.size }
         val reads = mutableListOf<HttpRequest>()
+        var markers = "[]"
         var rows = listOf("""{"seq":1,"type":"user","payload":{"text":"initial"}}""")
         /** One-shot statuses for `after=` page reads, keyed by their cursor. */
         val pageFailures = mutableMapOf<Long, Int>()
@@ -105,7 +106,7 @@ class RealtimeStoreTest {
                     val limit = query["limit"]?.toInt()
                     val page = if (limit != null) selected.take(limit) else selected.takeLast(query["tail"]?.toInt() ?: selected.size)
                     val next = if (limit != null && selected.size > limit) seq(page.last()) else null
-                    response("""{"events":[${page.joinToString()}],"hasMore":false,"after":$next}""")
+                    response("""{"events":[${page.joinToString()}],"hasMore":false,"after":$next,"markers":$markers}""")
                 }
                 path == listOf("sessions", "s1") || path == listOf("sessions", "s2") -> {
                     val captured = detailError
@@ -198,6 +199,22 @@ class RealtimeStoreTest {
 
     /** A07-14 (iOS 0588fe262): the snapshot reads the turns in their active view, which lists the head a runner has taken beside the
      * queue — the bare view leaves it out — and every read of it does, a re-read included. */
+    /** The stream never carries a marker: this read is how one projected after the tail page reaches the open conversation. */
+    @Test fun refreshedMarkersJoinTheOpenTranscriptWithoutMovingItsEvents() = runTest {
+        val rig = Rig(this)
+        val (auth, store) = rig.start()
+        val before = store.state.value.session!!.transcript
+        assertTrue(before.markers.isEmpty())
+        rig.markers = """[{"id":"open_item:i1","kind":"open_item","refId":"i1","at":"2026-12-22T08:00:00.000Z","afterSeq":1}]"""
+        store.refreshMarkers((auth.state.value as AuthState.SignedIn).handle, "s2"); runCurrent()
+        assertTrue("another session's read is not this one's", store.state.value.session!!.transcript.markers.isEmpty())
+        store.refreshMarkers((auth.state.value as AuthState.SignedIn).handle, "s1"); runCurrent()
+        val after = store.state.value.session!!.transcript
+        assertEquals(listOf("open_item:i1"), after.markers.map { it.id })
+        assertSame(before.events, after.events)
+        assertEquals(before.resumeSeq, after.resumeSeq)
+    }
+
     @Test fun theTurnsAreReadInTheirActiveView() = runTest {
         val rig = Rig(this)
         val (_, store) = rig.start()

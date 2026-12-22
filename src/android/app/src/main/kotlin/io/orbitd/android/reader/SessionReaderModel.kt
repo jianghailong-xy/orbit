@@ -82,6 +82,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             } else mutable.value = ReadingState(ready = true, denied = access.denied)
             if (record != null && !restoreSaved && !access.denied) openRecord(record)
             var previousEvents: List<RunEvent>? = null
+            var previousMarkers: List<TimelineMarker>? = null
             store.state.collect { live ->
                 val s = live.session?.takeIf { live.handle === handle && it.id == id } ?: return@collect
                 val denied = s.accessDenied
@@ -99,8 +100,9 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 } else {
                     val old = mutable.value
                     val restoring = !old.window.seeded && old.targetSeq != null
-                    val window = if ((previousEvents !== s.transcript.events || !old.window.seeded && s.transcript.seeded) && !old.loading && !restoring) old.window.live(s.transcript, following) else old.window
+                    val window = if ((previousEvents !== s.transcript.events || previousMarkers !== s.transcript.markers || !old.window.seeded && s.transcript.seeded) && !old.loading && !restoring) old.window.live(s.transcript, following) else old.window
                     previousEvents = if (!old.loading) s.transcript.events else previousEvents
+                    previousMarkers = if (!old.loading) s.transcript.markers else previousMarkers
                     val seed = old.firstSeed ?: if (!window.seeded) null else if (s.seededFromCache) ReadingSource.CACHE else ReadingSource.NETWORK
                     mutable.value = old.copy(window = window, session = s, denied = false, firstSeed = seed)
                 }

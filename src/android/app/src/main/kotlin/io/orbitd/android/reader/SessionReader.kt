@@ -662,6 +662,39 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         val live = ProjectDone.live(snap.standing["openItems"] as? JsonObject, ProjectDoc.status(doc))
         live == null && ProjectDone.recorded(doc, null)
     }
+    // The stream carries no markers, so what a door serves after the page was read has no place yet: read the tail page's markers
+    // again, once for each item that is new without one (web `missingLiveTailMarkersSignature`).
+    val unmarked = remember(state.window.markers, state.window.newerAfter, visibleCards, cards.merged, ownerRequests, crossingBatches,
+        scheduleInserts, permissionModeLines, doneRecorded) {
+        if (state.window.newerAfter != null) return@remember emptySet()
+        val index = TimelineMarkerIndex(state.window.markers)
+        fun MutableSet<String>.check(kind: String, ref: String) { if (index.find(kind, ref) == null) add(TimelineMarker.id(kind, ref)) }
+        SessionCardPlacement.unmarked(index, visibleCards, PromotionCards.receipts(cards.merged)) + buildSet {
+            ownerRequests.forEach { check(TimelineMarkerKind.OWNER_REQUEST, it.id) }
+            crossingBatches.forEach { check(TimelineMarkerKind.CROSSING_BATCH, it.id) }
+            scheduleInserts.forEach {
+                when (it) {
+                    is ScheduleInsert.Card -> check(TimelineMarkerKind.SCHEDULE_CARD, it.card.id)
+                    is ScheduleInsert.Record -> check(TimelineMarkerKind.SCHEDULE_RECORD, "${it.record.scheduleId}:${it.record.revision}")
+                    is ScheduleInsert.RunReport -> check(TimelineMarkerKind.SCHEDULE_RUN_REPORT, it.context.run.id)
+                    else -> Unit
+                }
+            }
+            permissionModeLines.forEach { line ->
+                if (line.key.startsWith("permission-mode:seq-"))
+                    check(TimelineMarkerKind.PERMISSION_MODE_CHANGE, line.key.removePrefix("permission-mode:seq-"))
+            }
+            if (doneRecorded && index.projectDoneMarker == null) add(TimelineMarkerKind.PROJECT_DONE_RECEIPT)
+        }
+    }
+    val askedMarkers = remember(handle, route.id) { mutableSetOf<String>() }
+    LaunchedEffect(handle, route.id, unmarked, transcript?.seeded) {
+        if (transcript?.seeded != true || askedMarkers.containsAll(unmarked)) return@LaunchedEffect
+        delay(300) // The doors answer one by one: one read for the burst.
+        try { app.realtime.refreshMarkers(handle, route.id!!); askedMarkers += unmarked }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { } // Not asked, so the next change of what is unplaced asks again.
+    }
     val doneAtHead = donePlacement == -1
     val doneAfterIndex = donePlacement?.takeIf { it >= 0 }
     val doneInTail = !doneRecorded && donePlacement == null

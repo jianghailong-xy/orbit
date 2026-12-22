@@ -165,6 +165,15 @@ object SessionCardPlacement {
         )
     }
 
+    /** The marker ids of [cards] and [receipts] that [index] does not hold: what no loaded page has given a place. */
+    fun unmarked(index: TimelineMarkerIndex, cards: List<InteractionCard>, receipts: List<PromotionReceipt>): Set<String> = buildSet {
+        cards.forEach { card -> if (lookupMarker(index, card) == null) markerIdOf(card)?.let(::add) }
+        receipts.forEach { receipt ->
+            val id = receipt.promotion.text("promotionId") ?: return@forEach
+            if (index.find(TimelineMarkerKind.PROMOTION_RECEIPT, id) == null) add(TimelineMarker.id(TimelineMarkerKind.PROMOTION_RECEIPT, id))
+        }
+    }
+
     /** Place merged promotion receipts strictly by server `promotion_receipt` markers (`afterSeq`). */
     fun placeMerges(
         rowFirstSeqs: List<Long>,

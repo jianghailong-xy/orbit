@@ -173,6 +173,8 @@ internal object ProjectShell {
     @Volatile var openItemsStatus = 200
     /** The coordinator's transcript (`sessions/COORD/events/page`), as a JSON array of events; null answers with none, as before. */
     @Volatile var coordEvents: String? = null
+    /** The timeline markers that page projects, as a JSON array. */
+    @Volatile var coordMarkers: String = "[]"
     /** Whether Quota retry (WAITING) waits on the owner, which Launch's row line then says; false leaves it parked with nothing asked. */
     @Volatile var memberWaiting = true
     /** Whether the coordinator itself waits on the owner (a pending approval), which the row's line then says first. */
@@ -207,7 +209,7 @@ internal object ProjectShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state.
         trashed = emptySet(); holdDelete = null; holdMembers = null; attention = null
         quietAttention = null; coordinatorWorking = false
-        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; onDecision = null; onMoveBatch = null
+        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; coordMarkers = "[]"; onDecision = null; onMoveBatch = null
         projectTitle = "Launch"; projectGoal = "Ship it."; projectTaskCount = 8; projectInstructions = null
         panorama = null; readyQueue = null; openItemsStatus = 200
         lineIdle = false; memberWaiting = true; coordinatorWaiting = false; waitingEvents = null; waitingAround = null; waitingApprovals = null; waitingReadsProject = false; plainWaiting = false
@@ -392,7 +394,7 @@ internal object ProjectShell {
                 trashed = trashed + path.removePrefix("sessions/")
                 ok("{}")
             }
-            path == "sessions/$COORD/events/page" && coordEvents != null -> ok("""{"events":$coordEvents,"hasMore":false}""")
+            path == "sessions/$COORD/events/page" && coordEvents != null -> ok("""{"events":$coordEvents,"hasMore":false,"markers":$coordMarkers}""")
             path == "sessions/$WAITING/events/page" && api.query.any { it.first == "around" } && waitingAround != null -> ok(waitingAround.toString())
             path == "sessions/$WAITING/events/page" && waitingEvents != null -> ok("""{"events":$waitingEvents,"hasMore":false}""")
             path == "sessions/$WAITING/approvals" && waitingApprovals != null -> ok(waitingApprovals!!)
