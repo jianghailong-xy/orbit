@@ -18,6 +18,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -194,6 +195,12 @@ func runFakeKimiACP(dir string) int {
 			writeFakeKimiACPWire(home, records)
 			mu.Unlock()
 			result["stopReason"] = "end_turn"
+			if end := readFakeKimiPromptEnd(dir); end.Error != nil {
+				write(map[string]interface{}{"jsonrpc": "2.0", "id": id, "error": end.Error})
+				continue
+			} else if end.StopReason != "" {
+				result["stopReason"] = end.StopReason
+			}
 		default:
 			write(map[string]interface{}{
 				"jsonrpc": "2.0",
@@ -312,6 +319,123 @@ func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
 	return f
 }
 
+// withMissingLookups has the fake (kimi server) answer the first n lookups of its session, counted across its
+// restarts, with kap-server's 40401 "does not exist" and without touching the session's files; n < 0 answers every
+// lookup that way.
+func (f *fakeKimiEngine) withMissingLookups(n int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "missing.json"), []byte(fmt.Sprintf(`{"n":%d}`, n)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// fakeKimiPromptEnd is how every prompt ends instead of completing (promptEnd.json): StopReason is the ACP prompt's
+// stop reason, Error a JSON-RPC error the ACP answers the prompt with, EndReason the end_reason of the kimi server's
+// turn.
+type fakeKimiPromptEnd struct {
+	StopReason string                 `json:"stopReason,omitempty"`
+	Error      map[string]interface{} `json:"error,omitempty"`
+	EndReason  string                 `json:"endReason,omitempty"`
+}
+
+// withPromptEnd has every prompt end as end says, after its scripted updates.
+func (f *fakeKimiEngine) withPromptEnd(end fakeKimiPromptEnd) *fakeKimiEngine {
+	f.t.Helper()
+	data, err := json.Marshal(end)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "promptEnd.json"), data, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+func readFakeKimiPromptEnd(dir string) fakeKimiPromptEnd {
+	var end fakeKimiPromptEnd
+	if data, err := os.ReadFile(filepath.Join(dir, "promptEnd.json")); err == nil {
+		_ = json.Unmarshal(data, &end)
+	}
+	return end
+}
+
+// withSlowPrompts has the fake (kimi server) take ms to answer POST .../prompts, and run nothing for it.
+func (f *fakeKimiEngine) withSlowPrompts(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "slowprompts.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withStalledPrompts has the fake (kimi server) stand still for ms from the first POST .../prompts, as a process that
+// is paused or swapped out does: no request is handled before then, and then each is handled as it would have been,
+// the first launching its turn though its sender may have stopped waiting for the answer.
+func (f *fakeKimiEngine) withStalledPrompts(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "stallprompts.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withSilentPrompts has the fake (kimi server) run each prompt as usual but never answer a POST .../prompts: the
+// turn's events are the only sign Kimi took it.
+func (f *fakeKimiEngine) withSilentPrompts() *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "silentprompts.json"), []byte(`true`), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// promptBodies are the bodies of every POST .../prompts the fake (kimi server) received, in order.
+func (f *fakeKimiEngine) promptBodies() []string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "prompt-bodies.json"))
+	var bodies []string
+	_ = json.Unmarshal(data, &bodies)
+	return bodies
+}
+
+// steerBodies are the bodies of every POST .../steer the fake (kimi server) received, in order.
+func (f *fakeKimiEngine) steerBodies() []string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "steer-bodies.json"))
+	var bodies []string
+	_ = json.Unmarshal(data, &bodies)
+	return bodies
+}
+
+// withRejectImagePath has the fake (kimi server) refuse image blocks with source.kind == "path" using 40001.
+func (f *fakeKimiEngine) withRejectImagePath() *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "reject-image-path.json"), []byte(`true`), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withBodyLimit overrides the fake (kimi server) 1 MiB request body limit for testing 50001 responses.
+func (f *fakeKimiEngine) withBodyLimit(limit int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "bodylimit.json"), []byte(fmt.Sprintf(`{"limit":%d}`, limit)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// lookups is how many times the fake (kimi server) was asked for its session, counted across its restarts.
+func (f *fakeKimiEngine) lookups() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "lookups.json"))
+	return string(data)
+}
+
+// starts is how many times the fake (kimi server) was started.
+func (f *fakeKimiEngine) starts() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "starts.json"))
+	return string(data)
+}
+
 // prompts is how many session/prompt requests the fake was sent.
 func (f *fakeKimiEngine) prompts() string {
 	data, _ := os.ReadFile(filepath.Join(f.rec, "prompts.json"))
@@ -392,6 +516,43 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "conflicts.json")); err == nil {
 		_ = json.Unmarshal(data, &conflictIDs)
 	}
+	var slowPrompts struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "slowprompts.json")); err == nil {
+		_ = json.Unmarshal(data, &slowPrompts)
+	}
+	var stallPrompts struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "stallprompts.json")); err == nil {
+		_ = json.Unmarshal(data, &stallPrompts)
+	}
+	_, silentErr := os.Stat(filepath.Join(dir, "silentprompts.json"))
+	silentPrompts := silentErr == nil
+	_, rejectImagePathErr := os.Stat(filepath.Join(dir, "reject-image-path.json"))
+	rejectImagePath := rejectImagePathErr == nil
+	bodyLimit := 1048576
+	var bodyLimitCfg struct{ Limit int }
+	if data, err := os.ReadFile(filepath.Join(dir, "bodylimit.json")); err == nil {
+		_ = json.Unmarshal(data, &bodyLimitCfg)
+		if bodyLimitCfg.Limit > 0 {
+			bodyLimit = bodyLimitCfg.Limit
+		}
+	}
+	var stallUntil time.Time
+	var promptBodies []string
+	var steerBodies []string
+	var missing struct{ N int }
+	if data, err := os.ReadFile(filepath.Join(dir, "missing.json")); err == nil {
+		_ = json.Unmarshal(data, &missing)
+	}
+	bump := func(name string) int {
+		n := 0
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			_, _ = fmt.Sscan(string(data), &n)
+		}
+		n++
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(fmt.Sprint(n)), 0o644)
+		return n
+	}
+	bump("starts.json")
 	home := os.Getenv("KIMI_CODE_HOME")
 
 	var mu sync.Mutex
@@ -449,9 +610,36 @@ func runFakeKimiServer(dir string) int {
 	attempts := map[string]string{}
 	beginPrompt := func(w http.ResponseWriter, r *http.Request, route string, into interface{}) bool {
 		raw, _ := io.ReadAll(r.Body)
+		if len(raw) > bodyLimit {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"code": 50001, "msg": "Request body is too large",
+				"data": nil, "request_id": "fake-req",
+			})
+			return false
+		}
 		_ = json.Unmarshal(raw, into)
 		var body map[string]interface{}
 		_ = json.Unmarshal(raw, &body)
+		if rejectImagePath {
+			if parts, ok := body["content"].([]interface{}); ok {
+				for idx, part := range parts {
+					pm, _ := part.(map[string]interface{})
+					if firstString(pm, "type") == "image" {
+						if src, ok := pm["source"].(map[string]interface{}); ok && firstString(src, "kind") == "path" {
+							pathStr := fmt.Sprintf("content.%d.source.kind", idx)
+							w.Header().Set("Content-Type", "application/json")
+							_ = json.NewEncoder(w).Encode(map[string]interface{}{
+								"code": 40001, "msg": pathStr + ": Invalid input",
+								"data": nil, "request_id": "fake-req",
+								"details": []map[string]interface{}{{"path": pathStr, "message": "Invalid input"}},
+							})
+							return false
+						}
+					}
+				}
+			}
+		}
 		canonical, _ := json.Marshal(map[string]interface{}{"route": route, "body": body})
 		id := firstString(body, "prompt_id")
 		mu.Lock()
@@ -494,7 +682,15 @@ func runFakeKimiServer(dir string) int {
 	}
 
 	var runSteerContinuation func(st *fakeSteerEntry)
-	streamTurn := func(promptIdx int) {
+	// openerItem is the user_message kimi server 2.10 opens a prompt's turn with: prompt_ids names the prompt.
+	openerItem := func(tid, promptID string) map[string]interface{} {
+		return map[string]interface{}{
+			"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "user_message", "item_id": "u_" + tid, "status": "ended", "outcome": "completed",
+				"placement": "opener", "prompt_ids": []string{promptID}, "origin": map[string]interface{}{"kind": "user"}},
+		}
+	}
+	streamTurn := func(promptIdx int, promptID string) {
 		mu.Lock()
 		n := turnNo
 		turnNo++
@@ -522,6 +718,7 @@ func runFakeKimiServer(dir string) int {
 			"agent_id":   "main",
 			"turn":       map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "running"},
 		})
+		sendWS(openerItem(tid, promptID))
 		itemSeq := 0
 		openReasonID, openReasonText := "", ""
 		closeOpenReason := func() {
@@ -729,6 +926,9 @@ func runFakeKimiServer(dir string) int {
 		if turnErr != nil {
 			turnPayload["error"] = turnErr
 		}
+		if end := readFakeKimiPromptEnd(dir); end.EndReason != "" {
+			turnPayload["end_reason"] = end.EndReason
+		}
 		sendWS(map[string]interface{}{
 			"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn": turnPayload,
 		})
@@ -856,6 +1056,13 @@ func runFakeKimiServer(dir string) int {
 		path := r.URL.Path
 		switch {
 		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession:
+			if n := bump("lookups.json"); missing.N < 0 || n <= missing.N {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"code": 40401, "msg": "session " + fakeKimiACPSession + " does not exist", "data": nil, "request_id": "fake-req",
+				})
+				return
+			}
 			mu.Lock()
 			writeFakeKimiACPWire(home, []map[string]interface{}{})
 			if ownTurn.Ms > 0 && !ownOpen {
@@ -864,6 +1071,16 @@ func runFakeKimiServer(dir string) int {
 				writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.prompt", "agentId": "main", "turnId": 50,
 					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
 				go func(cancelled <-chan struct{}) {
+					// kimi server 2.10.1 opens the turn with a notification item, not a user_message,
+					// and ends it with continuation "turn" when a prompt waits behind it.
+					sendWS(map[string]interface{}{
+						"type": "turn.started", "session_id": fakeKimiACPSession, "agent_id": "main",
+						"turn": map[string]interface{}{"turn_id": "t_fake_own", "turn_number": 50, "status": "running"},
+					})
+					sendWS(map[string]interface{}{
+						"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_own",
+						"item": map[string]interface{}{"type": "notification", "item_id": "n_own", "status": "ended", "outcome": "completed"},
+					})
 					reason := "completed"
 					select {
 					case <-time.After(time.Duration(ownTurn.Ms) * time.Millisecond):
@@ -874,7 +1091,7 @@ func runFakeKimiServer(dir string) int {
 					}
 					mu.Lock()
 					ownOpen = false
-					wasQueued := queued
+					wasQueued, qid := queued, queuedPromptID
 					queued = false
 					writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.ended", "agentId": "main", "turnId": 50, "reason": reason}})
 					if wasQueued {
@@ -887,11 +1104,27 @@ func runFakeKimiServer(dir string) int {
 						})
 					}
 					mu.Unlock()
+					outcome, continuation := "completed", "none"
+					if reason == "cancelled" {
+						outcome = "interrupted"
+					}
+					if wasQueued {
+						continuation = "turn"
+					}
+					sendWS(map[string]interface{}{
+						"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_own",
+						"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_own", "status": "ended", "outcome": "completed", "text": "own turn chatter"},
+					})
+					sendWS(map[string]interface{}{
+						"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+						"turn": map[string]interface{}{"turn_id": "t_fake_own", "turn_number": 50, "status": "ended", "outcome": outcome, "continuation": continuation},
+					})
 					if wasQueued {
 						sendWS(map[string]interface{}{
 							"type": "turn.started", "session_id": fakeKimiACPSession, "agent_id": "main",
 							"turn": map[string]interface{}{"turn_id": "t_fake_queued", "turn_number": 51, "status": "running"},
 						})
+						sendWS(openerItem("t_fake_queued", qid))
 						sendWS(map[string]interface{}{
 							"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_queued",
 							"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_queued", "status": "running", "text": "ran after the own turn"},
@@ -920,6 +1153,12 @@ func runFakeKimiServer(dir string) int {
 			writeOK(w, map[string]interface{}{"session": map[string]interface{}{"id": fakeKimiACPSession}})
 
 		case strings.HasSuffix(path, "/steer"):
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			mu.Lock()
+			steerBodies = append(steerBodies, string(raw))
+			recordFile("steer-bodies.json", steerBodies)
+			mu.Unlock()
 			var body struct {
 				PromptID string                   `json:"prompt_id"`
 				Content  []map[string]interface{} `json:"content"`
@@ -986,8 +1225,36 @@ func runFakeKimiServer(dir string) int {
 			writeOK(w, map[string]interface{}{"aborted": true})
 
 		case strings.HasSuffix(path, "/prompts"):
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			mu.Lock()
+			promptBodies = append(promptBodies, string(raw))
+			recordFile("prompt-bodies.json", promptBodies)
+			if stallPrompts.Ms > 0 && stallUntil.IsZero() {
+				stallUntil = time.Now().Add(time.Duration(stallPrompts.Ms) * time.Millisecond)
+			}
+			until := stallUntil
+			mu.Unlock()
+			time.Sleep(time.Until(until))
 			var body struct {
 				PromptID string `json:"prompt_id"`
+			}
+			if silentPrompts {
+				_ = json.Unmarshal(raw, &body)
+				mu.Lock()
+				_, seen := attempts[body.PromptID]
+				mu.Unlock()
+				if seen {
+					<-r.Context().Done()
+					return
+				}
+			}
+			if slowPrompts.Ms > 0 {
+				select {
+				case <-time.After(time.Duration(slowPrompts.Ms) * time.Millisecond):
+				case <-r.Context().Done():
+				}
+				return
 			}
 			if !beginPrompt(w, r, "prompts", &body) {
 				return
@@ -1002,8 +1269,13 @@ func runFakeKimiServer(dir string) int {
 				return
 			}
 			mu.Unlock()
+			if silentPrompts {
+				go streamTurn(idx, body.PromptID)
+				<-r.Context().Done()
+				return
+			}
 			writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "running"})
-			go streamTurn(idx)
+			go streamTurn(idx, body.PromptID)
 
 		case strings.HasSuffix(path, ":cancel"):
 			mu.Lock()
