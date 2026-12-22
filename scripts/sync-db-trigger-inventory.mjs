@@ -129,6 +129,16 @@ function functionBodies(files) {
   return bodies;
 }
 
+// A call in any form a body writes one: `PERFORM f(`, `x := f(`, `IF f(` or any other expression,
+// `FROM f(`, quoted or schema-qualified. A name followed by `(` is also a built-in, a cast, a table in
+// `INSERT INTO t (` or a CTE, so only a name the migrations define as a function is followed
+// (functionEffects finds no body for the rest), never one right after INTO, TABLE or REFERENCES, and
+// never a CTE. A function is known by its name alone: of the names defined with more than one argument
+// list, the last body written under the name is the one followed. Dynamic SQL (`EXECUTE format(...)`,
+// as the open_list_bump_* functions run) is read only as far as its text spells a name: a function or
+// table chosen at run time (`%I`, TG_ARGV, a variable) cannot be followed by reading text.
+const FUNCTION_CALL = new RegExp(String.raw`(?<![a-z_0-9."$])(?<!\b(?:INTO|TABLE|REFERENCES)\s+)${FUNCTION_NAME}\s*\(`, 'gi');
+
 // What a trigger function does beyond its own row, following the functions it calls: the rows of
 // OTHER relations it locks or writes, the channels it notifies, and the advisory locks it takes.
 function functionEffects(fn, table, bodies, seen = new Set()) {
@@ -156,8 +166,11 @@ function functionEffects(fn, table, bodies, seen = new Set()) {
     const call = balanced(body, match.index + match[0].length - 1);
     effects.advisoryLocks.add(`${match[0].replace(/\s*\($/, '')}${call ?? '('}`.split(/\s+/).join(' '));
   }
-  for (const match of body.matchAll(/(?:PERFORM|SELECT)\s+"?([a-z_0-9]+)"?\s*\(/gi)) {
-    const nested = functionEffects(match[1], table, bodies, seen);
+  for (const match of body.matchAll(FUNCTION_CALL)) {
+    // A CTE with a column list, `WITH f (a, b) AS (`, is a name and parentheses, not a call.
+    const args = balanced(body, match.index + match[0].length - 1);
+    if (args && /^\s*AS\s*\(/i.test(body.slice(match.index + match[0].length - 1 + args.length))) continue;
+    const nested = functionEffects(functionName(match[1], match[2]), table, bodies, seen);
     for (const field of Object.keys(effects)) for (const effect of nested[field]) effects[field].add(effect);
   }
   return effects;

@@ -5610,10 +5610,14 @@ export interface TriggerWriteSource {
   function: string;
   /**
    * The rows in OTHER relations this trigger locks or writes, transitively through the functions
-   * it calls. Empty means it only touches the row that fired it — a trigger that takes no second
-   * relation cannot turn a one-lock statement into a two-lock one, which is what makes it unable
-   * to put a statement in a lock cycle it was not already in. Read from the function's last body
-   * with its SQL comments removed.
+   * it calls in any call form. Other relations only: rows of the trigger's own table other than the
+   * one that fired are not recorded, so an empty list does not mean "no other row". Three triggers
+   * on `task` lock other `task` rows: task_verification_subject_guard (`[]`; FOR SHARE NOWAIT on the
+   * task it verifies), task_aggregate_parent_shape_guard (only `project LOCK`; FOR UPDATE on parent
+   * task rows, then UPDATEs them) and task_aggregate_parent_child_delete_touch (only `project LOCK`;
+   * FOR UPDATE NOWAIT on the parent row, then UPDATEs it). Dynamic SQL (`EXECUTE format(...)`) counts
+   * only as far as its text spells a table or function; one chosen at run time is not recorded. Read
+   * from the function's last body with its SQL comments removed.
    */
   takes: readonly string[];
   /** The channels it signals with pg_notify or NOTIFY, transitively: delivered to listeners at COMMIT. */
@@ -5639,9 +5643,9 @@ export interface TriggerWriteSource {
  * `db-write-inventory.pg.spec.ts` holds the same list against the catalog of a database that ran
  * every migration: each trigger of the public schema, by table, name, event, level, WHEN and function.
  *
- * `takes` is the deadlock-relevant field. A trigger with an empty `takes` adds no wait edge; the
- * ones that do are exactly the entries `docs/postgres-lock-order.md` derives the canonical order
- * from. Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
+ * `takes` is the deadlock-relevant field for edges into other relations; the entries that list one
+ * are the ones `docs/postgres-lock-order.md` derives the canonical order from. An empty `takes` can
+ * still lock other rows of the trigger's own table (see TriggerWriteSource.takes). Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
  * acceptance fact and a plain task-status write no longer reaches a project through that path.
  */
 export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
