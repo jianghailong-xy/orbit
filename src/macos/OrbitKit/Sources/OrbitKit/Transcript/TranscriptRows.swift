@@ -566,7 +566,6 @@ public enum TranscriptRows {
             if a.placement != b.placement { return a.placement < b.placement }
             if let ax = a.at, let bx = b.at, ax != bx { return ax < bx }
             if a.rawAt != b.rawAt { return a.rawAt < b.rawAt }
-            if a.card.id != b.card.id { return a.card.id < b.card.id }
             return a.offset < b.offset
         }
         for (slot, entry) in zip(slots, entries) {

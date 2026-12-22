@@ -223,7 +223,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let follow = try slice(console, from: "private func followPendingWaitingCard() {", to: "\n    }")
         XCTAssertTrue(follow.contains("let rows = TranscriptRows.build(state: state, statusCards: localStatusCards,"),
                       "the rows the transcript draws, so the request waits until the card is one of them")
-        XCTAssertTrue(follow.contains("decisionCards: decisionCards,"))
+        XCTAssertTrue(follow.contains("decisionCards: placedDecisionCards,"))
         XCTAssertTrue(follow.contains("conversationCreatedAt: conversationCreatedAt)"),
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
         XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
@@ -242,7 +242,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let view = code(try appSource("Views/Console/ConsoleView.swift"))
         // The transcript's rows are built in `builtRows`; `rows` folds settled cards on top of them.
         let rows = try slice(view, from: "private var builtRows: [TranscriptRow] {", to: "\n    }")
-        XCTAssertTrue(rows.contains("decisionCards: console.decisionCards + console.permissionModeCards,"))
+        XCTAssertTrue(rows.contains("decisionCards: console.placedDecisionCards + console.permissionModeCards,"))
         XCTAssertTrue(rows.contains("conversationCreatedAt: conversationCreatedAt,"))
         XCTAssertTrue(view.contains("console.conversationCreatedAt ?? app.session(id: console.sessionID)?.createdAt"))
         let card = try slice(view, from: ".onChange(of: console.cardRequest, initial: true) { _, request in",

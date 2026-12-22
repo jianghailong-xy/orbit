@@ -392,7 +392,7 @@ final class TailPinningWiringTests: XCTestCase {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let key = try section(source, from: "private var insertsKey: TranscriptInsertsKey {",
                               to: "private var canPageOlder:")
-        XCTAssertTrue(key.contains("console.decisionCards"), "decision receipts/cards must trigger tail follow")
+        XCTAssertTrue(key.contains("console.placedDecisionCards"), "decision receipts/cards must trigger tail follow")
         XCTAssertTrue(key.contains("console.permissionModeCards"), "permission-mode cards must trigger tail follow")
         XCTAssertTrue(key.contains("recapCard"), "recap arrival must trigger tail follow")
         XCTAssertTrue(key.contains("console.createdWorkspaceLine"), "created-workspace header must trigger tail follow")

@@ -80,7 +80,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                       "the closing cards are drawn from the project document the console reads")
         XCTAssertTrue(refresh.contains("adoptDoneSlot()"), "the slot is adopted from the reads")
         let adopt = code(try section(console, from: "private func adoptDoneSlot() {",
-                                     to: "private func donePlacement("))
+                                     to: "private var doneCardAsking: Bool {"))
         XCTAssertTrue(adopt.contains("ProjectDone.live(openItems: openItems, status: projectDone?.status)"))
         XCTAssertTrue(adopt.contains("ProjectDone.slot(subject: projectDone, request: live, waitingKind: sessionWaitingKind,"))
         // A read that has not answered changes nothing on screen; one that answered and asks
