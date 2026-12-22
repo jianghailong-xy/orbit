@@ -8156,7 +8156,11 @@ export function WorkspaceView({
     if (!pending || !root || pending.sessionId !== selectedId) return;
     let row: HTMLElement | null = null;
     if (pending.anchor?.kind === 'marker' && pending.anchor.id) {
-      const parsed = parseTimelineMarkerId(pending.anchor.id);
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(pending.anchor.id)
+        : pending.anchor.id;
+      row = root.querySelector<HTMLElement>(`[data-timeline-marker="${escaped}"]`);
+      const parsed = row ? null : parseTimelineMarkerId(pending.anchor.id);
       if (parsed) {
         switch (parsed.kind) {
           case 'open_item':
@@ -15514,6 +15518,7 @@ export function WorkspaceView({
               loadOlder={loadOlder}
               hasOlder={hasOlderNow}
               oldestSeq={oldestSeqNow}
+              openAround={streamOpenAround}
             />
           )}
           {selectedId && detached && loadingNewer && (

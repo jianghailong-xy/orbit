@@ -1783,6 +1783,8 @@ export interface SharedSession {
   createdAt: string;
   /** The transcript's newest page, not all of it. */
   events: SharedEvent[];
+  /** Sanitized, read-only timeline marker summaries for this page (never commitTokens or owner controls). */
+  markers?: TimelineMarker[];
   /** Older events remain before `events` (getSharedEventPage). Absent from a server that still
    *  sends the whole transcript at once. */
   hasMore?: boolean;
@@ -2052,7 +2054,7 @@ export const getSharedWikiDoc = (token: string, slug: string): Promise<SharedWik
 export const getSharedEventPage = (
   token: string,
   opts: { before?: number; limit: number; sessionId?: string },
-): Promise<{ events: SharedEvent[]; hasMore: boolean }> => {
+): Promise<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }> => {
   const qs = new URLSearchParams();
   if (opts.before != null) qs.set('before', String(opts.before));
   qs.set('limit', String(opts.limit));
@@ -2118,7 +2120,7 @@ const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 export const getGuestSession = (id: string, limit: number) =>
   api<GuestSession>(`${guestPath(id)}?limit=${limit}&maxPayload=${MAX_EVENT_PAYLOAD}`);
 export const getGuestEventPage = (id: string, opts: { before: number; limit: number }) =>
-  api<{ events: SharedEvent[]; hasMore: boolean }>(
+  api<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }>(
     `${guestPath(id)}/events?before=${opts.before}&limit=${opts.limit}&maxPayload=${MAX_EVENT_PAYLOAD}`,
   );
 export const getGuestEventsAfter = (id: string, opts: { after: number; limit: number }) =>

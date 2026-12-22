@@ -385,7 +385,7 @@ export function useSessionStream({
   // Set by the session effect, which owns the stream: open a record of the session already open, join
   // the live stream once a detached window reaches the latest event, and trade a detached window for
   // the tail.
-  const openRecordRef = useRef<((recordId: string) => void) | null>(null);
+  const openRecordRef = useRef<((recordId: string) => Promise<void>) | null>(null);
   const refreshTailMarkersRef = useRef<((signature: string) => void) | null>(null);
   const joinLiveRef = useRef<(() => void) | null>(null);
   const backToLatestRef = useRef<(() => void) | null>(null);
@@ -1401,37 +1401,35 @@ export function useSessionStream({
     // A record of this session, named by a link followed while it is open. A record already in the
     // window — every seq from its oldest to its newest is loaded — is a scroll; one elsewhere in the
     // history replaces the window with the page around it, exactly as opening the session at it does.
-    openRecordRef.current = (recordId: string): void => {
-      void (async () => {
-        let page: TranscriptAroundPage;
-        try {
-          page = await getSessionEventPageAround(selectedId, recordId, {
-            limit: AROUND_PAGE,
-            signal: seedAbort.signal,
-          });
-        } catch {
-          if (!closed) message.info(RECORD_NOT_FOUND);
-          return;
-        }
-        if (closed) return;
-        const seq = page.anchor.seq;
-        const oldest = oldestSeqRef.current;
-        const inLoadedEvents = seq !== null && oldest !== null && seq >= oldest && seq <= maxSeqOf(accRef.current);
-        const anchorAlreadyInWindow =
-          page.anchor.kind === 'marker'
-            ? (seq !== null ? inLoadedEvents : !hasMoreOlderRef.current)
-            : inLoadedEvents;
-        if (anchorAlreadyInWindow) {
-          adoptPageMarkers(page.markers, 'merge');
-          host.current.revealRecord?.(selectedId, seq, page.anchor);
-          return;
-        }
-        es?.close();
-        es = null;
-        clearTimeout(retry);
-        applyRecordPage(page);
-        if (page.after === null && !paused) connect();
-      })();
+    openRecordRef.current = async (recordId: string): Promise<void> => {
+      let page: TranscriptAroundPage;
+      try {
+        page = await getSessionEventPageAround(selectedId, recordId, {
+          limit: AROUND_PAGE,
+          signal: seedAbort.signal,
+        });
+      } catch {
+        if (!closed) message.info(RECORD_NOT_FOUND);
+        return;
+      }
+      if (closed) return;
+      const seq = page.anchor.seq;
+      const oldest = oldestSeqRef.current;
+      const inLoadedEvents = seq !== null && oldest !== null && seq >= oldest && seq <= maxSeqOf(accRef.current);
+      const anchorAlreadyInWindow =
+        page.anchor.kind === 'marker'
+          ? (seq !== null ? inLoadedEvents : !hasMoreOlderRef.current)
+          : inLoadedEvents;
+      if (anchorAlreadyInWindow) {
+        adoptPageMarkers(page.markers, 'merge');
+        host.current.revealRecord?.(selectedId, seq, page.anchor);
+        return;
+      }
+      es?.close();
+      es = null;
+      clearTimeout(retry);
+      applyRecordPage(page);
+      if (page.after === null && !paused) connect();
     };
     // Refresh the live tail's server-projected `page.markers` once per distinct unplaced post-boot
     // door signature while attached to the tail (`newerCursorRef.current === null`), so control-plane
@@ -1681,7 +1679,7 @@ export function useSessionStream({
     const key = `${selectedId} ${recordAt}`;
     if (followedRecordRef.current === key) return;
     followedRecordRef.current = key;
-    openRecordRef.current?.(recordAt);
+    void openRecordRef.current?.(recordAt);
   }, [selectedId, recordAt]);
 
   // Polled fallback for idleness, in case an SSE turn_end was missed / reconnected.
@@ -1716,7 +1714,10 @@ export function useSessionStream({
   // "Jump to the latest" from a detached window: the window is traded for a tail page.
   const backToLatest = useCallback(() => backToLatestRef.current?.(), []);
   // Open or jump to the transcript page around a record, `<kind>:<refId>` timeline marker, or ISO timestamp.
-  const openAround = useCallback((target: string) => openRecordRef.current?.(target), []);
+  const openAround = useCallback(
+    (target: string): Promise<void> => openRecordRef.current?.(target) ?? Promise.resolve(),
+    [],
+  );
   // Refresh tail `page.markers` once per new live door signature while attached to the live tail.
   const refreshTailMarkers = useCallback(
     (signature: string) => refreshTailMarkersRef.current?.(signature),
