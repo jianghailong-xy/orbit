@@ -904,7 +904,7 @@ private fun CompactLandingCandidateCard(
             ) {
                 if (candidate.fastCarried) {
                     Text(
-                        LandingCandidateCopy.fastCarriedBadge,
+                        LandingCandidateCopy.badgeFastCarried,
                         Modifier.testTag("$tag:fast-carried"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = success,
@@ -1356,9 +1356,10 @@ internal fun CandidateStepRow(
                 }
             } else {
                 val baseline = step.baseline
+                val origBase = step.originalReceiptBaseSha?.takeIf { it.isNotBlank() }
                 val sub = when {
-                    step.isFastCarried && !step.originalReceiptBaseSha.isNullOrBlank() ->
-                        LandingCandidateCopy.fastCarriedStepDetail(step.originalReceiptBaseSha.take(7))
+                    step.isFastCarried && origBase != null ->
+                        LandingCandidateCopy.fastCarriedStepDetail(origBase.take(7))
                     step.isPreexisting -> ReviewCopy.failsSameOnMain(
                         baseline?.baseSha7?.takeIf { it.isNotBlank() },
                         baseline?.summary?.trim()?.takeIf { it.isNotEmpty() } ?: step.summary?.trim()?.takeIf { it.isNotEmpty() },

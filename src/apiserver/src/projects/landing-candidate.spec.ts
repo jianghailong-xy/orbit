@@ -6,6 +6,7 @@ import {
   STEP_QUIET_THRESHOLD_SECONDS,
   assertLandTreePreconditions,
   awaitingOwnerCandidateTitle,
+  canInheritOwnerApprovalForCatchUp,
   computeCandidateQuiet,
   computeStepQuiet,
   isActiveCandidateSerialKeyConflict,
@@ -322,4 +323,78 @@ test('shellStepResultSummary: the output tail, else the runner\'s reason a sandb
   assert.equal(shellStepResultSummary(undefined, [{ detail: 'x' }]), null);
   assert.equal(shellStepResultSummary(undefined, null), null);
   assert.equal(shellStepResultSummary('x'.repeat(600), null)!.length, 500);
+});
+
+test('canInheritOwnerApprovalForCatchUp binds carry-over to patch digest, policy revision, risk ceiling, notes, and injection status', () => {
+  const digest = 'a'.repeat(64);
+  const otherDigest = 'b'.repeat(64);
+  const policy = { confirmedAt: new Date(), policyRevision: 3, authority: 'ASK_OWNER' };
+  const passAncestor = {
+    policyRevision: 3,
+    approvedPolicyRevision: 3,
+    approvedPatchDigest: digest,
+    riskLevel: 'MEDIUM',
+    approvedRiskLevel: 'MEDIUM',
+    approvedAt: new Date(),
+    approvedByUserId: 'u1',
+    approvedGateVerdict: 'PASS',
+    approvedNeedsOwnerReason: null,
+    needsOwnerReason: null,
+    ownerApproved: true,
+  };
+  const judgmentAncestor = {
+    ...passAncestor,
+    approvedGateVerdict: 'NEEDS_OWNER',
+    approvedNeedsOwnerReason: 'OWNER_JUDGMENT',
+    needsOwnerReason: 'OWNER_JUDGMENT',
+  };
+  const baseInput = {
+    policy,
+    childPolicyRevision: 3,
+    childPatchDigest: digest,
+    childVerdict: 'PASS' as string | null,
+    childNeedsOwnerReason: null as string | null,
+    childPlan: { riskLevel: 'LOW', requiresOwnerNote: null as string | null },
+    approvedAncestors: [passAncestor],
+  };
+
+  assert.equal(canInheritOwnerApprovalForCatchUp(baseInput), true);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, approvedAncestors: [judgmentAncestor] }), true);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childVerdict: 'NEEDS_OWNER',
+    childNeedsOwnerReason: 'OWNER_JUDGMENT',
+    approvedAncestors: [judgmentAncestor],
+  }), true);
+  // PASS ancestor cannot authorize NEEDS_OWNER child.
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childVerdict: 'NEEDS_OWNER',
+    childNeedsOwnerReason: 'OWNER_JUDGMENT',
+    approvedAncestors: [passAncestor],
+  }), false);
+  // Fail-closed checks.
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPatchDigest: null }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPatchDigest: otherDigest }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPolicyRevision: 2 }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childPlan: { riskLevel: 'HIGH', requiresOwnerNote: null },
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childPlan: { riskLevel: 'LOW', requiresOwnerNote: 'Review this.' },
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childNeedsOwnerReason: 'PROMPT_INJECTION',
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    approvedAncestors: [{ ...judgmentAncestor, approvedNeedsOwnerReason: 'PROMPT_INJECTION' }],
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    approvedAncestors: [{ ...passAncestor, approvedPatchDigest: null }],
+  }), false);
 });

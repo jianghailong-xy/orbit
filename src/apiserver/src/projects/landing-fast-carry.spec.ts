@@ -24,6 +24,25 @@ test('a carry is offered for a checked candidate, and for none that has to be lo
   assert.equal(fastCarryOffer({ ...candidate, fastCarried: true }, plan), null, 'a carried candidate is not carried again');
   assert.equal(fastCarryOffer({ ...candidate, baseSha: null }, plan), null);
   assert.equal(fastCarryOffer(candidate, null), null);
+
+  // Durable approval binding for OWNER / INHERITED_OWNER_APPROVAL fast-carry (§1.3).
+  const digest = 'a'.repeat(64);
+  const owned = {
+    ...candidate,
+    queuedBy: 'OWNER',
+    policyRevision: 2,
+    candidatePatchDigest: digest,
+    approvedPatchDigest: digest,
+    approvedPolicyRevision: 2,
+    approvedAt: new Date(),
+    approvedNeedsOwnerReason: null as string | null,
+  };
+  assert.ok(fastCarryOffer(owned, plan));
+  assert.ok(fastCarryOffer({ ...owned, queuedBy: 'INHERITED_OWNER_APPROVAL', approvedNeedsOwnerReason: 'OWNER_JUDGMENT' }, plan));
+  assert.equal(fastCarryOffer({ ...owned, approvedAt: null }, plan), null);
+  assert.equal(fastCarryOffer({ ...owned, approvedPatchDigest: 'b'.repeat(64) }, plan), null);
+  assert.equal(fastCarryOffer({ ...owned, approvedPolicyRevision: 1 }, plan), null);
+  assert.equal(fastCarryOffer({ ...owned, approvedNeedsOwnerReason: 'PROMPT_INJECTION' }, plan), null);
 });
 
 test('an attestation keeps what it has to say and nothing else, and is refused when any of it is missing', () => {
@@ -39,6 +58,7 @@ test('an attestation keeps what it has to say and nothing else, and is refused w
     },
   };
   assert.deepEqual(fastCarryAttestOf(body), body);
+  assert.deepEqual(fastCarryAttestOf({ ...body, candidatePatchDigest: 'a'.repeat(64) }), { ...body, candidatePatchDigest: 'a'.repeat(64) });
   const extra = { ...body, verdict: 'PASS', proof: { ...body.proof, verifiedTreeSha: TREE } };
   assert.deepEqual(fastCarryAttestOf(extra), body);
 
@@ -48,6 +68,7 @@ test('an attestation keeps what it has to say and nothing else, and is refused w
       && (error.getResponse() as { code?: string }).code === 'INVALID_FAST_CARRY' && error.message.includes(named),
     named,
   );
+  refuse({ ...body, candidatePatchDigest: 'not-a-digest' }, 'candidatePatchDigest');
   for (const field of Object.keys(body).filter((name) => name !== 'proof')) refuse({ ...body, [field]: undefined }, field);
   for (const field of Object.keys(body.proof)) refuse({ ...body, proof: { ...body.proof, [field]: undefined } }, field);
   refuse(undefined, 'leaseOwner');

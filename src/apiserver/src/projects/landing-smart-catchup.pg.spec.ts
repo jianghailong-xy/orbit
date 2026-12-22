@@ -872,6 +872,7 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
         baseSha,
         candidateCommitSha: commitSha,
         candidateTreeSha: treeSha,
+        candidatePatchDigest: 'f'.repeat(64),
       });
       const plan = await svcs.policyGate.submitPlan({
         ownerId: w.ownerId,

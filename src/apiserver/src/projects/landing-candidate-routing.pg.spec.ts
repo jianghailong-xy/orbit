@@ -342,6 +342,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     requiresOwnerNote?: string | null;
     policyRevision?: number;
     serialKey?: string;
+    candidatePatchDigest?: string | null;
   }) {
     const candidateId = randomUUID();
     const landingId = randomUUID();
@@ -369,6 +370,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
         candidateCommitSha: SHA('c'),
         candidateTreeSha: treeSha,
         candidateRef: `refs/heads/orbit/candidate/${candidateId}`,
+        candidatePatchDigest: opts.candidatePatchDigest ?? null,
         state: opts.state,
         policySessionId: opts.policySessionId ?? null,
         gateVerdict: opts.gateVerdict ?? null,
@@ -410,9 +412,9 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     return { candidateId, landingId, treeSha };
   }
 
-  async function judgingCandidate(p: Fixture, steps: StepSeed[], requiresOwnerNote: string | null = null) {
+  async function judgingCandidate(p: Fixture, steps: StepSeed[], requiresOwnerNote: string | null = null, candidatePatchDigest: string | null = null) {
     const policySessionId = await makeSession('policy gate', 'POLICY_GATE');
-    const seeded = await seedCandidate(p, { state: 'JUDGING', policySessionId, steps, requiresOwnerNote });
+    const seeded = await seedCandidate(p, { state: 'JUDGING', policySessionId, steps, requiresOwnerNote, candidatePatchDigest });
     return { ...seeded, policySessionId };
   }
 
@@ -760,16 +762,21 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: undefined,
       candidateTreeSha: c.treeSha, policyRevision: 1,
     });
-    assert.equal(approved.state, 'AWAITING_OWNER', 'no 409');
+    assert.equal(approved.state, 'QUEUED_TO_LAND', 'no 409');
     assert.equal(approved.approvalQueued, true);
+    assert.equal(approved.queuePosition, 1);
+    assert.equal(approved.queueLength, 1);
     assert.equal(approved.landJobId, null);
     const queued = await rowOf(c.candidateId);
     assert.equal(queued.state, 'QUEUED_TO_LAND', 'the approval is recorded');
     assert.ok(queued.queuedToLandAt);
     assert.equal(queued.queuedBy, 'OWNER');
     const queuedDto = await dtoOf(p.projectId, c.candidateId);
-    assert.equal(queuedDto.state, 'AWAITING_OWNER');
+    assert.equal(queuedDto.state, 'QUEUED_TO_LAND');
     assert.equal(queuedDto.approvalQueued, true);
+    assert.equal(queuedDto.queuePosition, 1);
+    assert.equal(queuedDto.queueLength, 1);
+    assert.equal(queuedDto.queuedBy, 'OWNER');
     assert.equal('landingQueued' in queuedDto, false);
     assert.equal(await prisma.projectIntegrationJob.count({ where: { landingId: c.landingId, kind: 'LAND_CANDIDATE' } }), 0);
 
@@ -846,7 +853,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
         ownerActions: dto.ownerActions, reviewHolder: dto.reviewHolder, currentJobId: dto.currentJobId, quiet: dto.quiet,
       },
       {
-        state: 'LANDING', landingQueued: true, approvalQueued: false,
+        state: 'QUEUED_TO_LAND', landingQueued: true, approvalQueued: false,
         ownerActions: null, reviewHolder: null, currentJobId: null, quiet: false,
       },
     );
@@ -887,7 +894,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
 
     const result = await recordPass(p, c);
     assert.equal(result.verdict, 'PASS', 'no 409');
-    assert.equal(result.candidateState, 'LANDING');
+    assert.equal(result.candidateState, 'QUEUED_TO_LAND');
     assert.equal(result.landingQueued, true);
     assert.equal('approvalQueued' in result, false);
     assert.equal(result.landJobId, null);
@@ -960,8 +967,11 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
   });
 
   await t.test('6d. a catch-up child that inherits owner approval queues too, and its land job carries that approval', async () => {
+    const digest = 'e'.repeat(64);
     const p = await makeProject('j1-inherit');
-    const parent = await seedCandidate(p, { state: 'AWAITING_OWNER', steps: PASSED, gateVerdict: 'PASS', ownerReviewHolder: 'OWNER' });
+    const parent = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: PASSED, gateVerdict: 'PASS', ownerReviewHolder: 'OWNER', candidatePatchDigest: digest,
+    });
     await candidates.approveCandidate({
       ownerId, projectId: p.projectId, candidateId: parent.candidateId, actingSessionId: undefined,
       candidateTreeSha: parent.treeSha, policyRevision: 1,
@@ -970,7 +980,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       where: { id: parent.candidateId }, data: { state: 'SUPERSEDED', settledAt: new Date() },
     });
     const ahead = await laneHolder(p, 'j1-inherit-ahead');
-    const c = await judgingCandidate(p, PASSED);
+    const c = await judgingCandidate(p, PASSED, null, digest);
     await prisma.projectLandingCandidate.update({
       where: { id: c.candidateId }, data: { catchUpFromId: parent.candidateId, catchUpAttempt: 1 },
     });
@@ -1037,8 +1047,11 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     assert.deepEqual(notified, [c.candidateId], 'and told once');
 
     // An inherited approval that no longer covers the child: its plan now wants the owner.
+    const qDigest = 'c'.repeat(64);
     const q = await makeProject('j1-inherit-lost');
-    const parent = await seedCandidate(q, { state: 'AWAITING_OWNER', steps: PASSED, gateVerdict: 'PASS', ownerReviewHolder: 'OWNER' });
+    const parent = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', steps: PASSED, gateVerdict: 'PASS', ownerReviewHolder: 'OWNER', candidatePatchDigest: qDigest,
+    });
     await candidates.approveCandidate({
       ownerId, projectId: q.projectId, candidateId: parent.candidateId, actingSessionId: undefined,
       candidateTreeSha: parent.treeSha, policyRevision: 1,
@@ -1047,7 +1060,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       where: { id: parent.candidateId }, data: { state: 'SUPERSEDED', settledAt: new Date() },
     });
     const qAhead = await laneHolder(q, 'j1-inherit-lost-ahead');
-    const child = await judgingCandidate(q, PASSED);
+    const child = await judgingCandidate(q, PASSED, null, qDigest);
     await prisma.projectLandingCandidate.update({
       where: { id: child.candidateId }, data: { catchUpFromId: parent.candidateId, catchUpAttempt: 1 },
     });
@@ -1095,7 +1108,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     assert.equal(await ownerApprovedEvents(pressed.c.landingId), 1);
   });
 
-  await t.test('6h. every list shows a queued PASS as LANDING and a queued owner approval as AWAITING_OWNER', async () => {
+  await t.test('6h. every list shows QUEUED_TO_LAND with queuePosition, queueLength, and queuedBy', async () => {
     const p = await makeProject('j1-shown-pass', 'AUTOMATIC');
     await laneHolder(p, 'j1-shown-ahead');
     const pass = await judgingCandidate(p, PASSED);
@@ -1109,22 +1122,26 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       candidateTreeSha: owned.treeSha, policyRevision: 1,
     });
     assert.equal(approved.approvalQueued, true);
+    assert.equal(approved.state, 'QUEUED_TO_LAND');
 
-    for (const [project, id, shown, other] of [
-      [p, pass.candidateId, 'LANDING', 'AWAITING_OWNER'],
-      [q, owned.candidateId, 'AWAITING_OWNER', 'LANDING'],
+    for (const [project, id, queuedBy, pos] of [
+      [p, pass.candidateId, 'AUTOMATIC', 1],
+      [q, owned.candidateId, 'OWNER', 2],
     ] as const) {
       const listed = async (state: string, candidateId?: string) =>
         (await candidates.listLandings({ ownerId, projectId: project.projectId, state, candidateId })).candidates.map((c) => c.id);
-      assert.deepEqual(await listed(shown), [id]);
-      assert.deepEqual(await listed(shown, id), [id]);
-      assert.deepEqual(await listed(other), []);
-      assert.deepEqual(await listed(other, id), []);
+      assert.deepEqual(await listed('QUEUED_TO_LAND'), [id]);
+      assert.deepEqual(await listed('QUEUED_TO_LAND', id), [id]);
+      assert.deepEqual(await listed('LANDING'), []);
+      assert.deepEqual(await listed('AWAITING_OWNER'), []);
       assert.deepEqual(await listed('active'), [id]);
       const bindings = await readProjectListBindings(db, [project.projectId]);
       const shownInList = bindings.get(project.projectId)?.integration;
-      assert.equal(shownInList?.activeCandidate?.state, shown);
-      assert.equal(shownInList?.activeJobCount, shown === 'LANDING' ? 1 : 0, 'in flight, unless it is the owner\'s approval');
+      assert.equal(shownInList?.activeCandidate?.state, 'QUEUED_TO_LAND');
+      assert.equal(shownInList?.activeCandidate?.queuePosition, pos);
+      assert.equal(shownInList?.activeCandidate?.queueLength, 2);
+      assert.equal(shownInList?.activeCandidate?.queuedBy, queuedBy);
+      assert.equal(shownInList?.activeJobCount, 1);
     }
   });
 

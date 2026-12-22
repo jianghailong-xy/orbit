@@ -839,7 +839,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       actingSessionId: gateSession3,
       rawVerdict: { verdict: 'PASS', summary: 'Competing landing' },
     });
-    assert.equal(resAuto2.candidateState, 'LANDING');
+    assert.equal(resAuto2.candidateState, 'QUEUED_TO_LAND');
     assert.equal(resAuto2.landingQueued, true);
     assert.equal(resAuto2.landJobId, null);
     const cAuto2After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: cAuto2.candidateId } });

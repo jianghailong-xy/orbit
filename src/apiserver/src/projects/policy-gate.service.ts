@@ -2934,6 +2934,8 @@ export class PolicyGateService {
           baseSha: string | null;
           state: string;
           gateVerdict: string | null;
+          needsOwnerReason: string | null;
+          approvedAt: Date | null;
           catchUpFromId: string | null;
         } | null = await this.prisma.projectLandingCandidate.findFirst({
           where: { id: cursor, ownerId: input.ownerId },
@@ -2943,6 +2945,8 @@ export class PolicyGateService {
             baseSha: true,
             state: true,
             gateVerdict: true,
+            needsOwnerReason: true,
+            approvedAt: true,
             catchUpFromId: true,
           },
         });
@@ -2967,7 +2971,9 @@ export class PolicyGateService {
           ]);
           parentRiskLevel = (parentPlan?.riskLevel as LandingPlanRiskLevel | null) ?? null;
           parentOwnerApproved =
-            row.state === 'SUPERSEDED' && row.gateVerdict === 'PASS' && approvedRows.length > 0;
+            row.state === 'SUPERSEDED'
+            && (row.gateVerdict === 'PASS' || (row.gateVerdict === 'NEEDS_OWNER' && row.needsOwnerReason === 'OWNER_JUDGMENT'))
+            && (row.approvedAt !== null || approvedRows.length > 0);
         }
         cursor = row.catchUpFromId;
       }

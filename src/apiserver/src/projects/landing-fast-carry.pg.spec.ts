@@ -61,7 +61,7 @@ const CAPABILITIES = [...OLDER_RUNNER, LANDING_FAST_CARRY_CAPABILITY];
 interface Line { repoUrl: string; serialKey: string }
 interface Project extends Line { projectId: string; codebaseId: string; taskId: string }
 /** A candidate whose checks passed: its Policy Gate has the verdict left to sign. */
-interface Judged { project: Project; id: string; base: string; commit: string; tree: string }
+interface Judged { project: Project; id: string; base: string; commit: string; tree: string; patchDigest: string }
 
 test('a checked candidate is carried onto a target that moved without touching what it depends on', {
   skip,
@@ -176,7 +176,9 @@ test('a checked candidate is carried onto a target that moved without touching w
     }));
 
   /** Prepare a candidate of the project on `base` (a new one, unless `id` names a catch-up's), up to its plan. */
-  async function prepared(project: Project, id?: string, base = sha()): Promise<{ candidate: Judged; policySessionId: string }> {
+  async function prepared(
+    project: Project, id?: string, base = sha(), patchDigest = randomBytes(32).toString('hex'),
+  ): Promise<{ candidate: Judged; policySessionId: string }> {
     const candidateId = id ?? (await candidates.createCandidate({
       ownerId, projectId: project.projectId, codebaseId: project.codebaseId, sourceTaskIds: [project.taskId],
       sourceCommits: [{ taskId: project.taskId, sha: sha(), ref: `refs/heads/orbit/task/${project.taskId}` }],
@@ -184,9 +186,10 @@ test('a checked candidate is carried onto a target that moved without touching w
     const [commit, tree] = [sha(), sha()];
     const { policySessionId } = await candidates.onPrepareCompleted({
       ownerId, candidateId, outcome: 'READY', baseSha: base, candidateCommitSha: commit, candidateTreeSha: tree,
+      candidatePatchDigest: patchDigest,
     });
     await endJobs(candidateId);
-    return { candidate: { project, id: candidateId, base, commit, tree }, policySessionId: policySessionId! };
+    return { candidate: { project, id: candidateId, base, commit, tree, patchDigest }, policySessionId: policySessionId! };
   }
   /** The relay ends a job before its result reaches the services called here; left open, it would take a claim slot. */
   const endJobs = async (candidateId: string) => prisma.projectIntegrationJob.updateMany({
@@ -268,6 +271,7 @@ test('a checked candidate is carried onto a target that moved without touching w
     leaseOwner: held.leaseOwner, claimGeneration: held.claimGeneration,
     fromBaseSha: c.base, toBaseSha: sha(),
     fromCandidateCommitSha: c.commit, fromCandidateTreeSha: c.tree, candidateCommitSha: sha(), candidateTreeSha: sha(),
+    candidatePatchDigest: c.patchDigest,
     proof: {
       scopesBlobSha: sha(),
       candidateScopes: ['web'], candidateFilesChanged: 2, candidateDeltaDigest: 'c'.repeat(64),
@@ -339,7 +343,10 @@ test('a checked candidate is carried onto a target that moved without touching w
       ['Unit tests', 'FAST_CARRIED', steps[0]!.id, a.base],
     ]);
     const shown = (await candidates.listLandings({ ownerId, projectId: a.project.projectId, candidateId: childId })).candidates[0]!;
-    assert.deepEqual(shown.plan!.steps.map((step) => [step.status, step.reusedStepId]), [['REUSED', steps[0]!.id]]);
+    assert.deepEqual(shown.plan!.steps.map((step) => [step.status, step.reusedStepId]), [['FAST_CARRIED', steps[0]!.id]]);
+    assert.equal(shown.fastCarried, true);
+    assert.equal(shown.fastCarryFromBaseSha, a.base);
+    assert.equal(shown.plan!.origin, 'FAST_CARRY_ATTESTED');
 
     // The job is the child's now, and says so where its landing is read.
     const job = await jobOf(held.jobId);
@@ -421,7 +428,7 @@ test('a checked candidate is carried onto a target that moved without touching w
     assert.equal((await rowOf(carriedId)).state, 'SUPERSEDED');
     const next = await childOf(carriedId);
     assert.deepEqual([next.state, next.baseSha, next.queuedToLandAt, next.fastCarried, next.nonCleanCatchUpCount], ['PREPARING', moved, ticket, false, 0]);
-    const { candidate: d, policySessionId } = await prepared(a.project, next.id, moved);
+    const { candidate: d, policySessionId } = await prepared(a.project, next.id, moved, a.patchDigest);
     assert.equal(await reviews(), reviewed + 1);
 
     // Its reviewer is shown the receipt that ran before any other, against the base it ran on: the whole way the target
