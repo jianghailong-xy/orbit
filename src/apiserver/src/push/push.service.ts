@@ -53,7 +53,9 @@ import { cardHasText } from '../sessions/reply-translation';
 import { isScheduleItemKind } from '../schedules/schedule-attention';
 import type { NotifyPriority } from './dto';
 import { hiddenWork, seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
-import { answerersOf, askersOf, type WorkRef } from './work-recipient';
+import { adminsOf } from '../auth/work-decisions';
+import { decidersOf } from '../sessions/card-deciders';
+import { answerersOf, type WorkRef } from './work-recipient';
 
 const APNS_HOST_PROD = 'api.push.apple.com';
 const APNS_HOST_SANDBOX = 'api.sandbox.push.apple.com';
@@ -473,55 +475,83 @@ export class PushService {
       // App-icon badge = the owner's sessions that need a reply (the authoritative count, shared
       // with the in-app "needs you" list and the silent sync below). Record it so a follow-up
       // reconcile won't re-push this same value. See docs/cross-platform-badge-sync.md.
-      // A permission prompt waits on the member whose turn is running (docs/team-design.md §5.1).
-      const person = await this.isTeam(session.ownerId)
-        ? (await askersOf(this.prisma, session.ownerId, [sessionId])).get(sessionId) ?? session.ownerId
-        : session.ownerId;
-      const ids = await this.needsYouSessions({ ownerId: session.ownerId, people: [person] });
-      // Completion can race this fire-and-forget path after the approval is created. Requiring the
-      // target to remain in the authoritative set prevents a stale alert from being delivered.
-      if (!ids.includes(sessionId)) return;
-      const { tokens, feishu } = await this.channels(session.ownerId, person);
-      if (tokens.length === 0 && !feishu) return;
-      const badge = await this.alertBadge(session.ownerId, person, ids);
+      // In a team, whoever answers it (docs/team-design.md §5, sessions/card-deciders.ts), and nobody else.
+      const { people, elsewhere } = await this.approvalGoesTo(session.ownerId, sessionId, approvalId);
+      const told: Array<{ tokens: PushToken[]; feishu: FeishuTarget | null; badge: number }> = [];
+      for (const person of people) {
+        const ids = await this.needsYouSessions({ ownerId: session.ownerId, people: [person] });
+        // Completion can race this fire-and-forget path after the approval is created. Requiring the
+        // target to remain in the authoritative set prevents a stale alert from being delivered.
+        if (!ids.includes(sessionId)) continue;
+        const { tokens, feishu } = await this.channels(session.ownerId, person);
+        if (tokens.length === 0 && !feishu) continue;
+        told.push({ tokens, feishu, badge: await this.alertBadge(session.ownerId, person, ids) });
+      }
+      if (told.length === 0) return;
       // A turn asking permission for several tools at once creates an approval apiece, and each one
       // lands here. The badge counts sessions, so it hasn't moved, and the app coalesces them into a
       // single "N pending" row — only the alerts didn't coalesce, so a parallel tool call rang the
       // phone once per tool. Alert on the session's 0 → pending edge, which is the transition the
       // clients notify on too (SessionDelta.diff). Decided on the session row, not in this process's
       // memory: the approvals of one turn can reach different apiservers, and each used to ring once.
-      if (!coordinatorFallback && !(await this.claimApprovalAlert(sessionId, approvalId))) {
+      const transport = this.feishu;
+      if (!coordinatorFallback && !(await this.claimApprovalAlert(sessionId, approvalId, elsewhere))) {
         // Feishu shows the stretch on one card, each approval with its own buttons (§6.2): one that did not open the
         // stretch is added to the card the opening one sent, rather than sending a second.
-        if (feishu && this.feishu) this.background(this.feishu.joinApprovalStretch(feishu, sessionId, approvalId));
+        for (const { feishu } of told) if (feishu && transport) this.background(transport.joinApprovalStretch(feishu, sessionId, approvalId, elsewhere));
         return;
       }
-      const body = JSON.stringify({
-        aps: {
-          alert: { title: session.title || 'Orbit', body: `${coordinatorFallback ? 'Not reviewed by the coordinator · ' : ''}Needs your reply · ${toolName}` },
-          sound: 'default',
-          badge,
-          category: 'ORBIT_APPROVAL', // matches OrbitKit Notifications.approvalCategory
-          'thread-id': sessionId,
-        },
-        sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
-        kind: 'approval',
-      });
+      for (const { tokens, feishu, badge } of told) {
+        const body = JSON.stringify({
+          aps: {
+            alert: { title: session.title || 'Orbit', body: `${coordinatorFallback ? 'Not reviewed by the coordinator · ' : ''}Needs your reply · ${toolName}` },
+            sound: 'default',
+            badge,
+            category: 'ORBIT_APPROVAL', // matches OrbitKit Notifications.approvalCategory
+            'thread-id': sessionId,
+          },
+          sessionID: sessionId, // OrbitKit Notifications.keySession — routes the tap to this session
+          kind: 'approval',
+        });
 
-      const transport = this.feishu;
-      this.background(feishu && transport
-        ? (async () => {
-          // A FULL card quotes the agent's words: it waits for the approval's translation as the owner cards do (3A),
-          // and draws approval.translation when there is one. The phone's banner names only the tool, and never waits.
-          if (feishu.detail === 'FULL') await this.approvalTranslation(session.ownerId, approvalId);
-          return transport.post(feishu, transport.approvalCard(feishu, sessionId, approvalId, coordinatorFallback));
-        })()
-        : null);
+        this.background(feishu && transport
+          ? (async () => {
+            // A FULL card quotes the agent's words: it waits for the approval's translation as the owner cards do (3A),
+            // and draws approval.translation when there is one. The phone's banner names only the tool, and never waits.
+            if (feishu.detail === 'FULL') await this.approvalTranslation(session.ownerId, approvalId);
+            return transport.post(feishu, transport.approvalCard(feishu, sessionId, approvalId, coordinatorFallback));
+          })()
+          : null);
 
-      await this.deliver(tokens, body, 'alert', '10');
+        await this.deliver(tokens, body, 'alert', '10');
+      }
     } catch (err) {
       this.log.warn(`push notify failed: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * Who an approval is announced to: a personal account's owner, and in a team the one who answers it, or every admin for
+   * one about the team's own resources. `elsewhere` are the session's other approvals that somebody else answers: each
+   * member's are a stretch of their own (claimApprovalAlert).
+   */
+  private async approvalGoesTo(ownerId: string, sessionId: string, approvalId: string): Promise<{ people: string[]; elsewhere: string[] }> {
+    if (!(await this.isTeam(ownerId))) return { people: [ownerId], elsewhere: [] };
+    const asked = await this.prisma.approval.findUnique({ where: { id: approvalId }, select: { createdAt: true } });
+    if (!asked) return { people: [], elsewhere: [] };
+    const near = await this.prisma.approval.findMany({
+      where: { sessionId, OR: [{ id: approvalId }, { status: 'PENDING' }, { decidedAt: { gt: asked.createdAt } }] }, select: { id: true },
+    });
+    const deciders = await decidersOf(this.prisma, ownerId, near.map(({ id }) => id));
+    const answers = (id: string) => {
+      const by = deciders.get(id);
+      return by === 'ADMINS' ? 'ADMINS' : by?.personId ?? '';
+    };
+    const to = answers(approvalId);
+    return {
+      people: to === 'ADMINS' ? await adminsOf(this.prisma, ownerId) : to ? [to] : [],
+      elsewhere: near.map(({ id }) => id).filter((id) => answers(id) !== to),
+    };
   }
 
   /** Waits (cardTranslation) for an approval card's translation, when it has words to translate. */
@@ -552,18 +582,23 @@ export class PushService {
    * The row lock comes first and the decision after it, in a statement of its own, so each decision
    * reads every approval committed before it held the lock: of two approvals asked together,
    * whichever is decided second sees the other.
+   *
+   * In a team, the approvals another member answers (`elsewhere`) are none of this one's stretch, and neither is a mark
+   * one of theirs left.
    */
-  private async claimApprovalAlert(sessionId: string, approvalId: string): Promise<boolean> {
+  private async claimApprovalAlert(sessionId: string, approvalId: string, elsewhere: readonly string[] = []): Promise<boolean> {
     return withTransactionRetry(this.prisma, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${sessionId}::uuid FOR NO KEY UPDATE`;
       const candidates = await tx.approval.findMany({ where: { sessionId, toolName: 'AskUserQuestion', status: 'PENDING' }, select: { id: true, toolName: true } });
       const holds = await questionHolds(tx, candidates.map(a => a.id));
-      const held = [...holds].filter(([, h]) => h?.place === 'HELD').map(([id]) => id);
+      const held = [...[...holds].filter(([, h]) => h?.place === 'HELD').map(([id]) => id), ...elsewhere];
       const claimed = await tx.$executeRaw`
-        UPDATE "session" AS s SET "alerted_approval_at" = x."created_at"
+        UPDATE "session" AS s SET "alerted_approval_at" = GREATEST(s."alerted_approval_at", x."created_at")
           FROM "approval" AS x
          WHERE s."id" = ${sessionId}::uuid AND x."id" = ${approvalId}::uuid AND x."session_id" = s."id"
-           AND (s."alerted_approval_at" IS NULL OR s."alerted_approval_at" < x."created_at")
+           AND (s."alerted_approval_at" IS NULL OR s."alerted_approval_at" < x."created_at"
+             OR EXISTS (SELECT 1 FROM "approval" AS o
+                         WHERE o."id" = ANY(${[...elsewhere]}::uuid[]) AND o."created_at" = s."alerted_approval_at"))
            AND NOT EXISTS (
              SELECT 1 FROM "approval" AS a
               WHERE a."session_id" = s."id" AND a."id" <> x."id"
@@ -2096,7 +2131,8 @@ export class PushService {
    *  asked (and, for a move, the target project's coordinator) — `readOwnerRequestSessionIds`.
    *
    *  In a team, only what waits on the reader (docs/team-design.md §5): a permission prompt on the member whose turn is
-   *  running, everything else on the one the work answers to. Another member's is theirs to answer, shared or not. */
+   *  running, a card about the team's own resources on each admin, everything else on the one the work answers to.
+   *  Another member's is theirs to answer, shared or not. */
   async needsYouSessions(reader: WorkReader): Promise<string[]> {
     const viewer = viewerFrom(reader);
     const waits = await this.waits(viewer.ownerId);
@@ -2108,8 +2144,8 @@ export class PushService {
     return ids.filter((id) => !hidden.has(id));
   }
 
-  /** The conversations of the account's that need somebody, and about what: an `asked` one is a turn's own prompt. */
-  private async waits(ownerId: string): Promise<Array<WorkRef & { sessionId: string; asked?: true }>> {
+  /** The conversations of the account's that need somebody, and about what: the `cards` asked in one, or the work an item is about. */
+  private async waits(ownerId: string): Promise<Array<WorkRef & { sessionId: string; cards?: string[] }>> {
     const [rows, blockedOnOwner, withSubagents, outsideTurn, askedOfOwner, decisionCards] = await Promise.all([
       this.prisma.session.findMany({
         where: {
@@ -2186,18 +2222,18 @@ export class PushService {
       .filter((card) => card.backgroundJobId == null && card.toolUseId)
       .map((card) => ({ sessionId: r.id, toolUseId: card.toolUseId as string })));
     const returned = await returnedToolCalls(this.prisma, turnCalls);
-    const outsideTurnIds: string[] = [];
+    const ids = (cards: Array<{ id: string }> | undefined) => (cards ?? []).map((card) => card.id);
+    const askedOutsideTurn: Array<{ sessionId: string; cards: string[] }> = [];
     for (const r of outsideTurn ?? []) {
       const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(toolCallKey(r.id, card.toolUseId)));
-      if (cards.length > 0 && (!r.taskId || (await visibleQuestions(this.prisma, cards)).length > 0)) outsideTurnIds.push(r.id);
+      const shown = cards.length > 0 && r.taskId ? await visibleQuestions(this.prisma, cards) : cards;
+      if (shown.length > 0) askedOutsideTurn.push({ sessionId: r.id, cards: ids(shown) });
     }
-    const asked = [
-      ...rows.filter(r => !r.taskId || r.approvals.some(a => visible.has(a.id))).map(r => r.id),
-      ...subagentCards.map(card => card.sessionId),
-      ...outsideTurnIds,
-    ];
     return [
-      ...asked.map((sessionId) => ({ sessionId, asked: true as const })),
+      ...rows.filter(r => !r.taskId || r.approvals.some(a => visible.has(a.id)))
+        .map(r => ({ sessionId: r.id, cards: ids(r.taskId ? r.approvals.filter(a => visible.has(a.id)) : r.approvals) })),
+      ...subagentCards.map(card => ({ sessionId: card.sessionId, cards: [card.id] })),
+      ...askedOutsideTurn,
       ...[...blockedOnOwner, ...askedOfOwner].map((sessionId) => ({ sessionId })),
       ...decisionCards.filter((card) => card.open).map(({ sessionId, projectId, taskId }) => ({ sessionId, projectId, taskId })),
     ];
@@ -2205,12 +2241,16 @@ export class PushService {
 
   /** Of a team's `waits`, the conversations waiting on each member. */
   private async waitsByPerson(ownerId: string, waits: Awaited<ReturnType<PushService['waits']>>): Promise<Map<string, Set<string>>> {
-    const askers = await askersOf(this.prisma, ownerId, waits.filter((wait) => wait.asked).map((wait) => wait.sessionId));
+    const deciders = await decidersOf(this.prisma, ownerId, waits.flatMap((wait) => wait.cards ?? []));
+    const admins = [...deciders.values()].includes('ADMINS') ? await adminsOf(this.prisma, ownerId) : [];
     const answerers = await answerersOf(this.prisma, ownerId, waits);
     const waiting = new Map<string, Set<string>>();
-    waits.forEach(({ sessionId, asked }, i) => {
-      const person = asked ? askers.get(sessionId) : answerers[i];
-      if (person) waiting.set(person, (waiting.get(person) ?? new Set()).add(sessionId));
+    waits.forEach(({ sessionId, cards }, i) => {
+      const people = !cards ? [answerers[i]] : cards.flatMap((id) => {
+        const by = deciders.get(id);
+        return by === 'ADMINS' ? admins : [by?.personId];
+      });
+      for (const person of people) if (person) waiting.set(person, (waiting.get(person) ?? new Set()).add(sessionId));
     });
     return waiting;
   }

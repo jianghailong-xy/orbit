@@ -45,7 +45,7 @@ import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
-import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
+import { toolCallInSession, toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -309,6 +309,7 @@ import {
   reapApprovalsOfReturnedCalls,
   reapApprovalsOfReturnedCallsIn,
 } from '../sessions/abandoned-approvals';
+import { answersToAsker, assertOneDecider } from '../sessions/card-deciders';
 import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME, WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, withoutEnvValuesInToolUse } from '../sessions/workspace-write-card-values';
 import {
   CURRENT_WORK_INTERRUPTED,
@@ -7354,7 +7355,7 @@ export class RunnerApiController {
   }
 
   /** The SubAgent run a card names, when it is one of this session's; 404 for any other id. */
-  private async subagentRunOfSession(sessionId: string, raw: string | undefined): Promise<string | null> {
+  private async subagentRunOfSession(sessionId: string, raw: string | undefined): Promise<{ id: string; toolUseId: string } | null> {
     const given = stripNul(raw ?? '').trim();
     if (given === '') return null;
     // The route's pipe has decoded a base62 id already; a caller that skips it (a spec) may hand either spelling.
@@ -7365,10 +7366,10 @@ export class RunnerApiController {
       runId = null;
     }
     const run = runId
-      ? await this.prisma.subagentRun.findFirst({ where: { id: runId, sessionId }, select: { id: true } })
+      ? await this.prisma.subagentRun.findFirst({ where: { id: runId, sessionId }, select: { id: true, toolUseId: true } })
       : null;
     if (!run) throw new NotFoundException('SubAgent run not found');
-    return run.id;
+    return run;
   }
 
   /**
@@ -7411,6 +7412,10 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    // In a team one member answers a card, so one that would need several is not filed (card-deciders.ts).
+    const inTeam = !!session.requestedById && session.requestedById !== session.ownerId;
+    const asked = { sessionId, toolName: stripNul(dto.toolName), input: dto.input };
+    if (inTeam && !refused) await assertOneDecider(this.prisma, session.ownerId, asked);
     const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
     const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
     const context = projectCard
@@ -7456,8 +7461,11 @@ export class RunnerApiController {
       : existing || refused || conditionRun
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
-          // And any session's first few creates (`session-create-allowance.ts`).
-          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
+          // And any session's first few creates (`session-create-allowance.ts`), in a team only those that answer to
+          // the session's own person: how many go without a card is that person's choice, about their own work.
+          (inTeam && !(await answersToAsker(this.prisma, session.ownerId, asked))
+            ? null
+            : await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
     // Which turn is asking. Derived here rather than sent by the runner: the MCP server knows only
     // its session, and the server already knows which turn it leased to that session — the runner
     // has been polling inside it since the dequeue. It is what makes an abandoned call provable
@@ -7480,7 +7488,11 @@ export class RunnerApiController {
     // The third reader: a SubAgent's child engine, asking under its parent's session (docs/subagent-design.md
     // §5.3). It outlives the parent's turn and calls, so the card names its run, which has to be one of this
     // session's: anything else names nothing here.
-    const subagentRunId = await this.subagentRunOfSession(sessionId, dto.subagentRunId);
+    const subagentRun = await this.subagentRunOfSession(sessionId, dto.subagentRunId);
+    // Either may ask long after the turn that started it, in a team while another member's runs, and it is on the
+    // starting turn that a permission prompt is answered (docs/team-design.md §5.1). That turn is on the call's event.
+    const startedBy = subagentRun?.toolUseId ?? backgroundJobId;
+    const started = !inTeam || !startedBy ? null : await toolCallInSession(this.prisma, sessionId, startedBy);
     const approvalData = {
       sessionId,
       // Stripped for the same reason the event batch is (see strip-nul): a tool argument is
@@ -7501,9 +7513,9 @@ export class RunnerApiController {
       // card would fail on approval_session_id_tool_use_id_key, and the runner answers a card it
       // could not file with a refusal nobody gave.
       toolUseId: toolUseId || null,
-      turnId: openingTurn?.id ?? null,
+      turnId: started ? started.turnId : openingTurn?.id ?? null,
       backgroundJobId: backgroundJobId === '' ? null : backgroundJobId,
-      subagentRunId,
+      subagentRunId: subagentRun?.id ?? null,
       ...(allowedMessage
         ? { status: 'ALLOWED', decidedAt: new Date(), message: allowedMessage }
         : {}),

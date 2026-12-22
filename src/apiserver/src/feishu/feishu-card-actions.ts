@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { FeishuTransport } from '../push/feishu-transport';
 import { hiddenWork } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,6 +27,8 @@ export const FEISHU_CARD_REPLIES = {
   remember: '"Always allow" is not available in Feishu. Open it in Orbit to choose it.',
   /** In a team, a click on a card sent to another member (docs/team-design.md §8.2): forwarded, or in a group. */
   notYours: 'This card was sent to someone else, so it was not answered.',
+  /** In a team, a click by the member the card was sent to, once it waits for another (docs/team-design.md §5). */
+  handedOver: 'Someone else is in charge of this now, so it was not answered.',
   /** Anything else on a card: Orbit's own confirmation cards, owner items (§7.2). */
   openInOrbit: 'Answer this in Orbit.',
 } as const;
@@ -182,9 +184,14 @@ export class FeishuCardActions implements OnModuleInit {
     if (approval) {
       const answerable = await this.sessions.listApprovals(actor.ownerId, approval.sessionId, 'PENDING');
       if (answerable.some((a) => a.id === approval.id)) {
-        await this.sessions.decideApproval(
-          actor.ownerId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential, actor.actorId,
-        );
+        try {
+          await this.sessions.decideApproval(
+            actor.ownerId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential, actor.actorId,
+          );
+        } catch (error) {
+          if (!(error instanceof ForbiddenException)) throw error;
+          return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.handedOver } };
+        }
       }
       // Whether the decision on the row is this click's: it landed now, or when this same event was handled before.
       const row = await this.prisma.approval.findUnique({

@@ -102,8 +102,11 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
     } });
     return id;
   };
-  const ask = async (sessionId: string) =>
-    (await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'ls' }, toolUseId: `tu-${randomUUID()}` }, select: { id: true } })).id;
+  /** A card as a runner files it: on the turn the session is running. */
+  const ask = async (sessionId: string) => {
+    const { id: turnId } = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, status: 'IN_FLIGHT' }, select: { id: true } });
+    return (await db.approval.create({ data: { sessionId, turnId, toolName: 'Bash', input: { command: 'ls' }, toolUseId: `tu-${randomUUID()}` }, select: { id: true } })).id;
+  };
   const prompt = async (sessionId: string) => { const id = await ask(sessionId); return () => push.notifyApprovalRequest(sessionId, id, 'Bash'); };
   const answer = (sessionId: string) => db.approval.updateMany({ where: { sessionId }, data: { status: 'ALLOWED', decidedAt: new Date() } });
   const reconcile = () => (push as unknown as { reconcileBadge(ownerId: string): Promise<void> }).reconcileBadge(teamId);

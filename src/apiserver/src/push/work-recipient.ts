@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { personOf, SESSION_ASKER, WORK_PEOPLE, askerOf } from '../auth/work-people';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 
 /** A piece of the account's work something waits about, by what it is known by. */
 export interface WorkRef {
@@ -37,11 +37,4 @@ export async function answerersOf(db: Db, ownerId: string, refs: readonly WorkRe
     ...sessions.map((row) => [row.id, personOf(row.coordinatorForProject ?? row.task?.project ?? row.task ?? row)] as const),
   ]);
   return refs.map(({ projectId, taskId, scheduleId, sessionId }) => person.get(projectId ?? taskId ?? scheduleId ?? sessionId ?? ''));
-}
-
-/** Whose turn each of these conversations is running: the one its tool permission prompts wait on (§5.1). */
-export async function askersOf(db: Pick<Db, 'session'>, ownerId: string, sessionIds: readonly string[]): Promise<Map<string, string | undefined>> {
-  if (sessionIds.length === 0) return new Map();
-  const rows = await db.session.findMany({ where: { ownerId, id: { in: [...new Set(sessionIds)] } }, select: { id: true, ...SESSION_ASKER } });
-  return new Map(rows.map((row) => [row.id, askerOf(row)]));
 }

@@ -1119,27 +1119,27 @@ export class SessionsController {
   /** Tool-permission approvals for this session (optionally filtered by status and tool name). */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/approvals')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   approvals(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.ownerId, id, status, toolName);
+    return this.sessions.listApprovals(user.ownerId, id, status, toolName, user.actorId);
   }
 
-  /** Allow or deny a pending tool-permission approval. */
+  /** Allow or deny a pending tool-permission approval; in a team, by the one it waits for (card-deciders.ts). */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/approvals/:approvalId/decision')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decideApproval(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('approvalId', PublicIdPipe) approvalId: string,
     @Body() dto: ApprovalDecisionRequest,
   ) {
-    return this.sessions.decideApproval(user.ownerId, id, approvalId, dto, user.credential);
+    return this.sessions.decideApproval(user.ownerId, id, approvalId, dto, user.credential, user.actorId);
   }
 
   /**

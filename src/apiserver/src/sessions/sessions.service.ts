@@ -393,6 +393,8 @@ import {
   readByRunningSubagent,
   runningSubagentCards,
 } from './abandoned-approvals';
+import { assertAdmin, decidersFor } from '../auth/work-decisions';
+import { ASKED_CARD, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
@@ -11924,7 +11926,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, readerId = ownerId): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -11937,8 +11939,14 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
-      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const shown = await visibleQuestions(this.prisma, answerable);
+    // In a team, whose answer each waits for (card-deciders.ts): everybody else reads the card with its buttons off.
+    const deciders = await decidersFor(this.prisma, ownerId, readerId,
+      readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown.filter((a) => a.status === 'PENDING')));
+    const cards = shown.map((a) => {
+      const decider = deciders.get(a.id);
+      return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
+    });
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
     const projects = await this.prisma.project.findMany({
@@ -12018,7 +12026,7 @@ export class SessionsService {
     approvalId: string,
     dto: ApprovalDecisionRequest,
     credential?: AuthCredential,
-    /** Who a Feishu card's decision is by: in a team, the member its open_id maps to (docs/team-design.md §8.2). */
+    /** Who decides: the request's own person, and on a Feishu card the member its open_id maps to (docs/team-design.md §8.2). */
     actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
@@ -12035,6 +12043,13 @@ export class SessionsService {
     if (!session) throw new NotFoundException('session not found');
     // Answering a tool-permission card is an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
+    if (actorId !== ownerId) {
+      const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId: id }, select: ASKED_CARD });
+      if (!card) throw new NotFoundException('approval not found');
+      await assertAnswersCard(this.prisma, ownerId, actorId, card);
+      // The rule is kept on the workspace, where it answers for everybody who works in it.
+      if (dto.rememberRules?.length) await assertAdmin(this.prisma, ownerId, actorId, '"Always allow" applies to the whole team, so only an admin can choose it. Allow this once instead.');
+    }
     if (dto.behavior !== 'allow' && dto.behavior !== 'deny') {
       throw new BadRequestException('behavior must be "allow" or "deny"');
     }
@@ -12164,7 +12179,7 @@ export class SessionsService {
       // click on an already-answered approval must not widen anything.
       if (dto.behavior === 'allow' && session.workspaceId) {
         await this.rememberForWorkspace(
-          session.workspaceId, ownerId, approvalId, rememberRules, checkOnlyRules,
+          session.workspaceId, actorId, approvalId, rememberRules, checkOnlyRules,
         );
       }
       this.realtime.publish(id, {
@@ -12184,7 +12199,7 @@ export class SessionsService {
    *  the running session through the runner's read of it, as it always did. */
   private async rememberForWorkspace(
     workspaceId: string,
-    ownerId: string,
+    createdById: string,
     approvalId: string,
     rules: PermissionRule[] | undefined,
     fromScheduleRun = false,
@@ -12199,7 +12214,7 @@ export class SessionsService {
         workspaceId,
         toolName: rule.toolName,
         ruleContent: rule.ruleContent,
-        createdById: ownerId,
+        createdById,
         approvalId,
         ...(fromScheduleRun ? { fromScheduleRun: true } : {}),
       })),
