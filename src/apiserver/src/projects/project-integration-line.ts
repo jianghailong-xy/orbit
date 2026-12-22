@@ -56,6 +56,7 @@ import { queueLandingObservationIfPending } from './landing-observation';
 import { medianMs } from './project-promotion';
 import { SKIP_CHECK_STOP_CAUSE, inFlightSkipRefusal } from './project-integration-skip-check';
 import {
+  blockerOwnerSql,
   queueBlockingSummary,
   type QueueBlockingFacts,
   type RunnerWait,
@@ -754,7 +755,8 @@ function livenessOf(row: InFlightJobRow, timedOut: boolean): IntegrationJobLiven
  *
  * A blocking job of another account is named by neither id nor title — a serial key is a
  * repository and a ref, and another account's project may land on the same one — so the sentence
- * is the reason alone.
+ * is the reason alone. So is one of another project that not everybody in the account sees
+ * (`blockerOwnerSql`).
  */
 function blockingReasonOf(row: InFlightJobRow): IntegrationJobBlockingReason | null {
   const mine = (ownerId: string | null) => ownerId === row.ownerId;
@@ -1200,7 +1202,7 @@ async function readInFlightJobsForProjects(
       -- claim. The claim reads the item, not a handling generation (T17), so this does too.
       -- The line-sync item (docs/design/project-line-upstream-sync.md §4.3) has no same-task exemption: lineSyncHoldSql.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`j."project_id"`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -1223,7 +1225,7 @@ async function readInFlightJobsForProjects(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref, whichever project queued it.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`j."project_id"`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE j."state" = 'QUEUED'
@@ -1235,7 +1237,7 @@ async function readInFlightJobsForProjects(
       -- same runner, repository and target ref — of whichever project. The one not itself waiting
       -- for the lock holds it; the earliest claimed of those is named.
       LEFT JOIN LATERAL (
-        SELECT o."id" AS "jobId", o."owner_id" AS "ownerId", o."kind" AS "kind",
+        SELECT o."id" AS "jobId", ${blockerOwnerSql('o', Prisma.sql`j."project_id"`)} AS "ownerId", o."kind" AS "kind",
                ot."title" AS "taskTitle", op."title" AS "projectTitle"
           FROM "project_integration_job" o
           JOIN "project_codebase" ocb ON ocb."id" = o."codebase_id"

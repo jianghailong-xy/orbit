@@ -76,6 +76,9 @@ const joinsHidden = (row: Row, hidden: ReadonlySet<string>): boolean =>
   !WORDS.some((field) => typeof row[field] === 'string')
   && Object.values(row).some((child) => isRow(child) && isHiddenRow(child, hidden));
 
+/** How the id beside `xTitle` is called: `xId`, or by the kind of work it is of (`fromTitle` and `fromSessionId`). */
+const BESIDE = ['Id', 'SessionId', 'TaskId', 'ProjectId', 'ScheduleId'];
+
 /**
  * `value` with the hidden work taken out: a list loses it and what only joins something to it, a field that held it is
  * null, and so is a title beside its id (`parentSessionId` and `parentSessionTitle`). An id alone stays: it opens nothing.
@@ -89,7 +92,7 @@ export function without(value: unknown, hidden: ReadonlySet<string>): unknown {
   if (!isRow(value)) return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !hidden.has(idOf(key) ?? '')).map(([key, child]) => {
     const beside = /^(.+)(?:Title|Name)$/.exec(key)?.[1];
-    if (beside && hidden.has(idOf(value[`${beside}Id`]) ?? '')) return [key, null];
+    if (beside && BESIDE.some((id) => hidden.has(idOf(value[`${beside}${id}`]) ?? ''))) return [key, null];
     if (OPAQUE.has(key)) return [key, child];
     return [key, isRow(child) && isHiddenRow(child, hidden) ? null : without(child, hidden)];
   }));

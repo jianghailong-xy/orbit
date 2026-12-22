@@ -142,6 +142,15 @@ export function seenSql(reader: WorkReader, kind: WorkKind, alias: string): Pris
   return seesAll(viewer) ? owned : Prisma.sql`${owned} AND ${visibleSql(viewer, kind, alias)}`;
 }
 
+/**
+ * Whether everybody in the account sees the row `alias`: what may be named in a sentence whose reader is not known. In a
+ * person's own account that is every row.
+ */
+export function everybodySeesSql(kind: WorkKind, alias: string): Prisma.Sql {
+  return Prisma.sql`(${SQL_RULE[kind]({ people: [NOBODY] }, alias)}
+    OR EXISTS (SELECT 1 FROM account wv_a WHERE wv_a.id = ${Prisma.raw(alias)}.owner_id AND wv_a.kind = 'PERSONAL'))`;
+}
+
 // ── the same rule as a Prisma `where` ───────────────────────────────────────────────────────────
 
 function ownWhere(viewer: WorkViewer) {
@@ -268,15 +277,23 @@ export async function hiddenFromAll(db: RawDb, ownerId: string, people: Readonly
 }
 
 /**
- * The people who read a session of the account's, each of whom sees what is said in it: NOBODY, who sees shared work
- * only, when the team reads it, since whoever joins later reads it too, and when no member is left who can.
+ * The people who read a session of the account's, or another piece of its work, each of whom sees what is said in it. In
+ * a team that is NOBODY, who sees shared work only, when the team reads it, since whoever joins later reads it too, and
+ * when it is no work of the team's or no member is left who can.
  */
-export async function readersOf(db: RawDb, ownerId: string, sessionId: string): Promise<string[]> {
-  const [read] = await db.$queryRaw<Array<{ shared: boolean; people: string[] }>>(Prisma.sql`
-    SELECT ${sessionSql({ people: [NOBODY] }, 's')} AS shared,
+export async function readersOf(db: RawDb, ownerId: string, id: string | null, kind: WorkKind = 'session'): Promise<string[]> {
+  const [read] = await db.$queryRaw<Array<{ team: boolean; shared: boolean | null; people: string[] }>>(Prisma.sql`
+    SELECT wv_a.kind = 'TEAM' AS team, ${SQL_RULE[kind]({ people: [NOBODY] }, 's')} AS shared,
            ARRAY(SELECT wv_m.user_id FROM account_member wv_m
                   WHERE wv_m.account_id = s.owner_id AND wv_m.removed_at IS NULL AND wv_m.role <> 'VIEWER'
-                    AND ${sessionSql({ people: [Prisma.raw('wv_m.user_id')] }, 's')}) AS people
-      FROM session s WHERE s.id = ${sessionId}::uuid AND s.owner_id = ${ownerId}::uuid`);
-  return !read || read.shared || read.people.length === 0 ? [NOBODY] : read.people;
+                    AND ${SQL_RULE[kind]({ people: [Prisma.raw('wv_m.user_id')] }, 's')}) AS people
+      FROM account wv_a LEFT JOIN ${Prisma.raw(kind)} s ON s.id = ${id}::uuid AND s.owner_id = wv_a.id
+     WHERE wv_a.id = ${ownerId}::uuid`);
+  if (!read?.team) return [ownerId];
+  return read.shared || read.people.length === 0 ? [NOBODY] : read.people;
+}
+
+/** Of `ids`, the work that somebody who reads the piece `id` does not see, which Orbit does not name in what it writes there. */
+export async function hiddenFromReaders(db: RawDb, ownerId: string, id: string | null, ids: Iterable<string>, kind?: WorkKind): Promise<Set<string>> {
+  return hiddenWork(db, { ownerId, people: await readersOf(db, ownerId, id, kind) }, ids);
 }

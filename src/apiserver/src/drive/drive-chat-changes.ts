@@ -9,6 +9,7 @@ import {
   type DriveChatQuestionFile,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { hiddenFromReaders } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CHAT_TURN_CHANGES_MAX, driveChatTurnIsFull, driveChatTurnOf, type DriveChatTurn } from './drive-chat-change-record';
 import { driveSizeLabel } from './drive-chat-notes';
@@ -154,8 +155,8 @@ export class DriveChatChanges {
     const { ownerId } = turn;
     const target = await this.prisma.driveEntry.findFirst({ where: { ownerId, parentId: folder.id, name, trashedAt: null } });
     if (!target || target.kind !== 'FILE' || source.kind !== 'FILE' || target.id === source.id) return null;
-    const moving = await this.fileFacts(ownerId, source);
-    const existing = await this.fileFacts(ownerId, target);
+    const moving = await this.fileFacts(turn, source);
+    const existing = await this.fileFacts(turn, target);
     const asked = await this.prisma.driveChatQuestion.findFirst({
       where: { ownerId, sessionId: turn.sessionId, status: 'OPEN', sourceEntryId: source.id, destParentId: folder.id, destName: name },
       select: { id: true },
@@ -506,10 +507,11 @@ export class DriveChatChanges {
     };
   }
 
-  /** One side of a question: the file as it is now. */
-  private async fileFacts(ownerId: string, entry: DriveEntryRow): Promise<DriveChatQuestionFile> {
-    const title = entry.lastWriterSessionId
-      ? (await this.prisma.session.findFirst({ where: { id: entry.lastWriterSessionId, ownerId }, select: { title: true } }))?.title ?? null
+  /** One side of a question: the file as it is now. A session that wrote it is called by a title those who read the chat see. */
+  private async fileFacts({ ownerId, sessionId }: DriveChatTurn, entry: DriveEntryRow): Promise<DriveChatQuestionFile> {
+    const writer = entry.lastWriterSessionId;
+    const title = writer && !(await hiddenFromReaders(this.prisma, ownerId, sessionId, [writer])).has(writer)
+      ? (await this.prisma.session.findFirst({ where: { id: writer, ownerId }, select: { title: true } }))?.title ?? null
       : null;
     return {
       entryId: entry.id,
