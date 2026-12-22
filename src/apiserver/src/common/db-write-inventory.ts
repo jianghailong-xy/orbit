@@ -437,7 +437,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#approveOnce',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60, lockCandidateForLandingInTx), reads project_landing_policy, project_landing_plan, project_landing_plan_step, closes the OPEN NEEDS_OWNER project_open_item (rank 60), reads whether another candidate is LANDING on the serial key, then EITHER records owner_approval_queued_at on the candidate (J1 busy) OR updates it to LANDING (guarded by J1 partial unique index project_landing_candidate_landing_serial_key) and inserts a LAND_CANDIDATE project_integration_job (rank 60) via enterLandingInTx. No session row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60, lockCandidateForLandingInTx), reads project_landing_policy, project_landing_plan, project_landing_plan_step, closes the OPEN NEEDS_OWNER project_open_item (rank 60), reads whether another candidate is LANDING on the serial key, then EITHER records owner_approval_queued_at and approval_queued_by OWNER on the candidate (J1 busy) OR updates it to LANDING (guarded by J1 partial unique index project_landing_candidate_landing_serial_key) and inserts a LAND_CANDIDATE project_integration_job (rank 60) via enterLandingInTx. No session row is locked.',
     identity: 'Owner-interactive CAS matching { candidateTreeSha, policyRevision } with acting-session header refused before any DB read (approveCandidate); J1 partial unique index prevents concurrent LANDING on the same serialKey.',
     isolation: '',
     attempts: 4,
@@ -448,12 +448,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#promoteQueuedApprovals',
     shape: 'TX_RETRIED',
-    locks: 'Plain read of AWAITING_OWNER candidates with owner_approval_queued_at set (an owner approval, or a Policy Gate PASS that needed none); then per candidate one transaction: project_landing_candidate FOR UPDATE (rank 60), a read of whether its serial line is busy and of its land-tree inputs, then EITHER clears owner_approval_queued_at (the merge door would refuse it now; reconcileOwnerReview then moves it in its own transaction) OR updates it to LANDING under the J1 partial unique index and inserts its LAND_CANDIDATE project_integration_job (rank 60) via enterLandingInTx. No session row is locked.',
+    locks: 'Plain read of AWAITING_OWNER candidates with owner_approval_queued_at set (an owner approval, or a Policy Gate PASS that needed none); then per candidate one transaction: project_landing_candidate FOR UPDATE (rank 60), a read of whether its serial line is busy and of its land-tree inputs, then EITHER clears owner_approval_queued_at and approval_queued_by (it no longer qualifies on the authority that queued it; reconcileOwnerReview then moves it in its own transaction, or leaves it to the owner) OR updates it to LANDING under the J1 partial unique index and inserts its LAND_CANDIDATE project_integration_job (rank 60) via enterLandingInTx. No session row is locked.',
     identity: 'The candidate row lock plus the re-checked state AWAITING_OWNER and owner_approval_queued_at inside the closure, so two replicas promote a queued approval once; J1 keeps one LANDING per serial key.',
     isolation: '',
     attempts: 4,
     replay: 'Re-locks and re-reads everything inside the closure; rollback leaves the approval queued for the next settled LAND_CANDIDATE job or reaper tick. A J1 violation skips the candidate until the line frees again.',
-    effects: 'After commit only: runner wake for the LAND_CANDIDATE job and a badge sync.',
+    effects: 'After commit only: runner wake for the LAND_CANDIDATE job and a badge sync, or the owner\'s push when a refused PASS now waits for their approval (PushService.notifyLandingCandidateAwaitingOwner).',
     answer: 'Nobody waits on it: it runs after a LAND_CANDIDATE job settles and on the reaper tick, whose failure is logged; the next run asks again.',
   },
   {
@@ -591,7 +591,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/policy-gate.service.ts#recordVerdictOnce',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), reads plan, steps, project_landing_policy and, on a PASS that needs no owner press, whether another candidate is LANDING on the serial key, then one candidate UPDATE to LANDING (guarded by the J1 partial unique index), AWAITING_OWNER (with owner_approval_queued_at when J1 is busy), or FAILED (with optional openCandidateExceptionItemInTx on FAIL). No session row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), reads plan, steps, project_landing_policy and, on a PASS that needs no owner press, whether another candidate is LANDING on the serial key, then one candidate UPDATE to LANDING (guarded by the J1 partial unique index), AWAITING_OWNER (with owner_approval_queued_at and approval_queued_by when J1 is busy), or FAILED (with optional openCandidateExceptionItemInTx on FAIL). No session row is locked.',
     identity: 'Candidate in JUDGING with matching policy_session_id; terminal guard prevents overwriting a settled candidate.',
     isolation: '',
     attempts: 4,

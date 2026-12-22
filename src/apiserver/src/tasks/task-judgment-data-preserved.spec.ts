@@ -4071,7 +4071,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2331_session_non_live_trigger_fast_path',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2335_attachment_image_size'],
+      '2335_attachment_image_size',
+      // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
+      // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
+      // not another writer of the DONE fence.
+      '2354_landing_candidate_queued_by'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
