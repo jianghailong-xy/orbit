@@ -400,12 +400,16 @@ struct ToolApprovalCard: View {
         if let agyHooksTrust {
             AgyHooksTrustCard(console: console, approval: approval, preview: agyHooksTrust)
         } else {
-            #if os(macOS)
-            MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
-            #else
-            phoneBody
-            #endif
+            toolCard
         }
+    }
+
+    @ViewBuilder private var toolCard: some View {
+        #if os(macOS)
+        MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
+        #else
+        phoneBody
+        #endif
     }
 
     #if os(macOS)
