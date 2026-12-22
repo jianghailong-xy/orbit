@@ -12058,7 +12058,7 @@ enum ManagedSandboxQueueOutcome {
 enum ManagedSandboxQueueCause {
   /// The namespace's ResourceQuota refused its volume or a Pod.
   QUOTA
-  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  /// The node has no room: the scheduler reported its Pod Unschedulable for 30 seconds (S33), or no KVM slot is free.
   SCHEDULER
   /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
   BEHIND
