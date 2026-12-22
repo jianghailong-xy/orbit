@@ -223,7 +223,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let follow = try slice(console, from: "private func followPendingWaitingCard() {", to: "\n    }")
         XCTAssertTrue(follow.contains("let rows = TranscriptRows.build(state: state, statusCards: localStatusCards,"),
                       "the rows the transcript draws, so the request waits until the card is one of them")
-        XCTAssertTrue(follow.contains("decisionCards: placedDecisionCards,"))
+        XCTAssertTrue(follow.contains("decisionCards: placedDecisionCards + permissionModeCards,"))
         XCTAssertTrue(follow.contains("conversationCreatedAt: conversationCreatedAt)"),
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
         XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
