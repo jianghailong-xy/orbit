@@ -25,7 +25,7 @@ test('enqueueWelcome persists resolved locale on EmailOutbox and defaults to en'
 });
 
 test('enqueueSessionInvite resolves guest locale first, then falls back to inviter locale', async () => {
-  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const calls: Array<{ values: unknown[] }> = [];
   const makeTx = (users: Record<string, unknown>, cv: Record<string, string | null>) => ({
     emailSettings: { findUnique: async () => ({ enabled: true, resendApiKeyEnc: 'enc', fromAddress: 'a@b.c', welcomeEnabled: false }) },
     user: {
@@ -36,8 +36,8 @@ test('enqueueSessionInvite resolves guest locale first, then falls back to invit
       findFirst: async ({ where }: { where: { userId: string } }) =>
         where.userId in cv ? { locale: cv[where.userId] } : null,
     },
-    $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      calls.push({ sql: strings.join('?'), values });
+    $executeRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push({ values });
       return 1;
     },
   }) as any;

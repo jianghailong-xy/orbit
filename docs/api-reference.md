@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 630 |
+| `user` | 631 |
 | `admin` | 50 |
 | `runner` | 290 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1022** |
+| **Total** | **1023** |
 
 ## Public routes
 
