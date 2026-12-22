@@ -38,6 +38,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  type AccountRole,
   Prisma,
   type Schedule,
   type ScheduleChangeRequest,
@@ -48,6 +49,7 @@ import {
 
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { PatRefusal, patForbiddenBody } from '../auth/pat-scope.decorator';
+import { roleCovers, teamRoleRefusal } from '../auth/team-role';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, widerModeRefusal } from '../common/permission-mode';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -102,9 +104,11 @@ export const SCHEDULE_CLOCK = Symbol('SCHEDULE_CLOCK');
 export const SCHEDULE_LOCK_NAMESPACE = 4000750;
 
 export type ScheduleActor =
-  | { kind: 'OWNER'; ownerId: string }
-  | { kind: 'PAT'; ownerId: string }
-  | { kind: 'SESSION'; ownerId: string; sessionId: string };
+  // `role`: the person's in the account, which only an ADMIN may give LAND in (docs/team-design.md §4). A session that
+  // asks through its runner has none.
+  | { kind: 'OWNER'; ownerId: string; role?: AccountRole }
+  | { kind: 'PAT'; ownerId: string; role?: AccountRole }
+  | { kind: 'SESSION'; ownerId: string; sessionId: string; role?: AccountRole };
 
 export interface ScheduleBaseline {
   key: string;
@@ -367,6 +371,12 @@ function checkText(name: string, value: unknown): void {
 }
 
 /** What a schedule's settings need of the envelope. */
+/** Refuses a member below ADMIN a schedule that may land: given, changed or put back (docs/team-design.md §4). */
+function assertMayGive(actor: ScheduleActor, level: AccessLevel): void {
+  if (level !== 'LAND' || !actor.role || roleCovers(actor.role, 'ADMIN')) return;
+  throw teamRoleRefusal(actor.role, 'ADMIN', 'A scheduled task that may land needs an admin of this team to allow it');
+}
+
 function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknown }): Envelope {
   const rule = ruleOf(s.rule);
   return {
@@ -706,6 +716,7 @@ export class SchedulesService {
           if (request.kind === 'CREATE') {
             await this.assertUnderLimit(tx, actor.ownerId);
             const proposal = this.createFromProposal(request.proposed as unknown as FieldValues);
+            assertMayGive(actor, proposal.accessLevel);
             const pressed = input.timezone ?? null;
             if (proposal.timezone !== null && pressed !== null && pressed !== proposal.timezone) {
               throw refusal(
@@ -798,6 +809,7 @@ export class SchedulesService {
             askedText: request.askedText,
           };
           const patch = this.patchFromJson(request.proposed as unknown as FieldValues);
+          assertMayGive(actor, patch.accessLevel ?? schedule.accessLevel);
           const result = await this.applyLocked(tx, schedule, patch, who, { widen: true, undoOf: null });
           const allowed = await tx.scheduleChangeRequest.update({
             where: { id: requestId },
@@ -998,6 +1010,7 @@ export class SchedulesService {
         assertRunSessionScope(who.servesScheduleId, scheduleId, 'CONTROL');
         const { state, endedReason, envelope, ...rest } = fields.before;
         const patch = this.patchFromJson(rest);
+        assertMayGive(actor, patch.accessLevel ?? schedule.accessLevel);
         if (state !== undefined) {
           const next = state as ScheduleState;
           if (schedule.state === 'ENDED' && next !== 'ENDED') await this.assertUnderLimit(tx, actor.ownerId);

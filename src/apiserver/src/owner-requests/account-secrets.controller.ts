@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { CreateAccountSecretDto, ReplaceAccountSecretDto } from './dto';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * The owner's saved secrets (design docs/design/owner-request-secrets.md §3.4): write-only. The list names labels and
@@ -15,6 +16,7 @@ import { Reads } from '../auth/owner-actor-reads.decorator';
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('OWNER_INTERACTIVE')
+@TeamRole('ADMIN')
 @Controller('account-secrets')
 export class AccountSecretsController {
   constructor(private readonly secrets: OwnerSecretsService) {}

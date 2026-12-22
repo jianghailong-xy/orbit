@@ -77,10 +77,10 @@ export function scheduleActorOf(user: AuthUser, request: Headers): ScheduleActor
     } catch {
       throw new ForbiddenException('X-Orbit-Session names no session of this account');
     }
-    return { kind: 'SESSION', ownerId: user.ownerId, sessionId };
+    return { kind: 'SESSION', ownerId: user.ownerId, sessionId, role: user.role };
   }
-  if (user.credential?.kind === 'PAT') return { kind: 'PAT', ownerId: user.ownerId };
-  return { kind: 'OWNER', ownerId: user.ownerId };
+  if (user.credential?.kind === 'PAT') return { kind: 'PAT', ownerId: user.ownerId, role: user.role };
+  return { kind: 'OWNER', ownerId: user.ownerId, role: user.role };
 }
 
 /** The first turn of a quick-add session: the person's sentence, and what to do with it (§8.1). */

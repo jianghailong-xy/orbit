@@ -7,8 +7,10 @@ import { PublicIdPipe } from '../common/public-id';
 import { isAttentionFixKind } from './attention-fix';
 import { RunnerAttentionFixService } from './runner-attention-fix.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('runners')
 export class RunnerAttentionFixController {
   constructor(private readonly fixes: RunnerAttentionFixService) {}

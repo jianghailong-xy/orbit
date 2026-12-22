@@ -11,6 +11,7 @@ import { GitIdentityRequestsService } from './git-identity-requests.service';
 import { OwnerRequestsService, ownerRequestClient } from './owner-requests.service';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -99,6 +100,7 @@ export class OwnerRequestsController {
   @Post(':id/apply-settings')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   applySettings(
     @CurrentUser() user: AuthUser,
@@ -162,6 +164,7 @@ export class OwnerRequestsController {
   @Post(':id/apply')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   applyChange(
     @CurrentUser() user: AuthUser,
@@ -181,6 +184,7 @@ export class OwnerRequestsController {
   @Post(':id/git-identity')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   answerGitIdentity(
     @CurrentUser() user: AuthUser,
@@ -199,6 +203,7 @@ export class OwnerRequestsController {
   @Post(':id/secret')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   async submitSecret(
     @CurrentUser() user: AuthUser,
@@ -230,6 +235,7 @@ export class OwnerRequestsController {
   @Post(':id/secret/revoke')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   async revokeSecret(
     @CurrentUser() user: AuthUser,

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type MonoTypeOperatorFunction, NEVER, type Observable, Subject, filter, identity, interval, merge, of, switchMap, take, takeUntil, tap } from 'rxjs';
 import type { AuthUser } from '../common/current-user.decorator';
+import type { AccountRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Where PostgreSQL announces the id of a person whose memberships changed (migration 2343), at the change's commit. */
@@ -14,7 +15,7 @@ export const ACCOUNT_MEMBER_CHANNEL = 'orbit_account_member';
 export const ACCOUNT_MEMBERSHIPS_RELOAD_MS = 25_000;
 
 /**
- * The accounts each person is a member of, as JwtAuthGuard reads them on a request that names one other than their own
+ * The accounts each person is a member of, and their role in each, as JwtAuthGuard reads them on a request that names one other than their own
  * (docs/team-design.md §3.1), and as an open stream rechecks them (§8.2). A person is always in their own PERSONAL
  * account, whose id is theirs, so a person in no team costs no read here.
  *
@@ -24,7 +25,7 @@ export const ACCOUNT_MEMBERSHIPS_RELOAD_MS = 25_000;
  */
 @Injectable()
 export class AccountMemberships {
-  private readonly held = new Map<string, { accounts: Promise<ReadonlySet<string>>; readAt: number }>();
+  private readonly held = new Map<string, { accounts: Promise<ReadonlyMap<string, AccountRole>>; readAt: number }>();
   /** The person whose memberships changed, or null when anybody's may have. */
   private readonly changes = new Subject<string | null>();
   private listening = false;
@@ -33,7 +34,12 @@ export class AccountMemberships {
 
   /** Whether `userId` is in `accountId` now. Rejects when that cannot be read. */
   async has(userId: string, accountId: string): Promise<boolean> {
-    return accountId === userId || (await this.accountsOf(userId)).has(accountId);
+    return (await this.role(userId, accountId)) !== undefined;
+  }
+
+  /** The role of `userId` in `accountId` now, undefined when they are not in it. Rejects when that cannot be read. */
+  async role(userId: string, accountId: string): Promise<AccountRole | undefined> {
+    return accountId === userId ? 'OWNER' : (await this.accountsOf(userId)).get(accountId);
   }
 
   /** A membership of `userId` was added, changed or ended, and has committed. */
@@ -75,7 +81,7 @@ export class AccountMemberships {
    * The promise is held, not its answer: a change that commits while the read is out drops it, so no later request is
    * answered from a read that may have missed the change.
    */
-  private accountsOf(userId: string): Promise<ReadonlySet<string>> {
+  private accountsOf(userId: string): Promise<ReadonlyMap<string, AccountRole>> {
     const held = this.held.get(userId);
     if (held && Date.now() - held.readAt < ACCOUNT_MEMBERSHIPS_RELOAD_MS) return held.accounts;
     const accounts = this.read(userId);
@@ -89,9 +95,9 @@ export class AccountMemberships {
     return accounts;
   }
 
-  private async read(userId: string): Promise<ReadonlySet<string>> {
-    const rows = await this.prisma.accountMember.findMany({ where: { userId, removedAt: null }, select: { accountId: true } });
-    return new Set(rows.map((row) => row.accountId));
+  private async read(userId: string): Promise<ReadonlyMap<string, AccountRole>> {
+    const rows = await this.prisma.accountMember.findMany({ where: { userId, removedAt: null }, select: { accountId: true, role: true } });
+    return new Map(rows.map((row) => [row.accountId, row.role]));
   }
 }
 

@@ -4088,7 +4088,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2350_owner_account_access',
       '2351_owner_account_integrations',
       '2352_owner_account_drive_files',
-      '2353_owner_account_drive_activity'],
+      '2353_owner_account_drive_activity',
+      // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
+      // a judgment, a verification or an acceptance object, and it adds no trigger.
+      '2356_account_invite'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

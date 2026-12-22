@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type { AccountRole } from '@prisma/client';
 import { getMetadataStorage } from 'class-validator';
 import { jwtRoutes, mountedControllers } from './route-census';
 import { PublicIdPipe } from '../common/public-id';
@@ -25,6 +26,8 @@ import { ACCOUNT_NOT_FOUND, JwtAuthGuard } from './jwt-auth.guard';
 import { OWNER_ACTOR_READS } from './owner-actor-reads.decorator';
 import { patDeclaration } from './pat-scope.decorator';
 import { PAT_PREFIX, PAT_SCOPES, type PatService } from './pat.service';
+import { TEAM_ROLE_REQUIRED, teamRoleOf } from './team-role';
+import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
 import {
   ACCOUNT_STREAMS,
   TENANT_ISOLATION_BY_HAND,
@@ -381,13 +384,15 @@ test('every field case is B\'s own request with A\'s object in its field — and
 const PERSON = '0193a5a0-0000-7000-8000-000000000001';
 const TEAM = '0193a5a0-0000-7000-8000-00000000000a';
 const OTHER_TEAM = '0193a5a0-0000-7000-8000-00000000000b';
+/** Lowest first, spelled here and not read from team-role.ts, whose ladder it checks. */
+const TEAM_LADDER: readonly AccountRole[] = ['VIEWER', 'MEMBER', 'ADMIN', 'OWNER'];
 
 test('every route behind JwtAuthGuard acts in the team its caller names and is in, answers 404 to one who is not, and gives an access token its own account', async () => {
   const jwt = new JwtService({ secret: 'the census' });
   const bearer = await jwt.signAsync({ sub: PERSON, email: 'person@census.invalid' });
   // A personal access token of the person's own account, with every scope there is.
   const pats = { verify: async () => ({ tokenId: PERSON, userId: PERSON, email: '', scopes: [...PAT_SCOPES], workspaceIds: [] }) };
-  const memberships = { has: async (user: string, account: string) => user === PERSON && [PERSON, TEAM].includes(account) };
+  const memberships = { role: async (user: string, account: string) => (user === PERSON && account === TEAM ? 'OWNER' : undefined) };
   const reflector = new Reflector();
   const guard = new JwtAuthGuard(
     jwt, reflector, pats as unknown as PatService, undefined, undefined, undefined, memberships as unknown as AccountMemberships,
@@ -424,6 +429,93 @@ test('every route behind JwtAuthGuard acts in the team its caller names and is i
     const token = await asked(`${PAT_PREFIX}census`, TEAM);
     if (open) await expect('an access token naming a team its person is in', token, { ownerId: PERSON, actorId: PERSON });
     else if (!('status' in token) || token.status !== 403) wrong.push(`${route}: an access token got ${JSON.stringify(token)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+// ── What each role may do there (docs/team-design.md §4) ─────────────────────────────────────────
+
+/** Each route the roster names, with the lowest role it needs. */
+const ROSTER: ReadonlyArray<readonly [string, AccountRole]> = [
+  ...(Object.entries(TEAM_ROLE_CASES) as Array<[AccountRole, readonly string[]]>).flatMap(([role, routes]) => routes.map((route) => [route, role] as const)),
+  ...[...VIEWER_WRITES, ...VIEWER_POST_READS].flatMap(({ routes }) => routes.map((route) => [route, 'VIEWER'] as const)),
+];
+/** The routes behind JwtAuthGuard and the role each needs, as the guard reads it: what a roster is held to. */
+async function neededRoles(): Promise<Map<string, AccountRole>> {
+  const reflector = new Reflector();
+  return new Map((await jwtRoutes()).map(({ route, handler, controller }) =>
+    [route, teamRoleOf(reflector, handler, controller, route.split(' ')[0])]));
+}
+/** What is wrong with a roster: a route that writes, or that not every member may read, without its line, and the rest. */
+function rosterFaults(roster: ReadonlyArray<readonly [string, AccountRole]>, needed: ReadonlyMap<string, AccountRole>): string[] {
+  const named = new Map(roster);
+  return [
+    ...[...needed].filter(([route, role]) => (!route.startsWith('GET ') || role !== 'VIEWER') && !named.has(route))
+      .map(([route]) => `${route}: no VIEWER case: name it in team-role-cases.ts under the role it needs, or with why a VIEWER may`),
+    ...roster.filter(([route]) => !needed.has(route)).map(([route]) => `${route}: not a route behind JwtAuthGuard`),
+    ...roster.filter(([route, role]) => needed.has(route) && needed.get(route) !== role)
+      .map(([route, role]) => `${route}: listed under ${role}, and the guard asks for ${needed.get(route)}`),
+    ...roster.filter(([route], at) => roster.findIndex(([other]) => other === route) !== at).map(([route]) => `${route}: listed twice`),
+  ];
+}
+
+test('every route behind JwtAuthGuard that writes says whether a VIEWER may use it, and which role it needs if not', async (t) => {
+  assert.deepEqual(rosterFaults(ROSTER, await neededRoles()), []);
+  assert.deepEqual([...VIEWER_WRITES, ...VIEWER_POST_READS].filter(({ why }) => why.length < 20), []);
+  const count = (role: AccountRole) => ROSTER.filter(([, needed]) => needed === role).length;
+  t.diagnostic(`${count('MEMBER')} routes need MEMBER, ${count('ADMIN')} ADMIN, ${count('OWNER')} OWNER; ${count('VIEWER')} that are no GET are open to a VIEWER`);
+});
+
+test('a writing route without its VIEWER case is red, whichever it is, and so is one listed under another role', async () => {
+  const needed = await neededRoles();
+  for (const missing of ROSTER) {
+    const faults = rosterFaults(ROSTER.filter((line) => line !== missing), needed);
+    assert.ok(faults.length === 1 && faults[0].startsWith(`${missing[0]}: no VIEWER case`), `${missing[0]} left out: ${JSON.stringify(faults)}`);
+  }
+  // A route nobody decided anything about: closed to a VIEWER by the guard, and red here until it is named.
+  assert.equal(rosterFaults(ROSTER, new Map([...needed, ['POST /something-new', 'MEMBER']])).length, 1);
+  assert.equal(rosterFaults(ROSTER.map(([route]) => [route, 'VIEWER'] as const), needed).length, ROSTER.filter(([, role]) => role !== 'VIEWER').length);
+});
+
+test("JwtAuthGuard admits each role to exactly the routes it reaches in a team, by a sign-in and by the team's access token, and everybody to all of them in their own account", async () => {
+  const jwt = new JwtService({ secret: 'the census' });
+  const bearer = await jwt.signAsync({ sub: PERSON, email: 'person@census.invalid' });
+  let role: AccountRole = 'VIEWER';
+  const pats = { verify: async () => ({ tokenId: PERSON, userId: PERSON, accountId: TEAM, role, email: '', scopes: [...PAT_SCOPES], workspaceIds: [] }) };
+  const memberships = { role: async (_: string, account: string) => (account === TEAM ? role : undefined) };
+  const reflector = new Reflector();
+  const guard = new JwtAuthGuard(
+    jwt, reflector, pats as unknown as PatService, undefined, undefined, undefined, memberships as unknown as AccountMemberships,
+  );
+  const roster = new Map(ROSTER);
+  const wrong: string[] = [];
+  for (const { route, controller, handler } of await jwtRoutes()) {
+    const asked = async (token: string, account?: string) => {
+      const req = {
+        method: route.split(' ')[0], query: {}, params: {},
+        headers: { authorization: `Bearer ${token}`, ...(account && { 'x-orbit-account': account }) },
+      };
+      const context = {
+        switchToHttp: () => ({ getRequest: () => req, getResponse: () => ({}) }), getHandler: () => handler, getClass: () => controller,
+      } as unknown as ExecutionContext;
+      try {
+        await guard.canActivate(context);
+        return 'admitted';
+      } catch (error) {
+        assert.ok(error instanceof HttpException, String(error));
+        return `${error.getStatus()} ${(error.getResponse() as { code?: string }).code}`;
+      }
+    };
+    const needed = roster.get(route) ?? 'VIEWER';
+    const open = ['SCOPE', 'SELF'].includes(patDeclaration(reflector, handler, controller).kind);
+    for (role of ['VIEWER', 'MEMBER', 'ADMIN', 'OWNER'] as const) {
+      const want = TEAM_LADDER.indexOf(role) >= TEAM_LADDER.indexOf(needed) ? 'admitted' : `403 ${TEAM_ROLE_REQUIRED}`;
+      const got = await asked(bearer, TEAM);
+      if (got !== want) wrong.push(`${route}: a ${role} got ${got}`);
+      const token = open && await asked(`${PAT_PREFIX}census`);
+      if (token && token !== want) wrong.push(`${route}: a ${role}'s access token got ${token}`);
+      if (await asked(bearer) !== 'admitted') wrong.push(`${route}: refused in the person's own account`);
+    }
   }
   assert.deepEqual(wrong, []);
 });

@@ -197,7 +197,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return { userId, email, bearer: await jwt.signAsync({ sub: userId, email }) };
   }
 
-  /** A TEAM account and its members, straight into the tables: no route makes one yet. No user row has its id. */
+  /** A TEAM account and its members, straight into the tables, with any role: accounts/team-accounts.pg.spec.ts makes one as a person does. No user row has its id. */
   async function team(name: string, members: ReadonlyArray<readonly [Account, AccountRole]>): Promise<string> {
     const { id } = await db.account.create({
       data: {
@@ -274,6 +274,15 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     for (const id of [agentRuleId, workspaceRuleId]) {
       await db.workspacePermissionRule.create({ data: { id, workspaceId, toolName: 'Bash', ruleContent: `census ${id}` } });
     }
+
+    // Whom the member routes name: somebody else in a team; in a person's own account, which holds nobody else, the person.
+    const teamMemberId = who.accountId ? (await account(`${name}-member`, 'MEMBER')).userId : personId;
+    if (who.accountId) await db.accountMember.create({ data: { accountId: ownerId, userId: teamMemberId, role: 'MEMBER' } });
+    const { id: teamInviteId } = await db.accountInvite.create({ data: {
+      accountId: ownerId, email: `${name}-${RUN}-invited@tenant-isolation.invalid`, role: 'MEMBER', invitedById: personId,
+      tokenHash: createHash('sha256').update(`${name}-${RUN}`).digest('hex'), tokenEnc: encryptSecret(`${name}-${RUN}`),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    } });
 
     const sessionId = await session(ownerId, workspaceId, runnerId, `${name} session`, personId);
     const approvalId = randomUUID();
@@ -904,6 +913,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       sharedPoolId,
       joinedSharedPoolId,
       inviteeEmail: invitee.email,
+      teamMemberId,
+      teamInviteId,
       sharedPoolKeyId,
       sharedPoolPersonId: person.userId,
       watchId,

@@ -152,6 +152,12 @@ A role is a team-wide ceiling. Within it, a person's say over one piece of work 
 There are no per-project roles (owner's decision, §10 Q4). A person who should see one project only is a session
 guest or gets their own team.
 
+`JwtAuthGuard` holds each request to its role in the account it acts in, a personal access token's included, by the
+lowest role its route declares (`auth/team-role.ts`); a route that declares none and writes is closed to a VIEWER. The
+roster of every such route is `auth/team-role-cases.ts`, which the tenant-isolation census holds to the routes. A
+VIEWER's comment cannot mention an agent, since a mention starts its work. A role that changes counts from the next
+request.
+
 `User.role` ADMIN stays what it is: the operator of the server. It does not make anyone a member of any team.
 
 ## 5. Who "the owner" is for a piece of work

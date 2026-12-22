@@ -311,6 +311,8 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
+  accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
   createdSessions  Session[]         @relation("SessionCreator")
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
@@ -499,20 +501,26 @@ model EmailSettings {
   @@map("email_settings")
 }
 
-/// One email to send (docs/welcome-email-design.md §3.3; migrations 0517, 0618): a WELCOME row written in the
-/// transaction that creates the account, or a SESSION_INVITE row written with a session guest's new invitation.
+/// One email to send (docs/welcome-email-design.md §3.3; migrations 0517, 0618, 2356): a WELCOME row written in the
+/// transaction that creates the account, a SESSION_INVITE row written with a session guest's new invitation, or an
+/// ACCOUNT_INVITE row written with a team's.
 /// Status PENDING | SENT | FAILED | SKIPPED (CHECKs live in the migrations). No body and no secret: the email
 /// is rendered when it is sent.
 ///
-/// 0618 adds the unique index this schema cannot spell — UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id),
-/// one WELCOME per account and one SESSION_INVITE per (account, session) — and the CHECK that session_id is
-/// set exactly when kind is SESSION_INVITE.
+/// The migrations hold the unique index this schema cannot spell, UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id,
+/// invite_id): one WELCOME per account, one SESSION_INVITE per (account, session), one ACCOUNT_INVITE per invitation.
+/// And the CHECKs that session_id is set exactly for a SESSION_INVITE, and invite_id, in place of user_id, exactly for
+/// an ACCOUNT_INVITE.
 model EmailOutbox {
   id                String    @id @default(uuid(7)) @db.Uuid
   kind              String
-  userId            String    @map("user_id") @db.Uuid
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  /// The session a SESSION_INVITE is for; null for a WELCOME (0618).
+  /// Null for an ACCOUNT_INVITE, whose person may have no account yet (2356).
+  userId            String?   @map("user_id") @db.Uuid
+  user              User?     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The team invitation an ACCOUNT_INVITE is for (2356).
+  inviteId          String?   @map("invite_id") @db.Uuid
+  invite            AccountInvite? @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The session a SESSION_INVITE is for (0618).
   sessionId         String?   @map("session_id") @db.Uuid
   session           Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   toAddress         String    @map("to_address")
@@ -532,6 +540,7 @@ model EmailOutbox {
   updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([sessionId], map: "email_outbox_session_id_idx")
+  @@index([inviteId], map: "email_outbox_invite_id_idx")
   @@map("email_outbox")
 }
 
@@ -614,6 +623,7 @@ model Account {
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   members         AccountMember[]
+  invites         AccountInvite[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2343)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
   // database, which could not hold for a team: the triggers of 2342 keep the pair. `account.create` and `upsert` must be
@@ -741,6 +751,37 @@ model AccountMember {
   @@index([userId])
   @@index([addedById])
   @@map("account_member")
+}
+
+/// An invitation to a team by email (docs/team-design.md §4, §9 phase 3; migration 2356). Open until it is accepted,
+/// revoked or past `expiresAt`; the partial unique index `account_invite_open_key` (one unanswered invitation per
+/// team and address) and the CHECK that `email` is in lower case live only in the migration.
+model AccountInvite {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  accountId    String      @map("account_id") @db.Uuid
+  account      Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  email        String
+  role         AccountRole
+  // sha256 of the token in the emailed link.
+  tokenHash    String      @unique @map("token_hash")
+  // The token itself, encrypted (provider-crypto): the outbox worker writes the link when it sends the email.
+  tokenEnc     String      @map("token_enc")
+  // Null once the person who invited is deleted, which ends the invitation.
+  invitedById  String?     @map("invited_by_id") @db.Uuid
+  invitedBy    User?       @relation("AccountInviteInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime    @map("expires_at") @db.Timestamptz(3)
+  acceptedAt   DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  acceptedById String?     @map("accepted_by_id") @db.Uuid
+  acceptedBy   User?       @relation("AccountInviteAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+  revokedAt    DateTime?   @map("revoked_at") @db.Timestamptz(3)
+
+  emails EmailOutbox[]
+
+  @@index([accountId])
+  @@index([invitedById, createdAt])
+  @@index([acceptedById])
+  @@map("account_invite")
 }
 
 /// The Google account an Orbit account signs in with (docs/google-sign-in-design.md §5.1, migration

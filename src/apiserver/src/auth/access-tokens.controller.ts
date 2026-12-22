@@ -16,6 +16,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden, PatSelf } from './pat-scope.decorator';
 import { PAT_DEFAULT_EXPIRES_IN_DAYS, PatService } from './pat.service';
 import { Reads } from './owner-actor-reads.decorator';
+import { TeamRole } from './team-role';
 
 /**
  * A person's personal access tokens, managed signed in to Orbit (docs/personal-access-token-design.md
@@ -85,6 +86,7 @@ export class PatSelfController {
    */
   @Delete('self')
   @PatSelf()
+  @TeamRole('VIEWER')
   @Reads('ownerId')
   revokeSelf(@CurrentUser() user: AuthUser) {
     return this.pats.revoke(user.ownerId, tokenIdOf(user), 'USER');

@@ -1,3 +1,4 @@
+import type { AccountRole } from '@prisma/client';
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 /**
@@ -32,6 +33,12 @@ export interface AuthUser {
    */
   actorId: string;
   email: string;
+  /**
+   * The person's role in that account (docs/team-design.md §4), OWNER in their own. JwtAuthGuard has already refused a
+   * route above it (auth/team-role.ts); a handler reads it only where part of what the route does needs more. Absent on
+   * a user no request made (FEISHU).
+   */
+  role?: AccountRole;
   /** Set by JwtAuthGuard. Optional, so code that reads only `ownerId` and `actorId` is unaffected. */
   credential?: AuthCredential;
 }

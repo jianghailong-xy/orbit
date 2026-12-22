@@ -1,0 +1,97 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { PatForbidden } from '../auth/pat-scope.decorator';
+import { TeamRole } from '../auth/team-role';
+import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
+import { AccountsService } from './accounts.service';
+import { AcceptInviteDto, ChangeRoleDto, InviteMemberDto, TeamNameDto } from './dto';
+
+/** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
+@PatForbidden('ACCOUNT')
+@UseGuards(JwtAuthGuard)
+@Controller('accounts')
+export class AccountsController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  /** Every account the caller is in, their own first, with their role, its size and what waits on them there. */
+  @Get()
+  @Reads('actorId')
+  list(@CurrentUser() user: AuthUser) {
+    return this.accounts.list(user.actorId);
+  }
+
+  /** A new team, with the caller as its OWNER. */
+  @Post()
+  @Reads('actorId')
+  create(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
+    return this.accounts.create(user.actorId, dto.name);
+  }
+
+  /** Joins the team an emailed invitation is for. Only the account with the invited address can. */
+  @Post('invites/accept')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  accept(@CurrentUser() user: AuthUser, @Body() dto: AcceptInviteDto) {
+    return this.accounts.accept(user.actorId, dto.token);
+  }
+}
+
+/**
+ * The team a request acts in (X-Orbit-Account): its name and its members. JwtAuthGuard holds each route to its role
+ * (auth/team-role.ts); what an ADMIN may not do to an OWNER depends on the member, and is AccountsService's.
+ */
+@PatForbidden('ACCOUNT')
+@UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
+@Controller('account')
+export class AccountController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Patch()
+  @Reads('actorId', 'ownerId')
+  rename(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
+    return this.accounts.rename(user.ownerId, user.actorId, dto.name);
+  }
+
+  /** Who is in the account, and the invitations nobody has answered. */
+  @Get('members')
+  @Reads('ownerId')
+  members(@CurrentUser() user: AuthUser) {
+    return this.accounts.members(user.ownerId);
+  }
+
+  @Post('invites')
+  @Reads('actorId', 'ownerId')
+  invite(@CurrentUser() user: AuthUser, @Body() dto: InviteMemberDto) {
+    return this.accounts.invite(user.ownerId, user.actorId, dto.email, dto.role);
+  }
+
+  @Delete('invites/:id')
+  @Reads('actorId', 'ownerId')
+  revokeInvite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.revokeInvite(user.ownerId, user.actorId, id);
+  }
+
+  @Patch('members/:userId')
+  @Reads('actorId', 'ownerId')
+  changeRole(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: ChangeRoleDto) {
+    return this.accounts.changeRole(user.ownerId, user.actorId, userId, dto.role);
+  }
+
+  @Delete('members/:userId')
+  @Reads('actorId', 'ownerId')
+  removeMember(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string) {
+    return this.accounts.removeMember(user.ownerId, user.actorId, userId);
+  }
+
+  /** Any member leaves, whatever their role; the last OWNER cannot. */
+  @Post('leave')
+  @HttpCode(HttpStatus.OK)
+  @TeamRole('VIEWER')
+  @Reads('actorId', 'ownerId')
+  leave(@CurrentUser() user: AuthUser) {
+    return this.accounts.leave(user.ownerId, user.actorId);
+  }
+}

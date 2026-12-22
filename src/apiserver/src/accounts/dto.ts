@@ -1,0 +1,38 @@
+import type { AccountRole } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+
+const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const ROLES: readonly AccountRole[] = ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'];
+
+export class TeamNameDto {
+  /** One line: it is the subject of an invitation email. */
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  @Matches(/^[^\p{Cc}]*$/u, { message: 'name must be one line of text' })
+  name!: string;
+}
+
+export class InviteMemberDto {
+  @Transform(trimmed)
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @IsIn(ROLES)
+  role!: AccountRole;
+}
+
+export class AcceptInviteDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  token!: string;
+}
+
+export class ChangeRoleDto {
+  @IsIn(ROLES)
+  role!: AccountRole;
+}

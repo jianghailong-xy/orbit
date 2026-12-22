@@ -4,7 +4,7 @@ import { SetMetadata } from '@nestjs/common';
  * What a route reads of the request's AuthUser (docs/team-design.md §3.1): the account it acts in (`ownerId`), the
  * person making it (`actorId`), both, or neither. Every controller route declares one, and
  * `owner-actor-census.spec.ts` fails on a route that declares none, and on a declaration its handler contradicts.
- * Nothing at run time reads it.
+ * JwtAuthGuard reads it too: a route that never reads the account acts on nothing of a team's (team-role.ts).
  *
  * A route behind a runner's or a machine's own credential (CurrentRunner and the like) reads neither: its account is
  * the runner's owner, and no person makes it (§3.1).

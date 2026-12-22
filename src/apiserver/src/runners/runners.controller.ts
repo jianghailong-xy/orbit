@@ -32,8 +32,10 @@ import {
 } from './dto';
 import { RunnersService } from './runners.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('runners')
 export class RunnersController {
   constructor(private readonly runners: RunnersService) {}

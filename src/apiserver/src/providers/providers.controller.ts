@@ -20,6 +20,7 @@ import { CodexLoginService } from './codex-login.service';
 import { DeepSeekBalanceService } from './deepseek-balance.service';
 import { ProvidersService } from './providers.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Model providers for signed-in users. GET / is the de-sensitized picker catalog (shared +
@@ -28,6 +29,7 @@ import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
  * admin-only AdminProvidersController.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('providers')
 export class ProvidersController {
   constructor(
@@ -55,6 +57,7 @@ export class ProvidersController {
   // its key field from. Owner-scoped: there is no route here that reveals a shared provider's key.
   @PatForbidden('SECRET_REVEAL')
   @Get('mine/:id/key')
+  @TeamRole('ADMIN')
   @Reads('ownerId')
   revealMineKey(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.providers.revealKey(user.ownerId, id);
@@ -245,6 +248,7 @@ export class ProvidersController {
   // can be signed in, polled, cancelled or signed out by nobody else.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/codex-login')
+  @TeamRole('MEMBER')
   @Reads('actorId')
   startCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.codexLogin.start(user.actorId, id);
@@ -259,6 +263,7 @@ export class ProvidersController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login')
+  @TeamRole('MEMBER')
   @Reads('actorId')
   cancelCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.codexLogin.cancel(user.actorId, id);
@@ -270,6 +275,7 @@ export class ProvidersController {
   // account back.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login/account')
+  @TeamRole('MEMBER')
   @Reads('actorId')
   signOutCodexLogin(
     @CurrentUser() user: AuthUser,
