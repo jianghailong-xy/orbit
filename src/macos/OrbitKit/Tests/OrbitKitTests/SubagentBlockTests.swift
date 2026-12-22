@@ -29,6 +29,40 @@ final class SubagentBlockTests: XCTestCase {
         "prompt": .string("Find every caller."),
     ])
 
+    // MARK: - the line over a card it asked
+
+    func testACardASubAgentAskedNamesWhatItWasSentToDo() {
+        func use(_ seq: Int, _ id: String, _ name: String, parent: String? = nil, input: JSONValue = .object([:])) -> RunEvent {
+            var payload: [String: JSONValue] = ["id": .string(id), "name": .string(name), "input": input]
+            if let parent { payload["parentToolUseId"] = .string(parent) }
+            return RunEvent(seq: seq, type: .toolUse, payload: .object(payload))
+        }
+        func ask(_ toolUseID: String, run: String? = "pub9") -> PendingApproval {
+            var r = TranscriptReducer()
+            var payload: [String: JSONValue] = ["id": .string("ap1"), "toolName": .string("Bash"), "toolUseId": .string(toolUseID)]
+            if let run { payload["subagentRunId"] = .string(run) }
+            r.apply(RunEvent(seq: 0, type: .approvalRequest, payload: .object(payload)))
+            return r.state.pendingApprovals[0]
+        }
+        var r = TranscriptReducer()
+        r.apply(use(1, "toolu_sa", SubagentBlock.toolName, input: call))
+        r.apply(use(2, "run9:read", "Read", parent: "toolu_sa"))
+        r.apply(use(3, "run9:agent", "Agent", parent: "toolu_sa"))
+        r.apply(use(4, "run9:deep", "Bash", parent: "run9:agent"))
+        let named = "Agent · Find every caller of pollQuota"
+        XCTAssertEqual(SubagentBlock.askingLine(ask("run9:read"), state: r.state, runs: [:]), named)
+        XCTAssertEqual(SubagentBlock.askingLine(ask("run9:deep"), state: r.state, runs: [:]), named, "through its own nesting")
+        XCTAssertEqual(SubagentBlock.askingLine(ask("run9:late"), state: r.state, runs: [:]), named,
+                       "its call has not arrived, another of the run's has")
+        XCTAssertEqual(SubagentBlock.askingLine(ask("run7:x"), state: r.state, runs: [:]), "Agent", "another run's")
+        XCTAssertNil(SubagentBlock.askingLine(ask("toolu_1", run: nil), state: r.state, runs: [:]), "the session's own card")
+
+        let listed = SubagentRunView(runId: "pub9", toolUseId: "toolu_old", type: "general", background: true, status: "RUNNING",
+                                     createdAt: "2026-11-11T08:00:00.000Z", description: "Port the retry")
+        XCTAssertEqual(SubagentBlock.askingLine(ask("run9:x"), state: TranscriptState(), runs: ["toolu_old": listed]),
+                       "Agent · Port the retry", "its delegate call is above the loaded window")
+    }
+
     // MARK: - the folded first line
 
     func testTheFoldedRowNamesTheSubAgentAndItsDescription() {

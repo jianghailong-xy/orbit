@@ -750,6 +750,7 @@ class WikiMaintainRun {
       sections: { written: merged.written, unchanged: merged.unchanged, failed: merged.failed },
       unplaced: now?.unplaced ?? { designDocs: 0, entries: 0 },
       proposal: now?.proposal ?? all.proposal,
+      ...(now?.planConfirmed !== undefined ? { planConfirmed: now.planConfirmed } : {}),
       tokens: now?.tokens ?? { input: 0, output: 0, calls: 0 },
       seconds: (earlier?.seconds ?? 0) + (now?.seconds ?? 0),
       ...(now?.error !== undefined ? { error: now.error } : {}),
