@@ -147,6 +147,14 @@ export interface PullRequestResultJob {
   round: number | null;
 }
 
+/** The landing branch a stopped attempt had pushed, which no pull request row names, and the repository it is in. */
+export interface AbandonedLandingRef {
+  landingId: string;
+  headRef: string;
+  githubRepoId: bigint;
+  installationId: bigint;
+}
+
 /** Why a PULL_REQUEST result cannot be taken as it is, or null when it can (§4.2 J-T14). */
 export function pullRequestResultRefusal(job: PullRequestResultJob, body: IntegrationJobResultRequest): string | null {
   if (!isLandingTargetPushKind(job.kind)) return 'only a landing waits on a pull request';

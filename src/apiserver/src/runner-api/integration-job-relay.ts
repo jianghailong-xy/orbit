@@ -123,6 +123,7 @@ import {
   pullRequestResultRefusal,
   pushedAsOwnerOf,
   recordPullRequestResult,
+  type AbandonedLandingRef,
   type LandingMode,
 } from '../projects/pull-request-landing';
 import { GithubInstallationGrants } from '../github/github-installation-grants';
@@ -1580,8 +1581,13 @@ async function readCandidateWork(
   return { taskId: session.taskId, sessions: await readLandingWorkSessions(tx, session.taskId) };
 }
 
-/** Thrown inside the result transaction when a PULL_REQUEST answers a claim somebody asked to stop (J-T14, J-T8). */
-class CancelInsteadOfPullRequest extends Error {}
+/** Thrown inside the result transaction when a PULL_REQUEST answers a claim somebody asked to stop (J-T14, J-T8), with
+ *  the landing branch the attempt pushed. */
+class CancelInsteadOfPullRequest extends Error {
+  constructor(readonly abandoned: AbandonedLandingRef | null) {
+    super();
+  }
+}
 
 /** Why a report was refused, in the shape the controller turns into a status code. */
 export type IntegrationResultRefusal = 'STALE_CLAIM' | 'NOT_FOUND' | 'ALREADY_FINAL' | 'INVALID_RESULT';
@@ -2321,6 +2327,9 @@ export interface IntegrationResultAftermath {
   /** The pull requests this result left waiting on GitHub (docs/design/protected-branch-landing.md §4.2 J-T14), for
    *  the pull request door to open after the commit. */
   pullRequestIds?: string[];
+  /** The landing branch of an attempt stopped after it pushed one (J-T14 answered as J-T12), for the pull request door
+   *  to delete after the commit (docs/design/protected-branch-landing.md §4.8). */
+  abandonedLandingRef?: AbandonedLandingRef;
   /**
    * The project whose next promotion candidate is now worth looking for (§3.4 M-F1, M-F4), or null.
    *
@@ -2638,12 +2647,6 @@ export async function applyIntegrationJobResult(
       throw new IntegrationJobRefused('STALE_CLAIM');
     }
     if (waitsOnPullRequest) {
-      // J-T14 (docs/design/protected-branch-landing.md §4.2). A stop asked of this claim is answered as the stop it
-      // is: the landing branch was pushed and the target was not, so the attempt ends CANCELLED by the ordinary
-      // door (J-T12) rather than opening a pull request nobody wants (J-T18 keeps one that is already open).
-      if (job.cancelRequestedAt !== null) throw new CancelInsteadOfPullRequest();
-      const refusal = pullRequestResultRefusal(job, body);
-      if (refusal) throw new IntegrationJobRefused('INVALID_RESULT', refusal);
       const sessionWorkspace = job.sessionId
         ? (await tx.session.findFirst({
           where: { id: job.sessionId },
@@ -2656,6 +2659,21 @@ export async function applyIntegrationJobResult(
             select: { coordinatorWorkspace: { select: { id: true, githubRepoId: true, githubInstallationId: true } } },
           }))?.coordinatorWorkspace ?? null
         : null);
+      // J-T14 (docs/design/protected-branch-landing.md §4.2). A stop asked of this claim is answered as the stop it
+      // is: the landing branch was pushed and the target was not, so the attempt ends CANCELLED by the ordinary
+      // door (J-T12) rather than opening a pull request nobody wants (J-T18 keeps one that is already open).
+      if (job.cancelRequestedAt !== null) {
+        throw new CancelInsteadOfPullRequest(
+          job.landingId && job.landingRef && workspace?.githubRepoId && workspace.githubInstallationId
+            ? {
+                landingId: job.landingId, headRef: job.landingRef,
+                githubRepoId: workspace.githubRepoId, installationId: workspace.githubInstallationId,
+              }
+            : null,
+        );
+      }
+      const refusal = pullRequestResultRefusal(job, body);
+      if (refusal) throw new IntegrationJobRefused('INVALID_RESULT', refusal);
       if (!workspace?.githubRepoId || !workspace.githubInstallationId) {
         throw new IntegrationJobRefused('INVALID_RESULT',
           'the attempt\'s workspace was not cloned from GitHub, so it has no pull request to land through');
@@ -4235,16 +4253,19 @@ export async function applyIntegrationJobResult(
       },
     };
   }, onRetry).catch((error: unknown) => {
-    if (error instanceof CancelInsteadOfPullRequest) return null;
+    if (error instanceof CancelInsteadOfPullRequest) return error;
     throw error;
   });
-  if (!applied) {
+  if (applied instanceof CancelInsteadOfPullRequest) {
     // J-T14 with a stop asked of the claim: the attempt pushed only its landing branch, and it ends as the stop
     // asked — through this same door, as a runner's CANCELLED would, in a transaction of its own.
-    return applyIntegrationJobResult(prisma, {
+    const stopped = await applyIntegrationJobResult(prisma, {
       ...input,
       body: { ...input.body, state: 'CANCELLED', phase: 'PUSH' },
     }, onRetry);
+    return applied.abandoned && stopped.after
+      ? { ...stopped, after: { ...stopped.after, abandonedLandingRef: applied.abandoned } }
+      : stopped;
   }
   // §2.9 LS3: the landing / cancellation fact is committed, so the subjects it settles close in
   // their own transaction — never inside this one, and never from a claim. Idempotent: a resend

@@ -417,6 +417,22 @@ export class GithubClient {
   }
 
   /**
+   * PATCH /repos/{repo}/pulls/{n}: a pull request's title and body, or its close (§4.8). Answers whether GitHub says it
+   * merged: closing one that merged a moment before is refused (422), or answered with it merged.
+   */
+  async updatePullRequest(
+    token: string, fullName: string, number: number, input: { title?: string; body?: string; state?: 'closed' },
+  ): Promise<{ merged: boolean }> {
+    const answer = await this.api<{ merged?: unknown }>('PATCH', `/repos/${fullName}/pulls/${number}`, `Bearer ${token}`, input);
+    return { merged: answer.merged === true };
+  }
+
+  /** POST /repos/{repo}/issues/{n}/comments: a comment on a pull request, whose conversation is its issue's. */
+  async commentOnPullRequest(token: string, fullName: string, number: number, body: string): Promise<void> {
+    await this.api('POST', `/repos/${fullName}/issues/${number}/comments`, `Bearer ${token}`, { body });
+  }
+
+  /**
    * GET /repos/{repo}/actions/jobs/{id}/logs: the plain-text log of the GitHub Actions job behind a failed check run
    * (§4.5, Actions: read). GitHub answers with a redirect to a short-lived download, which is followed; the
    * authorization header is not sent across that redirect. Only the last `maxBytes` are kept.
@@ -439,7 +455,7 @@ export class GithubClient {
     return text.length > maxBytes ? text.slice(text.length - maxBytes) : text;
   }
 
-  /** DELETE the landing branch once its pull request merged (§4.8). Already gone (404, 422) is done too. */
+  /** DELETE the landing branch once its pull request merged or closed (§4.8). Already gone (404, 422) is done too. */
   async deleteBranch(token: string, fullName: string, branch: string): Promise<void> {
     try {
       await this.api('DELETE', `/repos/${fullName}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, `Bearer ${token}`);
