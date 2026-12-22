@@ -103,6 +103,12 @@ type harness struct {
 func newHarness(t *testing.T, tune func(a *Agent)) *harness {
 	t.Helper()
 	root := t.TempDir()
+	if runtime.GOOS == "darwin" { // its temporary directory is behind /var, a symbolic link
+		var err error
+		if root, err = filepath.EvalSymlinks(root); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a := New("win11-dev", "test", filepath.Join(root, "exec"))
 	a.Root = root
 	if runtime.GOOS != "windows" {
