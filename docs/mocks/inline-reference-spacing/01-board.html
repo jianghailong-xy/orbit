@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline references — spacing and hover</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: #f5f6f8;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans CJK SC", sans-serif;
+    color: #1f2329;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board { width: 1600px; padding: 36px 48px 44px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .lede { font-size: 15px; line-height: 1.6; color: #555c66; max-width: 1180px; margin-bottom: 26px; }
+  code {
+    font-family: "Noto Mono", ui-monospace, Menlo, monospace; font-size: 0.86em;
+    background: #e6e8ee; padding: 1px 5px; border-radius: 4px; color: #1f2329;
+  }
+
+  .grid { display: grid; grid-template-columns: 220px repeat(4, 1fr); gap: 14px; }
+  .colhead { font-size: 12px; font-weight: 600; color: #8a919c; text-transform: uppercase; letter-spacing: 0.06em; padding: 0 4px 2px; }
+  .opt {
+    background: #fff; border: 1px solid #dcdfe6; border-radius: 12px; padding: 14px 16px;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .opt.pick { border: 2px solid #3370ff; box-shadow: 0 0 0 4px #eaf1ff; }
+  .opt .name { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .opt .name .tag { font-size: 11px; font-weight: 600; color: #3370ff; background: #eaf1ff; border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+  .opt .spec { font-size: 12.5px; line-height: 1.55; color: #555c66; }
+  .opt .verdict { font-size: 12.5px; line-height: 1.5; margin-top: 8px; }
+  .good { color: #2f9e5b; } .bad { color: #d4380d; }
+
+  .cell { border-radius: 12px; padding: 16px 18px; font-size: 15px; line-height: 1.75; }
+  .cell.light { background: #fff; border: 1px solid #dcdfe6; color: #1f2329; --brand: #3370ff; --brand-strong: #245ae0; --tint: #eaf1ff; --tint-hover: #e1ebff; --ring: #bcd3ff; }
+  .cell.dark { background: #1d1f23; border: 1px solid #2d3036; color: #e6e8eb; --brand: #5b8cff; --brand-strong: #7aa2ff; --tint: rgba(91,140,255,.16); --tint-hover: rgba(91,140,255,.24); --ring: rgba(91,140,255,.32); }
+  .cell.bubble { background: #eaf1ff; border: 0; }
+  .cell .lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: #8a919c; margin-bottom: 6px; line-height: 1.2; }
+  .cell.narrow p { width: 230px; }
+
+  .ref { color: var(--brand); text-decoration: none; white-space: normal; }
+  .ref svg { width: 0.87em; height: 0.87em; vertical-align: -0.1em; margin-right: 4px; }
+
+  /* A — today */
+  .a.hover { text-decoration: underline; }
+  /* B — committed 6cf36096dc */
+  .b { margin: 0 0.2em; padding: 0 3px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .b.hover { background: var(--tint-hover); }
+  /* C — B, but the gap only where a letter or ideograph touches the reference */
+  .c { padding: 0 3px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .c.gap-l { margin-left: 0.2em; }
+  .c.gap-r { margin-right: 0.2em; }
+  .c.hover { background: var(--tint-hover); }
+  /* D — quiet tint at rest, deeper on hover */
+  .d { margin: 0 0.2em; padding: 0 4px; border-radius: 4px; background: var(--tint); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .d.hover { background: var(--tint-hover); box-shadow: inset 0 0 0 1px var(--ring); }
+
+  .cursor { display: inline-block; width: 0; position: relative; }
+  .cursor::after { content: ''; position: absolute; left: -4px; top: 6px; width: 12px; height: 16px;
+    background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 16"><path d="M1 1v12l3-3 2.2 5 1.8-.8-2.2-4.9H10z" fill="black" stroke="white" stroke-width="1"/></svg>') no-repeat; }
+
+  .rowlbl { font-size: 13px; font-weight: 600; color: #555c66; align-self: center; padding-left: 4px; }
+  .rowlbl small { display: block; font-weight: 400; color: #8a919c; margin-top: 2px; }
+  .sec { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: #1f2329; margin-top: 10px; border-top: 1px solid #dcdfe6; padding-top: 14px; }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="t" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5.2 8.2 7.2 10.2 11 6"/>
+  </symbol>
+  <symbol id="s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 3.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H6.5L3.2 14v-2.5H4a1.5 1.5 0 0 1-1.5-1.5Z"/>
+  </symbol>
+</svg>
+<div class="board">
+  <h1>Inline references: spacing and hover</h1>
+  <p class="lede">A reference in a reply (<code>[name](orbit-task:…)</code>, drawn by <code>.md-reference</code>) runs straight into Chinese prose, which has no spaces to set it off, and its hover underline cuts through the kind icon. Four treatments compared at rest and on hover, in light, dark, a user bubble and a narrow column where the reference wraps.</p>
+
+  <div class="grid">
+    <div></div>
+    <div class="opt">
+      <div class="name">A · Today</div>
+      <div class="spec">No margin. Hover: underline.</div>
+      <div class="verdict"><span class="bad">Glued to the words; underline strikes the icon.</span></div>
+    </div>
+    <div class="opt">
+      <div class="name">B · Gap + hover tint <span style="font-weight:400;color:#8a919c">(6cf36096dc)</span></div>
+      <div class="spec">margin 0 0.2em · padding 0 3px · radius 4px. Hover: <code>--brand-tint-hover</code>, no underline.</div>
+      <div class="verdict"><span class="good">Hover reads as a target.</span> <span class="bad">Gap doubles after ，; and real spaces.</span></div>
+    </div>
+    <div class="opt pick">
+      <div class="name">C · B, gap only beside words<span class="tag">Recommended</span></div>
+      <div class="spec">As B, but the 0.2em gap is added only on a side where a letter or ideograph touches it, never beside a space or punctuation.</div>
+      <div class="verdict"><span class="good">Even rhythm in CJK and English alike.</span></div>
+    </div>
+    <div class="opt">
+      <div class="name">D · Tinted at rest</div>
+      <div class="spec">Tint always on; hover deepens and adds a 1px ring.</div>
+      <div class="verdict"><span class="bad">Back toward a pill; clashes with the open-file tint.</span></div>
+    </div>
+
+    <!-- rows rendered by script -->
+  </div>
+</div>
+<script>
+  const ZH = (k, h) => `修复已经合入，<a class="ref ${k}${h ? ' hover' : ''}"><svg><use href="#t"/></svg>存储驱动</a>仍然显示为进行中，因为<a class="ref ${k}"><svg><use href="#s"/></svg>执行任务：T3b</a>还没结束。`;
+  const ZH_HOVER = (k) => `修复已经合入，<a class="ref ${k} hover"><svg><use href="#t"/></svg>存储驱动<span class="cursor"></span></a>仍然显示为进行中。`;
+  const EN = (k) => `Merged; <a class="ref ${k}"><svg><use href="#t"/></svg>Storage driver</a> still shows running until <a class="ref ${k}"><svg><use href="#s"/></svg>Run T3b</a> ends.`;
+  const WRAP = (k, h) => `这次失败已经处理好了，<a class="ref ${k}${h ? ' hover' : ''}"><svg><use href="#t"/></svg>T3b 放开池 slug 的写入口</a>在 01:09 重启后已经跑起来。`;
+  const rows = [
+    ['Light · at rest', 'light', (k) => ZH(k, false)],
+    ['Light · hover', 'light', ZH_HOVER],
+    ['Dark · hover', 'dark', ZH_HOVER],
+    ['English prose', 'light', EN, 'Real spaces already separate it'],
+    ['User bubble', 'light bubble', ZH_HOVER, '.chat-user a used to force an underline'],
+    ['Wraps · hover', 'light narrow', (k) => WRAP(k, true), 'Tint follows each line'],
+  ];
+  // What the product would do: a gap only on a side whose neighbouring character is a letter,
+  // digit or ideograph (not a space, not punctuation).
+  const WORD = /[\p{L}\p{N}]/u;
+  function markGaps(cell) {
+    for (const a of cell.querySelectorAll('a.ref')) {
+      const before = a.previousSibling?.textContent?.slice(-1) ?? '';
+      const after = a.nextSibling?.textContent?.[0] ?? '';
+      if (WORD.test(before)) a.classList.add('gap-l');
+      if (WORD.test(after)) a.classList.add('gap-r');
+    }
+  }
+  const grid = document.querySelector('.grid');
+  for (const [label, cls, fn, note] of rows) {
+    grid.insertAdjacentHTML('beforeend', `<div class="rowlbl">${label}${note ? `<small>${note}</small>` : ''}</div>`);
+    for (const k of ['a', 'b', 'c', 'd']) {
+      grid.insertAdjacentHTML('beforeend', `<div class="cell ${cls}"><p>${fn(k)}</p></div>`);
+      if (k === 'c') markGaps(grid.lastElementChild);
+    }
+  }
+</script>
+</body>
+</html>

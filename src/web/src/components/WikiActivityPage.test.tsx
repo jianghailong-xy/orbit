@@ -9,7 +9,7 @@ import { ThemeProvider } from '../lib/theme';
 import type { WikiChangeset, WikiEntry, WikiSpaceRow, WikiSpaceWithUsage, WikiTimeline } from '../lib/wiki';
 import { wikiSeenKey } from '../lib/wiki';
 import { wikiPlanPending } from '../lib/wikiPlan';
-import { wikiWaiting } from '../lib/wikiSpace';
+import { wikiWaiting, wikiWaitingIn } from '../lib/wikiSpace';
 import { WikiPage } from '../pages/WikiPage';
 import { TasksSidePanel } from './TasksSidePanel';
 
@@ -287,7 +287,6 @@ describe('Activity', () => {
       'class="project-integration wk-status-row"',
       '>1 proposal to review<',
       '>Plan draft ready to confirm<',
-      '>2 plan changes to review · in wikova<',
       'wk-review-card',
       'wk-plan-card',
       '>Recent decisions<',
@@ -295,6 +294,8 @@ describe('Activity', () => {
       '>Agents used the wiki<',
     ].map((needle) => at(html, needle));
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    // Another space's plan changes do not appear on orbit's Activity page.
+    expect(html).not.toContain('in wikova');
     // The status row moved under the title: the frame draws none of its own here.
     expect(html.match(/class="project-integration wk-status-row"/g)).toHaveLength(1);
     // `← Wiki` goes back to the space's home; the page is its own, not a reading page.
@@ -407,29 +408,32 @@ describe('Activity', () => {
   });
 });
 
-describe('one number in four places, over two spaces whose plans wait', () => {
-  it('sidebar = head badge = Activity’s amber banners + the proposals waiting in the other spaces', () => {
+describe('this space’s waiting count on Activity, and all spaces’ on the sidebar', () => {
+  it('sidebar counts every space; Activity’s badge, directory row and amber banners count only the space on screen', () => {
     const cache = client();
     const page = wiki('/wiki/orbit/activity', cache);
     const side = sidebar(cache);
-    const waiting = wikiWaiting(SPACES);
-    // 1 + 2 proposals, and 1 + 2 things the plans wait on.
-    expect(waiting).toBe(6);
+    const allWaiting = wikiWaiting(SPACES);
+    const orbitWaiting = wikiWaitingIn(SPACES[0]);
+    // 1 + 2 proposals, and 1 + 2 things the plans wait on across all spaces; 1 + 1 in orbit alone.
+    expect(allWaiting).toBe(6);
+    expect(orbitWaiting).toBe(2);
     expect(wikiPlanPending(ORBIT_PLAN, null) + wikiPlanPending(WIKOVA_PLAN, null)).toBe(3);
 
-    expect(side).toMatch(new RegExp(`class="tp-rail-badge needs-you" aria-label="${waiting} waiting on you"[^>]*>${waiting}</span>`));
+    expect(side).toMatch(new RegExp(`class="tp-rail-badge needs-you" aria-label="${allWaiting} waiting on you"[^>]*>${allWaiting}</span>`));
     const badge = page.match(/class="orbit-button[^"]*wk-activity-btn[^"]*"[\s\S]*?class="tp-rail-badge needs-you" aria-label="(\d+) waiting on you"[^>]*>(\d+)</);
-    expect(badge?.[1]).toBe(String(waiting));
-    expect(badge?.[2]).toBe(String(waiting));
+    expect(badge?.[1]).toBe(String(orbitWaiting));
+    expect(badge?.[2]).toBe(String(orbitWaiting));
+    // The desktop directory column's Activity row carries this space's count too, not the global total.
+    const activityRow = page.match(/<a class="wk-toc-item active"[^>]*href="\/wiki\/orbit\/activity"[^>]*>(?:(?!<\/a>).)*<\/a>/)?.[0] ?? '';
+    expect(activityRow.match(/class="tp-count needs-you"[^>]*>(\d+)<\/span>/)?.[1]).toBe(String(orbitWaiting));
 
     const banners = amberBanners(page);
     expect(banners.map((banner) => banner.text)).toEqual([
       '1 proposal to review',
       'Plan draft ready to confirm',
-      '2 plan changes to review · in wikova',
     ]);
-    // Wikova's 2 proposals are reviewed in wikova, so they are counted, not drawn here (owner, 2026-12-17).
-    expect(banners.reduce((sum, banner) => sum + banner.waiting, 0) + 2).toBe(waiting);
+    expect(banners.reduce((sum, banner) => sum + banner.waiting, 0)).toBe(orbitWaiting);
   });
 
   it('Activity’s first banner = this space’s Review head = this space’s proposals, and it opens this space’s Review', () => {
@@ -442,10 +446,22 @@ describe('one number in four places, over two spaces whose plans wait', () => {
     expect(wiki('/wiki/wikova/review')).toContain('<div class="rv-sub">2 proposals from 1 session · oldest');
   });
 
-  it('draws no first banner when the proposals are all another space’s', () => {
+  it('draws no first banner when the proposals are all another space’s, and hides the Activity badge when nothing waits here', () => {
     const spaces = [row(ORBIT, 'github.com/jianghailong-xy/orbit', 0, 1, 5), row(WIKOVA, 'github.com/jianghailong-xy/wikova', 2, 2, 12)];
     const page = wiki('/wiki/orbit/activity', client(spaces));
-    expect(amberBanners(page).map((banner) => banner.text)).toEqual(['Plan draft ready to confirm', '2 plan changes to review · in wikova']);
+    expect(amberBanners(page).map((banner) => banner.text)).toEqual(['Plan draft ready to confirm']);
+
+    const quietHere = [row(ORBIT, 'github.com/jianghailong-xy/orbit', 0, 0, 5), row(WIKOVA, 'github.com/jianghailong-xy/wikova', 2, 2, 12)];
+    const quietCache = client(quietHere);
+    quietCache.setQueryData(['wiki', 'space', ORBIT, 'plan'], { ...ORBIT_PLAN, draft: null });
+    quietCache.setQueryData(['wiki', 'review', ORBIT], []);
+    const quietPage = wiki('/wiki/orbit/activity', quietCache);
+    expect(amberBanners(quietPage)).toEqual([]);
+    expect(quietPage).not.toContain('tp-rail-badge');
+    const quietRow = quietPage.match(/<a class="wk-toc-item active"[^>]*href="\/wiki\/orbit\/activity"[^>]*>(?:(?!<\/a>).)*<\/a>/)?.[0] ?? '';
+    expect(quietRow).not.toContain('tp-count');
+    // The app sidebar still counts wikova's waiting items across all spaces.
+    expect(sidebar(quietCache)).toMatch(/class="tp-rail-badge needs-you" aria-label="4 waiting on you"[^>]*>4<\/span>/);
   });
 
   it('says only the count when every proposal is the current space’s', () => {
@@ -495,30 +511,30 @@ describe('a desktop over two spaces', () => {
     expect(review).toMatch(/<button[^>]*class="orbit-button orbit-button-primary[^"]*"[^>]*><span>Review<\/span><\/button>/);
   });
 
-  it('draws the other spaces’ plan banners, and only theirs, over the cards', () => {
+  it('draws no other space’s plan banners over the cards', () => {
     const page = wiki('/wiki/orbit/activity');
-    const elsewhere = [...page.matchAll(/<a class="wk-banner wk-plan-banner amber elsewhere" data-waiting="(\d+)"[^>]*>[\s\S]*?<span class="t">([^<]*)<\/span>/g)];
-    expect(elsewhere.map((match) => [match[2], Number(match[1])])).toEqual([['2 plan changes to review · in wikova', 2]]);
-    expect(page.indexOf('wk-plan-banner amber elsewhere')).toBeLessThan(at(page, 'class="wk-act-cards"'));
+    expect(page).not.toContain('in wikova');
+    expect(page).not.toContain('elsewhere');
     // This space's own plan is its card on a desktop: its banner is the phone's alone.
     expect(page).toContain('<a class="wk-banner wk-plan-banner amber" data-waiting="1"');
   });
 
-  it('shows what the badge counts but the other spaces’ proposals: Review’s count, this space’s Plan card and the other spaces’ plan banners', () => {
+  it('shows exactly what this space’s Activity badge counts: Review’s count plus this space’s Plan card', () => {
     const page = wiki('/wiki/orbit/activity');
-    const banners = [...page.matchAll(/class="wk-banner wk-plan-banner amber elsewhere" data-waiting="(\d+)"/g)].map((match) => Number(match[1]));
-    const shown = cardCount(page, 'wk-review-card') + cardCount(page, 'wk-plan-card') + banners.reduce((sum, n) => sum + n, 0);
-    // Wikova's 2 proposals are reviewed in wikova.
-    expect(shown + 2).toBe(wikiWaiting(SPACES));
+    const shown = cardCount(page, 'wk-review-card') + cardCount(page, 'wk-plan-card');
+    expect(shown).toBe(wikiWaitingIn(SPACES[0]));
   });
 
-  it('with nothing to review here, says so though another space waits', () => {
+  it('with nothing to review here, says so calmly though another space waits', () => {
     const spaces = [row(ORBIT, 'github.com/jianghailong-xy/orbit', 0, 1, 5), row(WIKOVA, 'github.com/jianghailong-xy/wikova', 2, 2, 12)];
     const cache = client(spaces);
     cache.setQueryData(['wiki', 'review', ORBIT], []);
     const page = wiki('/wiki/orbit/activity', cache);
     const review = card(page, 'wk-review-card');
     expect(cardCount(page, 'wk-review-card')).toBe(0);
+    expect(page).not.toContain('wk-review-card has-waiting');
+    expect(page).toContain('wk-plan-card look-draftReady has-waiting');
+    expect(review).toContain('<span class="tp-count">0</span>');
     expect(review).not.toContain('wk-rv-row');
     expect(review).not.toContain('in wikova');
     expect(review).toContain('Nothing is waiting for you.');
@@ -540,10 +556,10 @@ describe('a desktop over two spaces', () => {
       'wk-plan-card',
       'wk-decisions-card',
       'wk-changed-card',
-      '',
+      'wk-usage-card',
     ]);
     expect(card(page, 'wk-changed-card')).toContain('>Recently changed<');
-    expect(cards).toMatch(/<\/section><section class="project-open-items wk-card"><div class="project-open-items-head"><span class="project-open-items-title">Agents used the wiki</);
+    expect(cards).toMatch(/<\/section><section class="project-open-items wk-card wk-usage-card"><div class="project-open-items-head"><span class="project-open-items-title">Agents used the wiki</);
   });
 });
 

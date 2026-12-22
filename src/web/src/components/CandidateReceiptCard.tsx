@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { Fragment, useEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -155,7 +156,7 @@ export function EvidenceThumbnailStrip({
             >
               <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
               {label ? <span className="candidate-evidence-name">{label}</span> : null}
-              {item.caption ? <span className="candidate-evidence-caption">{item.caption}</span> : null}
+              {item.caption ? <span className="candidate-evidence-caption" title={item.caption}>{item.caption}</span> : null}
             </button>
           );
         })}
@@ -1128,6 +1129,9 @@ export function CandidateReceiptCard({
       <div>{ownerBrief}</div>
     </div>
   ) : null;
+  const helpError = candidate.state === 'CONFLICT' ? 'landing.conflict'
+    : candidate.state !== 'FAILED' ? undefined
+    : hasShellFailure || hasAgentFailure ? 'landing.checks-failed' : 'landing.error';
   const stateClass = isLanded || approvalQueued ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
   const headingTitle = isLanded
     ? COPY.LANDED_INTO(branch, taskCount)
@@ -1313,11 +1317,13 @@ export function CandidateReceiptCard({
         className={`candidate-receipt-card is-compact-card ${cardClass}`.trim()}
         data-candidate-id={candidate.id}
         data-candidate-state={candidate.state}
+        data-help-error={helpError}
         data-review-mode={mode ?? undefined}
         data-owner-item-id={!approvalQueued && (mode !== null ? mode !== 'coordinator' : isAwaiting) ? candidate.id : undefined}
         data-collapsed="true"
         onClick={openFromCard}
       >
+        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
@@ -1581,6 +1587,7 @@ export function CandidateReceiptCard({
     <section
       className={`candidate-receipt-card ${stateClass}`.trim()}
       data-candidate-id={candidate.id}
+      data-help-error={helpError}
       data-candidate-state={candidate.state}
       data-owner-item-id={isAwaiting && !approvalQueued ? candidate.id : undefined}
       data-collapsed="false"
@@ -1598,6 +1605,7 @@ export function CandidateReceiptCard({
               <span aria-hidden="true">◆</span>
             )}
             <span>{headingTitle}</span>
+            <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
           </div>
           <div className="candidate-receipt-meta">
             {[

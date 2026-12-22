@@ -348,6 +348,8 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a CPU request factor of zero', (s) => (s.sizes.cpuRequestFactor = 0), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU request factor above 1', (s) => (s.sizes.cpuRequestFactor = 1.25), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
+    ['a memory request factor of zero', (s) => (s.sizes.memoryRequestFactor = 0), /sandbox\.sizes\.memoryRequestFactor must be a number greater than 0 and at most 1/],
+    ['a memory request factor above 1', (s) => (s.sizes.memoryRequestFactor = 1.25), /sandbox\.sizes\.memoryRequestFactor must be a number greater than 0 and at most 1/],
     ['a size that is no object', (s) => (s.sizes.cpuMillis = 1000), /sandbox\.sizes\.cpuMillis must be an object \(default\)/],
     ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
   ];
@@ -386,4 +388,28 @@ test('the volume pool is optional and off unless sized: absent or 0 keeps every 
   }
   const missing = withChange((p) => (p.volumePool = {}));
   assert.equal(missing.ok, false, 'a section without a size is a mistake, not a pool of 0');
+});
+
+test('storage.previousClassNames is optional and validates DNS subdomains without repeating className', () => {
+  const valid = withChange((p) => {
+    p.storage.className = 'runner-data-xfs-ssd';
+    p.storage.previousClassNames = ['runner-data-xfs'];
+  });
+  assert.ok(valid.ok, JSON.stringify(valid));
+  assert.deepEqual((valid.profile as ManagedRunnerProfile).storage.previousClassNames, ['runner-data-xfs']);
+
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['not an array', (p) => (p.storage.previousClassNames = 'runner-data-xfs'), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['empty array', (p) => (p.storage.previousClassNames = []), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['too many entries', (p) => (p.storage.previousClassNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['invalid DNS subdomain', (p) => (p.storage.previousClassNames = ['Bad_Class']), /storage\.previousClassNames\[0\] must be a DNS subdomain/],
+    ['placeholder', (p) => (p.storage.previousClassNames = ['REPLACE_ME']), /storage\.previousClassNames\[0\] is still a placeholder/],
+    ['repeats className', (p) => (p.storage.previousClassNames = [p.storage.className]), /storage\.previousClassNames\[0\] must not repeat storage\.className/],
+    ['duplicate entry', (p) => (p.storage.previousClassNames = ['old-a', 'old-a']), /storage\.previousClassNames must not repeat old-a/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withChange(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
 });

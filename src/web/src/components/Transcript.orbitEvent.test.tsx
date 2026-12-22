@@ -91,7 +91,7 @@ describe('a turn carrying only Orbit’s blocks', () => {
     expect(row.querySelector('.bgwake-title')?.textContent).toBe('From Orbit');
     expect(row.querySelector('.bgwake-name')?.textContent).toBe('context');
     expect(row.querySelector('.bgwake-time')?.textContent).not.toBe('');
-    expect(row.querySelector('.bgwake-details-label')?.textContent).toBe('Details');
+    expect(row.querySelector('.orbitwake-chev')?.textContent).toBe('›');
     const raw = line!.querySelector('.bgwake-body details.bgwake-raw')!;
     expect(raw.querySelector('summary')?.textContent).toBe('What the agent read');
     expect(raw.querySelector('pre')?.textContent).toBe(FUTURE);

@@ -326,7 +326,11 @@ describe('the coordinator conversation’s closeout card', () => {
     expect(view.textContent).toContain(PROJECT_DONE_COPY.heading);
     expect(view.textContent).toContain(`${PROJECT_DONE_COPY.askedByCoordinator} · waiting 25m`);
     expect(view.textContent).not.toContain('just now');
-    expect(view.textContent).toContain('1 open item');
-    expect(view.textContent).not.toContain('2 open items');
+    const preview = view.querySelector<HTMLButtonElement>('#done-settlement-preview .review-card-preview');
+    await act(async () => {
+      preview!.click();
+    });
+    expect(document.body.textContent).toContain('1 open item');
+    expect(document.body.textContent).not.toContain('2 open items');
   });
 });

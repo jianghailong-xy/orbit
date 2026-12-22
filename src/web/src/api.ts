@@ -772,6 +772,16 @@ export const removeImportedSessions = (workspaceId: string) =>
  */
 export type OptimizedSend = { skipTranslation: true } | { optimizedTranslation: string };
 
+export interface SendTurnResponse {
+  turnId: string;
+  seq: number;
+  kind: ConversationTurnKind;
+  placement: SessionTurnPlacement;
+  targetTurnId?: string;
+  /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
+  translation?: TurnTranslation;
+}
+
 export const sendTurn = (
   sessionId: string,
   content: string,
@@ -786,16 +796,10 @@ export const sendTurn = (
   optimized?: OptimizedSend,
   /** Ends the request: the composer gives up on an answer after SEND_ANSWER_TIMEOUT_MS. */
   signal?: AbortSignal,
+  /** Page context riding beside the words (e.g. `{ wikiContext }`, `{ driveContext }`). */
+  extra?: Record<string, unknown>,
 ) =>
-  api<{
-    turnId: string;
-    seq: number;
-    kind: ConversationTurnKind;
-    placement: SessionTurnPlacement;
-    targetTurnId?: string;
-    /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
-    translation?: TurnTranslation;
-  }>(`/sessions/${sessionId}/turns/current-work-routing`, {
+  api<SendTurnResponse>(`/sessions/${encodeURIComponent(sessionId)}/turns/current-work-routing`, {
     method: 'POST',
     body: {
       clientTurnId,
@@ -804,6 +808,7 @@ export const sendTurn = (
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       ...(kind === 'shell' ? { kind } : {}),
       ...optimized,
+      ...extra,
     },
     signal,
   });
@@ -1441,15 +1446,19 @@ export interface SessionRetryAttachment {
   name?: string;
 }
 
+export interface SessionRetryMessage {
+  text: string;
+  /** The words as they were written, and the turn they went out on: null for an opening message no turn
+   *  was made for. Both absent from an older control plane. */
+  displayPrompt?: string;
+  turnId?: string | null;
+  attachments?: SessionRetryAttachment[];
+  sessionMessage?: SessionMessageCard;
+  nothingToResend?: boolean;
+}
+
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{
-    text: string;
-    attachments?: SessionRetryAttachment[];
-    sessionMessage?: SessionMessageCard;
-    nothingToResend?: boolean;
-  }>(
-    `/sessions/${sessionId}/retry-message`,
-  );
+  api<SessionRetryMessage>(`/sessions/${sessionId}/retry-message`);
 
 // Re-send another session's message from the failure card (docs/session-request-reply-contract.md
 // §2.1): the server re-sends it as the automatic retry would — signed by that session, with the

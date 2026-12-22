@@ -1607,6 +1607,13 @@ export interface ProjectOpenItemsView<Instant = string> {
    * the reason `startRequest` is. Absent from a server that predates done requests.
    */
   doneRequest?: ProjectOpenItemRow<Instant> | null;
+  /**
+   * Present while this project is escalated to the owner as `RECORD_AS_DONE` ("Record as done…"
+   * past `exceptionEscalationSeconds`, with no open `DONE_REQUEST`), so clients can distinguish an
+   * Orbit-escalated card from an owner-opened manual close-out dialog even when another signal
+   * shares the coordinator session.
+   */
+  recordAsDone?: { escalatedAt: Instant } | null;
   /** The owner's latest Not yet answer, until a newer done request is filed. */
   latestDoneRequestDecline?: { note: string; declinedAt: Instant } | null;
   /** Latest platform-superseded request, for 24 hours or until a newer request is filed. */
@@ -1760,6 +1767,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'SETTLED_UNMERGED',
   /** `PROJECT_MERGED_INTO_UPSTREAM`: one of the project's promotions merged its line into main. */
   'MERGED_INTO_MAIN',
+  /** `LANDING_WORK_READY`: staged code tasks settled with commits awaiting a landing candidate. */
+  'LANDING_WORK_READY',
+  /** `LANDING_CANDIDATE_DECLINED`: the account owner declined a landing candidate. */
+  'LANDING_CANDIDATE_DECLINED',
   /** The owner approved the session's criteria proposal. */
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */

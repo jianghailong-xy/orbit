@@ -53,6 +53,12 @@
   --fixing: #5b4bd6;
   --fixing-bg: #f1effd;
   --fixing-border: #d7d1f7;
+  /* the guide's ✦ (docs/mocks/guide-in-ask 04): its own purple beside the brand's blue */
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f1edff;
+  --guide-tint-hover: #e7e1ff;
+  --guide-border: #d9d0ff;
   /* high-contrast inverted button (dark CTA on light, light CTA on dark) */
   --invert-surface: #1f2329;
   --invert-surface-hover: #000000;
@@ -101,6 +107,11 @@
   --fixing: #a99bf5;
   --fixing-bg: rgba(124, 108, 240, 0.16);
   --fixing-border: rgba(124, 108, 240, 0.36);
+  --guide: #a594ff;
+  --guide-strong: #b9abff;
+  --guide-tint: rgba(123, 97, 255, 0.18);
+  --guide-tint-hover: rgba(123, 97, 255, 0.28);
+  --guide-border: rgba(123, 97, 255, 0.4);
   --invert-surface: #e6e8eb;
   --invert-surface-hover: #ffffff;
   --invert-text: #16171a;
@@ -146,6 +157,9 @@
 :root[data-theme='dark'] .app-shell .workspace-main > .session-col,
 :root[data-theme='dark'] .app-shell .workspace-main > .session-col .session-section-head {
   background: #1c1c1f;
+}
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col {
+  --session-list-bg: #1c1c1f;
 }
 /* The composer's prompt reads in the quietest text colour rather than the field's own grey. */
 :root[data-theme='dark'] .composer-field textarea.orbit-textarea::placeholder {
@@ -1426,14 +1440,43 @@ button.toast--pill:focus-visible {
 }
 .tp-user {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
+}
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+.tp-guide {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tp-guide:hover,
+.tp-guide.active {
+  background: var(--guide-tint-hover);
+}
+.tp-guide.active {
+  box-shadow: inset 0 0 0 1px var(--guide-border);
+}
+.tp-guide:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: -2px;
 }
 .tp-user-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   padding: 0 8px;
   border: 0;
@@ -1798,7 +1841,14 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    flex: none;
+    width: 100%;
     justify-content: center;
+  }
+  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user {
+    flex-direction: column;
+    align-items: center;
   }
 }
 
@@ -6294,10 +6344,14 @@ button.toast--pill:focus-visible {
   font-size: 12px;
 }
 /* A merge in the coordinator conversation (owner decision 2026-10-06): one line where each moment
-   happened, the card itself the review it opens. Orange only while it waits on the reader. */
+   happened, the card itself the review it opens. Orange only while it waits on the reader. Exempt
+   from `.workspace-scroll-wrap`'s `--chat-card-max` cap (same specificity, later in the sheet) so
+   the pill centers across the full conversation column like `.coordinator-delivery` and
+   `.owner-answer`, not inside the left 720px card column. */
 .review-card:has(> .promotion-line) {
   display: flex;
   justify-content: center;
+  max-width: none;
 }
 .review-card-preview.promotion-line {
   flex-direction: row;
@@ -6837,7 +6891,9 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--bg-hover);
+  /* No line between folders: stacked folder rows read as one block. An open folder ends in space, not a line
+     (`.session-folder-preview`). */
+  border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
 }
@@ -6973,6 +7029,8 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
+/* Regular weight, open or closed, as a session's title is: the folder icon sets the row apart, and the name
+   keeps its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
@@ -6992,32 +7050,48 @@ body.dragging-session-global {
   font-weight: 600;
   line-height: 18px;
 }
-/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
-   rows, moved in so their icon sits under the folder's and their title under its name. */
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
+   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
+   under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-right: -8px;
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
+  margin-right: -12px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: var(--text-4);
   font-size: 9px;
   cursor: pointer;
 }
+/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+button.session-folder-toggle {
+  position: relative;
+}
+button.session-folder-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 5px;
+}
 .session-folder-toggle .anticon {
+  position: relative;
   transition: transform 0.15s ease;
 }
 .session-folder-row.expanded .session-folder-toggle .anticon {
   transform: rotate(90deg);
 }
 .session-folder-toggle:focus-visible {
+  outline: none;
+}
+.session-folder-toggle:focus-visible::before {
   outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
@@ -7026,33 +7100,40 @@ body.dragging-session-global {
   background: var(--brand-tint);
   --row-bg: var(--brand-tint);
 }
+/* An open folder reads as a tree: its rows step in, their icon under the folder's icon and their title under
+   its name, and no band, line or separator sets them apart, so an open folder weighs what a closed one does.
+   The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
+   child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
+   item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
+   takes over. Space, not a line, ends an open folder: the next folder's row already stands apart by its
+   triangle and icon, and the loose sessions by their section's heading. */
+.session-folder-preview {
+  padding-bottom: 8px;
+}
 .session-folder-preview .session-row {
-  padding-left: 36px;
+  margin-left: 28px;
+  border-bottom-color: transparent;
   /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
   scroll-margin-top: 44px;
 }
-/* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
-   the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
-   pinned at the top of the list while its rows scroll under it. The group is one item of the windowed list,
-   so its row sticks only while the group is in view, and the next folder's group takes over. */
-.session-folder-group.open {
-  margin: 6px 0 10px;
-  border-radius: 12px;
-  background: var(--bg-sunken);
-  --session-menu-surface: var(--bg-sunken);
-}
-/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. */
-:where(.session-folder-group.open > .session-folder-row) {
+/* Pinned with the row's own specificity: under :where() the base rule's position: relative won. */
+.session-folder-group.open > .session-folder-row {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: transparent;
-  border-radius: 12px 12px 0 0;
-  background: var(--bg-sunken);
-  --row-bg: var(--bg-sunken);
 }
-.session-folder-group.open > .session-folder-row .session-folder-name {
-  font-weight: 600;
+/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
+   the list's colour, as the sticky section heads do. */
+:where(.session-folder-group.open > .session-folder-row) {
+  background: var(--session-list-bg, var(--bg-base));
+  --row-bg: var(--session-list-bg, var(--bg-base));
+}
+/* A drop's tint is translucent: laid over the list's colour, so rows scrolling under the pinned row stay hidden. */
+.session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(88, 86, 214, 0.14), rgba(88, 86, 214, 0.14)), var(--session-list-bg, var(--bg-base));
+}
+:root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
@@ -7092,9 +7173,11 @@ body.dragging-session-global {
   align-items: center;
   gap: 4px;
   width: 100%;
-  height: 36px;
+  height: 32px;
   padding-left: 64px;
   border-bottom: 1px solid var(--bg-hover);
+  /* A quiet footer to the folder's rows, not a link competing with them; brand blue on hover. */
+  color: var(--text-3);
   font-size: 13px;
 }
 .session-folder-show-all .anticon {
@@ -7103,11 +7186,19 @@ body.dragging-session-global {
 .session-folder-show-all:focus-visible {
   outline: none;
   background: var(--bg-hover);
+  color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-toggle:hover {
-    background: var(--bg-hover-strong);
+  .session-folder-show-all:hover {
+    color: var(--brand);
+  }
+}
+@media (hover: hover) {
+  button.session-folder-toggle:hover {
     color: var(--text-1);
+  }
+  button.session-folder-toggle:hover::before {
+    background: var(--bg-hover-strong);
   }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
@@ -7140,7 +7231,9 @@ body.dragging-session-global {
   color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-row:hover {
+  /* Not while the pointer is on the triangle: only its box lights there, so the row's click (the page) reads apart
+     from the triangle's (open in place). Under :where(), so a drop target's tint still wins over the hover. */
+  .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
   }
@@ -7806,6 +7899,14 @@ body.dragging-session-global {
 }
 .workspace-composer {
   flex: none;
+}
+/* The strips docked above the composer, held back until all of them can be drawn (useStripsHeld). Not a
+   box of its own: each strip is laid out as a child of the composer band. */
+.composer-strips {
+  display: contents;
+}
+.composer-strips.strips-held {
+  display: none;
 }
 /* Where this task's current run is — the composer's answer to "you are not the run that has
    this task any more", and the transcript card's. One rule set for both, because a reader meeting
@@ -9103,20 +9204,14 @@ body.dragging-session-global {
 .composer-box:has(.composer-machine-pill) {
   container: machine-composer / inline-size;
 }
+/* A narrow composer keeps the toolbar's one line (see `.composer-toolbar`): the gauges drop their
+   numbers, as on a phone, and the machine's name and then the model's give way with an ellipsis. */
 @container machine-composer (max-width: 30rem) {
-  .composer-toolbar {
-    flex-wrap: wrap;
-    row-gap: 0;
+  .composer-toolbar .composer-usage-pct {
+    display: none;
   }
-  .composer-toolbar > .composer-pill-spacer {
-    flex: 0 0 100%;
-    height: 0;
-  }
-  .composer-toolbar > .composer-model-pill {
-    margin-left: auto;
-  }
-  .composer-machine-pill {
-    max-width: 52cqw;
+  .composer-toolbar .composer-usage {
+    padding: 0 6px;
   }
 }
 /* The Mode capsule while the mode running is not the one asked for (board
@@ -9303,6 +9398,7 @@ body.dragging-session-global {
     flex: none;
   }
   .composer-toolbar > .composer-account,
+  .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
     min-width: 0;
     flex-shrink: 1;
@@ -9987,6 +10083,26 @@ button.chat-jump-start:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .chat-skeleton {
     animation: none;
+  }
+}
+/* A cold open's conversation is laid out but hidden until it is whole (useRevealHeld): its rows keep
+   their real geometry, so the tail pin, the older-page trigger and every measurement read the truth,
+   and the skeleton is drawn over them, in the wrap, where the scroller's own scrolling cannot move it. */
+.workspace-sessions.reveal-held {
+  scrollbar-color: transparent transparent;
+}
+.workspace-sessions.reveal-held > * {
+  visibility: hidden;
+}
+.transcript-reveal-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+@media (min-width: 961px) {
+  .transcript-reveal-cover {
+    padding-top: 16px;
   }
 }
 .chat-msg {
@@ -10881,6 +10997,8 @@ button.chat-jump-start:focus-visible {
   margin-bottom: 6px;
 }
 .chat-image {
+  /* The max-height again, for a placeholder that takes a picture's stored size (Transcript ReservedImagePlaceholder). */
+  --image-max-h: 220px;
   max-width: 220px;
   max-height: 220px;
   border-radius: 8px;
@@ -10894,6 +11012,7 @@ button.chat-jump-start:focus-visible {
    pager is still there for detail. Images the *user* sent keep the 220px chip size: those hang off
    a bubble as attachments, and are not what the turn is about. */
 .chat-result .chat-image {
+  --image-max-h: 520px;
   max-width: min(100%, 760px);
   max-height: 520px;
 }
@@ -10946,6 +11065,10 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:hover .chat-image-mask,
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
+}
+/* The button's box around a placeholder that takes its picture's size: nothing to open yet. */
+.chat-image-reserved {
+  cursor: default;
 }
 /* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
 .chat-video {
@@ -11088,6 +11211,8 @@ button.chat-jump-start:focus-visible {
   height: auto;
 }
 .md-image {
+  --image-max-h: 70vh;
+  --image-border: 2px; /* the border below, both sides */
   display: block;
   max-width: min(100%, 760px);
   max-height: 70vh;
@@ -11198,17 +11323,61 @@ button.chat-jump-start:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An unreachable local file link written inline in prose reads quietly beside `.chat-file.is-inline`
+   (paperclip icon + secondary ink, no pill or nested code box). */
+.md-image-unavailable.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  line-height: inherit;
+}
+.md-image-unavailable.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  color: var(--text-3);
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.md-image-unavailable.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
 /* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
    link colour, with no pill (`.composer-chip`). */
-.md-reference {
+/* Room on a side only where it touches a word (rehypeReferenceGaps; an inline file takes it on its
+   `.md-link-gap` wrapper), since CJK prose has no spaces to
+   set it off. Hover underlines the name alone, softly, so the line never runs through the icon. Named
+   `a.` so it also wins over `.chat-user a`, which underlines every link in a bubble. */
+a.md-reference {
   color: var(--brand);
   text-decoration: none;
 }
-.md-reference:hover {
+a.md-reference.has-gap-before,
+.md-link-gap.has-gap-before {
+  margin-left: 0.2em;
+}
+a.md-reference.has-gap-after,
+.md-link-gap.has-gap-after {
+  margin-right: 0.2em;
+}
+a.md-reference:hover {
+  text-decoration: none;
+}
+a.md-reference:hover .md-reference-name {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 .md-reference-icon {
   display: inline-flex;
@@ -11861,6 +12030,71 @@ button.chat-jump-start:focus-visible {
 .chat-file-expired {
   flex: none;
   white-space: nowrap;
+}
+/* An inline file link in prose matches task/object citations (`.md-reference`): paperclip icon +
+   brand link colour with no pill, keeping the icon glued to the name across wraps. Standalone
+   attachment cards (`.chat-file.is-card`) and folder lists keep their surface. */
+.chat-file.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+}
+.chat-file.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.chat-file.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+.chat-file.is-inline:hover {
+  background: transparent;
+  text-decoration: none;
+}
+/* As a reference's: the name alone, softly, never through the paperclip. */
+.chat-file.is-inline:hover .chat-file-name {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.chat-file.is-inline.is-open {
+  margin: 0 -2px;
+  padding: 1px 4px;
+  border: none;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.chat-file.is-inline.is-error {
+  border: none;
+  color: var(--error);
+}
+.chat-file.is-inline.is-error:hover {
+  background: transparent;
+}
+.chat-file.is-inline.is-expired {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+}
+.chat-file.is-inline.is-expired:hover {
+  background: transparent;
+  text-decoration: none;
+}
+.chat-file.is-inline.is-expired:hover .chat-file-name {
+  text-decoration: none;
 }
 /* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
    for its kind, the name, and the kind — or what is happening to it — under the name. */
@@ -13422,6 +13656,11 @@ button.chat-jump-start:focus-visible {
 .sw[data-on='true']::after {
   left: 21px;
 }
+/* Off on the neutral card, where a model's own limit starts: --fill-muted is the row's own grey in
+   light, and the knob was left standing on nothing. */
+.chat-quota-auto .sw[data-on='false'] {
+  background: var(--text-4);
+}
 /* The message the retry would re-send, quoted — same panel and same reason as
    .chat-authfix-last: by now it has scrolled away, and on a first-turn limit it was never in
    the transcript at all. One fill for both of this card's tints: --fill-inset darkens whatever
@@ -14059,16 +14298,226 @@ button.chat-jump-start:focus-visible {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
-/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
-   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
-.chat-tool-created {
-  padding: 0 10px 6px 58px;
+/* Unified create-tool card (docs/mocks/task-create-card-polish, Option A): one purple-railed card
+   for Create task, Create project and Create tasks — top bar toggles call details, row(s) open the
+   created object(s), with zero duplicate title or nested card border. */
+.chat-tool-card.chat-tool-create {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  background: var(--bg-raised);
 }
-.chat-tool-created > :first-child {
+.chat-tool-create-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.chat-tool-create-head:hover {
+  background: var(--bg-hover);
+}
+.chat-tool-create-head.no-detail {
+  cursor: default;
+}
+.chat-tool-create-head.no-detail:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--tone-bg);
+  color: var(--tone);
+  font-size: 12px;
+}
+.chat-tool-create-sep {
+  flex: none;
+  color: var(--text-4);
+}
+.chat-tool-create-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.chat-tool-create-meta b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.chat-tool-create-meta .is-err {
+  color: var(--error);
+}
+.chat-tool-create-skeleton {
+  display: inline-block;
+  width: 140px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-inset);
+  vertical-align: middle;
+}
+.chat-tool-create-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  max-width: 45%;
+  min-width: 0;
+}
+.chat-tool-create-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat-tool-create-status.is-project-status {
+  max-width: 100%;
+}
+.chat-tool-create-status-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13.5px;
+}
+.chat-tool-create-status.is-live {
+  color: var(--brand);
+}
+.chat-tool-create-status.is-done {
+  color: var(--success);
+}
+.chat-tool-create-status.is-failed {
+  color: var(--error);
+}
+.chat-tool-create-status.is-attention {
+  color: var(--warning);
+}
+.chat-tool-create-status.is-idle {
+  color: var(--text-3);
+}
+.chat-tool-create .orbit-button.olc-run {
+  height: 22px;
+  margin-right: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chat-tool-create .orbit-button.olc-run:hover:where(:not(:disabled)) {
+  background: var(--brand-tint-hover);
+  color: var(--brand);
+}
+.chat-tool-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-title {
+  color: var(--brand);
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-chev {
+  color: var(--brand);
+}
+.chat-tool-create-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.chat-tool-create-title.is-muted {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.chat-tool-create-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 11px;
+}
+.chat-tool-create-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 8px;
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.chat-tool-create-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+}
+.chat-tool-create-batch-row + .chat-tool-create-batch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-tool-create-batch-row:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-batch-row .olc-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-batch-row .olc-title a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-batch-row .olc-title a:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.chat-tool-create-batch-row .olc-skeleton {
   margin-top: 0;
 }
-.chat-tool-created > :last-child {
-  margin-bottom: 0;
+.chat-tool-create-batch-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-tool-create .chat-tool-detail {
+  border-top: 1px solid var(--border-subtle);
 }
 .chat-subagent-sync {
   display: flex;
@@ -14734,20 +15183,116 @@ button.chat-jump-start:focus-visible {
   margin-top: 12px;
 }
 /* A decision recorded from the conversation, kept where it was made (`EvidenceDecisionReceipt`):
-   the card's frame at rest, without the brand tone of a question that is waiting for somebody.
-   Two classes, because `.approval-card` is written further down and would win at one. It is kept
-   to the width of the conversation's other cards (`.crc`), not stretched across the stream. */
+   a compact 2-line quiet card on one surface (no heavy header divider or amber warning glare),
+   capped to `--chat-card-max` (720px). */
 .approval-card.evidence-decision-receipt {
   max-width: var(--chat-card-max, 720px);
   border-color: var(--border);
   background: var(--bg-raised);
 }
-.evidence-decision-receipt .approval-head {
-  background: var(--bg-raised);
-  border-bottom-color: var(--border-subtle);
+.evidence-decision-receipt-main {
+  padding: 10px 14px;
+}
+.evidence-decision-receipt-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
 }
 .evidence-decision-receipt-mark {
+  flex: none;
+  font-weight: 700;
   color: var(--success-solid);
+}
+.evidence-decision-receipt-mark.is-send-back {
+  color: var(--warning);
+}
+.evidence-decision-receipt-verdict {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.evidence-decision-receipt-meta {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-right {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-decision-receipt-time {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.evidence-decision-receipt-subject {
+  margin-top: 5px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence-decision-receipt-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-1);
+  text-decoration: none;
+}
+a.evidence-decision-receipt-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.evidence-decision-receipt-ext {
+  margin-left: 4px;
+  color: var(--brand);
+  font-size: 12px;
+}
+.evidence-decision-receipt-toggle {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-body {
+  padding: 10px 14px 12px 34px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.evidence-decision-receipt-note {
+  margin-bottom: 8px;
+  color: var(--text-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.evidence-decision-receipt-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.evidence-decision-receipt-claim {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .evidence-decision-receipt-subject {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-decision-receipt-body {
+    padding-left: 14px;
+  }
 }
 /* Handed to the coordinator: the conversation's one-line pill, as a merge's line is drawn. */
 .evidence-sent {
@@ -14848,56 +15393,130 @@ button.chat-jump-start:focus-visible {
   justify-content: center;
   row-gap: 2px;
 }
-/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): the owner's answer's pill,
-   saying what happened, then when it was sent. The sentence gives way with an ellipsis and the time
-   does not; at phone width the two take a row each, the sentence first, and the dot between them goes. */
-.coordinator-delivery .owner-answer-line {
-  border-color: var(--border-subtle);
+/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): unified compact left-aligned
+   bordered strip matching `.orbitwake`, capped to `--chat-card-max` (720px), with bold event head,
+   muted subject, clock timestamp, and integrated fold drawer. */
+.coordinator-delivery {
+  align-items: flex-start;
+  margin: 8px 0;
+  max-width: var(--chat-card-max, 720px);
+}
+.coordinator-delivery .owner-answer-fold {
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-hover);
+  overflow: hidden;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.coordinator-delivery .owner-answer-fold:hover {
+  border-color: var(--scrollbar-hover);
+}
+.coordinator-delivery .owner-answer-line {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color 0.15s ease;
+}
 .coordinator-delivery .owner-answer-line:hover {
-  border-color: var(--border);
-  background: var(--bg-hover-strong);
+  background: rgba(127, 127, 127, 0.06);
 }
 .coordinator-delivery-icon {
   flex: none;
+  color: var(--text-3);
 }
-.coordinator-delivery.is-attention .owner-answer-line {
+.coordinator-delivery.is-attention .owner-answer-fold {
   border-color: var(--warning-border);
   background: var(--warning-bg);
-  color: var(--text-1);
 }
-.coordinator-delivery.is-attention .owner-answer-line:hover {
+.coordinator-delivery.is-attention .owner-answer-fold:hover {
   border-color: var(--warning);
-  background: var(--warning-bg);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-icon {
+.coordinator-delivery.is-attention .coordinator-delivery-icon,
+.coordinator-delivery.is-attention .coordinator-delivery-head {
   color: var(--warning);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-sentence {
-  font-weight: 500;
-}
-.coordinator-delivery.is-queued .owner-answer-line {
+.coordinator-delivery.is-queued .owner-answer-fold {
   border-style: dashed;
 }
+.coordinator-delivery.is-queued .owner-answer-line {
+  border: 0;
+}
 .coordinator-delivery .owner-answer-told {
-  max-width: var(--chat-card-max, 720px);
+  width: 100%;
+  margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
   background: var(--bg-raised);
+}
+.coordinator-delivery.is-attention .owner-answer-told {
+  border-top-color: var(--warning-border);
+}
+.coordinator-delivery-told-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .coordinator-delivery-words {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.coordinator-delivery-sep,
+.coordinator-delivery-head {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.coordinator-delivery-sentence {
+  flex: 1 1 auto;
+  color: var(--text-2);
+}
+.coordinator-delivery-sentence.coordinator-delivery-head {
+  color: var(--text-1);
+}
+.coordinator-delivery-sep {
+  flex: none;
+  color: var(--text-3);
+}
 .coordinator-delivery-sent {
   flex: none;
   color: var(--text-3);
+  font-size: 11.5px;
   white-space: nowrap;
+}
+.coordinator-delivery-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.coordinator-delivery .owner-answer-chev {
+  color: var(--text-4);
+  opacity: 1;
+}
+.coordinator-delivery .owner-answer-undelivered,
+.coordinator-delivery .owner-answer-queued {
+  margin-left: 12px;
+}
+.coordinator-delivery .owner-answer-queued .chat-queued-meta {
+  justify-content: flex-start;
 }
 .coordinator-delivery-task {
   display: inline-block;
@@ -14906,11 +15525,13 @@ button.chat-jump-start:focus-visible {
 }
 @media (max-width: 600px) {
   .coordinator-delivery .owner-answer-line {
-    width: 100%;
-    border-radius: 12px;
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
   .coordinator-delivery-words {
-    flex: 1;
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 20px;
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
@@ -14918,8 +15539,8 @@ button.chat-jump-start:focus-visible {
   .coordinator-delivery-sep {
     display: none;
   }
-  .coordinator-delivery .owner-answer-chev {
-    align-self: center;
+  .coordinator-delivery-trail {
+    order: 1;
   }
 }
 /* The same turn when the conversation can draw the question it answers: that question's card. */
@@ -17216,6 +17837,14 @@ button.chat-jump-start:focus-visible {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+.criteria-provenance.is-quiet {
+  margin-left: 0;
+  padding: 1px 6px;
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10.5px;
 }
 .evidence-decision-submitted {
   flex: none;
@@ -27509,7 +28138,7 @@ button.chat-jump-start:focus-visible {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .orbitwake .bgwake-fold:hover {
-  border-color: var(--border);
+  border-color: var(--scrollbar-hover);
 }
 .orbitwake.is-queued .bgwake-fold {
   border-style: dashed;
@@ -27520,7 +28149,7 @@ button.chat-jump-start:focus-visible {
 .orbitwake .bgwake-row {
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-radius: 0;
 }
 .orbitwake .bgwake-row:hover {
@@ -27537,7 +28166,7 @@ button.chat-jump-start:focus-visible {
 }
 .orbitwake-sep {
   flex: none;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 .orbitwake .bgwake-name {
   flex: 1 1 auto;
@@ -27546,9 +28175,19 @@ button.chat-jump-start:focus-visible {
 .orbitwake-trail {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
   margin-left: auto;
+}
+.orbitwake-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.orbitwake .bgwake-fold[open] > .bgwake-row .orbitwake-chev {
+  transform: rotate(90deg);
 }
 .orbitwake.is-tone-ok .bgwake-mark {
   color: var(--success-solid);
@@ -30029,8 +30668,71 @@ button.project-open-item-action:disabled {
 /* ── the page and its chrome ─────────────────────────────────────────────────────────────────── */
 .wk-page { max-width: 1040px; margin: 0 auto; }
 .wk-body { margin-top: 0; }
-.wk-title-row { display: flex; align-items: center; gap: 12px; }
+.wk-all-wikis-back { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 4px; padding: 2px 6px 2px 0;
+                     border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+                     text-decoration: none; width: fit-content; }
+.wk-all-wikis-back:hover { color: var(--text-1); }
+.wk-all-wikis-back:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-all-wikis-back .ic { font-size: 11px; }
+
+/* ── the /wiki directory (board docs/mocks/wiki-index, Option A) ─────────────────────────────── */
+.wk-index-page { max-width: 900px; }
+.wk-index-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.wk-index-head .page-title { margin: 0; flex: none; }
+.wk-index-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.wk-index-search { display: inline-flex; align-items: center; gap: 7px; height: 32px; min-width: 210px;
+                   padding: 0 11px; border: 1px solid var(--border); border-radius: 7px;
+                   background: var(--bg-subtle); font: inherit; font-size: 13px; color: var(--text-3);
+                   cursor: text; text-align: left; }
+.wk-index-search:hover { border-color: var(--border-strong, var(--border)); background: var(--bg-hover); }
+.wk-index-search:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-index-search .ic { font-size: 13px; color: var(--text-3); }
+.wk-index-section { margin-bottom: 20px; }
+.wk-index-sec-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px;
+                     font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+                     color: var(--text-3); }
+.wk-index-sec-head.warn { color: var(--warning); }
+.wk-index-sec-sub { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.wk-dir-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
+               border-radius: 10px; background: var(--bg-raised); overflow: hidden; }
+.wk-dir-row { display: flex; align-items: center; gap: 10px; padding-right: 10px;
+              border-top: 1px solid var(--border-subtle); transition: background 0.12s ease; }
+.wk-dir-row:first-child { border-top: 0; }
+.wk-dir-row:hover { background: var(--bg-subtle); }
+.wk-dir-row-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+                   padding: 11px 0 11px 13px; color: inherit; text-decoration: none; }
+.wk-dir-row-link:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.wk-dir-row-ico { display: flex; align-items: center; justify-content: center; flex: none;
+                  width: 32px; height: 32px; border-radius: 8px;
+                  background: var(--bg-sunken); border: 1px solid var(--border-subtle); color: var(--text-2); }
+.wk-dir-row-ico.warn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.wk-dir-row-ico svg { width: 15px; height: 15px; }
+.wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.wk-dir-row-warn { color: var(--warning); font-weight: 500; }
+.wk-dir-row-sep { color: var(--text-4); }
+.wk-dir-row-muted { color: var(--text-3); }
+.wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
+.wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+.wk-dir-row-badge:hover { filter: brightness(0.96); }
+.wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+                   border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
+                   font-size: 15px; }
+.wk-dir-row-more:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-dir-row-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-index-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                 margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+                 font-size: 12.5px; color: var(--text-3); }
+.wk-index-trash { border: 0; padding: 2px 4px; background: transparent; font: inherit; font-weight: 500;
+                  color: var(--text-2); cursor: pointer; border-radius: 5px; }
+.wk-index-trash:hover { color: var(--text-1); background: var(--bg-hover); }
+.wk-title-row { display: flex; align-items: flex-end; gap: 12px; }
 .wk-title-row .page-title { flex: none; }
+.wk-title-stack { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wk-select { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px;
              padding: 0 26px 0 10px; border: 1px solid var(--border); border-radius: 6px;
              background: var(--bg-raised); font-size: 13px; color: var(--text-1); white-space: nowrap; }
@@ -30089,6 +30791,8 @@ button.project-open-item-action:disabled {
 .wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
 .wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
 .wk-status-run { margin-left: auto; flex: none; }
+/* Off, Run now stays the blue button, faded (board docs/mocks/queued-run-now ③), not the grey of an off button. */
+.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -30128,8 +30832,10 @@ button.project-open-item-action:disabled {
 .wk-jobs { list-style: none; margin: 0; padding: 0; }
 .wk-job { border-top: 1px solid var(--border-subtle); }
 .wk-job:first-child { border-top: 0; }
-.wk-job-row { display: grid; grid-template-columns: 10px 104px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
-              width: 100%; padding: 9px 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.wk-job-row { display: grid; grid-template-columns: 10px 96px minmax(0, 1fr) auto 12px; align-items: baseline; column-gap: 12px;
+              width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border: 0; border-radius: 6px; background: none;
+              font: inherit; text-align: left; color: inherit; cursor: pointer; transition: background .12s; }
+.wk-job-row:hover { background: var(--bg-hover); }
 .wk-job-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .wk-job-row .k { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
 .wk-job-row .s { min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
@@ -30258,10 +30964,13 @@ button.project-open-item-action:disabled {
 /* A long word breaks where the card ends, rather than being cut off in its middle (mock 33 ⑤). */
 .wk-rv-row .t { flex: 1; min-width: 0; color: var(--text-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
                 overflow-wrap: anywhere; }
-.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; }
-.wk-rv-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); }
-.wk-card .tp-count.needs-you { font-size: 12px; }
+.wk-rv-row .a { flex: none; color: var(--text-3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-rv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.wk-rv-foot .hint { font-size: 12px; color: var(--text-3); line-height: 1.4; }
+.wk-card .tp-count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--fill-muted); color: var(--text-3); }
+.wk-card .tp-count.needs-you { font-size: 12px; color: var(--warning); background: var(--warning-bg); }
+:root[data-theme='dark'] .wk-card .tp-count { background: transparent; padding: 1px 2px; }
+.wk-act-cards > .wk-card.has-waiting { border-color: var(--warning-border); background: color-mix(in srgb, var(--warning-bg) 40%, var(--bg-raised)); }
 .wk-tl { list-style: none; margin: 4px 0 0; padding: 0; }
 .wk-tl li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
 .wk-tl li::before { content: ""; position: absolute; left: 3px; top: 20px; bottom: -8px; width: 1px; background: var(--border); }
@@ -30274,18 +30983,21 @@ button.project-open-item-action:disabled {
 .wk-tl-n { font-size: 12px; color: var(--text-3); }
 .wk-tl .retired .wk-tl-t { color: var(--text-2); text-decoration: line-through; }
 .wk-tl .retired .wk-tl-t a { color: inherit; }
-.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 8px; background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
-.wk-stats > div { background: var(--bg-raised); padding: 8px 10px 9px; }
-.wk-stats .n { font-size: 26px; font-weight: 650; line-height: 1.2; color: var(--text-1); }
-.wk-stats .l { font-size: 12px; line-height: 1.35; color: var(--text-3); }
-.wk-bars { margin-top: 12px; }
-.wk-bars .h { margin: 0 0 2px; font-size: 11.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); }
-.wk-bar { padding: 5px 0 4px; }
+.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 8px; border: 1px solid var(--border-subtle);
+            background: var(--border-subtle); border-radius: 8px; overflow: hidden; }
+.wk-stats > div { background: var(--bg-subtle); padding: 10px 12px; }
+.wk-stats .n { font-size: 24px; font-weight: 650; line-height: 1.2; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.wk-stats .l { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-3); }
+.wk-bars { margin-top: 14px; }
+.wk-bars .h { margin: 0 0 6px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.wk-bar { padding: 4px 0; }
 .wk-bar .t { font-size: 12.5px; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-bar .t a { color: inherit; text-decoration: none; }
+.wk-bar .t a:hover { color: var(--brand); text-decoration: underline; }
 .wk-bar .b { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.wk-bar .b i { display: block; height: 6px; border-radius: 0 4px 4px 0; background: var(--brand); }
-.wk-bar .b .v { font-size: 12px; color: var(--text-2); }
+.wk-bar .b .track { flex: 1; height: 6px; border-radius: 3px; background: var(--fill-muted); overflow: hidden; }
+.wk-bar .b i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+.wk-bar .b .v { flex: none; min-width: 24px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ── the entry drawer ────────────────────────────────────────────────────────────────────────── */
 .wk-with-drawer { position: relative; display: flex; align-items: stretch; min-height: 100%; }
@@ -30871,16 +31583,15 @@ button.project-open-item-action:disabled {
   }
   .wk-page--activity > .wk-layout > .wk-main { container: wk-act / inline-size; }
   @container wk-act (min-width: 760px) {
-    .wk-act-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(290px, 26%, 380px);
-                    grid-template-rows: auto auto auto 1fr; align-items: start; }
-    .wk-act-cards > .wk-card { grid-column: 1 / span 2; }
-    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; border-color: var(--warning-border);
-                                      background: color-mix(in srgb, var(--warning-bg) 45%, var(--bg-raised)); }
-    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; }
-    .wk-act-cards > .wk-jobs-card { grid-column: 1 / span 2; }
-    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 2; }
-    /* Agents used the wiki, the card after Recently changed. */
-    .wk-act-cards > .wk-changed-card + .wk-card { grid-column: 3; grid-row: 1 / -1; }
+    .wk-act-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .wk-act-cards > .wk-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > :is(.wk-review-card, .wk-plan-card) .wk-rv-foot { margin-top: auto; padding-top: 12px; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 0; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 0; }
     /* Recently changed: a run per line — who, what it applied, its links, when. */
     .wk-act-cards .wk-tl li.wk-tl-run { padding: 9px 0; border-top: 1px solid var(--border-subtle); }
     .wk-act-cards .wk-tl li.wk-tl-run:first-child { border-top: 0; }
@@ -30893,13 +31604,25 @@ button.project-open-item-action:disabled {
     .wk-tl-run .wk-tl-t { grid-row: 1; }
     .wk-tl-run .wk-tl-acts { grid-column: 3; grid-row: 1; margin: 0; white-space: nowrap; }
   }
-  @container wk-act (min-width: 1400px) {
-    /* Recent decisions beside Recently changed. */
-    .wk-act-cards { grid-template-rows: auto auto 1fr; }
-    .wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }
-    /* With the server's runs, they take the row under Review and Plan, and the two cards the next one. */
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-jobs-card { grid-row: 2; }
-    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card, .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
+  @container wk-act (min-width: 1160px) {
+    /* Wide desktop: three balanced top cards (Review, Plan, Agents used the wiki), full-width Runs, then
+       Recent decisions beside Recently changed — no dead column under Usage. */
+    .wk-act-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .wk-act-cards > .wk-review-card { grid-column: 1 / span 2; grid-row: 1; }
+    .wk-act-cards > .wk-plan-card { grid-column: 3 / span 2; grid-row: 1; }
+    .wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 4; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / span 3; }
+    .wk-act-cards:not(:has(> .wk-usage-card)) > .wk-plan-card { grid-column: 4 / span 3; }
+    .wk-act-cards:not(:has(> .wk-plan-card)):not(:has(> .wk-usage-card)) > .wk-review-card { grid-column: 1 / -1; }
+    .wk-act-cards > .wk-usage-card { grid-column: 5 / span 2; grid-row: 1; align-self: stretch; }
+    .wk-act-cards > .wk-usage-card .wk-usage-body { display: block; }
+    .wk-act-cards > .wk-usage-card .wk-stats { margin-top: 8px; }
+    .wk-act-cards > .wk-usage-card .wk-bars { margin-top: 14px; }
+    .wk-act-cards > .wk-jobs-card { grid-column: 1 / -1; grid-row: 2; }
+    .wk-act-cards > .wk-decisions-card { grid-column: 1 / span 3; grid-row: 2; }
+    .wk-act-cards > .wk-changed-card { grid-column: 4 / span 3; grid-row: 2; }
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-decisions-card,
+    .wk-act-cards:has(> .wk-jobs-card) > .wk-changed-card { grid-row: 3; }
   }
 }
 
@@ -30914,6 +31637,10 @@ button.project-open-item-action:disabled {
   .wk-page > .wk-title-row { order: 0; }
   .wk-page > .wk-search { order: 2; margin-top: 12px; height: 40px; }
   .wk-page > .wk-layout, .wk-page > .wk-body { order: 3; }
+  .wk-index-head { flex-wrap: wrap; }
+  .wk-index-actions { width: 100%; margin-left: 0; }
+  .wk-index-search { flex: 1; min-width: 0; height: 36px; }
+  .wk-dir-row-when { display: none; }
   .wk-status-review { display: none; }
   .wk-maint-wide { display: none; }
   .wk-maint-narrow { display: contents; }
@@ -31348,6 +32075,9 @@ button.project-open-item-action:disabled {
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 /* The home's content line with Run now at its end. */
 .wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* There it stands beside the 32px Agent button, so it takes the Agent's box rather than a small button's. */
+:is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }
+:is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -31403,13 +32133,11 @@ button.project-open-item-action:disabled {
 .wk-home-sk .wk-pl-doc .main > .wk-sk:first-child { height: 12px; margin-top: 4px; }
 .wk-home-sk .wk-pl-doc .main > .wk-sk:nth-child(2) { margin-top: 8px; }
 
-/* Activity: the Plan card by Review, and the phone's plan banners — another space's on a desktop too, over
-   the cards, which are this space's alone (design §12.3.3) */
+/* Activity: the Plan card by Review, and the phone's plan banners (this space's alone) */
 .wk-plan-card-text { font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .wk-plan-card-link { font-size: 12.5px; color: var(--brand); text-decoration: none; }
 .wk-rv-row .wk-op.plan { font-size: 10px; }
 .wk-banner.wk-plan-banner { margin-top: 10px; }
-.wk-banner.wk-plan-banner.elsewhere { display: flex; }
 .wk-banner.wk-plan-banner.blue { border-color: var(--brand-border); background: var(--brand-tint); }
 .wk-banner.wk-plan-banner.blue .wk-dot { background: var(--brand); }
 
@@ -32180,6 +32908,9 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
+.wk-chat-corner { gap: 8px; align-items: flex-start; }
+.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
 .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {
@@ -32313,7 +33044,7 @@ button.agent-progress-agent:hover {
 .wk-chat-composer .composer-toolbar > .composer-pill,
 .wk-chat-composer .composer-toolbar > .composer-usage,
 .wk-chat-composer .composer-toolbar > .orbit-button { flex: none; }
-.wk-chat-composer .composer-toolbar > .composer-model-pill { min-width: 0; flex-shrink: 1; }
+.wk-chat-composer .composer-toolbar > :is(.composer-model-pill, .composer-machine-pill) { min-width: 0; flex-shrink: 1; }
 @container wk-chat-composer (max-width: 359px) {
   .wk-chat-composer .composer-toolbar { gap: 2px; padding: 4px 11.43px 7px; }
   .wk-chat-composer .composer-toolbar .orbit-select[data-size='small'] { padding: 0 7px; }
@@ -32395,6 +33126,280 @@ button.agent-progress-agent:hover {
 .wk-draft-result.grey > .ic, .wk-draft-result.grey > .t { color: var(--text-3); }
 .wk-draft-see { display: flex; flex-direction: column; gap: 12px; }
 .wk-draft-edit-op + .wk-draft-edit-op { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+
+/* A plan card's change laid over its version (components/WikiPlanPreview.tsx; board docs/mocks/wiki-plan-change-diff):
+   the card's counts and outline (②), Preview in wiki on the plan page (③), Keep and Drop for each change (④). */
+/* The compact card (02 ②): one target, opening the preview; its own buttons act without opening it. */
+.wk-pv-door { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+/* Hover is honest: not while the pointer is on the card's own buttons, which do not open the preview. */
+.wk-pv-door:hover:not(.previewing, :has(.wk-draft-acts .orbit-button:hover)) { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
+.wk-pv-door-b { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* While its preview is open, the card wears the preview's amber, hovered or not. */
+.wk-pv-door.previewing { border-color: var(--warning-border); box-shadow: 0 0 0 3px var(--warning-bg); }
+/* The whole card is the target, so keyboard focus rings the card, once, and not the heading inside it. */
+.wk-pv-door-b:focus-visible { outline: none; }
+.wk-pv-door:has(.wk-pv-door-b:focus-visible) { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-pv-pill { margin-left: 8px; padding: 1px 7px; border-radius: 7px; background: var(--warning-bg); color: var(--warning); font-size: 11px;
+  font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.wk-pv-door > .wk-draft-k { flex-wrap: wrap; }
+.wk-pv-door > .wk-draft-k > span { white-space: nowrap; }
+.wk-pv-door-b .wk-draft-ti { display: flex; align-items: baseline; gap: 6px; }
+.wk-pv-door-b .wk-draft-ti .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-door-b .wk-draft-ti .chev { flex: none; font-size: 11px; color: var(--text-3); }
+.wk-pv-door:hover:not(:has(.wk-draft-acts .orbit-button:hover)) .wk-draft-ti .chev,
+.wk-pv-door:hover:not(:has(.wk-draft-acts .orbit-button:hover)) .wk-pv-door-lk { color: var(--brand); }
+.wk-pv-door:hover:not(:has(.wk-draft-acts .orbit-button:hover)) .wk-pv-door-lk { text-decoration: underline; }
+.wk-pv-sum { display: block; margin: 2px 0 6px; }
+.wk-pv-map { display: block; margin-top: 2px; }
+/* A tick's shape says what happens to its section as well as its colour (board 04 ① b): added tall and solid, changed
+   half height, removed a thin line where it stood, moved hollow, kept low and grey. */
+.wk-pv-sum .ticks { display: block; min-width: 0; }
+.wk-pv-sum .tk { display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+.wk-pv-sum .tk i { flex: 1; min-width: 2px; height: 3px; border-radius: 1px; background: var(--fill-muted); box-sizing: border-box; }
+.wk-pv-sum .tk i.added { height: 10px; background: var(--success); }
+.wk-pv-sum .tk i.changed { height: 6px; background: var(--warning); }
+.wk-pv-sum .tk i.removed { flex: 0 0 3px; height: 10px; background: var(--error); }
+.wk-pv-sum .tk i.moved { height: 10px; background: none; border: 1.5px solid var(--text-3); }
+.wk-pv-docs { display: block; margin-top: 2px; }
+.wk-pv-docs > .r { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(60px, 42%); gap: 8px; align-items: center; padding: 2px 0; font-size: 12.5px; }
+.wk-pv-docs > .r > .n { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wk-pv-docs > .r > .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-1); }
+.wk-pv-docs > .r > .t > .new { color: var(--success); font-size: 11px; }
+.wk-pv-docs > .r > .w { justify-self: end; font-size: 11.5px; color: var(--text-3); }
+.wk-pv-docs > .more { display: block; padding: 2px 0 0 38px; font-size: 12px; color: var(--text-3); }
+.wk-pv-map .cap { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); }
+.wk-pv-map .cap b { margin-right: 6px; font-weight: 600; color: var(--text-2); }
+.wk-pv-why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.wk-pv-why b { margin-right: 6px; font-weight: 400; color: var(--text-3); }
+.wk-pv-door-lk { margin-left: auto; font-size: 12.5px; color: var(--brand); white-space: nowrap; }
+.wk-pv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wk-pv-chip { font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 9px; font-weight: 600; white-space: nowrap; }
+.wk-pv-chip.add { background: var(--success-bg); color: var(--success); }
+.wk-pv-chip.rem { background: var(--error-bg); color: var(--error); }
+.wk-pv-chip.chg { background: var(--warning-bg); color: var(--warning); }
+.wk-pv-chip.mv { background: var(--fill-muted); color: var(--text-2); }
+.wk-pv-chip.doc { background: none; border: 1px solid var(--border); color: var(--text-2); font-weight: 500; }
+.wk-pv-detail { display: block; margin-top: 4px; }
+.wk-pv-was { display: block; font-size: 11.5px; color: var(--text-3); }
+.wk-pv-diff { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.wk-pv-same { padding: 3px 8px; font-size: 12.5px; line-height: 1.65; color: var(--text-2); overflow-wrap: anywhere; }
+.wk-pv-fields { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; }
+.wk-pv-field { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; font-size: 12.5px; }
+.wk-pv-field > .l { color: var(--text-3); padding-top: 4px; }
+.wk-pv-list { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 4px 0; }
+.wk-pv-list > .same { color: var(--text-2); }
+.wk-pv-list > .ins { background: var(--success-bg); color: var(--success); border-radius: 3px; padding: 0 3px; }
+.wk-pv-list > .del { background: var(--error-bg); color: var(--error); border-radius: 3px; padding: 0 3px; text-decoration: line-through; }
+
+.wk-pv-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; min-height: calc(100dvh - 140px); }
+/* The bar floats at the bottom of the page, and sits there on a short one too (margin-top: auto). */
+.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto;
+  container: wk-pv-dock / inline-size; }
+.wk-pv-dock > .wk-draft-failed { margin: 0; background: var(--bg-raised); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
+.wk-pv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px;
+  /* The amber tint over the raised background: dark mode's tint is translucent, and the page scrolls under the bar. */
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  border: 1px solid var(--warning-border); border-radius: 10px; font-size: 13px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
+.wk-pv-bar > .ttl { color: var(--warning); white-space: nowrap; }
+.wk-pv-bar > .sub { color: var(--text-2); white-space: nowrap; }
+.wk-pv-bar > .sp { flex: 1; }
+.wk-pv-bar > .vbar { width: 1px; height: 22px; background: var(--warning-border); }
+.wk-pv-step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
+.wk-pv-step > * { padding: 2px 9px; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.wk-pv-step > button { border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
+.wk-pv-step > button:disabled { color: var(--text-4); cursor: default; }
+.wk-pv-step > .pv { border-right: 1px solid var(--border); }
+.wk-pv-step > .nx { border-left: 1px solid var(--border); font-weight: 600; }
+.wk-pv-step > .at { color: var(--text-1); font-variant-numeric: tabular-nums; }
+.wk-pv-step > .at > .short { display: none; }
+.wk-pv-step > button { font-size: 15px; line-height: 20px; }
+.wk-pv-bar > .wk-pv-discard { color: var(--text-2); }
+.wk-pv-more, .wk-pv-x { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0;
+  border-radius: 6px; background: none; font: inherit; font-size: 17px; color: var(--text-2); cursor: pointer; }
+.wk-pv-more:hover, .wk-pv-x:hover { background: var(--fill-muted); color: var(--text-1); }
+.wk-pv-more { display: none; }
+.wk-pv-confirm { align-self: flex-end; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-raised); box-shadow: 0 6px 24px rgba(0, 0, 0, .16); font-size: 13px; }
+.wk-pv-confirm > p { margin: 4px 0 8px; color: var(--text-2); }
+.wk-pv-confirm > .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.wk-pv-tag { display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.wk-pv-tag.kept { border: 1px solid var(--success-border); color: var(--success); background: var(--bg-raised); }
+.wk-pv-tag.dropped { background: var(--text-2); color: var(--bg-raised); }
+.wk-pv-tag.open { color: var(--text-3); font-weight: 500; }
+.wk-pv-sec > .dec, .wk-pv-fieldbox .dec { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wk-pv-sec .lk, .wk-pv-fieldbox .lk, .wk-pv-dir .lk { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--brand); cursor: pointer; }
+.wk-pv-fieldbox > .fh { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 0; font-size: 12px; color: var(--text-3); }
+.wk-pv-doc { border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 6px; background: var(--bg-raised); }
+.wk-pv-doc > .dh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wk-pv-doc > .dh > .no { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-3); }
+.wk-pv-doc > .dh > .tt { font-weight: 650; font-size: 15px; color: var(--text-1); }
+.wk-pv-doc > .dh > .sp { flex: 1; }
+.wk-pv-doc > .dh > .ct { font-size: 12px; color: var(--text-3); }
+.wk-pv-fieldbox { margin-top: 8px; border-radius: 6px; cursor: pointer; }
+.wk-pv-secs { container: wk-pv-secs / inline-size; margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.wk-pv-secs > .h { padding: 10px 0 4px; font-size: 13px; font-weight: 650; color: var(--text-1); }
+.wk-pv-secs > .h .c { font-weight: 400; color: var(--text-3); font-size: 12px; }
+.wk-pv-sec { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr) 86px 64px minmax(0, 120px) auto; gap: 10px; align-items: baseline;
+  padding: 6px 8px; border-top: 1px solid var(--border-subtle); font-size: 13px; cursor: pointer; }
+.wk-pv-sec.same, .wk-pv-sec.fold { cursor: default; }
+.wk-pv-sec > .m { font-weight: 700; text-align: center; }
+.wk-pv-sec > .n { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-3); text-align: right; white-space: nowrap; }
+.wk-pv-sec > .t { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.wk-pv-sec .cov { display: block; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-sec > .ty, .wk-pv-sec > .len { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.wk-pv-sec > .was { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-sec > .body { grid-column: 3 / -1; min-width: 0; }
+.wk-pv-sec .chg-t { margin-left: 6px; color: var(--warning); font-size: 11px; font-weight: 600; }
+.wk-pv-sec.added { background: var(--success-bg); }
+.wk-pv-sec.added > .m, .wk-pv-sec.added > .n { color: var(--success); }
+.wk-pv-sec.added > .t { font-weight: 600; }
+.wk-pv-sec.added .cov { font-weight: 400; }
+.wk-pv-sec.removed { background: var(--error-bg); }
+.wk-pv-sec.removed > .m, .wk-pv-sec.removed > .n { color: var(--error); }
+.wk-pv-sec.removed > .t, .wk-pv-sec.removed .cov { text-decoration: line-through; color: var(--error); }
+.wk-pv-sec.changed { background: var(--warning-bg); }
+.wk-pv-sec.changed > .m, .wk-pv-sec.changed > .n { color: var(--warning); }
+.wk-pv-sec.fold > .t { color: var(--text-3); font-style: italic; }
+.wk-pv-sec.cur, .wk-pv-fieldbox.cur { box-shadow: inset 3px 0 0 var(--brand), 0 0 0 2px var(--brand-border); position: relative; z-index: 1; }
+/* A section moved between the card's documents is grey with an arrow at both ends: not lost, and not new (board 04 ③). */
+.wk-pv-sec.moved { background: var(--fill-muted); }
+.wk-pv-sec.moved > .m, .wk-pv-sec.moved > .n { color: var(--text-2); }
+.wk-pv-sec.moved > .t, .wk-pv-sec.moved .cov { text-decoration: none; color: var(--text-1); font-weight: 400; }
+.wk-pv-sec.moved .cov { color: var(--text-3); }
+/* Decided: a tag says it at full contrast; a dropped change strikes its note and leaves its row muted. */
+.wk-pv-sec.dropped, .wk-pv-fieldbox.dropped { background: var(--fill-muted); }
+.wk-pv-sec.dropped > .was { text-decoration: line-through; }
+.wk-pv-sec.dropped > .m, .wk-pv-sec.dropped > .n { color: var(--text-3); }
+.wk-pv-sec.dropped > .t, .wk-pv-sec.dropped .cov { text-decoration: none; color: var(--text-2); font-weight: 400; }
+
+/* The Documents block (board 04 ④): pinned at the top of the preview, the plan's documents as the change leaves them. */
+.wk-pv-dir { position: sticky; top: 0; z-index: 2; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; max-height: 45vh; overflow: auto; }
+/* It stops short of the Agent button, which is pinned in the same corner. */
+.wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 120px; }
+.wk-pv-dir > .hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.wk-pv-dir > .hd > .sub { color: var(--text-3); font-size: 12.5px; }
+.wk-pv-dir > .hd > .sp { flex: 1; }
+.wk-pv-dir > .line { display: none; margin-top: 4px; color: var(--text-3); }
+.wk-pv-dir > .line .lk { font-size: 13px; color: var(--text-1); }
+.wk-pv-dir > .line .lk.added { color: var(--success); }
+.wk-pv-dir > .line .lk.cur { color: var(--warning); font-weight: 650; }
+.wk-pv-dir > .line .lk.dropped { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dir.collapsed > .line { display: block; }
+.wk-pv-dir.collapsed > .groups { display: none; }
+.wk-pv-dir .grp { margin-top: 8px; }
+.wk-pv-dir .ch { display: flex; align-items: center; gap: 6px; padding: 0 8px 2px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.wk-pv-dir .ch.opens { color: var(--success); }
+.wk-pv-dr { display: grid; grid-template-columns: 14px 34px minmax(0, 1fr) auto 128px 108px; gap: 8px; align-items: center;
+  padding: 4px 8px; border-radius: 6px; }
+.wk-pv-dr + .wk-pv-dr { margin-top: 2px; }
+.wk-pv-dr > .m { font-weight: 700; text-align: center; }
+.wk-pv-dr > .n { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.wk-pv-dr > .t { min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-pv-dr > .t > .was { display: block; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-dr > .note { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.wk-pv-dr > .pg { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.wk-pv-dr > .act { justify-self: end; }
+.wk-pv-dr.changed, .wk-pv-dr.added, .wk-pv-dr.moved { cursor: pointer; }
+.wk-pv-dr.changed { background: var(--warning-bg); }
+.wk-pv-dr.changed > .m { color: var(--warning); }
+.wk-pv-dr.added { background: var(--success-bg); }
+.wk-pv-dr.added > .m, .wk-pv-dr.added > .n, .wk-pv-dr.added > .t { color: var(--success); }
+.wk-pv-dr.moved { background: var(--fill-muted); }
+.wk-pv-dr.ghost > .n, .wk-pv-dr.ghost > .t { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dr.ghost > .note, .wk-pv-dr.shifted > .note, .wk-pv-dr.shifted > .n, .wk-pv-dr.shifted > .t { color: var(--text-2); }
+.wk-pv-dr.fold { grid-template-columns: 14px minmax(0, 1fr); padding-left: 50px; }
+.wk-pv-dr.fold > .t { font-size: 12px; font-style: italic; color: var(--text-3); }
+/* The document of the change outlined wears the preview's amber, not the sidebar's blue "you are here". */
+.wk-pv-dr.cur { box-shadow: inset 3px 0 0 var(--warning-solid); background: var(--warning-bg); }
+.wk-pv-dr.dropped > .n, .wk-pv-dr.dropped > .t { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dr.dropped { background: var(--fill-muted); }
+.wk-pv-gate { grid-column: 3 / -1; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--error-border); border-radius: 6px;
+  background: var(--bg-raised); font-size: 12.5px; color: var(--error); }
+.wk-pv-gate ul { margin: 4px 0 0; padding-left: 16px; }
+.wk-pv-waiting { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.wk-pv-waiting > .row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--warning-border); border-radius: 8px;
+  background: var(--bg-raised); font-size: 12.5px; }
+.wk-pv-waiting .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--warning-solid); flex: none; }
+.wk-pv-waiting .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.wk-pv-waiting .t b { color: var(--text-1); }
+.wk-pv-waiting .lk { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
+@media (max-width: 640px) {
+  /* The Documents block is its one line of numbers. */
+  .wk-pv-dir > .line { display: block; }
+  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
+  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 44px; }
+}
+/* A narrow column (a phone, or beside the chat panel) keeps a section's title and its decision. */
+@container wk-pv-secs (max-width: 620px) {
+  .wk-pv-sec { grid-template-columns: 14px 32px minmax(0, 1fr) auto; }
+  .wk-pv-sec > .ty, .wk-pv-sec > .len, .wk-pv-sec > .was { display: none; }
+}
+/* The draft directory (board 04 ⑤): the directory column lists the plan as the change leaves it, in place of its own rows. */
+.wk-toc-draft:has(> .wk-pv-tree) ~ .wk-toc-group { display: none; }
+.wk-pv-strip { display: flex; align-items: baseline; gap: 6px; margin: 10px 2px 6px; padding: 6px 9px; border: 1px solid var(--warning-border);
+  border-radius: 8px; background: var(--warning-bg); font-size: 12px; white-space: nowrap; }
+.wk-pv-strip > b { color: var(--warning); }
+.wk-pv-strip > .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.wk-toc-draft .lk { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--brand); cursor: pointer; }
+.wk-pv-tree .wk-toc-cat.opens { color: var(--success); }
+.wk-pv-tree .wk-toc-cat .wk-pv-chip { margin-left: 6px; }
+.wk-pv-tr { display: flex; align-items: baseline; gap: 6px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text-2); }
+.wk-pv-tr + .wk-pv-tr { margin-top: 2px; }
+.wk-pv-tr > .go { flex: 1; min-width: 0; display: grid; grid-template-columns: 12px 26px minmax(0, 1fr); gap: 4px; align-items: baseline; padding: 5px 0;
+  border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; text-align: left; }
+.wk-pv-tr > button.go { cursor: pointer; color: var(--text-1); }
+.wk-pv-tr > button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-pv-tr .m { font-weight: 700; text-align: center; }
+.wk-pv-tr .n { font-size: 12px; font-variant-numeric: tabular-nums; }
+.wk-pv-tr .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-pv-tr .was { display: block; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-tr > .w { flex: none; font-size: 11px; color: var(--text-2); }
+.wk-pv-tr.fold { display: block; padding: 3px 6px 3px 22px; font-size: 11.5px; font-style: italic; color: var(--text-3); }
+.wk-pv-tr.changed { background: var(--warning-bg); }
+.wk-pv-tr.changed :is(.m, .n) { color: var(--warning); }
+.wk-pv-tr.added { background: var(--success-bg); }
+.wk-pv-tr.added :is(.m, .n, .t) { color: var(--success); }
+.wk-pv-tr.moved { background: var(--fill-muted); }
+.wk-pv-tr.ghost :is(.n, .t) { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-tr.cur { box-shadow: inset 3px 0 0 var(--warning-solid); }
+.wk-pv-tr.dropped { background: var(--fill-muted); }
+.wk-pv-tr.dropped :is(.m, .n, .t) { color: var(--text-3); }
+.wk-pv-tr.dropped :is(.n, .t) { text-decoration: line-through; }
+/* A new document's Drop takes the place of its "new" under the pointer or the focus, and always shows on a touch screen. */
+@media (hover: hover) {
+  .wk-pv-tr:not(:hover, :focus-within) > .drop { display: none; }
+  .wk-pv-tr:is(:hover, :focus-within):has(> .drop) > .w { display: none; }
+}
+/* With the documents in the column, the block above the preview is its heading alone. A chat docked over the column, and
+   a window too narrow for one, have the block. */
+@media (min-width: 961px) {
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir { position: static; padding: 6px 0; border-color: transparent; background: none; box-shadow: none; }
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir > :is(.line, .groups),
+  .wk-chat-host:not(.is-fold) .wk-pv-page.treed > .wk-pv-dir > .hd > .lk { display: none; }
+}
+/* The bar keeps to one row by its own width, which the sidebar and the chat panel take from: the title goes first, then
+   Discard draft moves under ⋯, then the stepper shortens. */
+@container wk-pv-dock (max-width: 1040px) {
+  .wk-pv-bar > .ttl { display: none; }
+}
+@container wk-pv-dock (max-width: 880px) {
+  .wk-pv-bar > .wk-pv-more { display: inline-flex; order: 11; }
+  .wk-pv-bar > .wk-pv-x { order: 12; }
+  .wk-pv-bar > .wk-pv-discard { display: none; order: 13; flex-basis: 100%; }
+  .wk-pv-bar.menu > .wk-pv-discard { display: inline-flex; }
+}
+@container wk-pv-dock (max-width: 780px) {
+  .wk-pv-bar > .vbar, .wk-pv-step > .at > .long { display: none; }
+  .wk-pv-step > .at > .short { display: inline; }
+}
+/* Two rows on a phone, or as narrow beside the chat panel (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
+@container wk-pv-dock (max-width: 680px) {
+  .wk-pv-bar > .sp { display: none; }
+  .wk-pv-bar > .sub { flex: 1; min-width: 0; white-space: normal; }
+  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1 1 calc(100% - 90px); }
+}
 
 /* See changes (components/WikiSeeChanges.tsx): a section's write sentence by sentence — removed struck through, added
    shaded — under why and when it was written (board 42 ③, board 36 ⑥). */
@@ -32533,6 +33538,39 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-land-action {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-done-land-action:hover:not(:disabled) { background: var(--surface-2); }
+.project-done-land-action:disabled { opacity: 0.55; cursor: default; }
+.project-done-land-go { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.project-done-not-yet-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.card-action--override {
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--warning-text, var(--text-1));
+}
+.card-action--override:hover:not(:disabled) { background: var(--warning-bg); }
 /* Admin → Email (AdminEmailPage, docs/welcome-email-design.md §3.1): the unreadable-key alert, failed counts and
    the last week's failures. */
 .admin-email-result {
@@ -33930,16 +34968,16 @@ td > .routing-report-tier + .model-routing-flag {
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }

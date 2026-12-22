@@ -56,7 +56,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
     func testTheWorkspaceAndFolderListsDrawTheGroupingResult() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let listing = try slice(agents, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
-        for part in ["SessionProjectGrouping.listing(shownSessions,",
+        for part in ["if let paged = inputs.pagedListing(",
+                     "SessionProjectGrouping.listing(shownSessions,",
                      "let shownSessions = inputs.shownSessions",
                      "projects: inputs.projects, view: inputs.view,",
                      "byTag: inputs.byTag, searching: inputs.searching,",
@@ -105,12 +106,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let folderListing = try slice(page, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
+        XCTAssertTrue(folderListing.contains("if let paged = inputs.pagedListing("), "the folder's own pages, when it has them")
         XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.shownSessions,"))
         XCTAssertTrue(folderListing.contains("folderID: inputs.folderID"))
         XCTAssertTrue(folderListing.contains("searching: inputs.searching"))
         XCTAssertTrue(folderListing.contains("workspaceID: inputs.workspaceID,"))
         let pageInputs = try slice(page, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["sessions: app.agents?.agentSessions ?? [],", "folderID: address.folderID,",
+        for part in ["sessions: app.agents?.agentSessions ?? [],", "pages: app.agents?.pages(listScope(view)),",
+                     "folderID: address.folderID,",
                      "searching: isSearching,", "watches: app.watches?.summaries ?? [:],"] {
             XCTAssertTrue(pageInputs.contains(part), "the folder page's grouping inputs carry `\(part)`")
         }
@@ -192,27 +195,34 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let workspaceMove = try slice(agents, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(workspaceMove.contains("agents.agent(s.agent?.id ?? s.agentId ?? agent.id)"))
-        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions)"))
+        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,"))
         let folder = code(try appSource("Views/SessionFolderPage.swift"))
         let folderMove = try slice(folder, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(folderMove.contains("app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID)"))
-        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [])"))
+        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],"))
+        XCTAssertTrue(folderMove.contains(
+            "folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)"))
     }
 
     /// Owner 2026-11-14: the waiting member's conversation opens at the top of its card. The model
     /// points the console at the card before the frame goes up; the console spends that once the
-    /// card is read; the transcript places the card's top under the bar, off the live tail. Every
-    /// other way into a conversation keeps its bottom pin.
+    /// card is read; the transcript places the card's top under the bar, off the live tail. So does a
+    /// row of the project's page that needs you, the coordinator's included. Every other way into a
+    /// conversation keeps its bottom pin.
     func testTheWaitingMemberOpensAtTheTopOfItsCard() throws {
         let app = code(try appSource("AppModel.swift"))
         let open = try slice(app, from: "func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {",
                              to: "\n    }")
-        XCTAssertTrue(open.contains(".focusWaitingCard()"))
+        XCTAssertTrue(open.contains("focusWaitingCard(in: session)"))
         XCTAssertTrue(open.contains("if !push { openProjectSessions(project) }"),
                       "a column shell shows the project's page beside the member")
         XCTAssertTrue(open.contains("openProjectMember(session, push: push)"))
         XCTAssertEqual(app.components(separatedBy: ".focusWaitingCard()").count - 1, 1,
-                       "only the project row's waiting tap lands on the card")
+                       "one door, for the project row's waiting tap and the project page's rows that need you")
+        let member = try slice(code(try appSource("Views/SessionProjectPage.swift")),
+                               from: "private func openMember(_ session: Session) {", to: "\n    }")
+        XCTAssertTrue(member.contains("if (session.pendingApprovals ?? 0) > 0 || session.waitingKind != nil { app.focusWaitingCard(in: session) }"),
+                      "a member that is not waiting on you keeps its bottom pin")
 
         let console = code(try appSource("ConsoleModel.swift"))
         let follow = try slice(console, from: "private func followPendingWaitingCard() {", to: "\n    }")
@@ -221,7 +231,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(follow.contains("decisionCards: decisionCards,"))
         XCTAssertTrue(follow.contains("conversationCreatedAt: conversationCreatedAt)"),
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
-        XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
+        XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows)"))
         XCTAssertTrue(follow.contains("cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)"))
         let publish = try slice(console, from: "private func publishStateNow(deltaOnly: Bool = false) {", to: "\n    }")
         XCTAssertTrue(publish.contains("followPendingWaitingCard()"), "an approval read lands on its card")

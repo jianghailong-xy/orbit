@@ -749,6 +749,7 @@ test('the settings door asks no provider, and dailyRunLimit is 8, within 1 to 48
 test('the circuit breaker counts a whole maintenance run: its changesets stop at 10% of what it began with', { skip }, async () => {
   const h = await boot();
   const s = await maintainedSpace(h, 'breaker');
+  expectStatus(await call(h, { bearer: s.owner.bearer }, 'PATCH', `/wiki/spaces/${s.spaceId}`, { reviewMode: 'tiered' }), 200, 'the owner sets Tiered');
   const { position_at: started } = await cursorRow(h, s);
   await activeEntries(h, s, WIKI_REVIEW_RULES.breakerMinActiveEntries);
   const sessions = await settledSessions(h, s, WIKI_MAINTENANCE_RULES.backlogThreshold);
@@ -820,6 +821,7 @@ test('the circuit breaker counts a whole maintenance run: its changesets stop at
 
   // Below a hundred active entries there is no breaker: a space's first batch goes in whole.
   const young = await maintainedSpace(h, 'young');
+  expectStatus(await call(h, { bearer: young.owner.bearer }, 'PATCH', `/wiki/spaces/${young.spaceId}`, { reviewMode: 'tiered' }), 200, 'the owner sets Tiered');
   await activeEntries(h, young, WIKI_REVIEW_RULES.breakerMinActiveEntries - 1);
   const youngSessions = await settledSessions(h, young, WIKI_MAINTENANCE_RULES.backlogThreshold);
   const youngCite = await turn(h, youngSessions[0]!, 'a record');
@@ -1014,7 +1016,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
     assert.equal((await entryRow(alone!.entryId)).trust, 'auto');
     assert.equal((await entryRow(tainted.entryId)).trust, 'unreviewed', 'what rests on the web is never pushed on a verdict');
     const op = await opRow(alone!.opId);
-    assert.equal(op.decision, 'auto_applied');
+    assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied: ${op.decision}`);
     assert.equal(op.verificationModel, 'qwen3.8-27b-fp8');
     assert.equal(op.verificationEvidence, 'readable');
   });
@@ -1193,7 +1195,7 @@ async function plannedSpace(h: Harness, name: string): Promise<PlannedSpace> {
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);
   expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId }), 200, 'the owner binds the workspace');
-  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { maintenance: { enabled: true, workspaceId } });
+  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { reviewMode: 'tiered', maintenance: { enabled: true, workspaceId } });
   expectStatus(on, 200, 'the owner turns maintenance on');
   const s: Space = { owner, machine, spaceId, workspaceId };
   await h.sql.query(`INSERT INTO "wiki_topic"("id","space_id","owner_id","slug","title") VALUES ($1,$2,$3,'plans','Plans')`, [randomUUID(), spaceId, owner.id]);

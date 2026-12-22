@@ -134,7 +134,7 @@ func TestClaudeSpawnResumesAReclaimedSessionWithHistory(t *testing.T) {
 // shape instead — one such correction, and it must sit under the rebuild call it answers. An
 // inlined claim rule is spelled neither way and is still caught.
 func TestBothFirstSpawnSitesShareOneRule(t *testing.T) {
-	source, err := os.ReadFile("session.go")
+	source, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatal(err)
 	}

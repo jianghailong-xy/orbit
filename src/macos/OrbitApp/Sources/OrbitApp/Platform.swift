@@ -553,9 +553,6 @@ private struct WebWindowChromeModifier: ViewModifier {
                     }
                 }
             }
-            // A page's own toolbar items (Tasks, Wiki, a session folder…) keep the toolbar attached even without
-            // the spacer, so in fullscreen hide the whole window toolbar: no toolbar, no white strip.
-            .toolbar(suppressUnifiedToolbar ? .hidden : .automatic, for: .windowToolbar)
             .modifier(WindowToolbarHidden())
             .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
@@ -623,6 +620,8 @@ private struct WebWindowChrome: NSViewRepresentable {
         private var lastReportedFullScreen: Bool?
         private var lastReportedToolbarSuppression: Bool?
         private var enteringFullScreen = false
+        /// The toolbar hidden for fullscreen, so leaving fullscreen shows that one again and no other.
+        private weak var hiddenToolbar: NSToolbar?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -683,7 +682,23 @@ private struct WebWindowChrome: NSViewRepresentable {
                     window.toolbar?.showsBaselineSeparator = false
                 }
             }
+            setToolbarHidden(fullScreen, in: window)
             reportToolbarSuppression(fullScreen, synchronous: synchronousReport)
+        }
+
+        /// A page's own toolbar items keep the toolbar attached after the spacer is gone, and fullscreen would pin it as
+        /// a white strip. Hide the `NSToolbar` itself, leaving SwiftUI to own which toolbar the window has. SwiftUI's
+        /// `.toolbar(.hidden, for: .windowToolbar)` is no substitute: it hides the titlebar's views, keeps the toolbar
+        /// visible (so the strip stays), and shows again a toolbar hidden here.
+        private func setToolbarHidden(_ hidden: Bool, in window: NSWindow) {
+            if hidden {
+                guard let toolbar = window.toolbar, toolbar.isVisible else { return }
+                toolbar.isVisible = false
+                hiddenToolbar = toolbar
+            } else {
+                hiddenToolbar?.isVisible = true
+                hiddenToolbar = nil
+            }
         }
 
         private func reportToolbarSuppression(_ suppressed: Bool, synchronous: Bool) {
@@ -744,6 +759,14 @@ private struct WebWindowChrome: NSViewRepresentable {
                             guard let window else { return }
                             self?.positionTrafficLights(in: window)
                         }
+                    }
+                },
+                // A page opened while in fullscreen can bring a new toolbar; hide it once SwiftUI has attached it.
+                nc.addObserver(forName: NSToolbar.willAddItemNotification, object: nil, queue: .main) { [weak self, weak window] _ in
+                    DispatchQueue.main.async {
+                        guard let self, let window,
+                              self.enteringFullScreen || window.styleMask.contains(.fullScreen) else { return }
+                        self.setToolbarHidden(true, in: window)
                     }
                 },
                 nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in

@@ -1,6 +1,6 @@
 import type { SessionTurnPlacement, TurnTranslation } from '@orbit/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionReach } from './sessionReach';
 import {
   type ActiveSessionTurn,
@@ -56,6 +56,7 @@ import { firstPaintSlice } from './transcriptPaint';
 import { loadTranscript, saveTranscript, type TranscriptSnapshot } from './transcriptStore';
 import { foldTranslationEvent } from './translation';
 import { turnPlacementOf } from './turnPlacement';
+import { STRIPS_KEEP_MS } from './useStripsHeld';
 import { useControlPlaneLive } from './useControlPlane';
 
 export interface RunEvent {
@@ -187,6 +188,7 @@ export const sessionBackgroundQuery = (sessionId: string) =>
     // only a reconnect's catch-up does.
     meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
     queryFn: () => getBackgroundShells(sessionId),
+    gcTime: STRIPS_KEEP_MS,
   });
 
 interface TranscriptCacheEntry {
@@ -370,6 +372,12 @@ export function useSessionStream({
   // session effect would say so a render later. Starting there means no render reads "loaded" early
   // (the boot splash waits on it, see reportChatOnScreen).
   const [seeding, setSeeding] = useState(() => !!selectedId && !landingSession);
+  // True from the moment a session with no cached transcript is selected until its first window is
+  // final: its tail page drawn whole (the rows firstPaintSlice held back included), or its stored
+  // copy drawn and caught up with what happened since. Until then the rows on screen may still be
+  // swapped — a stale stored window appended to or replaced outright — which is what the cold-open
+  // reveal hold (useRevealHeld) waits out.
+  const [settling, setSettling] = useState(() => !!selectedId && !landingSession);
   // Re-opens the transcript SSE after a `final` event paused it and the session was
   // resumed in place (set by the SSE effect, called by the liveness watcher below).
   const resumeStreamRef = useRef<(() => void) | null>(null);
@@ -578,7 +586,11 @@ export function useSessionStream({
   }, [thinkStartedAt]);
 
   // Subscribe to the session's event stream; reset only when the selection changes.
-  useEffect(() => {
+  // A layout effect so its reset lands before the browser paints: the render that switched
+  // `selectedId` still holds the last session's events (scoped away to nothing) and its settled
+  // `seeding`, and as a passive effect that frame was painted — an empty pane flashing between
+  // the old transcript and the new one, or its skeleton.
+  useLayoutEffect(() => {
     setEventsSessionId(selectedId);
     setQueuedSessionId(selectedId);
     // Keep API-accepted turns across navigation. Rendering is session-scoped above, the list is
@@ -618,6 +630,7 @@ export function useSessionStream({
       hasMoreOlderRef.current = false;
       followedRecordRef.current = null;
       setSeeding(false);
+      setSettling(false);
       return;
     }
     const isSeq = (s: unknown): s is number =>
@@ -643,7 +656,10 @@ export function useSessionStream({
     accRef.current = cached;
     setEvents(cached);
     setSeeding(cached.length === 0); // nothing to paint yet — show the skeleton, not a blank pane
-    setServerBgShells([]); // clear the previous session's list until the fetch below repopulates it
+    setSettling(cached.length === 0);
+    // This session's held list, not the previous one's, until the fetch below answers: its row is drawn
+    // at once on a return.
+    setServerBgShells(qc.getQueryData(sessionBackgroundQuery(selectedId).queryKey) ?? []);
     seen.current = new Set(cached.map((e) => e.seq).filter(isSeq));
     oldestSeqRef.current = entry ? entry.oldestSeq : null;
     hasMoreOlderRef.current = entry ? entry.hasMoreOlder : false;
@@ -798,6 +814,14 @@ export function useSessionStream({
     const seedAbort = new AbortController();
     // Pending release of the events the first paint held back (see firstPaintSlice).
     let paintRest: ReturnType<typeof setTimeout> | undefined;
+    // The seed has resolved while that release was still pending: the release is what settles it.
+    let settleAfterRest = false;
+    const releaseRest = (): void => {
+      paintRest = undefined;
+      if (closed) return;
+      setEvents(accRef.current);
+      if (settleAfterRest) setSettling(false);
+    };
     const stop = (): void => {
       closed = true;
       if (retry) clearTimeout(retry);
@@ -1370,9 +1394,7 @@ export function useSessionStream({
         // Into L1 too, so switching away and back in this page load is synchronous again.
         cache.set(selectedId, stored);
         if (deferred) {
-          paintRest = setTimeout(() => {
-            if (!closed) setEvents(accRef.current);
-          }, 0);
+          paintRest = setTimeout(releaseRest, 0);
         }
         await catchUp();
         return;
@@ -1405,9 +1427,7 @@ export function useSessionStream({
           if (deferred) {
             // A macrotask, not rAF: rAF callbacks run BEFORE the paint they're queued for,
             // which would merge the two renders and defeat the split.
-            paintRest = setTimeout(() => {
-              if (!closed) setEvents(accRef.current);
-            }, 0);
+            paintRest = setTimeout(releaseRest, 0);
           }
           return;
         } catch {
@@ -1443,6 +1463,12 @@ export function useSessionStream({
       : cached.length === 0
         ? seedTail()
         : catchUp();
+    const seeded = (): void => {
+      if (closed) return;
+      if (paintRest) settleAfterRest = true;
+      else setSettling(false);
+    };
+    void seed.then(seeded, seeded);
     // Debounce the rest of the network work: scrubbing the list with the arrow keys shouldn't
     // open (and tear down) a connection — nor re-fetch approvals/queued turns — for each
     // session skipped past. The cached transcript above is already on screen meanwhile.
@@ -1469,6 +1495,9 @@ export function useSessionStream({
           })
           .catch(() => undefined);
       };
+      // Not after the seed: the conversation is shown with the strips above the composer (useStripsHeld),
+      // this one's row among them. The seed has had SWITCH_DEBOUNCE_MS to itself by now.
+      loadBackgroundShells();
       // Open the stream once the seed above has established the resume point, so the SSE
       // streams only what's newer than the page (no full-history replay). The seed started at
       // t=0 and this block at t=SWITCH_DEBOUNCE_MS, so on a cache hit — or a seed that already
@@ -1482,11 +1511,6 @@ export function useSessionStream({
         // No stream is opening to read the cards (a window opened at a record, a hidden tab): read
         // them here, once.
         if (!es && !approvalsAsked) refreshApprovals();
-        // Last, deliberately: the tray it feeds sits below the fold and nothing else waits on it,
-        // whereas the scan behind it is the most expensive read on this path. Issuing it here
-        // rather than alongside the seed keeps it from competing for the connection — and, on the
-        // server, the event loop — with the one request the transcript is actually waiting for.
-        loadBackgroundShells();
       })();
     }, SWITCH_DEBOUNCE_MS);
     document.addEventListener('visibilitychange', onVisibility);
@@ -1560,6 +1584,7 @@ export function useSessionStream({
     transcriptEvents,
     visibleQueuedTurns,
     seeding,
+    settling,
     detached,
     loadingOlder,
     loadingNewer,

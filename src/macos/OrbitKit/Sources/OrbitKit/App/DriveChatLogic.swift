@@ -25,11 +25,11 @@ public enum DriveChatCopy {
     public static func folderLabel(_ name: String) -> String { "Folder · \(name)" }
 
     /// The web's grey line under the box (board drive-chat 03 ② ④, `driveChatScope`): what a message carries, as
-    /// `In all of Drive`, `In Scans`, `In Scans · 3 files selected`; nil until the folder is read and nothing is selected.
+    /// `In Scans`, `In Scans · 3 files selected`; the top level names no folder, so nil there when nothing is selected.
     public static func scope(folderName: String?, topLevel: Bool, selected n: Int) -> String? {
         let picked = n == 0 ? nil : "\(n) \(n == 1 ? "file" : "files") selected"
-        guard let folderName else { return picked }
-        let place = topLevel ? "In all of Drive" : "In \(folderName)"
+        guard let folderName, !topLevel else { return picked }
+        let place = "In \(folderName)"
         return picked.map { "\(place) · \($0)" } ?? place
     }
 

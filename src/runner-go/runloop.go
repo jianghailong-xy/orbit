@@ -1476,14 +1476,21 @@ func prepareLocalSupervisorTakeover(
 	// that linearized first must finish before setupWorktree/takeover begins.
 	operationDone, endTakeover := pool.beginWorktreeTakeover(job.SessionID)
 	var done <-chan struct{}
+	var starting <-chan struct{}
 	if strings.EqualFold(job.LeaseOwner, processOwner) {
 		// Normally this is a warm reuse. If a heartbeat already began detaching
 		// the advertised epoch, however, join that cleanup instead of reviving it.
 		done, _ = pool.detachingDone(job.SessionID)
+		if job.startCtx == nil {
+			starting, _ = pool.startingDone(job.SessionID)
+		}
 	} else {
 		done, _ = pool.detachForTakeover(job.SessionID)
+		if job.startCtx == nil {
+			starting, _ = pool.cancelStarting(job.SessionID)
+		}
 	}
-	for _, barrier := range []<-chan struct{}{operationDone, done} {
+	for _, barrier := range []<-chan struct{}{operationDone, done, starting} {
 		if barrier == nil {
 			continue
 		}
@@ -2493,6 +2500,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				agentDirs.trigger(resp.AgentDirs)
 				// Where an owner-request secret file may not go (secret_path.go).
 				setSecretWorkspaceDirs(resp.AgentDirs)
+				// The folders a guide workspace check may look at (guide_probe.go).
+				setGuideWorkspaces(resp.AgentDirs)
 			}
 			// Owner-request secrets: fetch what is newly listed and remove what is not. Off this goroutine, which
 			// the fetches must not hold up; one reconcile runs at a time, in the order the answers came.
@@ -2552,6 +2561,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				if snapshot, ok := supervisors[id]; ok && snapshot.cancel != nil {
 					snapshot.cancel()
 				}
+				pool.cancelStarting(id)
 			}
 			// Needed sessions this process does not supervise (session_attach.go): the claim loop attaches them, where
 			// every reconciliation runs. A name not kept yet makes its claim gate due, so that loop comes round now,
@@ -3099,6 +3109,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
 			// the reason the history scan is.
 			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
+			// Collect the checks someone asked for in the guide's panel (guide_probe.go), off this goroutine too.
+			startGuideProbe(resp.GuideProbeRequest, &heartbeatOps, guideProbeSources{
+				logLines:   guideLog.snapshot,
+				engines:    engineHealth.snapshotNow,
+				workspaces: knownGuideWorkspaces,
+				look:       lookAtGuideWorkspace,
+				names:      guideMachineNames,
+			}, t.guideProbeResult)
 		}
 		// A managed instance beats before it claims anything: as soon as the engine probe has answered,
 		// rather than at the first tick, so that the control plane sees it online, with its engines,
@@ -3181,6 +3199,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// A cold supervisor may stand on a checkout that is not on disk (setupSupervisorCheckout, or
 			// the sweep took it since): it comes back before the supervisor wakes in it.
 			restoreAbsentCheckout(pool, job)
+			if err := job.checkoutContext().Err(); err != nil {
+				logln("session", job.SessionID, "— checkout restore aborted:", err)
+				return
+			}
 			if _, ok := pool.activatePrepared(job, stageCredential); ok {
 				return // warm reuse, or wake a cold supervisor for transparent resume
 			}
@@ -3219,8 +3241,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			execDir = prepareDriveChatDir(job, sessionExecDir(job.WorkDir))
 		} else {
 			execDir = pool.setupSupervisorCheckout(job, sessionExecDir(job.WorkDir), initiallyActive)
+			if err := job.checkoutContext().Err(); err != nil {
+				logln("session", job.SessionID, "— checkout setup aborted:", err)
+				return
+			}
 			settleSessionCheckout(job, execDir)
 			reportSessionCheckout(&runnerAgents, repoHealth, beatNow, job.AgentID, job.WorkDir)
+		}
+		if err := job.checkoutContext().Err(); err != nil {
+			logln("session", job.SessionID, "— start aborted:", err)
+			return
 		}
 		jobCtx, cancel := context.WithCancel(context.Background())
 		s, added := pool.register(job, cancel, initiallyActive)
@@ -3472,11 +3502,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		pool.endUnclaimedHostlessJobs()
 	}
 	sweepWorktrees := func() {
+		now := time.Now()
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 		gcWorktrees(t, pool, pressure)
-		gcRemoteSubagentConversations(time.Now(), pressure)
+		gcRemoteSubagentConversations(now, pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
 		gcSubagentRuns(t, pool)
+		gcUploads(t, pool.ids())
+		gcEndedRuns(t, pool, now)
+		gcClaudeAccountProjects(t, pool, now)
 	}
 	if worktreeGC.due(time.Now()) {
 		gcUploads(t, pool.ids())
@@ -3809,12 +3843,33 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			continue
 		}
 		// The takeover answered without an error: this process holds the lease.
+		// Warm/cold supervisors whose checkout is already on disk activate synchronously in microseconds;
+		// creating or restoring a checkout runs on its own goroutine so one slow clone never blocks the
+		// claim loop (and can be cancelled mid-clone if the session is cancelled or loses its lease).
 		if reclaimStatusOpen(status, true) {
-			startSession(job, reclaimInitiallyActive(status))
+			initiallyActive := reclaimInitiallyActive(status)
+			if pool.canStartSynchronously(job.SessionID) {
+				startSession(job, initiallyActive)
+				endTakeover()
+				// The claimed session holds its slot now (or never needed one): the hold has done its work.
+				pool.claimAnswered(personHold)
+			} else {
+				startCtx, startCancel := context.WithCancel(loopCtx)
+				job.startCtx = startCtx
+				finishStarting := pool.beginStarting(job.SessionID, initiallyActive, startCancel)
+				pool.claimAnswered(personHold)
+				go func(j *ClaimedSession, active bool, finish, end func(), cancel context.CancelFunc) {
+					defer cancel()
+					defer end()
+					defer finish()
+					startSession(j, active)
+				}(job, initiallyActive, finishStarting, endTakeover, startCancel)
+			}
+		} else {
+			endTakeover()
+			// The claimed session holds its slot now (or never needed one): the hold has done its work.
+			pool.claimAnswered(personHold)
 		}
-		endTakeover()
-		// The claimed session holds its slot now (or never needed one): the hold has done its work.
-		pool.claimAnswered(personHold)
 	}
 
 	// The sweep stops after the checkout it is on, which is waited for below: killed halfway, that would be left half
@@ -3934,8 +3989,11 @@ func artifactRequestRoots(sessionID string) []string {
 }
 
 func logln(args ...interface{}) {
-	fmt.Print("[orbit-runner ", nowISO(), "] ")
+	stamp := nowISO()
+	fmt.Print("[orbit-runner ", stamp, "] ")
 	fmt.Println(args...)
+	// The newest lines, for the guide's log check (guide_probe.go), which reads them from here and opens no file.
+	guideLog.add(stamp + " " + strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
 }
 
 func nowISO() string {
@@ -3955,6 +4013,7 @@ func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSuperviso
 			continue
 		}
 		released[id] = true
+		pool.cancelStarting(id)
 		if snapshot, ok := supervisors[id]; ok {
 			if _, detached := pool.detachExpectedForRelease(snapshot.supervisor); detached {
 				logln("detaching supervisor after its session was released for a replacement run:", id)
@@ -3965,6 +4024,7 @@ func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSuperviso
 		if released[id] {
 			continue
 		}
+		pool.cancelStarting(id)
 		if snapshot, ok := supervisors[id]; ok {
 			if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
 				logln("detaching supervisor after lease ownership changed:", id)

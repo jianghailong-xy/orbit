@@ -1,7 +1,7 @@
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { API } from 'typescript/unstable/sync';
-import * as ast from 'typescript/unstable/ast';
+import { API } from 'typescript/sync';
+import * as ast from 'typescript/ast';
 import { expect, it } from 'vitest';
 
 const webRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -16,9 +16,9 @@ it('keeps Base UI inside Orbit components and fixtures private', () => {
   const violations: { file: string; specifier: string; reason: string }[] = [];
   let importCount = 0;
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [resolve(webRoot, 'tsconfig.json')] });
+    const snapshot = api.createSnapshot({ openProjects: [resolve(webRoot, 'tsconfig.json')] });
     const project = snapshot.getProjects()[0];
-    for (const file of project.rootFiles) {
+    for (const file of project.program.getRootFileNames()) {
       if (!inside(file, sourceRoot) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) continue;
       const source = project.program.getSourceFile(file)!;
       const visit = (node: ast.Node): void => {

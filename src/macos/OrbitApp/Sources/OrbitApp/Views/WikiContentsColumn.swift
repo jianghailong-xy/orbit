@@ -42,7 +42,7 @@ struct WikiContentsColumn: View {
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
                                          macColumn: true, activityLit: model.nav.wikiActivityOnTop,
                                          activityAlarm: activityAlarm(wiki), activityAlarmHelp: activityAlarmHelp(wiki),
-                                         activityWaiting: wiki.waiting, activeDocSection: wiki.activeDocSection,
+                                         activityWaiting: wiki.currentSpaceWaiting, activeDocSection: wiki.activeDocSection,
                                          openActivity: { open(.wikiActivity) },
                                          pick: select)
                     }
@@ -82,7 +82,7 @@ struct WikiContentsColumn: View {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
-                                         macColumn: isMac, activityWaiting: wiki.waiting, openActivity: { open(.wikiActivity) },
+                                         macColumn: isMac, activityWaiting: wiki.currentSpaceWaiting, openActivity: { open(.wikiActivity) },
                                          pick: select)
                     }
                 }

@@ -118,6 +118,10 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// is being asked about (§3.6). The candidate is the address because a new one is a new
         /// question: the tasks it carries and the tree it was checked on are both different.
         case promotionApproval(promotionID: String)
+        /// The landing candidate waiting on the owner's Merge, when no `landing_submit_candidate` call in
+        /// the loaded window draws its card: submitted from the CLI, or on an older page (web's
+        /// `unanchoredLiveCandidate`).
+        case landingCandidate(projectID: String, candidateID: String)
         /// A merge this project has already MADE, drawn where it happened (§3.6) — the record the
         /// conversation it was made in is left with, which is not the candidate on offer above
         /// (`PromotionCards.receipts`).
@@ -273,6 +277,7 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         // The two owner cards, in the web's own DOM spelling (`question-<itemId>`), because the bar
         // above the transcript and the push that opens it both point at these by id.
         case .promotionApproval(let promotionID): return "promotion-\(promotionID)"
+        case .landingCandidate(_, let candidateID): return "landing-\(PublicID.storageKey(candidateID))"
         // The web receipt's element id, `promotion-receipt-${promotion.promotionId}` — beside the
         // live card's id rather than equal to it: for one merge both rows can be on screen at once
         // while the card is being let go of, and a duplicate id costs the List its diff.
@@ -460,7 +465,7 @@ public enum DeliveryAnchor {
              .startProject, .projectDone, .projectNotDone, .criteriaChange,
              .acceptanceConfirmationReceipt,
              .evidenceDecision, .ownerDecisionReceipt, .evidenceDecisionReceipt,
-             .promotionApproval, .promotionReceipt, .coordinatorQuestion,
+             .promotionApproval, .landingCandidate, .promotionReceipt, .coordinatorQuestion,
              .coordinatorQuestionRecord, .escalatedItem, .fusePause, .ownerRequest, .crossingBatch,
              .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport,
              .permissionModeLine:
@@ -618,6 +623,8 @@ public enum TranscriptRows {
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
+                             undeliveredRetry: UserBubble? = nil,
+                             replacedAcceptedID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
@@ -742,7 +749,14 @@ public enum TranscriptRows {
             }
         }
 
-        for item in state.items {
+        let undeliveredInsertAt = undeliveredRetry != nil ? UndeliveredRetry.insertionIndex(in: state) : nil
+        var emittedUndelivered = false
+        for (index, item) in state.items.enumerated() {
+            if let undeliveredRetry, index == undeliveredInsertAt {
+                flushSteps()
+                rows.append(.item(.user(undeliveredRetry)))
+                emittedUndelivered = true
+            }
             // An AskUserQuestion / ExitPlanMode tool card duplicates the live interactive approval
             // rendered below while the prompt still awaits an answer — show only the interactive
             // card until it resolves, after which this one is the historical record (web parity:
@@ -817,13 +831,17 @@ public enum TranscriptRows {
             }
         }
         flushSteps()
+        if let undeliveredRetry, !emittedUndelivered {
+            rows.append(.item(.user(undeliveredRetry)))
+        }
         // The accepted head waiting on its echo, drawn where that echo will land — after every item —
         // and as the transcript draws a user turn, so with no Cancel: the runner has it. Its row
         // carries the id the echo takes over (`appendUser`), so the echo replaces it in place rather
         // than removing one row and inserting another (web parity: `acceptedUserTurnEvent`, appended
         // after the last event).
         if !state.accepted.isEmpty {
-            for bubble in state.accepted {
+            // The failed message's own head gives way to its undelivered bubble (`UndeliveredRetry`).
+            for bubble in state.accepted where bubble.id != replacedAcceptedID {
                 let subagent = SubagentFinishedText.parse(bubble.note)
                 guard !SubagentCardEnd.drawsNothing(bubble, queued: true),
                       !SubagentCardEnd.drawsNothing(bubble, delivered: subagent),
