@@ -162,7 +162,8 @@ final class OwnerAnswerTests: XCTestCase {
 
     private func rows(_ state: TranscriptState, records: [ProjectClosedQuestion]) -> [String] {
         let cards = records.map {
-            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0), placement: .at($0.resolvedAt))
+            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0),
+                                  placement: .afterSeq(.seq(1), at: $0.resolvedAt))
         }
         return TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                     showWorkingIndicator: false, decisionCards: cards).map(\.id)

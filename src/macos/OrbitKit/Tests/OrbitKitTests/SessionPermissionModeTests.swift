@@ -117,10 +117,13 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(lines.map(\.mode), ["Default", "Auto"])
         XCTAssertEqual(lines.map(\.before), ["Mode set to ", "Mode set back to "])
 
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq(1), at: $0.at))
+        }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
-                                        pending: false, queued: false))]
+                                        pending: false, queued: false, seq: 1))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
         XCTAssertEqual(rows.map(\.id), ["message", cards[0].id, cards[1].id, "transcript-bottom"])
@@ -224,7 +227,8 @@ final class SessionPermissionModeTests: XCTestCase {
     func testRefusalCardIsARecordPlacedAtTheRunnersReport() throws {
         let refusal = try XCTUnwrap(PermissionModeRefusal(event: refusalEvent()))
         let line = try XCTUnwrap(PermissionModeLine.lines([], facts: opus, actual: "default", refusals: [refusal]).first)
-        let card = DeliveredDecisionCard(kind: .permissionModeLine(line), placement: .at(line.at))
+        let card = DeliveredDecisionCard(kind: .permissionModeLine(line),
+                                         placement: .afterSeq(.seq(7), at: line.at))
         XCTAssertTrue(card.kind.isRecord)
         XCTAssertEqual(card.id, "permission-mode-refused-7")
     }
@@ -314,10 +318,13 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(Set(changes.map(\.rowID)).count, 4)
         let lines = PermissionModeLine.lines(changes, facts: opus, actual: "auto")
         XCTAssertEqual(lines.map(\.id), changes.map(\.rowID))
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq(1), at: $0.at))
+        }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
-                                        pending: false, queued: false))]
+                                        pending: false, queued: false, seq: 1))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
         XCTAssertEqual(rows.map(\.id), ["message"] + cards.map(\.id) + ["transcript-bottom"])

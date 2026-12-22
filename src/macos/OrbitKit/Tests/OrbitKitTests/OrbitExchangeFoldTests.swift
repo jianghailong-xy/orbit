@@ -417,7 +417,7 @@ final class OrbitExchangeFoldTests: XCTestCase {
                 taskId: "t1", title: "T1", projectId: nil, evidenceRevision: "1",
                 decision: .confirm, note: nil, decidedAt: "2026-11-11T09:00:40Z",
                 decidedByType: "USER")),
-            placement: .at("2026-11-11T09:00:40Z"))
+            placement: .afterSeq(.seq(1), at: "2026-11-11T09:00:40Z"))
 
         let head2 = UserBubble(id: "u2", text: "From Orbit", ts: "2026-11-11T09:02:00Z",
                                pending: false, queued: false, coordinatorDelivery: delivery)

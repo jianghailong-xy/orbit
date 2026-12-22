@@ -105,9 +105,8 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// `ExceptionCardPlacementTests` is the rule this wire feeds).
     func testEveryOwnerItemIsPlacedByTheMomentItBecameTheOwners() throws {
         let read = try openItemsRead()
-        XCTAssertTrue(read.contains("placement: DeliveryAnchor.exception(row, items: state.items)"),
-                      "the two exception cards must be placed by the item's own clock; anchoring "
-                          + "them where the read found them is the defect")
+        XCTAssertTrue(read.contains("deliverTimeline(row.kind == .fusePaused ? .fusePause(itemID: row.itemId)"),
+                      "the two exception cards must be placed via server-projected timeline markers")
     }
 
     /// The card is drawn in the transcript, and its row id is the browser's own spelling — the

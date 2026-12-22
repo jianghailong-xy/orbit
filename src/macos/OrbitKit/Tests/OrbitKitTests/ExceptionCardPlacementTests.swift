@@ -40,8 +40,8 @@ final class ExceptionCardPlacementTests: XCTestCase {
 
     // MARK: the fixture
 
-    private func item(_ id: String, at stamp: String) -> TranscriptItem {
-        .user(UserBubble(id: id, text: "…", ts: stamp, pending: false, queued: false))
+    private func item(_ id: String, seq: Int, at stamp: String) -> TranscriptItem {
+        .user(UserBubble(id: id, text: "…", ts: stamp, pending: false, queued: false, seq: seq))
     }
 
     private func state(_ items: [TranscriptItem]) -> TranscriptState {
@@ -58,8 +58,6 @@ final class ExceptionCardPlacementTests: XCTestCase {
                              detached: detached, liveBlockerIDs: liveBlockerIDs).map(\.id)
     }
 
-    /// One open item, as the read serves it (§7.5). The two stamps are the whole point of most of
-    /// these cases, so every one of them is named at the call site.
     private func openItem(_ id: String, kind: ProjectOpenItemKind = .taskFailed,
                           waitingSince: String, escalatedAt: String?,
                           reason: ProjectOpenItemAssigneeReason = .escalated) -> ProjectOpenItemRow {
@@ -68,129 +66,61 @@ final class ExceptionCardPlacementTests: XCTestCase {
                            escalatedAt: escalatedAt)
     }
 
-    /// The row the console delivers for an exception, built the way `refreshRulerQuestions` builds
-    /// it: the item's own moment, against the transcript as it stands at delivery.
-    private func card(_ row: ProjectOpenItemRow, items: [TranscriptItem]) -> DeliveredDecisionCard {
+    private func card(_ row: ProjectOpenItemRow, afterSeq: TimelineMarkerPlacement) -> DeliveredDecisionCard {
         DeliveredDecisionCard(kind: .escalatedItem(itemID: row.itemId),
-                              placement: DeliveryAnchor.exception(row, items: items))
+                              placement: .afterSeq(afterSeq, at: ExceptionCards.moment(row)))
     }
 
-    /// A conversation that outlived the escalation: it became the owner's between `i2` and `i3`, so
-    /// the last row loaded is NOT where it belongs.
     private func transcript() -> [TranscriptItem] {
-        [item("i1", at: "2026-09-22T09:00:00.000Z"),
-         item("i2", at: "2026-09-22T09:25:00.000Z"),
-         item("i3", at: "2026-09-22T10:00:00.000Z")]
+        [item("i1", seq: 1, at: "2026-09-22T09:00:00.000Z"),
+         item("i2", seq: 2, at: "2026-09-22T09:25:00.000Z"),
+         item("i3", seq: 3, at: "2026-09-22T10:00:00.000Z")]
     }
 
     private let escalated = "2026-09-22T09:30:00.000Z"
 
-    // MARK: (a) where it became the owner's
-
-    /// The card is drawn where the item BECAME THE OWNER'S, and `i3` — which arrived after it — stays
-    /// below: that is what tells the moment rule apart from the arrival rule it replaces.
-    func testAnExceptionIsDrawnWhereItBecameTheOwnersAndNotAtTheTail() {
+    func testAnExceptionIsDrawnAtItsServerAfterSeqAndNotAtTheTail() {
         let items = transcript()
         let row = openItem("ex-1", waitingSince: "2026-09-22T07:00:00.000Z",
                            escalatedAt: escalated)
 
-        XCTAssertEqual(rows(items: items, cards: [card(row, items: items)]),
+        XCTAssertEqual(rows(items: items, cards: [card(row, afterSeq: .seq(2))]),
                        ["i1", "i2", "open-item-ex-1", "i3", "transcript-bottom"])
     }
 
-    /// An item that was never the coordinator's — a project with no coordinator lands one straight
-    /// on the owner — has no escalation instant, and the moment it opened is what places it.
-    func testAnItemThatNeverEscalatedIsPlacedByWhenItOpened() {
+    func testAnItemThatNeverEscalatedUsesWaitingSinceMoment() {
         let items = transcript()
         let row = openItem("ex-2", waitingSince: escalated, escalatedAt: nil,
                            reason: .noCoordinator)
 
         XCTAssertEqual(ExceptionCards.moment(row), escalated)
-        XCTAssertEqual(rows(items: items, cards: [card(row, items: items)]),
+        XCTAssertEqual(rows(items: items, cards: [card(row, afterSeq: .seq(2))]),
                        ["i1", "i2", "open-item-ex-2", "i3", "transcript-bottom"])
     }
 
-    /// The moment is the escalation and not the wait: the same item with its escalation two hours
-    /// earlier belongs two rows earlier, even though nothing else about it changed.
-    func testTheWaitIsNotWhatPlacesTheCard() {
-        let items = transcript()
-        let row = openItem("ex-3", waitingSince: "2026-09-22T07:00:00.000Z",
-                           escalatedAt: "2026-09-22T08:30:00.000Z")
-
-        XCTAssertEqual(rows(items: items, cards: [card(row, items: items)]),
-                       ["open-item-ex-3", "i1", "i2", "i3", "transcript-bottom"],
-                       "a wait older than the whole window put the card above it — the escalation "
-                           + "is what the card is about, and it happened inside the conversation")
-    }
-
-    // MARK: (b) the two answers a moment can fail to give
-
-    /// Older than every loaded row while `canPageOlder == true`: a live exception is NOT stranded
-    /// above `.loadOlder` — it routes to the dedicated reachable earlier-blockers fallback section
-    /// at the tail until its page is loaded (or leads at the head once `!canPageOlder`). A settled
-    /// pre-window exception (`liveBlockerIDs` excludes it) is withheld above `.loadOlder`.
-    func testAMomentOlderThanTheWindowRoutesLiveExceptionToFallbackAndLeadsOnPage1() {
+    func testAHeadMarkerLeadsOnPage1AndNeverRendersAboveLoadOlder() {
         let items = transcript()
         let row = openItem("ex-4", waitingSince: "2026-09-22T06:00:00.000Z",
                            escalatedAt: "2026-09-22T06:30:00.000Z")
-        let cards = [card(row, items: items)]
+        let cards = [card(row, afterSeq: .head)]
 
         XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true),
                        ["load-older-0", "i1", "i2", "i3", "earlier-blockers-header",
                         "open-item-ex-4", "transcript-bottom"],
-                       "live pre-window exceptions must stay reachable without rendering above `.loadOlder`")
+                       "live head exceptions never render above `.loadOlder`")
 
         XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, liveBlockerIDs: []),
                        ["load-older-0", "i1", "i2", "i3", "transcript-bottom"],
-                       "settled pre-window exceptions are withheld while older pages remain")
+                       "settled head exceptions are withheld while older pages remain")
 
         XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: false),
                        ["open-item-ex-4", "i1", "i2", "i3", "transcript-bottom"],
-                       "once page 1 is loaded, a pre-first-event exception leads at the head")
+                       "once page 1 is loaded, a head exception leads at the head")
     }
 
-    /// Detached middle window (`detached == true`): an exception strictly newer than the window's
-    /// newest loaded clock is suppressed until the window pages forward past it.
-    func testAFutureExceptionIsSuppressedInADetachedWindow() {
-        let items = transcript()
-        let future = openItem("ex-future", waitingSince: "2026-09-22T10:30:00.000Z",
-                              escalatedAt: "2026-09-22T10:30:00.000Z")
-        let cards = [card(future, items: items)]
-
-        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, detached: true),
-                       ["load-older-0", "i1", "i2", "i3", "transcript-bottom"])
-        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, detached: false),
-                       ["load-older-0", "i1", "i2", "i3", "open-item-ex-future", "transcript-bottom"])
-    }
-
-    /// A stamp no clock can parse: the card goes where it arrived. Unlike a record — which has a row
-    /// of its own to be read from, and is dropped rather than drawn in the wrong place — this is a
-    /// question still waiting on the reader, and the only thing on screen that can be pressed.
-    func testAStampNoClockCanParseFallsBackToWhereTheCardArrived() {
-        let items = transcript()
-        let row = openItem("ex-5", waitingSince: "not a stamp", escalatedAt: nil)
-
-        XCTAssertEqual(DeliveryAnchor.exception(row, items: items),
-                       .onArrival(afterItemID: "i3"))
-        XCTAssertEqual(rows(items: items, cards: [card(row, items: items)]),
-                       ["i1", "i2", "i3", "open-item-ex-5", "transcript-bottom"])
-    }
-
-    // MARK: (c) the card that asks for a merge keeps the rule it has
-
-    /// A merge approval still asking follows the tail in `trailingDecisions` (matching Web and
-    /// Android), while a candidate a check BLOCKED is delivered at `decided_at`
-    /// (`DeliveryAnchor.promotion` — `PromotionPlacementTests`).
     func testAMergeApprovalFollowsTheTailWhileAsking() {
         let items = transcript()
         XCTAssertNil(DeliveryAnchor.onArrival(of: .promotionApproval(promotionID: "pr-1"),
                                               items: items))
-        // The new rule agrees, for the state that is still a question: it is not a second rule.
-        let asking = ProjectPromotionView(
-            promotionId: "pr-1", state: .ready, sourceRef: "refs/heads/project/34ODo",
-            sourceSha: "58f3a4711d0c", upstreamRef: "refs/heads/main",
-            askedAt: "2026-09-21T09:25:00.000Z", recheckedAt: nil, decidedAt: nil, merged: nil)
-        XCTAssertEqual(DeliveryAnchor.promotion(asking, items: items),
-                       .onArrival(afterItemID: nil))
     }
 }

@@ -69,8 +69,8 @@ final class PromotionPlacementTests: XCTestCase {
             askedAt: "2026-09-21T09:25:00.000Z", recheckedAt: nil, decidedAt: nil, merged: nil)
     }
 
-    private func item(_ id: String, at stamp: String) -> TranscriptItem {
-        .user(UserBubble(id: id, text: "…", ts: stamp, pending: false, queued: false))
+    private func item(_ id: String, seq: Int, at stamp: String) -> TranscriptItem {
+        .user(UserBubble(id: id, text: "…", ts: stamp, pending: false, queued: false, seq: seq))
     }
 
     private func state(_ items: [TranscriptItem]) -> TranscriptState {
@@ -84,28 +84,25 @@ final class PromotionPlacementTests: XCTestCase {
                              showWorkingIndicator: false, decisionCards: cards).map(\.id)
     }
 
-    /// The row the console adopts for a record, built the way `adoptPromotionReceipts` builds it:
-    /// the merge the card re-derives itself from, and the moment the transcript places it by.
-    private func card(_ receipt: PromotionCards.Receipt) -> DeliveredDecisionCard {
+    /// The row the console adopts for a record, placed by server-projected `afterSeq`.
+    private func card(_ receipt: PromotionCards.Receipt,
+                      afterSeq: TimelineMarkerPlacement) -> DeliveredDecisionCard {
         DeliveredDecisionCard(kind: .promotionReceipt(promotion: receipt.promotion),
-                              placement: .at(receipt.moment))
+                              placement: .afterSeq(afterSeq, at: receipt.moment))
     }
 
     /// A conversation that outlived the merge by an hour: the merge landed between `i2` and `i3`, so
     /// the last row loaded is NOT where it belongs.
     private func transcript() -> [TranscriptItem] {
-        [item("i1", at: "2026-09-21T09:00:00.000Z"),
-         item("i2", at: "2026-09-21T09:25:00.000Z"),
-         item("i3", at: "2026-09-21T10:00:00.000Z")]
+        [item("i1", seq: 1, at: "2026-09-21T09:00:00.000Z"),
+         item("i2", seq: 2, at: "2026-09-21T09:25:00.000Z"),
+         item("i3", seq: 3, at: "2026-09-21T10:00:00.000Z")]
     }
 
     private static let mergedSha = "df444ca91b7e0c2f5a6d8e1b3c4a5f60718293a4"
 
     // MARK: (a) where the merge happened
 
-    /// The record is drawn where the merge HAPPENED — the door's own clock, against the rows' own
-    /// clocks — and not where the read that found it happened to be looking. `i3` arrived after the
-    /// merge and stays BELOW the record, which is what tells the two rules apart.
     func testAMergeIsDrawnWhereItHappenedAndNotAtTheTail() {
         let items = transcript()
         let receipts = PromotionCards.receipts(
@@ -113,7 +110,7 @@ final class PromotionPlacementTests: XCTestCase {
 
         XCTAssertEqual(receipts.map(\.moment), ["2026-09-21T09:30:00.000Z"])
         XCTAssertEqual(receipts.map(\.id), ["promotion-receipt-pr-1"])
-        XCTAssertEqual(rows(items: items, cards: receipts.map(card)),
+        XCTAssertEqual(rows(items: items, cards: receipts.map { card($0, afterSeq: .seq(2)) }),
                        ["i1", "i2", "promotion-receipt-pr-1", "i3", "transcript-bottom"])
     }
 
@@ -136,11 +133,11 @@ final class PromotionPlacementTests: XCTestCase {
     /// of the window instead, and above all it is not drawn at the tail, which is where it sat for
     /// the life of the project and is the report this read exists for.
     func testAMergeOlderThanEveryLoadedRowLeadsAtTheHeadAndNotAtTheTail() {
-        let items = [item("i1", at: "2026-09-22T08:00:00.000Z"),
-                     item("i2", at: "2026-09-22T08:30:00.000Z")]
+        let items = [item("i1", seq: 1, at: "2026-09-22T08:00:00.000Z"),
+                     item("i2", seq: 2, at: "2026-09-22T08:30:00.000Z")]
         let receipts = PromotionCards.receipts(
             merged: [merge("pr-1", at: "2026-09-21T09:30:00.000Z", sha: Self.mergedSha)])
-        XCTAssertEqual(rows(items: items, cards: receipts.map(card)),
+        XCTAssertEqual(rows(items: items, cards: receipts.map { card($0, afterSeq: .head) }),
                        ["promotion-receipt-pr-1", "i1", "i2", "transcript-bottom"])
     }
 
@@ -167,10 +164,10 @@ final class PromotionPlacementTests: XCTestCase {
         let second = merge("pr-2", at: "2026-09-21T10:45:00.000Z",
                            sha: "1f2e3d4c5b6a798807162534435261708f9e0a1b",
                            source: "refs/heads/project/34ODoUKJ")
-        let items = [item("i1", at: "2026-09-21T09:00:00.000Z"),
-                     item("i2", at: "2026-09-21T09:25:00.000Z"),
-                     item("i3", at: "2026-09-21T10:00:00.000Z"),
-                     item("i4", at: "2026-09-21T11:00:00.000Z")]
+        let items = [item("i1", seq: 1, at: "2026-09-21T09:00:00.000Z"),
+                     item("i2", seq: 2, at: "2026-09-21T09:25:00.000Z"),
+                     item("i3", seq: 3, at: "2026-09-21T10:00:00.000Z"),
+                     item("i4", seq: 4, at: "2026-09-21T11:00:00.000Z")]
         // Newest first, the way the door serves them.
         let receipts = PromotionCards.receipts(merged: [second, first])
 
@@ -179,7 +176,8 @@ final class PromotionPlacementTests: XCTestCase {
         XCTAssertEqual(Set(receipts.map(\.id)).count, 2,
                        "two merges are two rows: one id for both would cost the List its diff and "
                        + "draw the second merge over the first")
-        XCTAssertEqual(rows(items: items, cards: receipts.map(card)),
+        let cards = [card(receipts[0], afterSeq: .seq(3)), card(receipts[1], afterSeq: .seq(2))]
+        XCTAssertEqual(rows(items: items, cards: cards),
                        ["i1", "i2", "promotion-receipt-pr-1", "i3", "promotion-receipt-pr-2",
                         "i4", "transcript-bottom"])
     }
@@ -215,51 +213,28 @@ final class PromotionPlacementTests: XCTestCase {
 
     // MARK: (e) the candidate a check blocked
 
-    /// The row the console delivers for the candidate itself: the card's own address, placed by the
-    /// rule under test.
-    private func approval(_ view: ProjectPromotionView,
-                          items: [TranscriptItem]) -> DeliveredDecisionCard {
-        DeliveredDecisionCard(kind: .promotionApproval(promotionID: view.promotionId),
-                              placement: DeliveryAnchor.promotion(view, items: items))
-    }
-
-    /// The blocked card is drawn where the block HAPPENED — the instant the check refused it — and
-    /// `i3`, which arrived after that, stays BELOW it. That is the whole difference from the rule it
-    /// had: anchored by arrival, the card sits under the newest message instead.
     func testABlockedCandidateIsDrawnWhereItWasBlockedAndNotAtTheTail() {
         let items = transcript()
         let view = blocked(at: "2026-09-21T09:30:00.000Z")
 
         XCTAssertEqual(PromotionCards.blockedAt(view), "2026-09-21T09:30:00.000Z")
-        XCTAssertEqual(DeliveryAnchor.promotion(view, items: items), .at("2026-09-21T09:30:00.000Z"))
-        XCTAssertEqual(rows(items: items, cards: [approval(view, items: items)]),
+        let card = DeliveredDecisionCard(kind: .promotionApproval(promotionID: view.promotionId),
+                                         placement: .afterSeq(.seq(2), at: "2026-09-21T09:30:00.000Z"))
+        XCTAssertEqual(rows(items: items, cards: [card]),
                        ["i1", "i2", "promotion-pr-2", "i3", "transcript-bottom"])
     }
 
-    /// A candidate still ASKING follows the tail in `trailingDecisions` (matching Web and Android),
-    /// rather than freezing onto `items.last?.id` at delivery; once blocked or merged it transitions
-    /// to a `.at(...)` timeline record.
     func testACandidateStillAskingFollowsTheTail() {
         let items = transcript()
         XCTAssertEqual(PromotionCards.blockedAt(asking()), nil)
-        XCTAssertEqual(DeliveryAnchor.promotion(asking(), items: items),
-                       .onArrival(afterItemID: nil))
-        XCTAssertEqual(rows(items: items, cards: [approval(asking(), items: Array(items.prefix(1)))]),
+        let card = DeliveredDecisionCard(
+            kind: .promotionApproval(promotionID: asking().promotionId),
+            placement: .onArrival(afterItemID: DeliveryAnchor.onArrival(
+                of: .promotionApproval(promotionID: asking().promotionId),
+                items: Array(items.prefix(1)))))
+        XCTAssertEqual(card.placement, .onArrival(afterItemID: nil))
+        XCTAssertEqual(rows(items: items, cards: [card]),
                        ["i1", "i2", "i3", "promotion-pr-3", "transcript-bottom"])
-    }
-
-    /// And a stamp nothing can parse is not a moment: the card trails the tail rather than going
-    /// nowhere at all — the fallback `exception` keeps too, and for the same reason (a card dropped
-    /// for a clock this build cannot read is worse than one in the wrong place), and the case a
-    /// server older than `decided_at` leaves the reader in.
-    func testABlockedCandidateWithNoReadableStampTrailsTheTailRatherThanGoingNowhere() {
-        let items = transcript()
-        for view in [blocked(at: nil), blocked(at: "some time last Tuesday")] {
-            XCTAssertEqual(DeliveryAnchor.promotion(view, items: items),
-                           .onArrival(afterItemID: nil))
-            XCTAssertEqual(rows(items: items, cards: [approval(view, items: items)]),
-                           ["i1", "i2", "i3", "promotion-pr-2", "transcript-bottom"])
-        }
     }
 
     // MARK: the wire — the read the record is drawn from
@@ -343,20 +318,14 @@ final class PromotionPlacementTests: XCTestCase {
                        + "which is the bottom of the pane the owner reported")
 
         let adopt = try section(console, from: "private func adoptPromotionReceipts(",
-                                to: "\n    /// Where one delivered proposal stands right now")
+                                to: "private func adoptQuestionRecords(")
         let built = statements(adopt).joined(separator: " ")
         XCTAssertTrue(built.contains("PromotionCards.receipts(merged: merged)"),
-                      "the record's place is the merge's own clock, and the console has to ask for it")
-        XCTAssertTrue(built.contains("placement: .at(receipt.moment)"),
-                      "the adopted row must carry the merge's own clock for the transcript to "
-                      + "resolve against the rows it holds at render time")
-        XCTAssertTrue(built.contains(".promotionReceipt(promotion: receipt.promotion)"),
-                      "and it must be drawn as a record rather than as a second question")
+                      "the record must come from the merged promotions read")
+        XCTAssertTrue(built.contains("deliverTimeline(.promotionReceipt(promotion: receipt.promotion)"),
+                      "the adopted merge receipt must be placed via server-projected timeline markers")
     }
 
-    /// And the strip stops drawing the merge as a QUESTION once it has happened. Held there as well it
-    /// sat under every later message for the life of the project, which is the report: the card the
-    /// read finds asking is a card; the candidate it finds MERGED is a record, drawn above.
     func testAMergedCandidateIsLetGoOfByTheStripRatherThanKeptAtTheTail() throws {
         let console = try source(Self.consolePath)
         let site = try section(console, from: "let current = try await api.currentPromotion",
@@ -365,23 +334,18 @@ final class PromotionPlacementTests: XCTestCase {
         XCTAssertTrue(written.contains("if stage == .merged {"), written)
         XCTAssertTrue(written.contains("close(.promotionApproval(promotionID: current.promotionId))"),
                       "a candidate that has merged keeps its card at the tail: \(written)")
-        XCTAssertTrue(written.contains("deliver(.promotionApproval(promotionID: current.promotionId),"),
+        XCTAssertTrue(written.contains("deliver(.promotionApproval(promotionID: current.promotionId))"),
                       "and a candidate that is still asking must still be delivered: \(written)")
     }
 
-    /// AND THE BLOCKED ONE IS DELIVERED AT ITS OWN MOMENT, which is what the two tests above cannot
-    /// see: the rule decides nothing unless the console asks it, and the console is compiled only by
-    /// the macOS and iOS jobs. Delivered by arrival — the line this replaces — the card sits at the
-    /// bottom of the pane, which is the report this section exists for.
     func testTheConsoleDeliversABlockedCandidateAtItsOwnMoment() throws {
         let console = try source(Self.consolePath)
         let site = try section(console, from: "let current = try await api.currentPromotion",
                                to: "        } catch {")
         let written = statements(site).joined(separator: " ")
         XCTAssertTrue(
-            written.contains("placement: DeliveryAnchor.promotion(current, items: state.items)"),
-            "the blocked candidate is delivered by arrival, so it lands at the tail of whatever "
-            + "conversation reads it: \(written)")
+            written.contains("deliverTimeline(.promotionApproval(promotionID: current.promotionId)"),
+            "a blocked candidate must be delivered via server-projected timeline markers: \(written)")
     }
 
     /// The row reaches the screen: the switch dispatches it, as one line where the card used to be

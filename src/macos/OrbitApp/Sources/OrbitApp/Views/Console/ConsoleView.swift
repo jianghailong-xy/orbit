@@ -1570,7 +1570,7 @@ struct TranscriptView: View {
 
     /// What `stranded` is re-decided on: the tail leaving or entering the view, the pin, and every
     /// publish or non-state insert — whose follow may yet close the gap.
-    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.decisionCards.count)" }
+    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.placedDecisionCards.count)" }
 
     /// The conversation's creation stamp, preferring the console's own detail read so sessions
     /// opened outside `app.sessions` still filter `.beforeConversation` records.
@@ -1583,7 +1583,7 @@ struct TranscriptView: View {
     /// late receipts, cards, or a recap land without bumping `stateRevision` (web fd1fbec4e4).
     private var insertsKey: TranscriptInsertsKey {
         TranscriptInsertsKey(
-            decisionIDs: console.decisionCards.map(\.id),
+            decisionIDs: console.placedDecisionCards.map(\.id),
             permissionIDs: console.permissionModeCards.map(\.id),
             chatIDs: chatCards?.cards.map(\.id) ?? [],
             hasRecap: recapCard != nil,
@@ -2166,7 +2166,7 @@ struct TranscriptView: View {
             showWorkingIndicator: console.showWorkingIndicator,
             running: console.state.status == .running,
             statusCards: console.localStatusCards,
-            decisionCards: console.decisionCards,
+            decisionCards: console.placedDecisionCards,
             permissionModeCards: console.permissionModeCards,
             conversationCreatedAt: conversationCreatedAt,
             recap: recapCard,
@@ -2199,8 +2199,7 @@ struct TranscriptView: View {
                              canPageOlder: canPageOlder,
                              showWorkingIndicator: console.showWorkingIndicator,
                              running: console.state.status == .running,
-                             decisionCards: console.decisionCards + console.permissionModeCards,
-                             clocks: console.receiptClocks,
+                             decisionCards: console.placedDecisionCards + console.permissionModeCards,
                              detached: console.detached,
                              liveBlockerIDs: console.liveBlockerCardIDs,
                              conversationCreatedAt: conversationCreatedAt,
@@ -2595,7 +2594,11 @@ struct TranscriptView: View {
             PlatformHaptics.tap()
             atBottom = false
             transcriptScroll.halt()
-            console.requestScroll(to: here.rowID)
+            if let target = here.aroundTarget {
+                console.openRecord(target)
+            } else {
+                console.requestScroll(to: here.rowID)
+            }
         } label: { _ in
             HStack(spacing: 8) {
                 Image(systemName: here.glyph.symbol)

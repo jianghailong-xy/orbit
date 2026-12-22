@@ -103,6 +103,9 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     /// Every `turn_end` in the window: where the turns the window's messages opened stopped working
     /// (`TurnHead.lines`).
     public var turnEnds: [TurnEndMark] = []
+    /// Server-projected timeline markers merged across loaded pages (`tail`, `loadOlder`,
+    /// `loadNewer`, `?around=`), kept in canonical `TimelineMarker.compare` order.
+    public var markers: [TimelineMarker] = []
     /// Sequence number and timestamp of each `.authError` card by item id, kept beside `items` so
     /// older disk snapshots of `TranscriptItem.authError` rehydrate unchanged.
     public var authErrorMeta: [String: AuthErrorMeta] = [:]
@@ -207,7 +210,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.
-    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds, authErrorMeta, imageSizes }
+    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds, markers, authErrorMeta, imageSizes }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decode([TranscriptItem].self, forKey: .items)
@@ -228,6 +231,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
         agentTurnId = (try? c.decodeIfPresent(String.self, forKey: .agentTurnId)) ?? nil
         agentTurnStartedAt = (try? c.decodeIfPresent(String.self, forKey: .agentTurnStartedAt)) ?? nil
         turnEnds = (try? c.decodeIfPresent([TurnEndMark].self, forKey: .turnEnds)) ?? []
+        markers = (try? c.decodeIfPresent([TimelineMarker].self, forKey: .markers)) ?? []
         authErrorMeta = (try? c.decodeIfPresent([String: AuthErrorMeta].self, forKey: .authErrorMeta)) ?? [:]
         imageSizes = (try? c.decodeIfPresent([String: ImageSize].self, forKey: .imageSizes)) ?? [:]
     }
@@ -710,6 +714,7 @@ public struct TranscriptReducer: Sendable, Codable {
         lastToolFailure = nil
         state.subagentItems = [:]
         state.turnEnds = []
+        state.markers = []
     }
 
     /// Fold the tail-first initial page (the newest N persisted events) and record whether older
@@ -729,6 +734,7 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         if let high = bounds?.high, high > state.maxSeq { state.maxSeq = high }
         state.hasMoreOlder = page.hasMore && bounds != nil
+        state.markers = TimelineMarker.merge([], with: page.markers, canPageOlder: state.hasMoreOlder)
     }
 
     /// Make the page around one record the whole window — a link to that record (`SessionRecordLink`).
@@ -745,7 +751,8 @@ public struct TranscriptReducer: Sendable, Codable {
     public mutating func applyRecordPage(_ page: EventPage) {
         let status = state.status
         resetForResync()
-        applyTailPage(EventPage(events: page.events, hasMore: page.before != nil))
+        applyTailPage(EventPage(events: page.events, markers: page.markers, hasMore: page.before != nil,
+                                before: page.before, after: page.after, anchor: page.anchor))
         state.status = status
     }
 
@@ -757,6 +764,10 @@ public struct TranscriptReducer: Sendable, Codable {
         for ev in page.events { apply(ev) }
         if let high = Self.persistedPageBounds(page.events)?.high, high > state.maxSeq {
             state.maxSeq = high
+        }
+        if !page.markers.isEmpty {
+            state.markers = TimelineMarker.merge(state.markers, with: page.markers,
+                                                 canPageOlder: state.hasMoreOlder)
         }
     }
 
@@ -780,6 +791,10 @@ public struct TranscriptReducer: Sendable, Codable {
         // refetching the same window forever (web parity: `oldestSeqRef` moves unconditionally).
         if let low = bounds?.low, state.oldestSeq.map({ low < $0 }) ?? true {
             state.oldestSeq = low
+        }
+        if !page.markers.isEmpty {
+            state.markers = TimelineMarker.merge(page.markers, with: state.markers,
+                                                 canPageOlder: state.hasMoreOlder)
         }
         // Only durable events build history (the live-only types fold to side effects discarded
         // below anyway), and pages are disjoint by construction (`before` is exclusive) — but
@@ -914,8 +929,10 @@ public struct TranscriptReducer: Sendable, Codable {
         state.hasMoreOlder = true
         seen = seen.filter { $0 >= newOldest }
         trimSubagentItems(below: newOldest)
-        // A paged-back cut brings its ends back with its messages.
+        // A paged-back cut brings its ends and markers back with its messages.
         state.turnEnds.removeAll { $0.seq < newOldest }
+        state.markers = TimelineMarker.merge(state.markers, with: [],
+                                             canPageOlder: true, minSeq: newOldest)
         return true
     }
 

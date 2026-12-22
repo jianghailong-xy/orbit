@@ -13,7 +13,11 @@ public enum TranscriptRecordAnchor {
     /// turn's end) lands on the last item before it: the row a reader would look at for it.
     public static func itemID(for anchor: TranscriptAnchor, page: [RunEvent],
                               in items: [TranscriptItem]) -> String? {
-        let event = page.first { $0.seq == anchor.seq }
+        guard let anchorSeq = anchor.seq ?? anchor.afterSeq?.seqValue else {
+            // `afterSeq == .head` (no seq): land at the start of the loaded window.
+            return items.first?.id
+        }
+        let event = page.first { $0.seq == anchorSeq }
         if event?.type == .user || (event == nil && anchor.kind == "turn") {
             if let turn = PublicID.toUUID(event?.turnId ?? anchor.id),
                let bubble = items.first(where: { item in
@@ -24,18 +28,18 @@ public enum TranscriptRecordAnchor {
             }
             // A message whose bubble kept no turn id sits right above the first row newer than it —
             // or last, when nothing newer is loaded.
-            let next = items.firstIndex(where: { (seqs(of: $0).min() ?? -1) > anchor.seq }) ?? items.endIndex
+            let next = items.firstIndex(where: { (seqs(of: $0).min() ?? -1) > anchorSeq }) ?? items.endIndex
             if let bubble = items[..<next].last(where: {
                 if case .user = $0 { return true } else { return false }
             }) {
                 return bubble.id
             }
         }
-        if let item = items.first(where: { seqs(of: $0).contains(anchor.seq) }) { return item.id }
+        if let item = items.first(where: { seqs(of: $0).contains(anchorSeq) }) { return item.id }
         var before: String?
         for item in items {
             guard let first = seqs(of: item).min() else { continue }
-            if first > anchor.seq { break }
+            if first > anchorSeq { break }
             before = item.id
         }
         return before ?? items.first?.id
@@ -84,7 +88,7 @@ public enum TranscriptRecordAnchor {
     }
 
     /// The seqs of the events an item was built from.
-    private static func seqs(of item: TranscriptItem) -> [Int] {
+    public static func seqs(of item: TranscriptItem) -> [Int] {
         switch item {
         case .assistant(let b):        return b.seq.map { [$0] } ?? []
         case .thinking(let b):         return b.seq.map { [$0] } ?? []

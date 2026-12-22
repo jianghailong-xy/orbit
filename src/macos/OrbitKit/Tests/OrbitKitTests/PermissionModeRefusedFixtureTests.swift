@@ -47,7 +47,10 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
         XCTAssertEqual(refusal.answeredChange(in: changes), 1)
         var reducer = TranscriptReducer()
         reducer.applyTailPage(page)
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq($0.seq ?? refusal.seq), at: $0.at))
+        }
         let ids = TranscriptRows.build(state: reducer.state, statusCards: [], canPageOlder: false,
                                        showWorkingIndicator: false, decisionCards: cards).map(\.id)
         let report = try XCTUnwrap(ids.firstIndex(of: cards[0].id))
