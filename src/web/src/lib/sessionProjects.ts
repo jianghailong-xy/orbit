@@ -318,6 +318,15 @@ export function sessionProjectLandingLine(
           text: ['Merge check', 'reviewing results', elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
+      case 'QUEUED_TO_LAND': {
+        const queuedLabel = candidate.queuePosition != null && candidate.queuePosition > 0
+          ? `queued (#${candidate.queuePosition})`
+          : 'queued';
+        return {
+          text: [`Merge to ${branch}`, queuedLabel, elapsed].filter(Boolean).join(' · '),
+          tone: 'queued',
+        };
+      }
       case 'LANDING':
         return {
           text: [`Merge to ${branch}`, 'landing', elapsed].filter(Boolean).join(' · '),

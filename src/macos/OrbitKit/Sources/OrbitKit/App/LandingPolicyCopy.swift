@@ -187,6 +187,41 @@ public enum InlineLandingCopy {
     public static let autoRoutedSuffix = "Fixing on its own branch with the failing screenshot attached. Orbit will re-verify once it commits."
     public static let readOnlyVerifierLive = "Read-only verifier · live"
     public static let reusedFromPrior = "Reused from prior verified receipt"
+    public static let fastCarriedBadge = "Fast-carried"
+    public static let queuedToLand = "Queued to land"
+    public static let fastCarriedRationale = "Upstream changes were disjoint from this candidate's scope; 0 extra checks needed."
+    public static func queuedToLandPos(_ pos: Int?, priority: Bool = false) -> String {
+        guard let pos, pos > 0 else { return queuedToLand }
+        return priority ? "Queued to land (#\(pos) · priority)" : "Queued to land (#\(pos))"
+    }
+    public static func approvedQueuedPos(_ pos: Int?) -> String {
+        guard let pos, pos > 0 else { return "Approved · Queued" }
+        return "Approved · Queued (#\(pos))"
+    }
+    public static func queuedWaitingSubtitle(_ branch: String) -> String {
+        "Waiting for another landing on \(branch) to finish."
+    }
+    public static func approvedQueuedSubtitle(_ branch: String) -> String {
+        "Approved — waiting for another landing on \(branch) to finish."
+    }
+    public static func queuedPrioritySubtitle(_ branch: String) -> String {
+        "Caught up with \(branch) — next in line to land."
+    }
+    public static func fastCarriedOnto(_ branch: String, fromBase7: String? = nil, toBase7: String? = nil) -> String {
+        if let fromBase7, let toBase7, !fromBase7.isEmpty, !toBase7.isEmpty {
+            return "Fast-carried onto \(branch) · rebased \(fromBase7) → \(toBase7)"
+        }
+        return "Fast-carried onto \(branch)"
+    }
+    public static func fastCarriedStepDetail(_ origBase7: String) -> String {
+        "Carried from verified receipt on \(origBase7)"
+    }
+    public static func approvalCarried(_ digest8: String? = nil) -> String {
+        if let digest8, !digest8.isEmpty {
+            return "Owner approval carried · patch unchanged (\(digest8))"
+        }
+        return "Owner approval carried · patch unchanged"
+    }
     public static let hardGuardrailBadge = "Guardrail"
     public static let mergedIntoPrefix = "Merged into"
     public static let sentToCoordinator = "Sent to coordinator"
@@ -346,6 +381,10 @@ public enum InlineLandingCopy {
         case .verifying: return elapsed.map { "Verifying · \($0)" } ?? "Verifying"
         case .judging: return elapsed.map { "Judging · \($0)" } ?? "Judging"
         case .awaitingOwner: return candidate.approvalQueued ? OwnerReviewLandingCopy.approved : awaitingYourApproval
+        case .queuedToLand:
+            if candidate.queuedBy == "OWNER" { return approvedQueuedPos(candidate.queuePosition) }
+            let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
+            return queuedToLandPos(candidate.queuePosition, priority: priority)
         case .landing: return elapsed.map { "Landing · \($0)" } ?? "Landing"
         case .pullRequest: return "Pull Request"
         case .landed: return elapsed.map { "Automatically · \($0)" } ?? gatePassed
@@ -445,6 +484,14 @@ public enum InlineLandingCopy {
                     ? pill("land", stageLand, .pending)
                     : pill("land", stageApprove, .awaitingOwner),
             ]
+        case .queuedToLand:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageLand, .pending),
+            ]
         case .landing, .pullRequest:
             return [
                 pill("prepare", stagePrepare, .done),
@@ -521,6 +568,10 @@ public enum InlineLandingCopy {
             let summary = settledSummaryLine(for: candidate)
             if !summary.isEmpty { return .plain(summary) }
             return candidate.candidateTreeSha.map { .verified(verifiedEqualsLanded($0)) } ?? .plain(gatePassed)
+        case .queuedToLand:
+            if candidate.queuedBy == "OWNER" { return .plain(approvedQueuedSubtitle(branch)) }
+            let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
+            return .plain(priority ? queuedPrioritySubtitle(branch) : queuedWaitingSubtitle(branch))
         case .awaitingOwner:
             return OwnerReviewLanding.treeSeal(candidate).map { .verified($0) } ?? .plain(awaitingYourApproval)
         case .failed, .conflict:
@@ -547,6 +598,9 @@ public enum InlineLandingCopy {
         let agentCount = steps.filter { $0.kind == .agentCheck }.count
         let screenshots = steps.flatMap(\.evidenceFileIds).count
         var parts: [String] = []
+        if candidate.fastCarried {
+            parts.append(fastCarriedOnto(shortBranch(candidate.upstreamRef)))
+        }
         if shellCount > 0 { parts.append("\(shellCount) Shell ✓") }
         if agentCount > 0 {
             let suffix = screenshots > 0 ? " (\(screenshotsLabel(screenshots)))" : ""

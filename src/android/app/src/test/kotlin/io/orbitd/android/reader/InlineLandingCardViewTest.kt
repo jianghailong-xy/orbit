@@ -775,4 +775,45 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         assertTrue(revealed)
     }
+
+    @Test fun queuedToLandAndFastCarriedRenderQueuePositionAndReceiptCopy() {
+        val fastStep = sampleSteps(allPassed = true)[0].copy(
+            id = "fc1",
+            status = LandingPlanStepStatuses.FAST_CARRIED,
+            originalReceiptBaseSha = "1111111222222233333333444444445555555566",
+        )
+        val base = sampleCandidate(LandingCandidateStates.QUEUED_TO_LAND, allPassed = true, verdict = "PASS")
+        val queued = base.copy(
+            queuedToLandAt = "2026-12-22T12:00:00Z",
+            queuePosition = 2,
+            queueLength = 3,
+            queuedBy = "OWNER",
+            fastCarried = true,
+            fastCarryFromBaseSha = "1111111222222233333333444444445555555566",
+            baseSha = "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+            candidatePatchDigest = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            approvalCarried = true,
+            plan = base.plan!!.copy(steps = listOf(fastStep)),
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = queued, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:status").assertTextEquals("Approved · Queued (#2)")
+        compose.onNodeWithTag("$tag:fast-carried").assertTextContains("Fast-carried onto main · rebased 1111111 → aaaaaaa", substring = true)
+        compose.onNodeWithTag("$tag:queued-banner").assertTextEquals("Approved — waiting for another landing on main to finish.")
+        compose.onNodeWithTag("$tag:approval-carried").assertTextEquals("Owner approval carried · patch unchanged (abcdef01)")
+        compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("✓ Verify 1/1")
+        compose.onNodeWithTag("$tag:stages:land").assertTextEquals("○ Land")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
 }

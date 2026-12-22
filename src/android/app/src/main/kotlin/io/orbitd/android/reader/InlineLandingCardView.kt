@@ -516,10 +516,12 @@ internal fun InlineLandingCandidateCard(
 
         // In-flight, Awaiting Owner, or Failed/Terminal card
         val isApproval = candidate.isAwaitingOwner
+        val isQueuedToLand = candidate.isQueuedToLand
+        val isOwnerQueued = isQueuedToLand && candidate.queuedBy == "OWNER"
         val isApprovalQueued = isApproval && candidate.approvalQueued
         val isFailed = candidate.isFailed
         val cardTint = when {
-            isApprovalQueued -> success
+            isApprovalQueued || isOwnerQueued -> success
             reviewMode == OwnerReviewMode.UNTRUSTED -> danger
             reviewMode != null -> warning
             isApproval -> AgentTone
@@ -530,12 +532,14 @@ internal fun InlineLandingCandidateCard(
         val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
         val statusText = buildString {
             append(when {
+                isQueuedToLand && isOwnerQueued -> LandingCandidateCopy.approvedQueuedPos(candidate.queuePosition)
+                isQueuedToLand -> LandingCandidateCopy.queuedToLandPos(candidate.queuePosition, priority = candidate.isCatchUp)
                 isApprovalQueued -> ReviewCopy.approved
                 reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
                 reviewMode == null -> LandingCandidateCopy.statePill(candidate.state)
                 else -> ReviewCopy.needsYou
             })
-            if (!candidate.isTerminal && !isApproval && elapsed != null) append(" · $elapsed")
+            if (!candidate.isTerminal && !isApproval && !isQueuedToLand && elapsed != null) append(" · $elapsed")
         }
 
         Column(
@@ -609,8 +613,19 @@ internal fun InlineLandingCandidateCard(
             if (reviewMode != null) ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
             LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
 
-            // Smart Catch-Up badge if child candidate
-            if (candidate.isCatchUp) {
+            // Fast-carried or Smart Catch-Up badge if child candidate
+            if (candidate.fastCarried) {
+                Text(
+                    "${LandingCandidateCopy.fastCarriedOnto(candidate.targetBranch, candidate.fastCarryFromBaseSha?.take(7), candidate.shortBaseSha)} — ${LandingCandidateCopy.fastCarriedRationale}",
+                    Modifier
+                        .fillMaxWidth()
+                        .background(success.copy(alpha = 0.09f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("$tag:fast-carried"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = success,
+                )
+            } else if (candidate.isCatchUp) {
                 Text(
                     "⚡ ${LandingCandidateCopy.catchUpBanner(candidate.catchUpAttempt.coerceAtLeast(1), candidate.targetBranch)}",
                     Modifier
@@ -620,6 +635,31 @@ internal fun InlineLandingCandidateCard(
                         .testTag("$tag:catchup"),
                     style = MaterialTheme.typography.labelSmall,
                     color = accent,
+                )
+            }
+            if (isQueuedToLand) {
+                val queueLine = when {
+                    isOwnerQueued -> LandingCandidateCopy.approvedQueuedSubtitle(candidate.targetBranch)
+                    candidate.isCatchUp -> LandingCandidateCopy.queuedPrioritySubtitle(candidate.targetBranch)
+                    else -> LandingCandidateCopy.queuedWaitingSubtitle(candidate.targetBranch)
+                }
+                Text(
+                    queueLine,
+                    Modifier
+                        .fillMaxWidth()
+                        .background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("$tag:queued-banner"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                )
+            }
+            if (candidate.approvalCarried) {
+                Text(
+                    LandingCandidateCopy.approvalCarried(candidate.candidatePatchDigest?.take(8)),
+                    Modifier.testTag("$tag:approval-carried"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = success,
                 )
             }
 
@@ -769,12 +809,14 @@ private fun CompactLandingCandidateCard(
     var declineOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
 
     val isApproval = candidate.isAwaitingOwner
+    val isQueuedToLand = candidate.isQueuedToLand
+    val isOwnerQueued = isQueuedToLand && candidate.queuedBy == "OWNER"
     val isApprovalQueued = isApproval && candidate.approvalQueued
     val isDeclined = candidate.state == LandingCandidateStates.DECLINED
     val agentsFixing = candidate.isAgentsFixing
     val tint = when {
         isDeclined || agentsFixing -> muted
-        isApprovalQueued -> success
+        isApprovalQueued || isOwnerQueued -> success
         reviewMode == OwnerReviewMode.UNTRUSTED -> danger
         reviewMode != null -> warning
         candidate.isLanded -> success
@@ -794,6 +836,8 @@ private fun CompactLandingCandidateCard(
     }
     val statusText = when {
         isDeclined -> ReviewCopy.declined
+        isQueuedToLand && isOwnerQueued -> LandingCandidateCopy.approvedQueuedPos(candidate.queuePosition)
+        isQueuedToLand -> LandingCandidateCopy.queuedToLandPos(candidate.queuePosition, priority = candidate.isCatchUp)
         isApprovalQueued -> ReviewCopy.approved
         agentsFixing -> ReviewCopy.agentsFixing
         reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
@@ -858,7 +902,14 @@ private fun CompactLandingCandidateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (candidate.isCatchUp) {
+                if (candidate.fastCarried) {
+                    Text(
+                        LandingCandidateCopy.fastCarriedBadge,
+                        Modifier.testTag("$tag:fast-carried"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = success,
+                    )
+                } else if (candidate.isCatchUp) {
                     Text(
                         "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · cycle ${candidate.catchUpAttempt.coerceAtLeast(1)}",
                         Modifier.testTag("$tag:catchup"),
@@ -1276,6 +1327,9 @@ internal fun CandidateStepRow(
                 if (needsDecision) {
                     Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.needsADecision, warning, "$tag:needs-decision") }
                 }
+                if (step.isFastCarried) {
+                    Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.badgeFastCarried, success, "$tag:fast-carried") }
+                }
                 if (step.isPreexisting) {
                     Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(ReviewCopy.onMainBadge, muted, "$tag:on-main") }
                 }
@@ -1303,6 +1357,8 @@ internal fun CandidateStepRow(
             } else {
                 val baseline = step.baseline
                 val sub = when {
+                    step.isFastCarried && !step.originalReceiptBaseSha.isNullOrBlank() ->
+                        LandingCandidateCopy.fastCarriedStepDetail(step.originalReceiptBaseSha.take(7))
                     step.isPreexisting -> ReviewCopy.failsSameOnMain(
                         baseline?.baseSha7?.takeIf { it.isNotBlank() },
                         baseline?.summary?.trim()?.takeIf { it.isNotEmpty() } ?: step.summary?.trim()?.takeIf { it.isNotEmpty() },

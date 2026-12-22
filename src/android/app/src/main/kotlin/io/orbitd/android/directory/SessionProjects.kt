@@ -563,6 +563,14 @@ internal object ActiveCandidateLineCopy {
                 listOfNotNull(mergeCheck, reviewingResults, elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
             )
+            LandingCandidateStates.QUEUED_TO_LAND -> SessionLine(
+                listOfNotNull(
+                    mergeTo(branch),
+                    candidate.queuePosition?.takeIf { it > 0 }?.let { "queued (#$it)" } ?: "queued",
+                    elapsed,
+                ).joinToString(" · "),
+                SessionLine.Tone.QUEUED,
+            )
             LandingCandidateStates.LANDING -> SessionLine(
                 listOfNotNull(mergeTo(branch), landing, elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,

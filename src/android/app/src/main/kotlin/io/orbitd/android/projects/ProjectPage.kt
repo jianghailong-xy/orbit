@@ -258,6 +258,8 @@ object ProjectPage {
             LandingCandidateStates.VERIFYING -> candidate.stepProgress?.takeIf { it.total > 0 }
                 ?.let { "Verifying (${it.completed}/${it.total})" } ?: "Verifying"
             LandingCandidateStates.JUDGING -> "Reviewing results"
+            LandingCandidateStates.QUEUED_TO_LAND -> candidate.queuePosition?.takeIf { it > 0 }
+                ?.let { "Queued to land (#$it)" } ?: "Queued to land"
             LandingCandidateStates.LANDING -> "Landing"
             LandingCandidateStates.PULL_REQUEST -> "Awaiting PR"
             else -> return null
