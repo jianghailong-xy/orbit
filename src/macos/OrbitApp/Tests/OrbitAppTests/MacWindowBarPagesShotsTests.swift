@@ -5,23 +5,25 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// Every page's head on the window bar (project "macOS one window bar", layout A), measured in the real `MainView` in a
-/// titled window as the app's WindowGroup opens it, over a stub server: Tasks, Projects, a project's page, Drive,
-/// Scheduled, the Wiki and its Settings, Settings, the new-session draft and a docked right-hand card. Each head's text
-/// is found by its ink on the bar (rows 8…52, `windowBarHead`) and must centre on y = 30pt, above a card whose top edge
-/// is at y = 52pt; windowed with the rail, the leftmost head clears the traffic lights. Windowed with the 56pt rail in
-/// light and dark, windowed with the sidebar open, fullscreen for every page, ⌘+ / ⌘− at their
-/// extremes, and a click on the bar. PNGs and the measured frames land in `$ORBIT_SHOTS_DIR` (default
-/// `src/macos/build/evidence/window-bar-pages/`, gitignored). Run alone: `swift test --filter MacWindowBarPagesShotsTests`.
+/// Every page's head inside its white panel below the blank grey window bar, measured in the real `MainView` in a
+/// titled window over a stub server: sessions and folders, chat with its right-hand project card, Tasks, Projects,
+/// a project's page, Drive, Scheduled, Wiki and Settings. Each head is found by its ink below y = 52 and must be
+/// absent above it. Windowed with the 56pt rail or open sidebar, and fullscreen, in light and dark; ⌘+ / ⌘− at their
+/// extremes; real clicks on panel actions and all shell controls. PNGs and measured frames land in `$ORBIT_SHOTS_DIR`
+/// (default `src/macos/build/evidence/window-bar-pages/`, gitignored).
 @MainActor
 final class MacWindowBarPagesShotsTests: XCTestCase {
     private enum Layout: String {
         case rail = "windowed-rail"
         case sidebar = "windowed-sidebar"
         case fullScreen = "fullscreen-rail"
+        case fullScreenSidebar = "fullscreen-sidebar"
+
+        var fullScreen: Bool { self == .fullScreen || self == .fullScreenSidebar }
+        var sidebarOpen: Bool { self == .sidebar || self == .fullScreenSidebar }
     }
 
-    /// A head to find on the bar: its text in its font and colour, or a whole composite head (`content`).
+    /// A head to find inside the panel: its text in its font and colour, or a whole composite head (`content`).
     private struct Head {
         let label: String
         let content: AnyView
@@ -32,9 +34,11 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         /// The page's leftmost head: it clears the traffic lights windowed with the rail.
         var leftmost = true
         var rightmost = false
+        var trailingColumn = false
 
         init(_ text: String, _ font: @autoclosure @escaping () -> Font, _ color: Color = OrbitTokens.Palette.text1,
-             icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, leftmost: Bool = true, rightmost: Bool = false) {
+             icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, leftmost: Bool = true, rightmost: Bool = false,
+             trailingColumn: Bool = false) {
             label = text
             // Built when measured, so the font is read at the text size then in force.
             content = AnyView(TextReference(text: text, font: font, color: color))
@@ -42,6 +46,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             self.iconRoom = iconRoom
             self.leftmost = leftmost
             self.rightmost = rightmost
+            self.trailingColumn = trailingColumn
         }
 
         init(label: String, content: some View, threshold: CGFloat, gap: CGFloat) {
@@ -130,27 +135,32 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     private func routes() throws -> [String: Data] {
         let now = Date()
         let stamp = { (minutesAgo: Double) in Self.iso.string(from: now.addingTimeInterval(-minutesAgo * 60)) }
-        let sessions = [
-            try session(Self.openID, "Session prep time on orbit-ws02", minutesAgo: 2),
+        var sessions = [
+            try session(Self.openID, "Session prep", minutesAgo: 2),
             try session("wbp-shots-S2", "Fix the landing check on main", minutesAgo: 25),
             try session("wbp-shots-S3", "Drive upload stalls on large folders", minutesAgo: 70),
+        ]
+        sessions[0]["projectId"] = Self.projectID
+        sessions[0]["projectMembership"] = [
+            "projectId": Self.projectID, "projectTitle": "macOS one window bar",
+            "projectStatus": "OPEN", "role": "COORDINATOR",
         ]
         let events = [
             #"{"seq":1,"type":"user","turnId":"t0","payload":{"text":"Why does session prep take so long on orbit-ws02?"}}"#,
             #"{"seq":2,"type":"assistant","turnId":"t0","payload":{"text":"The engine waits on the worktree checkout: fetching only the session's branch brings it from 38 s to 4 s."}}"#,
         ].joined(separator: ",")
         let projects = #"""
-        [{"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head on one grey window bar","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))","lastActivityAt":"\#(stamp(5))","_count":{"tasks":3},"buckets":{"ready":1,"running":1,"done":1}},
+        [{"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head sits inside its own white panel below the blank grey window bar","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))","lastActivityAt":"\#(stamp(5))","_count":{"tasks":3},"buckets":{"ready":1,"running":1,"done":1}},
          {"id":"wbp-shots-project-2","title":"Drive sync for large folders","status":"OPEN","goal":"Large folders sync without stalling","createdAt":"\#(stamp(3000))","updatedAt":"\#(stamp(90))","lastActivityAt":"\#(stamp(90))","_count":{"tasks":2},"buckets":{"ready":2}}]
         """#
         let document = #"""
-        {"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head on one grey window bar, with the white panels starting under it.","instructions":"Mac builds and tests run on a Mac.","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))","startedAt":"\#(stamp(590))","configRevision":"1","maxConcurrentTasks":1,"_count":{"tasks":3},"tasksByStatus":{"OPEN":2,"DONE":1},
-         "acceptanceCriteriaItems":[{"id":"wbp-shots-c1","key":"wbp-shots-c1","ordinal":1,"text":"Every page's head is centred at y = 30 on the bar.","satisfied":true},
+        {"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head sits inside its own white panel below the blank grey window bar, with the white panels starting under it.","instructions":"Mac builds and tests run on a Mac.","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))","startedAt":"\#(stamp(590))","configRevision":"1","maxConcurrentTasks":1,"_count":{"tasks":3},"tasksByStatus":{"OPEN":2,"DONE":1},
+         "acceptanceCriteriaItems":[{"id":"wbp-shots-c1","key":"wbp-shots-c1","ordinal":1,"text":"Every page's head sits inside its panel below y = 52.","satisfied":true},
                                     {"id":"wbp-shots-c2","key":"wbp-shots-c2","ordinal":2,"text":"The white panel starts at y = 52.","satisfied":false}]}
         """#
         let tasks = #"""
-        {"items":[{"id":"wbp-shots-task-1","title":"Measure every page head on the bar","status":"OPEN","createdAt":"\#(stamp(30))","updatedAt":"\#(stamp(30))"},
-                  {"id":"wbp-shots-task-2","title":"Move the docked cards' heads onto the bar","status":"DONE","createdAt":"\#(stamp(300))","updatedAt":"\#(stamp(60))"}],
+        {"items":[{"id":"wbp-shots-task-1","title":"Measure every page head inside its panel","status":"OPEN","createdAt":"\#(stamp(30))","updatedAt":"\#(stamp(30))"},
+                  {"id":"wbp-shots-task-2","title":"Restore the docked cards' panel heads","status":"DONE","createdAt":"\#(stamp(300))","updatedAt":"\#(stamp(60))"}],
          "nextCursor":null,"total":2}
         """#
         let driveRoot = #"""
@@ -174,6 +184,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         return [
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"}]"#.utf8),
             "/api/sessions": try JSONSerialization.data(withJSONObject: sessions),
+            "/api/session-folders": Data(#"[{"id":"wbp-shots-folder-1","workspaceId":"ws1","name":"Design folder","pinnedAt":null}]"#.utf8),
             "/api/sessions/\(Self.openID)": try JSONSerialization.data(withJSONObject: sessions[0]),
             "/api/sessions/\(Self.openID)/events/page": Data(#"{"events":[\#(events)],"hasMore":false}"#.utf8),
             "/api/projects": Data(projects.utf8),
@@ -190,6 +201,48 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     }
 
     // MARK: the pages
+
+    private static let sessions = Page(name: "sessions", heads: [
+        Head("orbit-ws01", .orbitHeader, rightmost: true),
+    ]) { app in
+        app.selectedSection = .agents
+        app.selectedAgentID = "ws1"
+        app.selectedAgentSessionID = nil
+        app.setMacProjectColumnFolded(true)
+        app.leaveFolder()
+    }
+
+    private static let folder = Page(name: "folder", heads: [
+        Head("Design folder", .orbitCardTitle, rightmost: true),
+    ]) { app in
+        app.selectedSection = .agents
+        app.selectedAgentID = "ws1"
+        app.selectedAgentSessionID = nil
+        app.setMacProjectColumnFolded(true)
+        app.sessionFolders = [SessionFolder(id: "wbp-shots-folder-1", workspaceId: "ws1", name: "Design folder")]
+        let address = SessionFolderAddress(folderID: "wbp-shots-folder-1", agentID: "ws1", view: .open)
+        if app.folderColumn != address { app.openFolder(address) }
+    }
+
+    private static let chatWithRightPanel = chatPage("chat-right-panel", width: 1500)
+    /// Too narrow for the project panel to dock: it floats over the conversation's right side.
+    private static let chatWithFloatingPanel = chatPage("chat-floating-panel", width: 1300)
+
+    private static func chatPage(_ name: String, width: CGFloat) -> Page { Page(name: name, width: width, heads: [
+        Head("orbit-ws01", .orbitHeader, rightmost: true),
+        Head(label: "Session prep",
+             content: TextReference(text: "Session prep", font: { .orbitHeader },
+                                    color: OrbitTokens.Palette.text1), threshold: 0.55, gap: 8),
+        Head("macOS one window bar", .orbitCardTitle, leftmost: false, rightmost: true, trailingColumn: true),
+    ]) { app in
+        app.selectedSection = .agents
+        app.selectedAgentID = "ws1"
+        app.leaveFolder()
+        app.selectedAgentSessionID = openID
+        let address = SessionProjectAddress(projectID: projectID, agentID: "ws1", view: .open)
+        if app.nav.projectSessionsColumn != address { app.nav.enterProjectSessions(address) }
+        app.setMacProjectColumnFolded(false)
+    } }
 
     private static let tasks = Page(name: "tasks", heads: [
         Head("All tasks", .orbitPageTitle, icon: .trailing, iconRoom: 24),
@@ -210,7 +263,9 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     private static let drive = Page(name: "drive", heads: [Head("Drive", .orbitPageTitle)]) { $0.selectedSection = .drive }
 
     private static let scheduled = Page(name: "scheduled", heads: [
-        Head("Scheduled", .orbitDisplayTitle, OrbitTokens.Palette.brand),
+        Head(label: "Scheduled",
+             content: TextReference(text: "Scheduled", font: { .orbitDisplayTitle },
+                                    color: OrbitTokens.Palette.brand), threshold: 0.55, gap: 8),
     ]) { $0.selectedSection = .scheduled }
 
     private static let wiki = Page(name: "wiki", heads: [
@@ -220,7 +275,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         if app.nav.wikiSettingsOnTop { app.nav.popToRoot() }
     }
 
-    /// The full-panel Wiki Settings, opened as the directory's Manage does: its crumb `Wiki › Settings` on the bar.
+    /// The full-panel Wiki Settings, opened as the directory's Manage does: its crumb `Wiki › Settings` inside the panel.
     private static let wikiSettings = Page(name: "wiki-settings", heads: [
         Head(label: "Wiki › Settings",
              content: MacWikiCrumb(items: [MacWikiCrumb.Item("Wiki", action: {}), MacWikiCrumb.Item("Settings")]),
@@ -247,7 +302,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     }
 
     /// Session settings docked beside the open conversation (wide enough that they dock rather than float): the card's
-    /// head on its own stretch of the bar, beside the session list's.
+    /// head sits inside its own white panel beside the session list's.
     private static let sessionSettings = Page(name: "session-settings-docked", width: 1500, heads: [
         Head("orbit-ws01", .orbitHeader, rightmost: true),
         Head("Session settings", .orbitHeader, leftmost: false),
@@ -278,7 +333,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     private func open(_ page: Page, _ layout: Layout, dark: Bool) async throws -> Open {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
-        UserDefaults.standard.set(layout == .sidebar, forKey: "shell.sidebarVisible")
+        UserDefaults.standard.set(layout.sidebarOpen, forKey: "shell.sidebarVisible")
         let stub = try ShotsStubServer(routes: try routes())
         let url = try await stub.start()
         let app = AppModel()
@@ -305,7 +360,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         try await pump(1)
 
         var simulated = false
-        if layout == .fullScreen {
+        if layout.fullScreen {
             window.toggleFullScreen(nil)
             for _ in 0..<60 where !window.styleMask.contains(.fullScreen) { try await pump(0.15) }
             if window.styleMask.contains(.fullScreen) {
@@ -327,7 +382,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     }
 
     private func close(_ open: Open, _ layout: Layout) async throws {
-        if layout == .fullScreen {
+        if layout.fullScreen {
             if open.simulatedFullScreen {
                 NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: open.window)
                 NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: open.window)
@@ -370,6 +425,14 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         return nil
     }
 
+    /// Where a floating card starts: the first row down column `x` in the card's own background, in points (top-down).
+    private func cardStart(at x: CGFloat, from y: CGFloat, in picture: WindowBarPicture,
+                           card: WindowBarPicture.RGB) -> CGFloat? {
+        (Int(y * picture.scale)..<Int(80 * picture.scale))
+            .first { WindowBarPicture.contrast(picture.rgb(Int(x * picture.scale), $0), card) < 0.012 }
+            .map { CGFloat($0) / picture.scale }
+    }
+
     private func rgbString(_ c: WindowBarPicture.RGB) -> String {
         String(format: "#%02X%02X%02X", Int((c.0 * 255).rounded()), Int((c.1 * 255).rounded()), Int((c.2 * 255).rounded()))
     }
@@ -379,43 +442,52 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                r.midY, r.minX)
     }
 
-    /// One shot: the page in the layout and appearance, each head found on the bar and measured, the PNG and its
-    /// measurements written. Returns the found heads by label.
+    /// One shot: find each head inside its panel, reject it on the grey bar, and write the PNG and measurements.
     @discardableResult
     private func shoot(_ page: Page, _ layout: Layout, dark: Bool, suffix: String = "",
                        then: ((Open, [String: WindowBarHead]) async throws -> Void)? = nil) async throws -> [String: WindowBarHead] {
         let open = try await open(page, layout, dark: dark)
+        do {
         let name = "\(page.name)-\(layout.rawValue)-\(dark ? "dark" : "light")\(suffix)\(open.simulatedFullScreen ? "-simulated" : "")"
         let (picture, rep, width) = try picture(of: open.window)
         let canvas = try swatch(OrbitTokens.Palette.canvas, dark: dark)
+        let cardBackground = try swatch(OrbitTokens.Palette.bgBase, dark: dark)
         let bar = picture.rgb(Int(width / 2 * picture.scale), Int(10 * picture.scale))
         var report = ["\(name): window \(Int(width))pt wide, text scale \(OrbitTextScale.shared.factor), bar \(rgbString(bar)), canvas \(rgbString(canvas))"]
         var found: [String: WindowBarHead] = [:]
         var checks: [() -> Void] = []
         for head in page.heads {
+            let xRange: ClosedRange<CGFloat>? = head.trailingColumn ? (width - OrbitTextScale.points(400))...width : nil
             let ref = try windowBarReference(head.content, dark: dark, threshold: head.threshold, gap: head.gap)
+            let barHit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
+                                       threshold: head.threshold, gap: head.gap, xRange: xRange, rightmost: head.rightmost)
+            checks.append { XCTAssertNil(barHit, "\(name): \"\(head.label)\" must not appear on the grey window bar") }
             guard let hit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
-                                          threshold: head.threshold, gap: head.gap, rightmost: head.rightmost) else {
-                let runs = picture.inkRuns(top: 8, bottom: MacChromeLayout.panelTop, background: bar,
-                                           threshold: head.threshold, gap: head.gap)
-                report.append("  \"\(head.label)\": NOT FOUND on the bar (reference ink \(rectString(ref.ink)); "
-                              + "bar runs: \(runs.map(rectString)))")
-                checks.append { XCTFail("\(name): \"\(head.label)\" not found on the window bar") }
+                                          threshold: head.threshold, gap: head.gap, top: MacChromeLayout.panelTop,
+                                          bottom: 240, background: cardBackground, xRange: xRange, rightmost: head.rightmost) else {
+                let runs = picture.inkLineRuns(top: MacChromeLayout.panelTop, bottom: 240, background: cardBackground,
+                                               threshold: head.threshold, gap: head.gap, xRange: xRange)
+                report.append("  \"\(head.label)\": NOT FOUND in the panel (reference ink \(rectString(ref.ink)); "
+                              + "panel runs: \(runs.map(rectString)))")
+                checks.append { XCTFail("\(name): \"\(head.label)\" not found inside its panel") }
                 continue
             }
             found[head.label] = hit
             let frame = hit.frame
             let x = min(max(hit.run.midX, frame.minX + 2), frame.maxX - 2)
             let under = picture.rgb(at: x, 50)
-            let top = cardTop(at: x, from: max(hit.run.maxY + 1, 44), in: picture, canvas: canvas)
+            // A floating card casts its shadow on the bar above it, so its top is where its own background begins.
+            let floats = head.trailingColumn && open.app.macProjectColumnOverlay
+            let top = floats ? cardStart(at: x, from: 44, in: picture, card: cardBackground)
+                : cardTop(at: x, from: 44, in: picture, canvas: canvas)
             let card = picture.rgb(at: x, 54)
             report.append("  \"\(head.label)\": frame \(rectString(frame)) ink run \(rectString(hit.run)); "
                           + "card top \(top.map { String(format: "%.2f", $0) } ?? "nil") at x \(String(format: "%.1f", x)), "
                           + "y50 \(rgbString(under)), y54 \(rgbString(card))")
             checks.append {
-                XCTAssertEqual(frame.midY, MacChromeLayout.horizonCenterY, accuracy: 1,
-                               "\(name): \"\(head.label)\" centred on the bar")
-                XCTAssertLessThan(WindowBarPicture.contrast(under, canvas), 0.02,
+                XCTAssertGreaterThanOrEqual(frame.minY, MacChromeLayout.panelTop,
+                                            "\(name): \"\(head.label)\" lies inside its white panel")
+                XCTAssertLessThan(WindowBarPicture.contrast(under, canvas), floats ? 0.08 : 0.02,
                                   "\(name): the canvas grey under \"\(head.label)\" at y = 50 (\(self.rgbString(under)))")
                 XCTAssertGreaterThan(WindowBarPicture.contrast(card, canvas), 0.02,
                                      "\(name): the card under \"\(head.label)\" at y = 54 (\(self.rgbString(card)))")
@@ -423,10 +495,6 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                     XCTAssertEqual(top, MacChromeLayout.panelTop, accuracy: 1, "\(name): the card under \"\(head.label)\" starts at y = 52")
                 } else {
                     XCTFail("\(name): no card found under \"\(head.label)\"")
-                }
-                if layout == .rail && head.leftmost {
-                    XCTAssertGreaterThan(frame.minX, MacChromeLayout.trafficLightsMaxX,
-                                         "\(name): \"\(head.label)\" clears the traffic lights")
                 }
             }
         }
@@ -442,6 +510,10 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         if let then { try await then(open, found) }
         try await close(open, layout)
         return found
+        } catch {
+            try await close(open, layout)
+            throw error
+        }
     }
 
     /// Restores the sidebar default and the text size after a test.
@@ -463,32 +535,45 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         try await body()
     }
 
-    /// Windowed with the rail, light and dark; windowed with the sidebar, light; fullscreen, light.
+    /// Every listed page: windowed and fullscreen, sidebar open and collapsed, light and dark.
     private func shootLayouts(_ page: Page) async throws {
         try await keepingDefaults {
-            try await shoot(page, .rail, dark: false)
-            try await shoot(page, .rail, dark: true)
-            try await shoot(page, .sidebar, dark: false)
-            try await shoot(page, .fullScreen, dark: false)
+            for layout in [Layout.rail, .sidebar, .fullScreen, .fullScreenSidebar] {
+                for dark in [false, true] {
+                    try await shoot(page, layout, dark: dark)
+                }
+            }
         }
     }
 
-    // MARK: the pages on the bar
+    // MARK: every page head inside its panel
 
-    func testTasksHeadOnTheBar() async throws { try await shootLayouts(Self.tasks) }
-    func testProjectsHeadOnTheBar() async throws { try await shootLayouts(Self.projects) }
-    func testProjectDetailBackOnTheBar() async throws { try await shootLayouts(Self.projectDetail) }
-    func testDriveHeadOnTheBar() async throws { try await shootLayouts(Self.drive) }
-    func testScheduledHeadOnTheBar() async throws { try await shootLayouts(Self.scheduled) }
-    func testWikiSpaceSwitcherOnTheBar() async throws { try await shootLayouts(Self.wiki) }
-    func testWikiSettingsCrumbOnTheBar() async throws { try await shootLayouts(Self.wikiSettings) }
-    func testNewSessionDraftHeadOnTheBar() async throws { try await shootLayouts(Self.draft) }
-    func testDockedSessionSettingsHeadOnTheBar() async throws { try await shootLayouts(Self.sessionSettings) }
+    func testEveryListedPageHeadIsInsideItsPanelForEveryLayout() async throws {
+        for page in [Self.sessions, Self.folder, Self.chatWithRightPanel, Self.tasks, Self.projects,
+                     Self.projectDetail, Self.scheduled, Self.drive, Self.wiki, Self.settings] {
+            try await shootLayouts(page)
+        }
+    }
 
-    /// Settings' title on the bar, its line in the card under it.
-    func testSettingsHeadOnTheBar() async throws {
+    func testDarkSidebarChatAndRightPanelHeadsStayInsidePanels() async throws {
         try await keepingDefaults {
-            for (layout, dark) in [(Layout.rail, false), (.rail, true), (.sidebar, false), (.fullScreen, false)] {
+            for layout in [Layout.sidebar, .fullScreenSidebar] {
+                try await shoot(Self.chatWithRightPanel, layout, dark: true)
+            }
+        }
+    }
+
+    func testAdditionalWikiDraftAndDockedHeadsAreInsideTheirPanels() async throws {
+        for page in [Self.wikiSettings, Self.draft, Self.sessionSettings] {
+            try await shootLayouts(page)
+        }
+    }
+
+    /// Settings' title and subtitle both stay in the card.
+    func testSettingsSubtitleStaysBelowItsPanelTitle() async throws {
+        try await keepingDefaults {
+            for layout in [Layout.rail, .sidebar, .fullScreen, .fullScreenSidebar] {
+                for dark in [false, true] {
                 try await shoot(Self.settings, layout, dark: dark) { open, found in
                     guard let title = found["General"] else { return }
                     let (picture, _, width) = try self.picture(of: open.window)
@@ -497,7 +582,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                                                      color: OrbitTokens.Palette.text2, dark: dark, threshold: 0.3)
                     // The line's first word starts under the title, in the card (its white, not the bar's grey).
                     let cardColor = picture.rgb(at: title.frame.minX - 4, 60)
-                    let runs = picture.inkRuns(top: MacChromeLayout.panelTop, bottom: 160, background: cardColor,
+                    let runs = picture.inkLineRuns(top: MacChromeLayout.panelTop, bottom: 160, background: cardColor,
                                                threshold: 0.3)
                     let line = runs.filter { abs($0.minX - (title.frame.minX + ref.ink.minX)) < 3 }.min { $0.minY < $1.minY }
                     let note = "  subtitle \"\(SettingsMacPage.general.subtitle)\": \(line.map(self.rectString) ?? "NOT FOUND") "
@@ -510,6 +595,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                     try handle.close()
                     let lineFrame = try XCTUnwrap(line, "\(name): the General page's line under its title")
                     XCTAssertGreaterThan(lineFrame.minY, MacChromeLayout.panelTop, "\(name): the line is in the card")
+                    }
                 }
             }
         }
@@ -517,8 +603,8 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
 
     // MARK: ⌘+ / ⌘−
 
-    /// At the largest (2.0) and smallest (0.75) text size, Projects' and Settings' titles still centre on the bar.
-    func testTextScaleExtremesKeepTheHeadOnTheBar() async throws {
+    /// At the largest (2.0) and smallest (0.75) text size, Projects' and Settings' titles stay inside their panels.
+    func testTextScaleExtremesKeepHeadsInsidePanels() async throws {
         try await keepingDefaults {
             for _ in 0..<20 { OrbitTextScale.shared.enlarge() }
             XCTAssertEqual(OrbitTextScale.shared.factor, 2.0, "the largest text size")
@@ -531,11 +617,96 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         }
     }
 
+    // MARK: the session view's three heads on one row
+
+    /// The folder, chat and right-hand panel heads share one centre line at the top of their panels: docked with the
+    /// sidebar collapsed and open, floating at 1300pt, and fullscreen, at the actual text size and a step either side.
+    /// A two-line head (title over subtitle) is centred on the line as a block.
+    func testSessionViewHeadsShareOneRow() async throws {
+        try await keepingDefaults {
+            for scale in [CGFloat(1), 1.25, 0.75] {
+                OrbitTextScale.shared.reset()
+                while OrbitTextScale.shared.factor < scale { OrbitTextScale.shared.enlarge() }
+                while OrbitTextScale.shared.factor > scale { OrbitTextScale.shared.shrink() }
+                XCTAssertEqual(OrbitTextScale.shared.factor, scale)
+                for (page, layout) in [(Self.chatWithRightPanel, Layout.rail), (Self.chatWithRightPanel, .sidebar),
+                                       (Self.chatWithFloatingPanel, .sidebar), (Self.chatWithRightPanel, .fullScreen)] {
+                    for dark in scale == 1 ? [false, true] : [false] {
+                        try await shoot(page, layout, dark: dark, suffix: "-heads-scale\(scale)") { open, found in
+                            // Larger text widens the columns, so there the panel may float at 1500pt too.
+                            if scale == 1 {
+                                XCTAssertEqual(open.app.macProjectColumnOverlay, page.width == 1300,
+                                               "the project panel floats at 1300pt and docks at 1500pt")
+                            }
+                            try self.assertHeadsShareOneRow(open, found, dark: dark,
+                                                            name: "\(page.name)-\(layout.rawValue)-scale\(scale)-\(dark ? "dark" : "light")")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A folder opened in the list has a two-line head, centred on the same line.
+    func testFolderHeadSitsOnTheWorkspaceHeadsRow() async throws {
+        try await keepingDefaults {
+            for scale in [CGFloat(1), 1.25, 0.75] {
+                OrbitTextScale.shared.reset()
+                while OrbitTextScale.shared.factor < scale { OrbitTextScale.shared.enlarge() }
+                while OrbitTextScale.shared.factor > scale { OrbitTextScale.shared.shrink() }
+                try await shoot(Self.folder, .rail, dark: false, suffix: "-row-scale\(scale)") { open, found in
+                    let title = try XCTUnwrap(found["Design folder"], "the folder's title")
+                    let block = try self.twoLineBlock(under: title.frame, subtitle: "orbit-ws01", in: open.window, dark: false)
+                    XCTAssertEqual(block.midY, self.headsRow, accuracy: 1, "folder head at scale \(scale)")
+                }
+            }
+        }
+    }
+
+    /// The centre line the heads share: half a head's band under the panel's top edge.
+    private var headsRow: CGFloat { MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight / 2 }
+
+    private func assertHeadsShareOneRow(_ open: Open, _ found: [String: WindowBarHead], dark: Bool, name: String) throws {
+        let folder = try XCTUnwrap(found["orbit-ws01"], "\(name): the folder head").frame
+        let chat = try XCTUnwrap(found["Session prep"], "\(name): the chat head").frame
+        let panelTitle = try XCTUnwrap(found["macOS one window bar"], "\(name): the right panel's head").frame
+        let panel = try twoLineBlock(under: panelTitle, subtitle: "Project · 1 sessions", in: open.window, dark: dark)
+        let heads = [("folder", folder), ("chat", chat), ("right panel", panel)]
+        let note = "  heads row \(name): " + heads.map { "\($0.0) midY \(String(format: "%.2f", $0.1.midY))" }.joined(separator: ", ")
+            + "; band centre \(String(format: "%.2f", headsRow))"
+        print(note)
+        try note.appending("\n").write(to: outDir.appendingPathComponent("heads-row-\(name).txt"), atomically: true, encoding: .utf8)
+        for (label, frame) in heads {
+            XCTAssertEqual(frame.midY, headsRow, accuracy: 1, "\(name): the \(label) head is centred in its band")
+            XCTAssertGreaterThanOrEqual(frame.minY, MacChromeLayout.panelTop, "\(name): the \(label) head starts inside its panel")
+            XCTAssertLessThanOrEqual(frame.maxY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight,
+                                     "\(name): the \(label) head ends inside its band")
+        }
+        let centres = heads.map { $0.1.midY }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(centres.max()) - XCTUnwrap(centres.min()), 1,
+                                 "\(name): the three heads share one centre line")
+    }
+
+    /// A head's title at `title` together with the `subtitle` line found by its ink right below it.
+    private func twoLineBlock(under title: CGRect, subtitle: String, in window: NSWindow, dark: Bool) throws -> CGRect {
+        let (picture, _, _) = try picture(of: window)
+        // The line is text-4 and as small as 9pt, so its ink is read at a much lower contrast than a title.
+        let ref = try windowBarReference(subtitle, font: .orbitMeta, color: OrbitTokens.Palette.text4, dark: dark, threshold: 0.1)
+        let ink = try XCTUnwrap(picture.inkBounds(minX: title.minX - 2, maxX: title.minX + ref.size.width + 2,
+                                                  top: title.maxY, bottom: title.maxY + ref.size.height + 2,
+                                                  background: swatch(OrbitTokens.Palette.bgBase, dark: dark), threshold: 0.1),
+                                "\"\(subtitle)\" under its title")
+        XCTAssertEqual(ink.height, ref.ink.height, accuracy: 2, "the ink under the title is \"\(subtitle)\"")
+        XCTAssertEqual(ink.width, ref.ink.width, accuracy: 3, "the ink under the title is \"\(subtitle)\"")
+        return title.union(CGRect(x: title.minX, y: ink.midY - ref.ink.midY, width: ref.size.width, height: ref.size.height))
+    }
+
     // MARK: a click in the bar
 
     /// Sends a real left click at `point` (window top-down points) through the window, as the window server would.
     private func sendClick(in window: NSWindow, atTopDown point: CGPoint) throws {
-        let location = NSPoint(x: point.x, y: window.frame.height - point.y)   // window coordinates are bottom-up
+        let contentHeight = window.contentView?.bounds.height ?? window.frame.height
+        let location = NSPoint(x: point.x, y: contentHeight - point.y)   // window coordinates are bottom-up
         for (type, pressure, delay) in [(NSEvent.EventType.leftMouseDown, Float(1), 0.0), (.leftMouseUp, 0, 0.02)] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: location, modifierFlags: [],
@@ -545,10 +716,11 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         }
     }
 
-    /// The brand-filled button on the bar's rightmost stretch (Projects' New project): its frame, top-down points.
-    private func brandButton(in picture: WindowBarPicture, width: CGFloat, brand: WindowBarPicture.RGB) -> CGRect? {
+    /// The brand-filled New project button in Projects' panel head: its frame, top-down points.
+    private func brandButton(in picture: WindowBarPicture, width: CGFloat, centerY: CGFloat,
+                             brand: WindowBarPicture.RGB) -> CGRect? {
         let isBrand = { (x: Int, y: Int) in WindowBarPicture.contrast(picture.rgb(x, y), brand) < 0.08 }
-        let y = Int(MacChromeLayout.horizonCenterY * picture.scale)
+        let y = Int(centerY * picture.scale)
         var maxX: Int?, minX: Int?
         var x = Int(width * picture.scale) - 1
         while x >= 0 {
@@ -570,40 +742,49 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                       height: CGFloat(bottom - top + 1) / s)
     }
 
-    /// New project on Projects' bar takes a real click (the bar is title-bar territory): it leaves Projects for a new
-    /// session (or the machines page with no workspace online). Back on a project's page takes one too.
-    func testClicksInTheBar() async throws {
+    /// Page actions take real clicks inside their panels; the shell's search and right-panel controls take real
+    /// clicks through AppKit's title bar at y = 30.
+    func testPanelHeadAndWindowBarControlClicks() async throws {
         try await keepingDefaults {
-            try await shoot(Self.projects, .rail, dark: false, suffix: "-click") { open, _ in
+            try await shoot(Self.projects, .rail, dark: false, suffix: "-click") { open, found in
                 let (picture, _, width) = try self.picture(of: open.window)
                 let brand = try self.swatch(OrbitTokens.Palette.brand, dark: false)
-                let button = try XCTUnwrap(self.brandButton(in: picture, width: width, brand: brand),
-                                           "the brand-filled New project button on the bar")
-                print("New project button on the bar: \(self.rectString(button))")
-                XCTAssertEqual(button.midY, MacChromeLayout.horizonCenterY, accuracy: 1.5, "New project on the bar")
+                let title = try XCTUnwrap(found["Projects"])
+                let button = try XCTUnwrap(self.brandButton(in: picture, width: width, centerY: title.frame.midY, brand: brand),
+                                           "the brand-filled New project button in the panel head")
+                print("New project button in the panel: \(self.rectString(button))")
+                XCTAssertGreaterThanOrEqual(button.minY, MacChromeLayout.panelTop)
                 XCTAssertEqual(open.app.selectedSection, .projects)
                 try self.sendClick(in: open.window, atTopDown: CGPoint(x: button.midX, y: button.midY))
                 try await self.pump(1.5)
-                print("After the click on New project: section \(open.app.selectedSection), "
-                      + "composing \(open.app.composingAgentSession)")
-                XCTAssertNotEqual(open.app.selectedSection, .projects, "New project's click on the bar left Projects")
-                // The control: the same kind of click in the card, on the first project's row (its title at y 218),
-                // says whether a synthesized click reaches the page at all.
-                if open.app.selectedSection == .projects {
-                    try self.sendClick(in: open.window, atTopDown: CGPoint(x: 450, y: 228))
-                    try await self.pump(1.5)
-                    print("Control click in the card on the first project's row: selectedProjectID "
-                          + "\(open.app.selectedProjectID ?? "nil")")
-                    XCTAssertNotNil(open.app.selectedProjectID, "control: a click in the card opens the project's row")
-                }
+                XCTAssertNotEqual(open.app.selectedSection, .projects, "New project's panel click left Projects")
             }
             try await shoot(Self.projectDetail, .rail, dark: false, suffix: "-click") { open, found in
-                let back = try XCTUnwrap(found["Back"], "Back on the bar")
+                let back = try XCTUnwrap(found["Back"], "Back in the panel")
                 XCTAssertNotNil(open.app.selectedProjectID)
                 try self.sendClick(in: open.window, atTopDown: CGPoint(x: back.run.midX, y: back.frame.midY))
                 try await self.pump(1.5)
-                print("After the click on Back: selectedProjectID \(open.app.selectedProjectID ?? "nil")")
-                XCTAssertNil(open.app.selectedProjectID, "Back's click on the bar closed the project")
+                XCTAssertNil(open.app.selectedProjectID, "Back's panel click closed the project")
+            }
+            try await shoot(Self.projects, .rail, dark: false, suffix: "-search-click") { open, _ in
+                XCTAssertFalse(open.app.searchOpen)
+                let x = MacChromeLayout.toggleLeadingWindowed + MacChromeLayout.toggleSize
+                    + MacChromeLayout.windowBarControlGap + MacChromeLayout.toggleSize / 2
+                try self.sendClick(in: open.window, atTopDown: CGPoint(x: x, y: MacChromeLayout.horizonCenterY))
+                try await self.pump(0.5)
+                XCTAssertTrue(open.app.searchOpen, "the window-bar search button opens ⌘K session search")
+            }
+            try await shoot(Self.chatWithRightPanel, .rail, dark: false, suffix: "-right-panel-click") { open, _ in
+                XCTAssertNotNil(open.app.macProjectColumnAddress)
+                let width = try XCTUnwrap(open.window.contentView).bounds.width
+                let x = width - MacChromeLayout.windowBarTrailingInset - MacChromeLayout.toggleSize / 2
+                let point = CGPoint(x: x, y: MacChromeLayout.horizonCenterY)
+                try self.sendClick(in: open.window, atTopDown: point)
+                try await self.pump(0.5)
+                XCTAssertNil(open.app.macProjectColumnAddress, "the window-bar toggle closes the right-hand card")
+                try self.sendClick(in: open.window, atTopDown: point)
+                try await self.pump(0.5)
+                XCTAssertNotNil(open.app.macProjectColumnAddress, "the window-bar toggle reopens the right-hand card")
             }
         }
     }

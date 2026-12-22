@@ -131,6 +131,7 @@ export class ProjectSettledUnmergedProducer {
   ): Promise<SettledUnmergedDelivery[]> {
     const delivered: SettledUnmergedDelivery[] = [];
     for (const fact of await this.factsFor(projectIds)) {
+      if (await this.alreadyTold(fact)) continue;
       if (await this.hasUnreadSettledUnmergedDelivery(fact.projectId)) continue;
       const answer = await this.deliveries.deliver(fact, this.authorize);
       delivered.push({
@@ -175,6 +176,23 @@ export class ProjectSettledUnmergedProducer {
       select: { status: true, deliveredAt: true },
     });
     return turn !== null && turn.status !== 'ANSWERED' && turn.deliveredAt === null;
+  }
+
+  /**
+   * Whether every piece of work this fact names was named by a delivery the coordinator already has.
+   *
+   * The message asks for the leftover to be landed with a receipt for each task, and every such
+   * receipt leaves a shorter list. The list is the fact's version, so without this each receipt told
+   * the coordinator again about the work it was in the middle of landing. Only a commit nobody was
+   * told about is news.
+   */
+  private async alreadyTold(fact: WakeFact): Promise<boolean> {
+    const delivered = await this.prisma.projectCoordinatorWake.findMany({
+      where: { projectId: fact.projectId, event: fact.event, status: 'DELIVERED' },
+      select: { detail: true },
+    });
+    const told = new Set(delivered.flatMap((wake) => workNamedBy(wake.detail)));
+    return workNamedBy(fact.detail).every((work) => told.has(work));
   }
 
   /**
@@ -255,6 +273,12 @@ export class ProjectSettledUnmergedProducer {
     if (!project) return { allowed: false, refusalCode: PROJECT_SETTLED_UNMERGED_WAKE_PROJECT_GONE };
     return this.convergence.authorizeWake(fact, claim);
   };
+}
+
+/** The `(taskId, sha)` pairs a fact's `detail` names, each as one comparable string. */
+function workNamedBy(detail: unknown): string[] {
+  const { tasks } = detail as { tasks: UnmergedLineWork[] };
+  return tasks.map((work) => `${work.taskId}:${work.sha}`);
 }
 
 /**

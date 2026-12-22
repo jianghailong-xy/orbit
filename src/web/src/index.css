@@ -53,6 +53,12 @@
   --fixing: #5b4bd6;
   --fixing-bg: #f1effd;
   --fixing-border: #d7d1f7;
+  /* the guide's ✦ (docs/mocks/guide-in-ask 04): its own purple beside the brand's blue */
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f1edff;
+  --guide-tint-hover: #e7e1ff;
+  --guide-border: #d9d0ff;
   /* high-contrast inverted button (dark CTA on light, light CTA on dark) */
   --invert-surface: #1f2329;
   --invert-surface-hover: #000000;
@@ -101,6 +107,11 @@
   --fixing: #a99bf5;
   --fixing-bg: rgba(124, 108, 240, 0.16);
   --fixing-border: rgba(124, 108, 240, 0.36);
+  --guide: #a594ff;
+  --guide-strong: #b9abff;
+  --guide-tint: rgba(123, 97, 255, 0.18);
+  --guide-tint-hover: rgba(123, 97, 255, 0.28);
+  --guide-border: rgba(123, 97, 255, 0.4);
   --invert-surface: #e6e8eb;
   --invert-surface-hover: #ffffff;
   --invert-text: #16171a;
@@ -1429,14 +1440,43 @@ button.toast--pill:focus-visible {
 }
 .tp-user {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
+}
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+.tp-guide {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tp-guide:hover,
+.tp-guide.active {
+  background: var(--guide-tint-hover);
+}
+.tp-guide.active {
+  box-shadow: inset 0 0 0 1px var(--guide-border);
+}
+.tp-guide:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: -2px;
 }
 .tp-user-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   padding: 0 8px;
   border: 0;
@@ -1801,7 +1841,14 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    flex: none;
+    width: 100%;
     justify-content: center;
+  }
+  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user {
+    flex-direction: column;
+    align-items: center;
   }
 }
 
@@ -24439,6 +24486,11 @@ a.evidence-decision-receipt-title:hover {
   font-size: 11px;
 }
 
+/* A phone has no keys to name, and no room for them beside the count. */
+@media (max-width: 639px) {
+  .ssearch-keys { display: none; }
+}
+
 /* ---- New Session provider hero (the compose pane's middle area) ----
    Collapsed to one identity: a big brand mark on the first line, the name on the second.
    Deliberately unframed — a card border at this size reads heavy, and the mark is the anchor.
@@ -31506,6 +31558,7 @@ button.project-open-item-action:disabled {
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:hover { background: rgba(51, 112, 255, 0.12); }
   .wk-rail-top { flex: none; padding: 0 16px 10px 0; }
   .wk-rail-head { height: 32px; }
+  .wk-rail-top > .wk-search { margin-top: 10px; }
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-toc { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
                                                          padding: 0 10px 12px 0; }
   .wk-rail-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px 0;
@@ -32136,6 +32189,12 @@ button.project-open-item-action:disabled {
 /* The wiki palette's rows put their own bits in the palette's slots: a kind tile where a session has its
    status glyph, and the anchor's tick where a hit says what it matched on. */
 .ssearch-row > .wk-kind { flex: none; }
+/* The wiki a result is in, at the row's end, when the search spans more than one. */
+.ssearch-wiki { flex: none; max-width: 40%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                font-size: 12px; color: var(--text-3); }
+.ssearch-row.ssearch-action { align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border-subtle);
+                              color: var(--brand); font-size: 14px; }
+.ssearch-failed { color: var(--error); }
 .ssearch-meta .ok { color: var(--success); }
 
 /* Background agent / workflow progress (TaskProgressBlock): the agents by phase, then the totals.
@@ -32861,6 +32920,8 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* A phone's search, on the pages that draw no search line. */
+.wk-chat-corner > .wk-corner-search.orbit-button { pointer-events: auto; width: 32px; height: var(--page-chat-btn-h, 32px); padding: 0; border-radius: 8px; }
 /* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
 .wk-chat-corner { gap: 8px; align-items: flex-start; }
 .wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
@@ -32878,9 +32939,11 @@ button.agent-progress-agent:hover {
 }
 @media (max-width: 960px) {
   .wk-page > .wk-chat-corner { order: 0; }
+  /* Clear of the search beside Agent. */
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 160px; }
 }
 @media (max-width: 639px) {
-  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 40px; }
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 80px; }
 }
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
@@ -34922,16 +34985,16 @@ td > .routing-report-tier + .model-routing-flag {
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35137,6 +35200,19 @@ td > .routing-report-tier + .model-routing-flag {
   width: var(--panel-gap, 8px);
   z-index: 2;
   cursor: col-resize;
+}
+/* The Help center's and the guide's handle straddles the panel's edge; on the canvas it fills the gap beside it. */
+.side-panel-resizer.help-panel-resizer {
+  width: 8px;
+  margin: 0 -4px;
+}
+.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+  background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+}
+@media (min-width: 961px) {
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .side-panel-resizer.help-panel-resizer {
+    margin: 0 0 0 -8px;
+  }
 }
 
 /* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the
