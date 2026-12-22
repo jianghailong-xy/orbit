@@ -234,6 +234,6 @@ data class SessionSandbox(
         private const val MIB = 1_048_576.0
 
         fun stopReasonWord(reason: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
-            AccountSandboxes.stopReasonWord(reason, l10n)
+            AccountSandboxes.stopWord(reason, l10n)
     }
 }

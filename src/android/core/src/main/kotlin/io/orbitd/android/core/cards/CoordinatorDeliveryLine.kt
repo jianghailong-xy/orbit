@@ -164,6 +164,7 @@ object CoordinatorDeliveryLine {
     fun sent(card: CoordinatorDelivery, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
              l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         val time = OwnerReview.receiptTime(card.deliveredAt, now, zone)
+            ?: return if (card.toCoordinator) l10n.t(Sessions.ownerAnswerSentNoTime) else ""
         return l10n.t(if (card.toCoordinator) Sessions.ownerAnswerSent else Sessions.deliveryLineSentToSession, mapOf("time" to time))
     }
 

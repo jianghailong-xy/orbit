@@ -813,6 +813,6 @@ object AccountSandboxes {
     )
 
     private fun stateWord(state: String, l10n: OrbitL10n): String = STATE_KEYS[state]?.let(l10n::t) ?: state
-    private fun stopWord(reason: String, l10n: OrbitL10n): String = STOP_KEYS[reason]?.let(l10n::t) ?: reason
+    internal fun stopWord(reason: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = STOP_KEYS[reason]?.let(l10n::t) ?: reason
     private fun purgeWord(reason: String, l10n: OrbitL10n): String = PURGE_KEYS[reason]?.let(l10n::t) ?: reason
 }
