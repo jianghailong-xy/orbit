@@ -13,6 +13,9 @@
  *      - Every child ALWAYS runs mandatory Turn 2 `JUDGING` (D2), including 100%-`REUSED` delta plans.
  *      - Cycle 4 (`catchUpAttempt == 3` moved again) transitions to `FAILED (TARGET_MOVED_EXHAUSTED)`
  *        with zero child candidate and opens a Coordinator exception item carrying full step receipts.
+ *      - The pull request Cycle 1 opened goes from landing to landing with each child, which is handed
+ *        its branch and leased on its head; a parent settling leaves it open and its landing view still
+ *        links it. The landing that ends without landing closes it (protected-branch-landing.md §4.8).
  *   2. M7 `ASK_OWNER` approval inheritance:
  *      - Inherits approval when `riskLevel` did not increase, `requiresOwnerReview` is unset, and
  *        `policyRevision` is unchanged.
@@ -40,6 +43,7 @@ import {
 import { AgentProvider, INTEGRATION_PULL_REQUEST_CAPABILITY } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { PullRequestDoorService } from '../github/pull-request-door.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
@@ -57,6 +61,7 @@ import {
 } from './coordinator-pg-test-safety';
 import { LandingCandidateService } from './landing-candidate.service';
 import { LandingVerifierService } from './landing-verifier.service';
+import { readLandingView } from './landing-view';
 import { PolicyGateService } from './policy-gate.service';
 import { canonicalRepoUrl } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -94,6 +99,32 @@ function makeWorldServices(prisma: PrismaClient) {
     push,
   );
   return { db, sessions, openItems, verifiers, policyGate, candidates, cleanedRefs };
+}
+
+/** The pull request door on a GitHub that keeps one pull request open until Orbit closes it. */
+function doorOnGithub(db: PrismaService, candidates: LandingCandidateService) {
+  const calls: string[] = [];
+  let state: 'OPEN' | 'CLOSED' = 'OPEN';
+  const github = {
+    pullRequestToken: async () => ({ token: 'ghs_catchup', expiresAt: new Date(Date.now() + 3_600_000) }),
+    repositoryById: async () => ({ fullName: 'acme/catchup' }),
+    pullRequest: async (_token: string, _repo: string, number: number) => ({
+      number, url: `https://github.com/acme/catchup/pull/${number}`, state, merged: false, closedBy: null,
+    }),
+    updatePullRequest: async (_token: string, _repo: string, number: number, input: { state?: 'closed' }) => {
+      calls.push(`PATCH #${number} ${JSON.stringify(input)}`);
+      if (input.state === 'closed') state = 'CLOSED';
+      return { merged: false };
+    },
+    commentOnPullRequest: async (_token: string, _repo: string, number: number, body: string) => { calls.push(`COMMENT #${number} ${body}`); },
+    deleteBranch: async (_token: string, _repo: string, branch: string) => { calls.push(`DELETE ${branch}`); },
+  };
+  const config = { credentials: async () => ({ appId: '1', slug: 'orbit-catchup', privateKey: 'unused' }) };
+  const door = new PullRequestDoorService(
+    db, config as never, github as never, { grant: async () => null } as never,
+    ...(Array(7).fill(undefined) as []), candidates as never,
+  );
+  return { door, calls };
 }
 
 async function seedProject(
@@ -571,6 +602,24 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     const c1Pr = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c1.id } });
     assert.equal(c1Pr.state, 'PULL_REQUEST');
     assert.ok(c1Pr.pullRequestId);
+    // GitHub opened it as #42.
+    const pullRequest = await prisma.githubPullRequest.update({
+      where: { id: c1Pr.pullRequestId },
+      data: { state: 'OPEN', number: 42, url: 'https://github.com/acme/repo/pull/42' },
+    });
+    assert.equal(pullRequest.landingId, c1.landingId);
+    assert.equal(pullRequest.headRef, landCmd1.landingRef);
+    /** The open pull request goes on with `child`; its parent's landing has settled, and its view still links it. */
+    async function assertHandedOn(parent: { landingId: string }, child: { landingId: string; pullRequestId: string | null }) {
+      const row = await prisma.githubPullRequest.findUniqueOrThrow({ where: { id: pullRequest.id } });
+      assert.equal(row.state, 'OPEN');
+      assert.equal(row.landingId, child.landingId);
+      assert.equal(child.pullRequestId, pullRequest.id);
+      const parentLanding = await prisma.projectLanding.findUniqueOrThrow({ where: { id: parent.landingId } });
+      assert.ok(parentLanding.settledAt);
+      const view = await readLandingView(svcs.db, w.ownerId, parentLanding.sessionId);
+      assert.equal(view?.pullRequest?.number, 42);
+    }
 
     // J-T17 reports TARGET_MOVED on the waiting PR job (B1 -> B2).
     const prMoved = await applyIntegrationJobResult(
@@ -617,6 +666,7 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     });
     assert.equal(c2.catchUpAttempt, 2);
     assert.equal(c2.baseSha, B2);
+    await assertHandedOn(c1, c2);
 
     // ── Cycle 2: verify FULL transitive deltas (B0..B2 for unitStepC0, B1..B2 for visualStepC1 — ZERO drift!).
     const prep2 = await svcs.candidates.onPrepareCompleted({
@@ -726,6 +776,30 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     });
     assert.equal(v2.candidateState, 'LANDING');
 
+    // The preparations and checks answered through the services above never ended as jobs, and hold every slot the
+    // runner has.
+    await prisma.projectIntegrationJob.updateMany({
+      where: { projectId: w.projectId, kind: { in: ['PREPARE_CANDIDATE', 'LANDING_STEP_SHELL'] }, finishedAt: null },
+      data: { state: 'CANCELLED', finishedAt: new Date() },
+    });
+    // C2 lands into the pull request C1 opened: on its branch, not on one of its own, leased on its head.
+    const [landCmd2] = await dispatchIntegrationJobs(svcs.db, {
+      runnerId: w.runnerId, leaseOwner: randomUUID(), draining: false, capabilities: CAPABILITIES,
+    }, logger, svcs.openItems, async () => true);
+    assert.equal(landCmd2?.jobId, v2.landJobId);
+    assert.deepEqual(
+      [landCmd2.landVia, landCmd2.pullRequestOpen, landCmd2.landingRef, landCmd2.landingRefSha],
+      ['PULL_REQUEST', true, pullRequest.headRef, pullRequest.headSha],
+    );
+    // Its runner finds main moved again; what follows that answer is the move below.
+    await applyIntegrationJobResult(svcs.db, {
+      jobId: landCmd2.jobId, ownerId: w.ownerId, runnerId: w.runnerId,
+      body: {
+        claimGeneration: landCmd2.claimGeneration, leaseOwner: landCmd2.leaseOwner, state: 'ERROR', phase: 'PUSH',
+        upstreamSha: B3, errorCode: 'TARGET_MOVED', errorDetail: { newBaseSha: B3 },
+      } as never,
+    });
+
     // Move B2 -> B3 spawns Cycle 3 (catchUpAttempt = 3).
     const move2 = await svcs.candidates.handleUpstreamMoved({
       ownerId: w.ownerId,
@@ -737,6 +811,7 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     assert.equal(move2.parentState, 'SUPERSEDED');
     assert.equal(move2.catchUpAttempt, 3);
     assert.ok(move2.childCandidateId);
+    await assertHandedOn(c2, await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: move2.childCandidateId } }));
 
     // ── Cycle 3: transitive delta STILL spans B0..B3 and B1..B3!
     const prep3 = await svcs.candidates.onPrepareCompleted({
@@ -790,6 +865,14 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     });
     assert.equal(v3.candidateState, 'LANDING');
 
+    // The door reads the pull request while C3 holds it, and leaves it open.
+    const { door, calls } = doorOnGithub(svcs.db, svcs.candidates);
+    door.onApplicationBootstrap();
+    t.after(() => door.onModuleDestroy());
+    await door.retireForLanding(c1.landingId);
+    await door.retireForLanding(c2.landingId);
+    assert.deepEqual(calls, []);
+
     // ── Cycle 4 (catchUpAttempt == 3 moved again B3 -> B4): FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item!
     const exhausted = await svcs.candidates.handleUpstreamMoved({
       ownerId: w.ownerId,
@@ -807,6 +890,19 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     assert.equal(c3Final.state, 'FAILED');
     assert.equal(c3Final.failureCode, 'TARGET_MOVED_EXHAUSTED');
     assert.equal(await prisma.projectLandingCandidate.count({ where: { catchUpFromId: c3Judging.id } }), 0);
+
+    // No child takes the pull request on, so it is closed as C3's landing settles, and its branch deleted (§4.8).
+    const closing = () => prisma.githubPullRequest.findUniqueOrThrow({ where: { id: pullRequest.id } });
+    for (const since = Date.now(); (await closing()).state === 'OPEN' && Date.now() - since < 20_000;) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const closed = await closing();
+    assert.deepEqual([closed.state, closed.closedBy, closed.landingId], ['CLOSED', 'orbit-catchup', c3Judging.landingId]);
+    assert.deepEqual(calls, [
+      'PATCH #42 {"state":"closed"}',
+      'COMMENT #42 Closed by Orbit: main kept moving while Orbit was landing it',
+      `DELETE ${pullRequest.headRef.replace('refs/heads/', '')}`,
+    ]);
 
     const item = await prisma.projectOpenItem.findUniqueOrThrow({ where: { id: exhausted.openItemId! } });
     assert.equal(item.assignee, 'COORDINATOR');

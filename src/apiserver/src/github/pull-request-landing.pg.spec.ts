@@ -57,6 +57,21 @@
  *       in the same transaction, and from then on a pull request GitHub would merge is not merged and one that starts
  *       to need a review tells nobody. The same holds for a settled landing or a candidate no longer in PULL_REQUEST
  *       whose job still says PULL_REQUEST, and for a candidate whose task was reopened, cancelled, deleted or moved.
+ *
+ * What Orbit leaves behind on GitHub (design §4.8, agent-first-landing.md §7.4):
+ *  (22) A Smart Catch-Up goes on in its parent's pull request: the row moves to the child's landing with the child, the
+ *       child is handed the branch the pull request is on, leased on what Orbit pushed there, and the new head's title
+ *       and body are the child's. The parent's landing still links it, and one pull request lands both.
+ *  (23) A landing that settles without its pull request closes it at once, with a comment saying why, and deletes its
+ *       branch: a failed check, a head Orbit did not push, main moving once too often, a cancelled, superseded, declined
+ *       or conflicting candidate, a cancelled or deleted task.
+ *  (24) GitHub is asked first: a pull request a person merged, even in the instant before the close, is recorded MERGED.
+ *       One GitHub did not close, or whose branch it did not delete, stays open here and the next re-read finishes it,
+ *       with one comment. One that was never numbered is closed by its branch.
+ *  (25) An attempt stopped after it pushed its landing branch opens no pull request, and the branch is deleted, unless an
+ *       open pull request is on it or another attempt may be pushing it.
+ *  (26) A session's pull request is closed once the session is deleted, moved to another repository, or merged into the
+ *       same branch another way; one whose Merge failed, is under way or went into another branch keeps it.
  */
 process.env.PROVIDER_SECRET_KEY = process.env.PROVIDER_SECRET_KEY || `pull-request-landing-pg-${Math.random()}`;
 process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
@@ -64,8 +79,9 @@ process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { Logger } from '@nestjs/common';
 import { RunnerStatus, type PrismaClient } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { RunStatus, uuidToBase62 } from '@orbit/shared';
 import {
   INTEGRATION_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_MERGE_PULL_REQUEST_CAPABILITY, type IntegrationCheckResult,
   type IntegrationJobCommand,
@@ -104,6 +120,7 @@ import { WorkspacesService } from '../workspaces/workspaces.service';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
 import { hashPassword } from '../common/crypto.util';
 import { sanitizeWorkspaceWrite } from '../runner-api/runner-agents.controller';
+import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { GithubInstallationGrants } from './github-installation-grants';
 import { GithubWebhookService } from './github-webhook';
 import { PullRequestDoorService, REREAD_WITHOUT_DELIVERIES_MS, REREAD_WITH_DELIVERIES_MS } from './pull-request-door.service';
@@ -131,6 +148,7 @@ interface FakePull {
   mergedBy: string | null;
   mergeCommit: { oid: string; tree: string } | null;
   closedBy?: string | null;
+  comments: string[];
 }
 
 /** What GitHub says about a pull request's merge: one scenario a case sets. */
@@ -157,6 +175,10 @@ class PullRequestGithub {
   readonly repos = new Map<number, string>();
   readonly scenarios = new Map<string, Scenario>();
   readonly deleted: string[] = [];
+  /** An outage a case turns on: GitHub answers 502 to every `METHOD path` this matches. */
+  down: RegExp | null = null;
+  /** What happens to a pull request in the instant before GitHub takes Orbit's close, and the status it refuses it with. */
+  onClose: ((pull: FakePull) => number | void) | null = null;
   /** The GitHub Actions jobs' logs, by job id. */
   readonly logs = new Map<number, string>();
   private nextNumber = 100;
@@ -199,6 +221,7 @@ class PullRequestGithub {
     this.calls.push({ method, path: url.pathname + url.search, body });
     const json = (status: number, value: unknown) =>
       new Response(value === undefined ? null : JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+    if (this.down?.test(`${method} ${url.pathname}`)) return json(502, { message: 'Server Error' });
     let match: RegExpMatchArray | null;
     if (method === 'DELETE' && /^\/applications\/[^/]+\/token$/.test(url.pathname)) {
       const headers = new Headers(init?.headers);
@@ -226,11 +249,25 @@ class PullRequestGithub {
       if (method === 'POST') {
         const pull: FakePull = {
           number: this.nextNumber++, head: body.head, base: body.base, headSha: this.headOf(body.head), title: body.title,
-          body: body.body, state: 'OPEN', mergedBy: null, mergeCommit: null,
+          body: body.body, state: 'OPEN', mergedBy: null, mergeCommit: null, comments: [],
         };
         this.pulls.push(pull);
         return json(201, { number: pull.number, html_url: `https://github.com/${fullName}/pull/${pull.number}`, head: { sha: pull.headSha } });
       }
+    }
+    if (method === 'PATCH' && (match = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/))) {
+      const pull = this.pulls.find((row) => row.number === Number(match![1]))!;
+      if (body.state === 'closed') {
+        const refused = this.onClose?.(pull);
+        if (refused) return json(refused, { message: 'Validation Failed' });
+        if (pull.state === 'OPEN') Object.assign(pull, { state: 'CLOSED', closedBy: 'orbit-pr-fake' });
+      }
+      Object.assign(pull, { title: body.title ?? pull.title, body: body.body ?? pull.body });
+      return json(200, { number: pull.number, state: pull.state === 'OPEN' ? 'open' : 'closed', merged: pull.state === 'MERGED' });
+    }
+    if (method === 'POST' && (match = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/))) {
+      this.pulls.find((row) => row.number === Number(match![1]))!.comments.push(body.body);
+      return json(201, { id: 1 });
     }
     if (method === 'PUT' && (match = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/))) {
       const scenario = this.scenario(match[1]);
@@ -1403,6 +1440,22 @@ interface CandidateOptions {
   hardGuardrails?: Array<Record<string, string>>;
 }
 
+/** A candidate's plan of one step, which passed on the tree the candidate lands. */
+async function passedPlan(
+  h: Awaited<ReturnType<typeof harness>>, c: { candidateId: string; ownerId: string; commitSha: string; treeSha: string },
+): Promise<void> {
+  const { candidateId, ownerId } = c;
+  const plan = await h.prisma.projectLandingPlan.create({
+    data: {
+      candidateId, ownerId, candidateCommitSha: c.commitSha, candidateTreeSha: c.treeSha, riskLevel: 'LOW', rationale: 'one step',
+      staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
+    },
+  });
+  await h.prisma.projectLandingPlanStep.create({
+    data: { planId: plan.id, candidateId, ownerId, stageIndex: 0, kind: 'SHELL', name: 'unit', why: 'unit', spec: { command: 'true' }, status: 'PASSED' },
+  });
+}
+
 /** What a landing candidate's cases share: a prepared candidate, its landing claimed, and the credential door it asks. */
 function candidateLandings(h: Awaited<ReturnType<typeof harness>>) {
   // `approveCandidate` reaches neither the Policy Gate nor the verifiers.
@@ -1463,15 +1516,7 @@ function candidateLandings(h: Awaited<ReturnType<typeof harness>>) {
         ...(state === 'AWAITING_OWNER' ? { gateVerdict: 'PASS', gateSummary: 'Verified' } : {}),
       },
     });
-    const plan = await h.prisma.projectLandingPlan.create({
-      data: {
-        candidateId, ownerId, candidateCommitSha: commitSha, candidateTreeSha: treeSha, riskLevel: 'LOW', rationale: 'one step',
-        staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
-      },
-    });
-    await h.prisma.projectLandingPlanStep.create({
-      data: { planId: plan.id, candidateId, ownerId, stageIndex: 0, kind: 'SHELL', name: 'unit', why: 'unit', spec: { command: 'true' }, status: 'PASSED' },
-    });
+    await passedPlan(h, { candidateId, ownerId, commitSha, treeSha });
     if (options.coordinated === false) {
       await h.prisma.projectIntegrationJob.create({
         data: {
@@ -1810,6 +1855,39 @@ async function pushAgain(h: Harness, ownerId: string, cloud: { runnerId: string 
   return applyIntegrationJobResult(h.prisma as never, { jobId: command.jobId, runnerId: cloud.runnerId, ownerId, body });
 }
 
+/** A landing attempt of one DONE task, waiting on the pull request `door` opened for it. */
+async function candidateWaitingOnPullRequest(h: Harness, door: PullRequestDoorService, label: string) {
+  const { c, command } = await candidateLandings(h).landing(label, { hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }] }, 'PULL_REQUEST');
+  const { sourceTaskIds: [taskId] } = await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
+  await h.sql.query(`UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid`, [taskId]);
+  const answered = await applyIntegrationJobResult(h.prisma as never, {
+    jobId: command.jobId, runnerId: c.ws.runnerId, ownerId: c.ownerId,
+    body: { ...h.pullRequestResult(command, c.commitSha, c.treeSha), sourceSha: c.commitSha },
+  });
+  const [prId] = answered.after!.pullRequestIds!;
+  const scenario = h.github.scenario(c.ws.fullName);
+  scenario.mergeStateStatus = 'BLOCKED';
+  scenario.baseSha = UPSTREAM_TIP;
+  scenario.mergeTree = () => c.treeSha;
+  await door.advance([prId]);
+  const branch = command.landingRef!.replace('refs/heads/', '');
+  const candidate = () => h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
+  const pr = () => h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } });
+  const pull = () => h.github.pulls.find((row) => row.head === branch)!;
+  assert.equal((await candidate()).state, 'PULL_REQUEST');
+  assert.equal((await h.job(command.jobId)).state, 'PULL_REQUEST');
+  assert.equal((await pr()).state, 'OPEN');
+  const merges = () => h.github.calls.filter((call) => call.method === 'PUT' && call.path.includes(`/${c.ws.fullName}/`)).length;
+  return { c, taskId, command, jobId: command.jobId, prId, branch, scenario, candidate, pr, pull, merges };
+}
+
+/** A candidate service that reaches neither the Policy Gate nor the verifiers, and has no sandbox to stop. */
+function landingCandidatesOf(h: Harness): LandingCandidateService {
+  return new LandingCandidateService(
+    h.prisma as never, {} as never, { stopStepSandboxes: async () => [], deleteShellStepSandboxes: async () => undefined } as never,
+  );
+}
+
 const ACTIONS_LOG = [
   '2026-11-23T10:00:00.0000000Z ##[group]Run npm run test:pg',
   '2026-11-23T10:00:01.0000000Z > orbit@ test:pg',
@@ -1821,10 +1899,7 @@ const ACTIONS_LOG = [
 
 test('(21) a cancelled candidate, a settled landing and a candidate whose task left are never merged, and tell nobody about a review', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await harness(t);
-  const { landing } = candidateLandings(h);
-  const candidates = new LandingCandidateService(
-    h.prisma as never, {} as never, { stopStepSandboxes: async () => [], deleteShellStepSandboxes: async () => undefined } as never,
-  );
+  const candidates = landingCandidatesOf(h);
   const told: string[] = [];
   const door = h.doorWith({
     landingCandidates: candidates,
@@ -1836,27 +1911,10 @@ test('(21) a cancelled candidate, a settled landing and a candidate whose task l
   );
   assert.equal((tasks as unknown as { landingCandidates: unknown }).landingCandidates, candidates, 'the service is in its own parameter');
 
-  /** A candidate of one DONE task, waiting on the pull request the door opened for it. */
+  /** A candidate waiting on its pull request, and what becomes of the pull request once nothing waits on it. */
   async function waiting(label: string) {
-    const { c, command } = await landing(label, { hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }] }, 'PULL_REQUEST');
-    const { sourceTaskIds: [taskId] } = await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
-    await h.sql.query(`UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid`, [taskId]);
-    const answered = await applyIntegrationJobResult(h.prisma as never, {
-      jobId: command.jobId, runnerId: c.ws.runnerId, ownerId: c.ownerId,
-      body: { ...h.pullRequestResult(command, c.commitSha, c.treeSha), sourceSha: c.commitSha },
-    });
-    const [prId] = answered.after!.pullRequestIds!;
-    const scenario = h.github.scenario(c.ws.fullName);
-    scenario.mergeStateStatus = 'BLOCKED';
-    scenario.baseSha = UPSTREAM_TIP;
-    scenario.mergeTree = () => c.treeSha;
-    await door.advance([prId]);
-    const candidate = () => h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
-    const pr = () => h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } });
-    assert.equal((await candidate()).state, 'PULL_REQUEST');
-    assert.equal((await h.job(command.jobId)).state, 'PULL_REQUEST');
-    assert.equal((await pr()).state, 'OPEN');
-    const merges = () => h.github.calls.filter((call) => call.method === 'PUT' && call.path.includes(`/${c.ws.fullName}/`)).length;
+    const w = await candidateWaitingOnPullRequest(h, door, label);
+    const { prId, scenario, pr, merges } = w;
     /** GitHub now asks for a review, then would merge it; the door reads it each time. */
     async function assertLeftAlone(why: string) {
       told.splice(0);
@@ -1873,7 +1931,20 @@ test('(21) a cancelled candidate, a settled landing and a candidate whose task l
       assert.equal(merges(), 0, `${why}: nothing is merged`);
       assert.equal((await pr()).state, 'OPEN');
     }
-    return { c, taskId, jobId: command.jobId, prId, scenario, candidate, pr, merges, assertLeftAlone };
+    /** The same two answers once the landing settled: nobody is told, nothing is merged, and it is closed (§4.8). */
+    async function assertClosed(why: string) {
+      told.splice(0);
+      scenario.reviewDecision = 'REVIEW_REQUIRED';
+      scenario.mergeStateStatus = 'BLOCKED';
+      await door.reread(prId);
+      scenario.reviewDecision = 'APPROVED';
+      scenario.mergeStateStatus = 'CLEAN';
+      await door.reread(prId);
+      assert.deepEqual(told, [], `${why}: nobody is told about a review`);
+      assert.equal(merges(), 0, `${why}: nothing is merged`);
+      assert.equal((await pr()).state, 'CLOSED', `${why}: its pull request is closed`);
+    }
+    return { ...w, assertLeftAlone, assertClosed };
   }
   const reopen = { status: 'OPEN', supersededByTaskId: null, terminalReason: null } as never;
 
@@ -1902,12 +1973,12 @@ test('(21) a cancelled candidate, a settled landing and a candidate whose task l
   const line = await h.prisma.projectIntegrationJobEvent.findFirst({ where: { jobId: cancelled.jobId, kind: 'CANCELLED' } });
   assert.equal(line?.reason, 'Cancelled by owner');
   assert.ok((await h.prisma.projectLanding.findUniqueOrThrow({ where: { id: cancelled.c.landingId } })).settledAt);
-  await cancelled.assertLeftAlone('a cancelled candidate');
+  await cancelled.assertClosed('a cancelled candidate');
 
   // A job left in PULL_REQUEST does not speak for a landing that settled, nor for a candidate that moved on.
   const settled = await waiting('landing-settled');
   await h.sql.query(`UPDATE "project_landing" SET "settled_at" = now(), "settled_as" = 'CANCELLED' WHERE "id" = $1::uuid`, [settled.c.landingId]);
-  await settled.assertLeftAlone('a settled landing');
+  await settled.assertClosed('a settled landing');
   assert.equal((await h.job(settled.jobId)).state, 'PULL_REQUEST');
   const movedOn = await waiting('candidate-moved-on');
   await h.sql.query(`UPDATE "project_landing_candidate" SET "state" = 'SUPERSEDED', "settled_at" = now() WHERE "id" = $1::uuid`, [movedOn.c.candidateId]);
@@ -1919,7 +1990,7 @@ test('(21) a cancelled candidate, a settled landing and a candidate whose task l
   await tasks.update(reopened.c.ownerId, reopened.taskId, reopen);
   assert.equal((await reopened.candidate()).state, 'CANCELLED');
   assert.equal((await h.job(reopened.jobId)).state, 'CANCELLED');
-  await reopened.assertLeftAlone('a reopened task');
+  await reopened.assertClosed('a reopened task');
 
   // The process stopped between the task's commit and that cancel (`h.tasks` cancels no candidate): the door asks about
   // the tasks itself, and cancels the candidate instead of announcing or merging it.
@@ -1933,9 +2004,392 @@ test('(21) a cancelled candidate, a settled landing and a candidate whose task l
     const interrupted = await waiting(`interrupted-${how}`);
     await leave(interrupted);
     assert.equal((await interrupted.candidate()).state, 'PULL_REQUEST', 'nothing has cancelled it yet');
-    await interrupted.assertLeftAlone(`a ${how} task whose cancel was lost`);
+    await interrupted.assertClosed(`a ${how} task whose cancel was lost`);
     assert.equal((await interrupted.candidate()).state, 'CANCELLED');
     assert.equal((await h.job(interrupted.jobId)).state, 'CANCELLED');
+  }
+});
+
+// ── §4.8: what Orbit leaves behind on GitHub ─────────────────────────────────────────────────────────────────────
+
+type WaitingCandidate = Awaited<ReturnType<typeof candidateWaitingOnPullRequest>>;
+
+/** GitHub says the pull request is behind main (J-T17): the child the Smart Catch-Up made of its candidate. */
+async function caughtUp(h: Harness, door: PullRequestDoorService, w: WaitingCandidate) {
+  w.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'SUCCESS' }];
+  w.scenario.mergeStateStatus = 'BEHIND';
+  await door.reread(w.prId);
+  w.scenario.mergeStateStatus = 'BLOCKED';
+  return h.prisma.projectLandingCandidate.findFirstOrThrow({ where: { catchUpFromId: w.c.candidateId } });
+}
+
+/** That child, prepared on the new main and judged: it waits for the owner. */
+async function awaitingOwner(h: Harness, child: { id: string; ownerId: string; landingId: string }) {
+  const [commitSha, treeSha] = [SHA(`child-${child.id}`), SHA(`child-tree-${child.id}`)];
+  await h.prisma.projectIntegrationJob.updateMany({
+    where: { landingId: child.landingId, kind: 'PREPARE_CANDIDATE' },
+    data: { state: 'READY', testedSha: commitSha, testedTreeSha: treeSha, finishedAt: new Date() },
+  });
+  await h.prisma.projectLandingCandidate.update({
+    where: { id: child.id },
+    data: {
+      state: 'AWAITING_OWNER', candidateCommitSha: commitSha, candidateTreeSha: treeSha,
+      gateVerdict: 'PASS', gateSummary: 'Verified again on the moved main',
+    },
+  });
+  await passedPlan(h, { candidateId: child.id, ownerId: child.ownerId, commitSha, treeSha });
+  return { commitSha, treeSha };
+}
+
+/** What the door hears of after a commit is not waited for by whoever committed: a case waits for it here. */
+async function until(done: () => Promise<boolean>, what: string): Promise<void> {
+  for (const started = Date.now(); Date.now() - started < 20_000;) {
+    if (await done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`not within 20 s: ${what}`);
+}
+
+const APP_LOGIN = 'orbit-pr-fake';
+
+test('(22) §7.4: a Smart Catch-Up goes on in the pull request its parent opened', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const candidates = landingCandidatesOf(h);
+  const door = h.doorWith({ landingCandidates: candidates });
+  const landingOf = (id: string) => h.prisma.projectLanding.findUniqueOrThrow({ where: { id } });
+  const copies = () => h.github.calls.filter((call) => call.method === 'PATCH');
+  const w = await candidateWaitingOnPullRequest(h, door, 'catch-up');
+  const child = await caughtUp(h, door, w);
+
+  // The pull request went to the child's landing with the child, so the parent's settling closes nothing.
+  assert.equal((await w.candidate()).state, 'SUPERSEDED');
+  const parentLanding = await landingOf(w.c.landingId);
+  assert.ok(parentLanding.settledAt);
+  assert.equal(child.pullRequestId, w.prId);
+  assert.equal((await w.pr()).landingId, child.landingId);
+  await door.reread(w.prId);
+  assert.equal((await w.pr()).state, 'OPEN');
+  assert.deepEqual([w.pull().state, w.pull().comments, h.github.deleted, copies()], ['OPEN', [], [], []]);
+  const linked = await readLandingView(h.prisma as never, w.c.ownerId, parentLanding.sessionId);
+  assert.equal(linked?.pullRequest?.number, w.pull().number, 'the parent\'s landing still links its pull request');
+
+  // The child lands into it: the branch the pull request is on, leased on what Orbit pushed there.
+  const { commitSha, treeSha } = await awaitingOwner(h, child);
+  const approved = await candidates.approveCandidate({
+    ownerId: w.c.ownerId, projectId: w.c.projectId, candidateId: child.id, actingSessionId: undefined, candidateTreeSha: treeSha, policyRevision: 1,
+  });
+  const [command] = await beatV2(h, w.c.ws.runnerId, true);
+  assert.equal(command?.jobId, approved.landJobId);
+  assert.deepEqual(
+    [command.landVia, command.pullRequestOpen, command.landingRef, command.landingRefSha],
+    ['PULL_REQUEST', true, w.command.landingRef, w.c.commitSha],
+  );
+  w.pull().headSha = commitSha;
+  const answered = await applyIntegrationJobResult(h.prisma as never, {
+    jobId: command.jobId, runnerId: w.c.ws.runnerId, ownerId: w.c.ownerId,
+    body: { ...h.pullRequestResult(command, commitSha, treeSha), sourceSha: commitSha },
+  });
+  assert.deepEqual(answered.after?.pullRequestIds, [w.prId], 'the same pull request');
+
+  // Its title and body are the child's now: its own verdict, and its own landing. Once per push, not per read.
+  await door.advance([w.prId]);
+  await door.reread(w.prId);
+  assert.deepEqual(copies().map((call) => call.path), [`/repos/${w.c.ws.fullName}/pulls/${w.pull().number}`]);
+  assert.equal(w.pull().title, 'Land 1 task into main: catch-up');
+  assert.match(w.pull().body, /^Policy Agent verdict: Verified again on the moved main$/m);
+  const childLanding = await landingOf(child.landingId);
+  assert.ok(w.pull().body.includes(`Landing: https://orbit.example.test/sessions/${uuidToBase62(childLanding.sessionId)}`));
+
+  // One pull request landed both, and its branch goes once it merged.
+  w.scenario.mergeTree = () => treeSha;
+  w.scenario.mergeStateStatus = 'CLEAN';
+  await door.reread(w.prId);
+  assert.equal((await h.job(command.jobId)).state, 'LANDED');
+  assert.equal((await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: child.id } })).state, 'LANDED');
+  assert.equal((await w.pr()).state, 'MERGED');
+  assert.equal(h.github.pulls.length, 1);
+  assert.deepEqual(h.github.deleted, [w.branch]);
+});
+
+test('(23) §4.8: a landing that settles without its pull request closes it at once, says why, and deletes its branch', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const candidates = landingCandidatesOf(h);
+  const door = h.doorWith({ landingCandidates: candidates });
+  // Booted, the door hears of each settlement as it commits: nothing below asks it to read a pull request that settled.
+  door.onApplicationBootstrap();
+  t.after(() => door.onModuleDestroy());
+
+  async function assertClosed(how: string, prId: string, says: string) {
+    const row = () => h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } });
+    await until(async () => (await row()).state !== 'OPEN', `the pull request of ${how} closed`);
+    const pr = await row();
+    const pull = h.github.pulls.find((candidate) => candidate.number === pr.number)!;
+    assert.deepEqual([pr.state, pr.closedBy, pr.condition, pr.mergedSha], ['CLOSED', APP_LOGIN, null, null], how);
+    assert.ok(pr.closedAt && pr.observedAt, how);
+    assert.equal(pull.state, 'CLOSED', how);
+    assert.deepEqual(pull.comments, [`Closed by Orbit: ${says}`], how);
+    assert.ok(h.github.deleted.includes(pull.head), `${how}: its branch is deleted`);
+    return pr;
+  }
+
+  const stop = (w: WaitingCandidate, targetState: 'CANCELLED' | 'SUPERSEDED') => candidates.cancelOrSupersedeCandidate({
+    ownerId: w.c.ownerId, candidateId: w.c.candidateId, targetState, reason: 'by the case',
+  });
+  const endings: Array<{ how: string; end: (w: WaitingCandidate) => Promise<unknown>; as: [state: string, failureCode: string | null]; says: string }> = [
+    {
+      how: 'a failed check', as: ['FAILED', 'CHECK_FAILED'], says: 'a check failed',
+      end: (w) => {
+        w.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'FAILURE' }];
+        return door.reread(w.prId);
+      },
+    },
+    {
+      how: 'a head Orbit did not push', as: ['FAILED', 'PULL_REQUEST_HEAD_CHANGED'], says: 'its branch holds a commit Orbit did not push',
+      end: (w) => {
+        w.pull().headSha = SHA('somebody else\'s commit');
+        return door.reread(w.prId);
+      },
+    },
+    {
+      how: 'main moving once too often', as: ['FAILED', 'TARGET_MOVED_EXHAUSTED'], says: 'main kept moving while Orbit was landing it',
+      end: async (w) => {
+        await h.prisma.projectLandingCandidate.update({ where: { id: w.c.candidateId }, data: { catchUpAttempt: 3 } });
+        w.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'SUCCESS' }];
+        w.scenario.mergeStateStatus = 'BEHIND';
+        return door.reread(w.prId);
+      },
+    },
+    { how: 'a cancelled candidate', as: ['CANCELLED', null], says: 'the landing was cancelled', end: (w) => stop(w, 'CANCELLED') },
+    { how: 'a superseded candidate', as: ['SUPERSEDED', null], says: 'a newer landing replaced it', end: (w) => stop(w, 'SUPERSEDED') },
+    // A catch-up's child holds its parent's pull request, so that is what ends with it.
+    {
+      how: 'a declined candidate', as: ['DECLINED', null], says: 'the landing was declined',
+      end: async (w) => {
+        const child = await caughtUp(h, door, w);
+        await awaitingOwner(h, child);
+        return candidates.declineCandidate({ ownerId: w.c.ownerId, projectId: w.c.projectId, candidateId: child.id, actingSessionId: undefined });
+      },
+    },
+    {
+      how: 'a conflicting candidate', as: ['CONFLICT', null], says: 'the work conflicts with main',
+      end: async (w) => {
+        const child = await caughtUp(h, door, w);
+        return candidates.onPrepareCompleted({ ownerId: w.c.ownerId, candidateId: child.id, outcome: 'CONFLICT', conflicts: ['src/a.ts'] });
+      },
+    },
+  ];
+  for (const { how, end, as, says } of endings) {
+    const w = await candidateWaitingOnPullRequest(h, door, how.replace(/\W+/g, '-'));
+    await end(w);
+    const pr = await assertClosed(how, w.prId, says);
+    const candidate = await h.prisma.projectLandingCandidate.findFirstOrThrow({ where: { landingId: pr.landingId! } });
+    assert.deepEqual([candidate.state, candidate.failureCode], as, how);
+    assert.equal(w.merges(), 0, how);
+  }
+
+  // A task's own landing: its merge called back, the pull request waits for the next attempt (J-T18). A task cancelled or
+  // deleted has no next attempt, so it goes.
+  const ownerId = await h.newOwner('task-ended');
+  const taskEndings: Array<[how: string, end: (taskId: string) => Promise<unknown>, says: string]> = [
+    ['a cancelled task', (taskId) => h.tasks.update(ownerId, taskId, { status: 'CANCELLED' } as never), 'the landing was cancelled'],
+    ['a deleted task', (taskId) => h.tasks.remove(ownerId, taskId), 'the task was deleted'],
+  ];
+  for (const [how, end, says] of taskEndings) {
+    const { prId, command, landing } = await waitingOnPullRequest(h, ownerId, how);
+    const { promotionId } = await h.job(command.jobId);
+    await h.promotions.cancel({ userId: ownerId }, landing.projectId, promotionId!);
+    assert.equal((await h.job(command.jobId)).state, 'CANCELLED', how);
+    await door.reread(prId);
+    assert.equal((await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } })).state, 'OPEN', how);
+    await end(landing.taskId);
+    await assertClosed(how, prId, says);
+  }
+});
+
+test('(24) §4.8: a person\'s merge wins over the close, and the next re-read finishes what GitHub did not take', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const candidates = landingCandidatesOf(h);
+  // Not booted: each read is one the case asks for.
+  const door = h.doorWith({ landingCandidates: candidates });
+  async function cancelled(label: string) {
+    const w = await candidateWaitingOnPullRequest(h, door, label);
+    await candidates.cancelOrSupersedeCandidate({ ownerId: w.c.ownerId, candidateId: w.c.candidateId, targetState: 'CANCELLED', reason: 'by the case' });
+    assert.equal((await w.pr()).state, 'OPEN');
+    return w;
+  }
+  const later = () => new Date(Date.now() + 3_600_000);
+  const byAPerson = (pull: FakePull) => {
+    Object.assign(pull, { state: 'MERGED', mergedBy: 'octo-reviewer', mergeCommit: { oid: SHA(`merge-${pull.number}`), tree: SHA('their tree') } });
+  };
+
+  // Merged before Orbit looks; or in the instant before the close, which GitHub refuses or answers as merged.
+  const races: Array<[when: string, onClose: typeof h.github.onClose]> = [
+    ['before', null],
+    ['refused', (pull) => { byAPerson(pull); return 422; }],
+    ['answered', byAPerson],
+  ];
+  for (const [when, onClose] of races) {
+    const w = await cancelled(`merged-${when}`);
+    if (!onClose) byAPerson(w.pull());
+    h.github.onClose = onClose;
+    await door.reread(w.prId);
+    h.github.onClose = null;
+    const pr = await w.pr();
+    assert.deepEqual([pr.state, pr.mergedBy, pr.mergedSha, pr.closedAt], ['MERGED', 'octo-reviewer', SHA(`merge-${pr.number}`), null], when);
+    assert.deepEqual(w.pull().comments, [], `${when}: nobody is told it was closed`);
+    assert.ok(h.github.deleted.includes(w.branch), when);
+  }
+
+  // GitHub down for the close, refusing it, or down for the branch: open here until a re-read got both.
+  const refused: Array<[what: string, down: RegExp | null, onClose: typeof h.github.onClose, left: string]> = [
+    ['close', /^PATCH /, null, 'OPEN'],
+    ['refusal', null, () => 422, 'OPEN'],
+    ['branch', /^DELETE /, null, 'CLOSED'],
+  ];
+  for (const [what, down, onClose, left] of refused) {
+    const w = await cancelled(`github-down-${what}`);
+    const { observedAt } = await w.pr();
+    Object.assign(h.github, { down, onClose });
+    await door.reread(w.prId);
+    Object.assign(h.github, { down: null, onClose: null });
+    assert.equal(w.pull().state, left, what);
+    assert.ok(!h.github.deleted.includes(w.branch), what);
+    const waiting = await w.pr();
+    assert.deepEqual([waiting.state, waiting.closedAt, waiting.observedAt], ['OPEN', null, observedAt], what);
+    await door.tick(later());
+    const pr = await w.pr();
+    assert.deepEqual([pr.state, pr.closedBy, w.pull().state], ['CLOSED', APP_LOGIN, 'CLOSED'], what);
+    assert.deepEqual(w.pull().comments, ['Closed by Orbit: the landing was cancelled'], `${what}: said once`);
+    assert.ok(h.github.deleted.includes(w.branch), what);
+  }
+
+  // The comment is best-effort: without it, the pull request is closed all the same.
+  const silent = await cancelled('github-down-comment');
+  h.github.down = /\/comments$/;
+  await door.reread(silent.prId);
+  h.github.down = null;
+  assert.deepEqual([(await silent.pr()).state, silent.pull().state, silent.pull().comments], ['CLOSED', 'CLOSED', []]);
+
+  // Never numbered: the process died after GitHub opened the pull request, or before it asked.
+  for (const opened of [true, false]) {
+    const w = await cancelled(`unnumbered-${opened}`);
+    const pull = w.pull();
+    await h.prisma.githubPullRequest.update({ where: { id: w.prId }, data: { state: 'OPENING', number: null, url: null } });
+    if (!opened) h.github.pulls.splice(h.github.pulls.indexOf(pull), 1);
+    const known = h.github.pulls.length;
+    await door.reread(w.prId);
+    const pr = await w.pr();
+    assert.deepEqual([pr.state, pr.number], ['CLOSED', opened ? pull.number : null]);
+    assert.equal(pull.state, opened ? 'CLOSED' : 'OPEN');
+    assert.equal(h.github.pulls.length, known, 'none is opened to be closed');
+    assert.ok(h.github.deleted.includes(w.branch));
+  }
+});
+
+test('(25) J-T14 answered as a stop: the landing branch of an attempt stopped after it pushed is deleted', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const candidates = landingCandidatesOf(h);
+  const branchOf = (command: IntegrationJobCommand) => command.landingRef!.replace('refs/heads/', '');
+
+  // Cancelled while its runner pushed: the runner's own route answers the stop, and nothing is left on GitHub.
+  const { c, command } = await candidateLandings(h).landing('stopped-after-its-push', { hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }] }, 'PULL_REQUEST');
+  await candidates.cancelOrSupersedeCandidate({ ownerId: c.ownerId, candidateId: c.candidateId, targetState: 'CANCELLED', reason: 'by the case' });
+  assert.ok((await h.job(command.jobId)).cancelRequestedAt);
+  const runners = Object.assign(Object.create(RunnerApiController.prototype), {
+    prisma: h.prisma, logger: new Logger('PullRequestLandingSpec'), integrationJobs: h.relay, landingCandidates: candidates, pullRequestDoor: h.door,
+  }) as RunnerApiController;
+  const answer = await runners.integrationJobResult({ id: c.ws.runnerId, ownerId: c.ownerId }, command.jobId, {
+    ...h.pullRequestResult(command, c.commitSha, c.treeSha), sourceSha: c.commitSha,
+  });
+  assert.equal(answer.state, 'CANCELLED');
+  assert.equal((await h.job(command.jobId)).state, 'CANCELLED');
+  assert.equal(await h.prisma.githubPullRequest.count({ where: { landingId: c.landingId } }), 0);
+  assert.deepEqual([h.github.pulls, h.github.deleted], [[], [branchOf(command)]]);
+
+  // A later attempt stopped the same way had updated an open pull request, which stays for the next one (J-T18).
+  const ownerId = await h.newOwner('stopped-later');
+  const w = await waitingOnPullRequest(h, ownerId, 'Stopped on its second attempt');
+  w.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'SUCCESS' }];
+  w.scenario.mergeStateStatus = 'BEHIND';
+  await h.door.reread(w.prId);
+  const [second] = await h.beat(w.cloud.runnerId, true);
+  assert.equal(second?.landingRef, w.command.landingRef);
+  const ref = {
+    landingId: w.landing.landingId, headRef: second.landingRef!, githubRepoId: BigInt(w.cloud.repoId), installationId: BigInt(w.cloud.installationId),
+  };
+  await h.door.deleteAbandonedBranch({ ...ref, headRef: 'refs/heads/orbit/land/no-pull-request-is-on' });
+  assert.equal(h.github.deleted.length, 1, 'an attempt under way may be pushing it');
+  await h.prisma.$transaction((tx) => stopInFlightJob(tx, {
+    projectId: w.landing.projectId, jobId: second.jobId, now: new Date(), cause: 'TASK_REOPEN',
+  }));
+  const stopped = await pushAgain(h, ownerId, w.cloud, second, SHA('the second attempt\'s head'));
+  assert.equal(stopped.answer.state, 'CANCELLED');
+  assert.deepEqual(stopped.after?.abandonedLandingRef, ref);
+  await h.door.deleteAbandonedBranch(ref);
+  assert.equal(h.github.deleted.length, 1, 'the open pull request is on it');
+  // With neither, it goes.
+  await h.prisma.githubPullRequest.update({ where: { id: w.prId }, data: { state: 'CLOSED' } });
+  await h.door.deleteAbandonedBranch(ref);
+  assert.deepEqual(h.github.deleted.slice(1), [branchOf(second)]);
+});
+
+test('(26) §4.8 for a session: its pull request is closed once the session is gone, moved or merged another way', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const ownerId = await h.newOwner('session-gone');
+  const cloud = await h.newWorkspace(ownerId, 'session-gone', { github: true });
+  const elsewhere = await h.newWorkspace(ownerId, 'session-elsewhere', { github: true });
+  h.github.granted.set(cloud.installationId, GRANTED);
+  h.github.scenario(cloud.fullName).mergeStateStatus = 'BLOCKED';
+  type Waiting = Awaited<ReturnType<typeof sessionWaitingOnPullRequest>>;
+  const update = (s: Waiting, data: Parameters<typeof h.prisma.session.update>[0]['data']) => h.prisma.session.update({ where: { id: s.sessionId }, data });
+  /** The session merged into `targetBranch` by a push of its own, after its pull request was opened. */
+  const mergedInto = async (s: Waiting, targetBranch: string) => {
+    await update(s, { mergeStatus: 'merged' });
+    await h.prisma.sessionMergeReceipt.create({
+      data: {
+        ownerId, sessionId: s.sessionId, result: 'MERGED', sourceBranch: 'orbit/s', sourceSha: SHA('its source'), targetBranch,
+        targetShaBefore: UPSTREAM_TIP, targetShaAfter: SHA('its merge'), recordedBy: 'RUNNER', idempotencyKey: `merged:${s.sessionId}`,
+      },
+    });
+  };
+  const unnumbered = async (s: Waiting) => {
+    await h.prisma.githubPullRequest.update({ where: { id: s.prId }, data: { state: 'OPENING', number: null, url: null } });
+    h.github.pulls.splice(h.github.pulls.findIndex((pull) => pull.number === s.number), 1);
+  };
+  const cases: Array<{ label: string; change: (s: Waiting) => Promise<unknown>; closed: string | null; mergeStatus: string | null }> = [
+    { label: 'deleted', change: (s) => update(s, { deletedAt: new Date() }), closed: 'the session was deleted', mergeStatus: 'error' },
+    {
+      label: 'deleted before its pull request opened', closed: 'the session was deleted', mergeStatus: 'error',
+      change: async (s) => { await unnumbered(s); await update(s, { deletedAt: new Date() }); },
+    },
+    {
+      label: 'moved', closed: 'the session moved to another repository', mergeStatus: null,
+      change: (s) => update(s, { workspaceId: elsewhere.workspaceId, assignedRunnerId: elsewhere.runnerId, mergeStatus: null }),
+    },
+    { label: 'merged into main', change: (s) => mergedInto(s, 'main'), closed: 'the work is already on main', mergeStatus: 'merged' },
+    { label: 'merged into another branch', change: (s) => mergedInto(s, 'staging'), closed: null, mergeStatus: 'merged' },
+    { label: 'failed to merge', change: (s) => update(s, { mergeStatus: 'error' }), closed: null, mergeStatus: 'error' },
+    { label: 'merging again', change: (s) => update(s, { mergeStatus: 'pending' }), closed: null, mergeStatus: 'pending' },
+  ];
+  for (const { label, change, closed, mergeStatus } of cases) {
+    const s = await sessionWaitingOnPullRequest(h, h.door, ownerId, cloud, label);
+    const pull = h.github.pulls.find((row) => row.number === s.number)!;
+    await change(s);
+    await h.door.reread(s.prId);
+    const pr = await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: s.prId } });
+    const session = await h.prisma.session.findUniqueOrThrow({ where: { id: s.sessionId } });
+    assert.equal(pr.state, closed ? 'CLOSED' : 'OPEN', label);
+    assert.equal(session.mergeStatus, mergeStatus, label);
+    assert.equal(h.github.deleted.includes(pull.head), closed !== null, label);
+    if (pr.number !== null) assert.deepEqual(pull.comments, closed ? [`Closed by Orbit: ${closed}`] : [], label);
+    // One restored from Trash says what became of its Merge, instead of waiting on a pull request that is gone.
+    if (session.deletedAt) assert.equal(session.mergeError, 'Orbit closed this session\'s pull request: the session was deleted', label);
+    if (label !== 'merging again') continue;
+    // A person closes it while the session merges again: the push under way needs its branch.
+    Object.assign(pull, { state: 'CLOSED', closedBy: 'octo-reviewer' });
+    await h.door.reread(s.prId);
+    assert.equal((await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: s.prId } })).state, 'CLOSED');
+    assert.ok(!h.github.deleted.includes(pull.head));
   }
 });
 
@@ -2039,6 +2493,9 @@ test('J-T16 and W4–W6: a failing required check goes back to the task\'s sessi
   assert.equal(landed.pullRequestId, w.prId);
   assert.equal(h.github.calls.filter((call) => call.method === 'POST' && call.path === `/repos/${w.cloud.fullName}/pulls`).length, 1,
     'one pull request was opened, and the fix updated it');
+  const copies = h.github.calls.filter((call) => call.method === 'PATCH');
+  assert.deepEqual(copies.map((call) => call.path), [`/repos/${w.cloud.fullName}/pulls/${w.number}`], 'its title and body once, for the new head');
+  assert.equal((copies[0]!.body as { title?: string }).title, 'Add the landing timeline');
   assert.deepEqual(h.github.calls.find((call) => call.method === 'PUT')?.body, { sha: fixedHead, merge_method: 'rebase' });
   assert.equal((await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: w.prId } })).state, 'MERGED');
 });
@@ -2116,6 +2573,7 @@ test('J-T19 and J-T20: a pull request closed on GitHub, and one whose head Orbit
   const closedRow = await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: closed.prId } });
   assert.equal(closedRow.state, 'CLOSED');
   assert.equal(closedRow.closedBy, 'octo-reviewer');
+  assert.deepEqual(h.github.deleted, [closed.command.landingRef!.replace('refs/heads/', '')], 'its branch is deleted (§4.8)');
   const closedItem = await h.prisma.projectOpenItem.findFirstOrThrow({ where: { integrationJobId: closed.command.jobId } });
   assert.equal(closedItem.kind, 'INTEGRATION_ERROR');
   assert.equal((closedItem.payload as { errorCode?: string }).errorCode, 'PULL_REQUEST_CLOSED');
@@ -2130,6 +2588,18 @@ test('J-T19 and J-T20: a pull request closed on GitHub, and one whose head Orbit
   assert.equal(changed.errorCode, 'PULL_REQUEST_HEAD_CHANGED');
   assert.equal((changed.errorDetail as { foundSha?: string }).foundSha, SHA('a commit Orbit never checked'));
   assert.ok(!h.github.calls.some((call) => call.method === 'PUT'), 'Orbit merges only what it pushed');
+  assert.equal(h.github.deleted.length, 1, 'the landing has not settled: this pull request and its branch stay');
+
+  // Closed on GitHub while the next attempt is under way, which pushes the same branch: the branch is left to it.
+  const again = await waitingOnPullRequest(h, ownerId, 'Closed between two attempts');
+  again.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'SUCCESS' }];
+  again.scenario.mergeStateStatus = 'BEHIND';
+  await h.door.reread(again.prId);
+  assert.equal(await h.prisma.projectIntegrationJob.count({ where: { landingId: again.landing.landingId, state: 'QUEUED' } }), 1);
+  Object.assign(h.github.pulls.find((row) => row.number === again.number)!, { state: 'CLOSED', closedBy: 'octo-reviewer' });
+  await h.door.reread(again.prId);
+  assert.equal((await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: again.prId } })).state, 'CLOSED');
+  assert.equal(h.github.deleted.length, 1);
   assert.equal((await h.prisma.projectOpenItem.findFirstOrThrow({ where: { integrationJobId: foreign.command.jobId } })).kind, 'INTEGRATION_ERROR');
 });
 
@@ -2174,6 +2644,31 @@ test('A required review: the landing waits for it with the link, the owner is to
   assert.equal(told.length, 1);
 });
 
+/** A session whose Merge into main waits on the pull request `door` opened for it. */
+async function sessionWaitingOnPullRequest(
+  h: Harness, door: PullRequestDoorService, ownerId: string, cloud: { workspaceId: string; runnerId: string }, label: string,
+) {
+  const sessionId = randomUUID();
+  await h.prisma.session.create({
+    data: {
+      id: sessionId, ownerId, creatorId: ownerId, workspaceId: cloud.workspaceId, assignedRunnerId: cloud.runnerId,
+      title: label, prompt: 'do it', branch: `orbit/s-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree',
+      turnState: null, mergeStatus: 'pending', mergeOperationId: randomUUID(), mergeTarget: 'main',
+    },
+  });
+  const head = SHA(`${label}-head-1`);
+  h.github.pushed.set(`orbit/land/${sessionId}`, head);
+  const prId = await h.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
+    return recordSessionMergePullRequest(tx as never, {
+      sessionId, current: { ownerId, taskId: null, mergeCheckpointId: null, mergeRecoveryAction: null }, modern: true,
+      dto: { operationId: randomUUID(), leaseOwner: 'x', status: 'pull_request', sourceSha: SHA(`${label}-source`), pushedSha: head, rebaseBaseSha: UPSTREAM_TIP, targetBranch: 'main' },
+    });
+  });
+  await door.advance([prId]);
+  return { sessionId, prId, head, number: (await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } })).number! };
+}
+
 test('§4.6 under D5: a session\'s Merge whose check fails is handed the log as a turn that merges again, at most twice; a moved target merges again; closed is an error', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await harness(t);
   const ownerId = await h.newOwner('session-fix');
@@ -2196,28 +2691,7 @@ test('§4.6 under D5: a session\'s Merge whose check fails is handed the log as 
     },
   };
   const door = h.doorWith({ sessions });
-
-  async function sessionWaiting(label: string) {
-    const sessionId = randomUUID();
-    await h.prisma.session.create({
-      data: {
-        id: sessionId, ownerId, creatorId: ownerId, workspaceId: cloud.workspaceId, assignedRunnerId: cloud.runnerId,
-        title: label, prompt: 'do it', branch: `orbit/s-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree',
-        turnState: null, mergeStatus: 'pending', mergeOperationId: randomUUID(), mergeTarget: 'main',
-      },
-    });
-    const head = SHA(`${label}-head-1`);
-    h.github.pushed.set(`orbit/land/${sessionId}`, head);
-    const prId = await h.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
-      return recordSessionMergePullRequest(tx as never, {
-        sessionId, current: { ownerId, taskId: null, mergeCheckpointId: null, mergeRecoveryAction: null }, modern: true,
-        dto: { operationId: randomUUID(), leaseOwner: 'x', status: 'pull_request', sourceSha: SHA(`${label}-source`), pushedSha: head, rebaseBaseSha: UPSTREAM_TIP, targetBranch: 'main' },
-      });
-    });
-    await door.advance([prId]);
-    return { sessionId, prId, head, number: (await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } })).number! };
-  }
+  const sessionWaiting = (label: string) => sessionWaitingOnPullRequest(h, door, ownerId, cloud, label);
   /** The merge again after the fix turn: the runner pushed `head` to the same landing branch. */
   async function mergedWith(s: { sessionId: string; prId: string }, head: string) {
     h.github.pushed.set(`orbit/land/${s.sessionId}`, head);
