@@ -45,6 +45,7 @@ import { FcmTransport } from './fcm-transport';
 import { WebPushTransport, webPushMessage, type WebPushKeys } from './web-push-transport';
 import { FeishuTransport, orbitUrl, type FeishuTarget } from './feishu-transport';
 import { fcmData } from './fcm-payload';
+import { namingAccount, type PushAccount } from './push-account';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
 import { HELD_TURN_STATUS, translationLanguages } from '../sessions/turn-translation';
 import { waitForCardTranslation } from '../sessions/card-translation-wait';
@@ -66,6 +67,12 @@ const FEISHU_BUSY_RETRY_MS = 5_000;
  * milestone actually occurs at and far below the rate that turns a phone into an alarm.
  */
 const AGENT_NOTIFY_MIN_INTERVAL_MS = 60_000;
+
+/** A registration, and the account an alert to it names (`channels`). */
+type PushToken = DeviceToken & { account?: PushAccount };
+
+/** What `badgeState` is kept by: a person has one count in each account they are in. */
+const badgeKey = (ownerId: string, personId: string): string => `${ownerId}:${personId}`;
 
 /** Whole seconds until a session that last rang at `rang` may ring again; null when it may now. */
 function agentNotifyWait(rang: Date | null, now: Date): number | null {
@@ -209,7 +216,7 @@ export class PushService {
   private readonly blockedApnsEnvironments = new Set<ApnsEnvironment>();
   private readonly fcm: FcmTransport;
   private readonly web: WebPushTransport;
-  // Per-owner "needs you" state last pushed to that user's devices, so a reconcile pushes only on a
+  // Per account and person (`badgeKey`), the "needs you" state last pushed to that person's devices, so a reconcile pushes only on a
   // real change and can tell iOS which sessions' banners to clear. In-memory/per-replica; pushes are
   // idempotent so a rare cross-replica double-send is harmless. See docs/cross-platform-badge-sync.md.
   private readonly badgeState = new Map<string, BadgeState>();
@@ -277,10 +284,50 @@ export class PushService {
     return this.devicePushEnabled || Boolean(this.feishu);
   }
 
-  /** The account's registered devices, and its Feishu app when alerts reach its owner there ("Send alerts to Feishu" on). */
-  private async channels(ownerId: string): Promise<{ tokens: DeviceToken[]; feishu: FeishuTarget | null }> {
-    const [tokens, feishu] = await Promise.all([this.targets(ownerId), this.feishu ? this.feishu.target(ownerId) : null]);
-    return { tokens, feishu: feishu?.alertsInFeishu ? feishu : null };
+  /**
+   * Where an alert about `ownerId`'s work reaches `personId`: their own devices, and the account's Feishu app when alerts
+   * reach them there ("Send alerts to Feishu" on). A personal account's person is its owner. In a team it is whoever the
+   * work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on, is told nothing.
+   */
+  private async channels(ownerId: string, personId = ownerId): Promise<{ tokens: PushToken[]; feishu: FeishuTarget | null }> {
+    const accounts = await this.accountsOf(personId);
+    const account = accounts.find((a) => a.id === ownerId);
+    if (personId !== ownerId && !account) return { tokens: [], feishu: null };
+    const [tokens, feishu] = await Promise.all([this.targets(personId), this.feishu ? this.feishu.target(ownerId, personId) : null]);
+    return {
+      tokens: account && accounts.length > 1 ? tokens.map((token) => ({ ...token, account })) : tokens,
+      feishu: feishu?.alertsInFeishu ? feishu : null,
+    };
+  }
+
+  /**
+   * The accounts something can wait on this person in: every one they are in and not a VIEWER of. None on a failed read,
+   * so an alert is sent without an account's name, and a badge without the other accounts, rather than not at all.
+   */
+  private async accountsOf(personId: string): Promise<PushAccount[]> {
+    try {
+      const rows = await this.prisma.accountMember.findMany({
+        where: { userId: personId, removedAt: null, role: { not: 'VIEWER' } },
+        select: { account: { select: { id: true, name: true } } },
+      });
+      return rows.map((row) => row.account);
+    } catch (err) {
+      this.log.warn(`reading a person's accounts failed: ${(err as Error).message}`);
+      return [];
+    }
+  }
+
+  /** The badge an alert carries, recorded so a follow-up reconcile does not send it again. */
+  private async alertBadge(ownerId: string, personId: string, ids: string[]): Promise<number> {
+    this.badgeState.set(badgeKey(ownerId, personId), { badge: ids.length, sessions: new Set(ids) });
+    return this.appBadge(ownerId, personId, ids.length);
+  }
+
+  /** The app's badge: the `here` conversations waiting on the person in this account, and those in their other accounts. */
+  private async appBadge(ownerId: string, personId: string, here: number): Promise<number> {
+    const others = (await this.accountsOf(personId)).filter((account) => account.id !== ownerId);
+    const counts = await Promise.all(others.map((account) => this.needsYouSessions(account.id).then((ids) => ids.length)));
+    return counts.reduce((sum, count) => sum + count, here);
   }
 
   /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */
@@ -405,7 +452,7 @@ export class PushService {
       if (!ids.includes(sessionId)) return;
       const { tokens, feishu } = await this.channels(session.ownerId);
       if (tokens.length === 0 && !feishu) return;
-      this.badgeState.set(session.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const badge = await this.alertBadge(session.ownerId, session.ownerId, ids);
       // A turn asking permission for several tools at once creates an approval apiece, and each one
       // lands here. The badge counts sessions, so it hasn't moved, and the app coalesces them into a
       // single "N pending" row — only the alerts didn't coalesce, so a parallel tool call rang the
@@ -418,8 +465,6 @@ export class PushService {
         if (feishu && this.feishu) this.background(this.feishu.joinApprovalStretch(feishu, sessionId, approvalId));
         return;
       }
-      const badge = ids.length;
-
       const body = JSON.stringify({
         aps: {
           alert: { title: session.title || 'Orbit', body: `${coordinatorFallback ? 'Not reviewed by the coordinator · ' : ''}Needs your reply · ${toolName}` },
@@ -978,13 +1023,17 @@ export class PushService {
 
   /**
    * POST /notify (push/notify.controller.ts): a notification someone holding the owner's `notify` token sent, pushed to
-   * that owner's own iOS and Android apps and no one else's. Only APNs and FCM: the account's Feishu app is not a device.
+   * that owner's own iOS and Android apps and no one else's; in a team, `personId`'s. Only APNs and FCM: the account's Feishu app is not a device.
    * No badge, no session: the tap opens Orbit. The caller's rate limit is the controller's. A transport failure is a
    * device that did not accept it, so this answers rather than throws.
    */
-  async notifyOwner(ownerId: string, input: { title: string; message: string; priority: NotifyPriority; url?: string }): Promise<OwnerNotificationResult> {
+  async notifyOwner(
+    ownerId: string,
+    input: { title: string; message: string; priority: NotifyPriority; url?: string },
+    personId = ownerId,
+  ): Promise<OwnerNotificationResult> {
     if (!this.devicePushEnabled) return { delivered: false, reason: 'PUSH_NOT_CONFIGURED' };
-    const tokens = await this.targets(ownerId);
+    const { tokens } = await this.channels(ownerId, personId);
     if (tokens.length === 0) return { delivered: false, reason: 'NO_DEVICES' };
     const body = JSON.stringify({
       aps: {
@@ -1224,7 +1273,7 @@ export class PushService {
       if (tokens.length === 0 && !feishu) return;
 
       const ids = await this.needsYouSessions(candidate.ownerId);
-      this.badgeState.set(candidate.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const badge = await this.alertBadge(candidate.ownerId, candidate.ownerId, ids);
       const targetBranch = candidate.upstreamRef.startsWith('refs/heads/')
         ? candidate.upstreamRef.slice('refs/heads/'.length)
         : candidate.upstreamRef;
@@ -1236,7 +1285,7 @@ export class PushService {
         aps: {
           alert: { title, body: bodyText },
           sound: 'default',
-          badge: ids.length,
+          badge,
           category: 'ORBIT_OWNER_ITEM',
           'thread-id': candidate.projectId,
         },
@@ -1532,14 +1581,14 @@ export class PushService {
       const { tokens, feishu } = await this.channels(ownerId);
       if (tokens.length === 0 && !feishu) return;
       const ids = await this.needsYouSessions(ownerId);
-      this.badgeState.set(ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const badge = await this.alertBadge(ownerId, ownerId, ids);
       const alert = { title: card.title, body: card.body };
       const collapseId = `decision-card-${card.key}`;
       const body = JSON.stringify({
         aps: {
           alert,
           sound: 'default',
-          badge: ids.length,
+          badge,
           'thread-id': card.taskId ? `task-${card.taskId}` : card.projectId ?? card.sessionId,
         },
         kind: DECISION_CARD_PUSH_KIND,
@@ -2105,9 +2154,9 @@ export class PushService {
    *  answered beside another still pending leaves the count where it was. */
   private async reconcileBadge(ownerId: string): Promise<void> {
     try {
-      const delta = badgeDiff(this.badgeState.get(ownerId), await this.needsYouSessions(ownerId));
-      if (delta.badge === 0) this.badgeState.delete(ownerId);
-      else this.badgeState.set(ownerId, { badge: delta.badge, sessions: delta.sessions });
+      const delta = badgeDiff(this.badgeState.get(badgeKey(ownerId, ownerId)), await this.needsYouSessions(ownerId));
+      if (delta.badge === 0) this.badgeState.delete(badgeKey(ownerId, ownerId));
+      else this.badgeState.set(badgeKey(ownerId, ownerId), { badge: delta.badge, sessions: delta.sessions });
       if (this.feishu) this.background(this.closeFeishuCards(ownerId, delta.sessions));
       if (delta.changed) await this.syncBadge(ownerId, delta.badge, delta.clearSessions);
     } catch (err) {
@@ -2129,7 +2178,7 @@ export class PushService {
     const tokens = await this.targets(ownerId);
     if (tokens.length === 0) return;
     const body = JSON.stringify({
-      aps: { 'content-available': 1, badge },
+      aps: { 'content-available': 1, badge: await this.appBadge(ownerId, ownerId, badge) },
       ...(clearSessions.length ? { clearSessions } : {}),
     });
     await this.deliver(tokens, body, 'background', '5');
@@ -2140,13 +2189,16 @@ export class PushService {
    * Each send (and FCM retry) first checks the row is unchanged and its login session still live.
    */
   private async deliver(
-    tokens: DeviceToken[],
-    body: string,
+    tokens: PushToken[],
+    unnamed: string,
     pushType: 'alert' | 'background',
     priority: '10' | '5',
     rawCollapseId?: string,
   ): Promise<number> {
     const collapseId = rawCollapseId === undefined ? undefined : fitCollapseId(rawCollapseId);
+    // Every registration here is one person's, and the alert about one account.
+    const account = pushType === 'alert' ? tokens[0]?.account : undefined;
+    const body = account ? namingAccount(unnamed, account) : unnamed;
     const data = fcmData(body, pushType, randomUUID(), new Date().toISOString(), collapseId);
     const results = await Promise.all(tokens.map(async (t) => {
       const where = { id: t.id, token: t.token, userId: t.userId, updatedAt: t.updatedAt,

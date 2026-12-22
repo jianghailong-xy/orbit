@@ -30,15 +30,15 @@ export class NotifyController {
   @PatScope('notify', { workspaceConfinable: false })
   @Post()
   @HttpCode(HttpStatus.OK)
-  @Reads('actorId')
+  @Reads('ownerId', 'actorId')
   async send(@CurrentUser() user: AuthUser, @Body() dto: SendNotificationDto): Promise<OwnerNotificationResult> {
     const credential = user.credential;
     this.limiter.take(credential?.kind === 'PAT' ? `pat:${credential.tokenId}` : `user:${user.actorId}`);
-    return this.push.notifyOwner(user.actorId, {
+    return this.push.notifyOwner(user.ownerId, {
       title: dto.title.trim(),
       message: dto.message.trim(),
       priority: dto.priority ?? 'normal',
       ...(dto.url ? { url: dto.url } : {}),
-    });
+    }, user.actorId);
   }
 }
