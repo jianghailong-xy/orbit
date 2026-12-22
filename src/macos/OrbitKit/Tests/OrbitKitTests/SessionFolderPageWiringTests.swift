@@ -135,7 +135,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
     /// are the ones ↑ / ↓ step through and the ones Complete moves on to.
     func testTheMacOpensAFolderInPlace() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
-        XCTAssertEqual(try branches(of: "ForEach(folderBlock(folderListing.folders)) { folderBlockRow($0) }", in: agents), ["os(macOS)"])
+        XCTAssertEqual(try branches(of: "ForEach(folderBlock(folderListing.folders)) { folderBlockRow($0,", in: agents), ["os(macOS)"])
         XCTAssertTrue(agents.contains("onShowAll: { showFolderPage(item.folder) }"))
         let step = try slice(agents, from: "private func stepSession(", to: "\n    }")
         XCTAssertTrue(step.contains("open.flatMap { $0.shown.map(\\.id) } + KeyboardStepLogic.visibleSessionIDs("))

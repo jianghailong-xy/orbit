@@ -200,8 +200,8 @@ final class MacOpenFolderTests: XCTestCase {
         try await until("Design's rows are listed") { app.listedSessionOrder.visible.count == 11 }
         XCTAssertEqual(app.listedSessionOrder.visible, all.prefix(8) + loose)
         XCTAssertEqual(app.listedSessionOrder.folders, [all])
-        // Release, Archive, Design, its 8 rows, then Show all: 32 and the 8 of space that ends an open folder.
-        let heights = [44, 44, 44] + Array(repeating: CGFloat(64), count: 8) + [40]
+        // Release under the 7 the head covers, Archive, Design, its 8 rows, then Show all: 32 and the 8 of space that ends an open folder.
+        let heights = [51, 44, 44] + Array(repeating: CGFloat(64), count: 8) + [40]
         let table = try XCTUnwrap(table(in: window))
         try await until("the rows are laid out") { table.numberOfRows > heights.count }
         XCTAssertEqual(heights.indices.map { table.rect(ofRow: $0).height }, heights)
@@ -267,6 +267,8 @@ final class MacOpenFolderTests: XCTestCase {
             try await shoot(app, "3-design-open-tenth-selected", dark: dark, listed: 11)
             app.setFolderOpenInPlace(Self.design, in: "ws1", open: false)
             try await shoot(app, "4-design-closed-holds-selected", dark: dark, listed: 3)
+            app.selectedAgentSessionID = "of-R0"
+            try await shoot(app, "5-release-closed-holds-selected", dark: dark, listed: 3)
         }
     }
 

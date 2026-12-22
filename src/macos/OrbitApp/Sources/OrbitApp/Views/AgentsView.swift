@@ -1086,7 +1086,7 @@ struct AgentPanes: View {
         // sections below. Trash, a tag filter and Group by Tag all leave this empty — see
         // `folderListing` — so the list goes on flat there.
         #if os(macOS)
-        ForEach(folderBlock(folderListing.folders)) { folderBlockRow($0) }
+        ForEach(folderBlock(folderListing.folders)) { folderBlockRow($0, first: $0.id == "folder:\(folderListing.folders[0].id)") }
         #else
         ForEach(Array(folderListing.folders.enumerated()), id: \.element.id) { index, row in
             folderRow(row).listRowSeparator(index == 0 ? .hidden : .automatic, edges: .top)
@@ -1176,7 +1176,7 @@ struct AgentPanes: View {
 
     /// One row of the folder block. A `ZStack` around the switch keeps it one view to the `List`, with the
     /// row traits on the outside (as `TasksView.macTaskListRow`).
-    private func folderBlockRow(_ item: MacFolderBlockRow) -> some View {
+    private func folderBlockRow(_ item: MacFolderBlockRow, first: Bool) -> some View {
         ZStack {
             switch item.kind {
             case .folder:
@@ -1199,6 +1199,9 @@ struct AgentPanes: View {
                     .padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)
             }
         }
+        // The head covers the list's first 7 (its inset's spacing), which a day heading's own space takes up; a
+        // folder row has none, so its tint would lose its top edge.
+        .padding(.top, first ? 7 : 0)
         .padding(.bottom, item.endsFolder ? 8 : 0)
         .tag(item.selectionID ?? item.id)
         .selectionDisabled(item.selectionID == nil)

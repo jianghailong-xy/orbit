@@ -63,6 +63,8 @@ struct SessionFolderRowView: View {
                         .scaleEffect(0.65)
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(Color.indigo))
+                        // The dark tint is translucent: laid over the list's colour, it hides the icon under it.
+                        .overlay(Circle().stroke(OrbitTokens.Palette.bgBase, lineWidth: 1.5))
                         .overlay(Circle().stroke(ring, lineWidth: 1.5))
                         .offset(x: 7, y: -6)
                 }
@@ -70,7 +72,7 @@ struct SessionFolderRowView: View {
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 6, height: 6)
-                        .background(Circle().fill(ring).frame(width: 9, height: 9))
+                        .background(Circle().fill(ring).background(Circle().fill(OrbitTokens.Palette.bgBase)).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
                 } else if waiting > 0 || queued {
                     // A full runner holds a session here, or any other turn is queued, and nothing runs: web's
@@ -80,7 +82,7 @@ struct SessionFolderRowView: View {
                         .scaleEffect(0.8)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(width: 11, height: 11)
-                        .background(Circle().fill(ring))
+                        .background(Circle().fill(ring).background(Circle().fill(OrbitTokens.Palette.bgBase)))
                         .offset(x: 8, y: 7)
                         .help(clockHint)
                 }
