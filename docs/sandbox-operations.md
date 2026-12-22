@@ -313,10 +313,10 @@ Orbit holds one limit per account, which one namespace's quota cannot say
 ([design §5](sandbox-design.md#5-resources-and-admission)). It is not configured: it is the same on every
 deployment.
 
-- **Running cap.** Since 2026-12-06 Linux sandboxes have no per-account cap on concurrent running or queued sandboxes: creates
-  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full. Android devices hold a
-  per-account cap of **2** concurrent compute reservations (`409 SANDBOX_RUNNING_LIMIT`) and are ephemeral (discarded on
-  stop, no PVC, never counted against the 1000 kept stopped-volume limit).
+- **No running limit, for any kind** (owner, 2026-12-06 for Linux, 2026-12-22 for every kind). Creates and wakes are
+  accepted however many sandboxes the account runs, and queued while there is no room: the namespace's ResourceQuota is
+  full, or, for Android and Windows, no KVM slot is free. Android devices and Windows machines are ephemeral (discarded
+  on stop, no PVC, never counted against the 1000 kept limit).
 - **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
   at the limit is not refused while any stopped sandbox can be recycled. It **recycles**: the account's oldest stopped
   sandbox, by its last stop, is purged in the create's own transaction with the purge reason `RECYCLED`, its PVC and
@@ -576,7 +576,6 @@ disables Android alone (`ANDROID_PROFILE_INVALID`) and does not stop Linux gViso
 | `ANDROID_PROFILE_FIXED` (400) | Caller passed a custom image or size (`cpu`) for an Android device | Nothing for the operator; Android size and image are fixed by profile |
 | `ANDROID_KVM_UNAVAILABLE` (503) | Approved node could not be read or reports `0` allocatable KVM devices | Check `orbit-kvm-device-plugin` DaemonSet, `/dev/kvm`, and `orbit-sandbox-manager-android-node` RBAC |
 | `ANDROID_READINESS_UNPROVEN` (503) | The profile's Android canary has not passed since startup or its last run failed | Read the canary reason in `docker logs orbit-apiserver`; check pre-pulled image, ADB Secret, NetworkPolicy, webhook, and quota headroom |
-| `SANDBOX_RUNNING_LIMIT` (409) | Account already holds two concurrent compute reservations for Android | Stop a running device before creating another |
 | `SANDBOX_ANDROID_ACTION_UNSUPPORTED` (400) | Caller tried a Linux-only operation (`wake`, `seed`, `mount`, `cp`, `exec`/`bg_run`) on an Android sandbox | Nothing for the operator; Android devices are ephemeral and accessed via `orbit sandbox adb` / `screenshot` / `reset` |
 | `SANDBOX_ANDROID_REQUIRED` (400) | Caller tried an Android-only operation (`adb`, `screenshot`, `reset`) on a Linux sandbox | Nothing for the operator |
 | `ANDROID_RESET_IN_PROGRESS` (409) | A reset is already running for this Android device | Wait for the active reset to complete |
@@ -620,7 +619,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
 ### Prerequisites for Windows on the KVM node
 
 1. **KVM, the device plugin and node-read RBAC,** as for Android ([above](#prerequisites-on-the-kvm-node)). Windows
-   and Android share the plugin's slots (`count: 2` on `.3`), so two KVM sandboxes of either kind run at once.
+   and Android share the plugin's slots (`count: 2` on `.3`), so two KVM sandboxes of either kind run at once
+   and the next ones wait `QUEUED` for a slot, with no Pod.
 2. **The passt security profiles.** Every Windows Pod names the seccomp profile
    `/var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and the AppArmor profile `orbit-win-passt`. Without them
    the Pod stays in `CreateContainerError`. Install them with
@@ -758,7 +758,6 @@ with `--seed none` there and copy the files in with `orbit sandbox cp <dir> <id>
 | `WINDOWS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, a breach came later, or the evaluation ends within 14 days | Read the canary's reason in the apiserver's log. Check the pre-pull, the security profiles, the policy, the webhooks and the quota. For an expiring evaluation, roll out a rebuilt image |
 | `WINDOWS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
 | `SANDBOX_WINDOWS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a Windows sandbox | Nothing for the operator |
-| `SANDBOX_RUNNING_LIMIT` (409) | The account already holds two compute reservations of any kind | Stop one first |
 
 PID 1 (`orbit-win-init`) records one of these reasons when a machine ends: `BOOT_TIMEOUT`, `RESTORE_FAILED`,
 `AGENT_OFFLINE`, `AGENT_PROTOCOL`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`, `GUEST_CHECK_FAILED`,
@@ -794,11 +793,9 @@ What to do about the ones an operator meets:
 
 ### What limits a Windows sandbox in v1
 
-- **The account cap counts every kind.** A Windows or Android create is refused with `SANDBOX_RUNNING_LIMIT` (409)
-  once the account holds two compute reservations, and two running Linux sandboxes are enough. It is refused, not
-  queued. A create that only lacks room in the namespace quota does queue, and its session is told when it starts.
-  The cap is read at the create: a stopped sandbox of the same account that wakes afterwards takes the account to
-  three, and nothing then asks the newer machine to give way.
+- **Two KVM slots, shared with Android.** There is no limit per account: a create past the two slots, or past the
+  quota, waits in the queue with its position, and its session is told when it starts. Linux sandboxes that fit start
+  meanwhile. `orbit_sandbox_queue_length{cause="scheduler"}` counts the ones that wait for a slot.
 - **The disk fills before Windows says so.** The supervisor ends a machine with `DISK_FULL` when its overlay, the file
   on the node that holds everything the guest has written since its restore, reaches 14 GiB. Space that Windows has
   freed still counts until a retrim gives it back, so `C:` can show free space when it happens. The first image on

@@ -609,6 +609,13 @@ function annotationProblem(kind: string, meta: { annotations?: Record<string, st
   return null;
 }
 
+/** Whether `className` is the profile's active storage class or one of its declared `previousClassNames`. */
+function isAcceptedStorageClass(className: string | undefined, profile: ManagedRunnerProfile): boolean {
+  if (!className) return false;
+  return className === profile.storage.className
+    || (profile.storage.previousClassNames?.includes(className) ?? false);
+}
+
 /**
  * Why the PVC found under the mapping's name is not the mapping's data volume, or null when it is.
  * A recorded UID must match exactly: a recreated claim under the same name is a different disk.
@@ -623,7 +630,7 @@ export function pvcIdentityProblem(
   const annotated = annotationProblem('the PVC', pvc.metadata, identity);
   if (annotated) return annotated;
   if ((pvc.metadata.ownerReferences ?? []).length > 0) return 'the PVC has an owner reference; a data volume is owned by no compute object';
-  if (pvc.spec.storageClassName !== profile.storage.className) return 'the PVC uses another storage class';
+  if (!isAcceptedStorageClass(pvc.spec.storageClassName, profile)) return 'the PVC uses another storage class';
   if (!sameList(pvc.spec.accessModes, ['ReadWriteOnce'])) return 'the PVC has other access modes than ReadWriteOnce';
   if ((pvc.spec.volumeMode ?? 'Filesystem') !== 'Filesystem') return 'the PVC is not a Filesystem volume';
   return null;
@@ -637,7 +644,7 @@ export function pvIdentityProblem(
   recorded: { pvUid: string | null; volumeHandle: string | null },
 ): string | null {
   if (pv.spec.claimRef?.uid !== pvcUid) return 'the PV is bound to another claim';
-  if (pv.spec.storageClassName !== profile.storage.className) return 'the PV belongs to another storage class';
+  if (!isAcceptedStorageClass(pv.spec.storageClassName, profile)) return 'the PV belongs to another storage class';
   const handle = pv.spec.csi?.volumeHandle;
   if (!handle) return 'the PV has no CSI volume handle';
   if (recorded.pvUid && pv.metadata.uid !== recorded.pvUid) return 'the PV has a different UID from the one recorded';

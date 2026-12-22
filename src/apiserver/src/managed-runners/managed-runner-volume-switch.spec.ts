@@ -210,3 +210,27 @@ test('what still holds the recorded volume: attachments of its PV, found by its 
     'an attachment whose PV cannot be read may be the recorded one',
   );
 });
+
+test('volume-switch accepts a replacement claim on the new className while existing volumes on previousClassNames remain valid', async () => {
+  const migratedProfile = {
+    ...profile,
+    storage: { ...profile.storage, className: 'runner-data-xfs-ssd', previousClassNames: ['runner-data-xfs'] },
+  };
+  const kube = new FakeKubeCluster(migratedProfile.kubernetes.namespace);
+  const backend = new KubernetesBackend(kube.client(), migratedProfile);
+  const identity = { ownerId: OWNER, runnerId: RUNNER, generation: 3, namespace: migratedProfile.kubernetes.namespace };
+  const oldPvc = buildManagedPvc(identity, { ...profile, storage: { ...profile.storage, className: 'runner-data-xfs' } });
+  const plantedOld = kube.plant('persistentvolumeclaims', oldPvc);
+  const oldVolume = (await backend.readVolume(mapping()))!;
+  assert.equal(backend.volumeProblem(oldVolume, mapping({ pvcUid: plantedOld.metadata.uid })), null);
+  const oldBacking = (await backend.readBacking(oldVolume))!;
+  assert.equal(backend.backingProblem(oldBacking, mapping({ pvcUid: plantedOld.metadata.uid, pvUid: oldBacking.uid, volumeHandle: oldBacking.handle })), null);
+
+  // Swap claim to the new SSD StorageClass and verify readReplacement passes.
+  kube.remove('persistentvolumeclaims', managedPvcName(RUNNER));
+  const ssdClaim = kube.plant('persistentvolumeclaims', buildManagedPvc(identity, migratedProfile));
+  const found = (await backend.readReplacement(mapping({ pvcUid: plantedOld.metadata.uid, pvUid: oldBacking.uid, volumeHandle: oldBacking.handle })))!;
+  assert.equal(found.volume.uid, ssdClaim.metadata.uid);
+  assert.equal(found.problem, null);
+  assert.equal(found.foreign, null);
+});

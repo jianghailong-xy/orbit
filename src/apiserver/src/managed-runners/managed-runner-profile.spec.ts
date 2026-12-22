@@ -392,3 +392,27 @@ test('the volume pool is optional and off unless sized: absent or 0 keeps every 
   const missing = withChange((p) => (p.volumePool = {}));
   assert.equal(missing.ok, false, 'a section without a size is a mistake, not a pool of 0');
 });
+
+test('storage.previousClassNames is optional and validates DNS subdomains without repeating className', () => {
+  const valid = withChange((p) => {
+    p.storage.className = 'runner-data-xfs-ssd';
+    p.storage.previousClassNames = ['runner-data-xfs'];
+  });
+  assert.ok(valid.ok, JSON.stringify(valid));
+  assert.deepEqual((valid.profile as ManagedRunnerProfile).storage.previousClassNames, ['runner-data-xfs']);
+
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['not an array', (p) => (p.storage.previousClassNames = 'runner-data-xfs'), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['empty array', (p) => (p.storage.previousClassNames = []), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['too many entries', (p) => (p.storage.previousClassNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['invalid DNS subdomain', (p) => (p.storage.previousClassNames = ['Bad_Class']), /storage\.previousClassNames\[0\] must be a DNS subdomain/],
+    ['placeholder', (p) => (p.storage.previousClassNames = ['REPLACE_ME']), /storage\.previousClassNames\[0\] is still a placeholder/],
+    ['repeats className', (p) => (p.storage.previousClassNames = [p.storage.className]), /storage\.previousClassNames\[0\] must not repeat storage\.className/],
+    ['duplicate entry', (p) => (p.storage.previousClassNames = ['old-a', 'old-a']), /storage\.previousClassNames must not repeat old-a/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withChange(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
+});

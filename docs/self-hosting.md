@@ -2491,7 +2491,7 @@ Four steps, in this order. Each leaves the deployment working if the next never 
 1. **Limit runner egress** ([deploy/managed-runner/network](../deploy/managed-runner/network/README.md)): without that
    NetworkPolicy, opening the internal address to runner Pods would be one more private address among many.
 2. **The gateway's internal listener and its certificate**
-   ([gateway/internal-listener](../gateway/internal-listener/README.md)), reachable from the cluster's node only.
+   ([gateway/internal-listener](../gateway/internal-listener/README.md)), reachable from the cluster's nodes only.
 3. **The hole and the profile field.** Give the runner policy its one rule for the listener, the address as a `/32`
    and TCP 443 ([the deployment's internal address](../deploy/managed-runner/network/README.md#the-deployments-internal-address)),
    and check it with `verify.sh --reached`. Then add to the manager's profile, under `runner`:
