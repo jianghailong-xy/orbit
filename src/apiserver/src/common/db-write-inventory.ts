@@ -458,6 +458,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },
   {
+    at: 'projects/landing-candidate.service.ts#attestFastCarry',
+    shape: 'TX_RETRIED',
+    locks: 'Reads the job\'s landing_id without a lock, then takes project_landing_candidate FOR UPDATE by (landing_id, owner_id) and that RUNNING LAND_CANDIDATE project_integration_job FOR NO KEY UPDATE, fenced on (runner_id, claim_lease_owner, claim_generation): the candidate before its job, both rank 60. Then reads project_landing_policy, project_landing_plan and project_landing_plan_step, and writes rank 60 only: the parent UPDATE to SUPERSEDED (releasing J1), child project_landing (openCandidateLanding), child project_landing_candidate INSERT in LANDING (taking J1), its project_landing_plan and project_landing_plan_step INSERTs, the job UPDATE onto the child\'s landing, commit and tree, and one project_integration_job_event INSERT. No second candidate row and no session row is locked.',
+    identity: 'The claim fence, then the parent in LANDING with the base, commit and tree the request names, still able to land on the authority that queued it. The child\'s id is fastCarriedCandidateId(parent), so a second copy of the request finds the job on a fast-carried candidate: the same carry is answered the same and writes nothing, any other is refused.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Every fact is read again under the locks inside the closure; rollback leaves the parent LANDING with its job and nothing of the child.',
+    effects: 'After commit only: settles the parent ProjectLanding and cleans its holding ref (settleAndCleanHoldingRefPostCommit).',
+    answer: 'Typed 503 after retry exhaustion with nothing written, which the runner asks again within its 90 seconds and then reports as TARGET_MOVED; 409 FAST_CARRY_REFUSED, STALE_CLAIM or ALREADY_FINAL with nothing written.',
+  },
+  {
     at: 'projects/landing-candidate.service.ts#failCandidateWithRouting',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), transitions non-terminal candidate to FAILED with failureCode, and opens attribution-routed exception item via openCandidateFailureItemInTx (rank 60). No session row is locked.',
