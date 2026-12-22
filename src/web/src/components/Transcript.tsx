@@ -2556,6 +2556,8 @@ export interface TranscriptInsert {
   moment: string;
   key: string;
   element: ReactNode;
+  /** True when this insert is an open/actionable card that needs the reader and must not fold. */
+  needsReader?: boolean;
 }
 
 type NodeListItem =
@@ -2605,8 +2607,8 @@ function NodeList({
   };
   // A static export has no way to open a fold, so it draws every turn as it always has.
   const blocks = useMemo(
-    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName)),
-    [items, exporting, wakeName],
+    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName, placed)),
+    [items, exporting, wakeName, placed],
   );
   return (
     <>
@@ -2738,8 +2740,11 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
-export function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, has a live actionable insert, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(
+  items: NodeListItem[],
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
+): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
@@ -2748,7 +2753,8 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
         || (node.kind === 'tool' && (
           /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
           || isLandingSubmitCandidateTool(node.name)
-        )),
+        ))
+        || (placed?.get(node.seq)?.some((insert) => insert.needsReader) ?? false),
     ),
   );
 }
@@ -2761,6 +2767,7 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
 function foldOrbitExchanges(
   items: NodeListItem[],
   wakeName: WakeName,
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
 ): FoldBlock[] {
   const turns: NodeListItem[][] = [];
   for (const item of items) {
@@ -2784,7 +2791,7 @@ function foldOrbitExchanges(
     // single line its card draws, and folding it would only take that line away. An answer long
     // enough to say something stays drawn too (`foldsAtLength`).
     const answered = replies.reduce((n, text) => n + text.length, 0);
-    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn)) {
+    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn, placed)) {
       const seqs = turn.flatMap((item) => (item.kind === 'node' ? [item.node] : item.nodes).map((node) => node.seq));
       run.push({
         summary: {

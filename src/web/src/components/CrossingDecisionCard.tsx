@@ -379,6 +379,7 @@ export function useCrossingDecisionCards(
         anchor,
         moment: batch.moment,
         key: batch.id,
+        needsReader: isLive(batch),
         element: (
           <CrossingDecisionCard
             batch={batch}

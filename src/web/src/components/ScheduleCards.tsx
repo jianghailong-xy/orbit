@@ -765,9 +765,12 @@ export function useSessionScheduleInserts(
       inserts.push({ anchor: 'head', moment: '', key: 'schedule-change-opening', element: <ScheduleChangeOpeningView opening={opening} /> });
     }
     // Cards and change lines in the order they happened, so two after the same event read as they were made.
-    const said = [
+    const said: Array<{ at: string; key: string; element: ReactNode; needsReader?: boolean }> = [
       ...(cards?.cards ?? []).map((card) => ({
-        at: card.createdAt, key: `schedule-card:${card.id}`, element: <ScheduleCardView card={card} />,
+        at: card.createdAt,
+        key: `schedule-card:${card.id}`,
+        needsReader: card.state === 'PENDING',
+        element: <ScheduleCardView card={card} />,
       })),
       ...(cards?.records ?? []).map((record) => ({
         at: record.createdAt,
@@ -778,7 +781,13 @@ export function useSessionScheduleInserts(
     for (const item of said) {
       const anchor = decisionReceiptAnchor(events, item.at);
       if (anchor === null) continue;
-      inserts.push({ anchor, moment: item.at, key: item.key, element: item.element });
+      inserts.push({
+        anchor,
+        moment: item.at,
+        key: item.key,
+        element: item.element,
+        ...(item.needsReader ? { needsReader: true } : {}),
+      });
     }
     return inserts;
   }, [sessionId, events, cards, run, runner, engine]);
