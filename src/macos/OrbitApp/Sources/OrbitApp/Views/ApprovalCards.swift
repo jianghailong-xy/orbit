@@ -124,8 +124,14 @@ struct ApprovalHeader: View {
     var inlineTagTint: Color? = nil
     /// The title that is a sentence the board draws whole ("Create task that starts on a condition?") wraps.
     var titleLines: Int = 1
+    /// The Mac's card names itself in its own head (`MacAskCard`).
+    @Environment(\.inMacCard) private var inMacCard
 
     var body: some View {
+        if !inMacCard { row }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.orbitMeta)
@@ -175,6 +181,7 @@ struct ApprovalHeader: View {
 struct ApprovalActions<Content: View>: View {
     private let content: () -> Content
     private let stacked: Bool
+    @Environment(\.stackedCardActions) private var stackedInCard
 
     init(stacked: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.stacked = stacked
@@ -185,7 +192,7 @@ struct ApprovalActions<Content: View>: View {
         #if os(iOS)
         VStack(spacing: 10) { content() }
         #else
-        if stacked {
+        if stacked || stackedInCard {
             VStack(alignment: .leading, spacing: 8) { content() }
         } else {
             HStack(spacing: 8) { content() }
@@ -275,7 +282,7 @@ struct ToolApprovalCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(layer == "landing" ? LandingCheckCopy.label : "Merge check").font(.orbitSubtext)
             ForEach([false, true], id: \.self) { after in
-                Text(after ? "after" : "now").font(.orbitLabel).foregroundStyle(.secondary)
+                CardCaption(after ? "after" : "now")
                 workspaceWriteBlock(preview.commandLine(layer, after: after))
                 if let budget = preview.budgetLine(layer, after: after) {
                     Text(budget).font(.orbitLabel)
@@ -316,6 +323,13 @@ struct ToolApprovalCard: View {
         approval.input.flatMap { Approvals.providerWritePreview(toolName: approval.toolName ?? "", from: $0) }
     }
 
+    /// The task's name on its card, web's `.create-title` on the Mac.
+    #if os(macOS)
+    private static var taskTitle: Font { .orbitProse.weight(.semibold) }
+    #else
+    private static let taskTitle: Font = .orbitProse
+    #endif
+
     /// The field written for the agent that will execute the task, folded to a line that carries its
     /// length. It is the longest thing on the card by an order of magnitude — 1.4k to 3.9k characters
     /// across the last twenty single creates in this deployment — and the one field nobody decides
@@ -348,9 +362,7 @@ struct ToolApprovalCard: View {
         let full = OwnerConfirmations.plainText(create.criteriaText)
         let folded = OwnerConfirmations.foldedBody(create.criteriaText)
         if !full.isEmpty {
-            Text(Approvals.createDoneWhen)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            CardCaption(Approvals.createDoneWhen)
             Text(criteriaOpen ? full : folded.text)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,6 +384,63 @@ struct ToolApprovalCard: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
+        #else
+        phoneBody
+        #endif
+    }
+
+    #if os(macOS)
+    /// Nil for a plain tool call, whose heading is the call's own (web's `plainCall`).
+    private var macHeading: String? {
+        if let batch { return DesktopCards.batch(batch.taskCount) }
+        if let dag { return DesktopCards.dag(dag.listTitle) }
+        if let create {
+            if create.isProject { return DesktopCards.createProject(create.title) }
+            return create.startWhen != nil ? DesktopCards.createConditionTask : DesktopCards.createTask
+        }
+        if let blocker { return DesktopCards.blocker(blocker.projectTitle) }
+        if let skipCheck { return DesktopCards.skipCheck(skipCheck.taskTitle) }
+        if mergeCheck != nil { return MergeCheckChangePreview.heading }
+        if let deleting { return DesktopCards.delete(deleting.noun, deleting.name) }
+        if let writing { return DesktopCards.workspace(isCreate: writing.isCreate, writing.name) }
+        if let provider { return DesktopCards.provider(provider.verb, provider.name) }
+        return nil
+    }
+
+    private var macFace: MacCardFace {
+        if let macHeading { return MacCardFace(title: macHeading) }
+        return MacCardFace(tone: .toolCall, symbol: macToolSymbol, badge: approval.toolName)
+    }
+
+    private var macToolSymbol: String {
+        switch approval.toolName {
+        case "Bash": return "terminal"
+        case "Edit", "MultiEdit", "Write", "NotebookEdit": return "pencil"
+        case "Read": return "doc"
+        case "WebFetch", "WebSearch": return "globe"
+        case "Grep", "Glob": return "magnifyingglass"
+        default:
+            if case .command = toolCall.body { return "terminal" }
+            return "wrench"
+        }
+    }
+
+    @ViewBuilder private var macActions: some View {
+        HStack(spacing: 8) {
+            allowButton
+            if !rememberRules.isEmpty { rememberButton(rememberRules) }
+            // A plain call's no stands apart from its two yeses.
+            if macHeading == nil { Spacer(minLength: 0) }
+            denyButton
+        }
+        if !rememberRules.isEmpty { MacRememberScope(names: Approvals.ruleNames(rememberRules)) }
+    }
+    #endif
+
+    #if os(iOS)
+    @ViewBuilder private var phoneBody: some View {
         if batch != nil || dag != nil || blocker != nil {
             ApprovalReviewLayout(title: reviewTitle, symbol: "checklist", tone: .orange,
                                  summary: reviewSummary, grouped: batch != nil) {
@@ -407,6 +476,7 @@ struct ToolApprovalCard: View {
             denyButton
         }
     }
+    #endif
 
     @ViewBuilder private var details: some View {
         cardDetails
@@ -417,6 +487,22 @@ struct ToolApprovalCard: View {
     }
 
     @ViewBuilder private var cardDetails: some View {
+        #if os(macOS)
+        if let batch {
+            MacBatchBody(batch: batch)
+        } else if let dag {
+            MacDagBody(dag: dag)
+        } else if let blocker {
+            MacBlockerBody(blocker: blocker)
+        } else {
+            sharedDetails
+        }
+        #else
+        sharedDetails
+        #endif
+    }
+
+    @ViewBuilder private var sharedDetails: some View {
         if let batch {
             // No header of its own: the review's navigation bar already asks "Create 3 tasks?", and
             // the transcript's preview draws its own. The tasks are listed by level, each one push
@@ -451,13 +537,19 @@ struct ToolApprovalCard: View {
                            badge: create.isProject ? "new project" : create.startWhen != nil ? nil : "new task",
                            titleLines: create.startWhen != nil ? 2 : 1)
             VStack(alignment: .leading, spacing: 6) {
+                #if os(macOS)
+                if let preview = create.preview {
+                    MacImpactPills(pills: DesktopCards.impact(preview, withZeroStarting: false))
+                }
+                #else
                 ForEach(create.impactRows) { BatchImpactRowView(row: $0) }
+                #endif
                 if !create.detail.isEmpty {
                     Text(create.detail).font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if !create.titleLine.isEmpty {
-                    Text(create.titleLine).font(.orbitProse)
+                    Text(create.titleLine).font(Self.taskTitle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // A task that starts on a condition (condition-triggers board frame 2): what it waits for, how it
@@ -494,21 +586,20 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "forward.end", title: SkipMergeCheckPreview.heading,
                            tone: .orange, badge: "merge check")
             VStack(alignment: .leading, spacing: 6) {
-                Text(skipCheck.taskLine).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let project = skipCheck.projectLine {
-                    Text(project).font(.orbitLabel).foregroundStyle(.secondary)
+                SaidInMacHead {
+                    Text(skipCheck.taskLine).font(.orbitProse)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(SkipMergeCheckPreview.commandCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let project = skipCheck.projectLine {
+                    CardCaption(project)
+                }
+                CardCaption(SkipMergeCheckPreview.commandCaption)
                 workspaceWriteBlock(skipCheck.checkCommand)
                 if !skipCheck.failure.isEmpty {
                     Text(skipCheck.failure).font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(SkipMergeCheckPreview.reasonCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                CardCaption(SkipMergeCheckPreview.reasonCaption)
                 if !skipCheck.reason.isEmpty {
                     MarkdownView(source: skipCheck.reason).font(.orbitProse)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -543,8 +634,10 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "trash", title: deleting.heading, tone: .orange,
                            badge: deleting.noun)
             VStack(alignment: .leading, spacing: 6) {
-                Text(deleting.name).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(deleting.name).font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Text(deleting.status).font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let workDir = deleting.workDir {
@@ -563,16 +656,17 @@ struct ToolApprovalCard: View {
             // A value is on its own block in full: a value cut short would be a yes to something nobody read.
             ApprovalHeader(symbol: "gearshape", title: writing.heading, tone: .orange, badge: writing.badge)
             VStack(alignment: .leading, spacing: 6) {
-                Text(writing.name).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(writing.name).font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Text(writing.status).font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let workDir = writing.workDir {
                     workspaceWriteBlock(workDir)
                 }
                 if let env = writing.env {
-                    Text(Approvals.workspaceVariables).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(Approvals.workspaceVariables)
                     if env.isEmpty {
                         Text(Approvals.workspaceNoVariables).font(.orbitLabel).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -580,13 +674,11 @@ struct ToolApprovalCard: View {
                     ForEach(env) { workspaceWriteBlock($0.line) }
                 }
                 if !writing.envRemoved.isEmpty {
-                    Text(Approvals.workspaceVariablesRemoved).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(Approvals.workspaceVariablesRemoved)
                     ForEach(writing.envRemoved, id: \.self) { workspaceWriteBlock($0) }
                 }
                 ForEach(writing.fields) { field in
-                    Text(field.caption).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(field.caption)
                     workspaceWriteBlock(field.value)
                 }
                 Text(Approvals.workspaceWriteNote).font(.orbitLabel).foregroundStyle(.secondary)
@@ -598,9 +690,11 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "powerplug", title: provider.heading, tone: .orange, badge: provider.badge)
             VStack(alignment: .leading, spacing: 6) {
                 if !provider.name.isEmpty {
-                    Text(provider.name).font(provider.verb == .add ? Font.orbitProse : Font.orbitMono)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SaidInMacHead {
+                        Text(provider.name).font(provider.verb == .add ? Font.orbitProse : Font.orbitMono)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 ForEach(provider.fields) { field in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -612,8 +706,7 @@ struct ToolApprovalCard: View {
                     }
                 }
                 if let models = provider.models {
-                    Text(provider.modelsCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(provider.modelsCaption)
                         .padding(.top, 4)
                     ForEach(models) { model in
                         VStack(alignment: .leading, spacing: 2) {
@@ -660,8 +753,7 @@ struct ToolApprovalCard: View {
             Text(Approvals.deleteNoWorkspaces).font(.orbitLabel).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(Approvals.deleteGoesWith).font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            CardCaption(Approvals.deleteGoesWith)
             ForEach(workspaces) { workspace in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("− \(workspace.name)").font(.orbitProse)
@@ -680,7 +772,7 @@ struct ToolApprovalCard: View {
             Text(allowLabel)
                 .approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
     }
 
     /// The yes, in the words of what it does. A batch names its count, because the question above
@@ -695,7 +787,11 @@ struct ToolApprovalCard: View {
         if deleting != nil { return Approvals.deleteAction }
         if let writing { return writing.action }
         if let provider { return provider.action }
+        #if os(macOS)
+        return DesktopCards.approve
+        #else
         return "Allow"
+        #endif
     }
     // Secondary "allow": same intent as Allow, so a bordered button (not plain text) that keeps
     // Allow the one filled/prominent action. The exact scope it will remember rides in monospace.
@@ -703,10 +799,15 @@ struct ToolApprovalCard: View {
         Button {
             decide(console, approval, .allow, remember: true)
         } label: {
+            #if os(macOS)
+            // What it remembers is on the row under the answers (`MacRememberScope`).
+            Text(DesktopCards.alwaysAllow)
+            #else
             (Text("Allow & remember ") + Text(Approvals.rememberLabel(rules)).font(.orbitMono))
                 .approvalActionLabel()
+            #endif
         }
-        .buttonStyle(.bordered)
+        .cardAction(.accent)
     }
     /// Saying no. To a tool call that is one press and done. To one of Orbit's own proposals it is
     /// the press plus what to do instead: the refusal arms the composer and rides back with the
@@ -729,10 +830,14 @@ struct ToolApprovalCard: View {
             // Orbit's own asks say what the question card says, because the press does what the
             // question card's press does. Only a plain tool call still says Deny: that one is
             // refused where it stands, with nothing to discuss.
+            #if os(macOS)
+            Text(Approvals.isOrbitAsk(toolName: approval.toolName ?? "") ? DesktopCards.chat : DesktopCards.reject)
+            #else
             Text(Approvals.isOrbitAsk(toolName: approval.toolName ?? "") ? Approvals.chatAction : "Deny")
                 .approvalActionLabel()
+            #endif
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
     }
 
     /// What the composer's bar names as the thing not being done: the proposal's own subject.
@@ -1085,7 +1190,7 @@ struct QuestionCard: View {
         .disabled(!allAnswered)
         #if os(macOS)
         // Until every question is answered it is pale, as web's disabled Submit is, not a faded blue.
-        button.buttonStyle(QuestionActionStyle(prominent: true))
+        button.cardAction(.primary)
         #else
         button.buttonStyle(.borderedProminent)
         #endif
@@ -1107,7 +1212,7 @@ struct QuestionCard: View {
             #endif
         }
         #if os(macOS)
-        .buttonStyle(QuestionActionStyle(prominent: false))
+        .cardAction(.outline)
         #else
         .buttonStyle(.bordered)
         #endif
@@ -1139,53 +1244,6 @@ struct QuestionCard: View {
         )
     }
 }
-
-#if os(macOS)
-/// Web's `.card-action` on the question card: 13/500 in a 31pt box with a 7pt radius. Submit is the
-/// filled one (`--primary`, here in the card's accent) and pale grey until it can be pressed; "Chat
-/// about this" is white with an accent edge and accent words (`--outline`).
-private struct QuestionActionStyle: ButtonStyle {
-    let prominent: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, prominent: prominent)
-    }
-
-    private struct Face: View {
-        let configuration: Configuration
-        let prominent: Bool
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var hovering = false
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 7)
-            configuration.label
-                .font(.orbitProseAside.weight(.medium))
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .foregroundStyle(foreground)
-                .background(fill, in: shape)
-                .overlay { shape.strokeBorder(edge) }
-                .contentShape(shape)
-                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
-                .onHover { hovering = $0 }
-        }
-
-        private var foreground: Color {
-            guard isEnabled else { return OrbitTokens.Palette.text2 }
-            return prominent ? .white : .accentColor
-        }
-        private var fill: Color {
-            guard isEnabled else { return OrbitTokens.Palette.bgRaised }
-            if prominent { return hovering ? Color.accentColor.opacity(0.88) : .accentColor }
-            return hovering ? Color.accentColor.opacity(0.07) : OrbitTokens.Palette.bgRaised
-        }
-        private var edge: Color {
-            guard isEnabled else { return OrbitTokens.Palette.border }
-            return prominent ? .clear : Color.accentColor.opacity(0.28)
-        }
-    }
-}
-#endif
 
 /// One pickable answer. A real target: the whole row takes the tap, it is 44pt tall on a phone, and
 /// being picked is legible from across the room (tinted fill + accented border, web's `.is-picked`).
@@ -1332,11 +1390,16 @@ private struct EvidenceDecisionCard: View {
         case .restart(let row):
             EvidenceRestartCard(row: row) { await console.restartFromEvidence(row) }
         default:
+            #if os(macOS)
+            review(standing)
+            #else
             if inReview { review(standing) } else { card(standing) }
+            #endif
         }
     }
 
-    /// The card in the conversation.
+    #if os(iOS)
+    /// The card in the conversation. The Mac's is `review`, which its layout draws whole in place.
     private func card(_ standing: EvidenceDecisionStanding) -> some View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             ApprovalHeader(symbol: "checkmark.seal.fill",
@@ -1358,12 +1421,15 @@ private struct EvidenceDecisionCard: View {
         }
         .approvalChrome(.blue)
     }
+    #endif
 
     private func review(_ standing: EvidenceDecisionStanding) -> some View {
         ApprovalReviewLayout(title: EvidenceDecisions.heading(standing),
                              symbol: "checkmark.seal.fill", tone: .blue,
-                             summary: EvidenceDecisions.heading(standing)) {
-            provenance(standing)
+                             summary: EvidenceDecisions.heading(standing),
+                             mac: MacCardFace(chip: .orbit, note: EvidenceDecisions.submittedLine(standing),
+                                              stackedActions: true)) {
+            SaidInMacHead { provenance(standing) }
             facts(standing)
             if case .sent(let sent) = standing.state {
                 SentToCoordinatorLine(sent: sent)
@@ -1427,7 +1493,7 @@ private struct EvidenceDecisionCard: View {
         Button { decide(standing, .confirm) } label: {
             Text(EvidenceDecisions.confirmAction).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -1445,7 +1511,7 @@ private struct EvidenceDecisionCard: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
         // The same promise the card prints under these buttons, kept as a pointer's tooltip for a
         // mouse that hovers before it presses.
@@ -1924,11 +1990,9 @@ private struct OwnerConfirmationCardView: View {
     /// with nothing to press — the owner was not asked, so the buttons are gone, not disabled.
     private func returnedRecord(_ returned: ReviewerReturnedRequest) -> some View {
         ApprovalReviewLayout(title: OwnerConfirmations.heading, symbol: "checkmark.seal.fill", tone: .blue,
-                             summary: console.ownerConfirmation?.title ?? taskID, dimmed: true) {
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(OwnerConfirmations.authorshipTitle)
+                             summary: console.ownerConfirmation?.title ?? taskID, dimmed: true,
+                             mac: MacCardFace(chip: .orbit, hasActions: false)) {
+            SaidInMacHead { provenance }
             if let view = console.ownerConfirmation {
                 lead(view)
             }
@@ -1946,13 +2010,11 @@ private struct OwnerConfirmationCardView: View {
     private func question(_ standing: OwnerConfirmationStanding) -> some View {
         ApprovalReviewLayout(title: OwnerConfirmations.heading, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: console.ownerConfirmation?.title ?? taskID,
-                             dimmed: !OwnerConfirmations.isOpen(standing)) {
+                             dimmed: !OwnerConfirmations.isOpen(standing),
+                             mac: MacCardFace(chip: .orbit, stackedActions: true)) {
             // The ruler card's mark, for its reason: this card is Orbit's rather than the agent's
             // typing, and a press goes to the door rather than into the conversation.
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(OwnerConfirmations.authorshipTitle)
+            SaidInMacHead { provenance }
 
             if let view = console.ownerConfirmation {
                 lead(view)
@@ -2031,6 +2093,13 @@ private struct OwnerConfirmationCardView: View {
         }
     }
 
+    private var provenance: some View {
+        Text(CriteriaDecisions.provenanceLabel)
+            .font(.orbitLabel).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(OwnerConfirmations.authorshipTitle)
+    }
+
     /// What is being confirmed: the task, and whose call it is — in words, with the id beside them.
     /// The line used to read `<id> · OWNER_CONFIRMED`, which spent the card's second line on an
     /// enum nobody outside this system reads.
@@ -2073,7 +2142,7 @@ private struct OwnerConfirmationCardView: View {
         return Button { decide(standing, .confirm) } label: {
             Text(OwnerConfirmations.confirmAction).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable
                   || !OwnerConfirmations.reviewAnswersComplete(review, choices: answers(review).wrappedValue))
     }
@@ -2091,7 +2160,7 @@ private struct OwnerConfirmationCardView: View {
         } label: {
             Text(OwnerConfirmations.sendBackAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
         // The same promise the card prints under these buttons, kept as a pointer's tooltip for a
         // mouse that hovers before it presses.
@@ -2697,7 +2766,8 @@ struct PlanCard: View {
 
     var body: some View {
         ApprovalReviewLayout(title: "Review this plan", symbol: "list.bullet.clipboard", tone: .purple,
-                             summary: OwnerConfirmations.plainText(plan)) {
+                             summary: OwnerConfirmations.plainText(plan),
+                             mac: MacCardFace(title: DesktopCards.plan)) {
             MarkdownView(source: plan).font(.orbitProse).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } actions: {
@@ -2714,13 +2784,13 @@ struct PlanCard: View {
         Button { decide(console, approval, .allow) } label: {
             Text("Approve & run").approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
     }
     private var keepPlanningButton: some View {
         Button(role: .cancel) { decide(console, approval, .deny) } label: {
             Text("Keep planning").approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
     }
 }
 
@@ -2997,14 +3067,18 @@ private struct CriteriaDecisionCard: View {
         ApprovalReviewLayout(title: CriteriaDecisions.title, symbol: "exclamationmark.triangle.fill", tone: .orange,
                              summary: standing.row.map { CriteriaDecisions.changeSummary($0.diff) } ?? CriteriaDecisions.heading(standing),
                              dimmed: CriteriaDecisions.isDimmed(standing),
-                             badge: CriteriaDecisions.badge(standing)) {
+                             badge: CriteriaDecisions.badge(standing),
+                             mac: MacCardFace(title: CriteriaDecisions.heading(standing), tone: .warning,
+                                              chip: .orbit)) {
             // The browser's longer heading, kept for the states where it is the VERDICT rather than
             // a restatement: on a live card the title already asked the question, and saying it
             // twice is how a card teaches its reader to skip the top of it.
             if !standing.answerable {
-                Text(CriteriaDecisions.heading(standing))
-                    .font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(CriteriaDecisions.heading(standing))
+                        .font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             // The mark, and which ruler this was drafted against — the one line that says this card
             // is the server's rather than the conversation's.
@@ -3157,7 +3231,7 @@ private struct CriteriaDecisionCard: View {
         Button { decide(standing, .approve) } label: {
             Text(CriteriaDecisions.approveLabel).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -3165,7 +3239,7 @@ private struct CriteriaDecisionCard: View {
         Button { decide(standing, .reject) } label: {
             Text(CriteriaDecisions.refuseLabel).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -3398,7 +3472,8 @@ private struct AcceptanceConfirmationCard: View {
         let standing = self.standing
         ApprovalReviewLayout(title: AcceptanceConfirmations.title, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: "\(console.projectTitle) · \(items.count) criteria",
-                             dimmed: AcceptanceConfirmations.isDimmed(standing)) {
+                             dimmed: AcceptanceConfirmations.isDimmed(standing),
+                             mac: MacCardFace(chip: .orbit)) {
             Text(AcceptanceConfirmations.meta(standing, started: console.projectStarted,
                                               projectTitle: console.projectTitle))
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -3485,7 +3560,7 @@ private struct AcceptanceConfirmationCard: View {
             Text(AcceptanceConfirmations.actionLabel(started: console.projectStarted))
                 .approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(confirming || !AcceptanceConfirmations.answerable(standing))
     }
 
@@ -3502,7 +3577,7 @@ private struct AcceptanceConfirmationCard: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(standing == nil)
     }
 }
@@ -4949,7 +5024,8 @@ private struct CriteriaChangeCardView: View {
         let standing = self.standing
         ApprovalReviewLayout(title: CriteriaChanges.title, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: previewSummary,
-                             dimmed: !CriteriaChanges.isOpen(standing)) {
+                             dimmed: !CriteriaChanges.isOpen(standing),
+                             mac: MacCardFace(chip: .orbitBrand)) {
             if let standing {
                 Text(CriteriaChanges.meta(standing, projectTitle: console.projectTitle))
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -5053,7 +5129,7 @@ private struct CriteriaChangeCardView: View {
         } label: {
             Text(CriteriaChanges.confirmLabel(count)).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(confirming || !CriteriaChanges.answerable(standing))
     }
 
@@ -5066,7 +5142,7 @@ private struct CriteriaChangeCardView: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(standing == nil)
     }
 }
@@ -5226,11 +5302,17 @@ private struct CoordinatorQuestionCardView: View {
         return ApprovalReviewLayout(title: CoordinatorQuestions.heading,
                              symbol: "questionmark.bubble.fill", tone: .blue,
                              summary: previewSummary,
-                             dimmed: !open, emphasized: open) {
-            Text(CoordinatorQuestions.provenance)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(CoordinatorQuestions.provenanceTitle)
+                             dimmed: !open, emphasized: open,
+                             mac: MacCardFace(tone: .question,
+                                              chip: .init(text: CoordinatorQuestions.provenance, brand: true,
+                                                          help: CoordinatorQuestions.provenanceTitle),
+                                              hasActions: open)) {
+            SaidInMacHead {
+                Text(CoordinatorQuestions.provenance)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(CoordinatorQuestions.provenanceTitle)
+            }
 
             if case .open(let row) = standing, let question = row.question {
                 asked(row, row.shownQuestion(owner: owner, showOriginal: showOriginal) ?? question)
@@ -5250,14 +5332,22 @@ private struct CoordinatorQuestionCardView: View {
                     Button { send(row, question) } label: {
                         Text(CoordinatorQuestions.sendAnswer).approvalActionLabel()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(sending
                               || !CoordinatorQuestions.sendable(question: question,
                                                                 chosen: draft.chosen, text: draft.text))
+                    #if os(macOS)
+                    // At the row's far end, as web has it.
+                    Spacer(minLength: 8)
+                    Text(CoordinatorQuestions.askedLine(since: row.waitingSince))
+                        .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                    #endif
                 }
+                #if os(iOS)
                 Text(CoordinatorQuestions.askedLine(since: row.waitingSince))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                #endif
             }
         }
         // The recommendation is where the choice starts, as it does in the browser — a
