@@ -42,14 +42,15 @@ final class PermissionModeRefusedFixtureTests: XCTestCase {
         XCTAssertEqual(lines.map(\.gap), [false, true])
 
         // The server stamped Claude's report when it took the runner's batch, after the runner's stamp on the refusal:
-        // placed at the refusal's moment, the report's line still comes right before it.
+        // placed at the refusal's own event, the report's line still comes right before it.
+        XCTAssertEqual(lines.map(\.seq), [refusal.seq, refusal.seq])
         XCTAssertGreaterThan(changes[1].at, refusal.at)
         XCTAssertEqual(refusal.answeredChange(in: changes), 1)
         var reducer = TranscriptReducer()
         reducer.applyTailPage(page)
-        let cards = lines.map {
+        let cards = try lines.map {
             DeliveredDecisionCard(kind: .permissionModeLine($0),
-                                  placement: .afterSeq(.seq($0.seq ?? refusal.seq), at: $0.at))
+                                  placement: .afterSeq(.seq(try XCTUnwrap($0.seq)), at: $0.at))
         }
         let ids = TranscriptRows.build(state: reducer.state, statusCards: [], canPageOlder: false,
                                        showWorkingIndicator: false, decisionCards: cards).map(\.id)

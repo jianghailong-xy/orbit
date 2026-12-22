@@ -360,8 +360,9 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
     public let id: String
     /// Where it goes in the conversation: the change's moment, or for a report a refusal answers, the refusal's.
     public var at: String
-    /// Exact event seq for a refused correction (`PermissionModeRefusal.seq`), when read from an event.
-    public let seq: Int?
+    /// Exact event seq for a refused correction (`PermissionModeRefusal.seq`), when read from an event, and for the
+    /// report it answers: that one goes with it, not where the report's own marker is.
+    public var seq: Int?
     public let before: String
     /// The mode's word, drawn bold.
     public let mode: String
@@ -469,7 +470,10 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
         for refusal in refusals {
             // The report it answers goes right before it: the server stamps a change when it took the runner's batch,
             // after the runner's own stamp on the refusal, so by time alone the report would land below its answer.
-            if let answered = refusal.answeredChange(in: changes), let at = lineOf[answered] { lines[at].at = refusal.at }
+            if let answered = refusal.answeredChange(in: changes), let at = lineOf[answered] {
+                lines[at].at = refusal.at
+                if refusal.seq >= 0 { lines[at].seq = refusal.seq }
+            }
             let asked = label(refusal.requested)
             lines.append(PermissionModeLine(
                 id: refusal.rowID, at: refusal.at, seq: refusal.seq >= 0 ? refusal.seq : nil,

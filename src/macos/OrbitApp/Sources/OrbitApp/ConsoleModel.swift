@@ -913,13 +913,13 @@ final class ConsoleModel {
                                         refusals: refusals)
             .compactMap { line in
                 let kind = DeliveredDecisionCard.Kind.permissionModeLine(line)
-                if let marker = index.marker(for: kind) {
-                    return DeliveredDecisionCard(kind: kind,
-                                                 placement: .afterSeq(marker.afterSeq, at: marker.at))
-                }
                 if let seq = line.seq, seq > 0 {
                     return DeliveredDecisionCard(kind: kind,
                                                  placement: .afterSeq(.seq(seq), at: line.at))
+                }
+                if let marker = index.marker(for: kind) {
+                    return DeliveredDecisionCard(kind: kind,
+                                                 placement: .afterSeq(marker.afterSeq, at: marker.at))
                 }
                 if !detached, let live = liveTailPlacements[line.id] {
                     return DeliveredDecisionCard(kind: kind,
