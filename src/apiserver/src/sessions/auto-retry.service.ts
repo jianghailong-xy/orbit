@@ -148,6 +148,8 @@ const MAX_PER_SWEEP = 50;
 /** What a retry re-sends (`AutoRetryService.messageToResend`). */
 interface ResendMessage {
   content: string;
+  /** The original authored words when an update continuation changes what is re-sent. */
+  displayPrompt?: string;
   attachmentsOf: string | null;
   /** The opening prompt was never seeded into a turn row, so its uploads still sit turn-less on the session. */
   unseededOpeningAttachments?: true;
@@ -1169,7 +1171,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     id: string,
   ): Promise<{
     text: string;
+    displayPrompt: string;
     attachments?: RetryMessageAttachment[];
+    turnId: string | null;
     sessionMessage?: SessionMessageCard;
     nothingToResend?: true;
   }> {
@@ -1191,6 +1195,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         }))
       : [];
     const withAttachments = attachments.length > 0 ? { attachments } : {};
+    const displayPrompt = message.displayPrompt ?? message.content;
+    // `attachmentsOf` also names a seeded opening turn; keep retry-key selection independent of this read model.
+    const turnId = message.turnId ?? message.attachmentsOf;
     // Said here rather than left for the card to infer from empty words: while a retry is armed, an
     // empty text with a reply or confirmation turn behind it IS re-sent by the sweep, and a card that
     // read the two alike would put Continue over a session that is about to say something of its own.
@@ -1204,6 +1211,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     if (!message.content || !message.senderSessionId) {
       return {
         text: message.content,
+        displayPrompt,
+        turnId,
         ...withAttachments,
         ...(nothingToResend ? { nothingToResend: true as const } : {}),
       };
@@ -1213,8 +1222,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       : undefined;
     const card = await readSessionMessageCard(this.prisma, ownerId, message.senderSessionId, requestId, session.id);
     return card
-      ? { text: message.content, ...withAttachments, sessionMessage: card }
-      : { text: message.content, ...withAttachments };
+      ? { text: message.content, displayPrompt, turnId, ...withAttachments, sessionMessage: card }
+      : { text: message.content, displayPrompt, turnId, ...withAttachments };
   }
 
   /**
@@ -1658,6 +1667,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     // its retry once the runner is back. The engine already worked on that message, so it is not
     // re-sent as the person's words — that would run its side effects again — but as the update's
     // continuation, as the reclaim would have handed it back (dequeueTurn, D4). Orbit's words.
+    const displayPrompt = content;
     const updateCut = chosenDurable ? await this.updateCutOf(chosenDurable.id) : undefined;
     if (updateCut !== undefined) {
       content = buildUpdateResumeContinuation(chosenDurable!.deliveredContent || chosenDurable!.content, updateCut);
@@ -1670,6 +1680,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     const attachmentsOf = chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null);
     return {
       content,
+      displayPrompt,
       // No user event means the text above is the opening-prompt fallback, which the runner
       // never got to announce. Its uploads are the compose page's, and the claim parked them
       // on the seeded first turn (or left them turn-less on the session if no claim seeded it yet).

@@ -131,6 +131,7 @@ data class DirectorySession(
     /** The server's read of why a failed session failed (`{class, code, said, canRetry}`, contracts/session-state.contract.json);
      * absent from an older server, whose failures the row reads as before. Kept as the JSON it came as. */
     val failureReason: JsonObject? = null,
+    val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
     /** The server's `runnerUnreachable`: a turn running on a runner that is not answering ([SessionMark.RUNNER_UNREACHABLE]); null
