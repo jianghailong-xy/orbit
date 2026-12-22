@@ -307,6 +307,8 @@ describe("a machine's engine rows", () => {
     expect(html).toContain('Claude Code');
     expect(html).toContain('Signed in');
     expect(html).toContain('Signed out');
+    expect(html).toMatch(/<div [^>]*data-help-error="engine\.signed-out"[^>]*data-engine="codex"/);
+    expect(html).toMatch(/<div [^>]*data-help-error="engine\.not-installed"[^>]*data-engine="kimi"/);
     expect(html).toContain('Not installed');
     expect(html).toContain('Install');
   });

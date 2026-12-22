@@ -23,16 +23,17 @@ import (
 // `tar -C dirname(PATH) -c basename(PATH)` would: its entries are named from PATH's last component, and a reparse
 // point (a junction or a symbolic link) is skipped with a note, never followed. tar-in extracts into the directory
 // PATH (made if missing) and refuses an entry that leaves PATH, names a device or a stream, or would be written
-// through a reparse point.
+// through a reparse point. A macOS guest's copies are in tar_posix.go.
 
 // diag writes the copy's notes to the call as stderr.
 type diag struct {
-	s   *mux.Stream
-	ctx context.Context
+	s    *mux.Stream
+	ctx  context.Context
+	name string // Agent.Name
 }
 
 func (d diag) printf(format string, a ...any) {
-	_ = d.s.Write(d.ctx, wire.KindStderr, []byte("orbit-win-agent: "+fmt.Sprintf(format, a...)+"\n"))
+	_ = d.s.Write(d.ctx, wire.KindStderr, []byte(d.name+": "+fmt.Sprintf(format, a...)+"\n"))
 }
 
 // streamWriter is the archive going out as stdout data.
@@ -50,8 +51,12 @@ func (w streamWriter) Write(p []byte) (int, error) {
 
 func (a *Agent) tarOut(s *mux.Stream, src string) {
 	ctx := context.Background()
-	d := diag{s, ctx}
-	err := writeTar(streamWriter{s, ctx}, d, src)
+	d := diag{s, ctx, a.Name}
+	write := writeTar
+	if a.Posix {
+		write = writePosixTar
+	}
+	err := write(streamWriter{s, ctx}, d, src)
 	end(s, d, err)
 }
 
@@ -168,9 +173,13 @@ func (r *streamReader) Read(p []byte) (int, error) {
 
 func (a *Agent) tarIn(s *mux.Stream, dst string) {
 	ctx := context.Background()
-	d := diag{s, ctx}
+	d := diag{s, ctx, a.Name}
 	in := &streamReader{s: s, ctx: ctx}
-	err := extractTar(in, d, dst)
+	extract := extractTar
+	if a.Posix {
+		extract = extractPosixTar
+	}
+	err := extract(in, d, dst)
 	if err == nil {
 		// The client ends its stream after the archive's own end; take what is left of it before the exit.
 		_, err = io.Copy(io.Discard, in)

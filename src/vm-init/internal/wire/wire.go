@@ -157,6 +157,10 @@ type Request struct {
 	Offset int64    `json:"offset,omitempty"`
 	Path   string   `json:"path,omitempty"`
 	Reset  string   `json:"reset,omitempty"`
+
+	// orbit-mac-agent's own: set-time's clock and check-network's targets.
+	UTC     string        `json:"utc,omitempty"`
+	Network *NetworkCheck `json:"network,omitempty"`
 }
 
 // RunRequest is the first record of `ctl run --frames`: the command, which never appears in the Kubernetes argv.

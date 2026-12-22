@@ -35,8 +35,9 @@ import {
   isLandingJ1Conflict,
   landTreePreconditionFailure,
   mayReachOwner,
+  type LandTreeGatePreconditions,
 } from './landing-candidate';
-import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
+import { failAsVerificationIncompleteInTx, serialLineBusyInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent } from './project-integration-event';
@@ -102,6 +103,12 @@ import type { SourceCodebaseInput } from './source-selector';
  *     exception item.
  */
 
+/** The modes in which a PASS lands with no owner press (`PolicyGateService.passLandingModeInTx`). */
+export type PassLandingMode = Exclude<LandTreeGatePreconditions['mode'], { kind: 'OWNER_APPROVE' }>;
+
+/** Another candidate took the J1 serial line between `recordVerdict`'s busy check and its `LANDING` write. */
+class J1TakenDuringPass extends Error {}
+
 export interface PolicyGateSubmitPlanResult {
   planId: string;
   candidateId: string;
@@ -125,6 +132,11 @@ export interface PolicyGateRecordVerdictResult {
   roundsExhausted?: boolean;
   /** A NEEDS_OWNER verdict named no reason, and was read as OWNER_JUDGMENT (§3.3). */
   reasonDefaulted?: boolean;
+  /**
+   * `LANDING` with no land job yet: a PASS that needs no owner press, while another landing holds the serial
+   * line (J1). The verdict is recorded and the candidate lands when the line frees. Nobody has to act.
+   */
+  landingQueued?: true;
 }
 
 export interface PolicyGateAmendPlanResult {
@@ -1685,6 +1697,8 @@ export class PolicyGateService {
   /**
    * Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2):
    * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `LANDING | AWAITING_OWNER | FAILED`.
+   * A PASS that needs no owner press while another landing holds the serial line (J1) is recorded and
+   * queued (`landingQueued`), and `LandingCandidateService.promoteQueuedApprovals` lands it.
    */
   async recordVerdict(input: {
     ownerId: string;
@@ -1693,6 +1707,23 @@ export class PolicyGateService {
     actingSessionId: string;
     rawVerdict: unknown;
   }): Promise<PolicyGateRecordVerdictResult> {
+    try {
+      return await this.recordVerdictOnce(input, false);
+    } catch (error) {
+      // A J1 unique violation aborts the transaction, so the verdict is recorded by a second one that queues.
+      if (!(error instanceof J1TakenDuringPass)) throw error;
+      return this.recordVerdictOnce(input, true);
+    }
+  }
+
+  /** One transaction of `recordVerdict`, and its post-commit work. `lineTaken`: queue a PASS without trying to land it. */
+  private async recordVerdictOnce(input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    actingSessionId: string;
+    rawVerdict: unknown;
+  }, lineTaken: boolean): Promise<PolicyGateRecordVerdictResult> {
     const actingSessionId = input.actingSessionId.trim();
     if (!actingSessionId) {
       throw new ForbiddenException({
@@ -1921,45 +1952,10 @@ export class PolicyGateService {
       // verdict === 'PASS': platform physics guard (§7.1).
       assertStepsAllowPassVerdict(steps);
 
-      const canAutoLand =
-        policyRow !== null
-        && policyRow.confirmedAt !== null
-        && policyRow.policyRevision === candidate.policyRevision
-        && policyRow.authority === 'AUTOMATIC'
-        && (plan?.requiresOwnerNote == null)
-        && plan !== null
-        && candidate.candidateTreeSha !== null
-        && plan.candidateTreeSha === candidate.candidateTreeSha;
+      const passMode = await this.passLandingModeInTx(tx, candidate, policyRow, plan);
+      const inheritedOwnerApproval = passMode?.kind === 'INHERITED_OWNER_APPROVAL';
 
-      // D3 / M7 guard for Smart Catch-Up children under ASK_OWNER (§7.4): inherit approval ONLY if
-      // the parent chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset,
-      // and policyRevision is unchanged; otherwise return to AWAITING_OWNER.
-      let inheritedOwnerApproval = false;
-      let approvedAncestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
-      if (
-        !canAutoLand
-        && policyRow !== null
-        && policyRow.authority === 'ASK_OWNER'
-        && candidate.catchUpFromId !== null
-        && candidate.catchUpAttempt > 0
-        && plan !== null
-        && candidate.candidateTreeSha !== null
-        && plan.candidateTreeSha === candidate.candidateTreeSha
-      ) {
-        approvedAncestors = await this.loadApprovedCatchUpAncestorsInTx(
-          tx,
-          candidate.ownerId,
-          candidate.catchUpFromId,
-        );
-        inheritedOwnerApproval = canInheritOwnerApprovalForCatchUp({
-          policy: policyRow,
-          childPolicyRevision: candidate.policyRevision,
-          childPlan: { riskLevel: plan.riskLevel, requiresOwnerNote: plan.requiresOwnerNote },
-          approvedAncestors,
-        });
-      }
-
-      if (!canAutoLand && !inheritedOwnerApproval) {
+      if (!passMode) {
         // R1 (docs/landing-agent-first-design.md §2.2): a PASS waits for the owner only when the owner
         // could merge it. Every step passed (the guard above), so what is left is the policy (moved or
         // unconfirmed) or the tree; that goes to agents through the landing-fix path, never the owner.
@@ -2028,15 +2024,37 @@ export class PolicyGateService {
         policy: policyRow,
         plan,
         steps,
-        mode: inheritedOwnerApproval
-          ? {
-              kind: 'INHERITED_OWNER_APPROVAL',
-              approvedAncestors,
-              childRiskLevel: plan!.riskLevel,
-            }
-          : { kind: 'AUTOMATIC' },
+        mode: passMode,
         effectiveGateVerdict: 'PASS',
       });
+
+      if (lineTaken || await serialLineBusyInTx(tx, candidate)) {
+        // Only the line is taken: the session cannot wait for it, so record the verdict and queue the landing
+        // where an owner approval queues (docs/landing-agent-first-design.md §3.6).
+        await tx.projectLandingCandidate.update({
+          where: { id: candidate.id },
+          data: {
+            state: 'AWAITING_OWNER',
+            gateVerdict: 'PASS',
+            gateSummary: summary,
+            ownerApprovalQueuedAt: now,
+            approvalQueuedBy: passMode.kind,
+          },
+          select: { id: true },
+        });
+        return {
+          candidateId: candidate.id,
+          landingId: candidate.landingId,
+          verdict,
+          summary,
+          candidateState: 'LANDING' as const,
+          openItemId: null,
+          landJobId: null as string | null,
+          inheritedOwnerApproval,
+          landingQueued: true as const,
+          wakeRunnerId: null as string | null,
+        };
+      }
 
       try {
         await tx.projectLandingCandidate.update({
@@ -2049,12 +2067,7 @@ export class PolicyGateService {
           select: { id: true },
         });
       } catch (error) {
-        if (isLandingJ1Conflict(error)) {
-          throw new ConflictException({
-            code: 'LANDING_J1_SERIAL_CONFLICT',
-            message: `Another landing candidate is already LANDING on ${candidate.serialKey} (J1).`,
-          });
-        }
+        if (isLandingJ1Conflict(error)) throw new J1TakenDuringPass();
         throw error;
       }
 
@@ -2148,6 +2161,7 @@ export class PolicyGateService {
       openItemId: committed.openItemId,
       landJobId: committed.landJobId,
       ...(committed.inheritedOwnerApproval ? { inheritedOwnerApproval: true } : {}),
+      ...(committed.landingQueued ? { landingQueued: true as const } : {}),
       ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
       ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
@@ -2759,6 +2773,60 @@ export class PolicyGateService {
       cursor = row.catchUpFromId;
     }
     return visited;
+  }
+
+  /**
+   * How a candidate signed PASS lands with no owner press: under an AUTOMATIC policy, or (D3 / M7, §7.4)
+   * as a Smart Catch-Up child inheriting its chain's owner approval. The child inherits ONLY if the parent
+   * chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset and policyRevision is
+   * unchanged. Null when the owner has to approve it, or the tree or policy revision no longer matches.
+   *
+   * `promoteQueuedApprovals` asks again when a queued PASS's line frees: any other answer than the one it was
+   * queued with, null included, lands nothing.
+   */
+  async passLandingModeInTx(
+    tx: Prisma.TransactionClient,
+    candidate: {
+      ownerId: string;
+      policyRevision: number;
+      candidateTreeSha: string | null;
+      catchUpFromId: string | null;
+      catchUpAttempt: number;
+    },
+    policy: { authority: string; policyRevision: number; confirmedAt: Date | null } | null,
+    plan: { candidateTreeSha: string; riskLevel: string; requiresOwnerNote: string | null } | null,
+  ): Promise<PassLandingMode | null> {
+    if (
+      policy === null
+      || plan === null
+      || candidate.candidateTreeSha === null
+      || plan.candidateTreeSha !== candidate.candidateTreeSha
+    ) {
+      return null;
+    }
+    if (policy.authority === 'AUTOMATIC') {
+      return policy.confirmedAt !== null
+        && policy.policyRevision === candidate.policyRevision
+        && plan.requiresOwnerNote == null
+        ? { kind: 'AUTOMATIC' }
+        : null;
+    }
+    if (policy.authority !== 'ASK_OWNER' || candidate.catchUpFromId === null || candidate.catchUpAttempt <= 0) {
+      return null;
+    }
+    const approvedAncestors = await this.loadApprovedCatchUpAncestorsInTx(
+      tx,
+      candidate.ownerId,
+      candidate.catchUpFromId,
+    );
+    return canInheritOwnerApprovalForCatchUp({
+      policy,
+      childPolicyRevision: candidate.policyRevision,
+      childPlan: { riskLevel: plan.riskLevel, requiresOwnerNote: plan.requiresOwnerNote },
+      approvedAncestors,
+    })
+      ? { kind: 'INHERITED_OWNER_APPROVAL', approvedAncestors, childRiskLevel: plan.riskLevel }
+      : null;
   }
 
   private async loadApprovedCatchUpAncestorsInTx(
