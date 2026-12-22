@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
 // Loads that change what a cold open draws and that no query observer stands for, so its reveal can wait
-// for them (useRevealHeld): the pictures the transcript fetches (Transcript's resolveLoadedImageUrl), and
-// the composer band's Agents row. Global, not per session: one still coming for the
-// session just left counts too, which the hold's cap bounds.
+// for them (useRevealHeld): the pictures the transcript fetches (Transcript's resolveLoadedImageUrl).
+// Global, not per session: one still coming for the session just left counts too, which the hold's cap
+// bounds.
 let inFlight = 0;
 const listeners = new Set<() => void>();
 
