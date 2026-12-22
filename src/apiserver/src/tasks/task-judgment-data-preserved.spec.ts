@@ -4064,8 +4064,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
       // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
-      // `task_dependency` and their five functions, after refusing if anything else depends on them. Catalog changes
-      // only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved relation, trigger,
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. It names two
+      // preserved relations: it locks `task` and `task_dependency` ACCESS EXCLUSIVE and drops triggers on them. Catalog
+      // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
       // function or DONE fence is named.
       '2341_retire_task_dependency_revision',
       // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
