@@ -81,7 +81,7 @@ internal object ManagedRunnerUpdateLogic {
     fun shortSha(sha: String) = sha.take(7)
 
     private fun dayLabel(iso: String?, zone: ZoneId, l10n: OrbitL10n): String? = isoMs(iso)?.let {
-        DateTimeFormatter.ofPattern(l10n.t(Settings.machineSetupDateSameYearPattern), Locale.US).withZone(zone).format(Instant.ofEpochMilli(it))
+        DateTimeFormatter.ofPattern(l10n.t(Settings.machineSetupDateSameYearPattern), Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(it))
     }
 
     /** The version line: `Build 95884b1 · Nov 16`, or `Build 95884b1` when no build date is known. */

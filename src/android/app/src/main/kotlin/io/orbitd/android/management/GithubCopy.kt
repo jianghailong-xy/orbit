@@ -65,10 +65,11 @@ object GithubCopy {
     fun connectedSince(connectedAt: String?, nowMs: Long = System.currentTimeMillis(), l10n: OrbitL10n = en): String {
         val at = connectedAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: Instant.ofEpochMilli(nowMs)
         val zoned = at.atZone(ZoneId.systemDefault())
+        val locale = Locale.forLanguageTag(l10n.language.tag)
         val day = if (l10n.language == UiLanguage.ZH_HANS) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.SIMPLIFIED_CHINESE).format(zoned)
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(zoned)
         } else {
-            DateTimeFormatter.ofPattern("MMM d", Locale.US).format(zoned)
+            DateTimeFormatter.ofPattern("MMM d", locale).format(zoned)
         }
         return l10n.t(Settings.githubConnectedSince, mapOf("date" to day))
     }

@@ -361,7 +361,7 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
         ProjectTime.parse(iso)?.atZone(zone)?.let { ProjectDone.monthDay(l10n).format(it) }
     /** "Oct 1, 01:40" (`formatDoneDateTime`). */
     fun dateTime(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? = ProjectTime.parse(iso)?.atZone(zone)?.let {
-        if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US).format(it)
+        if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.forLanguageTag(l10n.language.tag)).format(it)
         else "${ProjectDone.monthDay(l10n).format(it)} ${DateTimeFormatter.ofPattern("HH:mm").format(it)}"
     }
 
@@ -392,8 +392,8 @@ object ProjectDone : ProjectDoneWords(OrbitL10n(UiLanguage.EN)) {
 
     /** "Oct 1" in English; the reader's own month-day shape otherwise ("10月1日"): the locale's long date with its year left out. */
     fun monthDay(l10n: OrbitL10n): DateTimeFormatter {
-        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d", Locale.US)
         val locale = Locale.forLanguageTag(l10n.language.tag)
+        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d", locale)
         val long = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.LONG, null, IsoChronology.INSTANCE, locale)
         return DateTimeFormatter.ofPattern(long.replace(Regex("^[^M]*y+[^M]*"), ""), locale)
     }

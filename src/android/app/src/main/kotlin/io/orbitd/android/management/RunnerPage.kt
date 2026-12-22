@@ -2074,7 +2074,7 @@ internal object RunnerPage {
 
     // times, in the reader's own time zone and language: English's dates keep their US shape
     private fun format(pattern: String, ms: Long, zone: ZoneId, l10n: OrbitL10n = en) =
-        DateTimeFormatter.ofPattern(pattern, if (l10n.language == UiLanguage.EN) Locale.US else Locale.forLanguageTag(l10n.language.tag))
+        DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(l10n.language.tag))
             .withZone(zone).format(Instant.ofEpochMilli(ms))
     private fun sameDay(a: Long, b: Long, zone: ZoneId) = Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
     private fun sameYear(a: Long, b: Long, zone: ZoneId) = Instant.ofEpochMilli(a).atZone(zone).year == Instant.ofEpochMilli(b).atZone(zone).year

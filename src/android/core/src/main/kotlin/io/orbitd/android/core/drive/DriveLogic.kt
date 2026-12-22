@@ -106,10 +106,11 @@ object DriveLogic {
         }
     }
 
-    private fun fmt(pattern: String, at: Instant, zone: ZoneId) = DateTimeFormatter.ofPattern(pattern, Locale.US).format(at.atZone(zone))
+    private fun fmt(pattern: String, at: Instant, zone: ZoneId, l10n: OrbitL10n = enL10n) =
+        DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(l10n.language.tag)).format(at.atZone(zone))
 
     private fun fmtDay(at: Instant, sameYear: Boolean, zone: ZoneId, l10n: OrbitL10n): String =
-        if (l10n.language == UiLanguage.EN) fmt(if (sameYear) "MMM d" else "MMM d, yyyy", at, zone)
+        if (l10n.language == UiLanguage.EN) fmt(if (sameYear) "MMM d" else "MMM d, yyyy", at, zone, l10n)
         else l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone))
 
     /** A file row's time: "14:02" today, "yesterday", "Nov 16" this year, "Nov 16, 2025" before. */
@@ -756,7 +757,7 @@ object DriveLogic {
     /** "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift). */
     fun weekLabel(weekStart: String, l10n: OrbitL10n = enL10n): String = runCatching {
         val date = LocalDate.parse(weekStart)
-        val formatted = if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d", Locale.US).format(date)
+        val formatted = if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d", Locale.forLanguageTag(l10n.language.tag)).format(date)
         else l10n.formatDate(Date.from(date.atStartOfDay(ZoneId.of("UTC")).toInstant()), TimeZone.getTimeZone("UTC"))
         l10n.t(Drive.weekOf, mapOf("date" to formatted))
     }.getOrDefault(l10n.t(Drive.weekOf, mapOf("date" to weekStart)))

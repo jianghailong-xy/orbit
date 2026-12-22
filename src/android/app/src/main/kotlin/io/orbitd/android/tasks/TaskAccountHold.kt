@@ -50,17 +50,18 @@ internal object TaskAccountHold {
     /** A tier wait is answered by a model coming within reach, not on an account's page: it offers no Open account. */
     fun offersAccount(hold: JsonObject): Boolean = hold.str("kind") != "MODEL_TIER_UNAVAILABLE"
 
-    private fun time(iso: String?, now: Long, zone: ZoneId): String? = isoMs(iso)?.let {
-        val day = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US).withZone(zone)
+    private fun time(iso: String?, now: Long, zone: ZoneId, l10n: OrbitL10n): String? = isoMs(iso)?.let {
+        val locale = Locale.forLanguageTag(l10n.language.tag)
+        val day = DateTimeFormatter.ofPattern("yyyy-MM-dd", locale).withZone(zone)
         val at = Instant.ofEpochMilli(it)
-        DateTimeFormatter.ofPattern(if (day.format(at) == day.format(Instant.ofEpochMilli(now))) "HH:mm" else "MMM d, HH:mm", Locale.US).withZone(zone).format(at)
+        DateTimeFormatter.ofPattern(if (day.format(at) == day.format(Instant.ofEpochMilli(now))) "HH:mm" else "MMM d, HH:mm", locale).withZone(zone).format(at)
     }
 
     /** `Held · Cursor said "…" · Next try 13:19`: the first account's words (else the reason) and the first next trial. */
     fun lineText(hold: JsonObject, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
         val first = (hold["accounts"] as? JsonArray)?.firstOrNull() as? JsonObject
         val words = first?.str("line") ?: hold.str("reason").orEmpty()
-        val next = first?.let { time(hold.str("until"), now, zone) }
+        val next = first?.let { time(hold.str("until"), now, zone, l10n) }
         return if (next == null) l10n.t(Projects.taskHoldLine, mapOf("reason" to words))
             else l10n.t(Projects.taskHoldLineNext, mapOf("reason" to words, "time" to next))
     }

@@ -174,7 +174,7 @@ internal object SessionSettings {
     fun workingDirectory(detail: JsonObject) = (detail["workspace"] as? JsonObject)?.string("workDir")
     fun created(iso: String?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
         val at = iso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
-        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US).format(at.atZone(zone))
+        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.forLanguageTag(l10n.language.tag)).format(at.atZone(zone))
         val date = Date.from(at)
         val timeZone = TimeZone.getTimeZone(zone)
         return "${l10n.formatDate(date, timeZone)} ${l10n.formatTime(date, timeZone)}"

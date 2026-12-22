@@ -212,21 +212,19 @@ object TaskLinkCopy {
 
     fun runs(count: Int, l10n: OrbitL10n = ENGLISH) = if (count == 0) l10n.t(Sessions.orbitLinkNeverRun) else l10n.t(Sessions.orbitLinkRuns, mapOf("count" to count, "shown" to number(count)))
     fun activeRun(count: Int, l10n: OrbitL10n = ENGLISH) =
-        if (count > 0) l10n.t(Sessions.orbitLinkActiveRun, mapOf("number" to number(count))) else l10n.t(Sessions.orbitLinkNeverRun)
-    fun turns(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkTurns, mapOf("count" to count, "shown" to number(count)))
+        if (count > 0) l10n.t(Sessions.orbitLinkActiveRun, mapOf("number" to l10n.formatNumber(count))) else l10n.t(Sessions.orbitLinkNeverRun)
+    fun turns(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkTurns, mapOf("count" to count, "shown" to l10n.formatNumber(count)))
     fun lastRun(word: String, turns: Int, l10n: OrbitL10n = ENGLISH) =
         if (turns > 0) l10n.t(Sessions.orbitLinkLastRunTurns, mapOf("word" to word, "turns" to turns(turns, l10n)))
         else l10n.t(Sessions.orbitLinkLastRun, mapOf("word" to word))
-    fun taskCount(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkTasks, mapOf("count" to count, "shown" to number(count)))
-
-    private fun number(n: Int) = "%,d".format(java.util.Locale.US, n)
+    fun taskCount(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkTasks, mapOf("count" to count, "shown" to l10n.formatNumber(count)))
 
     /** "Done 7 / 8 · Open 1 · Running 1 · Failed 1": the Tasks page's progress line, Running and Failed left out at none
      * (OrbitKit `OrbitLinkCopy.progressLine`). */
     fun progressLine(p: ProjectLinkPreview, l10n: OrbitL10n = ENGLISH): String = listOfNotNull(
-        "${l10n.t(Common.statusDone)} ${number(p.done)} / ${number(p.total)}", "${l10n.t(Sessions.orbitLinkOpen)} ${number(p.open)}",
-        p.running.takeIf { it > 0 }?.let { "${l10n.t(Common.running)} ${number(it)}" },
-        p.failed.takeIf { it > 0 }?.let { "${l10n.t(Common.statusFailed)} ${number(it)}" })
+        "${l10n.t(Common.statusDone)} ${l10n.formatNumber(p.done)} / ${l10n.formatNumber(p.total)}", "${l10n.t(Sessions.orbitLinkOpen)} ${l10n.formatNumber(p.open)}",
+        p.running.takeIf { it > 0 }?.let { "${l10n.t(Common.running)} ${l10n.formatNumber(it)}" },
+        p.failed.takeIf { it > 0 }?.let { "${l10n.t(Common.statusFailed)} ${l10n.formatNumber(it)}" })
         .joinToString(SEPARATOR)
 
     /** Compact header facts for a unified Create project card (`Done 2 / 5 · Open 3 · 5m ago`, or `No tasks yet`). */

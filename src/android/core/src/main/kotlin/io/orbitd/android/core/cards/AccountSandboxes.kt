@@ -751,14 +751,15 @@ object AccountSandboxes {
     private const val MIB = 1_048_576.0
     private const val RESOURCE_WARN_PERCENT = 90
 
-    private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-    private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-    private val DAY_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US)
-    private val DAY_YEAR_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", Locale.US)
-    private val HISTORY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.US)
-    private val MONTH_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
-    private val MONTH_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+    private val enLocale: Locale = Locale.forLanguageTag("en")
+    private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", enLocale)
+    private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", enLocale)
+    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", enLocale)
+    private val DAY_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm", enLocale)
+    private val DAY_YEAR_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", enLocale)
+    private val HISTORY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", enLocale)
+    private val MONTH_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", enLocale)
+    private val MONTH_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", enLocale)
 
     private fun formatDay(at: Instant, zone: ZoneId, l10n: OrbitL10n): String =
         if (l10n.language == UiLanguage.EN) DAY.format(at.atZone(zone))

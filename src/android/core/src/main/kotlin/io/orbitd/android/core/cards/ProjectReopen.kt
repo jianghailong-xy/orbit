@@ -63,13 +63,13 @@ open class ProjectReopenWords(val l10n: OrbitL10n) {
 
     /** "Nov 18" in English; the language's own month-and-day otherwise (the year cut from its long date pattern). */
     private fun monthDay(at: Instant, zone: ZoneId): String {
-        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(zone).format(at)
         val locale = Locale.forLanguageTag(l10n.language.tag)
+        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d", locale).withZone(zone).format(at)
         val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.LONG, null, IsoChronology.INSTANCE, locale)
             .replace(Regex("^[^M]*y+[^M]*"), "")
         return DateTimeFormatter.ofPattern(pattern, locale).withZone(zone).format(at)
     }
-    private fun clock(at: Instant, zone: ZoneId) = DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(zone).format(at)
+    private fun clock(at: Instant, zone: ZoneId) = DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(at)
 }
 
 /**
