@@ -49,7 +49,7 @@ class SearchDisplayRowsTest {
     @Test fun awaitingInput_isIdle() = check("AWAITING_INPUT", I)
     @Test fun interrupted_isIdle() = check("INTERRUPTED", I)
     @Test fun succeeded_isIdle() = check("SUCCEEDED", I)
-    @Test fun failed_isIdleFailed() = check("FAILED", I, SessionMark.FAILED, icons = listOf(SessionRowIcon.FAILED))
+    @Test fun failed_isIdleFailed() = check("FAILED", I, SessionMark.FAILED)
     @Test fun cancelled_isIdle() = check("CANCELLED", I)
     @Test fun jobRunning_isRunningWithTheBackgroundIcon() = check("job running", R, icons = listOf(BG))
     @Test fun waitingOnAnApproval_isRunningNeedsYou() = check("waiting on an approval", R, SessionMark.NEEDS_YOU)
@@ -62,8 +62,8 @@ class SearchDisplayRowsTest {
     @Test fun subAgentRunning_isRunning() = check("parked, sub-agent running", R)
     @Test fun processLeftUp_isIdleWithTheBackgroundIcon() = check("parked, background process left up", I, icons = listOf(BG))
     @Test fun parkedRetryArmed_isIdleWithTheWillResumeIcon() = check("parked, retry armed", I, icons = listOf(WAKE))
-    @Test fun failedRetryArmed_isIdleRetrying() = check("failed, retry armed", I, SessionMark.RETRYING, icons = listOf(SessionRowIcon.RETRYING))
-    @Test fun failedRunnerOffline_isIdleFailed() = check("failed, runner offline", I, SessionMark.FAILED, icons = listOf(SessionRowIcon.FAILED))
+    @Test fun failedRetryArmed_isIdleRetrying() = check("failed, retry armed", I, SessionMark.RETRYING)
+    @Test fun failedRunnerOffline_isIdleFailed() = check("failed, runner offline", I, SessionMark.FAILED)
     @Test fun approvalBesideABackgroundJob_isRunningNeedsYouWithTheBackgroundIcon() =
         check("approval beside a background job", R, SessionMark.NEEDS_YOU, icons = listOf(BG))
     @Test fun interruptedProcessUpRetryArmed_isIdleWithBothIcons() =

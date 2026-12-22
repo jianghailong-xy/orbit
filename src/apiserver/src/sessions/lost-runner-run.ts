@@ -25,8 +25,8 @@ import { turnStateOf, type TurnStateFacts } from './session-turn-state';
  *
  *  - the runner returns while the retry is armed: the auto-retry re-sends on THIS session (AutoRetryService), and the
  *    runner keys a checkout by session id, so the run goes on in the same worktree and branch, and its spool is sent;
- *  - the retry is spent — the runner silent for MAX_OFFLINE_WAIT_MS, the auto-retry's 30-minute give-up, or the retry
- *    turned off: the task scheduler starts a replacement (TasksService.replaceLostRuns), and the old run is released
+ *  - the retry is spent — the runner silent for MAX_OFFLINE_WAIT_MS, the auto-retry's 30-minute give-up (60 minutes
+ *    for an Orbit Cloud runner, MANAGED_RUNNER_OFFLINE_WAIT_MS), or the retry turned off: the task scheduler starts a replacement (TasksService.replaceLostRuns), and the old run is released
  *    by `releaseLostRun` in the transaction that inserts the replacement's session. Until then the scheduler stands
  *    aside (RUN_RETRY_ARMED): every scan of it asks that nothing holds the task, and this run does. A runner present
  *    again by the time that pass reaches the run still came back first: the pass arms its retry again instead, and
