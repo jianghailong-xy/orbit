@@ -148,7 +148,7 @@ test('the daemon routes refuse HTTPS, and serve the link and the callers that na
   });
 
   assert.equal(ROUTES.length, 63, `RunnerApiController has ${ROUTES.length} routes; runner-link-required.spec.ts holds the census`);
-  assert.equal(DAEMON_ROUTES.length, 55);
+  assert.equal(DAEMON_ROUTES.length, 56);
   assert.equal(DAEMON_ROUTES.filter((r) => r.named).length, 8);
 
   // ── accounts, the machine, its checkout and a session on it ──────────────────────────────────────────────────────
