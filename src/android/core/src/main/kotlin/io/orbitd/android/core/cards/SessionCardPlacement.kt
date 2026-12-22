@@ -61,7 +61,7 @@ object SessionCardPlacement {
     }
 
     /** Place [cards] against [rowTimes] and [createdAt], keeping head and per-row groups oldest-first. */
-    fun place(createdAt: String?, rowTimes: List<String?>, cards: List<InteractionCard>): PlacedCards {
+    fun place(createdAt: String?, rowTimes: List<String?>, cards: List<InteractionCard>, hasOlder: Boolean = false, detached: Boolean = false, windowTimes: List<String?> = rowTimes): PlacedCards {
         val head = mutableListOf<Pair<Instant, InteractionCard>>()
         val after = linkedMapOf<Int, MutableList<Pair<Instant, InteractionCard>>>()
         val tail = mutableListOf<InteractionCard>()
@@ -77,9 +77,13 @@ object SessionCardPlacement {
                 if (moment.fallbackToTail) tail += card
                 return@forEach
             }
+            val historical = moment.isRecord || CoordinatorQueue.isSent(card) ||
+                (card.family == CardFamily.EXCEPTION && card.source["outcome"]?.let { it !is kotlinx.serialization.json.JsonNull } == true) ||
+                (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "returned")
+            if (historical && beyondWindow(windowTimes, instant, detached)) return@forEach
             when (val placed = CoordinatorCleanStart.place(if (moment.isRecord) createdAt else null, rowTimes, stamp)) {
                 CoordinatorCleanStart.Placement.Hidden -> Unit
-                CoordinatorCleanStart.Placement.Head -> head += instant to card
+                CoordinatorCleanStart.Placement.Head -> if (!hasOlder || !historical) head += instant to card
                 is CoordinatorCleanStart.Placement.After -> after.getOrPut(placed.index) { mutableListOf() } += instant to card
             }
         }
@@ -91,14 +95,15 @@ object SessionCardPlacement {
     }
 
     /** Place merged promotion receipts at their merge instants, matching iOS `adoptPromotionReceipts`. */
-    fun placeMerges(createdAt: String?, rowTimes: List<String?>, receipts: List<PromotionReceipt>): PlacedMerges {
+    fun placeMerges(createdAt: String?, rowTimes: List<String?>, receipts: List<PromotionReceipt>, hasOlder: Boolean = false, detached: Boolean = false, windowTimes: List<String?> = rowTimes): PlacedMerges {
         val head = mutableListOf<Pair<Instant, PromotionReceipt>>()
         val after = linkedMapOf<Int, MutableList<Pair<Instant, PromotionReceipt>>>()
         receipts.forEach { receipt ->
             val instant = parse(receipt.moment) ?: return@forEach
+            if (beyondWindow(windowTimes, instant, detached)) return@forEach
             when (val placed = CoordinatorCleanStart.place(createdAt, rowTimes, receipt.moment)) {
                 CoordinatorCleanStart.Placement.Hidden -> Unit
-                CoordinatorCleanStart.Placement.Head -> head += instant to receipt
+                CoordinatorCleanStart.Placement.Head -> if (!hasOlder) head += instant to receipt
                 is CoordinatorCleanStart.Placement.After -> after.getOrPut(placed.index) { mutableListOf() } += instant to receipt
             }
         }
@@ -109,10 +114,18 @@ object SessionCardPlacement {
     }
 
     /** Where a recorded project-done receipt belongs (iOS `ConsoleModel.donePlacement`), or null if unparseable (stays in tail). */
-    fun placeDoneReceipt(createdAt: String?, rowTimes: List<String?>, doneAt: String?): CoordinatorCleanStart.Placement? {
-        if (doneAt == null || parse(doneAt) == null) return null
-        return CoordinatorCleanStart.place(createdAt, rowTimes, doneAt)
+    fun placeDoneReceipt(createdAt: String?, rowTimes: List<String?>, doneAt: String?, hasOlder: Boolean = false, detached: Boolean = false, windowTimes: List<String?> = rowTimes): CoordinatorCleanStart.Placement? {
+        val instant = parse(doneAt) ?: return null
+        if (beyondWindow(windowTimes, instant, detached)) return CoordinatorCleanStart.Placement.Hidden
+        val placement = CoordinatorCleanStart.place(createdAt, rowTimes, doneAt!!)
+        return if (hasOlder && placement == CoordinatorCleanStart.Placement.Head) CoordinatorCleanStart.Placement.Hidden else placement
     }
+
+    fun beyondWindow(rowTimes: List<String?>, stamp: String?, detached: Boolean): Boolean =
+        parse(stamp)?.let { beyondWindow(rowTimes, it, detached) } == true
+
+    private fun beyondWindow(rowTimes: List<String?>, instant: Instant, detached: Boolean): Boolean =
+        detached && rowTimes.mapNotNull(::parse).maxOrNull()?.let { instant > it } == true
 
     /**
      * Filter retained [previous] cards that [current] no longer publishes: drop any question card whose receipt or terminal record

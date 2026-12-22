@@ -124,6 +124,11 @@ import {
   recordAtOf,
   recordScrollDelta,
 } from '../lib/transcriptDeepLink';
+import {
+  capturePrependAnchor,
+  restorePrependAnchor,
+  type PrependAnchor,
+} from '../lib/prependAnchor';
 import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
 import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
@@ -557,7 +562,7 @@ import {
   type ChatAbout,
   type CoordinatorChatSubject,
 } from '../lib/coordinatorChat';
-import { criteriaDecisionReceiptRows, decisionReceiptAnchor, recordsBeforeConversation } from '../lib/decisionReceipt';
+import { criteriaDecisionReceiptRows, decisionReceiptAnchor, insertsInWindow, recordsBeforeConversation } from '../lib/decisionReceipt';
 import { acceptanceConfirmationQuery } from '../lib/acceptanceConfirmation';
 import {
   DECISION_SEND_BACK_LABEL,
@@ -4009,7 +4014,7 @@ export function WorkspaceView({
   // marks a page fetched by the walk to the beginning, which wants the top rather than the
   // position it was at — carried on the anchor, not read off the walk's flag when the page lands,
   // because the last page commits after the walk has already finished.
-  const prependAnchorRef = useRef<{ prevHeight: number; prevTop: number; toTop: boolean } | null>(null);
+  const prependAnchorRef = useRef<PrependAnchor | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null); // the left session-list column, for arrow-key scrolling
 
@@ -6384,11 +6389,7 @@ export function WorkspaceView({
     beforePrepend: () => {
       const el = scrollRef.current;
       if (el) {
-        prependAnchorRef.current = {
-          prevHeight: el.scrollHeight,
-          prevTop: el.scrollTop,
-          toTop: jumpingToStartRef.current,
-        };
+        prependAnchorRef.current = capturePrependAnchor(el, jumpingToStartRef.current);
       }
     },
     readerAtTail: () => atBottomRef.current,
@@ -6857,9 +6858,10 @@ export function WorkspaceView({
     prependAnchorRef.current = null;
     const el = scrollRef.current;
     if (!el) return;
-    // A page the walk to the beginning asked for has no position to hold: keep the top of what has
-    // loaded in view, so the last page leaves the reader looking at the start of the conversation.
-    el.scrollTop = anchor.toTop ? 0 : el.scrollHeight - anchor.prevHeight + anchor.prevTop;
+    // A page the walk to the beginning asked for has no position to hold; otherwise anchor to the
+    // first visible message node's `getBoundingClientRect().top` so head/tail height changes never
+    // yank the reader downward.
+    restorePrependAnchor(el, anchor);
   }, [events]);
 
   useEffect(() => {
@@ -7509,6 +7511,7 @@ export function WorkspaceView({
         return [{
           anchor,
           moment: row.escalatedAt ?? row.waitingSince,
+          live: isOwnerExceptionCard(row),
           key: `open-item:${row.itemId}`,
           needsReader: true,
           element: (
@@ -7788,8 +7791,8 @@ export function WorkspaceView({
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...movedInserts, ...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
-    [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
+    () => insertsInWindow([...movedInserts, ...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts], transcriptEvents, hasMoreOlder || hasOlderNow(), detached),
+    [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts, hasMoreOlder, hasOlderNow, detached, transcriptEvents],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The

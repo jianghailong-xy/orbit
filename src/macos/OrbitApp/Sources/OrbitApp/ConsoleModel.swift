@@ -6461,23 +6461,26 @@ final class ConsoleModel {
                 return nil
             }
         }
-        // Oldest in the CONVERSATION first — which is not the order these were delivered in, now
-        // that a card can be placed by a moment rather than by its arrival (`flowIndex`): the
-        // press goes to the one that happened first. Ties keep the delivery order (the sort is by
-        // (place, appended-at)), so the target never depends on how the sort happened to break.
+        // Oldest in the CONVERSATION first — ordered against the assembled `[TranscriptRow]`
+        // indices rather than `state.items` indices so `.beforeWindow` cards never collapse to
+        // `-1 < item`, unrendered `.beforeConversation`/`.unplaceable`/`.afterWindow` rows are
+        // omitted, and equal positions tie-break by chronological `moment` before delivery offset.
         //
-        // Where a card sits is asked of the ones still waiting and of nothing else, against ONE read
-        // of the rows' clocks. A record is never waiting, and placing one reads every row's clock
-        // (`ReceiptAnchor.Clocks`): asked of every card, this — which the console's body reads on
-        // every update — parsed the whole window once per record, and a coordinator's nineteen
-        // records froze its console on open (the account owner's iOS report, 2026-09-23).
-        var clocks: ReceiptAnchor.Clocks?
-        let rows: [(row: BelowRow, at: Int)] = asking.map { entry in
-            (row: entry.row, at: flowIndex(of: entry.card, clocks: &clocks))
+        // Where a card sits is asked only when at least one card is still waiting, reusing the
+        // cached assembled rows and `receiptClocks` so closed records are never re-parsed on every
+        // update (the account owner's iOS report, 2026-09-23).
+        guard !asking.isEmpty else { return [] }
+        let (_, rowIndices) = assembledWaitingRows()
+        let candidates: [BelowRowCandidate] = asking.map { entry in
+            let moment: Date?
+            if case .at(let stamp) = entry.card.placement {
+                moment = ThinkingSummary.date(stamp)
+            } else {
+                moment = nil
+            }
+            return BelowRowCandidate(row: entry.row, moment: moment)
         }
-        return rows.enumerated()
-            .sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }
-            .map(\.element.row)
+        return NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices)
     }
 
     /// What waits on the reader in THIS conversation, for the capsule in its nav bar, or nil when
@@ -6485,16 +6488,17 @@ final class ConsoleModel {
     /// open cards, and its own approvals at the tail (`NeedsYouLogic.here`).
     ///
     /// The direction word is the one part of the line this conversation cannot answer by itself: it
-    /// is about the reader's own place, reported by the transcript (`topVisibleItemID`). Everything
-    /// else is the count and what kind of thing it points at.
+    /// is about the reader's own place, reported by the transcript (`topVisibleItemID` and
+    /// `onScreenRowIDs`). Everything else is the count and what kind of thing it points at.
     ///
     /// The landing cards waiting for the owner's Merge or Decline come after the delivered cards: each
     /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
     /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
         let rows = openBelowRows + waitingLandingRows
+        let firstRowID = rows.first?.rowID ?? state.pendingApprovals.first.map { "approval-\($0.id)" }
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
-                                  side: rows.first.flatMap { side(ofRow: $0.rowID) })
+                                  side: firstRowID.flatMap { side(ofRow: $0) })
     }
 
     /// The ids of delivered decision cards that are currently live, actionable mid-stream blockers
@@ -6537,53 +6541,79 @@ final class ConsoleModel {
         return result
     }
 
-    /// Where one delivered card sits in the conversation RIGHT NOW, as an index into `state.items`:
-    /// the item it is drawn after, -1 for one older than everything loaded on page 1 (`!canPageOlder`),
-    /// and one past the end for one that trails the tail (including pre-window live blockers routed to
-    /// the reachable earlier-blockers fallback section while `canPageOlder == true`, and `.afterWindow`
-    /// cards suppressed while `detached == true`).
-    ///
-    /// The same questions `TranscriptRows.build` answers when it assembles the rows, asked here for
-    /// the ORDER of the bar's rows and for which way the reader has to look. `clocks` is the rows'
-    /// clocks, read by the first card placed by a moment and reused by the rest.
-    private func flowIndex(of card: DeliveredDecisionCard,
-                           clocks: inout ReceiptAnchor.Clocks?) -> Int {
-        switch card.placement {
-        case .onArrival(let anchor):
-            guard let anchor, let at = state.items.firstIndex(where: { $0.id == anchor })
-            else { return state.items.count }
-            return at
-        case .at(let moment):
-            let read = clocks ?? receiptClocks
-            clocks = read
-            switch ReceiptAnchor.place(read, at: moment,
-                                       since: card.kind.isRecord ? conversationCreatedAt : nil,
-                                       detached: detached) {
-            case .after(let id): return state.items.firstIndex { $0.id == id } ?? state.items.count
-            case .beforeWindow:  return canPageOlder ? state.items.count : -1
-            // Nothing draws this one in the current window (future while detached, unreadable stamp,
-            // or before conversation creation), so it is counted past the loaded rows.
-            case .afterWindow, .beforeConversation, .unplaceable: return state.items.count
-            }
-        }
+    private struct WaitingRowsKey: Equatable {
+        let stateRevision: Int
+        let canPageOlder: Bool
+        let detached: Bool
+        let liveBlockerIDs: Set<String>
+        let decisionCards: [DeliveredDecisionCard]
+        let permissionModeCards: [DeliveredDecisionCard]
+        let localStatusCards: [LocalStatusCard]
+        let showWorkingIndicator: Bool
+        let conversationCreatedAt: String?
     }
 
-    /// Which way the reader has to look for one of those rows: above when the card is drawn before
-    /// the item at the top of their viewport, below when it is at or after it.
-    ///
-    /// Nil when the reader's place is unknown — nothing has reported it yet, the system is below the
-    /// floor the transcript's scroll geometry needs, or the item it named has since been trimmed out
-    /// of the window — and the bar then says the count and no direction (`NeedsYouLogic.below`).
-    private func side(ofRow rowID: String) -> ReaderSide? {
-        guard let top = topVisibleItemID,
-              let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
-        // A landing card is its call's own row, so it lies where that item does.
-        if waitingLandingRowIDs.contains(rowID) {
-            return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
+    /// Cached row order reported by `TranscriptView` for the current snapshot (includes view-only
+    /// rows such as `recap`, `handoffReceived`, and `SettledExceptionFold`).
+    @ObservationIgnored private var renderedRowsCache: (key: WaitingRowsKey, rowIDs: [String], rowIndices: [String: Int])?
+    /// Fallback cache built directly via `TranscriptRows.build` before the view reports or on the
+    /// frame a state/card change arrives ahead of `recomputeStuck`.
+    @ObservationIgnored private var assembledRowsCache: (key: WaitingRowsKey, rowIDs: [String], rowIndices: [String: Int])?
+
+    private func currentWaitingRowsKey() -> WaitingRowsKey {
+        WaitingRowsKey(
+            stateRevision: stateRevision,
+            canPageOlder: canPageOlder,
+            detached: detached,
+            liveBlockerIDs: liveBlockerCardIDs,
+            decisionCards: decisionCards,
+            permissionModeCards: permissionModeCards,
+            localStatusCards: localStatusCards,
+            showWorkingIndicator: showWorkingIndicator,
+            conversationCreatedAt: conversationCreatedAt)
+    }
+
+    /// The assembled `[TranscriptRow]` id order and index map for `openBelowRows` and `side(ofRow:)`.
+    /// Prefers `TranscriptView`'s exact rendered rows when their snapshot matches; otherwise builds
+    /// once via `TranscriptRows.build` with the cached `receiptClocks`.
+    private func assembledWaitingRows() -> (rowIDs: [String], rowIndices: [String: Int]) {
+        let key = currentWaitingRowsKey()
+        if let cached = renderedRowsCache, cached.key == key {
+            return (cached.rowIDs, cached.rowIndices)
         }
-        guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
-        var clocks: ReceiptAnchor.Clocks?
-        return flowIndex(of: card, clocks: &clocks) < item ? .above : .below
+        if let cached = assembledRowsCache, cached.key == key {
+            return (cached.rowIDs, cached.rowIndices)
+        }
+        let built = TranscriptRows.build(
+            state: state,
+            statusCards: localStatusCards,
+            canPageOlder: canPageOlder,
+            showWorkingIndicator: showWorkingIndicator,
+            running: state.status == .running,
+            decisionCards: decisionCards + permissionModeCards,
+            clocks: receiptClocks,
+            detached: detached,
+            liveBlockerIDs: liveBlockerCardIDs,
+            conversationCreatedAt: conversationCreatedAt)
+        let rowIDs = built.map(\.id)
+        var rowIndices: [String: Int] = [:]
+        rowIndices.reserveCapacity(rowIDs.count)
+        for (index, id) in rowIDs.enumerated() where rowIndices[id] == nil {
+            rowIndices[id] = index
+        }
+        assembledRowsCache = (key, rowIDs, rowIndices)
+        return (rowIDs, rowIndices)
+    }
+
+    /// Which way the reader has to look for one of those rows, computed from assembled
+    /// `[TranscriptRow]` indices and live on-screen visibility: `.here` when visible on screen,
+    /// `.above` when before the viewport, `.below` when after it, or `nil` when unrendered or
+    /// before the transcript has reported its viewport.
+    private func side(ofRow rowID: String) -> ReaderSide? {
+        let (rowIDs, _) = assembledWaitingRows()
+        return NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,
+                                  topVisibleRowID: topVisibleItemID,
+                                  onScreenRowIDs: onScreenRowIDs)
     }
 
     /// The `landing_submit_candidate` calls whose landing card waits on the owner's press
@@ -6630,11 +6660,15 @@ final class ConsoleModel {
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
-    /// The item straddling the top edge of the reader's viewport, as `TranscriptView` reports it
-    /// (`noteTopVisible`) — the reader's own place, and the one fact the bar's direction word needs.
+    /// The content `TranscriptRow.id` at the top edge of the reader's viewport, as `TranscriptView`
+    /// reports it (`noteViewport` / `noteTopVisible`) — the reader's own place, across all content
+    /// rows (not just `.item`).
     private(set) var topVisibleItemID: String?
+    /// Content `TranscriptRow.id`s currently visible in the reader's viewport (48pt / half-height
+    /// threshold matching Web's `DecisionRail.tsx`), reported by `TranscriptView`.
+    private(set) var onScreenRowIDs: Set<String> = []
 
-    /// Tell the console which item the reader's viewport top is on.
+    /// Tell the console which content row the reader's viewport top is on.
     ///
     /// Called from the transcript's scroll tracking, which recomputes on every geometry change; the
     /// write happens only when the answer CHANGES, so scrolling a long conversation invalidates the
@@ -6642,6 +6676,26 @@ final class ConsoleModel {
     func noteTopVisible(_ itemID: String?) {
         guard topVisibleItemID != itemID else { return }
         topVisibleItemID = itemID
+    }
+
+    /// Tell the console the reader's current viewport state: top-visible row id, on-screen content
+    /// row ids, and (when available) the exact rendered `[TranscriptRow]` id order. Writes happen
+    /// only when values change so scrolling does not cause unnecessary observation invalidations.
+    func noteViewport(topRowID: String?, onScreenRowIDs nextOnScreen: Set<String>,
+                      renderedRowIDs: [String]? = nil) {
+        if topVisibleItemID != topRowID { topVisibleItemID = topRowID }
+        if onScreenRowIDs != nextOnScreen { onScreenRowIDs = nextOnScreen }
+        if let renderedRowIDs {
+            let key = currentWaitingRowsKey()
+            if renderedRowsCache?.key != key || renderedRowsCache?.rowIDs != renderedRowIDs {
+                var indices: [String: Int] = [:]
+                indices.reserveCapacity(renderedRowIDs.count)
+                for (index, id) in renderedRowIDs.enumerated() where indices[id] == nil {
+                    indices[id] = index
+                }
+                renderedRowsCache = (key, renderedRowIDs, indices)
+            }
+        }
     }
 
     /// A row the transcript has been asked to scroll to. The tick rides along so pressing the bar

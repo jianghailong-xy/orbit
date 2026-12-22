@@ -647,6 +647,39 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         case .bottom:                return "transcript-bottom"
         }
     }
+
+    /// Whether this row is a content row that participates in viewport tracking (`AnchorRow`:
+    /// top-edge anchor + on-screen visibility). Excludes sentinel/chrome rows (`.loadOlder`,
+    /// `.working`, `.bottom`) so spinners never claim the top anchor.
+    public var tracksViewport: Bool {
+        switch self {
+        case .loadOlder, .working, .bottom:
+            return false
+        case .createdWorkspace, .handoffReceived, .earlierBlockersHeader, .item, .turnHead,
+             .steps, .agents, .transfer, .exchanges, .statusCard, .chatCard, .decisionCard,
+             .approval, .recap, .queued:
+            return true
+        }
+    }
+
+    /// Whether this row directly represents `targetID` or folds it inside `.steps`, `.agents`,
+    /// `.transfer`, or `.exchanges`. Used to resolve a pre-prepend anchor when boundary items
+    /// merge into a folded row after an older history page arrives above them.
+    public func containsRowOrItem(id targetID: String) -> Bool {
+        if id == targetID { return true }
+        switch self {
+        case .steps(let items):
+            return items.contains { $0.id == targetID }
+        case .agents(let cards):
+            return cards.contains { $0.id == targetID }
+        case .transfer(_, let cards):
+            return cards.contains { $0.id == targetID }
+        case .exchanges(let turns):
+            return turns.contains { $0.itemIDs.contains(targetID) }
+        default:
+            return false
+        }
+    }
 }
 
 public enum TranscriptRows {
@@ -676,6 +709,14 @@ public enum TranscriptRows {
     /// fallback slot while `canPageOlder == true`.
     public static func earlierBlockersLabel(_ count: Int) -> String {
         count == 1 ? "Earlier · still waiting on you" : "Earlier · \(count) still waiting on you"
+    }
+
+    /// Resolve a pre-prepend anchor ID to a rendered row ID in `rows`: returns `anchorID` directly
+    /// when it kept its own row, or the enclosing `.steps` / `.agents` / `.transfer` / `.exchanges`
+    /// row's `id` when a boundary item folded into a group row after older items joined ahead of it.
+    public static func resolveAnchor(_ anchorID: String, in rows: [TranscriptRow]) -> String? {
+        if rows.contains(where: { $0.id == anchorID }) { return anchorID }
+        return rows.first(where: { $0.containsRowOrItem(id: anchorID) })?.id
     }
 
     private static func isLiveBlocker(_ card: DeliveredDecisionCard,
@@ -914,10 +955,34 @@ public enum TranscriptRows {
                 for card in cards { rows.append(.statusCard(card)) }
             }
             if !anchoredDecisions.isEmpty, let cards = anchoredDecisions.removeValue(forKey: item.id) {
-                if stepRun.isEmpty {
-                    for card in cards { rows.append(.decisionCard(card)) }
+                let ordered: [DeliveredDecisionCard]
+                if cards.count > 1 {
+                    // Sort timed `.at(moment)` cards chronologically in place while keeping
+                    // `.onArrival` cards in their original slots (e.g., an `.onArrival` question
+                    // stays ahead of a later `.at(moment)` receipt anchored to the same item).
+                    var sorted = cards
+                    var timedSlots: [Int] = []
+                    var timedEntries: [(card: DeliveredDecisionCard, at: Date, offset: Int)] = []
+                    for (offset, card) in cards.enumerated() {
+                        if case .at(let moment) = card.placement, let parsed = ThinkingSummary.date(moment) {
+                            timedSlots.append(offset)
+                            timedEntries.append((card, parsed, offset))
+                        }
+                    }
+                    if timedEntries.count > 1 {
+                        timedEntries.sort { ($0.at, $0.offset) < ($1.at, $1.offset) }
+                        for (slot, entry) in zip(timedSlots, timedEntries) {
+                            sorted[slot] = entry.card
+                        }
+                    }
+                    ordered = sorted
                 } else {
-                    for card in cards { deferredAfterSteps.append(.decisionCard(card)) }
+                    ordered = cards
+                }
+                if stepRun.isEmpty {
+                    for card in ordered { rows.append(.decisionCard(card)) }
+                } else {
+                    for card in ordered { deferredAfterSteps.append(.decisionCard(card)) }
                 }
             }
             if !anchoredChat.isEmpty, let cards = anchoredChat.removeValue(forKey: item.id) {

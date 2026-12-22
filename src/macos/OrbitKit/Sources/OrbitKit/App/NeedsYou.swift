@@ -181,6 +181,21 @@ public struct BelowRow: Equatable, Sendable {
 public enum ReaderSide: Equatable, Sendable {
     case above
     case below
+    /// The target card is currently visible on screen (at least `NeedsYouLogic.onScreenMinPoints`
+    /// or half its height inside the transcript viewport, matching web `DecisionRail.tsx`).
+    case here
+}
+
+/// One candidate open card paired with its optional timeline moment for ordering against assembled
+/// `[TranscriptRow]` indices (`NeedsYouLogic.orderBelowRows`).
+public struct BelowRowCandidate: Equatable, Sendable {
+    public let row: BelowRow
+    public let moment: Date?
+
+    public init(row: BelowRow, moment: Date? = nil) {
+        self.row = row
+        self.moment = moment
+    }
 }
 
 /// Pure logic behind the "needs you" surfaces, derived from the cross-agent Open snapshot the
@@ -229,9 +244,59 @@ public enum NeedsYouLogic {
     /// below wherever the reader is. Only this conversation: what waits elsewhere is the lists' to say.
     public static func here(rows: [BelowRow], approvalIDs: [String], side: ReaderSide?) -> WaitingBelow? {
         let approvals = approvalIDs.map { BelowRow(rowID: "approval-\($0)", isQuestion: false) }
-        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? .below : side) else { return nil }
+        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? (side ?? .below) : side) else { return nil }
         return WaitingBelow(count: said.count, rowID: said.rowID, text: said.text, side: said.side,
                             glyph: rows.isEmpty ? .hand : said.glyph)
+    }
+
+    /// How much of a row (in points) has to show in the viewport for it to count as on screen
+    /// (web `DecisionRail.tsx`: `ON_SCREEN_MIN_PX = 48`).
+    public static let onScreenMinPoints: Double = 48
+
+    /// Whether a row spanning `[minY, maxY]` in global coordinates is visible inside
+    /// `[viewportMinY, viewportMaxY]`, matching Web's `DecisionRail.tsx` threshold
+    /// (`shown >= min(48, height / 2)`).
+    public static func isRowOnScreen(minY: Double, maxY: Double,
+                                     viewportMinY: Double, viewportMaxY: Double) -> Bool {
+        let viewportHeight = viewportMaxY - viewportMinY
+        let rowHeight = maxY - minY
+        guard viewportHeight > 0, rowHeight > 0 else { return false }
+        let shown = min(maxY, viewportMaxY) - max(minY, viewportMinY)
+        return shown > 0 && shown >= min(onScreenMinPoints, rowHeight / 2)
+    }
+
+    /// Order open waiting cards against assembled `[TranscriptRow]` indices, omitting any card
+    /// that is not rendered in the current window (`.beforeConversation`, `.unplaceable`,
+    /// `.afterWindow`, or withheld `.beforeWindow`). Ties on row index break by chronological
+    /// `moment` ascending before delivery offset.
+    public static func orderBelowRows(_ candidates: [BelowRowCandidate],
+                                      rowIndices: [String: Int]) -> [BelowRow] {
+        var placed: [(row: BelowRow, index: Int, moment: Date, offset: Int)] = []
+        placed.reserveCapacity(candidates.count)
+        for (offset, candidate) in candidates.enumerated() {
+            guard let index = rowIndices[candidate.row.rowID] else { continue }
+            placed.append((candidate.row, index, candidate.moment ?? Date.distantFuture, offset))
+        }
+        return placed
+            .sorted { ($0.index, $0.moment, $0.offset) < ($1.index, $1.moment, $1.offset) }
+            .map(\.row)
+    }
+
+    /// Where `rowID` lies relative to the reader's current viewport in assembled `[TranscriptRow]`
+    /// order: `.here` when the row is on screen, `.above` when before the first on-screen row (or
+    /// top-straddling row), `.below` when after it, or `nil` when either `rowID` is unrendered or
+    /// the viewport has not reported any visible row yet.
+    public static func side(ofRow rowID: String,
+                            rowIDs: [String],
+                            topVisibleRowID: String?,
+                            onScreenRowIDs: Set<String>) -> ReaderSide? {
+        guard let targetIndex = rowIDs.firstIndex(of: rowID) else { return nil }
+        if onScreenRowIDs.contains(rowID) { return .here }
+        if let firstVisibleIndex = rowIDs.firstIndex(where: { onScreenRowIDs.contains($0) }) {
+            return targetIndex < firstVisibleIndex ? .above : .below
+        }
+        guard let topVisibleRowID, let topIndex = rowIDs.firstIndex(of: topVisibleRowID) else { return nil }
+        return targetIndex < topIndex ? .above : .below
     }
 
     /// "1 open question below" while every card below is a question — the words this bar has always
@@ -240,9 +305,14 @@ public enum NeedsYouLogic {
     /// you nothing and the workspace name told you everything), and never a noun that is wrong about
     /// what the press will scroll to — a card reading "Escalated to you" under a line calling it a
     /// question is the same lie as "Waiting for approval" over an escalation.
-    /// The direction word is dropped rather than guessed when `side` is nil (see `below`).
+    /// The direction word is dropped rather than guessed when `side` is nil or `.here` (see `below`).
     static func belowText(count: Int, allQuestions: Bool, side: ReaderSide?) -> String {
-        let way = side.map { $0 == .above ? " above" : " below" } ?? ""
+        let way: String
+        switch side {
+        case .above: way = " above"
+        case .below: way = " below"
+        case .here, nil: way = ""
+        }
         guard allQuestions else { return "\(count) waiting\(way)" }
         return "\(count) open question\(count == 1 ? "" : "s")\(way)"
     }

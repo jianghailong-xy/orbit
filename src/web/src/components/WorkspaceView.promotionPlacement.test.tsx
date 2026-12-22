@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectOpenItemRow, ProjectPromotionView } from '@orbit/shared';
 import type { Runner } from './TasksSidePanel';
 import { MERGED_HEADING, RESOLVING } from './ProjectPromotionCard';
+import { decisionReceiptAnchor, insertsInWindow } from '../lib/decisionReceipt';
 
 /**
  * WHERE A PROMOTION'S CARD IS DRAWN IN THE CONVERSATION, WHICH IS A QUESTION ABOUT A MOMENT.
@@ -556,6 +557,24 @@ describe('the record a merge leaves, in the conversation it happened in', { time
 });
 
 describe('the card a blocked candidate leaves, in the conversation it happened in', { timeout: 60_000 }, () => {
+  it('withholds a blocked record before an older page and beyond a detached window', async () => {
+    currentPromotion = blocked({ decidedAt: '2026-09-11T03:09:00Z' });
+    vi.mocked(getSessionEventPage).mockImplementation(async (id: string, opts?: { before?: number }) => {
+      if (opts?.before !== undefined) return new Promise(() => {});
+      return { events: [{ seq: 1, type: 'assistant', payload: { text: `${NOTE[id]}, opening` }, turnId: 'turn-1', ts: OPENING_AT }], hasMore: true };
+    });
+    await mount(`/sessions/${COORDINATOR_PUBLIC}`);
+    await waitForUi(() => {
+      expect(mounted().textContent).toContain(`${NOTE[COORDINATOR_PUBLIC]}, opening`);
+      expect(currentReads).toBeGreaterThan(0);
+    });
+    expect(promotionPreview()).toBeNull();
+    const events = [{ seq: 1, ts: OPENING_AT }];
+    const future = { anchor: decisionReceiptAnchor(events, BLOCKED_AT)!, moment: BLOCKED_AT };
+    expect(insertsInWindow([future], events, false, true)).toEqual([]);
+    expect(insertsInWindow([future], events, false, false)).toEqual([future]);
+  });
+
   it('is drawn among the events, at the moment it was blocked, and not in the pane’s card strip', async () => {
     currentPromotion = blocked();
     await mount(`/sessions/${COORDINATOR_PUBLIC}`);

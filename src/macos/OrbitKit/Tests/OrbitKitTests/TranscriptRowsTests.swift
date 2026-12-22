@@ -544,9 +544,11 @@ final class TranscriptRowsTests: XCTestCase {
 
         let model = try read("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
         XCTAssertTrue(model.contains("var liveBlockerCardIDs: Set<String>"))
-        XCTAssertTrue(model.contains("detached: detached)"))
-        XCTAssertTrue(model.contains("case .beforeWindow:  return canPageOlder ? state.items.count : -1"))
-        XCTAssertTrue(model.contains("case .afterWindow, .beforeConversation, .unplaceable: return state.items.count"))
+        XCTAssertTrue(model.contains("detached: detached,"))
+        XCTAssertTrue(model.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices)"))
+        XCTAssertTrue(model.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
+        XCTAssertFalse(model.contains("flowIndex(of:"),
+                       "waiting-capsule ordering and direction must use assembled [TranscriptRow] indices, not state.items flowIndex")
     }
 
     /// The evidence half of the same rule: the record of an answer is a row of its own, id beside
@@ -769,5 +771,77 @@ final class TranscriptRowsTests: XCTestCase {
 
         let clocks = reducer.state.items.map(\.clock)
         XCTAssertEqual(clocks, [ts1, ts2, ts3, ts4, ts5, ts6, ts7])
+    }
+
+    /// `TranscriptRow.tracksViewport` covers every content row and excludes sentinel/chrome rows
+    /// (`.loadOlder`, `.working`, `.bottom`).
+    func testTracksViewportCoversContentRowsAndExcludesSentinels() {
+        let userRow = TranscriptRow.item(.user(user("u1")))
+        let stepsRow = TranscriptRow.steps([.toolCall(ToolCard(id: "t1", name: "Bash", input: .null, result: nil, status: .ok))])
+        let cardRow = TranscriptRow.decisionCard(DeliveredDecisionCard(kind: .escalatedItem(itemID: "e1")))
+        let approvalRow = TranscriptRow.approval(PendingApproval(id: "a1", kind: .tool, toolName: "Bash", input: nil))
+        let recapRow = TranscriptRow.recap(RecapCard(text: "Summary", when: nil))
+
+        XCTAssertTrue(userRow.tracksViewport)
+        XCTAssertTrue(stepsRow.tracksViewport)
+        XCTAssertTrue(cardRow.tracksViewport)
+        XCTAssertTrue(approvalRow.tracksViewport)
+        XCTAssertTrue(recapRow.tracksViewport)
+        XCTAssertTrue(TranscriptRow.earlierBlockersHeader(count: 1).tracksViewport)
+
+        XCTAssertFalse(TranscriptRow.loadOlder(cursor: 10, hiddenRecords: 0).tracksViewport)
+        XCTAssertFalse(TranscriptRow.working.tracksViewport)
+        XCTAssertFalse(TranscriptRow.bottom.tracksViewport)
+    }
+
+    /// When a prepend adds older tool calls or Orbit-opened exchanges directly ahead of the old
+    /// boundary item, that item folds into `.steps` / `.exchanges` / `.agents` / `.transfer` under
+    /// the older leading id. `TranscriptRows.resolveAnchor` finds the enclosing row id so
+    /// `proxy.scrollTo` does not silently no-op.
+    func testResolveAnchorHandlesBoundaryItemsFoldedIntoStepsAgentsAndExchanges() {
+        let stepsRow = TranscriptRow.steps([
+            .toolCall(ToolCard(id: "t-old", name: "Bash", input: .null, result: nil, status: .ok)),
+            .toolCall(ToolCard(id: "t-boundary", name: "Read", input: .null, result: nil, status: .ok)),
+        ])
+        let agentsRow = TranscriptRow.agents([
+            ToolCard(id: "d-old", name: SubagentBlock.toolName, input: .null, result: nil, status: .ok),
+            ToolCard(id: "d-boundary", name: SubagentBlock.toolName, input: .null, result: nil, status: .ok),
+        ])
+        let exchangeOld = OrbitExchange(
+            id: "ex-old", ts: nil, what: "Old", reply: "ok", category: .watch, target: nil,
+            rows: [.item(.user(user("ex-old")))])
+        let exchangeBoundary = OrbitExchange(
+            id: "ex-boundary", ts: nil, what: "Boundary", reply: "ok", category: .watch, target: nil,
+            rows: [
+                .item(.user(user("ex-boundary"))),
+                .item(.assistant(AssistantBubble(id: "a-boundary", text: "done", streamingText: ""))),
+            ])
+        let exchangesRow = TranscriptRow.exchanges([exchangeOld, exchangeBoundary])
+        let plainRow = TranscriptRow.item(.user(user("u-plain")))
+        let rows: [TranscriptRow] = [stepsRow, agentsRow, exchangesRow, plainRow, .bottom]
+
+        XCTAssertEqual(TranscriptRows.resolveAnchor("u-plain", in: rows), "u-plain")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("t-boundary", in: rows), "t-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("d-boundary", in: rows), "d-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("ex-boundary", in: rows), "ex-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("a-boundary", in: rows), "ex-old")
+        XCTAssertNil(TranscriptRows.resolveAnchor("missing-id", in: rows))
+    }
+
+    /// Multiple `.at(moment)` cards anchored to the same item render oldest-moment-first even
+    /// when delivered in reverse order, while `.onArrival` cards preserve delivery order.
+    func testAnchoredDecisionCardsTieBreakByMomentBeforeDeliveryOrder() {
+        let items: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-22T09:00:00.000Z")),
+            .user(user("i2", at: "2026-09-22T10:00:00.000Z")),
+        ]
+        let later = DeliveredDecisionCard(kind: .escalatedItem(itemID: "later"),
+                                          placement: .at("2026-09-22T09:40:00.000Z"))
+        let earlier = DeliveredDecisionCard(kind: .escalatedItem(itemID: "earlier"),
+                                            placement: .at("2026-09-22T09:10:00.000Z"))
+        let rows = TranscriptRows.build(
+            state: state(items: items), statusCards: [], canPageOlder: false,
+            showWorkingIndicator: false, decisionCards: [later, earlier])
+        XCTAssertEqual(rows.map(\.id), ["i1", "open-item-earlier", "open-item-later", "i2", "transcript-bottom"])
     }
 }

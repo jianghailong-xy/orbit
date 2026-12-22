@@ -754,7 +754,7 @@ export function useSessionScheduleInserts(
       }
       const last = events.reduce<number | null>((max, e) => (max === null || e.seq > max ? e.seq : max), null);
       const at = run.run.endedAt ? decisionReceiptAnchor(events, run.run.endedAt) : null;
-      const anchor = at === null || at === 'head' ? last : at;
+      const anchor = at === null ? last : at;
       if (!run.card && anchor !== null && ENDED_STATES.includes(run.run.state)) {
         inserts.push({ anchor, moment: run.run.endedAt ?? '', key: `schedule-run-report:${run.run.id}`, element: <ScheduleRunReport of={run} /> });
       }
@@ -765,15 +765,16 @@ export function useSessionScheduleInserts(
       inserts.push({ anchor: 'head', moment: '', key: 'schedule-change-opening', element: <ScheduleChangeOpeningView opening={opening} /> });
     }
     // Cards and change lines in the order they happened, so two after the same event read as they were made.
-    const said: Array<{ at: string; key: string; element: ReactNode; needsReader?: boolean }> = [
+    const said: Array<{ at: string; live: boolean; key: string; element: ReactNode; needsReader?: boolean }> = [
       ...(cards?.cards ?? []).map((card) => ({
         at: card.createdAt,
+        live: card.state === 'PENDING',
         key: `schedule-card:${card.id}`,
         needsReader: card.state === 'PENDING',
         element: <ScheduleCardView card={card} />,
       })),
       ...(cards?.records ?? []).map((record) => ({
-        at: record.createdAt,
+        at: record.createdAt, live: false,
         key: `schedule-record:${record.scheduleId}:${record.revision}`,
         element: <ScheduleRecordLine record={record} />,
       })),
@@ -784,6 +785,7 @@ export function useSessionScheduleInserts(
       inserts.push({
         anchor,
         moment: item.at,
+        live: item.live,
         key: item.key,
         element: item.element,
         ...(item.needsReader ? { needsReader: true } : {}),

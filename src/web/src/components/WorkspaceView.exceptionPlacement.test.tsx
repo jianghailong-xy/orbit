@@ -42,6 +42,7 @@ describe('where the conversation’s exception cards come from', () => {
       view,
       'the cards are still drawn without a moment of their own',
     ).toContain('exceptionCardRows(openItems.data, transcriptEvents)');
+    expect(view).toContain('live: isOwnerExceptionCard(row)');
     expect(view, 'the row is not handed the card its anchor is about').toContain(
       '<ItemAsCard',
     );

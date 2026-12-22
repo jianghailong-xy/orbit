@@ -147,21 +147,24 @@ final class ExceptionCardsWiringTests: XCTestCase {
                           + "nothing in it — is gone")
     }
 
-    /// The needs-you bar asks where a card sits only of the cards still WAITING, against one read of
-    /// the rows' clocks. The console's body reads the bar on every update, and placing a card by its
-    /// moment reads every row's clock: asked of every card, a coordinator's nineteen records were
-    /// 19,000 parses a render, and its console froze on open (the owner's iOS report, 2026-09-23).
+    /// The needs-you bar asks where a card sits only when at least one card is still WAITING,
+    /// reusing the cached assembled rows and `receiptClocks`. The console's body reads the bar on
+    /// every update, and placing a card by its moment reads every row's clock: asked of every card,
+    /// a coordinator's nineteen records were 19,000 parses a render, and its console froze on open
+    /// (the owner's iOS report, 2026-09-23).
     func testTheBarPlacesOnlyTheCardsStillWaiting() throws {
         let console = try source(Self.consolePath)
         let filter = try section(console, from: "var openBelowRows: [BelowRow] {",
-                                 to: "var clocks: ReceiptAnchor.Clocks?")
-        XCTAssertFalse(filter.contains("flowIndex("),
-                       "a card is placed before the bar knows it is waiting — every record in the "
-                           + "conversation is placed again on every update")
-        let placing = try section(console, from: "var clocks: ReceiptAnchor.Clocks?",
+                                 to: "guard !asking.isEmpty else { return [] }")
+        XCTAssertFalse(filter.contains("assembledWaitingRows("),
+                       "rows are assembled before the bar knows any card is waiting — every record "
+                           + "in the conversation would be placed again on every update")
+        let placing = try section(console, from: "guard !asking.isEmpty else { return [] }",
                                   to: "var waitingBelow: WaitingBelow? {")
-        XCTAssertTrue(placing.contains("flowIndex(of: entry.card, clocks: &clocks)"),
-                      "the waiting cards share one read of the rows' clocks")
+        XCTAssertTrue(placing.contains("assembledWaitingRows()"),
+                      "waiting cards are ordered against assembled [TranscriptRow] indices")
+        XCTAssertTrue(placing.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices)"),
+                      "unrendered cards are omitted and ties break by moment before delivery offset")
     }
 
     // MARK: the card is honest
