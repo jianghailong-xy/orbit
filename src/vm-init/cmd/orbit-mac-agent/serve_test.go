@@ -278,7 +278,7 @@ func TestOnlyOneServe(t *testing.T) {
 		t.Fatalf("the socket's mode is %v, %v", fi.Mode(), err)
 	}
 	code, _, errs := (&guest{t: t, socket: filepath.Join(g.home, "none.sock")}).ctl(nil, "status")
-	if code != ctl.ExitLost || !strings.Contains(errs, "orbit-mac-agent: the supervisor is not running") {
+	if code != ctl.ExitLost || !strings.Contains(errs, "orbit-mac-agent: the guest agent is not running") {
 		t.Fatalf("no serve: code %d, %q", code, errs)
 	}
 }
