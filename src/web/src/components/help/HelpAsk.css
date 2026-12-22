@@ -5,7 +5,9 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  font-size: 13px;
+  /* The conversation's own size; the answer is .md, as a session's reply is. */
+  font-size: 14px;
+  line-height: 1.55;
   color: var(--text-1);
 }
 .help-ask-scroll {
@@ -136,9 +138,6 @@
   background: var(--bg-hover);
   white-space: pre-wrap;
 }
-.help-ask-answer-body { line-height: 1.55; }
-.help-ask-answer-body p { margin: 0 0 8px; }
-.help-ask-answer-body ol, .help-ask-answer-body ul { margin: 0 0 8px; padding-left: 20px; }
 .help-ask-cite {
   display: inline-grid;
   place-items: center;

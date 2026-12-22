@@ -579,6 +579,7 @@ test('the owner channel refuses a personal access token door by door and field b
     // A card that names nothing: the login is answered the door's 404 for another owner's card, or none — an Edit with no
     // ops is refused for its shape first, before any card is read.
     { route: 'POST /wiki/chat-drafts/:id/apply', path: `/wiki/chat-drafts/${nobody()}/apply`, login: 404 },
+    { route: 'POST /wiki/chat-drafts/:id/check', path: `/wiki/chat-drafts/${nobody()}/check`, body: { dropped: [] }, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/edit', path: `/wiki/chat-drafts/${nobody()}/edit`, body: {}, login: 400 },
     { route: 'POST /wiki/chat-drafts/:id/discard', path: `/wiki/chat-drafts/${nobody()}/discard`, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/undo', path: `/wiki/chat-drafts/${nobody()}/undo`, login: 404 },

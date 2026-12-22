@@ -21,6 +21,11 @@ public enum SessionFolderCopy {
     /// Rich 2-line folder row preview copy.
     public static let emptyPreview = "No sessions"
     public static let needsYouPreview = "Needs you"
+    /// A folder opened in place on the Mac's list (web `FolderPreviewRows`).
+    public static let loadFailed = "Couldn’t load sessions."
+    public static let tryAgain = "Try again"
+    public static func showAll(_ count: Int) -> String { "Show all \(count)" }
+    public static func toggle(_ name: String, expanded: Bool) -> String { "\(expanded ? "Collapse" : "Expand") \(name)" }
     /// The list's ≡ menu, where a folder is made without moving a session into it. The Move panel
     /// offers the same entry under `SessionMoveCopy.newFolder`; this is that spelling. Its prompt
     /// and its refusal are the panel's too (`SessionMoveCopy`); only the message differs, since no

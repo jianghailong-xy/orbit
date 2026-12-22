@@ -333,6 +333,10 @@ final class DriveLogicTests: XCTestCase {
                        "This earlier version of sign-in-v3.png is deleted for good. This can't be undone.")
         XCTAssertEqual(DriveLogic.emptyTrashMessage([deleted, replaced]),
                        "19 items (47 MB) are deleted for good. This can't be undone.")
+        // The iPhone's Trash opens from a page in binary units, and says the same figure.
+        XCTAssertEqual(DriveLogic.trashSummary([deleted, replaced], size: DriveLogic.storageSize), "19 items · 44.9 MiB")
+        XCTAssertEqual(DriveLogic.emptyTrashMessage([deleted, replaced], size: DriveLogic.storageSize),
+                       "19 items (44.9 MiB) are deleted for good. This can't be undone.")
     }
 
     /// Delete for good says when it ends a share link: a paused link on a file in the group (or deep in a folder of it),
@@ -356,14 +360,25 @@ final class DriveLogicTests: XCTestCase {
 
     // MARK: Storage
 
-    func testStorageReadsTheAccountTotalAndTheDrivesShare() {
+    func testStorageSplitsTheDriveIntoFilesAndTrash() {
         let gib = 1024 * 1024 * 1024
         let usage = DriveUsage(totalBytes: 18 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 6 * gib)
-        let bar = DriveLogic.storageBar(usage)
-        XCTAssertEqual(bar.drive, 11.0 / 18.0, accuracy: 0.0001)
-        XCTAssertEqual(bar.trash, 1.0 / 18.0, accuracy: 0.0001)
-        XCTAssertEqual(bar.other, 6.0 / 18.0, accuracy: 0.0001)
-        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Files 11 GiB", "Trash 1 GiB", "Other 6 GiB"])
+        // No quota: the bar is what the Drive keeps, and everything else is not in it.
+        let bar = DriveLogic.spaceBar(usage)
+        XCTAssertEqual(bar.files, 11.0 / 12.0, accuracy: 0.0001)
+        XCTAssertEqual(bar.trash, 1.0 / 12.0, accuracy: 0.0001)
+        XCTAssertNil(DriveLogic.capacity(usage))
+        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Files 11 GiB", "Trash 1 GiB"])
+        XCTAssertEqual(DriveLogic.trashValue(count: 822, usage: usage), "822 items · 1 GiB")
+        XCTAssertEqual(DriveLogic.trashValue(count: nil, usage: usage), "1 GiB")
+        // Against a quota the rest of the bar is what is left; past it the parts still fill it exactly.
+        let under = DriveUsage(totalBytes: 18 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 6 * gib, quotaBytes: 50 * gib)
+        XCTAssertEqual(DriveLogic.spaceBar(under).files, 0.22, accuracy: 0.0001)
+        XCTAssertEqual(DriveLogic.spaceBar(under).trash, 0.02, accuracy: 0.0001)
+        XCTAssertEqual(DriveLogic.capacity(under), "of 50 GiB")
+        let past = DriveUsage(totalBytes: 18 * gib, driveBytes: 12 * gib, trashBytes: 3 * gib, otherBytes: 6 * gib, quotaBytes: 10 * gib)
+        XCTAssertEqual(DriveLogic.spaceBar(past).files, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(DriveLogic.spaceBar(past).trash, 0.25, accuracy: 0.0001)
         XCTAssertNil(DriveLogic.storeWarning(usage))
         let near = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0, storeUsedBytes: 85,
                                   storeQuotaBytes: 100, nearQuota: true)
@@ -372,11 +387,6 @@ final class DriveLogicTests: XCTestCase {
         let full = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0, storeUsedBytes: 100,
                                   storeQuotaBytes: 100, nearQuota: true)
         XCTAssertEqual(DriveLogic.storeWarning(full), "The drive's storage is full. Ask the operator to raise the limit.")
-        XCTAssertEqual(DriveLogic.weekLabel("2026-11-16"), "Week of Nov 16")
-        XCTAssertEqual(DriveLogic.weekLabel("2026-01-05"), "Week of Jan 5")
-        // Attachments are never limited: an attachment quota from an older server is not shown.
-        let stored = StorageUsage(totalBytes: 2 * gib, fileCount: 1204, quotaBytes: 2 * gib)
-        XCTAssertEqual(DriveLogic.storedValue(stored), "2 GiB · 1,204 files")
     }
 
     /// docs/mocks/drive-usage-states: the same cases as the web's and Android's.
@@ -430,7 +440,6 @@ final class DriveLogicTests: XCTestCase {
         let gib = 1024 * 1024 * 1024
         let none = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib)
         XCTAssertNil(DriveLogic.driveQuota(none))
-        XCTAssertEqual(DriveLogic.everythingElseDetail(none), DriveLogic.everythingElseNote)
 
         let under = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
         let u = DriveLogic.driveQuota(under)!
@@ -439,7 +448,6 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertNil(u.tag)
         XCTAssertNil(u.note)
         XCTAssertEqual(u.fraction, 0.24, accuracy: 0.0001)
-        XCTAssertEqual(DriveLogic.everythingElseDetail(under), "\(DriveLogic.everythingElseNote) · not limited")
 
         let near = DriveUsage(totalBytes: 54 * gib, driveBytes: 46 * gib, trashBytes: 3 * gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
         let n = DriveLogic.driveQuota(near)!
