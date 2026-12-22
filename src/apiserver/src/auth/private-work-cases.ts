@@ -397,6 +397,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /account/members',
       'GET /account/visibility-default',
       'GET /account/move-requests',
+      'GET /owner-requests/account-settings',
+      'POST /owner-requests/:id/apply-account-settings',
       'POST /account/work/task/:id/move-in',
       'POST /account/move-requests/:id/approve',
       'POST /account/move-requests/:id/decline',
@@ -531,6 +533,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
 
 /** The routes the door leaves to a rule of their own (`@HiddenWork`, work-visibility.interceptor.ts), or takes hidden work out of the request on. */
 export const LEFT_TO_THE_ROUTE: readonly string[] = [
+  'POST /owner-requests/:id/apply-account-settings',
   'GET /sessions/project-placement',
   'POST /link-previews',
   ...Object.keys(PRIVATE_ROW_CASES).filter((route) => route.includes(' /guest-sessions/')),

@@ -1274,6 +1274,29 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     return { requests: await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests)) };
   }
 
+  /** Account settings are resource decisions. Administrators receive only the change and its requester. */
+  async accountSettingsProposals(ownerId: string) {
+    const requests = await this.prisma.ownerRequest.findMany({
+      where: { ownerId, kind: SETTINGS_CHANGE, state: 'PENDING', payload: { path: ['scope'], equals: 'account' } },
+      select: { id: true, payload: true, createdAt: true, state: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return requests.map(({ payload, ...request }) => {
+      const { changes, personId } = payload as unknown as SettingsChangePayload;
+      return { ...request, changes, requestedById: personId };
+    });
+  }
+
+  async applyAccountSettings(ownerId: string, actorId: string, id: string, actingSessionId: string | null, client: OwnerRequestClient | null) {
+    const request = await this.prisma.ownerRequest.findFirst({
+      where: { id, ownerId, kind: SETTINGS_CHANGE, payload: { path: ['scope'], equals: 'account' } },
+      select: { id: true },
+    });
+    if (!request) throw new NotFoundException('account settings proposal not found');
+    const applied = await this.applySettings(ownerId, id, actingSessionId, client, actorId);
+    return { id: applied.id, state: applied.state };
+  }
+
   /**
    * Queue the translation of one request's card into the owner's language (sessions/card-translation.ts): stored
    * in `translation` while the request is still PENDING, and the asking session's row announced (`session.updated`,
@@ -1564,6 +1587,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const { changes, scope, personId } = request.payload as unknown as SettingsChangePayload<SettingsChangeEntry['key']>;
+    if (!scope && actorId !== ownerId) throw new ForbiddenException('This proposal has no team settings scope');
     const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, async (tx, now) => {
       if (scope) {
         const member = await tx.accountMember.findFirst({

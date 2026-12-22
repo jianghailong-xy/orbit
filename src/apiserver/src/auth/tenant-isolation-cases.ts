@@ -1102,6 +1102,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1290).',
+
   'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:292)',
   'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:301)',
   'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:323)',

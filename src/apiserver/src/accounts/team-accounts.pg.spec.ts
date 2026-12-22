@@ -258,6 +258,61 @@ test('a team: made, its people invited by email, and each role held to what it m
     ok(await change(member, member, 'PRIVATE'), 'restore default');
   });
 
+  await t.test('sessions and schedules take the member default, and an unattended agent takes its session visibility', async () => {
+    const runnerId = await runner(teamId, 'visibility-runner');
+    const workspaceId = await workspace(teamId, runnerId, 'visibility-workspace');
+    const personalDefault = (visibility: 'PRIVATE' | 'TEAM') =>
+      api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility });
+    const createSession = async (title: string) =>
+      idOf(await api(member, 'POST', '/api/sessions', { title, prompt: title, workspaceId, engine: 'codex', provider: 'codex' }), 'new session');
+    const createSchedule = async (title: string) => {
+      const result = await new SchedulesService(db as unknown as PrismaService).create({ kind: 'OWNER', ownerId: teamId, actorId: member.userId }, {
+        workspaceId, title, intent: title, prompt: title, rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
+      });
+      assert.equal(result.outcome, 'CREATED');
+      if (result.outcome !== 'CREATED') throw new Error('schedule was not created');
+      return result.schedule.id;
+    };
+    const privateSession = await createSession('Private member session');
+    const privateSchedule = await createSchedule('Private member schedule');
+    ok(await personalDefault('TEAM'), 'change default');
+    const sharedSession = await createSession('Shared member session');
+    const sharedSchedule = await createSchedule('Shared member schedule');
+    for (const [id, visibility] of [[privateSession, 'PRIVATE'], [sharedSession, 'TEAM']] as const) {
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).visibility, visibility);
+    }
+    for (const [id, visibility] of [[privateSchedule, 'PRIVATE'], [sharedSchedule, 'TEAM']] as const) {
+      assert.equal((await db.schedule.findUniqueOrThrow({ where: { id } })).visibility, visibility);
+    }
+    const teamSessions = ok(await api(owner, 'GET', '/api/sessions?view=all&scope=team'), 'Team sessions').json as Array<{ id: string; visibility: string }>;
+    assert.ok(teamSessions.some((row) => toUuid(row.id) === sharedSession && row.visibility === 'TEAM'));
+    assert.ok(!teamSessions.some((row) => toUuid(row.id) === privateSession));
+    const teamSchedules = ok(await api(owner, 'GET', '/api/schedules?scope=team'), 'Team schedules').json.schedules as Array<{ id: string; visibility: string }>;
+    assert.ok(teamSchedules.some((row) => toUuid(row.id) === sharedSchedule && row.visibility === 'TEAM'));
+    assert.ok(!teamSchedules.some((row) => toUuid(row.id) === privateSchedule));
+    for (const [kind, id] of [['session', sharedSession], ['schedule', sharedSchedule]] as const) {
+      ok(await api(member, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility: 'PRIVATE' }), 'make private');
+      ok(await api(member, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility: 'TEAM' }), 'share again');
+    }
+
+    // The card gate is still required for a runner write. Each caller has a normal allowed task-create card.
+    const token = runnerTokenOf(runnerId, RUN);
+    const headers = (sessionId: string) => ({ 'x-orbit-session-id': sessionId, 'x-orbit-workspace-id': workspaceId });
+    const agentCreates = async (sessionId: string, title: string) => {
+      const body = newTask(title);
+      await db.approval.create({ data: { sessionId, toolName: 'orbit_task_create', input: body, status: 'ALLOWED', decidedAt: new Date(), decidedById: member.userId } });
+      return idOf(await call(server!, 'POST', '/api/runner/tasks', token, body, headers(sessionId)), 'task created by agent');
+    };
+    const privateMade = await agentCreates(privateSession, 'made by a private session');
+    ok(await personalDefault('PRIVATE'), 'change default again');
+    const sharedMade = await agentCreates(sharedSession, 'made by a shared session');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: privateMade } })).visibility, 'PRIVATE');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedMade } })).visibility, 'TEAM');
+    const later = ok(await call(server!, 'GET', '/api/runner/tasks', token, undefined, headers(sharedSession)), 'later unattended read').json as Array<{ id: string }>;
+    assert.ok(later.some((row) => toUuid(row.id) === sharedMade));
+    assert.ok(!later.some((row) => toUuid(row.id) === privateMade));
+  });
+
   await t.test('settings tools distinguish person and account settings, and only that person confirms the default', async () => {
     const runnerId = await runner(teamId, 'settings-runner');
     const workspaceId = await workspace(teamId, runnerId, 'settings-workspace');
@@ -276,9 +331,14 @@ test('a team: made, its people invited by email, and each role held to what it m
     assert.equal((await apply(admin, visibility)).status, 403);
     ok(await apply(member, visibility), 'member alone applies their default');
     assert.equal((await db.accountMember.findUniqueOrThrow({ where: { accountId_userId: { accountId: teamId, userId: member.userId } } })).newWorkVisibility, 'TEAM');
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'PRIVATE' } });
     const accountSetting = await propose({ coordinatorLivenessWindowSeconds: 3600 });
     assert.equal((await apply(member, accountSetting)).status, 403);
-    ok(await apply(admin, accountSetting), 'admin applies the account setting');
+    const proposals = ok(await api(admin, 'GET', '/api/owner-requests/account-settings'), 'account proposals').json as Array<{ id: string; requestedById: string }>;
+    const visible = proposals.find((row) => toUuid(row.id) === accountSetting)!;
+    assert.equal(toUuid(visible.requestedById), member.userId);
+    assert.ok(!JSON.stringify(visible).includes('settings session'));
+    ok(await api(admin, 'POST', `/api/owner-requests/${accountSetting}/apply-account-settings`), 'admin applies the account setting');
     const preferences = (await db.account.findUniqueOrThrow({ where: { id: teamId } })).preferences as Record<string, unknown>;
     assert.equal(preferences.coordinatorLivenessWindowSeconds, 3600);
     ok(await api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility: 'PRIVATE' }), 'restore default');

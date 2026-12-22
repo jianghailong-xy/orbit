@@ -13,6 +13,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   OWNER: [],
   /** Runners, providers, pools, agents, secrets, integrations and members. */
   ADMIN: [
+    'GET /owner-requests/account-settings',
+    'POST /owner-requests/:id/apply-account-settings',
     'GET /account/move-requests',
     'POST /account/move-requests/:id/approve',
     'POST /account/move-requests/:id/decline',

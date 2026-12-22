@@ -13,6 +13,7 @@ import { OwnerSecretsService, refuseActingSession } from './owner-secrets.servic
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { listViewerOf } from '../auth/work-visibility';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -34,6 +35,27 @@ export class OwnerRequestsController {
   @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('scope') scope?: string) {
     return this.requests.list(listViewerOf(user, scope), state);
+  }
+
+  @Get('account-settings')
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
+  accountSettings(@CurrentUser() user: AuthUser) {
+    return this.requests.accountSettingsProposals(user.ownerId);
+  }
+
+  @Post(':id/apply-account-settings')
+  @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @HiddenWork('OPEN', 'An account settings decision has its own account and role check and returns no asking session')
+  @Reads('ownerId', 'actorId')
+  applyAccountSettings(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.applyAccountSettings(user.ownerId, user.actorId, id, actingSession(request.headers), ownerRequestClient(client));
   }
 
   @Get(':id')

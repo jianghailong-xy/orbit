@@ -25,6 +25,7 @@ import {
   SessionRunSource,
   Task,
   TaskComment,
+  type WorkVisibility,
 } from '@prisma/client';
 import {
   AgentProvider,
@@ -4628,7 +4629,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ownerId, singleItem, scopeWorld, referencedTasks, dependencyCrossings.answers, noneFrozen,
         )
       : null;
-    const data = await this.taskCreateData(
+    const data = this.taskCreateData(
       ownerId,
       dto,
       creator,
@@ -4636,6 +4637,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey,
       await this.pausedListIds(ownerId, [dto.listId]),
       criterionDeclaration,
+      await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId),
       forkColumns,
     );
     // Initial edges and their task must become visible atomically. Taking the same owner lock
@@ -5051,7 +5053,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** The Task row one create DTO turns into. Shared by create and createMany so the two
    *  write paths can never drift on a newly added field. */
-  private async taskCreateData(
+  private taskCreateData(
     ownerId: string,
     dto: CreateTaskDto,
     creator: Creator | undefined,
@@ -5060,9 +5062,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     heldListIds: ReadonlySet<string>,
     /** Migration 0232: what `dto.criterionKey` resolved to, or null when nothing was declared. */
     criterionDeclaration: { criterionDefinitionId: string; criterionRevision: number } | null,
+    visibility: WorkVisibility,
     /** Migration 0615: the fork `resolveTaskFork` checked, or null/absent for a task not forked. */
     fork?: TaskForkColumns | null,
-  ): Promise<Prisma.TaskUncheckedCreateInput> {
+  ): Prisma.TaskUncheckedCreateInput {
     const sessionId = origin?.sessionId;
     // A person's own request, else whoever the filing session works for (docs/team-design.md §5).
     const requestedById = creator?.type === CreatorType.USER ? creator.id : origin?.requestedById;
@@ -5075,7 +5078,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       creatorType: creator?.type ?? CreatorType.USER,
       creatorId: creator?.id ?? requestedById ?? ownerId,
       requestedById,
-      visibility: await newWorkVisibility(this.prisma, ownerId, requestedById, sessionId),
+      visibility,
       creatorSessionId: sessionId,
       idempotencyKey,
       assigneeId: dto.assigneeId,
@@ -5849,6 +5852,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // serialization point and one order for all three.
     const hasSupersessions = items.some((item) => !!item.supersedesTaskId);
     const heldListIds = await this.pausedListIds(ownerId, items.map((item) => item.listId));
+    const visibility = await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId);
     // Retried whole, exactly as `create` is and for the same reason: PostgreSQL aborts a deadlock
     // victim's transaction entirely, so the only correct response is to run all of it again from a
     // new snapshot. Everything a retry must not re-derive is already outside the closure — the
@@ -5973,7 +5977,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const task =
           existing ??
           (await tx.task.create({
-            data: await this.taskCreateData(
+            data: this.taskCreateData(
               ownerId,
               row,
               creator,
@@ -5981,6 +5985,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               idempotencyKey,
               heldListIds,
               criterionDeclarations.get(index) ?? null,
+              visibility,
               forkColumns.get(index) ?? null,
             ),
           }));
