@@ -9,6 +9,7 @@ import {
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
 import { recordCommittedIntegrationJobEvent } from '../projects/project-integration-event';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -653,7 +654,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       ? await this.prisma.session.count({ where: { id: subject.sessionId, mergeStatus: 'pending' } })
       : await this.prisma.projectIntegrationJob.count({
         where: {
-          landingId: subject.landingId, state: { in: ['QUEUED', 'RUNNING'] },
+          landingId: subject.landingId, state: { in: [...RUNNER_JOB_STATES] },
           kind: { in: ['LAND_TASK', 'LAND_PROMOTION', 'LAND_CANDIDATE'] },
         },
       });
