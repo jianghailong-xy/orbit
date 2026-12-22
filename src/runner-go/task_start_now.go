@@ -7,14 +7,11 @@ import (
 	"time"
 )
 
-// One approval for "create it and run it now", in two forms: the agent asks with startNow
-// (task_create, each task_create_batch item, `orbit task create --start-now`), or the owner chooses
-// "Create and start" on the single-task card (ApprovalDecisionResponse.StartAfterCreate). Without it a
-// task in no project with no prerequisites starts by nothing at all — autoRunWhenReady is about
-// prerequisites and never fires for one (independent-task-release.pg.spec.ts (11)) — so the owner who
-// had just approved the create was asked a second time to start it.
+// One approval for "create it and run it now": the agent passes autoRunWhenReady: true on a standalone
+// task (no project, no prerequisites, no runAt/startWhen) — or explicitly passes startNow: true on
+// task_create, a task_create_batch item, or `orbit task create --start-now`.
 //
-// Both forms are a due schedule plus an immediate start, and nothing new on the server:
+// Both are a due schedule plus an immediate start, and nothing new on the server:
 //
 //   - runAt = now is written into the body BEFORE the card is raised, so the card's forecast (the
 //     server's previewCreateMany, which counts a due runAt as startingNow) reads "1 starts running
@@ -43,6 +40,61 @@ func hasExplicitRunAt(body map[string]interface{}) bool {
 	if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
 		return false
 	}
+	return true
+}
+
+func hasNonEmptyString(body map[string]interface{}, key string) bool {
+	text, _ := body[key].(string)
+	return strings.TrimSpace(text) != ""
+}
+
+func hasNonEmptySlice(body map[string]interface{}, key string) bool {
+	switch v := body[key].(type) {
+	case []interface{}:
+		return len(v) > 0
+	case []string:
+		return len(v) > 0
+	default:
+		return false
+	}
+}
+
+func hasStartWhen(body map[string]interface{}) bool {
+	value, present := body["startWhen"]
+	return present && value != nil
+}
+
+// shouldAutoStartStandalone reports whether a newly created task with autoRunWhenReady: true should
+// start automatically on creation. Tasks inside a project are released by PROJECT_INDEPENDENT_READY_SQL
+// once the project is started; tasks with prerequisites wait for AUTO_RUN_READY_SQL; tasks with an
+// explicit runAt or startWhen keep their own trigger; pure verification gates are not dispatchable.
+func shouldAutoStartStandalone(body map[string]interface{}) bool {
+	autoRun, ok := body["autoRunWhenReady"].(bool)
+	if !ok || !autoRun {
+		return false
+	}
+	if hasNonEmptyString(body, "projectId") {
+		return false
+	}
+	if hasNonEmptySlice(body, "dependsOnTaskIds") || hasNonEmptySlice(body, "dependsOnRefs") {
+		return false
+	}
+	if hasExplicitRunAt(body) || hasStartWhen(body) {
+		return false
+	}
+	if policy, _ := body["completionPolicy"].(string); policy == "VERIFICATION_PASSED" {
+		return false
+	}
+	return true
+}
+
+// applyStandaloneAutoStart schedules a standalone autoRunWhenReady: true task to start immediately
+// by writing runAt = now before the confirmation card is raised. Returns true if it applied.
+func applyStandaloneAutoStart(body map[string]interface{}, now time.Time) bool {
+	if !shouldAutoStartStandalone(body) {
+		return false
+	}
+	body["runAt"] = dueNow(now)
 	return true
 }
 
