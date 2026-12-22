@@ -1649,7 +1649,7 @@ export class SessionsService {
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
-    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
+    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential, opts?.requestedById);
     if (dto.machineId != null) {
       if (typeof dto.machineId !== 'string' || !dto.machineId.trim()) throw new BadRequestException('invalid machineId');
       if (!dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
@@ -2160,6 +2160,7 @@ export class SessionsService {
     ownerId: string,
     dto: CreateSessionDto,
     credential: AuthCredential | undefined,
+    personId: string | undefined,
   ): Promise<NewWorkspaceTarget> {
     const ask = readNewWorkspace(dto.newWorkspace, dto);
     if (credential?.kind === 'PAT' && !credential.scopes.includes('workspaces:write')) {
@@ -2177,7 +2178,7 @@ export class SessionsService {
     if (ask.workDir !== undefined) {
       return { runnerId: runner.id, workDir: ask.workDir, name: folderNameOf(ask.workDir), autoCreateWorkDir: false };
     }
-    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github);
+    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github, personId);
     return {
       runnerId: runner.id,
       workDir: newFolderWorkDirOn(runner, ask.newFolder),

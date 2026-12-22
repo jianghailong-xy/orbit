@@ -40,6 +40,7 @@ import { activeMachines, machineView, requireMultiMachine } from './workspace-ma
 import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
+import { githubConnected } from '../github/landing-person';
 import { GithubInstallationGrants, installationReviewUrl, pullRequestPermissionsPending } from '../github/github-installation-grants';
 
 type PlacementWorkspace = AccountWorkspace & {
@@ -442,12 +443,13 @@ export class WorkspacesService {
    * last refusal GitHub gave it.
    */
   async getWithUsage(reader: WorkReader, id: string) {
-    const { ownerId } = viewerFrom(reader);
+    const { ownerId, people } = viewerFrom(reader);
     const workspace = await this.get(ownerId, id);
     const [lastActive, sessionCount, connected, recommendedMachineId] = await Promise.all([
       lastActiveByWorkspace(this.prisma, reader, [workspace.id]),
       workspaceSessionCount(this.prisma, reader, workspace.id),
-      this.githubConnected(ownerId),
+      // The reader's own connection: in a team each member pushes as themselves (docs/team-design.md §8.2).
+      githubConnected(this.prisma, people[0]!),
       this.recommendedMachineId(ownerId, workspace),
     ]);
     return {
@@ -469,18 +471,9 @@ export class WorkspacesService {
     return { permissionsPending: { account: grant.account, reviewUrl: installationReviewUrl(grant) } };
   }
 
-  /** The owner's GitHub connection is one GitHub still takes (§3 rule 4). */
-  private async githubConnected(ownerId: string): Promise<boolean> {
-    const row = await this.prisma.githubConnection.findFirst({
-      where: { ownerId, refreshExpiresAt: { gt: new Date() } },
-      select: { id: true },
-    });
-    return row !== null;
-  }
-
-  /** §8: PUSH_AS_ME needs a workspace cloned from GitHub and a live GitHub connection; PULL_REQUEST, the former. */
+  /** §8: PUSH_AS_ME needs a workspace cloned from GitHub and a live GitHub connection of whoever chooses it; PULL_REQUEST, the former. */
   private async assertLandingMode(
-    ownerId: string,
+    personId: string,
     current: { githubRepoId: bigint | null },
     mode: 'PULL_REQUEST' | 'PUSH_AS_ME',
   ): Promise<void> {
@@ -490,7 +483,7 @@ export class WorkspacesService {
         message: "This workspace was not cloned from GitHub: its landings push with this machine's Git credential.",
       });
     }
-    if (mode === 'PUSH_AS_ME' && !(await this.githubConnected(ownerId))) {
+    if (mode === 'PUSH_AS_ME' && !(await githubConnected(this.prisma, personId))) {
       throw new ConflictException({ code: 'GITHUB_NOT_CONNECTED', message: 'Connect GitHub to push as yourself.' });
     }
   }
@@ -547,13 +540,13 @@ export class WorkspacesService {
     return this.get(ownerId, id, VISIBLE_WORKSPACE);
   }
 
-  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }) {
+  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }, personId = ownerId) {
     const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
     await this.assertOwnedRunner(ownerId, dto.targetRunnerId);
     await this.assertOwnedRunner(ownerId, dto.runnerId);
-    if (dto.landingMode !== undefined) await this.assertLandingMode(ownerId, current, dto.landingMode);
+    if (dto.landingMode !== undefined) await this.assertLandingMode(personId, current, dto.landingMode);
     const data: Prisma.WorkspaceUpdateInput = {
       name: dto.name,
       description: dto.description,
