@@ -232,6 +232,7 @@ struct SandboxesSettingsPage: View {
         SandboxOSMark(kind: row.kind, card: Self.card) {
             SandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
         }
+        .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
         .padding(.top, 2)
     }
 

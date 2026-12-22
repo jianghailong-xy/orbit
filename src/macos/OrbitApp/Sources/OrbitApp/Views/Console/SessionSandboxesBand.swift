@@ -116,7 +116,6 @@ struct SandboxListCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         SandboxOSIcon(kind: row.kind, size: 14)
-                            .foregroundStyle(Color.secondary)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                         Text(row.purposeLine ?? row.machineLabel).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
@@ -144,9 +143,8 @@ struct SandboxListCard: View {
         let said = [row.diskLine, row.timeLine(now: now), below ? row.stateLine(now: now) : nil]
             .compactMap { $0 }.joined(separator: " · ")
         guard row.purposeLine != nil else { return Text(said) }
-        // With nothing after it, the machine stands alone, without its separator.
-        guard !said.isEmpty else { return Text(row.machineLabel) }
-        return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary) + Text(said)
+        return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,
+                                  alone: said.isEmpty) + Text(said)
     }
 
     /// A discarded Windows sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to

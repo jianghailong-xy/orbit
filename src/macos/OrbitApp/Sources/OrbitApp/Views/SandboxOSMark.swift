@@ -9,7 +9,12 @@ struct SandboxOSIcon: View {
     var body: some View {
         Group {
             if let os = SandboxOS(kind: kind), let path = MachineOSMark.path(os.rawValue.lowercased()) {
-                VectorMark(pathData: path)
+                // An image, not a shape: Liquid Glass (the session panel's card) dims a shape and leaves an image alone.
+                Image(size: CGSize(width: size, height: size)) { context in
+                    let box = CGRect(x: 0, y: 0, width: size, height: size)
+                    context.fill(VectorMark(pathData: path).path(in: box), with: .color(.black))
+                }
+                .renderingMode(.template)
             } else {
                 Image(systemName: "server.rack").resizable().scaledToFit()
             }
@@ -37,11 +42,11 @@ struct SandboxOSMark<Dot: View>: View {
     }
 }
 
-/// "Linux · orbit-sandbox · ", its system's name first and strongest.
-func sandboxMachineLead(kind: String?, detail: String?, strong: Color) -> Text {
+/// "Linux · orbit-sandbox · ", its system's name first and strongest; without the last separator when nothing follows.
+func sandboxMachineLead(kind: String?, detail: String?, strong: Color, alone: Bool = false) -> Text {
     let os = SandboxOS(kind: kind)
     let name = os.map { Text($0.title).fontWeight(.semibold).foregroundStyle(strong) } ?? Text(verbatim: "")
-    let rest = [os == nil ? nil : "", detail, ""].compactMap { $0 }.joined(separator: " · ")
+    let rest = [os == nil ? nil : "", detail, alone ? nil : ""].compactMap { $0 }.joined(separator: " · ")
     return name + Text(verbatim: rest)
 }
 
@@ -69,7 +74,7 @@ struct SandboxTypeTiles: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(border, lineWidth: 1))
                 .accessibilityElement(children: .combine)
