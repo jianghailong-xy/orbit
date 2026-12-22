@@ -77,12 +77,14 @@ import {
   applyIntegrationJobResult,
   receiveIntegrationJobProgress,
 } from '../runner-api/integration-job-relay';
+import { IntegrationAbandonAftermath } from '../runner-api/integration-abandon-aftermath';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2, enqueueForDoneTask } from '../projects/project-integration-job';
 import { readInFlightJobs, stopInFlightJob } from '../projects/project-integration-line';
 import { readLandingView } from '../projects/landing-view';
 import { ensureLandingSession } from '../projects/landing-session';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { ProjectIntegrationRetryController } from '../projects/project-integration-retry.controller';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { recordSessionMergePullRequest } from '../projects/pull-request-landing';
@@ -890,6 +892,14 @@ test('§4.7: the webhook is checked, de-duplicated and read again; the re-read k
 //        the owner signed in, and the read carries the landing block.
 //   (17) A project's landing attempt (LAND_CANDIDATE) through the same door, under (11)'s conditions, with its receipt,
 //        its fallback and the token's retirement; the candidate's PREPARE_CANDIDATE and LANDING_STEP_SHELL are refused.
+//   (18) A push Orbit had no token for is Orbit's refusal and not GitHub's: the pull request keeps the words, the
+//        workspace keeps nothing and nobody is told, for a landing and for a session's Merge; a token that was answered
+//        is retired all the same. REQUIRE_GITHUB_PR lands a pull request whatever the workspace chose.
+//   (19) A project with no coordinator lands under the session that prepared the candidate, and once that session is
+//        purged the project's own workspace names it. A candidate of commits alone writes no receipt: its timeline says
+//        who it was pushed as and past which rules.
+//   (20) Abandoning a landing whose runner died after its push boundary retires the token and settles the candidate; the
+//        next landing on the line finds the push (J12), and each door's list of moved commits names the candidate.
 
 const OWNER_TOKEN = `ghu_${'o'.repeat(36)}`;
 
@@ -920,6 +930,13 @@ function pushAsMeDoor(h: Awaited<ReturnType<typeof harness>>, fullName: string) 
   // The owner's sight of the repository is GitHub's answer to the owner's token; the fake answers it by name.
   const workspaces = { repositoryFullName: async () => fullName };
   return { service: new PushAsMeService(h.prisma as never, workspaces as never, connections, push as never), alerts };
+}
+
+/** The one RESULT fact on a job's timeline. */
+async function resultFact(h: Awaited<ReturnType<typeof harness>>, jobId: string): Promise<Record<string, unknown>> {
+  const facts = await h.prisma.projectIntegrationJobEvent.findMany({ where: { jobId, kind: 'RESULT' } });
+  assert.equal(facts.length, 1, `${facts.length} RESULT facts on job ${jobId}`);
+  return facts[0]!.data as Record<string, unknown>;
 }
 
 async function refusedWith(promise: Promise<unknown>): Promise<string> {
@@ -1374,16 +1391,28 @@ test('(15) §16 Q1: the owner\'s token is retired once the push reports back, an
   assert.equal(await merge.service.afterMergeResult(sessionId, mergeResult), null, 'once');
 });
 
-test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the owner once; the candidate\'s other jobs never do', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
-  const h = await harness(t);
+interface CandidateOptions {
+  on?: { ownerId: string; ws: Awaited<ReturnType<Awaited<ReturnType<typeof harness>>['newWorkspace']>> };
+  coordinated?: boolean;
+  commitsOnly?: boolean;
+  hardGuardrails?: Array<Record<string, string>>;
+}
+
+/** What a landing candidate's cases share: a prepared candidate, its landing claimed, and the credential door it asks. */
+function candidateLandings(h: Awaited<ReturnType<typeof harness>>) {
   // `approveCandidate` reaches neither the Policy Gate nor the verifiers.
   const candidates = new LandingCandidateService(h.prisma as never, {} as never, {} as never);
 
-  /** A project coordinated from a Push as me workspace of its own, with one prepared and judged candidate in `state`. */
-  async function candidateIn(state: 'PREPARING' | 'VERIFYING' | 'AWAITING_OWNER', label: string) {
-    const ownerId = await h.newOwner(label);
-    await connectGithub(h, ownerId);
-    const ws = await h.newWorkspace(ownerId, label, { github: true });
+  /**
+   * A project coordinated from a Push as me workspace of its own, with one prepared and judged candidate in `state`.
+   * `on` makes it another project of an earlier one's owner and workspace, so their landings share one line;
+   * `coordinated: false` gives the project no coordinator, so only its PREPARE_CANDIDATE names a session;
+   * `commitsOnly` is a candidate of commits with no task behind them.
+   */
+  async function candidateIn(state: 'PREPARING' | 'VERIFYING' | 'AWAITING_OWNER', label: string, options: CandidateOptions = {}) {
+    const ownerId = options.on?.ownerId ?? await h.newOwner(label);
+    if (!options.on) await connectGithub(h, ownerId);
+    const ws = options.on?.ws ?? await h.newWorkspace(ownerId, label, { github: true });
     h.github.granted.set(ws.installationId, GRANTED);
     await h.prisma.workspace.update({ where: { id: ws.workspaceId }, data: { landingMode: 'PUSH_AS_ME' } });
     const [projectId, coordinatorSessionId, codebaseId, landingId, candidateId] = Array.from({ length: 5 }, () => randomUUID());
@@ -1394,7 +1423,10 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
       },
     });
     await h.prisma.project.create({
-      data: { id: projectId, ownerId, title: label, coordinatorSessionId, coordinatorWorkspaceId: ws.workspaceId },
+      data: {
+        id: projectId, ownerId, title: label, coordinatorWorkspaceId: ws.workspaceId,
+        ...(options.coordinated === false ? {} : { coordinatorSessionId }),
+      },
     });
     const repoUrl = `https://github.com/${ws.fullName}`;
     await h.prisma.projectCodebase.create({
@@ -1404,7 +1436,7 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
       },
     });
     await h.prisma.projectLandingPolicy.create({
-      data: { projectId, ownerId, policyText: 'Ask me.', authority: 'ASK_OWNER', policyRevision: 1, confirmedAt: new Date(), confirmedByUserId: ownerId, hardGuardrails: [] },
+      data: { projectId, ownerId, policyText: 'Ask me.', authority: 'ASK_OWNER', policyRevision: 1, confirmedAt: new Date(), confirmedByUserId: ownerId, hardGuardrails: options.hardGuardrails ?? [] },
     });
     const task = await h.tasks.create(ownerId, {
       title: label, projectId, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
@@ -1420,7 +1452,8 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
     await h.prisma.projectLandingCandidate.create({
       data: {
         id: candidateId, projectId, codebaseId, ownerId, landingId, serialKey, policyRevision: 1, upstreamRef: 'refs/heads/main',
-        sourceTaskIds: [task.id], sourceCommits: [{ taskId: task.id, sha: WORK_TIP, ref: `refs/heads/orbit/task/${task.id}` }],
+        sourceTaskIds: options.commitsOnly ? [] : [task.id],
+        sourceCommits: options.commitsOnly ? [{ sha: WORK_TIP }] : [{ taskId: task.id, sha: WORK_TIP, ref: `refs/heads/orbit/task/${task.id}` }],
         baseSha: UPSTREAM_TIP, candidateCommitSha: commitSha, candidateTreeSha: treeSha, candidateRef, state,
         ...(state === 'AWAITING_OWNER' ? { gateVerdict: 'PASS', gateSummary: 'Verified' } : {}),
       },
@@ -1434,6 +1467,15 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
     await h.prisma.projectLandingPlanStep.create({
       data: { planId: plan.id, candidateId, ownerId, stageIndex: 0, kind: 'SHELL', name: 'unit', why: 'unit', spec: { command: 'true' }, status: 'PASSED' },
     });
+    if (options.coordinated === false) {
+      await h.prisma.projectIntegrationJob.create({
+        data: {
+          projectId, ownerId, codebaseId, kind: 'PREPARE_CANDIDATE', generation: 1, sessionId: coordinatorSessionId, landingId,
+          serialKey: `candidate:${candidateId}:PREPARE_CANDIDATE`, targetRef: candidateRef, upstreamRef: 'refs/heads/main', sourceRef: candidateRef,
+          state: 'READY', testedSha: commitSha, testedTreeSha: treeSha, finishedAt: new Date(), idempotencyKey: `ij:v1:PREPARE_CANDIDATE:${candidateId}:1`,
+        },
+      });
+    }
     return { ownerId, ws, projectId, coordinatorSessionId, codebaseId, landingId, candidateId, candidateRef, commitSha, treeSha, serialKey };
   }
   type Candidate = Awaited<ReturnType<typeof candidateIn>>;
@@ -1451,20 +1493,32 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
     testedSha: c.commitSha, testedTreeSha: c.treeSha, sourceSha: c.commitSha, targetShaBefore: UPSTREAM_TIP,
   }, c.ownerId);
   /** The owner's own approval queues the LAND_CANDIDATE, and a v2 runner claims it. */
-  async function landing(label: string) {
-    const c = await candidateIn('AWAITING_OWNER', label);
+  async function landing(label: string, options: CandidateOptions = {}, landVia: 'PUSH_AS_ME' | 'PULL_REQUEST' = 'PUSH_AS_ME') {
+    const c = await candidateIn('AWAITING_OWNER', label, options);
     const approved = await candidates.approveCandidate({
       ownerId: c.ownerId, projectId: c.projectId, candidateId: c.candidateId, actingSessionId: undefined, candidateTreeSha: c.treeSha, policyRevision: 1,
     });
     const [command] = await beatV2(h, c.ws.runnerId, true);
     assert.equal(command?.jobId, approved.landJobId);
     assert.equal(command.kind, 'LAND_CANDIDATE');
-    assert.equal(command.landVia, 'PUSH_AS_ME');
+    assert.equal(command.landVia, landVia);
     assert.equal(command.reportBeforePush, true);
     return { c, command, ...door(c, command) };
   }
 
+  return { candidateIn, door, reportPush, landing };
+}
+
+test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the owner once; the candidate\'s other jobs never do', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const { candidateIn, door, reportPush, landing } = candidateLandings(h);
   const land = await landing('candidate-as-me');
+  const workspaceRefusal = async (c: { ws: { workspaceId: string } }) =>
+    (await h.prisma.workspace.findUniqueOrThrow({ where: { id: c.ws.workspaceId } })).pushAsMeRefusal as { branch: string; message: string } | null;
+  // What an earlier refused landing left, for this accepted one to clear.
+  await h.prisma.workspace.update({
+    where: { id: land.c.ws.workspaceId }, data: { pushAsMeRefusal: { branch: 'main', message: 'GH006: an earlier landing', at: new Date().toISOString() } },
+  });
   // The workspace the door reads is the coordinator session's, which the job was queued under.
   assert.equal((await h.job(land.command.jobId)).sessionId, land.c.coordinatorSessionId);
   assert.match(await refusedWith(land.ask()), /^PUSH_AS_ME_REFUSED: That landing has not reached its push yet/);
@@ -1498,6 +1552,11 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
   assert.equal((await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: land.c.candidateId } })).state, 'LANDED');
   assert.deepEqual(await land.service.afterJobResult(land.command.jobId), { refreshed: true, revoked: 1, failure: null });
   assert.deepEqual(h.github.tokenCalls.splice(0).map((call) => call.kind), ['REFRESH', 'REVOKE']);
+  assert.equal(await workspaceRefusal(land.c), null, 'an accepted landing clears what the last refused one left');
+  const landedFact = await resultFact(h, land.command.jobId);
+  assert.equal(landedFact.state, 'LANDED');
+  assert.equal(landedFact.pushedAs, 'OWNER');
+  assert.deepEqual(landedFact.bypassedRules, bypassedRules);
 
   // GitHub refuses the owner too: a pull request with its words, kept on the workspace, and the token retired all the same.
   const refused = await landing('candidate-refused');
@@ -1509,9 +1568,10 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
   });
   assert.equal(waiting.answer.state, 'PULL_REQUEST');
   assert.deepEqual(await refused.service.afterJobResult(refused.command.jobId), { refreshed: true, revoked: 1, failure: null });
-  const kept = (await h.prisma.workspace.findUniqueOrThrow({ where: { id: refused.c.ws.workspaceId } })).pushAsMeRefusal as { branch: string; message: string };
-  assert.equal(kept.branch, 'main');
-  assert.match(kept.message, /^GH006/);
+  const kept = await workspaceRefusal(refused.c);
+  assert.equal(kept?.branch, 'main');
+  assert.match(kept?.message ?? '', /^GH006/);
+  assert.deepEqual(refused.alerts.map((alert) => alert.title), [FIRST_REFUSAL_ALERT]);
 
   // The jobs that prepare and verify a candidate are not landings. Neither is handed out PUSH_AS_ME; with that and the
   // push report forced onto the row, so that every other condition holds, the kind alone still refuses them.
@@ -1535,6 +1595,181 @@ test('(17) §5.2: a project\'s landing attempt (LAND_CANDIDATE) pushes as the ow
     assert.match(await refusedWith(door(c, command).ask()), /^PUSH_AS_ME_REFUSED: Only a landing pushes as you/, kind);
     assert.equal((await h.job(jobId)).ownerTokenGeneration, null);
   }
+});
+
+/** A LANDED result for a candidate's landing, pushed as the owner unless a case says otherwise. */
+function landedBody(
+  land: { c: { commitSha: string; treeSha: string }; command: IntegrationJobCommand },
+  options: { pushedAs?: 'OWNER' | null; bypassedRules?: string[] } = {},
+) {
+  return {
+    claimGeneration: land.command.claimGeneration, leaseOwner: land.command.leaseOwner, state: 'LANDED' as const, phase: 'VERIFY' as const,
+    sourceSha: land.c.commitSha, targetShaBefore: UPSTREAM_TIP, upstreamSha: UPSTREAM_TIP, testedSha: land.c.commitSha, testedTreeSha: land.c.treeSha,
+    landedSha: land.c.commitSha, landedTreeSha: land.c.treeSha,
+    ...(options.pushedAs === null ? {} : { pushedAs: 'OWNER' as const, bypassedRules: options.bypassedRules ?? [] }),
+  };
+}
+
+/** Go's `pushAsMeUnavailablePrefix` (src/runner-go/push_as_me.go), and why Orbit answered no token. */
+const ORBIT_REFUSED = 'Orbit could not use your GitHub account for this push: Your GitHub account is not connected to Orbit any more: connect GitHub again.';
+
+test('(18) §5.5: a push Orbit had no token for is not GitHub\'s refusal, and REQUIRE_GITHUB_PR comes before Push as me', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const { reportPush, landing } = candidateLandings(h);
+
+  for (const answered of [false, true]) {
+    const land = await landing(`orbit-refused-${answered ? 'after' : 'before'}-the-token`);
+    await reportPush(land.c, land.command);
+    if (answered) assert.equal((await land.ask()).password, OWNER_TOKEN);
+    const waiting = await applyIntegrationJobResult(h.prisma as never, {
+      jobId: land.command.jobId, runnerId: land.c.ws.runnerId, ownerId: land.c.ownerId,
+      body: { ...h.pullRequestResult(land.command, land.c.commitSha, land.c.treeSha), sourceSha: land.c.commitSha, pushRefusal: ORBIT_REFUSED },
+    });
+    assert.equal(waiting.answer.state, 'PULL_REQUEST');
+    h.github.tokenCalls.splice(0);
+    assert.deepEqual(
+      await land.service.afterJobResult(land.command.jobId), answered ? { refreshed: true, revoked: 1, failure: null } : null,
+    );
+    assert.deepEqual(h.github.tokenCalls.map((call) => call.kind), answered ? ['REFRESH', 'REVOKE'] : []);
+    const workspace = await h.prisma.workspace.findUniqueOrThrow({ where: { id: land.c.ws.workspaceId } });
+    assert.equal(workspace.pushAsMeRefusal, null, 'the workspace keeps only what GitHub refused');
+    assert.equal(land.alerts.length, 0, 'and nobody is told GitHub refused');
+    const pr = await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: (await h.job(land.command.jobId)).pullRequestId! } });
+    assert.equal((pr.refusal as { message: string }).message, ORBIT_REFUSED);
+
+    // A session's Merge from the same workspace: the same words, the same silence; GitHub's own words are kept.
+    const merged = { landVia: 'PUSH_AS_ME' as const, status: 'pull_request' as const, targetBranch: 'main', operationId: randomUUID(), leaseOwner: randomUUID() };
+    await land.service.afterMergeResult(land.c.coordinatorSessionId, { ...merged, pushRefusal: ORBIT_REFUSED });
+    assert.equal((await h.prisma.workspace.findUniqueOrThrow({ where: { id: land.c.ws.workspaceId } })).pushAsMeRefusal, null);
+    assert.equal(land.alerts.length, 0);
+    await land.service.afterMergeResult(land.c.coordinatorSessionId, { ...merged, pushRefusal: 'GH006: Protected branch update failed for refs/heads/main.' });
+    assert.deepEqual(land.alerts.map((alert) => alert.title), [FIRST_REFUSAL_ALERT]);
+  }
+
+  const pinned = await landing('requires-a-pull-request', { hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }] }, 'PULL_REQUEST');
+  await reportPush(pinned.c, pinned.command);
+  assert.match(await refusedWith(pinned.ask()), /^PUSH_AS_ME_REFUSED/);
+  assert.equal((await h.job(pinned.command.jobId)).ownerTokenGeneration, null);
+});
+
+test('(19) a project with no coordinator lands as the owner, and a candidate of commits alone says so on its timeline', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const { reportPush, landing } = candidateLandings(h);
+  const land = await landing('no-coordinator', { coordinated: false, commitsOnly: true });
+  assert.equal((await h.prisma.project.findUniqueOrThrow({ where: { id: land.c.projectId } })).coordinatorSessionId, null);
+  assert.equal((await h.job(land.command.jobId)).sessionId, land.c.coordinatorSessionId, 'the session its PREPARE_CANDIDATE ran under');
+  await reportPush(land.c, land.command);
+  await h.prisma.workspace.update({
+    where: { id: land.c.ws.workspaceId }, data: { pushAsMeRefusal: { branch: 'main', message: 'GH006: an earlier landing', at: new Date().toISOString() } },
+  });
+
+  // The session is purged while the runner is pushing: the project's own workspace still names the landing's.
+  await h.prisma.session.delete({ where: { id: land.c.coordinatorSessionId } });
+  assert.equal((await land.ask()).password, OWNER_TOKEN);
+  const bypassedRules = ['Changes must be made through a pull request.'];
+  const landed = await applyIntegrationJobResult(h.prisma as never, {
+    jobId: land.command.jobId, runnerId: land.c.ws.runnerId, ownerId: land.c.ownerId, body: landedBody(land, { bypassedRules }),
+  });
+  assert.equal(landed.answer.state, 'LANDED');
+  assert.deepEqual(landed.answer.receiptIds, [], 'no task, no receipt');
+  const fact = await resultFact(h, land.command.jobId);
+  assert.equal(fact.pushedAs, 'OWNER');
+  assert.deepEqual(fact.bypassedRules, bypassedRules);
+  assert.deepEqual(await land.service.afterJobResult(land.command.jobId), { refreshed: true, revoked: 1, failure: null });
+  assert.equal((await h.prisma.workspace.findUniqueOrThrow({ where: { id: land.c.ws.workspaceId } })).pushAsMeRefusal, null);
+
+  // Refused by GitHub with no session left either: the workspace the refusal is kept on is the project's.
+  const refused = await landing('no-coordinator-refused', { coordinated: false });
+  await reportPush(refused.c, refused.command);
+  await h.prisma.session.delete({ where: { id: refused.c.coordinatorSessionId } });
+  await applyIntegrationJobResult(h.prisma as never, {
+    jobId: refused.command.jobId, runnerId: refused.c.ws.runnerId, ownerId: refused.c.ownerId,
+    body: { ...h.pullRequestResult(refused.command, refused.c.commitSha, refused.c.treeSha), sourceSha: refused.c.commitSha },
+  });
+  await refused.service.afterJobResult(refused.command.jobId);
+  const kept = (await h.prisma.workspace.findUniqueOrThrow({ where: { id: refused.c.ws.workspaceId } })).pushAsMeRefusal as { branch: string; message: string } | null;
+  assert.equal(kept?.branch, 'main');
+  assert.match(kept?.message ?? '', /^GH006/);
+});
+
+test('(20) J-T10 and J12: an abandoned landing gives its token back, and the next one on the line finds its push', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const { reportPush, landing } = candidateLandings(h);
+  let on: CandidateOptions['on'];
+  const lost: Array<{ jobId: string; commitSha: string; commitsOnly: boolean }> = [];
+
+  for (const commitsOnly of [false, true]) {
+    const land = await landing(`abandoned-${commitsOnly ? 'commits' : 'task'}`, { on, commitsOnly });
+    on = { ownerId: land.c.ownerId, ws: land.c.ws };
+    await reportPush(land.c, land.command);
+    // The first abandon retired the token it was handed, so the next landing is handed the one that replaced it.
+    assert.equal((await land.ask()).password === OWNER_TOKEN, lost.length === 0);
+    const delivered: string[][] = [];
+    const openItems = { deliverForItems: async (ids: string[]) => { delivered.push(ids); } };
+    const aftermath = new IntegrationAbandonAftermath(
+      h.prisma as never, openItems as never, land.service, h.promotions, { deliverProjectFactsAfterCommit: async () => undefined } as never,
+      new LandingCandidateService(h.prisma as never, {} as never, {} as never, undefined, openItems as never),
+    );
+    const controller = new ProjectIntegrationRetryController(openItems as never, h.relay, aftermath);
+    const abandon = () => controller.abandonIntegrationJob({ userId: land.c.ownerId } as never, land.c.projectId, land.command.jobId, undefined);
+    h.github.tokenCalls.splice(0);
+    // Its runner reported a moment ago, so nothing ends and the token stays with it.
+    assert.match(await refusedWith(abandon()), /LEASE_LIVE/);
+    assert.equal(h.github.tokenCalls.length, 0);
+    await h.sql.query(`UPDATE "project_integration_job" SET "heartbeat_at" = now() - interval '11 minutes' WHERE "id" = $1::uuid`, [land.command.jobId]);
+    const abandoned = await abandon();
+    assert.equal(abandoned.errorCode, 'PUSH_OUTCOME_UNKNOWN');
+    assert.deepEqual(h.github.tokenCalls.map((call) => call.kind), ['REFRESH', 'REVOKE'], 'the token is retired with the abandon');
+    const ended = await h.job(land.command.jobId);
+    assert.equal(ended.state, 'ERROR');
+    assert.equal(ended.claimGeneration, BigInt(land.command.claimGeneration) + 1n);
+    assert.equal((await resultFact(h, land.command.jobId)).state, 'ERROR');
+    assert.equal((await h.prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: land.c.candidateId } })).state, 'FAILED', 'the candidate is not left LANDING');
+    // The runner was alive after all: its late answer changes nothing.
+    assert.equal((await applyIntegrationJobResult(h.prisma as never, {
+      jobId: land.command.jobId, runnerId: land.c.ws.runnerId, ownerId: land.c.ownerId, body: landedBody(land),
+    })).answer.accepted, false);
+    lost.push({ jobId: land.command.jobId, commitSha: land.c.commitSha, commitsOnly });
+    assert.ok(delivered.flat().length > 0, 'the item about the lost landing is delivered');
+  }
+
+  // The next landing on the line is asked about both, finds both, and each is answered once.
+  const finder = await landing('finds-the-lost-pushes', { on });
+  assert.deepEqual((finder.command.unknownPushes ?? []).map((push) => push.jobId).sort(), lost.map((push) => push.jobId).sort());
+  await reportPush(finder.c, finder.command);
+  const found = await applyIntegrationJobResult(h.prisma as never, {
+    jobId: finder.command.jobId, runnerId: finder.c.ws.runnerId, ownerId: finder.c.ownerId,
+    body: { ...landedBody(finder, { pushedAs: null }), unknownPushes: lost.map((push) => ({ jobId: push.jobId, landed: true })) },
+  });
+  assert.equal(found.answer.state, 'LANDED');
+  assert.equal(found.answer.receiptIds.length, 2, 'its own receipt and the lost task landing\'s');
+  for (const push of lost) {
+    const receipts = await h.prisma.sessionMergeReceipt.findMany({ where: { detail: { path: ['integrationJobId'], equals: push.jobId } } });
+    assert.equal(receipts.length, push.commitsOnly ? 0 : 1);
+    if (receipts[0]) assert.equal(receipts[0].targetShaAfter, push.commitSha);
+    const [fact] = await h.prisma.projectIntegrationJobEvent.findMany({ where: { jobId: push.jobId, key: 'unknown-push-recovered' } });
+    assert.equal((fact?.data as { foundByJobId?: string } | undefined)?.foundByJobId, finder.command.jobId);
+  }
+
+  // Nothing is asked again; and main's moved commits are read as the queue's own, or as somebody else's.
+  const outside = SHA('a hand push');
+  const moved = await landing('main-moved', { on });
+  assert.deepEqual(moved.command.unknownPushes ?? [], []);
+  await applyIntegrationJobResult(h.prisma as never, {
+    jobId: moved.command.jobId, runnerId: moved.c.ws.runnerId, ownerId: moved.c.ownerId,
+    body: {
+      claimGeneration: moved.command.claimGeneration, leaseOwner: moved.command.leaseOwner, state: 'ERROR', phase: 'PUSH',
+      upstreamSha: outside, errorCode: 'TARGET_MOVED', errorDetail: { newBaseSha: outside },
+      upstreamMovedCommits: { total: 2, commits: [{ sha: finder.c.commitSha, subject: 'the finder' }, { sha: outside, subject: 'by hand' }] },
+    } as never,
+  });
+  assert.deepEqual((await h.job(moved.command.jobId)).upstreamMovedCommits, {
+    total: 2,
+    commits: [
+      { sha: finder.c.commitSha, subject: 'the finder', outsideQueue: false, landedBy: { jobId: finder.command.jobId, candidateId: finder.c.candidateId } },
+      { sha: outside, subject: 'by hand', outsideQueue: true },
+    ],
+  });
 });
 
 // ── the failure paths (design §4.2 J-T16 to J-T20, §4.5, §4.6) ─────────────────────────────────────────────────────
