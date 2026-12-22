@@ -463,11 +463,10 @@ test('abandonIntegrationJob hands the committed abandon to its aftermath, which 
     after: null,
   };
   const delivered: unknown[] = [];
-  const doors: unknown[] = [{}, acceptanceDouble(), {}, orchestrationDouble()];
-  doors[6] = { abandon: async () => applied };
-  // The door's last dependency, whatever is added before it.
-  doors[RunnerProjectsController.length - 1] = { deliver: async (input: unknown) => { delivered.push(input); } };
-  const controller = Reflect.construct(RunnerProjectsController, doors) as RunnerProjectsController;
+  const controller = new RunnerProjectsController(
+    {} as never, acceptanceDouble(), {} as never, orchestrationDouble(), undefined, undefined, { abandon: async () => applied } as never,
+  );
+  Object.assign(controller, { abandonAftermath: { deliver: async (input: unknown) => { delivered.push(input); } } });
   await controller.abandonIntegrationJob(RUNNER, SESSION_ID, 'project-1', 'job-1', { reason: 'its runner is gone' });
   assert.deepEqual(delivered, [applied]);
 });
