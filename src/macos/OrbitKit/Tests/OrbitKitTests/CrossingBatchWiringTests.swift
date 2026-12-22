@@ -52,12 +52,17 @@ final class CrossingBatchWiringTests: XCTestCase {
         XCTAssertTrue(decide.contains("adoptCrossings(rows)"), "the press re-reads the handoffs")
     }
 
-    func testTheCardIsDrawnAndReviewed() throws {
+    func testTheCardIsDrawnInlineWithoutAPopup() throws {
         let cards = try app("Views/ApprovalCards.swift")
         XCTAssertTrue(cards.contains("case .crossingBatch(let batchID):\n                CrossingDecisionCard(console: console, batchID: batchID)"))
         let view = try app("Views/CrossingDecisionCard.swift")
+        XCTAssertFalse(view.contains("ApprovalReviewLayout"),
+                       "the crossing card renders inline, never in a pop-up sheet")
         XCTAssertTrue(view.contains("symbol: \"arrow.left.arrow.right\""))
         XCTAssertTrue(view.contains("tone: .orange"))
+        XCTAssertTrue(view.contains("tone: .gray"))
+        XCTAssertTrue(view.contains("CrossingBatches.viewDetails"))
+        XCTAssertTrue(view.contains("CrossingBatches.hideDetails"))
         XCTAssertTrue(view.contains("await console.decideCrossingBatch(batchID, decision)"))
         XCTAssertTrue(view.contains("CrossingBatches.approveLabel(for: batch)"),
                       "a move out's approve button takes it out")
@@ -68,13 +73,11 @@ final class CrossingBatchWiringTests: XCTestCase {
                       "the route says where the batch goes")
         XCTAssertEqual(CrossingBatches.toText(CrossingBatch(id: "b", kind: ProjectCrossings.moveKind, rows: [], out: true)),
                        CrossingBatches.toNoProject, "a move out's route ends at no project")
-        let review = try app("Views/ApprovalReview.swift")
-        XCTAssertTrue(review.contains("return console.crossingAnsweredHere(batchID)"),
-                      "the review leaves after its own press, like every other card's")
-        XCTAssertTrue(review.contains("guard !crossingAnsweredAtOpen else { return }"),
-                      "a record opened again after the press stays open")
+        XCTAssertEqual(CrossingBatches.viewDetails, "View details")
+        XCTAssertEqual(CrossingBatches.hideDetails, "Hide details")
         let console = try app("Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains(".ownerConfirmation, .coordinatorQuestion, .crossingBatch, .projectDone:"),
-                      "the needs-you bar opens the review")
+        let openReview = try slice(console, from: "private func openReview(for row: TranscriptRow) {", to: "\n    }\n")
+        XCTAssertFalse(openReview.contains(".crossingBatch"),
+                       "the needs-you bar scrolls to the inline crossing card instead of opening a sheet")
     }
 }

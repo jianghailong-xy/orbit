@@ -210,6 +210,8 @@ object CrossingCards {
     fun refuseLabel(batch: CrossingBatch) = if (!batch.out) refuse else if (many(batch)) "Keep them here" else "Keep it here"
 
     fun link(batch: CrossingBatch) = if (batch.live) CardPreviews.viewDetailsAndAct else CardPreviews.viewDetails
+    const val viewDetails = CardPreviews.viewDetails
+    const val hideDetails = "Hide details"
 
     /** "move · 8 waiting", under the review's title while it asks. */
     fun waitingLine(batch: CrossingBatch) = "${badge(batch)} · ${ProjectCrossings.waiting(batch.pending.size)}"
