@@ -39,9 +39,9 @@ export interface RunEventPingSweepPace {
 
 const PACE: RunEventPingSweepPace = {
   pagesPerBatch: 256,
-  // The autovacuum that follows writes about 0.7 bytes for each byte the sweep writes (rehearsal, 2026-12-21), and
-  // production writes about 0.7 GB an hour of its own: at this pace the standby receives about 1.1 GB an hour, and
-  // production's 12.7 million pings take 16 to 20 hours.
+  // Run at this pace in the rehearsal (2026-12-22): 680,000 pings an hour, and the autovacuum that follows writes 0.7 to
+  // 0.9 bytes for each byte the sweep writes. Production writes about 0.7 GB an hour of its own, so the standby receives
+  // 1.1 to 1.2 GB an hour, and production's 12.7 million pings take 17 to 20 hours, or more if its disk stalls.
   walBytesPerHour: 250_000_000,
   minPauseMs: 250,
   tickMs: 60_000,
