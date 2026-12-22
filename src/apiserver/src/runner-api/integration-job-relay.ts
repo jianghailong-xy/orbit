@@ -41,6 +41,8 @@ import {
   resolveLineSyncOnLanding,
 } from '../projects/line-sync-item';
 import {
+  FAST_LANE_INTEGRATION_JOB_KINDS,
+  FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS,
   INTEGRATION_CLAIM_STALE_MS,
   INTEGRATION_JOBS_PER_HEARTBEAT,
   MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS,
@@ -473,60 +475,89 @@ export async function dispatchIntegrationJobs(
   }
   // Resolved once, on the first claim of a beat that has one: the claim's timeline line names the
   // runner, and a beat that is handed nothing must not pay for a read it will not use.
+  const leaseOwner = heartbeat.leaseOwner;
   let runnerName: string | null | undefined;
-  for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
-    const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, landsAutomatically,
-      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true,
-      heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true)
-      .catch((error) => {
-        // A lost race against another runner's claim surfaces as the partial unique index. It is
-        // the index doing its job, not an incident: the next beat looks again.
-        log.warn(`integration job claim failed: ${error?.message ?? error}`);
-        return null;
-      });
-    if (!row) {
-      // Nothing of the work queue for this runner: an observation, when it observes (§10.6). Its
-      // own statement, because it names no session — the checkout is any of the owner's on this
-      // runner that reaches the repository.
-      const observed = observes
-        ? await claimObservation(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, progressProtocol)
-          .catch((error) => {
-            log.warn(`observation claim failed: ${error?.message ?? error}`);
-            return null;
-          })
-        : null;
-      if (!observed) break;
-      taken.push(observed.serialKey);
-      if (runnerName === undefined) {
-        runnerName = await prisma.runner
-          .findFirst({ where: { id: heartbeat.runnerId }, select: { name: true } })
-          .then((runner) => runner?.name ?? null)
-          .catch(() => null);
-      }
-      await backfillClaimEvent(prisma, observed, heartbeat, runnerName ?? null, log);
-      const command = await handOutObservation(prisma, observed, heartbeat.leaseOwner).catch((error) => {
-        // The claim stands; J-T3a hands it to this process again once its lease has run out.
-        log.warn(`observation ${observed.id} not handed out this beat: ${error?.message ?? error}`);
-        return null;
-      });
-      if (command) commands.push(command);
-      continue;
-    }
-    taken.push(row.serialKey);
-    // §2.9 LS2: the claim and the takeover are the two facts written AFTER the claim statement
-    // commits, in an independent transaction, backfilled from what that statement already decided.
-    // A failure here costs the timeline one line (the reader derives the current claim from the job
-    // row) and never the claim itself.
+  const resolveRunnerName = async () => {
     if (runnerName === undefined) {
       runnerName = await prisma.runner
         .findFirst({ where: { id: heartbeat.runnerId }, select: { name: true } })
         .then((runner) => runner?.name ?? null)
         .catch(() => null);
     }
-    await backfillClaimEvent(prisma, row, heartbeat, runnerName ?? null, log);
-    const command = await handOut(prisma, row, heartbeat.leaseOwner, landsAutomatically, observes, log, openItems,
+    return runnerName ?? null;
+  };
+  const runsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true;
+  const mountsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true;
+  const tryClaimWork = (lane: ClaimLane) =>
+    claimOne(prisma, heartbeat.runnerId, leaseOwner, taken, landsAutomatically,
+      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane)
+      .catch((error) => {
+        // A lost race against another runner's claim surfaces as the partial unique index. It is
+        // the index doing its job, not an incident: the next beat looks again.
+        log.warn(`integration job claim failed: ${error?.message ?? error}`);
+        return null;
+      });
+  const finishWorkClaim = async (row: ClaimedRow) => {
+    taken.push(row.serialKey);
+    // §2.9 LS2: the claim and the takeover are the two facts written AFTER the claim statement
+    // commits, in an independent transaction, backfilled from what that statement already decided.
+    // A failure here costs the timeline one line (the reader derives the current claim from the job
+    // row) and never the claim itself.
+    await backfillClaimEvent(prisma, row, heartbeat, await resolveRunnerName(), log);
+    const command = await handOut(prisma, row, leaseOwner, landsAutomatically, observes, log, openItems,
       { ...landing, again: false });
     if (command) commands.push(command);
+  };
+  const finishObservationClaim = async (observed: ObservationClaim) => {
+    taken.push(observed.serialKey);
+    await backfillClaimEvent(prisma, observed, heartbeat, await resolveRunnerName(), log);
+    const command = await handOutObservation(prisma, observed, leaseOwner).catch((error) => {
+      // The claim stands; J-T3a hands it to this process again once its lease has run out.
+      log.warn(`observation ${observed.id} not handed out this beat: ${error?.message ?? error}`);
+      return null;
+    });
+    if (command) commands.push(command);
+  };
+
+  // Phase 0a: prioritize fast-lane git control jobs ahead of heavy normal jobs (`LANDING_STEP_SHELL`,
+  // legacy check/land kinds). When this runner observes (`OBSERVE_LANDING`, which is sessionless and
+  // claimed by `claimObservation`), drain fast-lane work-queue jobs first, then `OBSERVE_LANDING`,
+  // and only then normal/heavy work-queue jobs — all while respecting the separate fast-lane (+2)
+  // and normal concurrency pools.
+  let fastLaneWorkExhausted = false;
+  let observationExhausted = !observes;
+  for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
+    if (!observes) {
+      const row = await tryClaimWork('ALL');
+      if (!row) break;
+      await finishWorkClaim(row);
+      continue;
+    }
+    if (!fastLaneWorkExhausted) {
+      const fastRow = await tryClaimWork('FAST_LANE');
+      if (fastRow) {
+        await finishWorkClaim(fastRow);
+        continue;
+      }
+      fastLaneWorkExhausted = true;
+    }
+    if (!observationExhausted) {
+      // An observation names no session — the checkout is any of the owner's on this runner that
+      // reaches the repository (§10.6) — and shares the runner's +2 fast-lane pool.
+      const observed = await claimObservation(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, progressProtocol)
+        .catch((error) => {
+          log.warn(`observation claim failed: ${error?.message ?? error}`);
+          return null;
+        });
+      if (observed) {
+        await finishObservationClaim(observed);
+        continue;
+      }
+      observationExhausted = true;
+    }
+    const normalRow = await tryClaimWork('NORMAL');
+    if (!normalRow) break;
+    await finishWorkClaim(normalRow);
   }
   return commands;
 }
@@ -928,6 +959,8 @@ async function unresolvedUnknownPushes(
  * only one that filters on `cancel_requested_at`, because J-T8 ends such rows in the transaction
  * that asks; any left are rows written before that rule, which the migration backfills.
  */
+type ClaimLane = 'ALL' | 'FAST_LANE' | 'NORMAL';
+
 async function claimOne(
   prisma: PrismaService,
   runnerId: string,
@@ -939,8 +972,11 @@ async function claimOne(
   runsSandboxSteps = false,
   /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
   mountsSandboxSteps = false,
+  /** Restrict claiming to fast-lane kinds, normal/heavy kinds, or both (fast-lane prioritized first). */
+  lane: ClaimLane = 'ALL',
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
+  const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
     WITH candidate AS (
       SELECT c."id", c."state"
@@ -1034,26 +1070,51 @@ async function claimOne(
            SELECT 1 FROM "project_open_item" i
              JOIN "project_integration_job" f ON f."id" = i."integration_job_id"
             WHERE ${baselineHoldSql('c')})
-         -- Cap concurrent RUNNING integration jobs on one runner so parallel LANDING_STEP_SHELL steps
-         -- cannot pile unbounded concurrent worktree checkouts and builds onto a single machine (2 on
-         -- managed Cloud Runners; 2..4 scaled by max_concurrent on self-hosted runners).
+         -- Two separate per-runner concurrency pools (Phase 0a):
+         --  1. Fast-lane pool (STAGE_TASK, PREPARE_CANDIDATE, LAND_CANDIDATE, OBSERVE_LANDING):
+         --     +2 dedicated slots per runner, counting ONLY non-stale RUNNING fast-lane jobs, so
+         --     lightweight git control jobs claim immediately even when heavy LANDING_STEP_SHELL
+         --     jobs saturate the normal pool — while still capping simultaneous fast-lane jobs at 2.
+         --  2. Normal/heavy pool (LANDING_STEP_SHELL, LAND_TASK, CHECK_PROMOTION, LAND_PROMOTION):
+         --     existing per-runner ceiling (2 on managed Cloud Runners; 2..4 scaled by max_concurrent
+         --     on self-hosted runners), counting ONLY non-stale RUNNING non-fast-lane jobs so heavy
+         --     jobs can NEVER consume the +2 fast-lane slots and fast-lane jobs never starve normal slots.
          AND (
-           SELECT count(*)
-             FROM "project_integration_job" active
-            WHERE active."runner_id" = ${runnerId}::uuid
-              AND active."state" = 'RUNNING'
-              AND active."heartbeat_at" >= ${staleBefore}
-         ) < CASE
-           WHEN EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = ${runnerId}::uuid)
-             THEN ${MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS}
-           ELSE GREATEST(
-             2,
-             LEAST(
-               COALESCE((SELECT r."max_concurrent" FROM "runner" r WHERE r."id" = ${runnerId}::uuid), ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}),
-               ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}
-             )
+           (
+             ${lane !== 'NORMAL'}::boolean
+             AND c."kind" = ANY(${fastLaneKinds}::text[])
+             AND (
+               SELECT count(*)
+                 FROM "project_integration_job" active
+                WHERE active."runner_id" = ${runnerId}::uuid
+                  AND active."state" = 'RUNNING'
+                  AND active."heartbeat_at" >= ${staleBefore}
+                  AND active."kind" = ANY(${fastLaneKinds}::text[])
+             ) < ${FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS}
            )
-         END
+           OR (
+             ${lane !== 'FAST_LANE'}::boolean
+             AND NOT (c."kind" = ANY(${fastLaneKinds}::text[]))
+             AND (
+               SELECT count(*)
+                 FROM "project_integration_job" active
+                WHERE active."runner_id" = ${runnerId}::uuid
+                  AND active."state" = 'RUNNING'
+                  AND active."heartbeat_at" >= ${staleBefore}
+                  AND NOT (active."kind" = ANY(${fastLaneKinds}::text[]))
+             ) < CASE
+               WHEN EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = ${runnerId}::uuid)
+                 THEN ${MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS}
+               ELSE GREATEST(
+                 2,
+                 LEAST(
+                   COALESCE((SELECT r."max_concurrent" FROM "runner" r WHERE r."id" = ${runnerId}::uuid), ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}),
+                   ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}
+                 )
+               )
+             END
+           )
+         )
          AND (
            -- A queued job whose repository and target ref nobody holds. A QUEUED row somebody asked
            -- to stop is never claimed: J-T8 ends those in the transaction that asks, so one that is
@@ -1074,7 +1135,8 @@ async function claimOne(
                AND (c."heartbeat_at" IS NULL OR c."heartbeat_at" < ${staleBefore})
                AND c."claim_lease_owner" IS DISTINCT FROM ${leaseOwner})
          )
-       ORDER BY c."created_at", c."id"
+       ORDER BY CASE WHEN c."kind" = ANY(${fastLaneKinds}::text[]) THEN 0 ELSE 1 END,
+                c."created_at", c."id"
        FOR UPDATE OF c SKIP LOCKED
        LIMIT 1
     )
@@ -1301,6 +1363,7 @@ async function claimObservation(
   progressProtocol: string | null,
 ): Promise<ObservationClaim | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
+  const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
   const rows = await prisma.$queryRaw<ObservationClaim[]>(Prisma.sql`
     WITH candidate AS (
       SELECT c."id", c."state", checkout."workDir"
@@ -1315,6 +1378,17 @@ async function claimObservation(
          AND (cb."ref_authority" = 'RUNNER_LOCAL'
               OR ${runnerId}::uuid = ANY(COALESCE(sources."runnerIds", '{}'::uuid[]))
               OR NOT sources."runnerAvailable")
+         -- Phase 0a: OBSERVE_LANDING shares the runner's dedicated +2 fast-lane concurrency pool
+         -- with STAGE_TASK, PREPARE_CANDIDATE, and LAND_CANDIDATE so it is never starved by heavy
+         -- LANDING_STEP_SHELL jobs while still respecting the 2-slot fast-lane ceiling.
+         AND (
+           SELECT count(*)
+             FROM "project_integration_job" active
+            WHERE active."runner_id" = ${runnerId}::uuid
+              AND active."state" = 'RUNNING'
+              AND active."heartbeat_at" >= ${staleBefore}
+              AND active."kind" = ANY(${fastLaneKinds}::text[])
+         ) < ${FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS}
          AND (
            (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL
             AND (c."not_before_at" IS NULL OR c."not_before_at" <= now())
