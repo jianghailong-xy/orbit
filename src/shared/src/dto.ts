@@ -6383,7 +6383,7 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2307). */
+  /** True while an owner approval, or a PASS that needs none, waits for the serial line to free (2307). */
   approvalQueued?: boolean;
 }
 

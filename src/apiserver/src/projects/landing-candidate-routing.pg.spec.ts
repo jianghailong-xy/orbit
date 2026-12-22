@@ -13,7 +13,9 @@
  *   3. landingApprovalBindingFor refuses a candidate that is not landable (LANDING_CANDIDATE_NOT_LANDABLE).
  *   4. The clear-injection door: owner only, exactly the clearInjection condition, AWAITING_OWNER -> FAILED.
  *   5. A policy revision change re-gates waiting candidates in the same transaction.
- *   6. An owner Merge while J1 is busy is queued, not refused, and lands when the line frees.
+ *   6. An owner Merge while J1 is busy is queued, not refused, and lands when the line frees; so is a
+ *      Policy Gate PASS that needs no owner press (AUTOMATIC, or inherited owner approval). A queued PASS
+ *      lands only while its tree, steps and policy revision still match, and is never the owner's to act on.
  *   7. The deploy-time reconcile pass is idempotent.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-routing.pg.spec.ts
@@ -210,8 +212,8 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     return id;
   }
 
-  /** One project with a standing coordinator, a sealed ASK_OWNER policy and two staged DONE tasks. */
-  async function makeProject(label: string) {
+  /** One project with a standing coordinator, a sealed policy and two staged DONE tasks. */
+  async function makeProject(label: string, authority: 'ASK_OWNER' | 'AUTOMATIC' = 'ASK_OWNER') {
     const coordinatorSessionId = await makeSession(`${label} coordinator`, 'COORDINATOR');
     const projectId = randomUUID();
     await prisma.project.create({
@@ -246,7 +248,7 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
         projectId,
         ownerId,
         policyText: 'Run the stages; the owner approves landing to main.',
-        authority: 'ASK_OWNER',
+        authority,
         policyRevision: 1,
         confirmedAt: new Date(),
         confirmedByUserId: ownerId,
@@ -806,6 +808,171 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     await prisma.projectLandingCandidate.update({ where: { id: qBlocking.candidateId }, data: { state: 'LANDED', settledAt: new Date() } });
     assert.ok((await candidates.promoteQueuedApprovals()).includes(qc.candidateId));
     assert.equal((await rowOf(qc.candidateId)).state, 'LANDING');
+  });
+
+  /** Sign PASS on a JUDGING candidate, as its POLICY_GATE session does. */
+  const recordPass = (p: Fixture, c: { candidateId: string; policySessionId: string }) => policyGate.recordVerdict({
+    ownerId,
+    projectId: p.projectId,
+    candidateId: c.candidateId,
+    actingSessionId: c.policySessionId,
+    rawVerdict: { verdict: 'PASS', summary: 'Every check passed.' },
+  });
+  const PASSED: StepSeed[] = [{ name: 'go build', status: 'PASSED' }];
+  const landJobsOf = (landingId: string) =>
+    prisma.projectIntegrationJob.findMany({ where: { landingId, kind: 'LAND_CANDIDATE' } });
+  const landingOn = (serialKey: string) =>
+    prisma.projectLandingCandidate.findMany({ where: { serialKey, state: 'LANDING' }, select: { id: true } });
+
+  /** Candidate A, from another project, LANDING on `p`'s line with its LAND_CANDIDATE job. `finish` lands it. */
+  async function laneHolder(p: Fixture, label: string) {
+    const ahead = await makeProject(label);
+    const a = await seedCandidate(ahead, { state: 'LANDING', steps: PASSED, gateVerdict: 'PASS', serialKey: p.serialKey });
+    const job = await prisma.projectIntegrationJob.create({
+      data: {
+        projectId: ahead.projectId, ownerId, codebaseId: ahead.codebaseId, kind: 'LAND_CANDIDATE', generation: 1,
+        sessionId: ahead.coordinatorSessionId, landingId: a.landingId, serialKey: p.serialKey,
+        targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main',
+        sourceRef: `refs/heads/orbit/candidate/${a.candidateId}`, sourceSha: SHA('c'), upstreamSha: SHA('a'),
+        testedSha: SHA('c'), testedTreeSha: a.treeSha, landedSha: SHA('c'), landedTreeSha: a.treeSha,
+        state: 'LANDED', finishedAt: new Date(), idempotencyKey: `ij:v1:LAND_CANDIDATE:${a.candidateId}:1`,
+      },
+    });
+    const finish = () => candidates.onIntegrationJobSettled({
+      jobId: job.id, ownerId, projectId: ahead.projectId, landingId: a.landingId, kind: 'LAND_CANDIDATE',
+      state: 'LANDED', testedSha: SHA('c'), testedTreeSha: a.treeSha, landedSha: SHA('c'),
+    });
+    return { ...a, finish };
+  }
+
+  await t.test('6b. an automatic PASS while J1 is busy is recorded and queued, and gets its land job when the landing ahead finishes', async () => {
+    const p = await makeProject('j1-auto', 'AUTOMATIC');
+    const ahead = await laneHolder(p, 'j1-auto-ahead');
+    const c = await judgingCandidate(p, PASSED);
+
+    const result = await recordPass(p, c);
+    assert.equal(result.verdict, 'PASS', 'no 409');
+    assert.equal(result.candidateState, 'AWAITING_OWNER');
+    assert.equal(result.approvalQueued, true);
+    assert.equal(result.landJobId, null);
+    const queued = await rowOf(c.candidateId);
+    assert.equal(queued.gateVerdict, 'PASS', 'the verdict is recorded');
+    assert.equal(queued.gateSummary, 'Every check passed.');
+    assert.ok(queued.ownerApprovalQueuedAt);
+    assert.deepEqual(await landJobsOf(c.landingId), []);
+
+    // The judging session ends its turn: nothing is owed by it, so no retry and no GATE_SESSION_FAILED.
+    assert.deepEqual(await policyGate.handlePolicyGateSessionEnded(c.policySessionId, 'NO_TOOL_CALL'), { handled: false });
+    assert.equal((await rowOf(c.candidateId)).policyRetryCount, 0);
+
+    // Nobody is asked: it is on no owner surface, and the owner has no Merge to press.
+    assert.equal((await dtoOf(p.projectId, c.candidateId)).approvalQueued, true);
+    const items = await openItems.list(ownerId, p.projectId);
+    assert.equal(items.awaitingLandingCandidate, null);
+    assert.deepEqual(await ownerApprovalCards(p.projectId, c.candidateId), []);
+    assert.equal((await readOwnerItemSessionIds(prisma as unknown as Prisma.TransactionClient, ownerId)).includes(p.coordinatorSessionId), false);
+    assert.equal(((await readProjectListAttention(db, ownerId)).get(p.projectId)?.ownerItems ?? [])
+      .some((item) => item.kind === 'PROMOTION_APPROVAL'), false);
+
+    assert.equal((await candidates.promoteQueuedApprovals()).includes(c.candidateId), false, 'the line is still held');
+    assert.deepEqual(await landingOn(p.serialKey), [{ id: ahead.candidateId }], 'one LANDING per serial key');
+
+    await ahead.finish();
+    assert.equal((await rowOf(ahead.candidateId)).state, 'LANDED');
+    const row = await rowOf(c.candidateId);
+    assert.equal(row.state, 'LANDING');
+    assert.equal(row.failureCode, null);
+    assert.equal(row.ownerApprovalQueuedAt, null);
+    assert.deepEqual(await landingOn(p.serialKey), [{ id: c.candidateId }], 'one LANDING per serial key');
+    const jobs = await landJobsOf(c.landingId);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0]!.state, 'QUEUED');
+    assert.equal(jobs[0]!.testedTreeSha, c.treeSha);
+    assert.equal(await prisma.projectIntegrationJobEvent.count({ where: { jobId: jobs[0]!.id, key: 'owner-approved' } }), 0,
+      'the owner approved nothing, and the job does not say they did');
+  });
+
+  await t.test('6c. a queued PASS whose tree, steps or policy revision no longer match does not land, and leaves the owner', async () => {
+    for (const moved of ['tree', 'steps'] as const) {
+      const p = await makeProject(`j1-auto-${moved}`, 'AUTOMATIC');
+      const ahead = await laneHolder(p, `j1-auto-${moved}-ahead`);
+      const c = await judgingCandidate(p, PASSED);
+      assert.equal((await recordPass(p, c)).approvalQueued, true);
+      if (moved === 'tree') {
+        await prisma.projectLandingCandidate.update({ where: { id: c.candidateId }, data: { candidateTreeSha: SHA('e') } });
+      } else {
+        await prisma.projectLandingPlanStep.updateMany({ where: { candidateId: c.candidateId }, data: { status: 'FAILED', exitCode: 1 } });
+      }
+      await ahead.finish();
+      assert.deepEqual(await landJobsOf(c.landingId), [], `${moved}: no land job`);
+      await assertWentToAgents(p, c.candidateId, c.landingId);
+    }
+
+    // The revision moved without its re-gate: the landing-time check catches it and gates the candidate again.
+    const p = await makeProject('j1-auto-revision', 'AUTOMATIC');
+    const ahead = await laneHolder(p, 'j1-auto-revision-ahead');
+    const c = await judgingCandidate(p, PASSED);
+    assert.equal((await recordPass(p, c)).approvalQueued, true);
+    await prisma.projectLandingPolicy.update({ where: { projectId: p.projectId }, data: { policyRevision: 2 } });
+    await ahead.finish();
+    assert.deepEqual(await landJobsOf(c.landingId), [], 'revision: no land job');
+    assert.equal((await rowOf(c.candidateId)).state, 'SUPERSEDED');
+    const replacement = await prisma.projectLandingCandidate.findFirstOrThrow({ where: { projectId: p.projectId, state: 'PREPARING' } });
+    assert.equal(replacement.policyRevision, 2);
+    assert.deepEqual(await ownerApprovalCards(p.projectId, c.candidateId), []);
+  });
+
+  await t.test('6d. a catch-up child that inherits owner approval queues too, and its land job carries that approval', async () => {
+    const p = await makeProject('j1-inherit');
+    const parent = await seedCandidate(p, { state: 'AWAITING_OWNER', steps: PASSED, gateVerdict: 'PASS', ownerReviewHolder: 'OWNER' });
+    await candidates.approveCandidate({
+      ownerId, projectId: p.projectId, candidateId: parent.candidateId, actingSessionId: undefined,
+      candidateTreeSha: parent.treeSha, policyRevision: 1,
+    });
+    await prisma.projectLandingCandidate.update({
+      where: { id: parent.candidateId }, data: { state: 'SUPERSEDED', settledAt: new Date() },
+    });
+    const ahead = await laneHolder(p, 'j1-inherit-ahead');
+    const c = await judgingCandidate(p, PASSED);
+    await prisma.projectLandingCandidate.update({
+      where: { id: c.candidateId }, data: { catchUpFromId: parent.candidateId, catchUpAttempt: 1 },
+    });
+
+    const result = await recordPass(p, c);
+    assert.equal(result.approvalQueued, true);
+    assert.equal(result.inheritedOwnerApproval, true);
+    await ahead.finish();
+    assert.equal((await rowOf(c.candidateId)).state, 'LANDING');
+    const [job] = await landJobsOf(c.landingId);
+    const event = await prisma.projectIntegrationJobEvent.findFirstOrThrow({ where: { jobId: job!.id, key: 'owner-approved' } });
+    const data = event.data as { approvalSource?: string; parentCandidateId?: string };
+    assert.equal(data.approvalSource, 'INHERITED_OWNER_APPROVAL');
+    assert.equal(data.parentCandidateId, parent.candidateId);
+  });
+
+  await t.test('6e. a line taken between the busy check and the LANDING write queues the PASS as well', async () => {
+    const p = await makeProject('j1-race', 'AUTOMATIC');
+    const other = await makeProject('j1-race-ahead');
+    const a = await seedCandidate(other, { state: 'JUDGING', steps: PASSED, gateVerdict: 'PASS', serialKey: p.serialKey });
+    const c = await judgingCandidate(p, PASSED);
+    // A takes the line in a transaction still open while B records: B sees a free line, then waits on J1.
+    const holder = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`UPDATE "project_landing_candidate" SET "state" = 'LANDING' WHERE "id" = $1`, [a.candidateId]);
+      const pending = recordPass(p, c);
+      pending.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      await holder.query('COMMIT');
+      const result = await pending;
+      assert.equal(result.approvalQueued, true);
+      assert.equal(result.landJobId, null);
+    } finally {
+      await holder.end().catch(() => undefined);
+    }
+    assert.equal((await rowOf(c.candidateId)).gateVerdict, 'PASS');
+    assert.deepEqual(await landingOn(p.serialKey), [{ id: a.candidateId }]);
   });
 
   // ── 7. Deploy-time reconcile ───────────────────────────────────────────────────────────────────
