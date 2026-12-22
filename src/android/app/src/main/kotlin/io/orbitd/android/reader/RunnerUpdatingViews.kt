@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.directory.QueuedAccountPaused
 import io.orbitd.android.directory.QueuedDiskLow
+import io.orbitd.android.directory.QueuedMemoryLow
 import io.orbitd.android.R
 import io.orbitd.android.ui.LocalOrbitColors
 import androidx.compose.ui.res.painterResource
@@ -210,6 +211,25 @@ internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
             if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), strokeWidth = 2.dp)
             Text(QueuedDiskLow.START_ANYWAY)
+        }
+    }
+}
+
+/**
+ * A session held by its Cloud Runner's memory ([QueuedMemoryLow]): warning row matching [DiskLowCard] and [AccountPausedCard] with no
+ * button — it starts automatically once memory frees up.
+ */
+@Composable
+internal fun MemoryLowCard(modifier: Modifier = Modifier) {
+    val warning = LocalOrbitColors.current.needsYou
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.fillMaxWidth().background(warning.copy(alpha = 0.1f), shape).border(1.dp, warning.copy(alpha = 0.4f), shape)
+        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp).testTag("memory-low-card"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_badge_exclamation), null, Modifier.size(18.dp), tint = warning)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(QueuedMemoryLow.TITLE, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(QueuedMemoryLow.WAIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

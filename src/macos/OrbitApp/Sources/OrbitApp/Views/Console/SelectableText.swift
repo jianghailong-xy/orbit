@@ -345,6 +345,7 @@ struct SelectableText: UIViewRepresentable {
         let source = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)
         let contentStart = result.length
         var chipSpans: [(range: NSRange, kind: InlineChipKind)] = []
+        var iconLinkSpans: [NSRange] = []
         var previousLink: URL?
         for run in source.runs {
             // Soft breaks inside a paragraph become LINE SEPARATORs so they wrap without picking up
@@ -378,8 +379,10 @@ struct SelectableText: UIViewRepresentable {
                 attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             }
             let runStart = result.length
+            var isIconLink = false
             if let link = run.link {
                 if isFileRef {
+                    isIconLink = true
                     // An inline source or attachment link reads like a task citation: a paperclip
                     // icon joined with a narrow no-break space (`U+202F`) and link-tinted text,
                     // with no pill or border. Unreachable paths stay muted secondary ink.
@@ -414,6 +417,7 @@ struct SelectableText: UIViewRepresentable {
                 } else if let refKind = ComposerReferenceKind.from(url: link) {
                     // An inline Orbit reference reads as the composer's chip does: its kind's icon,
                     // then the title in the link colour, with no pill (web `.md-reference` parity).
+                    isIconLink = true
                     attrs[.link] = link
                     attrs[.foregroundColor] = UIColor.tintColor
                     attrs[.underlineStyle] = 0
@@ -431,8 +435,16 @@ struct SelectableText: UIViewRepresentable {
                     attrs[.foregroundColor] = UIColor.tintColor
                 }
             }
+            let continuesLink = run.link == previousLink
             previousLink = run.link
             result.append(NSAttributedString(string: piece, attributes: attrs))
+            if isIconLink {
+                if continuesLink, let last = iconLinkSpans.indices.last {
+                    iconLinkSpans[last].length = result.length - iconLinkSpans[last].location
+                } else {
+                    iconLinkSpans.append(NSRange(location: runStart, length: result.length - runStart))
+                }
+            }
             if isCode, seg.codeBackground, !isFileRef, result.length > runStart {
                 chipSpans.append((NSRange(location: runStart, length: result.length - runStart), .code))
             }
@@ -463,8 +475,34 @@ struct SelectableText: UIViewRepresentable {
             }
         }
 
+        addLinkGaps(iconLinkSpans, contentStart: contentStart, em: base.pointSize, to: result)
+
         if trailingNewline {
             result.append(NSAttributedString(string: "\n", attributes: [.font: base, .paragraphStyle: para]))
+        }
+    }
+
+    /// Room on each side of an icon link that touches a word (`LinkGap`), as kerning on the character the room follows:
+    /// no character is added, so Copy and the selection's offsets stay as they were.
+    private func addLinkGaps(_ spans: [NSRange], contentStart: Int, em: CGFloat, to result: NSMutableAttributedString) {
+        let text = result.string as NSString
+        func character(at index: Int) -> (range: NSRange, value: Character?) {
+            let range = text.rangeOfComposedCharacterSequence(at: index)
+            return (range, text.substring(with: range).first)
+        }
+        func addRoom(after range: NSRange) {
+            let existing = (result.attribute(.kern, at: range.location, effectiveRange: nil) as? CGFloat) ?? 0
+            result.addAttribute(.kern, value: existing + em * LinkGap.em, range: range)
+        }
+        for span in spans where span.length > 0 {
+            if span.location > contentStart {
+                let before = character(at: span.location - 1)
+                if LinkGap.isNeeded(beside: before.value) { addRoom(after: before.range) }
+            }
+            let end = NSMaxRange(span)
+            if end < text.length, LinkGap.isNeeded(beside: character(at: end).value) {
+                addRoom(after: character(at: end - 1).range)
+            }
         }
     }
 
