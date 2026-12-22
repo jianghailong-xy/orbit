@@ -52,6 +52,7 @@ import { ViewerStreamService } from './viewer-stream.service';
   // the one the worker uses. The viewer streams' body for the guest door and the public link, so their
   // per-session head reads are gathered in one place (viewer-stream.service.ts), and the caps both doors' guards count
   // their streams against, so the per-apiserver total is one count (viewer-stream-caps.ts).
-  exports: [SessionsService, MergeReceiptService, SessionRequestService, ViewerStreamService, ViewerStreamCaps],
+  // AutoRetryService for the guide's re-send card (help/help-ask-actions.ts), which re-sends through this one chooser.
+  exports: [SessionsService, AutoRetryService, MergeReceiptService, SessionRequestService, ViewerStreamService, ViewerStreamCaps],
 })
 export class SessionsModule {}

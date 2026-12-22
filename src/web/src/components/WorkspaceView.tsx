@@ -1,3 +1,4 @@
+import { GuideSession, HelpForError } from './help/HelpLearnMore';
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { useLoadsInFlight } from '../lib/loadsInFlight';
@@ -352,6 +353,7 @@ import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
+import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
@@ -5021,14 +5023,20 @@ export function WorkspaceView({
   // folder and project rows' live readings are `liveListing`'s below.
   // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
   // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
+  // While a newly selected session's detail is still loading (for example one inside an expanded
+  // folder, which is absent from the top-level listing), `resolvedWorkspaceId` is transiently null
+  // while `scopeWorkspaceId` keeps the list on the current workspace. Keep the list's workspace
+  // identity aligned with `scopeWorkspaceId` so project rows don't drop their coordinator/members
+  // and flip out of Needs you mid-switch.
+  const listWorkspaceId = resolvedWorkspaceId ?? scopeWorkspaceId;
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
   const waitingHere = useMemo((): WaitingTally => {
-    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
-      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const counts = runner.online === false || !listWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(listWorkspaceId));
     const capacityHeld = counts?.capacityHeld ?? 0;
     // A control plane from before `queued` counted only the full runner's.
     return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
-  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
+  }, [runner.online, listWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
@@ -5039,14 +5047,14 @@ export function WorkspaceView({
     byTag: listByTag,
     folderId: openFolder?.id,
     coordinators: projectData.coordinators,
-    workspaceId: resolvedWorkspaceId,
+    workspaceId: listWorkspaceId,
     contentSessions: projectData.contentSessions,
     sessionCounts: projectData.sessionCounts,
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
     queued: (s: SessionListItem) => isSessionQueued(s),
-  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
+  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, listWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
     () => openFolder && listByTag
@@ -6263,6 +6271,7 @@ export function WorkspaceView({
     QUEUED_NOTICE_DELAY_MS,
     queuedNoticeScope,
   );
+  const waitError = selectedStartingSession?.queuedReason === 'runner_offline' ? 'session.waiting-to-resume' : undefined;
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
   // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
@@ -10085,16 +10094,19 @@ export function WorkspaceView({
       const key = `pending:${clientRequestId}`;
       // No model connected and the trial offered: an account that accepted it once goes straight onto it; one
       // that has not holds the message under the card ('Not sent yet'), which sends it.
+      // First run's Use a free model for now, pressed in this browser, is the card's press made ahead (board
+      // guide-in-ask/05 part 4): the message goes on the trial and carries the acceptance.
       const trial = trialOffer && trialEligibility.data
-        ? { model: trialOffer.id, consented: trialEligibility.data.consented }
+        ? { model: trialOffer.id, consented: trialEligibility.data.consented, chosen: readModelStepChoice(me.data?.id) === 'free' }
         : null;
       const pendingVars: ComposerSendVars = {
         ...vars,
         clientRequestId,
         pendingKey: key,
         ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
+        ...(trial && !trial.consented && trial.chosen ? { freeTrial: { model: trial.model, consent: true } } : {}),
       };
-      const holds = !!trial && !trial.consented;
+      const holds = !!trial && !trial.consented && !trial.chosen;
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,
@@ -14679,6 +14691,7 @@ export function WorkspaceView({
               </div>
             )}
             <div className={`workspace-sessions${revealHeld ? ' reveal-held' : ''}`} ref={scrollRef}>
+              <GuideSession.Provider value={selectedId}>
               <TranslationCtx.Provider value={translationActions}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
@@ -14703,7 +14716,7 @@ export function WorkspaceView({
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
-                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
+                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state" data-help-error={waitError}>
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
                     <span />
@@ -14728,6 +14741,7 @@ export function WorkspaceView({
                       </>
                     )
                   )}
+                  <HelpForError error={waitError} />
                 </div>
               )}
               {placeholder === 'starting' && showStartingNotice && !neverStarted && !scheduleRunCard && (
@@ -14974,7 +14988,8 @@ export function WorkspaceView({
                     </div>
                     {startAnywayAction}
                   </div>
-                ) : <div className="chat-note chat-slot-wait">
+                ) : <div className="chat-note chat-slot-wait" data-help-error={waitError}>
+                  <HelpForError error={waitError} />
                   <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
                   <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
@@ -15138,6 +15153,7 @@ export function WorkspaceView({
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
               </TranslationCtx.Provider>
+              </GuideSession.Provider>
             </div>
             </>
           ) : setupCardPage ? (

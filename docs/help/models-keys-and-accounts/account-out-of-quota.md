@@ -9,6 +9,7 @@ common: true
 updated: 2026-11-14
 ---
 
+<!-- why: account.quota-exhausted -->
 Subscriptions have usage windows. When the account a session runs on uses its share, the turn stops and the session shows a card such as **5-hour limit reached**, **Weekly limit reached** or **Usage limit reached**. The session itself is fine: nothing is lost.
 
 ## What the card tells you
