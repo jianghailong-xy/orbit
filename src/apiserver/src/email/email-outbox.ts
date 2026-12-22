@@ -263,11 +263,13 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
   private async renderInvite(tx: Prisma.TransactionClient, row: ClaimedRow): Promise<RenderedEmail | null> {
     const invitation = await tx.sessionGuest.findFirst({
       where: { sessionId: row.sessionId!, userId: row.userId, removedAt: null, session: { deletedAt: null } },
-      select: { session: { select: { title: true, owner: { select: { name: true, email: true } } } } },
+      select: { session: { select: { title: true, owner: { select: { name: true, user: { select: { email: true } } } } } } },
     });
     if (!invitation) return null;
+    const { owner } = invitation.session;
     return renderSessionInviteEmail({
-      ownerName: ownerNameOf(invitation.session.owner),
+      // A team's account has a name and no email of its own.
+      ownerName: ownerNameOf({ name: owner.name, email: owner.user?.email ?? owner.name }),
       sessionTitle: invitation.session.title,
       guestEmail: row.toAddress,
       origin: publicOrigin(),

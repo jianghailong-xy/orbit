@@ -819,7 +819,7 @@ function expectedTurnAttachments(
 const SPAWN_UNNAMED_PERMISSION_MODE = PermissionMode.AUTO;
 
 /** The mode a session gets when nobody names one, as create() stores it. */
-function modeOfNoneNamed(owner: { preferences: unknown }, engine: string | null): PermissionMode {
+function modeOfNoneNamed(owner: { preferences: unknown } | null, engine: string | null): PermissionMode {
   const accountDefault = accountDefaultPermissionMode(owner);
   return engine === AgentProvider.CURSOR
     ? cursorDefaultPermissionMode(accountDefault)
@@ -2888,11 +2888,11 @@ export class SessionsService {
         permissionMode: true,
         actualPermissionMode: true,
         engine: true,
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     if (!parent) throw new NotFoundException('parent session not found');
-    if (!parent.workspaceId || !orchestrationEnabled(parent.owner)) {
+    if (!parent.workspaceId || !orchestrationEnabled(parent.owner.user)) {
       // Only the account owner turns orchestration on: a person's switch, never the caller's.
       throw sessionRefusal('ORCHESTRATION_DISABLED', 'orchestration is not enabled for this account', {
         resources: [{ type: 'SESSION', id: parentSessionId }],
@@ -3116,14 +3116,14 @@ export class SessionsService {
       permissionMode: string | null;
       actualPermissionMode: string | null;
       engine: string | null;
-      owner: { preferences: unknown };
+      owner: { user: { preferences: unknown } | null };
     },
     dto: { permissionMode?: string; engine?: string; provider?: string; model?: string },
     workspaceId: string | undefined,
     anchor: () => Promise<AnchorSeed | null>,
   ): Promise<string | undefined> {
     // R3: judged by the mode the parent is actually running in, not its stored intent.
-    const starter = { mode: runningPermissionMode(parent, parent.owner), engine: parent.engine };
+    const starter = { mode: runningPermissionMode(parent, parent.owner.user), engine: parent.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return undefined;
     const engine = await this.engineOfStart(ownerId, { ...dto, workspaceId, anchor });
     if (dto.permissionMode) {
@@ -3166,14 +3166,14 @@ export class SessionsService {
     if (!actingSessionId || !UUID_SHAPE.test(actingSessionId)) return;
     const acting = await this.prisma.session.findFirst({
       where: { id: actingSessionId, ownerId },
-      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } } },
+      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } } },
     });
     if (!acting) return;
     // R3: the mode the acting session is actually running in.
-    const starter = { mode: runningPermissionMode(acting, acting.owner), engine: acting.engine };
+    const starter = { mode: runningPermissionMode(acting, acting.owner.user), engine: acting.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return;
     const engine = await this.engineOfStart(ownerId, target);
-    const mode = target.permissionMode ?? modeOfNoneNamed(acting.owner, engine);
+    const mode = target.permissionMode ?? modeOfNoneNamed(acting.owner.user, engine);
     if (isWiderThanStarter(starter, mode, engine)) throw widerModeRefusal(starter.mode, mode, engine, next);
   }
 
@@ -13530,7 +13530,7 @@ export class SessionsService {
             },
           },
           // The account-level permission default, which replaced the per-workspace one.
-          owner: { select: { preferences: true } },
+          owner: { select: { user: { select: { preferences: true } } } },
           // A scheduled run's level, which holds its Claude engine in Auto (claimPermissionMode).
           scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         },
@@ -13594,7 +13594,7 @@ export class SessionsService {
       }
       const requestedPermissionMode =
         (dto.permissionMode as PermissionMode | undefined) ??
-        resolvePermissionMode(session.permissionMode, session.owner);
+        resolvePermissionMode(session.permissionMode, session.owner.user);
       // What the engine is told; the row keeps requestedPermissionMode, the intent. As a claim hands it: the intent, but
       // for the substitutions that are not predictions (claim-permission-mode.ts), each logged here and carried on the
       // control turn for the mode change it causes. A model whose catalogue row lists no Auto is told Auto all the same.

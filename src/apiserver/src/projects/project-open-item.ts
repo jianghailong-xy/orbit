@@ -1449,7 +1449,7 @@ export async function handBackLandingFix(
     where: { id: input.itemId },
     select: {
       state: true, assignee: true, workSessionId: true, workSessionOfferedAt: true, workSessionReturnedAt: true,
-      integrationJobId: true, payload: true, project: { select: { owner: { select: { preferences: true } } } },
+      integrationJobId: true, payload: true, project: { select: { owner: { select: { user: { select: { preferences: true } } } } } },
     },
   });
   if (!item || item.state !== 'OPEN' || !item.workSessionId || !item.workSessionOfferedAt

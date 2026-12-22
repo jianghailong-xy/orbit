@@ -19,7 +19,7 @@ export function questionApprovalId(key: string | null | undefined): string | nul
 /** Read again inside the turn transaction: a coordinator rotation must not misaddress a question. */
 export async function questionRecipient(db: Db, sessionId: string) {
   const run = await db.session.findUnique({ where: { id: sessionId }, select: {
-    ownerId: true, task: { select: { project: true } }, owner: { select: { preferences: true } },
+    ownerId: true, task: { select: { project: true } }, owner: { select: { user: { select: { preferences: true } } } },
   } });
   const project = run?.task?.project;
   if (!run || !project) return null;
@@ -28,7 +28,7 @@ export async function questionRecipient(db: Db, sessionId: string) {
   const reason = !project.coordinatorSessionId ? 'NO_COORDINATOR'
     : !coordinator || conversationIsOver(coordinator) ? 'REVIEWER_ENDED'
     : conversationIsPaused(coordinator) || await openFuseEpisodeId(db, project.id) ? 'COORDINATOR_PAUSED'
-    : project.coordinatorSessionId === sessionId || !orchestrationEnabled(run.owner) ? 'UNREACHABLE' : null;
+    : project.coordinatorSessionId === sessionId || !orchestrationEnabled(run.owner.user) ? 'UNREACHABLE' : null;
   return { ownerId: run.ownerId, project, reason };
 }
 

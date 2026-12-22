@@ -4985,7 +4985,7 @@ export class ProjectsService {
         title: true,
         // Whether the opening asks for a tier: the owner's smart model selection, the switch
         // delivery reads (`coordinator-opening.ts`).
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
         originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5110,7 +5110,7 @@ export class ProjectsService {
           prompt: buildCoordinatorOpening(
             project.title,
             project.id,
-            modelRoutingEnabled(project.owner),
+            modelRoutingEnabled(project.owner.user),
             openingHandoff,
             originSessionId ? {
               sessionId: originSessionId,

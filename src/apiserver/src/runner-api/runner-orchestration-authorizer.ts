@@ -143,7 +143,7 @@ export class RunnerOrchestrationAuthorizer {
         ...heldFilter(),
         workspace: { deletedAt: null },
       },
-      select: { id: true, owner: { select: { preferences: true } } },
+      select: { id: true, owner: { select: { user: { select: { preferences: true } } } } },
     });
     // One message for both, as always; the code tells them apart. A caller that is no longer a live
     // session of this runner has nothing left to drive and stops. Orchestration switched off is the
@@ -154,7 +154,7 @@ export class RunnerOrchestrationAuthorizer {
         extra: { sessionId },
       });
     }
-    if (!orchestrationEnabled(session.owner)) {
+    if (!orchestrationEnabled(session.owner.user)) {
       throw sessionRefusal('ORCHESTRATION_DISABLED', 'orchestration is not enabled for this session', {
         resources: [{ type: 'SESSION', id: sessionId }],
         extra: { sessionId },

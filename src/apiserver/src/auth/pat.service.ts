@@ -223,7 +223,7 @@ export class PatService {
     if (!token.startsWith(PAT_PREFIX)) return null;
     const row = await this.prisma.personalAccessToken.findUnique({
       where: { tokenHash: sha256(token) },
-      include: { owner: { select: { email: true } } },
+      include: { owner: { select: { user: { select: { email: true } } } } },
     });
     const now = new Date();
     if (!row || row.revokedAt) return null;
@@ -235,7 +235,7 @@ export class PatService {
     return {
       tokenId: row.id,
       userId: row.ownerId,
-      email: row.owner.email,
+      email: row.owner.user!.email,
       scopes: currentScopeNames(row.scopes),
       workspaceIds: row.workspaceIds,
     };

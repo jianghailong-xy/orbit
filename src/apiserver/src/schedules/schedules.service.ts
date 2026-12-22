@@ -1466,7 +1466,7 @@ export class SchedulesService {
         scheduleRun: { select: { scheduleId: true } },
         changeScheduleId: true,
         scheduleChatAt: true,
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     if (!session) throw refusal('NOT_FOUND', 'SESSION_NOT_FOUND', 'The calling session does not exist.');
@@ -1483,7 +1483,7 @@ export class SchedulesService {
       servesScheduleId: session.scheduleRun?.scheduleId ?? null,
       session: {
         // R3: the mode the calling session is actually running in.
-        mode: runningPermissionMode(session, session.owner),
+        mode: runningPermissionMode(session, session.owner.user),
         engine: session.engine,
         workspaceId: session.workspaceId,
       },

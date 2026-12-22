@@ -28,7 +28,7 @@ function makeService(tree: Tree | number, startedThisHour = 0) {
         rootSessionId: 'root',
         spawnDepth: 0,
         workspaceId: 'workspace-1',
-        owner: { preferences: {} },
+        owner: { user: { preferences: {} } },
       }),
       update: async () => ({}),
       // What a refusal names (session-recovery.ts): the unsettled sessions holding the tree at its limit,

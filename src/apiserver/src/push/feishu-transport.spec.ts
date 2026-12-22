@@ -126,7 +126,7 @@ test('a settlement reaches Feishu: Finished / Failed, one card per settlement, a
           // The release facts its writer stores beside the status (plan step 4.8: the alert reads these).
           ...releaseFactsOf(status === RunStatus.FAILED ? 'failed' : 'finished work'),
           status, retryAt: null, completedAt: null, deletedAt: null,
-          error: 'provider error: overloaded', recapText: 'Tagged v1.2.3', owner: { preferences: prefs },
+          error: 'provider error: overloaded', recapText: 'Tagged v1.2.3', owner: { user: { preferences: prefs } },
         }),
       },
       conversationTurn: { findFirst: async () => ({ seq: 7 }) },
@@ -147,7 +147,7 @@ test('a settlement reaches Feishu: Finished / Failed, one card per settlement, a
     prefs = { notifySessionFinished: false };
     prisma.session.findUnique = async () => ({
       title: 'Ship the release', ownerId: OWNER, status, retryAt: null, completedAt: null, deletedAt: null,
-      error: null, recapText: null, owner: { preferences: prefs },
+      error: null, recapText: null, owner: { user: { preferences: prefs } },
     });
     await push.notifySessionSettled(sessionId);
     await push.feishuIdle();
@@ -407,7 +407,7 @@ test('a transport that throws costs the devices nothing', async () => {
   const sessionId = randomUUID();
   const sent: string[] = [];
   const prisma = {
-    session: { findUnique: async () => ({ title: 'T', ownerId: OWNER, ...releaseFactsOf('finished work'), status: RunStatus.SUCCEEDED, retryAt: null, completedAt: null, deletedAt: null, error: null, recapText: null, owner: { preferences: {} } }) },
+    session: { findUnique: async () => ({ title: 'T', ownerId: OWNER, ...releaseFactsOf('finished work'), status: RunStatus.SUCCEEDED, retryAt: null, completedAt: null, deletedAt: null, error: null, recapText: null, owner: { user: { preferences: {} } } }) },
     conversationTurn: { findFirst: async () => { throw new Error('database gone'); } },
     deviceToken: { findMany: async () => [{ id: 'd', token: 'device', platform: 'ios', bundleId: 'io.orbitd.app', environment: 'sandbox', loginSessionId: null }] },
   };

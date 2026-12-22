@@ -10,9 +10,10 @@
  * off: only opting out is ever written, like the notification switches.
  *
  * `owner` is required rather than optional so a read that forgot to select it fails to compile
- * instead of quietly answering "on".
+ * instead of quietly answering "on". It is the account's user (`owner.user`), null for a team's
+ * account, which nobody can have turned it off for.
  */
-export function orchestrationEnabled(owner: { preferences: unknown }): boolean {
-  const prefs = (owner.preferences ?? {}) as { enableOrchestration?: unknown };
+export function orchestrationEnabled(owner: { preferences: unknown } | null): boolean {
+  const prefs = (owner?.preferences ?? {}) as { enableOrchestration?: unknown };
   return prefs.enableOrchestration !== false;
 }

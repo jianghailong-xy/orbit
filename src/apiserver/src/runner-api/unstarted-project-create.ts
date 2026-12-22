@@ -53,7 +53,7 @@ export async function coordinatorCreateAllowedBy(
       select: {
         startedAt: true,
         coordinatorSession: { select: { permissionMode: true, actualPermissionMode: true, engine: true } },
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     if (!project) return null;
@@ -61,8 +61,8 @@ export async function coordinatorCreateAllowedBy(
     const starter = {
       // R3: the mode the coordinator is actually running in.
       mode: project.coordinatorSession
-        ? runningPermissionMode(project.coordinatorSession, project.owner)
-        : resolvePermissionMode(null, project.owner),
+        ? runningPermissionMode(project.coordinatorSession, project.owner.user)
+        : resolvePermissionMode(null, project.owner.user),
       engine: project.coordinatorSession?.engine ?? null,
     };
     return isWiderThanStarter(starter, PermissionMode.AUTO, null)

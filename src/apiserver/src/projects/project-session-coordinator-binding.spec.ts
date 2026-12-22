@@ -168,7 +168,7 @@ function makeService(
     },
     $queryRaw: async (...args: unknown[]) => {
       const { text, values: bound } = renderRawQuery(args);
-      if (text.includes('FROM "user"')) return [{ id: OWNER_ID }];
+      if (text.includes('FROM "account"')) return [{ id: OWNER_ID }];
       if (text.includes('FROM "workspace"')) return [{ id: WORKSPACE_ID }];
       if (!text.includes('UPDATE "session"')) throw new Error(`unexpected raw query: ${text}`);
       sessionUpdateSql.push(text);

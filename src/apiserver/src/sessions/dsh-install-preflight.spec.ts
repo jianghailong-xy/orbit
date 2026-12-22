@@ -64,7 +64,7 @@ function fixture(options: {
     startedAt: new Date(), status: options.status ?? RunStatus.CANCELLED,
     // A terminal row carries its release column (session_release_fact_chk).
     ...(isReleasedStatus(options.status ?? RunStatus.CANCELLED) ? { finishedAt: new Date() } : {}),
-    assignedRunnerId: runner.id, assignedRunner: runner, owner: { preferences: {} },
+    assignedRunnerId: runner.id, assignedRunner: runner, owner: { user: { preferences: {} } },
     workspace: null, cancelRequestedAt: null, completedAt: null, archivedAt: null,
     deletedAt: null, mergeStatus: null, commitStatus: null,
   };

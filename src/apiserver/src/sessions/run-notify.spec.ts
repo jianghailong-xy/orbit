@@ -13,7 +13,7 @@ test('M3 notice renders the run, mode and message; a closed notice tells the coo
     } },
     session: { findFirst: async ({ select }: any) => select.task
       ? { task: { id: randomUUID(), title: 'Build the client' } }
-      : { id: from, title: 'Run', taskId: null, workspace: null, engine: 'codex', permissionMode: 'default', owner: { preferences: {} } } },
+      : { id: from, title: 'Run', taskId: null, workspace: null, engine: 'codex', permissionMode: 'default', owner: { user: { preferences: {} } } } },
   };
   const key = `run-notify:v1:${id}`;
   assert.equal(isRunNotifyTurn(key), true);

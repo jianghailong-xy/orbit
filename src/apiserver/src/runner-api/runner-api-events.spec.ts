@@ -169,7 +169,7 @@ function makeController(
         if (!sender || sender.ownerId !== args.where.ownerId) return null;
         return {
           id: args.where.id, title: sender.title, taskId: null, workspace: { name: 'orbit-worker' },
-          permissionMode: null, engine: null, owner: { preferences: null },
+          permissionMode: null, engine: null, owner: { user: { preferences: null } },
         };
       },
       updateMany: async (args: any) => {
@@ -1478,6 +1478,7 @@ function makeReclaimController(runEventTable: RunEventRow[], sessionId: string) 
         {
           id: sessionId,
           ownerId: RUNNER_OWNER,
+          owner: { user: { preferences: {} } },
           status: RunStatus.AWAITING_INPUT,
           // Codex reclaims with the Orbit session id and starts a fresh thread, so this path does
           // not need a runtime id; anything but null is enough for a Job to be built at all.

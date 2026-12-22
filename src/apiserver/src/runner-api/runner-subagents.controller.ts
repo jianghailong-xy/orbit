@@ -187,7 +187,7 @@ const SUBAGENT_PARENT_SELECT = {
     },
   },
   assignedRunner: { select: { modelCatalog: true } },
-  owner: { select: { preferences: true } },
+  owner: { select: { user: { select: { preferences: true } } } },
 } satisfies Prisma.SessionSelect;
 type SubagentParent = Prisma.SessionGetPayload<{ select: typeof SUBAGENT_PARENT_SELECT }>;
 
@@ -858,7 +858,7 @@ export class RunnerSubagentsController {
         ownerId: session.ownerId, sessionId, runId, dto, facts, pick, planUsage: this.planUsage,
       });
       // R3: the mode the parent is actually running in.
-      const parentMode = runningPermissionMode(session, session.owner);
+      const parentMode = runningPermissionMode(session, session.owner.user);
       const childEngine = String(built.exec!.provider);
       const parentEngine = session.provider ?? childEngine;
       if (!dto.readonly && dto.permissionMode
@@ -1366,7 +1366,7 @@ export class RunnerSubagentsController {
     // By the rule a session starting another is held to (SessionsService.assertChildModeOrNarrow), but with no
     // exemption: an Auto parent's SubAgent may not run Bypass either (isWiderThanParent).
     // R3: the mode the parent is actually running in.
-    const parentMode = runningPermissionMode(session, session.owner);
+    const parentMode = runningPermissionMode(session, session.owner.user);
     if (!dto.readonly && dto.permissionMode && isWiderThanParent({ mode: parentMode, engine: provider }, dto.permissionMode, provider)) {
       throw widerModeRefusal(
         parentMode,

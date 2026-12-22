@@ -4911,7 +4911,7 @@ export class RunnerApiController {
         },
         // The account-level permission default and orchestration switch, which replaced the
         // per-workspace ones.
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
@@ -5132,7 +5132,7 @@ export class RunnerApiController {
       const provider = exec.provider;
       // The model as the runner is handed it (an OpenCode session on a key names it OpenCode's way).
       const runnerModel = exec.runnerModel ?? exec.model;
-      const permissionMode = resolvePermissionMode(s.permissionMode, s.owner);
+      const permissionMode = resolvePermissionMode(s.permissionMode, s.owner.user);
       const runtime = reclaimRuntimeIds({
         provider,
         sessionId: s.id,
@@ -5195,7 +5195,7 @@ export class RunnerApiController {
           fastModeAvailable(provider, runnerModel, s.assignedRunner?.modelCatalog as RunnerModelCatalog | null),
         // cf. the claim path: a reclaimed engine is spawned again, so it is asked again.
         promptSuggestions: claimPromptSuggestions({
-          owner: s.owner,
+          owner: s.owner.user,
           provider,
           runSource: s.runSource,
           spawnDepth: s.spawnDepth,
@@ -5225,7 +5225,7 @@ export class RunnerApiController {
         s.cancelRequestedAt === null &&
         isHeld(s) &&
         workspace?.deletedAt === null &&
-        orchestrationEnabled(s.owner);
+        orchestrationEnabled(s.owner.user);
       // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
       const status = legacySessionStatus(s);
       out.push({
@@ -6824,7 +6824,7 @@ export class RunnerApiController {
             // instruction text is delivered, and so is part of the context key — read here and in
             // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, owner: { select: { preferences: true } } },
+              select: { id: true, owner: { select: { user: { select: { preferences: true } } } } },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -7089,11 +7089,11 @@ export class RunnerApiController {
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
-              modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              modelRoutingEnabled(sessionContext.coordinatorForProject?.owner.user ?? null),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
             const { id: projectId, owner } = sessionContext.coordinatorForProject;
-            const modelRouting = modelRoutingEnabled(owner);
+            const modelRouting = modelRoutingEnabled(owner.user);
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
@@ -8103,7 +8103,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, owner: { select: { preferences: true } } },
+            select: { id: true, owner: { select: { user: { select: { preferences: true } } } } },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -8191,7 +8191,7 @@ export class RunnerApiController {
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              modelRoutingEnabled(current.coordinatorForProject.owner),
+              modelRoutingEnabled(current.coordinatorForProject.owner.user),
             )
           : null;
       const acknowledgedCoordinatorContextKey =

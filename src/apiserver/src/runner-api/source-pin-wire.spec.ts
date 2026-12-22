@@ -54,7 +54,7 @@ function stubPrisma(options: { updated: number; after: Record<string, unknown> }
     // The real guard runs against this: the token is hashed and looked up, exactly as in production —
     // the runner of an account that is not disabled, and a self-managed one: no managed runner
     // mapping binds its credential.
-    runner: { findFirst: async () => ({ ...RUNNER, owner: { disabledAt: null } }) },
+    runner: { findFirst: async () => ({ ...RUNNER, owner: { user: { disabledAt: null } } }) },
     managedRunner: { findUnique: async () => null },
     session: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) =>

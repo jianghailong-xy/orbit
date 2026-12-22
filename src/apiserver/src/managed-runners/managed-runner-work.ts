@@ -29,7 +29,7 @@ export async function recordManagedDemand(
   now: Date,
 ): Promise<ManagedRunner | null> {
   const { count } = await prisma.managedRunner.updateMany({
-    where: { runnerId, desiredState: { not: 'DELETED' }, owner: { disabledAt: null } },
+    where: { runnerId, desiredState: { not: 'DELETED' }, owner: { user: { disabledAt: null } } },
     data: { demandRevision: { increment: 1 }, lastDemandAt: now, desiredState: 'RUNNING' },
   });
   return count === 0 ? null : prisma.managedRunner.findUnique({ where: { runnerId } });

@@ -111,7 +111,9 @@ test('every user creation path makes the PERSONAL account', { skip: !URL_, concu
     assert.equal(deleted.status, 200, deleted.text);
     assert.deepEqual(await counts(), all(2), 'the account and its membership go with the user');
 
-    const team = (data: object) => db.account.create({ data: { kind: 'TEAM', name: 'Team', slug: randomUUID(), plan: 'TEAM', seats: 3, ...data } });
+    const team = (data: object) => db.account.create({
+      data: { id: randomUUID(), kind: 'TEAM', name: 'Team', slug: randomUUID(), plan: 'TEAM', seats: 3, ...data },
+    });
     for (const wrong of [{ plan: 'PRO' }, { seats: 0 }, { kind: 'PERSONAL' }, { kind: 'PERSONAL', plan: 'FREE' }] as const) {
       await assert.rejects(team(wrong), /account_plan_chk/, JSON.stringify(wrong));
     }
