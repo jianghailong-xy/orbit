@@ -65,6 +65,28 @@ final class iOSTypographyShotsTests: XCTestCase {
         }
     }
 
+    /// An inline reference and an inline file keep room from a word they touch, and none beside a mark or a space (`LinkGap`).
+    func testRenderLinkGaps() throws {
+        let task = "orbit-task:34TqaiSUMbQfgTGgyTuNK"
+        for scheme in [ColorScheme.light, .dark] {
+            try render("ios-link-gap-\(scheme == .dark ? "dark" : "light")", scheme: scheme) {
+                MarkdownView(source: """
+                修复已合入[存储驱动](\(task))仍然显示。
+
+                修复已完成，[存储驱动](\(task))。
+
+                改了[LoginPage.tsx](src/pages/LoginPage.tsx)里的跳转。
+
+                Merged; [Storage driver](\(task)) still runs.
+
+                这次失败已经处理好了，这个[放开池 slug 的写入口任务](\(task))在重启后已经跑起来了。
+                """)
+                .font(.orbitProse)
+                .foregroundStyle(Color.transcriptInk)
+            }
+        }
+    }
+
     private func render<V: View>(_ name: String, scheme: ColorScheme, @ViewBuilder content: () -> V) throws {
         let width: CGFloat = 393
         let root = content()
