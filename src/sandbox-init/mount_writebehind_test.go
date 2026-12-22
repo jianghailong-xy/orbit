@@ -217,6 +217,7 @@ func TestMountW3RunnerRefusalSurfacedAtFsyncAndClose(t *testing.T) {
 
 func TestMountW3LinkCutReattachAndUnappliedPersistence(t *testing.T) {
 	r := newRig(t, testOpen())
+	r.autoStatfs.Store(true)
 	enableWB(t, r)
 
 	// Create 2 files; cut the link before runner acknowledges them; reattach and verify exact ID resend.
@@ -282,4 +283,57 @@ func TestMountW3LinkCutReattachAndUnappliedPersistence(t *testing.T) {
 		t.Fatalf("unexpected persisted lost entries: %+v", persisted)
 	}
 	_ = time.Second
+}
+
+// TestMountENOSPCAtCall: with write-behind, a create and a write that would not fit are refused at
+// the call with ENOSPC, before the journal answers them, when the runner's STATFS says the disk is at
+// its floor. The daemon reads STATFS by itself while the journal holds changes; and an ENOSPC from the
+// runner leaves no room until the next reading.
+func TestMountENOSPCAtCall(t *testing.T) {
+	create := func(name string) []byte {
+		return append(words32(unix.O_CREAT|unix.O_RDWR|unix.O_EXCL, 0644, 0, 0), []byte(name+"\x00")...)
+	}
+
+	// The runner's disk is at its floor: its STATFS, the room above the floor, reports no free blocks.
+	r := newRig(t, testOpen(), fixture("f", 2, unix.S_IFREG|0644, 0))
+	enableWB(t, r)
+	out := r.call(t, fCreate, 1, create("a"), 0) // no reading yet: written behind
+	aIno, aFH := native.Uint64(out), native.Uint64(out[128:])
+	qCr := r.req(t, opCreate)
+	// No process calls statfs: the daemon asks for it because the journal holds a change.
+	qSt := r.req(t, opStatfs)
+	r.reply(t, qSt, &replyBody{Statfs: &statfsBody{Blocks: 1 << 20, Bfree: 0, Files: 1 << 20, Ffree: 1 << 20, Namelen: 255}})
+	r.until(t, func() bool { return r.d.statfs != nil && !r.d.statfsAsked })
+
+	r.call(t, fCreate, 1, create("b"), unix.ENOSPC)
+	fIno := r.lookup(t, 1, "f")
+	fFH := r.openFile(t, fIno, unix.O_RDWR)
+	r.call(t, fWrite, fIno, rwBody(fFH, 0, 10, []byte("0123456789")), unix.ENOSPC)
+	r.call(t, fWrite, aIno, rwBody(aFH, 0, 10, []byte("0123456789")), unix.ENOSPC)
+	r.quiet(t) // refused at the call: nothing reached the runner
+	pe := fixture("a", 3, unix.S_IFREG|0644, 0)
+	r.reply(t, qCr, &replyBody{Attrs: &pe.Attrs, Gen: &pe.Gen})
+	r.call(t, fRelease, fIno, words64(fFH), 0)
+	r.call(t, fRelease, aIno, words64(aFH), 0)
+
+	// Room by the last reading, but the runner refuses a change with ENOSPC: until the next reading
+	// the daemon takes it that there is none.
+	r = newRig(t, testOpen())
+	enableWB(t, r)
+	stID := r.issue(t, fStatfs, 1, nil)
+	r.reply(t, r.req(t, opStatfs), &replyBody{Statfs: &statfsBody{Blocks: 1 << 22, Bfree: 1 << 21, Files: 1 << 20, Ffree: 1 << 20, Namelen: 255}})
+	r.answer(t, stID, 0)
+	r.call(t, fCreate, 1, create("a"), 0)
+	r.reply(t, r.req(t, opCreate), &replyBody{Errno: uint32(unix.ENOSPC)})
+	r.until(t, func() bool { return r.d.noSpace })
+	r.call(t, fCreate, 1, create("b"), unix.ENOSPC)
+
+	// A fresh reading with enough room clears the refusal and allows the create.
+	stID = r.issue(t, fStatfs, 1, nil)
+	r.reply(t, r.req(t, opStatfs), &replyBody{Statfs: &statfsBody{Bfree: 1 << 21, Ffree: 1 << 20}})
+	r.answer(t, stID, 0)
+	out = r.call(t, fCreate, 1, create("b"), 0)
+	pe = fixture("b", 2, unix.S_IFREG|0644, 0)
+	r.reply(t, r.req(t, opCreate), &replyBody{Attrs: &pe.Attrs, Gen: &pe.Gen})
+	r.call(t, fRelease, native.Uint64(out), words64(native.Uint64(out[128:])), 0)
 }

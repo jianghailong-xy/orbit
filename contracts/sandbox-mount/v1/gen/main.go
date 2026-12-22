@@ -166,6 +166,7 @@ const (
 const (
 	flagMore     = 0x01
 	flagPrefetch = 0x02
+	flagSent     = 0x04 // the reserved bytes hold the runner's send clock (README, amendment 2026-12-18)
 )
 
 var opNames = map[int]string{
@@ -185,6 +186,11 @@ var typeNames = map[int]string{
 }
 
 func msg(typ, op int, flags uint32, id, floor, seq uint64, body *buf) []byte {
+	return sentMsg(typ, op, flags, id, floor, seq, 0, body)
+}
+
+// sentMsg is msg with the reserved bytes given: the runner's send clock under SENT.
+func sentMsg(typ, op int, flags uint32, id, floor, seq uint64, sent int64, body *buf) []byte {
 	h := &buf{}
 	h.u8(uint8(typ))
 	h.u8(1) // version
@@ -193,7 +199,7 @@ func msg(typ, op int, flags uint32, id, floor, seq uint64, body *buf) []byte {
 	h.u64(id)
 	h.u64(floor)
 	h.u64(seq)
-	h.raw(make([]byte, 8)) // reserved
+	h.i64(sent) // reserved: zero, or the send clock under SENT
 	h.raw(body.b)
 	return h.b
 }
@@ -231,6 +237,7 @@ type headerVec struct {
 	ID    uint64   `json:"id"`
 	Floor uint64   `json:"floor"`
 	Seq   uint64   `json:"seq"`
+	Sent  int64    `json:"sent,omitempty"` // the send clock, under SENT
 }
 
 type expectVec struct {
@@ -309,6 +316,9 @@ func flagNames(flags uint32) []string {
 	}
 	if flags&flagPrefetch != 0 {
 		out = append(out, "PREFETCH")
+	}
+	if flags&flagSent != 0 {
+		out = append(out, "SENT")
 	}
 	return out
 }
@@ -876,6 +886,37 @@ func main() {
 	add("end-unmount", "END with reason unmount and its text (README §6.14).",
 		typeEnd, 0, 0, 0, 0, 0, b, nil)
 
+	// SENT (README, amendment 2026-12-18): the runner's send clock in the reserved bytes, on what its
+	// stream sends to a daemon that named send-clock.
+	addSent := func(name, note string, typ, op int, flags uint32, id, seq uint64, sent int64, body *buf, ex *expectVec) {
+		flags |= flagSent
+		wire := sentMsg(typ, op, flags, id, 0, seq, sent, body)
+		h := hdr(typ, op, flags, id, 0, seq)
+		h.Sent = sent
+		vf.Messages = append(vf.Messages, messageVec{Name: name, Note: note, Wire: wire, Header: h, Expect: ex})
+	}
+	b = &buf{}
+	b.u32(0) // errno
+	b.u16(1)
+	b.u8str("main.go")
+	b.u8(0) // served
+	b.gen(settledGen(0x801, 901, 1234))
+	b.u32(1234)
+	b.raw(payload)
+	addSent("reply-bulkread-sent", "REPLY BULKREAD chunk (MORE) with SENT: the reserved bytes hold the runner's send clock, nanoseconds on a monotonic clock of the runner's (README, amendment 2026-12-18).",
+		typeReply, opBulkread, flagMore, 8, 0, 86_400_123_456_789, b, nil)
+	b = &buf{}
+	b.i64(1700000600_000000000)
+	addSent("pong-sent", "PONG with SENT: the echoed PING clock in the body, the runner's send clock in the header.",
+		typePong, 0, 0, 0, 0, 86_400_223_456_789, b, nil)
+	b = &buf{}
+	b.u32(1)
+	b.path([]string{"pkg", "old.go"})
+	b.u8(3) // gone
+	b.u8(1)
+	addSent("change-sent", "CHANGE with SENT: its number in seq, the runner's send clock in the reserved bytes.",
+		typeChange, 0, 0, 0, 44, 86_400_323_456_789, b, nil)
+
 	// ---- protocol errors (README §8) ----
 	addErr := func(name, code string, wire []byte) {
 		vf.ProtocolErrors = append(vf.ProtocolErrors, errorVec{Name: name, Code: code, Wire: wire})
@@ -932,6 +973,16 @@ func main() {
 	b.u32(256<<10 + 1)
 	b.raw(make([]byte, 256<<10+1))
 	addErr("malformed-bulkwrite-file", "MALFORMED", msg(typeRequest, opBulkwrite, 0, 34, 34, 46, b))
+
+	// MALFORMED: SENT on a PING, a type only the daemon sends (amendment 2026-12-18).
+	b = &buf{}
+	b.i64(1700000600_000000000)
+	addErr("malformed-sent-on-ping", "MALFORMED", sentMsg(typePing, 0, flagSent, 0, 23, 46, 86_400_423_456_789, b))
+
+	// MALFORMED: nonzero reserved bytes without SENT.
+	b = &buf{}
+	b.i64(1700000600_000000000)
+	addErr("malformed-reserved", "MALFORMED", sentMsg(typePong, 0, 0, 0, 0, 0, 86_400_523_456_789, b))
 
 	// Id-table scenarios (README §8, plan §6.4.2).
 	scen := func(name, code string, floor, highest uint64, tableN int, incoming uint64, sameDigest bool) {
