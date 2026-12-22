@@ -178,7 +178,7 @@ class SessionRunStartTest {
         assertNull(SessionRunStart.card(session(status = "PENDING", error = error)))
         val died = SessionRunStart.card(session(error = "failed to start Antigravity: exit status 1"))!!
         assertEquals("The engine died before it could read your message", died.why)
-        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), died.actions.map { it.kind })
+        assertEquals(listOf(SessionRunStart.Kind.START_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), died.actions.map { it.kind })
     }
 
     @Test fun theTwoEnginesThatAlreadyHaveACardKeepIt() {
