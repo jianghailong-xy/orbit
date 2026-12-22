@@ -21,9 +21,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.cards.SettingChangedLine
@@ -32,10 +37,13 @@ import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.cards.SandboxDayUsage
 import io.orbitd.android.core.cards.SandboxEvent
+import io.orbitd.android.core.cards.SandboxOs
 import io.orbitd.android.core.cards.SandboxUsage
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.sandboxMachine
+import io.orbitd.android.ui.sandboxOsIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -215,6 +223,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+
+            // The types of sandbox this server runs; nothing from an apiserver that does not say.
+            val types = usage?.kinds.orEmpty().filter { SandboxOs.of(it) != null }
+            if (types.isNotEmpty()) SandboxTypes(types)
 
             // 1. Enable sandboxes
             SettingsGroup(null, footer = AccountSandboxes.ENABLE_DESCRIPTION) {
@@ -480,6 +492,65 @@ private fun SandboxDot(kind: AccountSandboxes.DotKind, modifier: Modifier = Modi
     Box(modifier.size(8.dp).clip(CircleShape).background(color))
 }
 
+/** The types of sandbox on offer, one tile each (docs/mocks/sandbox-os-label): information, not buttons. */
+@Composable
+private fun SandboxTypes(kinds: List<String>) {
+    Text(
+        AccountSandboxes.SANDBOX_TYPES_HEADER,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("sandbox-types"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (kind in kinds) {
+            val os = SandboxOs.of(kind) ?: continue
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 6.dp, vertical = 14.dp)
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("sandbox-type:$kind"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(painterResource(sandboxOsIcon(kind)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(os.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                Text(os.use, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** The sandbox's system as its logo, with its state on the corner. */
+@Composable
+private fun SandboxOsMark(row: AccountSandbox) {
+    Box(Modifier.padding(top = 2.dp).testTag("sandbox-os:${row.kind ?: "LINUX"}")) {
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(sandboxOsIcon(row.kind)), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
+        Box(
+            Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(2.dp),
+        ) { SandboxDot(AccountSandboxes.dotKind(row.state)) }
+    }
+}
+
+/** What it runs, then what it is doing: "Linux · orbit-sandbox · Running · 1h 50m left". A row with no purpose is headed
+ *  by the machine already, so its line leaves it out. */
+@Composable
+private fun factsLine(row: AccountSandbox, said: String) = buildAnnotatedString {
+    if (AccountSandboxes.purposeLine(row) != null) {
+        append(sandboxMachine(row.kind, AccountSandboxes.machineDetail(row), MaterialTheme.colorScheme.onSurface))
+        append(" · ")
+    }
+    if (row.state == "FAILED") withStyle(SpanStyle(color = Ink.red)) { append(said) } else append(said)
+}
+
 @Composable
 private fun ActiveSandboxRow(
     row: AccountSandbox,
@@ -497,10 +568,6 @@ private fun ActiveSandboxRow(
         row.state == "QUEUED" -> AccountSandboxes.queuedPlaceLine(row)
         row.state in AccountSandboxes.startingStates -> "${AccountSandboxes.stateLine(row)} · ${AccountSandboxes.sandboxSizeLine(row)}"
         else -> AccountSandboxes.stateLine(row)
-    }.let { said ->
-        // An Android or Windows machine with a purpose says what it is first (web BillRow): "Windows · win11-dev · Running".
-        val machine = AccountSandboxes.machineLabel(row)?.takeIf { AccountSandboxes.purposeLine(row) != null }
-        listOfNotNull(machine, said).joinToString(" · ")
     }
     val res = if (metered) AccountSandboxes.sandboxResourceStrip(row) else null
     Column(
@@ -508,7 +575,7 @@ private fun ActiveSandboxRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SandboxDot(AccountSandboxes.dotKind(row.state), Modifier.padding(top = 6.dp))
+            SandboxOsMark(row)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     AccountSandboxes.billName(row),
@@ -517,7 +584,7 @@ private fun ActiveSandboxRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stateText,
+                    factsLine(row, stateText),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -873,7 +940,7 @@ private fun HistorySandboxRow(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SandboxDot(AccountSandboxes.dotKind(row.state), Modifier.padding(top = 6.dp))
+            SandboxOsMark(row)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     AccountSandboxes.billName(row),
@@ -882,17 +949,8 @@ private fun HistorySandboxRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    statusLine,
+                    factsLine(row, statusLine),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (row.state == "FAILED") Ink.red else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // The image and disk for Linux; an Android or Windows machine's label, unless it is already the headline.
-                val machine = AccountSandboxes.machineLabel(row)
-                val described = if (machine != null) machine.takeIf { AccountSandboxes.purposeLine(row) != null }
-                    else AccountSandboxes.imageLine(row)
-                if (described != null) Text(
-                    described,
-                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HistoryStrip(row, now, Modifier.padding(top = 4.dp))
