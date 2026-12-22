@@ -226,6 +226,8 @@ test('a team: made, its people invited by email, and each role held to what it m
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: privateTask } })).visibility, 'PRIVATE');
     assert.equal((await change(admin, member, 'TEAM')).status, 403);
     ok(await change(member, member, 'TEAM'), 'member sets their own default');
+    const otherTeam = await newTeam(member, 'Another team for the same member');
+    assert.equal(ok(await api(inTeam(member, otherTeam), 'GET', '/api/account/visibility-default'), 'another team default').json.visibility, 'PRIVATE');
     const sharedTask = await create(member, 'shared default');
     const ownerPrivate = await create(owner, 'owner still private');
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedTask } })).visibility, 'TEAM');
@@ -244,10 +246,27 @@ test('a team: made, its people invited by email, and each role held to what it m
     assert.ok((await ids(owner, '?scope=team')).includes(privateTask));
     ok(await share(member, 'task', privateTask, 'PRIVATE'), 'make private');
     assert.ok(!(await ids(owner, '?scope=team')).includes(privateTask));
+    ok(await setRole(owner, member, 'VIEWER'), 'member becomes a viewer');
+    assert.ok((await ids(member)).includes(sharedTask), 'a viewer still sees their own shared task in Mine');
+    assert.ok(!(await ids(member)).includes(privateTask), 'a viewer cannot read their private task');
+    ok(await setRole(owner, member, 'MEMBER'), 'restore member role');
     const mine = ok(await api(member, 'GET', '/api/tasks/counts'), 'Mine counts').json;
     const teamPage = ok(await api(member, 'GET', '/api/tasks/page?scope=team'), 'Team page').json;
     assert.equal(teamPage.counts.total, mine.total);
     const project = idOf(await api(member, 'POST', '/api/projects', { title: 'Shared project', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }] }), 'project');
+    const projectList = ok(await api(owner, 'GET', '/api/projects?scope=team'), 'Team projects').json as Array<{ id: string }>;
+    assert.ok(projectList.some((row) => toUuid(row.id) === project));
+    const myProjects = ok(await api(owner, 'GET', '/api/projects'), 'Mine projects').json as Array<{ id: string }>;
+    assert.ok(!myProjects.some((row) => toUuid(row.id) === project));
+    const question = await db.projectOpenItem.create({ data: {
+      projectId: project, ownerId: teamId, kind: 'COORDINATOR_QUESTION', assignee: 'OWNER', assigneeReason: 'DEFAULT',
+      dedupeKey: 'CQ:visibility-test', title: 'A shared question', waitingSince: new Date(), assignedAt: new Date(),
+      payload: { question: 'Which option?', options: [], recommendedOption: null, blocksTaskIds: [], ifUnanswered: null },
+    } });
+    const open = async (who: CensusAccount, scope = '') =>
+      ok(await api(who, 'GET', `/api/projects/${project}/open-items${scope}`), 'open items').json.needsYou as Array<{ itemId: string }>;
+    assert.ok((await open(owner, '?scope=team')).some((row) => toUuid(row.itemId) === question.id));
+    assert.ok(!(await open(owner)).some((row) => toUuid(row.itemId) === question.id));
     const inside = idOf(await api(owner, 'POST', '/api/tasks', { ...newTask('owner task'), projectId: project }), 'project task');
     assert.equal((await share(member, 'project', project, 'PRIVATE')).status, 409);
     await db.task.update({ where: { id: inside }, data: { responsibleId: member.userId } });
@@ -287,6 +306,13 @@ test('a team: made, its people invited by email, and each role held to what it m
     const teamSessions = ok(await api(owner, 'GET', '/api/sessions?view=all&scope=team'), 'Team sessions').json as Array<{ id: string; visibility: string }>;
     assert.ok(teamSessions.some((row) => toUuid(row.id) === sharedSession && row.visibility === 'TEAM'));
     assert.ok(!teamSessions.some((row) => toUuid(row.id) === privateSession));
+    const privateCard = await db.ownerRequest.create({ data: { ownerId: teamId, askedBySessionId: privateSession, kind: 'MANUAL_STEP', title: 'Private card', why: 'private' } });
+    const sharedCard = await db.ownerRequest.create({ data: { ownerId: teamId, askedBySessionId: sharedSession, kind: 'MANUAL_STEP', title: 'Shared card', why: 'shared' } });
+    const teamCards = ok(await api(owner, 'GET', '/api/owner-requests?scope=team'), 'Team cards').json.requests as Array<{ id: string }>;
+    assert.ok(teamCards.some((row) => toUuid(row.id) === sharedCard.id));
+    assert.ok(!teamCards.some((row) => toUuid(row.id) === privateCard.id));
+    const mineCards = ok(await api(owner, 'GET', '/api/owner-requests'), 'Mine cards').json.requests as Array<{ id: string }>;
+    assert.ok(!mineCards.some((row) => toUuid(row.id) === sharedCard.id));
     const teamSchedules = ok(await api(owner, 'GET', '/api/schedules?scope=team'), 'Team schedules').json.schedules as Array<{ id: string; visibility: string }>;
     assert.ok(teamSchedules.some((row) => toUuid(row.id) === sharedSchedule && row.visibility === 'TEAM'));
     assert.ok(!teamSchedules.some((row) => toUuid(row.id) === privateSchedule));

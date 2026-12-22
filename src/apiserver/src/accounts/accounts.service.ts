@@ -76,7 +76,7 @@ export class AccountsService {
     });
     const views = await Promise.all(rows.map(async ({ role, account }) => ({
       ...viewOf(account, role),
-      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions({ ownerId: account.id, people: [userId], mine: account.id !== userId })).length,
+      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions({ ownerId: account.id, people: [userId], mine: account.id !== userId ? userId : undefined })).length,
     })));
     return views.sort((a, b) => Number(b.kind === 'PERSONAL') - Number(a.kind === 'PERSONAL') || a.name.localeCompare(b.name));
   }

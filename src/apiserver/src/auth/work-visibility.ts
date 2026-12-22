@@ -29,8 +29,9 @@ export interface WorkViewer {
    * for one who sees all of it, which is a person in their own account, and Orbit itself.
    */
   readonly people: readonly string[];
-  readonly mine?: boolean;
-  readonly listActor?: string;
+  readonly mine?: string;
+  /** The member’s Mine view for counts when displaying the Team list. */
+  readonly listMine?: WorkViewer;
 }
 
 /** Nobody in particular, who sees what the team shares and nothing else: a VIEWER, and a caller with no person. */
@@ -47,9 +48,8 @@ export function listViewerOf(user: Pick<AuthUser, 'ownerId' | 'actorId' | 'role'
     throw new BadRequestException('scope must be mine or team');
   }
   if (user.ownerId === user.actorId) return viewerOf(user);
-  return scope === 'team'
-    ? { ownerId: user.ownerId, people: [NOBODY], listActor: viewerOf(user).people[0] }
-    : { ...viewerOf(user), mine: true };
+  const mine = { ...viewerOf(user), mine: user.actorId };
+  return scope === 'team' ? { ownerId: user.ownerId, people: [NOBODY], listMine: mine } : mine;
 }
 
 export async function newWorkVisibility(
@@ -90,7 +90,7 @@ export async function everybodyIn(db: Pick<Prisma.TransactionClient, '$queryRaw'
 export const seesAll = (viewer: WorkViewer): boolean => !viewer.mine && viewer.people.every((person) => person === viewer.ownerId);
 
 /** The viewer as a key: two with the same key see the same work. */
-export const viewerKey = (viewer: WorkViewer): string => `${viewer.ownerId}:${[...viewer.people].sort().join(',')}${viewer.mine ? ':mine' : ''}${viewer.listActor ? ':' + viewer.listActor : ''}`;
+export const viewerKey = (viewer: WorkViewer): string => `${viewer.ownerId}:${[...viewer.people].sort().join(',')}${viewer.mine ? ':mine:' + viewer.mine : ''}${viewer.listMine ? ':' + viewerKey(viewer.listMine) : ''}`;
 
 // ── the rule in SQL ─────────────────────────────────────────────────────────────────────────────
 
@@ -188,7 +188,7 @@ export function visibleSql(reader: WorkReader, kind: WorkKind, alias: string): P
   if (seesAll(viewer)) return Prisma.sql`TRUE`;
   const visible = SQL_RULE[kind](viewer, alias);
   if (!viewer.mine) return visible;
-  return Prisma.sql`(${visible} AND ${theirWorkSql(alias, viewer.people[0])})`;
+  return Prisma.sql`(${visible} AND ${theirWorkSql(alias, viewer.mine)})`;
 }
 
 /** The whole rule, the account included: `WHERE ${seenSql(viewer, 'session', 's')} AND …`. */
@@ -295,7 +295,7 @@ export function visibleWhere<Kind extends WorkKind>(reader: WorkReader, kind: Ki
   const viewer = viewerFrom(reader);
   if (seesAll(viewer)) return {};
   const visible = WHERE_RULE[kind](viewer);
-  return viewer.mine ? { AND: [visible, theirWorkWhere(viewer.people[0])] } as WorkWhere[Kind] : visible;
+  return viewer.mine ? { AND: [visible, theirWorkWhere(viewer.mine)] } as WorkWhere[Kind] : visible;
 }
 
 /** `seenSql` as a Prisma `where`, to spread into one that has no AND of its own: `{ ...seenWhere(viewer, 'task'), status }`. */

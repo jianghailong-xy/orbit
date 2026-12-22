@@ -1,4 +1,4 @@
-import { type WorkReader } from '../auth/work-visibility';
+import { hiddenWork, type WorkReader } from '../auth/work-visibility';
 import { seenAmong } from '../auth/work-places';
 import { randomUUID } from 'node:crypto';
 
@@ -4281,6 +4281,13 @@ export class ProjectOpenItemService {
       },
     });
     if (!project) throw new NotFoundException('project not found');
+    if ((await hiddenWork(this.prisma, reader, [projectId])).size) {
+      return {
+        needsYou: [], withCoordinator: [], withWorkSession: [], startRequest: null, doneRequest: null,
+        recordAsDone: null, latestDoneRequestDecline: null, latestDoneRequestSuperseded: null, settled: [],
+        closedQuestions: [], mainBranch: null, signIns: [], accountWait: null, awaitingLandingCandidate: null,
+      };
+    }
     // A start request whose plan has moved is superseded before the items are read, so the owner is
     // never shown a card about a plan that is no longer there (`project-start-request.ts`).
     await this.guarded('supersedeStaleStartRequest', async () => {

@@ -8651,7 +8651,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     //
     // Opt-in rather than "skip when a cursor is set", because `counts` is a required field for
     // already-shipped native clients.
-    const badgeViewer = viewer.listActor ? { ownerId, people: [viewer.listActor], mine: true } : viewer;
+    const badgeViewer = viewer.listMine ?? viewer;
     const badgeWhere = { ...scopedWhere, ...seenWhere(badgeViewer, 'task') };
     const wantCounts = countsMode === undefined;
     const wantTotal = countsMode !== 'none';
@@ -8672,7 +8672,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // badge, so that case still needs its own count.
       // The full counts block already carries the Ready total. In `counts=total` mode it does not,
       // so Ready still needs its one authoritative count instead of falling back to page length.
-      !wantTotal || (runnableOnly && !search && wantCounts && !viewer.listActor)
+      !wantTotal || (runnableOnly && !search && wantCounts && !viewer.listMine)
         ? undefined
         : runnableOnly
           ? this.runnableTaskCount(viewer, scopedWhere, search)
