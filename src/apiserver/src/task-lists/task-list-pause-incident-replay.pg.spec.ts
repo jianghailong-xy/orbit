@@ -425,11 +425,17 @@ async function converge(
 // The owner scope: the lock the incident was queued behind, driven as a measurement.
 // ---------------------------------------------------------------------------------------------
 
+/** The owner graph mutex, as `lockOwnerTaskGraph` takes it. */
+async function lockOwnerScope(client: Client, ownerId: string): Promise<void> {
+  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR NO KEY UPDATE', [ownerId]);
+  await client.query('SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+}
+
 /**
  * A stream of same-owner requests, each bounded by `lock_timeout`.
  *
- * This is the incident's traffic reduced to what it was: `BEGIN; lock_timeout; SELECT … FOR UPDATE
- * user; COMMIT` is exactly the first thing every same-owner write does (rank 10, I1), so if the
+ * This is the incident's traffic reduced to what it was: `BEGIN; lock_timeout; the owner graph
+ * mutex; COMMIT` is exactly the first thing every same-owner write does (I1), so if the
  * projection ever held the owner scope for a sweep, this loop would be the requests that queued —
  * and each one would fail with 55P03 rather than wait for five minutes.
  */
@@ -447,7 +453,7 @@ function startOwnerScopeProbe(ownerId: string) {
         await client.query(`SELECT set_config('lock_timeout', $1, true)`, [
           `${PROBE_LIMIT_MS}ms`,
         ]);
-        await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+        await lockOwnerScope(client, ownerId);
         await client.query('COMMIT');
       } catch (e) {
         failures.push(e instanceof Error ? e.message : String(e));
@@ -473,7 +479,7 @@ async function acquireOwnerScope(ownerId: string, label: string): Promise<void> 
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL lock_timeout = '500ms'`);
-    await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+    await lockOwnerScope(client, ownerId);
     await client.query('COMMIT');
   } catch (e) {
     throw new Error(`${label}: the owner scope was not free: ${e instanceof Error ? e.message : e}`);
@@ -487,7 +493,7 @@ async function holdOwnerScope(ownerId: string): Promise<() => Promise<void>> {
   const client = new Client({ connectionString: URL! });
   await client.connect();
   await client.query('BEGIN');
-  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+  await lockOwnerScope(client, ownerId);
   return async () => {
     await client.query('ROLLBACK');
     await client.end();

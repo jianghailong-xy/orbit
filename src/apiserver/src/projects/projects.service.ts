@@ -2497,10 +2497,10 @@ export class ProjectsService {
       const createdResult = coordinator
         ? await withTransactionRetry(this.prisma, async (tx) => {
             // The Project INSERT below re-checks its owner/workspace foreign keys. Take those
-            // exact key-share locks before the Session row, preserving the global 10 → 15 → 30 →
+            // exact key-share locks before the Session row, preserving the global 12 → 15 → 30 →
             // 40 order instead of discovering a lower-ranked parent after promotion has started.
             await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-              SELECT "id" FROM "user"
+              SELECT "id" FROM "account"
                WHERE "id" = ${ownerId}::uuid
                FOR KEY SHARE`);
             const landing = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -4350,7 +4350,7 @@ export class ProjectsService {
    * session may move work across projects without the owner's answer (project_crossings), and this
    * move IS that answer, so there is no coordinator door to it.
    *
-   * Locks, in the canonical order: the owner row (rank 10, the task-graph mutex, which also covers the
+   * Locks, in the canonical order: the owner's rows (10 and 12, the task-graph mutex, which also covers the
    * new project's foreign key), both projects FOR NO KEY UPDATE sorted (40), the source's serving
    * tasks FOR UPDATE NOWAIT sorted (50, CRITERION_MOVE_BUSY rather than a wait), and then the rows
    * written under them. Every refusal is decided under those locks before the first write.

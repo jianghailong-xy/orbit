@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CreatorType } from '@prisma/client';
 import { TaskStatus } from '@orbit/shared';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { TaskListsService } from './task-lists.service';
 
 const OWNER_ID = '00000000-0000-7000-8000-000000000001';
@@ -104,8 +105,8 @@ test('deleting a list disarms its tasks before tearing down their runs', async (
     taskDependency: { findMany: async () => [] },
     user: { findMany: async () => [] },
     workspace: { findMany: async () => [] },
-    $queryRaw: async () => {
-      calls.push('lock:user');
+    $queryRaw: async (...args: unknown[]) => {
+      calls.push(`lock:${/FROM "(\w+)"/.exec(renderRawQuery(args).text)?.[1]}`);
       return [{ id: OWNER_ID }];
     },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prismaDouble),
@@ -132,6 +133,7 @@ test('deleting a list disarms its tasks before tearing down their runs', async (
   assert.deepEqual(calls, [
     'findSessions',
     'lock:user',
+    'lock:account',
     'disarm',
     'deleteList',
     'publish:task_changed:{"taskIds":[],"resync":true}',

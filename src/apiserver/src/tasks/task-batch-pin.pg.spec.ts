@@ -65,8 +65,8 @@ async function seed(client: Client): Promise<World> {
     list: randomUUID(),
   };
   await client.query('TRUNCATE "task", "project", "task_list", "user" CASCADE');
-  // The owner mutex every chunk takes is `SELECT id FROM "user" … FOR UPDATE`, and a project's
-  // owner is a foreign key, so both owners have to exist.
+  // The owner mutex every chunk takes locks the owner's rows, and a project's owner is a foreign
+  // key, so both owners have to exist.
   for (const id of [world.owner, world.other]) {
     await client.query(
       `INSERT INTO "user"("id","email","name","password_hash") VALUES ($1,$2,'pin fixture','x')`,

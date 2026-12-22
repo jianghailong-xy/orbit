@@ -94,9 +94,9 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  * left as it is for the next sweep.
  *
  * The transaction, in order:
- *  1. The `user` row FOR UPDATE (the owner graph mutex, rank 10, as the closure takes it), re-read under the
- *     lock: an account not closed, or closed too recently, is left as it is. Then its PERSONAL `account` row
- *     (rank 12), which the delete of step 5 takes.
+ *  1. The `user` row FOR UPDATE (rank 10, as the closure takes it), re-read under the lock: an account not
+ *     closed, or closed too recently, is left as it is. Then its PERSONAL `account` row (rank 12), which with the
+ *     first is the owner graph mutex, and which the delete of step 5 takes.
  *  2. `orbit.account_purge` set to the account for this transaction alone: the one door through which a
  *     verification finding may go (1951).
  *  3. The account's rows pre-locked in rank order (common/lock-order.ts): workspaces (15), workspace_machines (18),
@@ -105,12 +105,12 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *     The account has been disabled since it was closed, so its runners' credentials, tokens and links
  *     are already refused; deleting the runners below also revokes their link credentials, which cuts off
  *     a runner still connected to the link gateway.
- *  4. The deletes whose foreign keys do not cascade from `user`, children before parents: managed runners,
+ *  4. The deletes whose foreign keys do not cascade from `user` or `account`, children before parents: managed runners,
  *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
  *     merge receipts, attachments, Drive entries and versions and trash, agents, workspace_machines, workspaces,
  *     runners, enrollment tokens.
- *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE, and its
- *     PERSONAL `account` row through the trigger user_personal_account_delete (2342).
+ *  5. The `user` row, and through the trigger user_personal_account_delete (2342) its PERSONAL `account` row. Every
+ *     other row of the account goes with one of the two, through ON DELETE CASCADE.
  *  6. What has no foreign key to cascade through: the account's Activity rows (as actor, or named in a
  *     payload), its Open-list counters and project roll-up candidates (which the deletes' triggers wrote),
  *     the runner enrollments it approved, and PERSON_COLUMNS cleared where they still name it.
@@ -240,7 +240,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM project WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) p`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM task WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) t`;
 
-    // 4. What does not cascade from `user`, children first.
+    // 4. What does not cascade from `user` or `account`, children first.
     let rows = 0;
     rows += await tx.$executeRaw`DELETE FROM managed_runner WHERE owner_id = ${userId}::uuid`;
     rows += await deleteAccountSandboxRows(tx, userId);

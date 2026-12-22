@@ -187,7 +187,10 @@ export const COUNT_INCOMPLETE_PREREQUISITES = `
      AND prerequisite."owner_id" = $2::uuid
      AND prerequisite."status"::text <> 'DONE'`;
 
-/** `TasksService.addDependency`: rank 10, then the edge. Nothing else since 0132. */
+/**
+ * `TasksService.addDependency` as 0132 left it: rank 10, then the edge. The live mutex takes the owner's `account` row
+ * after this one since the owner keys check it (2344 to 2353; `lockOwnerTaskGraph`).
+ */
 export const LOCK_OWNER_GRAPH = 'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE';
 export const INSERT_EDGE = `
   INSERT INTO "task_dependency" ("id", "task_id", "depends_on_task_id")
