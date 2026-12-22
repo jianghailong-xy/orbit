@@ -80,6 +80,8 @@ final class TaskAccountHoldTests: XCTestCase {
     }
 
     func testRunElsewhereOpensModelRoutingAtTheSetting() {
+        XCTAssertEqual(TaskAccountHoldCopy.relaxSettingPlace?.page, .modelRouting)
+        XCTAssertEqual(TaskAccountHoldCopy.relaxSettingPlace?.key, "relaxBlockedPins")
         XCTAssertEqual(TaskAccountHoldCopy.relaxPinsURL(base: URL(string: "https://orbit.test")!).absoluteString,
                        "https://orbit.test/settings/providers/routing#relaxBlockedPins")
     }
@@ -97,7 +99,8 @@ final class TaskAccountHoldTests: XCTestCase {
         XCTAssertTrue(projects.contains("TaskAccountHoldCopy.showsOnRow(task.accountHold, signInHold: task.hold,"))
         let views = try source("OrbitApp/Sources/OrbitApp/Views/TaskAccountHoldViews.swift")
         XCTAssertTrue(views.contains(".font(.orbitRowNote)") && views.contains("app.openAccounts()"))
-        XCTAssertTrue(views.contains("TaskAccountHoldCopy.relaxPinsURL(base: base)"))
+        XCTAssertTrue(views.contains("TaskAccountHoldCopy.relaxSettingPlace"))
+        XCTAssertTrue(views.contains("app.openSettings(at: place)"))
         let line = views.components(separatedBy: "struct TaskAccountHoldNote")[0]
         XCTAssertFalse(line.contains("Capsule()"), "the row's line is no chip")
         XCTAssertEqual(views.components(separatedBy: "if hold.offersAccount {").count - 1, 2,

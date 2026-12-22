@@ -384,7 +384,8 @@ const noTaskMsg = "no taskId given and no current task in context (ORBIT_TASK_ID
 // orchestrationOffMsg carries the Settings row's link (docs/settings-from-conversation-design.md §6): turning the switch
 // on gives agents more reach, so only the owner can, and the agent links the row rather than describing where it is.
 const orchestrationOffMsg = "session orchestration is turned off for this account, and only the owner can turn it on: " +
-	"link the row in your reply, [Let sessions orchestrate](orbit-settings:enableOrchestration) " +
+	"put the row's link on its own line in your reply:\n" +
+	"[Let sessions orchestrate](orbit-settings:enableOrchestration)\n" +
 	"(Settings → Session orchestration; on a phone, Settings → Sessions → Session orchestration)"
 
 // How many tasks one task_create_batch call may create. Mirrors the server's
