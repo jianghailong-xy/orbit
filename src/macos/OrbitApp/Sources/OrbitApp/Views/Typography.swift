@@ -171,6 +171,8 @@ extension Font {
     /// A watch card's target kind tag (`.watch-target-kind`): 10 semibold.
     static var orbitTargetKind: Font { .system(size: OrbitTextScale.points(10), weight: .semibold) }
     static var orbitLabel: Font { .system(size: OrbitTextScale.points(12)) }
+    /// The quiet line at the foot of a question card's part (`.dag-approval-foot`): 11.5.
+    static var orbitCardFoot: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
     /// trailing chevron.
     static var orbitCardTitle: Font { .system(size: OrbitTextScale.points(15), weight: .semibold) }

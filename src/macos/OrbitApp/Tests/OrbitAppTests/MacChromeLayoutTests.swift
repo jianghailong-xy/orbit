@@ -5,6 +5,16 @@ import XCTest
 
 @MainActor
 final class MacChromeLayoutTests: XCTestCase {
+    /// The numbers here are the actual text size's: a Mac's saved ⌘+ / ⌘− size is set aside while they are checked.
+    override func setUp() async throws {
+        let saved = UserDefaults.standard.object(forKey: "orbitTextScale") as? Double
+        OrbitTextScale.shared.reset()
+        addTeardownBlock {
+            if let saved { UserDefaults.standard.set(saved, forKey: "orbitTextScale") }
+            else { UserDefaults.standard.removeObject(forKey: "orbitTextScale") }
+        }
+    }
+
     func testWindowBarControlsAndPanelHeadGeometry() {
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight / 2, MacChromeLayout.horizonCenterY)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight, MacChromeLayout.sidebarTopBarHeight)

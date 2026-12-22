@@ -504,7 +504,7 @@ function AskAnswer({ parsed, onOpenArticle }: { parsed: ReturnType<typeof parseA
     .filter((b): b is typeof b & { to: string } => !!b.to);
   return (
     <div className="help-ask-answer">
-      <div className="help-ask-answer-body">
+      <div className="help-ask-answer-body md">
         <Markdown remarkPlugins={[remarkGfm]} urlTransform={keepAskLinks} components={components}>
           {parsed.body}
         </Markdown>
