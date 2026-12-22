@@ -58,6 +58,7 @@ import {
 } from './sandbox-registry';
 import type { AndroidRefusal, KvmProfile, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
 import {
+  kvmSlotFree,
   noSmaller,
   queuedAheadNoLarger,
   quotaRefused,
@@ -1400,6 +1401,12 @@ export class SandboxLifecycle {
     }
   }
 
+  /** Whether the row's run Pod can be given what it needs of the KVM Node: always for Linux (`kvmSlotFree`, §16.11). */
+  private async hasSlot(row: ManagedSandbox): Promise<boolean> {
+    const config = row.kind === 'WINDOWS' ? this.sandbox.windows : row.kind === 'ANDROID' ? this.sandbox.android : undefined;
+    return !config?.enabled || kvmSlotFree(this.kube, config, sandboxRunPodName(row.id));
+  }
+
   /**
    * QUEUED, from the state the row is in, which it goes back to: its Pod's name and its reservation stay as they are,
    * and it has no deadline (S35). `cause` says why (§16.11); `lone` is the first of the cannot-fit rule's two refusals,
@@ -1582,23 +1589,27 @@ export class SandboxLifecycle {
           if (await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
         } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
-        // The node's KVM slots are shared by Android and Windows: one refused by the scheduler holds back the other.
-        if (isEphemeralSandbox(row.kind) && waiting.kvm.length > 0) continue;
+        // The node's KVM slots are shared by Android and Windows: one that found none free holds back the other.
+        if (isEphemeralSandbox(row.kind) && waiting.kvm.length > 0) {
+          if (row.queueCause !== 'SCHEDULER') await this.transition(row, { queueCause: 'SCHEDULER', queueEmptyRefusedAt: null });
+          continue;
+        }
         if (waiting[room].some((earlier) => noSmaller(room, row, earlier))) continue;
         if (!(await this.renewPassLease())) break;
         pass.tried.push(row.id);
-        let given: 'room' | 'none' | 'place';
+        let given: 'room' | 'none' | 'place' | 'no-slot';
         try {
           given = await this.tryQueued(row);
         } catch (error) {
           this.log.error(`sandbox ${row.id}: asking for its room failed and is tried again on the next pass: ${(error as Error).message}`);
           given = 'none';
         }
-        if (given !== 'none') pass.moved.push(row.id);
+        if (given === 'room' || given === 'place') pass.moved.push(row.id);
         // One that was not given room is not passed by a later one that is no smaller; nor is one that went back to
         // RESOLVING, which holds its place and has not asked for its room yet; nor, in this pass, one the scheduler
         // refused before, which is presumed refused again once given its Pod: the scheduler answers 30 s later (§16.11).
-        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[isEphemeralSandbox(row.kind) && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
+        if (given === 'no-slot') waiting.kvm.push(row);
+        else if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[isEphemeralSandbox(row.kind) && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
       }
       return pass;
     } finally {
@@ -1608,19 +1619,20 @@ export class SandboxLifecycle {
   }
 
   /**
-   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room it was
-   * refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
+   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room or the slot it
+   * was refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
    */
   private async behindItsCanary(row: ManagedSandbox): Promise<void> {
-    if (row.queueCause === 'QUOTA') await this.transition(row, { queueCause: 'BEHIND' });
+    if (row.queueCause !== 'BEHIND') await this.transition(row, { queueCause: 'BEHIND' });
   }
 
   /**
    * Ask Kubernetes for the object a queued sandbox waits for, under the name its row expects (§16.3). `room`: it was
    * given, or was already there, and the row went back to the state it left. `place`: the row was queued at the call
    * and has nothing to ask for yet, so it went back to RESOLVING. `none`: refused, or not to be asked for yet.
+   * `no-slot`: an Android or Windows one, and no KVM slot is free, so no Pod was asked for.
    */
-  private async tryQueued(row: ManagedSandbox): Promise<'room' | 'none' | 'place'> {
+  private async tryQueued(row: ManagedSandbox): Promise<'room' | 'none' | 'place' | 'no-slot'> {
     const from = row.queuedFrom;
     if (from === 'RESOLVING' || from === null) return (await this.dequeue(row)) ? 'place' : 'none';
     if (from === 'PROVISIONING') {
@@ -1673,6 +1685,10 @@ export class SandboxLifecycle {
       }
     }
     if (!pod) {
+      if (!(await this.hasSlot(row))) {
+        if (row.queueCause !== 'SCHEDULER' || row.queueEmptyRefusedAt) await this.transition(row, { queueCause: 'SCHEDULER', queueEmptyRefusedAt: null });
+        return 'no-slot';
+      }
       try {
         pod = await this.kube.pods.create(expected);
       } catch (error) {
@@ -1838,12 +1854,17 @@ export class SandboxLifecycle {
 
   /**
    * Create a Pod the row expects; one already there is read back. Behind an earlier, no larger request queued for
-   * compute, the sandbox joins the queue without asking (the gate, §16.2); refused by the namespace's ResourceQuota,
-   * it joins it too (`refusedRoom`); refused otherwise, the refusal is what the state waits on.
+   * compute, the sandbox joins the queue without asking (the gate, §16.2); so does an Android or Windows one while no
+   * KVM slot is free (§16.11). Refused by the namespace's ResourceQuota, it joins it too (`refusedRoom`); refused
+   * otherwise, the refusal is what the state waits on.
    */
   private async createPod(row: ManagedSandbox, pod: Pod): Promise<Pod | null> {
     if (await this.gated(row, 'compute')) {
       await this.enqueue(row, { cause: 'BEHIND' });
+      return null;
+    }
+    if (!(await this.hasSlot(row))) {
+      if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: no KVM slot is free for its ${pod.metadata.name} Pod (${row.state}); it is queued for room`);
       return null;
     }
     try {
