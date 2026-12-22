@@ -55,8 +55,35 @@ export const CANDIDATE_FAILURE_CODES = [
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
 
-/** Maximum Smart Catch-Up child cycles before `TARGET_MOVED_EXHAUSTED` (§7.4, D3). */
-export const MAX_SMART_CATCH_UP_ATTEMPTS = 3;
+/**
+ * Smart Catch-Up cycles in a row that went wrong before the next move of the target fails the candidate
+ * `TARGET_MOVED_EXHAUSTED` (docs/design/parallel-landing-queue.md §3.5). A green cycle never counts:
+ * a busy branch moving under work that keeps passing is nobody's failure.
+ */
+export const MAX_NON_CLEAN_CATCH_UPS = 3;
+
+/** Smart Catch-Up generations one candidate may have in all, so a branch that never stops moving still ends. */
+export const MAX_TOTAL_CATCH_UP_LINEAGE = 25;
+
+/**
+ * The `non_clean_catch_up_count` of the candidate that follows `prior`: its Smart Catch-Up child when the target
+ * moved, or the new root cut once the author fixed it (W7). A catch-up is clean when it was ready to land again:
+ * the gate passed it, or handed the owner a judgment call the owner approved. A clean one ends the run; any other
+ * (a conflict, a failed check) adds to it. A root is no catch-up, so it only carries the run on.
+ */
+export function nextNonCleanCatchUpCount(prior: {
+  state: string;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+  catchUpFromId: string | null;
+  nonCleanCatchUpCount: number;
+}): number {
+  if (prior.catchUpFromId === null) return prior.nonCleanCatchUpCount;
+  const clean = (prior.state === 'LANDING' || prior.state === 'PULL_REQUEST')
+    && (prior.gateVerdict === 'PASS'
+      || (prior.gateVerdict === 'NEEDS_OWNER' && prior.needsOwnerReason === 'OWNER_JUDGMENT'));
+  return clean ? 0 : prior.nonCleanCatchUpCount + 1;
+}
 
 const RISK_LEVEL_RANK: Readonly<Record<string, number>> = {
   LOW: 0,

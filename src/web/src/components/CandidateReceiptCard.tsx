@@ -1334,7 +1334,7 @@ export function CandidateReceiptCard({
           <span className="candidate-compact-line">
             {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
               <span className="candidate-reused-badge" data-smart-catchup="true">
-                {`⚡ ${COPY.SMART_CATCH_UP} · ${Math.max(1, candidate.catchUpAttempt)} of 3`}
+                {`⚡ ${COPY.SMART_CATCH_UP} · cycle ${Math.max(1, candidate.catchUpAttempt)}`}
               </span>
             ) : null}
             {line}
@@ -1617,7 +1617,7 @@ export function CandidateReceiptCard({
       {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
         <div className="candidate-catchup-banner" data-smart-catchup="true">
           <strong>{`⚡ ${COPY.SMART_CATCH_UP}: `}</strong>
-          {`${branch} advanced during verification (catch-up ${Math.max(1, candidate.catchUpAttempt)} of 3). Rebased onto ${baseSha7 ?? 'new tip'}${treeSha7 ? ` on ${treeSha7}` : ''}${reusedSteps.length > 0 ? ` and reused ${reusedSteps.length} unchanged ${reusedSteps.length === 1 ? 'step' : 'steps'}` : ''} instead of restarting the full plan.`}
+          {`${branch} advanced during verification (catch-up ${Math.max(1, candidate.catchUpAttempt)}). Rebased onto ${baseSha7 ?? 'new tip'}${treeSha7 ? ` on ${treeSha7}` : ''}${reusedSteps.length > 0 ? ` and reused ${reusedSteps.length} unchanged ${reusedSteps.length === 1 ? 'step' : 'steps'}` : ''} instead of restarting the full plan.`}
         </div>
       ) : null}
 

@@ -9,6 +9,7 @@ import {
 import {
   candidateHoldingRef,
   candidatePrepareSerialKey,
+  nextNonCleanCatchUpCount,
 } from './landing-candidate';
 import { LIVE_CANDIDATE_STATES } from './in-flight-job-states';
 import { openCandidateLanding } from './landing-session';
@@ -974,6 +975,11 @@ export async function createNextCandidateGenerationAfterStageInTx(
         sourceTaskIds: true,
         sourceCommits: true,
         policyRevision: true,
+        state: true,
+        gateVerdict: true,
+        needsOwnerReason: true,
+        catchUpFromId: true,
+        nonCleanCatchUpCount: true,
       },
     }),
     tx.projectCodebase.findUnique({
@@ -1062,6 +1068,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
       state: 'PREPARING',
       catchUpFromId: null,
       catchUpAttempt: 0,
+      nonCleanCatchUpCount: nextNonCleanCatchUpCount(prior),
     },
     select: { id: true },
   });

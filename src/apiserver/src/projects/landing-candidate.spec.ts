@@ -11,6 +11,7 @@ import {
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isPolicySessionEnded,
+  nextNonCleanCatchUpCount,
   shellStepResultSummary,
 } from './landing-candidate';
 
@@ -20,6 +21,20 @@ test('a candidate reaches LANDING only through the queue, and only what may land
     .map(([from]) => from);
   assert.deepEqual(into('LANDING'), ['QUEUED_TO_LAND']);
   assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER']);
+});
+
+test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a clean one starts over', () => {
+  const root = { state: 'LANDING', gateVerdict: 'PASS', needsOwnerReason: null, catchUpFromId: null, nonCleanCatchUpCount: 0 };
+  const child = { ...root, catchUpFromId: 'parent', nonCleanCatchUpCount: 2 };
+  assert.equal(nextNonCleanCatchUpCount(root), 0);
+  assert.equal(nextNonCleanCatchUpCount(child), 0, 'passed again');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'PULL_REQUEST' }), 0);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT' }), 0,
+    'a judgment call the owner approved is clean');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION' }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'CONFLICT', gateVerdict: null }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'FAILED' }), 3, 'it passed, and failed to land');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, catchUpFromId: null }), 2, 'the author\'s fix is no catch-up: the run goes on');
 });
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {

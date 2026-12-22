@@ -30,7 +30,8 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { readSessionProjectMembership } from '../sessions/session-project-membership';
 import { SessionsService } from '../sessions/sessions.service';
 import {
-  MAX_SMART_CATCH_UP_ATTEMPTS,
+  MAX_NON_CLEAN_CATCH_UPS,
+  MAX_TOTAL_CATCH_UP_LINEAGE,
   assertLandTreePreconditions,
   assertValidCandidateTransition,
   candidateHoldingRef,
@@ -40,6 +41,7 @@ import {
   isLandingJ1Conflict,
   isTerminalCandidateState,
   landTreePreconditionFailure,
+  nextNonCleanCatchUpCount,
   ownerActionsFor,
   refuseLandingCandidateActingSession,
   shellStepResultSummary,
@@ -2422,13 +2424,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * Smart Catch-Up on `upstreamRef` move (docs/design/agent-first-landing.md §7.4, D3):
    *
    *   - When `LANDING` or `PULL_REQUEST` (J-T17) observes `upstreamRef` moved
-   *     (`oldBaseSha -> newBaseSha`) and `catchUpAttempt < 3`: atomically transitions the parent
+   *     (`oldBaseSha -> newBaseSha`): atomically transitions the parent
    *     candidate terminally to `SUPERSEDED` (releasing J1 immediately while keeping parent
    *     receipts 100% immutable) and in the same transaction creates a child
    *     `ProjectLandingCandidate` (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`)
    *     + `PREPARE_CANDIDATE` job. The child carries the parent's `queuedToLandAt`, so once it passes it
    *     goes ahead of every candidate queued while it caught up (docs/design/parallel-landing-queue.md §1.1).
-   *   - On cycle 4 (`catchUpAttempt == 3` moved again): transitions terminally to
+   *   - After `MAX_NON_CLEAN_CATCH_UPS` cycles in a row that did not come out clean, or
+   *     `MAX_TOTAL_CATCH_UP_LINEAGE` cycles in all: transitions terminally to
    *     `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item with full step
    *     receipts.
    */
@@ -2466,7 +2469,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         candidateRef: string | null;
         state: string;
         failureCode: string | null;
+        gateVerdict: string | null;
+        needsOwnerReason: string | null;
+        catchUpFromId: string | null;
         catchUpAttempt: number;
+        nonCleanCatchUpCount: number;
         queuedToLandAt: Date | null;
       }>>`
         SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
@@ -2474,7 +2481,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
                "upstream_ref" AS "upstreamRef", "source_task_ids" AS "sourceTaskIds",
                "source_commits" AS "sourceCommits", "base_sha" AS "baseSha",
                "candidate_ref" AS "candidateRef", "state", "failure_code" AS "failureCode",
-               "catch_up_attempt" AS "catchUpAttempt", "queued_to_land_at" AS "queuedToLandAt"
+               "gate_verdict" AS "gateVerdict", "needs_owner_reason" AS "needsOwnerReason",
+               "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt",
+               "non_clean_catch_up_count" AS "nonCleanCatchUpCount", "queued_to_land_at" AS "queuedToLandAt"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "owner_id" = ${input.ownerId}::uuid
@@ -2516,8 +2525,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         ? input.newBaseSha.trim().toLowerCase()
         : null;
 
-      // Cycle 4 (catchUpAttempt >= 3 moved again): terminal FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item.
-      if (parent.catchUpAttempt >= MAX_SMART_CATCH_UP_ATTEMPTS) {
+      // Out of cycles: terminal FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item.
+      const nonCleanCatchUpCount = nextNonCleanCatchUpCount(parent);
+      const spent = nonCleanCatchUpCount >= MAX_NON_CLEAN_CATCH_UPS
+        ? `${nonCleanCatchUpCount} Smart Catch-Up cycles in a row without a clean one`
+        : parent.catchUpAttempt >= MAX_TOTAL_CATCH_UP_LINEAGE
+          ? `${parent.catchUpAttempt} Smart Catch-Up cycles`
+          : null;
+      if (spent) {
         assertValidCandidateTransition(parent.state, 'FAILED');
         await tx.projectLandingCandidate.update({
           where: { id: parent.id },
@@ -2534,10 +2549,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           candidateId: parent.id,
           kind: 'INTEGRATION_ERROR',
           failureCode: 'TARGET_MOVED_EXHAUSTED',
-          title: `Landing candidate exhausted ${MAX_SMART_CATCH_UP_ATTEMPTS} Smart Catch-Up cycles (TARGET_MOVED_EXHAUSTED)`,
+          title: `Landing candidate exhausted ${spent} (TARGET_MOVED_EXHAUSTED)`,
           detail:
             input.reason
-            ?? `Upstream ${parent.upstreamRef} moved again (${oldSha ? oldSha.slice(0, 12) : 'unknown'} -> ${newSha ? newSha.slice(0, 12) : 'new tip'}) after ${parent.catchUpAttempt} Smart Catch-Up cycles.`,
+            ?? `Upstream ${parent.upstreamRef} moved again (${oldSha ? oldSha.slice(0, 12) : 'unknown'} -> ${newSha ? newSha.slice(0, 12) : 'new tip'}) after ${spent}.`,
           now,
         });
         return {
@@ -2554,8 +2569,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         };
       }
 
-      // Cycles 1..3 (catchUpAttempt < 3): atomically supersede parent (releasing J1 immediately,
-      // keeping parent receipts untouched) and create child candidate + PREPARE_CANDIDATE in one tx.
+      // Atomically supersede parent (releasing J1 immediately, keeping parent receipts untouched) and
+      // create child candidate + PREPARE_CANDIDATE in one tx.
       assertValidCandidateTransition(parent.state, 'SUPERSEDED');
       await tx.projectLandingCandidate.update({
         where: { id: parent.id },
@@ -2610,6 +2625,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           state: 'PREPARING',
           catchUpFromId: parent.id,
           catchUpAttempt: nextAttempt,
+          nonCleanCatchUpCount,
           queuedToLandAt: parent.queuedToLandAt,
         },
         select: { id: true },

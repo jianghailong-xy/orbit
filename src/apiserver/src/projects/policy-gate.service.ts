@@ -25,7 +25,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
-  MAX_SMART_CATCH_UP_ATTEMPTS,
+  MAX_TOTAL_CATCH_UP_LINEAGE,
   assertLandTreePreconditions,
   assertValidCandidateTransition,
   canInheritOwnerApprovalForCatchUp,
@@ -2660,7 +2660,7 @@ export class PolicyGateService {
   ): Promise<Set<string>> {
     const visited = new Set<string>();
     let cursor: string | null = catchUpFromId;
-    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
       if (visited.has(cursor)) break;
       const row: { id: string; catchUpFromId: string | null } | null =
         await tx.projectLandingCandidate.findFirst({
@@ -2736,7 +2736,7 @@ export class PolicyGateService {
     const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
     const seen = new Set<string>();
     let cursor: string | null = catchUpFromId;
-    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
       if (seen.has(cursor)) break;
       seen.add(cursor);
       const row: {
@@ -2806,7 +2806,7 @@ export class PolicyGateService {
     if (input.catchUpFromId && input.catchUpAttempt > 0) {
       const seen = new Set<string>();
       let cursor: string | null = input.catchUpFromId;
-      for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+      for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
         if (seen.has(cursor)) break;
         seen.add(cursor);
         const row: {
@@ -3043,7 +3043,7 @@ export class PolicyGateService {
       catchUp = {
         catchUpFromId: input.catchUpFromId,
         catchUpAttempt: input.catchUpAttempt,
-        maxCatchUpAttempts: MAX_SMART_CATCH_UP_ATTEMPTS,
+        maxCatchUpAttempts: MAX_TOTAL_CATCH_UP_LINEAGE,
         parentBaseSha,
         newBaseSha: input.newBaseSha,
         parentRiskLevel,
