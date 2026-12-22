@@ -160,6 +160,50 @@ public struct TranscriptState: Equatable, Sendable, Codable {
         return false
     }
 
+    /// Whether the latest settled user message in this window has already seen a `turn_end` after it
+    /// (covering pre-inbox reaped follow-up turns even when no `.error`/`.authError`/`.autoRetry`
+    /// transcript row was emitted).
+    public var latestUserTurnEnded: Bool {
+        var idx = items.count - 1
+        while idx >= 0 {
+            if case .user(let b) = items[idx], !b.pending,
+               !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !b.attachments.isEmpty {
+                let seq = b.opensTurn?.seq ?? b.seq
+                return seq.map { s in turnEnds.contains { $0.seq > s } } ?? false
+            }
+            idx -= 1
+        }
+        guard let lastEnd = turnEnds.last?.seq else { return false }
+        if lastEnd >= maxSeq { return true }
+        guard let last = items.last else { return false }
+        switch last {
+        case .error, .authError, .autoRetry: return true
+        default: return false
+        }
+    }
+
+    /// Whether an unsettled failure/repair card already sits after the latest user message in this
+    /// transcript window (so the composer band must not stack a duplicate card underneath it).
+    public var hasOpenFailureCard: Bool {
+        for item in items.reversed() {
+            switch item {
+            case .user:
+                return false
+            case .authError:
+                return true
+            case .autoRetry(let notice):
+                if !notice.stale { return true }
+            case .error(_, let message, _):
+                if DshRuntime.repair(message) != nil || EngineAuth.antigravityRepair(message) != nil {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.
