@@ -979,24 +979,14 @@ public enum ProjectDone {
     public static func date(_ iso: String?, timeZone: TimeZone = .current,
                             l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        guard l10n.language == .en else { return l10n.formatDate(date, template: "MMMd", timeZone: timeZone) }
-        return formatter("MMM d", timeZone).string(from: date)
+        return l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
     }
 
     /// `formatDoneDateTime` — "Oct 1, 01:40".
     public static func dateTime(_ iso: String?, timeZone: TimeZone = .current,
                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        guard l10n.language == .en else { return l10n.formatDate(date, template: "MMMdHHmm", timeZone: timeZone) }
-        return formatter("MMM d, HH:mm", timeZone).string(from: date)
-    }
-
-    private static func formatter(_ format: String, _ timeZone: TimeZone) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = format
-        return f
+        return "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(l10n.formatDate(date, template: "Hm", timeZone: timeZone))"
     }
 
     // MARK: the owner card

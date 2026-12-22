@@ -374,6 +374,7 @@ export const messages: Messages = {
   "common.sharedWithMeMinutes": [["arg","count"],["text","m"]],
   "common.sharedWithMeHours": [["arg","count"],["text","h"]],
   "common.sharedWithMeDays": [["arg","count"],["text","d"]],
+  "common.openInSafari": [["text","Open in Safari"]],
   "settings.title": [["text","Settings"]],
   "settings.backToOrbit": [["text","Back to Orbit"]],
   "settings.searchSettings": [["text","Search settings"]],

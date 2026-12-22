@@ -193,7 +193,7 @@ public enum SessionHeader {
             if let evaluated = watching.lastEvaluated(now: now) { parts.append(evaluated) }
             return parts.joined(separator: " · ")
         }
-        if let ts = s.lastTurnAt ?? s.createdAt, let rel = RelativeTime.format(ts, now: now) {
+        if let ts = s.lastTurnAt ?? s.createdAt, let rel = RelativeTime.format(ts, now: now).map(l10n.agoWords) {
             return "\(head) · \(rel)"
         }
         return head

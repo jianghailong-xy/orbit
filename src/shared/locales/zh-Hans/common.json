@@ -372,5 +372,6 @@
   "sharedWithMeNow": "刚刚",
   "sharedWithMeMinutes": "{count}分钟",
   "sharedWithMeHours": "{count}小时",
-  "sharedWithMeDays": "{count}天"
+  "sharedWithMeDays": "{count}天",
+  "openInSafari": "在 Safari 中打开"
 }

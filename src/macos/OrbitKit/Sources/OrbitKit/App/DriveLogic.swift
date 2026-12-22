@@ -91,16 +91,8 @@ public enum DriveLogic {
         RelativeTime.parse(iso)
     }
 
-    private static func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
-        RelativeTime.formatDate(date, format: pattern, locale: "en_US_POSIX",
-                                calendar: calendar, timeZone: calendar.timeZone)
-    }
-
     private static func formatDay(_ date: Date, sameYear: Bool, calendar: Calendar, l10n: OrbitL10n) -> String {
-        if l10n.language == .en {
-            return format(date, sameYear ? "MMM d" : "MMM d, yyyy", calendar)
-        }
-        return l10n.formatDate(date, template: sameYear ? "MMMd" : "yMMMd", timeZone: calendar.timeZone)
+        l10n.formatDate(date, template: sameYear ? "MMMd" : "yMMMd", timeZone: calendar.timeZone)
     }
 
     private enum Day { case today, yesterday, thisYear, earlier }
@@ -117,7 +109,7 @@ public enum DriveLogic {
     public static func formatWhen(_ iso: String, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return format(at, "HH:mm", calendar)
+        case .today: return l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone)
         case .yesterday: return l10n.t(OrbitL10n.Drive.yesterday)
         case .thisYear: return formatDay(at, sameYear: true, calendar: calendar, l10n: l10n)
         case .earlier: return formatDay(at, sameYear: false, calendar: calendar, l10n: l10n)
@@ -129,8 +121,8 @@ public enum DriveLogic {
     public static func formatWhenLong(_ iso: String, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let at = date(iso) else { return "" }
         switch day(at, now: now, calendar: calendar) {
-        case .today: return l10n.t(OrbitL10n.Drive.todayAt, ["time": .text(format(at, "HH:mm", calendar))])
-        case .yesterday: return l10n.t(OrbitL10n.Drive.yesterdayAt, ["time": .text(format(at, "HH:mm", calendar))])
+        case .today: return l10n.t(OrbitL10n.Drive.todayAt, ["time": .text(l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone))])
+        case .yesterday: return l10n.t(OrbitL10n.Drive.yesterdayAt, ["time": .text(l10n.formatDate(at, template: "Hm", timeZone: calendar.timeZone))])
         case .thisYear: return formatDay(at, sameYear: true, calendar: calendar, l10n: l10n)
         case .earlier: return formatDay(at, sameYear: false, calendar: calendar, l10n: l10n)
         }
@@ -676,12 +668,11 @@ public enum DriveLogic {
         var parts: [String] = []
         if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
             let whenText: String
+            let time = l10n.formatDate(asOf, template: "Hm", timeZone: calendar.timeZone)
             if calendar.isDate(asOf, inSameDayAs: now) {
-                whenText = format(asOf, "HH:mm", calendar)
-            } else if l10n.language == .en {
-                whenText = format(asOf, "MMM d, HH:mm", calendar)
+                whenText = time
             } else {
-                whenText = "\(l10n.formatDate(asOf, template: "MMMd", timeZone: calendar.timeZone)), \(format(asOf, "HH:mm", calendar))"
+                whenText = "\(l10n.formatDate(asOf, template: "MMMd", timeZone: calendar.timeZone)), \(time)"
             }
             parts.append(l10n.t(OrbitL10n.Settings.storageAsOf, ["when": .text(whenText)]))
         }
@@ -933,7 +924,7 @@ public enum DriveLogic {
     public static func syncDetailsTitle(_ sync: DriveSync) -> String { "\(sync.sourceName)/ → \(sync.destPath)" }
 
     public static func syncDetailsSummary(_ sync: DriveSync, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let at = format(date(sync.endedAt ?? sync.updatedAt) ?? now, "HH:mm", calendar)
+        let at = l10n.formatDate(date(sync.endedAt ?? sync.updatedAt) ?? now, template: "Hm", timeZone: calendar.timeZone)
         var text: String
         if let session = sync.session {
             text = l10n.t(OrbitL10n.Drive.syncDetailsFromSession, [

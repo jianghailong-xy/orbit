@@ -107,18 +107,8 @@ public enum SharePanelCopy {
     }
 
     public static func shortDate(_ iso: String, l10n: OrbitL10n) -> String? {
-        RelativeTime.parse(iso).map { date in
-            if l10n.language == .en { return monthDayEn.string(from: date) }
-            return l10n.formatDate(date, template: "MMMd")
-        }
+        RelativeTime.parse(iso).map { l10n.formatDate($0, template: "MMMd") }
     }
-
-    private static let monthDayEn: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
-        return f
-    }()
 }
 
 /// Expires: Never (the default) or a number of days from now; expiring ends the link.

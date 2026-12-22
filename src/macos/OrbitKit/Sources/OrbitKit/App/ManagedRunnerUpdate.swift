@@ -39,11 +39,7 @@ public enum ManagedRunnerUpdateLogic {
     /// `Nov 16` (zh-Hans `11月16日`): the catalog's month-day pattern.
     private static func dayLabel(_ iso: String?, timeZone: TimeZone, l10n: OrbitL10n) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = l10n.t(OrbitL10n.Settings.machineSetupDateSameYearPattern)
-        return formatter.string(from: date)
+        return l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
     }
 
     /// The version line: `Build 95884b1 · Nov 16`, or `Build 95884b1` when no build date is known.

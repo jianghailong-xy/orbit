@@ -74,9 +74,9 @@ public enum ShareCopy {
     public static func sessionSubtitle(_ row: RecentSessionsSnapshot.Row, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let iso = { ISO8601DateFormatter().string(from: $0) }
         if let sent = row.ownerLastSentAt {
-            return RelativeTime.format(iso(sent), now: now).map { l10n.t(OrbitL10n.Common.shareYouSentAgo, ["ago": .text($0)]) }
+            return RelativeTime.format(iso(sent), now: now).map { l10n.t(OrbitL10n.Common.shareYouSentAgo, ["ago": .text(l10n.agoWords($0))]) }
         }
-        return RelativeTime.format(iso(row.updatedAt), now: now).map { l10n.t(OrbitL10n.Common.shareActiveAgo, ["ago": .text($0)]) }
+        return RelativeTime.format(iso(row.updatedAt), now: now).map { l10n.t(OrbitL10n.Common.shareActiveAgo, ["ago": .text(l10n.agoWords($0))]) }
     }
 
     /// The search field over the workspace list.

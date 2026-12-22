@@ -373,10 +373,11 @@ extension OrbitL10n {
         public static let sharedWithMeMinutes = "common.sharedWithMeMinutes"
         public static let sharedWithMeHours = "common.sharedWithMeHours"
         public static let sharedWithMeDays = "common.sharedWithMeDays"
+        public static let openInSafari = "common.openInSafari"
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 372)
+        var m = [String: [Node]](minimumCapacity: 373)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -766,10 +767,11 @@ extension OrbitL10n {
         m["common.sharedWithMeMinutes"] = [.arg("count"), .text("m")]
         m["common.sharedWithMeHours"] = [.arg("count"), .text("h")]
         m["common.sharedWithMeDays"] = [.arg("count"), .text("d")]
+        m["common.openInSafari"] = [.text("Open in Safari")]
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 372)
+        var m = [String: [Node]](minimumCapacity: 373)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1159,5 +1161,6 @@ extension OrbitL10n {
         m["common.sharedWithMeMinutes"] = [.arg("count"), .text("分钟")]
         m["common.sharedWithMeHours"] = [.arg("count"), .text("小时")]
         m["common.sharedWithMeDays"] = [.arg("count"), .text("天")]
+        m["common.openInSafari"] = [.text("在 Safari 中打开")]
     }
 }

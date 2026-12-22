@@ -451,21 +451,13 @@ public enum WikiModeLogic {
 
     private static func formattedDate(_ iso: String, timeZone: TimeZone, l10n: OrbitL10n, template: String) -> String? {
         guard let date = RelativeTime.parse(iso) else { return nil }
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = timeZone
-        f.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US")
-        f.setLocalizedDateFormatFromTemplate(template)
-        return f.string(from: date)
+        return l10n.formatDate(date, template: template, timeZone: timeZone)
     }
 
     /// `Sep 27` (`wikiMonthDay`).
     public static func monthDay(_ iso: String, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let parts = components(iso, timeZone: timeZone), let month = parts.month, let day = parts.day else { return nil }
-        if l10n.language == .zhHans {
-            return formattedDate(iso, timeZone: timeZone, l10n: l10n, template: "MMMd") ?? "\(month)/\(day)"
-        }
-        return "\(months[month - 1]) \(day)"
+        return formattedDate(iso, timeZone: timeZone, l10n: l10n, template: "MMMd") ?? "\(month)/\(day)"
     }
 
     /// `Nov 7, 2026`: a day in Trash (`trashDate`), formatted for `l10n.language` in the reader's time zone.

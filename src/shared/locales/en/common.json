@@ -372,5 +372,6 @@
   "sharedWithMeNow": "now",
   "sharedWithMeMinutes": "{count}m",
   "sharedWithMeHours": "{count}h",
-  "sharedWithMeDays": "{count}d"
+  "sharedWithMeDays": "{count}d",
+  "openInSafari": "Open in Safari"
 }

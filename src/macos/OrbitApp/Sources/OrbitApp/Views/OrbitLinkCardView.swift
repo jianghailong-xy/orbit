@@ -306,8 +306,8 @@ struct OrbitLinkCardView: View {
 
     @ViewBuilder private var menu: some View {
         if let url = cards?.pageURL(for: ref) {
-            Button("Open in Safari") { app?.openExternal(url) }
-            Button("Copy link") { PlatformPasteboard.copyString(url.absoluteString) }
+            Button(l10n.t(OrbitL10n.Common.openInSafari)) { app?.openExternal(url) }
+            Button(l10n.t(OrbitL10n.Common.sharedWithMeCopyLink)) { PlatformPasteboard.copyString(url.absoluteString) }
         }
     }
 

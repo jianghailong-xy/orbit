@@ -222,21 +222,13 @@ enum SecretsWords {
     static func date(_ iso: String) -> Date? { RelativeTime.parse(iso) }
 
     private static func formatDay(_ date: Date, l10n: OrbitL10n) -> String {
-        if l10n.language == .en { return dayEn.string(from: date) }
-        return l10n.formatDate(date, template: "MMMd")
+        l10n.formatDate(date, template: "MMMd")
     }
 
     private static let time: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm"
-        return f
-    }()
-
-    private static let dayEn: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
         return f
     }()
 }

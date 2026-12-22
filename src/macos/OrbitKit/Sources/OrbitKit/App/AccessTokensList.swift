@@ -259,20 +259,10 @@ public enum AccessTokensList {
     }
 
     public static func fullDate(_ iso: String, l10n: OrbitL10n) -> String? {
-        RelativeTime.parse(iso).map { date in
-            if l10n.language == .en { return dayEn.string(from: date) }
-            return l10n.formatDate(date, template: "yMMMd")
-        }
+        RelativeTime.parse(iso).map { l10n.formatDate($0, template: "yMMMd") }
     }
 
     private static func sameSet(_ scopes: [String], _ of: [String]) -> Bool {
         scopes.count == of.count && of.allSatisfy(scopes.contains)
     }
-
-    private static let dayEn: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d, yyyy"
-        return f
-    }()
 }

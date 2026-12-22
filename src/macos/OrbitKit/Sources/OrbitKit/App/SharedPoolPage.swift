@@ -271,11 +271,7 @@ public enum SharedPoolPage {
     /// which a weekday would not say. Nil for an unreadable time.
     public static func capReset(_ iso: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = l10n.t(OrbitL10n.Settings.poolCapResetDatePattern)
-        return formatter.string(from: at)
+        return l10n.formatDate(at, template: "MMMd", timeZone: TimeZone(identifier: "UTC")!)
     }
 
     static func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {

@@ -385,12 +385,7 @@ public enum SessionSettingsPanel {
     /// `Sep 28, 20:00`.
     public static func created(_ iso: String?, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        if l10n.language != .en { return l10n.formatDate(date, template: "MMMdHHmm", timeZone: timeZone) }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "MMM d, HH:mm"
-        return f.string(from: date)
+        return "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(l10n.formatDate(date, template: "Hm", timeZone: timeZone))"
     }
 
     /// An ID's tail, as the board shows it: `…ac2e648c946c`.

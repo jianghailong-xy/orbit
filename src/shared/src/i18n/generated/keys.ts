@@ -375,6 +375,7 @@ export interface MessageParams {
   "common.sharedWithMeMinutes": { count: string };
   "common.sharedWithMeHours": { count: string };
   "common.sharedWithMeDays": { count: string };
+  "common.openInSafari": undefined;
   "settings.title": undefined;
   "settings.backToOrbit": undefined;
   "settings.searchSettings": undefined;
