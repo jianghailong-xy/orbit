@@ -225,9 +225,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val steerEvents = if (atTail) state.window.events else state.session?.transcript?.events.orEmpty()
     val unreadSteers = remember(steerEvents, listedTurns) { SteerDelivery.place(steerEvents, listedTurns).unread }
     val readable by rememberUpdatedState(!state.denied)
-    val attachmentMetadata by rememberUpdatedState(state.window.events.flatMap { event ->
-        (event.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-    }.associateBy { ObjectId.canonical(it.string("id").orEmpty()) })
+    val attachmentMetadata by rememberUpdatedState(
+        state.window.events.flatMap { event ->
+            (event.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        }.associateBy { ObjectId.canonical(it.string("id").orEmpty()) }
+    )
     // The sizes the loaded events state for its pictures, so each holds its final box while its bytes load.
     val imageSizes by rememberUpdatedState(remember(state.window.events) { ImageSizes.of(state.window.events) })
     // The session's pictures in transcript order: image attachments, inline/linked Markdown images, tool images, and live drafts.
@@ -239,12 +241,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             extraMarkdown = liveTranscript?.let { it.thinkingDrafts.values + it.textDrafts.values }.orEmpty(),
         )
     })
+    var preEchoAttachments by remember { mutableStateOf<Map<String?, Pair<String, String>>>(emptyMap()) }
     val resources = remember(handle, route.id) { ReaderResources(app.session, handle, route.id,
         available = { readable }, metadata = { source ->
-            attachmentMetadata[ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
+            val key = ObjectId.canonical(source.removePrefix("orbit-attachment:"))
+            attachmentMetadata[key]?.let {
                 (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                     (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
-            }
+            } ?: preEchoAttachments[key]
         }, images = { galleryImages }, imageCache = app.imageCache(handle),
         imageSize = { ImageSizes.lookup(imageSizes, it) }) }
     // The task cards the conversation's replies show, read in one batch and again behind each of the session's snapshot reads.
@@ -312,6 +316,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }?.queuedGate
     // Keep Free's hold has no foot-row tag: its card above the composer says it (DiskLowCard).
     val diskHeld = listRow?.let { it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedDiskLow.holds(it) } == true
+    // Its Cloud Runner's memory holds it: the warning card above the composer (MemoryLowCard).
+    val memoryLowHeld = state.session?.snapshot?.detail?.takeIf { listRow == null || "queuedReason" in it }?.let { d ->
+        d.text("lifecycleState") != "TRASH" &&
+            !ClaudeRegion.isRegionError(d.string("error")) &&
+            QueuedMemoryLow.holds(d)
+    } ?: (listRow?.let {
+        it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedMemoryLow.holds(it)
+    } == true)
     // Its paused account holds it: the card that says so, in place of a wait that reads like a ban (web `AccountPausedCard`).
     val accountPaused = listRow?.let { it.effectiveLifecycleState != "TRASH" && QueuedAccountPaused.holds(it) } == true
     val runnerUpdatingMachine = listRow?.let { data.machineName(it.workspace) }
@@ -886,6 +898,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     val engineFromKeys = snapshotDetail?.let(ProviderChoices::engineFromKeys) == true
     LaunchedEffect(dshFailure || engineFromKeys, console.runnerId) { if (dshFailure || engineFromKeys) console.reload() }
+    val liveDetail = snapshotDetail ?: sessionDetail
+    val signedOutFailure = SessionRunStart.isSignedOutError(liveDetail?.string("error"))
+    LaunchedEffect(signedOutFailure, console.runnerId) { if (signedOutFailure) console.reloadAuthContext() }
+    val runStartSignedIn = signedOutFailure &&
+        console.isSignInFailureResolved(null, liveDetail?.string("error").orEmpty(), signedInHere = false, resumeConfig = composerState.draft.resumeConfig)
     // A turn the runner refused for its Claude region: the card reads where the runner's connection came out and what else can run here
     // off the runner and the providers, and the composer's catalogue names a provider picked from it (docs/claude-region-check-contract.md).
     val regionError = ClaudeRegion.isRegionError(snapshotDetail?.string("error"))
@@ -916,17 +933,88 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // line) asks for the tail again; nothing else re-anchors the bottom of a list that shrank.
     val viewport = remember(model) { TranscriptViewport() }
     var repin by remember(model) { mutableIntStateOf(0) }
+    val openTranscriptRepair = remember(state.window.events, console.engine) {
+        hasOpenTranscriptRepairCard(state.window.events, console.engine)
+    }
+    val bandRepair = remember(liveDetail, console.detail, console.executesDsh, console.executesAntigravity, openTranscriptRepair) {
+        bandEngineRepair(liveDetail ?: console.detail, console.executesDsh, console.executesAntigravity, openTranscriptRepair)
+    }
+    val effectiveQueuedReason = liveDetail?.takeIf { "queuedReason" in it }?.text("queuedReason") ?: listRow?.queuedReason
+    val sessionRunStartCard = remember(liveDetail, console.runnerName, console.runnerVersion, console.region, console.engine, effectiveQueuedReason, runStartSignedIn, openTranscriptRepair) {
+        val d = liveDetail ?: return@remember null
+        val status = d.text("runStatus") ?: d.text("status")
+        val isQueued = status == "PENDING" || status == "QUEUED" || d.text("runState") == "QUEUED"
+        if (openTranscriptRepair && !isQueued) return@remember null
+        val runner = d.obj("assignedRunner")
+        val runnerName = console.runnerName ?: runner?.let {
+            RunnerPage.nameOf(d.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() }
+        }
+        val runnerVersion = console.runnerVersion ?: runner?.text("version")
+        SessionRunStart.card(
+            d, runnerName, runnerVersion, console.region,
+            engine = console.engine,
+            signedIn = runStartSignedIn,
+            queuedReason = effectiveQueuedReason,
+            isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
+        )
+    }
+    val isTrashed = listRow?.effectiveLifecycleState == "TRASH" || liveDetail?.text("lifecycleState") == "TRASH"
+    val preEchoHasFailure = PreEchoUndelivered.hasFailure(
+        liveDetail,
+        hasSessionRunStartCard = sessionRunStartCard != null,
+        hasOpenTranscriptRepair = openTranscriptRepair,
+        hasBandRepairCard = bandRepair != null,
+    )
+    val preEchoShouldFetch = PreEchoUndelivered.shouldFetch(
+        atTail = atTail,
+        denied = state.denied,
+        trashed = isTrashed,
+        detail = liveDetail,
+        events = state.window.events,
+        hasSessionRunStartCard = sessionRunStartCard != null,
+        hasOpenTranscriptRepair = openTranscriptRepair,
+        hasBandRepairCard = bandRepair != null,
+    )
+    LaunchedEffect(
+        route.id, preEchoShouldFetch, preEchoHasFailure,
+        liveDetail?.text("status"), liveDetail?.text("error"),
+        state.window.events.lastOrNull()?.seq, state.session?.snapshotReads,
+    ) {
+        if (preEchoShouldFetch) console.loadRetryText(force = true, askedAfterSeq = PreEchoUndelivered.newestEchoSeq(state.window.events))
+        else if (!preEchoHasFailure && state.window.events.any { it.type == "user" }) console.clearServerRetryMessage()
+    }
+    val preEchoBubble = PreEchoUndelivered.shown(
+        atTail = atTail,
+        denied = state.denied,
+        trashed = isTrashed,
+        detail = liveDetail,
+        events = state.window.events,
+        listedTurns = listedTurns,
+        hasPendingOrSentBubble = pendingShown != null || sentShown != null,
+        hasSessionRunStartCard = sessionRunStartCard != null,
+        hasOpenTranscriptRepair = openTranscriptRepair,
+        hasBandRepairCard = bandRepair != null,
+        retry = console.serverRetryMessage,
+    )
+    // The failed message's own accepted head gives way to that bubble ([PreEchoUndelivered.shown]).
+    val acceptedShown = if (preEchoBubble != null) emptyList() else accepted
+    val preEchoAttachmentMap = remember(preEchoBubble) {
+        preEchoBubble?.attachments.orEmpty().associate {
+            ObjectId.canonical(it.id) to ((it.name ?: "Attachment") to (it.mime ?: "application/octet-stream"))
+        }
+    }
+    SideEffect { preEchoAttachments = preEchoAttachmentMap; console.showsUndelivered = preEchoBubble != null }
     val showWorkingIndicator = WorkingIndicatorLogic.shouldShow(
         atTail = state.window.newerAfter == null,
         denied = state.denied,
         regionHeld = ClaudeRegion.held(sessionDetail ?: JsonObject(emptyMap())),
-        queuedHeld = runnerUpdatingGate != null || cloneHeld != null || diskHeld,
+        queuedHeld = runnerUpdatingGate != null || cloneHeld != null || diskHeld || memoryLowHeld || accountPaused,
         pendingApprovals = !state.session?.snapshot?.approvals.isNullOrEmpty(),
         hasPendingSend = pendingShown != null,
         hasHeldTranslation = queued.any { it.translation?.held == true },
         sessionRunning = (sessionDetail)?.let(::resolvedRunState) == "RUNNING",
         hasSentBubble = sentShown != null,
-        hasAcceptedHead = accepted.isNotEmpty(),
+        hasAcceptedHead = acceptedShown.isNotEmpty(),
         hasStreamingDraft = !transcript?.thinkingDrafts.isNullOrEmpty() || !transcript?.textDrafts.isNullOrEmpty(),
         lastRowRunningTool = WorkingIndicatorLogic.isRunningToolRow(shownRows.lastOrNull()),
     )
@@ -937,7 +1025,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
     }
     LaunchedEffect(state.window.events, transcript?.textDrafts, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
-        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, showWorkingIndicator, recapCard) {
+        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, preEchoBubble, showWorkingIndicator, recapCard) {
         if (placed && follow && !dragging && state.window.newerAfter == null && !state.loading) {
             withFrameNanos { }
             // A reader who stopped following during that frame stays where they went: a card brought into view, a touch.
@@ -1275,14 +1363,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // So does the reader's own waiting message in the tray, whose row says it (docs/mocks/queued-card-runner-full ②).
                 val tailHeld = runnerUpdatingGate != null && live != null && (queued.any { it.heldByUpdate } || trayHeld)
                 // The accepted head, when there is one, is the reader's last message: the foot row goes under it (iOS c2cc655ac8).
-                val heldHead = if (runnerUpdatingGate == null || live == null || tailHeld) null else accepted.lastOrNull()
+                val heldHead = if (runnerUpdatingGate == null || live == null || tailHeld) null else acceptedShown.lastOrNull()
                 val heldSeq = if (runnerUpdatingGate == null || live == null || tailHeld || heldHead != null) null
                     else displayedRows.lastOrNull { it.event.type == "user" && it.steps.isEmpty() && it.exchanges.isEmpty() }?.event?.seq
                 // A turn started over its runner's limit says so under the message that opened it, while it runs (docs/mocks/queued-run-now ②):
                 // the accepted head until its echo lands, else the open turn's own message.
                 val overflow = listRow?.takeIf { live != null && it.effectiveLifecycleState != "TRASH" && it.effectiveRunState == RunState.RUNNING }
                     ?.let { RunningOverLimit.of(it.runningOverLimit) }
-                val overflowSeq = if (overflow == null || accepted.isNotEmpty()) null else openTurnUserSeq(state.window.events)
+                val overflowSeq = if (overflow == null || acceptedShown.isNotEmpty()) null else openTurnUserSeq(state.window.events)
                 val highlightSeq = state.highlightSeq
                 val findHighlightQuery = findState.activeHighlightQuery
                 val findCurrentSeq = findState.currentSeq
@@ -1404,6 +1492,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         } }
                     }
                     rowsStart[0] = itemIdx
+                    val preEchoAnchorIndex = if (preEchoBubble != null && displayedWindow.newerAfter == null) {
+                        PreEchoUndelivered.anchorRowIndex(displayedRows, displayedWindow.events)
+                    } else null
+                    val putBackPreEcho: (() -> Unit)? = if (preEchoBubble?.isReadersOwn == true && composerState.loaded) ({
+                        val files = preEchoBubble.attachments.map { att ->
+                            io.orbitd.android.composer.StagedAttachment(
+                                id = att.id,
+                                name = att.name ?: "Attachment",
+                                mime = att.mime ?: "application/octet-stream",
+                                remoteId = att.id,
+                            )
+                        }
+                        composer.putBack(preEchoBubble.shownPrompt, files = files)
+                        composerFocused = true; composeFocus++
+                    }) else null
                     itemsIndexed(displayedRows, key = { _, it -> it.key }, contentType = { _, it -> if (it.steps.isNotEmpty()) "steps" else it.event.type }) { index, row ->
                         val asked = ownerPlaced[index]
                         val crossings = crossingPlaced[index]
@@ -1413,6 +1516,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         val decisionThings = placedCards.after[index]
                         val mergeThings = placedMerges.after[index]
                         val doneHere = doneAfterIndex == index
+                        val preEchoHere = preEchoBubble?.takeIf { preEchoAnchorIndex == index }
                         // The turn's head row sits in its message's item, like the owner's requests, so no list index moves.
                         val head = turnHeads[row.event.seq]?.takeIf { row.event.type == "user" && row.steps.isEmpty() }
                         val held = runnerUpdatingGate?.takeIf { heldSeq != null && row.event.seq == heldSeq }
@@ -1432,9 +1536,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             }
                         }
                         Box(Modifier.padding(top = rowGap)) {
-                            if (asked == null && crossings == null && scheduleThings == null && modeChanges == null && chatThings == null &&
+                            if (preEchoHere == null && asked == null && crossings == null && scheduleThings == null && modeChanges == null && chatThings == null &&
                                 decisionThings == null && mergeThings == null && !doneHere) drawRow()
                             else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                preEchoHere?.let { PreEchoUndeliveredBubble(it, putBackPreEcho, openLink) }
                                 drawRow()
                                 modeChanges?.forEach { key(it.key) { PermissionModeLineView(it) } }
                                 chatThings?.forEach { key(it.key) { it.content() } }
@@ -1452,8 +1557,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     itemIdx += displayedRows.size
                     // Held by its runner's update with no message of the reader's to put the foot row under: the queued page's
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
-                    val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
-                    val cloneCard = cloneHeld != null && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
+                    val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && acceptedShown.isEmpty() }
+                    val cloneCard = cloneHeld != null && !QueuedClone.isFailed(cloneHeld) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && acceptedShown.isEmpty()
                     if (cloneCard) {
                         rowItem(key = "clone-wait") {
                             if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1486,9 +1591,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         itemIdx += textDrafts.size
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
                         // a person's turn — no dashes, no "Queued"; Cancel in its meta line until a runner has it.
-                        items(accepted, key = { "accepted:${it.turnId}" }) { head ->
+                        items(acceptedShown, key = { "accepted:${it.turnId}" }) { head ->
                             val gate = runnerUpdatingGate?.takeIf { heldHead != null && head.turnId == heldHead.turnId }
-                            val over = overflow?.takeIf { head.turnId == accepted.last().turnId }
+                            val over = overflow?.takeIf { head.turnId == acceptedShown.last().turnId }
                             Box(Modifier.padding(top = rowGap)) {
                                 if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) {
                                     val cancel = acceptedCancels[head.turnId]?.let { held ->
@@ -1506,7 +1611,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 }
                             }
                         }
-                        itemIdx += accepted.size
+                        itemIdx += acceptedShown.size
                     }
                     if (displayedWindow.newerAfter == null) {
                         // The reader's own message the server has not drawn yet (docs/mocks/composer-sending-bubble): taken, as the
@@ -1518,6 +1623,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 retry = if (ready && !state.denied) composer::retrySend else null,
                                 putBack = if (ready) composer::putBackUnsent else null, open = openLink)
                         } }
+                        if (preEchoAnchorIndex == null && preEchoBubble != null) {
+                            rowItem(key = "pre-echo-undelivered") { PreEchoUndeliveredBubble(preEchoBubble, putBackPreEcho, openLink) }
+                        }
                     }
                     // At the live tail, under everything the conversation said and above the cards that ask the owner something.
                     if (live != null && displayedRows.isNotEmpty()) recapCard?.let { card ->
@@ -1688,7 +1796,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                 }
                 // A08-5: a run that never started says why, first of the band's cards under the tray — and stays while a phone types.
-                Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, state.session?.snapshot?.detail, state.session?.fresh == true, console,
+                Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, liveDetail, state.session?.fresh == true, console,
                     chat = {
                         // The composer is handed a reply about this run, in place of whatever was in it (iOS `chatAboutRefusedRun`).
                         composer.edit(SessionRunStart.chatPrefix, SessionRunStart.chatPrefix.length, SessionRunStart.chatPrefix.length)
@@ -1697,22 +1805,30 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     sendAgain = { composer.retryFailed() },
                     openRunner = { runner -> open(OrbitRoute(Destination.RUNNER, runner)) },
                     // The region card's Move to another machine: the session's own Move…, as its menu opens it.
-                    move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } }) }
+                    move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } },
+                    queuedReason = effectiveQueuedReason,
+                    signedIn = runStartSignedIn,
+                    hasOpenTranscriptRepair = openTranscriptRepair,
+                    retryClone = workspaceOfSession?.let { workspace -> {
+                        ManagementGithub(io.orbitd.android.management.ManagementApi(app.session, handle, app.processScope)).retryClone(workspace)
+                        app.clones.hear(workspace, CloneHeard(CloneState.PENDING))
+                        app.realtime.refreshSession()
+                        worktree.loadDetail()
+                    } }) }
                 // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
                 if (diskHeld) DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // Its Cloud Runner's memory holds it: the wait card, matching Keep Free's warning row.
+                if (memoryLowHeld) MemoryLowCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard())
                 // Its paused account holds it: what happened, and the runner's accounts, where it can be resumed.
                 if (accountPaused) AccountPausedCard(console.runnerId?.let { runner -> { console.openRunner(runner, console.provider) } },
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                // A07-4: a session queued behind the runner's Antigravity gate says what to fix, above the composer (iOS
-                // `queuedAntigravityRepair`).
-                val queuedDetail = console.detail
-                val queued = (queuedDetail?.string("runStatus") ?: queuedDetail?.string("status")) == "PENDING"
-                // A07-5: and behind its DeepSeek Harness gate, first (iOS `queuedDshRepair`).
-                val queuedDsh = DshRuntime.repair(queuedDetail?.string("error"))?.takeIf { console.executesDsh && queued }
-                if (queuedDsh != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) { DshRepairCard(queuedDsh, console) }
-                else AntigravityRepair.of(queuedDetail?.string("error"))?.takeIf {
-                    console.executesAntigravity && queued
-                }?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) { AntigravityRepairCard(it, console) } }
+                // A07-4 / A07-5: a session PENDING or FAILED behind the runner's Antigravity or DeepSeek Harness gate says what to fix
+                // above the composer (closing the FAILED repair dead zone).
+                when (bandRepair) {
+                    is BandEngineRepair.Dsh -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) { DshRepairCard(bandRepair.repair, console) }
+                    is BandEngineRepair.Antigravity -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) { AntigravityRepairCard(bandRepair.repair, console) }
+                    null -> Unit
+                }
                 // What this session waits on, the tasks it created and its code output: folded to no height while a
                 // phone's composer holds the keyboard (iOS `TypingFold`), so an open list or a sheet comes back as it was.
                 Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) { SessionWatches(app, handle, route.id!!, open = open) }

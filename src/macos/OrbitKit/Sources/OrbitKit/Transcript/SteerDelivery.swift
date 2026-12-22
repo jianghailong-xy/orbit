@@ -158,7 +158,9 @@ public enum SteerDelivery {
     /// may have been acted on, and its words back in the box invite doing the work twice. Web
     /// parity: `Transcript.tsx`'s `UserBubble` puts back `failed` alone, `QueuedTurnMeta` any receipt.
     public static func offersPutBack(_ bubble: UserBubble) -> Bool {
-        (bubble.undelivered || bubble.receipt) && ComposerLogic.restorableText(of: bubble) != nil
+        guard bubble.undelivered || bubble.receipt else { return false }
+        if ComposerLogic.restorableText(of: bubble) != nil { return true }
+        return !bubble.attachments.isEmpty && isReadersOwn(bubble)
     }
 
     /// Why a message did not land, in the sender's words rather than the protocol's: what stopped
