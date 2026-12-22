@@ -92,6 +92,10 @@ public struct CreateApprovalPreview: Equatable, Sendable {
     /// The completion criterion the caller declared (`EXECUTABLE`, `OWNER_CONFIRMED`, …). Empty on
     /// a project, which states acceptance criteria instead of declaring how the work settles.
     public let criterion: String
+    /// What the caller wrote for a new project's coordinator. Empty on a task.
+    public let brief: String
+    /// Which session will coordinate the project. Empty on a task, and from a runner that does not say.
+    public let coordinatorLine: String
 
     /// The consequence lines, first and largest — the batch card's own, which is the point: one
     /// task is a batch of one and the two cards should say the same kind of thing first.
@@ -467,7 +471,27 @@ public extension Approvals {
             // and the body is not. Absent on an older runner, which costs the card its pill and
             // nothing else.
             preview: batchPreview(from: input),
-            criterion: input["completionCriterion"]?.stringValue ?? "")
+            criterion: input["completionCriterion"]?.stringValue ?? "",
+            brief: isProject ? input["brief"]?.stringValue ?? "" : "",
+            coordinatorLine: isProject ? coordinatorLine(input["coordinator"]) : "")
+    }
+
+    /// Who will coordinate a new project, in web's words (`createInput` in `ApprovalPanel.tsx`): this
+    /// session, or a new one the approval opens.
+    private static func coordinatorLine(_ coordinator: JSONValue?) -> String {
+        func text(_ value: JSONValue?) -> String { value?.stringValue ?? "" }
+        switch text(coordinator?["mode"]) {
+        case "bind":
+            return "This session becomes this project's coordinator."
+        case "new":
+            let current = text(coordinator?["currentProject"]?["title"])
+            let workspace = text(coordinator?["workspace"]?["name"])
+            return (current.isEmpty ? "" : "This session coordinates \(current) and stays with it. ")
+                + "Approving creates this project and opens a new coordinator session"
+                + (workspace.isEmpty ? "." : " in \(workspace).")
+        default:
+            return ""
+        }
     }
 
     /// The caption over the field the owner is agreeing to. The same two words web puts over it.

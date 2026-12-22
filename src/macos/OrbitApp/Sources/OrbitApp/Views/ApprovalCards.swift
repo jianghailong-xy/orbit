@@ -232,6 +232,8 @@ struct ToolApprovalCard: View {
     /// of the transcript.
     @State private var descriptionOpen = false
     @State private var criteriaOpen = false
+    /// A new project's brief, folded for the same reason its goal is.
+    @State private var briefOpen = false
     /// Orbit's own cards drawn in the owner's language flip back to what the agent wrote, whole card
     /// at once, from the foot under the body (`Approvals.orbitCardFoot`).
     @State private var showOriginal = false
@@ -335,16 +337,16 @@ struct ToolApprovalCard: View {
     /// across the last twenty single creates in this deployment — and the one field nobody decides
     /// from: you are agreeing to the task, not reading its prompt.
     @ViewBuilder
-    private func descriptionFold(_ create: CreateApprovalPreview) -> some View {
-        let text = create.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func proseFold(_ noun: String, _ prose: String, open: Binding<Bool>) -> some View {
+        let text = prose.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty {
-            DisclosureToggle(open: descriptionOpen,
-                             label: descriptionOpen
-                                 ? Approvals.createFoldHide(create.foldNoun)
-                                 : Approvals.createFold(create.foldNoun, text.count)) {
-                descriptionOpen.toggle()
+            DisclosureToggle(open: open.wrappedValue,
+                             label: open.wrappedValue
+                                 ? Approvals.createFoldHide(noun)
+                                 : Approvals.createFold(noun, text.count)) {
+                open.wrappedValue.toggle()
             }
-            if descriptionOpen {
+            if open.wrappedValue {
                 // Opened, it is the Markdown the runner actually sent: headings, lists, fenced
                 // commands — folded is a line, open is the document.
                 MarkdownView(source: text).font(.orbitProse)
@@ -548,6 +550,11 @@ struct ToolApprovalCard: View {
                     Text(create.detail).font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if !create.coordinatorLine.isEmpty {
+                    Text(create.coordinatorLine).font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                proseFold("brief", create.brief, open: $briefOpen)
                 if !create.titleLine.isEmpty {
                     Text(create.titleLine).font(Self.taskTitle)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -557,7 +564,7 @@ struct ToolApprovalCard: View {
                 if let startWhen = create.startWhen {
                     StartWhenLinesView(lines: startWhen).padding(.vertical, 4)
                 }
-                descriptionFold(create)
+                proseFold(create.foldNoun, create.descriptionText, open: $descriptionOpen)
                 criteriaBlock(create)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

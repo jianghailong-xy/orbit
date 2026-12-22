@@ -100,6 +100,32 @@ final class DesktopCardsParityTests: XCTestCase {
                        ["1 task become runnable — these start on the next sweep", "2 tasks stop being runnable"])
     }
 
+    func testANewProjectSaysWhoCoordinatesItAndCarriesItsBrief() throws {
+        func create(_ tool: String, _ json: String) throws -> CreateApprovalPreview {
+            let input = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+            return try XCTUnwrap(Approvals.createPreview(toolName: tool, from: input))
+        }
+        let spinOff = try create("orbit_project_create", #"{"title":"New","brief":"A self-contained brief","coordinator":"#
+            + #"{"mode":"new","currentProject":{"title":"Existing"},"workspace":{"name":"Home"}}}"#)
+        XCTAssertEqual(spinOff.brief, "A self-contained brief")
+        XCTAssertEqual(spinOff.coordinatorLine, "This session coordinates Existing and stays with it. "
+                       + "Approving creates this project and opens a new coordinator session in Home.")
+        XCTAssertEqual(try create("orbit_project_create", #"{"coordinator":{"mode":"new","currentProject":null}}"#).coordinatorLine,
+                       "Approving creates this project and opens a new coordinator session.")
+        let bound = try create("orbit_project_create", #"{"coordinator":{"mode":"bind"}}"#).coordinatorLine
+        XCTAssertEqual(bound, "This session becomes this project's coordinator.")
+        XCTAssertEqual(try create("orbit_project_create", #"{"title":"New"}"#).coordinatorLine, "")
+        let task = try create("orbit_task_create", #"{"brief":"B","coordinator":{"mode":"bind"}}"#)
+        XCTAssertEqual([task.brief, task.coordinatorLine], ["", ""])
+
+        let web = try source("src/web/src/components/ApprovalPanel.tsx")
+        for words in ["\"\(bound)\"", "`This session coordinates ${projectTitle} and stays with it. `",
+                      "Approving creates this project and opens a new coordinator session${workspaceName ? ` in ${workspaceName}` : ''}.`",
+                      "createFoldLabel('brief', ", "{subagent ? `Agent · ${subagent}` : 'Agent'}"] {
+            XCTAssertTrue(web.contains(words), "ApprovalPanel.tsx no longer says \(words)")
+        }
+    }
+
     /// The Mac draws these cards whole; only the ones web's desktop previews keep a sheet.
     func testTheMacDrawsTheCardsWholeAndKeepsThePreviewWhereWebDoes() throws {
         let views = "src/macos/OrbitApp/Sources/OrbitApp/Views/"
