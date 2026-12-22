@@ -180,7 +180,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
   const asking = async (to: Member) => {
     const session = await db.session.create({
       data: {
-        ownerId: teamId, creatorId: to.id, workspaceId: main.id, assignedRunnerId: runnerId, title: 'Deploy the docs', prompt: 'the work',
+        ownerId: teamId, creatorId: to.id, requestedById: to.id, responsibleId: to.id, workspaceId: main.id, assignedRunnerId: runnerId, title: 'Deploy the docs', prompt: 'the work',
         provider: 'claude', turnState: 'IN_FLIGHT', engineTurnActive: true, dispatchOrigin: SessionDispatchOrigin.USER, startedAt: new Date(),
         runtimeSessionId: randomUUID(),
       },
@@ -278,7 +278,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
 
     // Max's, on a card that reached Mina while it was shared, and in a chain of Mina's own chat.
     const theirs = await asking(max);
-    await db.session.update({ where: { id: theirs.sessionId }, data: { requestedById: max.id, responsibleId: max.id, visibility: 'PRIVATE', title: 'Rotate the keys' } });
+    await db.session.update({ where: { id: theirs.sessionId }, data: { title: 'Rotate the keys' } });
     await db.feishuMessage.updateMany({ where: { messageId: theirs.messageId }, data: { receiveId: mina.openId, chatId: p2p(mina.openId) } });
     assert.match((await reply(theirs.messageId))[0], /^This message isn't linked to an Orbit session/);
     assert.deepEqual(await messagesIn(theirs.sessionId), []);
