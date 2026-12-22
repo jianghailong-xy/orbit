@@ -1230,6 +1230,7 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
         var input: JSONValue?
         var translation: ApprovalTranslation?
         var toolUseId: String?
+        var subagentRunId: String?
     }
 
     private var storage: Storage
@@ -1265,13 +1266,17 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
         get { storage.fields.toolUseId }
         set { ensureUnique(); storage.fields.toolUseId = newValue }
     }
+    /// The SubAgent run that asked, or nil for a card the session asked itself.
+    public var subagentRunId: String? { storage.fields.subagentRunId }
     /// `input` as the card shows it — translated where the server translated it.
     public var shownInput: JSONValue? { ApprovalTranslation.shownInput(input, translation) }
 
     public init(id: String, kind: Kind, toolName: String?, input: JSONValue?,
-                translation: ApprovalTranslation? = nil, toolUseId: String? = nil) {
+                translation: ApprovalTranslation? = nil, toolUseId: String? = nil,
+                subagentRunId: String? = nil) {
         self.storage = Storage(Fields(id: id, kind: kind, toolName: toolName, input: input,
-                                      translation: translation, toolUseId: toolUseId))
+                                      translation: translation, toolUseId: toolUseId,
+                                      subagentRunId: subagentRunId))
     }
 
     public init(from decoder: Decoder) throws {

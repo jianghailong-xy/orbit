@@ -117,9 +117,11 @@ final class SessionFolderPageWiringTests: XCTestCase {
     func testAFolderRowOpensThePageThroughTheModelsOneEntryPoint() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let row = try slice(agents, from: "private func folderRow(_ row: SessionFolderRow)", to: "\n    }")
-        XCTAssertTrue(row.contains("app.openFolder(SessionFolderAddress(folderID: row.folder.id, agentID: agent.id, view: view))"),
+        XCTAssertTrue(row.contains("Button { showFolderPage(row) } label: {"), "a click on the row opens the page")
+        let page = try slice(agents, from: "private func showFolderPage(_ row: SessionFolderRow) {", to: "\n    }")
+        XCTAssertTrue(page.contains("app.openFolder(SessionFolderAddress(folderID: row.folder.id, agentID: agent.id, view: view))"),
                       "one entry point for both shells, carrying the list's own scope")
-        XCTAssertEqual(row.components(separatedBy: "app.openFolder(").count - 1, 1)
+        XCTAssertEqual(agents.components(separatedBy: "app.openFolder(").count - 1, 1)
 
         // And the model's entry point is a stack transition — the folder is a frame, not a flag.
         let app = code(try appSource("AppModel.swift"))
@@ -127,6 +129,22 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("nav.enterFolder(address)"))
         let leave = try slice(app, from: "func leaveFolder(_ folderID: String? = nil) {", to: "\n    }")
         XCTAssertTrue(leave.contains("nav.leaveFolder(folderID)"))
+    }
+
+    /// On the Mac the triangle opens a folder in place, as on the web; Show all goes to the page. The rows
+    /// are the ones ↑ / ↓ step through and the ones Complete moves on to.
+    func testTheMacOpensAFolderInPlace() throws {
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        XCTAssertEqual(try branches(of: "ForEach(folderBlock(folderListing.folders)) { folderBlockRow($0,", in: agents), ["os(macOS)"])
+        XCTAssertTrue(agents.contains("onShowAll: { showFolderPage(item.folder) }"))
+        let step = try slice(agents, from: "private func stepSession(", to: "\n    }")
+        XCTAssertTrue(step.contains("open.flatMap { $0.shown.map(\\.id) } + KeyboardStepLogic.visibleSessionIDs("))
+        let leave = try slice(agents, from: "private var leaveOrder: SessionLeaveOrder {", to: "\n    }")
+        XCTAssertTrue(leave.contains("folders: open.map { sessionIDs($0.ordered.map(\\.id)) }"))
+        let app = code(try appSource("AppModel.swift"))
+        let opening = try slice(app, from: "private func folderForOpening(_ session: Session) -> SessionFolderAddress? {", to: "\n    }")
+        XCTAssertTrue(opening.contains("if listShowsInOpenFolder(session) { return nil }"),
+                      "a session whose folder is open in place keeps the list")
     }
 
     /// The row's long-press menu and the page's ⋯ offer the same two acts, wired to the one place

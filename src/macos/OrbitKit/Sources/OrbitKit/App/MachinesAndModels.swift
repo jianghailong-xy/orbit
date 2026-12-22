@@ -119,7 +119,7 @@ public enum MachinesAndModels {
     /// the web's Settings row counts too) — then each pool no session can start on, the ones the account is
     /// in before its own, as the page lists them. Empty while nothing does. An engine signed out beside one
     /// signed in is no line, as the web's machine card draws it nothing: the machine's own page says so, and
-    /// signs it in. `workspaces` are the account's, each on the machine it names.
+    /// signs it in. `workspaces` are the account's, each on every machine it is attached to.
     public static func attention(runners: [Runner], workspaces: [Agent], memberPools: [ProviderPool],
                                  ownPools: [ProviderPool], now: Date = Date()) -> [Attention] {
         let offline = runners.filter { $0.online != true }.map { runner -> Attention in
@@ -130,8 +130,10 @@ public enum MachinesAndModels {
                                                    nowMs: RunnerPageFormat.nowMs(now)))
         }
         let noCli = runners.filter { $0.online == true }.compactMap { runner -> Attention? in
-            guard let engines = RunnerAttention.noCliSignedIn(
-                runner, workspaces: workspaces.filter { $0.runnerId == runner.id }) else { return nil }
+            let key = PublicID.storageKey(runner.id)
+            guard let engines = RunnerAttention.noCliSignedIn(runner, workspaces: workspaces.filter {
+                $0.attachedRunnerIDs.contains { PublicID.storageKey($0) == key }
+            }) else { return nil }
             let machine = RunnerPageFormat.displayName(runner)
             return Attention(kind: .noCliSignedIn(runnerID: runner.id), line: noCliLine(machine: machine),
                              names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines))
