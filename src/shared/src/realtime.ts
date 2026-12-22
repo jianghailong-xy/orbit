@@ -250,6 +250,12 @@ export interface ControlSessionSummary {
   lifecycleState: SessionLifecycleState;
   /** @deprecated Compatibility representation; use `lifecycleState`. */
   filingState: SessionFilingState;
+  /** Current run failure or hold notice. Current servers send null too, clearing a client's earlier error. */
+  error?: string | null;
+  /** Completed engine turns, matching the list row. Absent from an older control plane. */
+  numTurns?: number;
+  /** The PENDING gate computed by `queuedReasonSql`; null when no gate applies or the run leaves PENDING. */
+  queuedReason?: string | null;
   /** The three-state field and the facts beside it (session-phase.ts, contracts/session-state.contract.json).
    *  Absent from an older control plane. */
   phase?: SessionPhase;

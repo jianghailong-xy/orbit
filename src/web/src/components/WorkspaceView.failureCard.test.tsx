@@ -227,6 +227,20 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(CONTINUE_MESSAGE);
   });
 
+  it('offers Try again, not Continue, under a message lost before its echo, and draws that message', async () => {
+    const error = 'Engine process exited unexpectedly.';
+    const lost = 'And the changelog too.';
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: lost, displayPrompt: lost, turnId: 't-0002' } as never);
+    await mount(failed(error, reason('HARNESS', 'ENGINE_EXITED')), [asked, worked, event(3, 'turn_end', { subtype: 'success' })]);
+    await waitFor(() => expect(page().textContent).toContain(lost));
+    expect(cards()).toHaveLength(1);
+    await waitFor(() => expect(button('Try again')).not.toBeNull());
+    expect(button('Continue')).toBeNull();
+    await act(async () => button('Try again')!.click());
+    await waitFor(() => expect(vi.mocked(resumeSession)).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(lost);
+  });
+
   it('draws a limit as one card, not beside the transcript’s own retry card', async () => {
     const error = "You've hit your session limit · resets 6:20pm (Europe/Berlin)";
     await mount(failed(error, reason('PROVIDER_LIMIT', 'USAGE_LIMIT')), [asked, failedWith(error)]);

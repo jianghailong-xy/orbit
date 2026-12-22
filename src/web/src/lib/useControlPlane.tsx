@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient, type Query, type QueryFilters } from '@tanstack/react-query';
+import { replaceEqualDeep, useQueryClient, type Query, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import { CONTROL_HINT_DRIVE_CHANGED, CONTROL_HINT_DRIVE_SYNCS, CONTROL_HINT_LIST_SCOPES, type WatchView } from '@orbit/shared';
 import { getToken } from '../api';
 import { streamReport } from './listBudget';
@@ -14,7 +14,7 @@ import {
   type TaskReachDeclaration,
 } from './sessionReach';
 import type { ProjectPlacement } from './queries';
-import { listingRows } from './sessionListingData';
+import { listingRows, patchListingRows } from './sessionListingData';
 import { refreshDriveSyncs } from './driveSyncs';
 
 // Coalesce a burst of control events (a turn end fires status + approval back-to-back) into a
@@ -192,6 +192,41 @@ const tallyShare = (facts: TallyFacts): string => {
   if (counted === 'released' && !facts.needsYou) return '';
   return `${facts.workspace} ${counted}${facts.needsYou ? ' needs-you' : ''}`;
 };
+
+/**
+ * What an open page takes from a `session.updated` summary before its reads come back: why the run
+ * failed and that failure's class, how many turns it had, the gate that holds it, and the run state those are read with —
+ * a cleared error under a run that still reads failed would be a different failure. A null clears.
+ */
+const LIVE_SUMMARY_FIELDS = [
+  'error', 'failureReason', 'numTurns', 'queuedReason',
+  'status', 'runStatus', 'sessionState', 'runState', 'phase', 'released', 'lastTurnOutcome',
+] as const;
+
+type CachedRow = { id?: unknown } & Record<string, unknown>;
+
+/** Writes those fields into every cached row of the session: the lists it is in, and its detail. */
+function adoptSessionSummary(qc: QueryClient, sessionId: string, data: Record<string, unknown>): void {
+  const facts = LIVE_SUMMARY_FIELDS.filter((field) => data[field] !== undefined).map((field) => [field, data[field]] as const);
+  if (facts.length === 0) return;
+  const moves = (row: CachedRow | null | undefined): boolean =>
+    row?.id === sessionId && facts.some(([field, value]) => replaceEqualDeep(row[field], value) !== row[field]);
+  const adopt = <T,>(row: T): T =>
+    moves(row as CachedRow) ? { ...row, ...Object.fromEntries(facts) } : row;
+  for (const query of qc.getQueryCache().findAll({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === 'sessions' || queryKey[0] === 'project-sessions' ||
+      (queryKey[0] === 'session' && queryKey.length === 2),
+  })) {
+    const cached = query.state.data as unknown;
+    const rows = (Array.isArray(cached) ? cached : query.queryKey[0] === 'session' ? [cached] : listingRows(cached)) as CachedRow[];
+    if (!rows.some(moves)) continue;
+    // `setState`, not `setQueryData`: the row moves and the read stays as old, and as due, as it was.
+    query.setState({
+      data: Array.isArray(cached) ? cached.map(adopt) : query.queryKey[0] === 'session' ? adopt(cached) : patchListingRows(cached, adopt),
+    });
+  }
+}
 
 /**
  * Opens one per-tab control-plane stream and turns it into liveness for the session-list queries,
@@ -1078,6 +1113,10 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
           ? ev.agentId
           : typeof ev.data?.agentId === 'string' ? ev.data.agentId : '';
         scheduleRefresh(ev.type, subject, ev.data, workspaceOf);
+        // After the line above, which judges the tallies against the row as it was.
+        if (ev.type === 'session.updated' && subject && ev.data) {
+          adoptSessionSummary(qc, subject, ev.data as Record<string, unknown>);
+        }
       };
       es.onerror = () => drop();
     }

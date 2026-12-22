@@ -100,7 +100,8 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     // a configured key on the card.
     val runnerName = console.runnerName
     val providerLabel = console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")
-    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel) {
+    val undelivered = console.showsUndelivered
+    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, undelivered) {
         SessionFailureCopy.card(SessionFailureCopy.Input(
             reason = reason, error = error,
             provider = SessionFailureCopy.providerName(console.provider, providerLabel),
@@ -109,7 +110,8 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             account = if (apiKey) null else runnerName,
             apiKey = apiKey,
             retrying = retrying,
-            workRan = SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
+            // A message lost before its echo is the last one, and nothing ran after it.
+            workRan = !undelivered && SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
             limit = failureLimitName(error),
             resets = resetAtMs?.let { resetsWhen(it, now) },
             branch = detail.text("sourceRef") ?: detail.obj("sourceRefusalDetail")?.text("ref"),

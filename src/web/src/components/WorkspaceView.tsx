@@ -741,6 +741,7 @@ import {
   sessionRetryPending,
   sessionRunStateOf,
   sessionRunStatusOf,
+  sessionSourceRefused,
 } from '../lib/sessionState';
 import {
   sessionDisplayState,
@@ -776,6 +777,7 @@ import { trashNoteWhen } from '../lib/trashNote';
 import { transcriptPlaceholder } from '../lib/transcriptPaint';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
 import { type AcceptedUserTurn, acceptedUserTurnEvent, queuedTurnEvent } from '../lib/acceptedUserTurn';
+import { failureIsOfNewestEcho, withUndeliveredTurn } from '../lib/undeliveredTurn';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { commitFailureCopy, resolveCommitPrompt } from '../lib/commitFailure';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
@@ -10987,20 +10989,63 @@ export function WorkspaceView({
     () => !!neverStarted && lastTypedMessageEnded(events),
     [neverStarted, events],
   );
-  const retryIsTheReaders =
+  const windowHoldsRetryWords =
     !!echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+  const openTranscriptRepair = useMemo(
+    () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
+    [transcriptEvents, selectedRuntime],
+  );
+  // A session standing on a failure may have lost its last message before the runner echoed it, and
+  // only the server knows that message (withUndeliveredTurn). One parked on its retry card has too.
+  const transcriptLoaded = !!selectedId && eventsSessionId === selectedId && !seeding;
+  const selectedRunFailed =
+    !!selectedSession &&
+    !selectedTrashed &&
+    !selectedMissing &&
+    (sessionSourceRefused(selectedSession) || sessionRunStateOf(selectedSession) === 'FAILED');
+  const standsOnFailure =
+    selectedRunFailed ||
+    (!!selectedSession && !selectedTrashed && !selectedMissing && openTranscriptRepair &&
+      sessionRunStateOf(selectedSession) === 'AWAITING_INPUT');
+  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
+  // Keyed by the newest echo: an answer read before it names a message that a newer turn replaced.
+  const newestEchoSeq = useMemo(
+    () => (eventsSessionId === selectedId ? (lastUserEventSeq(events) ?? 0) : 0),
+    [events, eventsSessionId, selectedId],
+  );
   const needsServerRetryNow =
-    !retryIsTheReaders &&
+    !windowHoldsRetryWords &&
     !selectedTrashed &&
     !selectedMissing &&
     (!!neverStarted || !!dshQueueRepair || !!antigravityQueueRepair || coordinatorWaitingMode === 'failed');
-  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
   const serverRetry = useQuery({
-    queryKey: ['session', selectedId, 'retry-message'],
+    queryKey: ['session', selectedId, 'retry-message', newestEchoSeq],
     meta: { entities: ['session'] },
     queryFn: () => getSessionRetryMessage(selectedId!),
-    enabled: !!selectedId && (retryMessageAskedFor === selectedId || needsServerRetryNow),
+    enabled:
+      !!selectedId &&
+      (retryMessageAskedFor === selectedId || needsServerRetryNow ||
+        (selectedRunFailed && transcriptLoaded && !failureIsOfNewestEcho(events, selectedSession?.error))),
   }).data;
+  // The conversation as it is drawn: with the failed turn's message when its echo never came.
+  const reachesTranscriptStart = !hasOlderNow();
+  const shownTranscriptEvents = useMemo(
+    () =>
+      selectedId && standsOnFailure && transcriptLoaded && !detached
+        ? (withUndeliveredTurn(transcriptEvents, {
+            sessionId: selectedId,
+            retry: serverRetry,
+            reachesStart: reachesTranscriptStart,
+            accepted: acceptedUserTurns,
+            queued: visibleQueuedTurns,
+          }) as RunEvent[])
+        : transcriptEvents,
+    [
+      selectedId, standsOnFailure, transcriptLoaded, detached, transcriptEvents, serverRetry,
+      reachesTranscriptStart, acceptedUserTurns, visibleQueuedTurns,
+    ],
+  );
+  const retryIsTheReaders = windowHoldsRetryWords && shownTranscriptEvents === transcriptEvents;
   const serverRetryText = serverRetry?.text ?? '';
   const openingPromptFallback =
     !echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn
@@ -12300,10 +12345,6 @@ export function WorkspaceView({
   const signedOutAccount =
     shownAccountRow && 'auth' in shownAccountRow && shownAccountRow.auth === 'no' ? shownAccountRow : null;
   const failedProvider = selectedPick.provider;
-  const openTranscriptRepair = useMemo(
-    () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
-    [transcriptEvents, selectedRuntime],
-  );
   const hasOpenSignInFailure =
     !!selected && !selectedTrashed && !selectedMissing && !live
     && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT' || selectedSession?.failureReason?.class === 'AUTH');
@@ -12607,13 +12648,13 @@ export function WorkspaceView({
   }).data as any;
   const prerequisiteId: string | undefined =
     gatedTask?.dispatchRefusal?.missing?.find((m: any) => m.taskId)?.taskId ?? gatedTask?.dependsOn?.[0]?.dependsOnTaskId;
-  const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(transcriptEvents) : null;
+  const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(shownTranscriptEvents) : null;
   const failureApiKey = !isEngine(outageProvider);
   const failedKeyRow = ownKeys.data?.find((p) => p.slug === outageProvider);
   // A refused sign-in done again since it failed, by the same reading as the transcript's own sign-in card.
   const failureSignedIn =
     failedClass === 'AUTH' && failed?.failureReason?.code === 'CREDENTIAL_REFUSED' && !failureApiKey
-    && checkSignedIn(failureEventTs(transcriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
+    && checkSignedIn(failureEventTs(shownTranscriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
   const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
   const failurePresses: FailureCardPresses = {
     TRY_NOW: autoRetryHelp.onRetry,
@@ -12667,7 +12708,7 @@ export function WorkspaceView({
         account: failureApiKey ? null : shownAccountRow && shownAccountRow.id !== 'default' ? shownAccountLabel : runnerShownName,
         apiKey: failureApiKey,
       }}
-      workRan={failureWorkRan(transcriptEvents, failed)}
+      workRan={failureWorkRan(shownTranscriptEvents, failed)}
       failedAt={failed.lastTurnAt ?? null}
       signedIn={failureSignedIn ? { account: readyAccountLabel } : null}
       help={autoRetryHelp}
@@ -12675,8 +12716,8 @@ export function WorkspaceView({
     />
   );
   const failureShown = useMemo(
-    () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(transcriptEvents) } : null),
-    [failed?.error, transcriptEvents],
+    () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(shownTranscriptEvents) } : null),
+    [failed?.error, shownTranscriptEvents],
   );
   const authSignedInForNeverStarted =
     neverStarted?.cause === 'ENGINE_SIGNED_OUT'
@@ -14713,8 +14754,8 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {transcriptEvents.length === 0 && failureCard}
-              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && transcriptEvents.length === 0 && (
+              {shownTranscriptEvents.length === 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && shownTranscriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
@@ -14779,7 +14820,7 @@ export function WorkspaceView({
               <FailureCardShownCtx.Provider value={failureShown}>
               <SessionConversation
                 sessionId={selectedId}
-                stream={stream}
+                stream={shownTranscriptEvents === transcriptEvents ? stream : { ...stream, transcriptEvents: shownTranscriptEvents }}
                 // Held for the region or by its runner's update, or not claimed by any runner yet:
                 // nothing is working on its message, which waits under the Queued state. Nor on a runner that
                 // stopped cleanly: its turn's foot says so instead of "Working…".
@@ -14963,8 +15004,8 @@ export function WorkspaceView({
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {transcriptEvents.length > 0 && failureCard}
-              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && transcriptEvents.length > 0 && (
+              {shownTranscriptEvents.length > 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {selected &&
