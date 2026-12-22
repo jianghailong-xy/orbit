@@ -268,7 +268,7 @@ func fetchAntigravityAPIModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 	}
 	cmd.Env = envWithValue(cmd.Env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
 	cmd.Stdin = nil
-	cmd.WaitDelay = 5 * time.Second
+	configureSessionProcessTree(cmd)
 	// Output(), not CombinedOutput(): stderr carries "Fetching available models...".
 	out, err := cmd.Output()
 	if err != nil {
