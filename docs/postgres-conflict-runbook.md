@@ -370,19 +370,23 @@ with the control loop (6418a1e5) and was dropped in migration 0272.
 
 ## Migration 2341 gave up on its lock
 
-`2341_retire_task_dependency_revision` needs `ACCESS EXCLUSIVE` on `task`. Each try waits 2 s at most,
-with 1 s between tries, and it gives up after 45 tries, about two and a quarter minutes. Then nothing is
+`2341_retire_task_dependency_revision` needs `ACCESS EXCLUSIVE` on `task`, `task_dependency` and
+`task_dependency_revision`, taken in that order. Each try waits 2 s at most for a lock, with 1 s between tries, and it gives up after 45 tries, about two and a quarter minutes. Then nothing is
 dropped, `prisma migrate deploy` fails with `canceling statement due to lock timeout` (`55P03`), and the
 new apiserver does not start, because its image runs `migrate deploy` first.
 
 Prisma records the migration as failed, so deploying again stops with `P3009` until that record is
-resolved. First find the transaction that holds `task`, and end it:
+resolved. First find the transactions that hold a lock on any of the three tables, and end them. A holder of
+`task_dependency` alone stops the migration too. `to_regclass` keeps the query valid where
+`task_dependency_revision` is already gone:
 
 ```sql
-SELECT a.pid, a.state, a.xact_start, l.mode, left(a.query, 120) AS query
+SELECT l.relation::regclass AS relation, a.pid, a.state, a.xact_start, l.mode, left(a.query, 120) AS query
   FROM pg_locks l JOIN pg_stat_activity a USING (pid)
- WHERE l.relation = '"task"'::regclass AND l.granted AND a.pid <> pg_backend_pid()
- ORDER BY a.xact_start;
+ WHERE l.relation IN (to_regclass('public.task'), to_regclass('public.task_dependency'),
+                      to_regclass('public.task_dependency_revision'))
+   AND l.granted AND a.pid <> pg_backend_pid()
+ ORDER BY a.xact_start, a.pid, relation;
 ```
 
 Then, with the new image:
