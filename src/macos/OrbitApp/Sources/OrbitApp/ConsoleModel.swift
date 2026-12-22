@@ -244,7 +244,9 @@ final class ConsoleModel {
     private(set) var runnerAntigravity: RunnerAntigravityState?
     private(set) var runnerLastHeartbeatAt: String?
     private(set) var runnerLoginState: RunnerLoginState?
-    private var sawSignedOutScopes: Set<String> = []
+    /// Not observed: the sign-in card's `body` records into it, and an observed write there re-renders every
+    /// card reading it without end. Nothing needs the notice: it only counts once `runnerEngines` changes.
+    @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     private(set) var sessionNumTurns: Int?
@@ -8829,7 +8831,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

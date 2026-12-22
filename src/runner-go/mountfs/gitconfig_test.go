@@ -115,7 +115,10 @@ func TestGitConfigDoesNotReloadOnWatchedDirMutations(t *testing.T) {
 	}
 
 	t.Run("symlink-ancestor-replacement", func(t *testing.T) {
-		sroot := t.TempDir()
+		// The server hands gitConfig its root's final path (New). A temporary directory need not be one: a Windows
+		// CI runner names it by a short name (RUNNER~1), and macOS through a link (/var).
+		sroot, err := filepath.EvalSymlinks(t.TempDir())
+		mustOK(t, err)
 		realDir := filepath.Join(sroot, "real")
 		mustOK(t, os.Mkdir(realDir, 0o755))
 		subLink := filepath.Join(sroot, "sub")

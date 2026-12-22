@@ -27,3 +27,15 @@ struct SessionListGrouping {
     let timeSections: [SessionTimeSection]
     let projectRows: [String: SessionProjectRow]
 }
+
+/// The memo of each folder opened in place on a workspace's list, by folder id.
+final class OpenFolderMemos {
+    private var byFolder: [String: SessionListingMemo<SessionListGrouping>] = [:]
+
+    func memo(_ folderID: String) -> SessionListingMemo<SessionListGrouping> {
+        if let memo = byFolder[folderID] { return memo }
+        let memo = SessionListingMemo<SessionListGrouping>()
+        byFolder[folderID] = memo
+        return memo
+    }
+}

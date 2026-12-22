@@ -16397,7 +16397,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     }
     if (m.kind === 'machine') {
       const r = m.runner;
-      const names = (mentionWorkspacesQ.data ?? []).filter((w) => w.runnerId === r.id).map((w) => w.name as string);
+      const names = (mentionWorkspacesQ.data ?? []).filter((w) => workspaceUsesRunner(w, r.id)).map((w) => w.name as string);
       const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
       const os = OS_LABEL[machineOs(r) ?? ''];
       return {
