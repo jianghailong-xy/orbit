@@ -45,6 +45,7 @@ import {
   shellStepResultSummary,
   stepWallTimeoutSummary,
   type CandidateFailureCode,
+  type LandTreeGatePreconditions,
 } from './landing-candidate';
 import {
   baselineSentence,
@@ -71,6 +72,8 @@ import {
   needsOwnerItemDedupeKey,
   ownerReviewResolutionFor,
   settleOwnerReviewItemsInTx,
+  shownCandidateState,
+  shownCandidateStateWhere,
   type LandingApprovalBinding,
   type LandingApprovalOutcome,
 } from './landing-owner-review';
@@ -127,6 +130,7 @@ interface LockedLandingCandidate {
   gateVerdict: string | null;
   needsOwnerReason: string | null;
   ownerApprovalQueuedAt: Date | null;
+  approvalQueuedBy: string | null;
   catchUpFromId: string | null;
   catchUpAttempt: number;
 }
@@ -144,6 +148,7 @@ async function lockCandidateForLandingInTx(
            "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
            "candidate_ref" AS "candidateRef", "state", "gate_verdict" AS "gateVerdict",
            "needs_owner_reason" AS "needsOwnerReason", "owner_approval_queued_at" AS "ownerApprovalQueuedAt",
+           "approval_queued_by" AS "approvalQueuedBy",
            "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt"
       FROM "project_landing_candidate"
      WHERE "id" = ${id}::uuid
@@ -1573,7 +1578,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         // own tree and revision, which R4 keeps fixed while it waits) and land it when the line frees.
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
-          data: { ownerApprovalQueuedAt: candidate.ownerApprovalQueuedAt ?? now },
+          data: { ownerApprovalQueuedAt: candidate.ownerApprovalQueuedAt ?? now, approvalQueuedBy: 'OWNER' },
           select: { id: true },
         });
         return {
@@ -1610,7 +1615,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     try {
       await tx.projectLandingCandidate.update({
         where: { id: candidate.id },
-        data: { state: 'LANDING', ownerApprovalQueuedAt: null },
+        data: { state: 'LANDING', ownerApprovalQueuedAt: null, approvalQueuedBy: null },
         select: { id: true },
       });
     } catch (error) {
@@ -1683,8 +1688,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   /**
    * Land the owner approvals and the Policy Gate PASSes queued while J1 was busy (§3.6, choice 8), oldest
    * first, once their line is free. Each one is checked again by the merge door's own preconditions for its
-   * own tree and revision; one that no longer passes keeps no approval and is reconciled at once
-   * (`reconcileOwnerReview`), so it is gated again or goes to agents instead of waiting on the owner. Called
+   * own tree and revision, on the authority that queued it (`approval_queued_by`); one that no longer passes
+   * keeps no approval and is reconciled at once (`reconcileOwnerReview`): it is gated again, goes to agents,
+   * or, if all it lacks now is the owner's approval, waits for that as any other candidate does. Called
    * after a LAND_CANDIDATE job settles and on the reaper's tick. Returns the candidate ids it landed.
    */
   async promoteQueuedApprovals(tick?: LoopTick): Promise<string[]> {
@@ -1706,39 +1712,43 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           }
           if (await serialLineBusyInTx(tx, candidate)) return { landJobId: null, wakeRunnerId: null };
           const { policy, plan, steps } = await readLandTreeInputsInTx(tx, candidate);
-          // A PASS that needed no owner press lands on the authority it was queued with; otherwise the owner approved it.
-          const passMode = candidate.gateVerdict === 'PASS'
-            ? await this.policyGate.passLandingModeInTx(tx, candidate, policy, plan)
-            : null;
-          const refusal = landTreePreconditionFailure({
-            candidate,
-            policy,
-            plan,
-            steps,
-            mode: passMode ?? {
+          // It lands on the authority that queued it and no other: only the owner's own press is an owner approval,
+          // and a PASS has to qualify again the way it did when it was signed. An unknown origin lands nothing.
+          let mode: LandTreeGatePreconditions['mode'] | null = null;
+          if (candidate.approvalQueuedBy === 'OWNER') {
+            mode = {
               kind: 'OWNER_APPROVE',
               candidateTreeSha: candidate.candidateTreeSha ?? '',
               policyRevision: candidate.policyRevision,
-            },
-          });
-          if (refusal) {
+            };
+          } else if (candidate.approvalQueuedBy !== null) {
+            const passMode = await this.policyGate.passLandingModeInTx(tx, candidate, policy, plan);
+            if (passMode?.kind === candidate.approvalQueuedBy) mode = passMode;
+          }
+          if (mode === null || landTreePreconditionFailure({ candidate, policy, plan, steps, mode })) {
             await tx.projectLandingCandidate.update({
               where: { id: candidate.id },
-              data: { ownerApprovalQueuedAt: null },
+              data: { ownerApprovalQueuedAt: null, approvalQueuedBy: null },
               select: { id: true },
             });
             return { landJobId: null, wakeRunnerId: null, refused: true as const };
           }
-          return this.enterLandingInTx(tx, candidate, passMode?.kind ?? 'QUEUED_OWNER_APPROVAL');
+          return this.enterLandingInTx(tx, candidate, mode.kind === 'OWNER_APPROVE' ? 'QUEUED_OWNER_APPROVAL' : mode.kind);
         }, loggedRetry(this.logger, 'landingCandidate.promoteQueuedApproval'));
       } catch (error) {
         if (error instanceof J1TakenDuringApproval) continue;
         throw error;
       }
       if (outcome.refused) {
-        await this.reconcileOwnerReview(row).catch((error) => {
+        const moved = await this.reconcileOwnerReview(row).catch((error) => {
           this.logger.warn(`reconciling landing candidate ${row.id} failed: ${(error as Error)?.message ?? error}`);
+          return undefined;
         });
+        // Still landable, but only on the owner's say: it is an ordinary approval now, so tell them.
+        if (moved === null) {
+          void this.push?.notifyLandingCandidateAwaitingOwner(row.id);
+          this.push?.scheduleBadgeSync(row.ownerId);
+        }
       }
       if (!outcome.landJobId) continue;
       landed.push(row.id);
@@ -1925,7 +1935,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     const stateFilter: Prisma.ProjectLandingCandidateWhereInput = trimmedState
       ? trimmedState.toLowerCase() === 'active'
         ? { state: { in: [...LIVE_CANDIDATE_STATES] } }
-        : { state: trimmedState }
+        : shownCandidateStateWhere(trimmedState)
       : {};
 
     if (input.candidateId) {
@@ -1976,7 +1986,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         !trimmedState
         || (trimmedState.toLowerCase() === 'active'
           ? (LIVE_CANDIDATE_STATES as readonly string[]).includes(selectedRow.state)
-          : selectedRow.state === trimmedState);
+          : shownCandidateState(selectedRow) === trimmedState);
 
       return {
         projectId: input.projectId,
