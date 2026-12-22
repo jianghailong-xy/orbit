@@ -74,7 +74,7 @@ import {
 } from './tenant-isolation-cases';
 import { TEAM_ROLE_REQUIRED } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
-import { WRITE_TRAP, answerOf, censusFixtures, claimWaitingCards, headersOf, methodOf, pathOf, switchedOn, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, switchedOn, takeSingletonSweeps, upload, type CensusAccount } from './tenant-isolation-fixtures';
 import { reachesHidden } from './work-places';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -152,9 +152,8 @@ test('tenant isolation: every route that names something by path refuses another
   /** The same rows, cut short for a failure message. */
   const shown = (written: string[]) => written.map((row) => row.slice(0, 300));
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  /** Resolves once nothing has been written for three seconds, and no card is left for the server to push. */
+  /** Resolves once nothing has been written for three seconds. */
   const quietened = async () => {
-    await claimWaitingCards(db);
     // A watch whose task a request wrote is evaluated every minute from then on: not until it expires, as it was made.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "next_evaluate_at" IS NOT NULL`);
     for (let quiet = 0, last = await mark(); quiet < 3;) {
@@ -164,6 +163,7 @@ test('tenant isolation: every route that names something by path refuses another
       last = now;
     }
   };
+  await takeSingletonSweeps(sql, db);
   // Quiet before anything is asked: what making the fixtures set going has finished writing.
   await quietened();
 
