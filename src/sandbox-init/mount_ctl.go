@@ -64,8 +64,9 @@ func readMountFrames(r io.Reader) ([]byte, error) {
 // mountFeatures are the additions to contract v1 this daemon reads, announced in `mounted` and in a
 // reattach's `attached` for the runner, which uses one only when it is named here. "mkdir-generation":
 // a MKDIR or SYMLINK reply may carry the new object's generation after its attributes. "write-behind":
-// W3 bounded journal with pipelined mutations and DRAIN.
-var mountFeatures = []string{"mkdir-generation", "write-behind"}
+// W3 bounded journal with pipelined mutations and DRAIN. "send-clock": the runner's messages may
+// carry SENT and its send clock, which the stream's rate is measured by (amendment 2026-12-18).
+var mountFeatures = []string{"mkdir-generation", "write-behind", "send-clock"}
 
 func mountControl(w io.Writer, v any) error {
 	b, err := json.Marshal(v)
