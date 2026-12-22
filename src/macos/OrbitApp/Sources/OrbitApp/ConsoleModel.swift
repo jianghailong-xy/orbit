@@ -247,6 +247,11 @@ final class ConsoleModel {
     private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    private(set) var sessionNumTurns: Int?
+    private(set) var sessionQueuedReason: String?
+    private(set) var sessionSourceRef: String?
+    private(set) var sessionEngineStartedAt: String?
+    private(set) var sessionRetryAt: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
     /// three columns the "never started" card reads to say WHY a run that produced no transcript
     /// never began. Nil on a session that was not refused.
@@ -303,7 +308,8 @@ final class ConsoleModel {
     }
 
     var queuedAntigravityRepair: EngineAuth.AntigravityRepair? {
-        guard executesAntigravity, sessionStatus == .pending else { return nil }
+        guard executesAntigravity, SessionRunStart.machineReasonStands(status: sessionStatus) else { return nil }
+        if sessionStatus == .failed && state.hasOpenFailureCard { return nil }
         return EngineAuth.antigravityRepair(sessionError)
     }
 
@@ -325,8 +331,15 @@ final class ConsoleModel {
     }
 
     var queuedDshRepair: DshRuntime.Repair? {
-        guard executesDsh, sessionStatus == .pending else { return nil }
+        guard executesDsh, SessionRunStart.machineReasonStands(status: sessionStatus) else { return nil }
+        if sessionStatus == .failed && state.hasOpenFailureCard { return nil }
         return DshRuntime.repair(sessionError)
+    }
+
+    private var effectiveRetryPending: Bool {
+        guard sessionStatus == .failed else { return false }
+        guard let at = armedRetryAt ?? sessionRetryAt.flatMap(RelativeTime.parse) else { return false }
+        return at.timeIntervalSinceNow > -120
     }
 
     /// The card this session's page draws when no engine ever ran on it — a refused SOURCE, or a
@@ -334,11 +347,32 @@ final class ConsoleModel {
     /// `SessionRunStart`), which is also how the two engine cards above stay the only card for the
     /// engines they own.
     var runStart: SessionRunStart.Card? {
-        SessionRunStart.card(error: sessionError, sourceState: sessionSourceState,
-                             sourceRefusalCode: sessionSourceRefusalCode,
-                             sourceRefusalDetail: sessionSourceRefusalDetail,
-                             status: sessionStatus, runnerName: runnerName, runnerVersion: runnerVersion,
-                             region: runnerRegion)
+        if sessionStatus != .pending && sessionSourceState != SessionRunStart.refusedState && state.hasOpenFailureCard {
+            return nil
+        }
+        let clone = cloneWorkspace.map {
+            SessionRunStart.CloneInfo(repository: WorkspaceClone.repositoryOf($0.repoUrl),
+                                      error: $0.cloneError)
+        }
+        let signedIn = sessionStatus != .pending
+            && sessionError.map { isSignInFailureReady(message: $0) } == true
+        return SessionRunStart.card(error: sessionError,
+                                    sourceState: sessionSourceState,
+                                    sourceRefusalCode: sessionSourceRefusalCode,
+                                    sourceRefusalDetail: sessionSourceRefusalDetail,
+                                    status: sessionStatus,
+                                    runnerName: runnerName,
+                                    runnerVersion: runnerVersion,
+                                    region: runnerRegion,
+                                    sourceRef: sessionSourceRef,
+                                    numTurns: sessionNumTurns,
+                                    engine: engine,
+                                    taskId: taskID,
+                                    queuedReason: sessionQueuedReason,
+                                    engineStartedAt: sessionEngineStartedAt,
+                                    retryPending: effectiveRetryPending,
+                                    signedIn: signedIn,
+                                    clone: clone)
     }
 
     /// Held for the Claude region (docs/claude-region-check-contract.md §10–§11): queued with a region
@@ -556,6 +590,34 @@ final class ConsoleModel {
         if EngineAuth.probeAuth(engines: runnerEngines, engine: login, account: slot) == "no" {
             sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
         }
+    }
+
+    /// Read-only variant of `isSignInFailureResolved` safe to evaluate inside computed getters read by SwiftUI `body`.
+    private func isSignInFailureReady(message: String) -> Bool {
+        let login = LoginEngine(rawValue: provider)
+        let acct = authRepairAccount
+        let slot = EngineAuth.normalizedAccountSlot(acct)
+        let probe = login.flatMap { EngineAuth.probeAuth(engines: runnerEngines, engine: $0, account: acct) }
+        let flipped: Bool = {
+            guard let runnerID, let login else { return false }
+            return sawSignedOutScopes.contains("\(runnerID):\(login.rawValue):\(slot)") && probe == "yes"
+        }()
+        let available = providerSwitchChoices.contains { $0.slug == provider && $0.unavailable == nil }
+        let switchedAccount = !isLive && pendingResumeProvider == provider && pendingResumeAccount != nil
+        return EngineAuth.isReauthenticated(
+            failedProvider: outageProvider,
+            currentProvider: provider,
+            currentProviderAvailable: available,
+            targetAccount: acct,
+            signedInHere: false,
+            flippedToSignedIn: flipped,
+            switchedAccount: switchedAccount,
+            probeAuthState: probe,
+            failureAt: nil,
+            errorMessage: message,
+            loginState: runnerLoginState,
+            heartbeatAt: runnerLastHeartbeatAt.flatMap(RelativeTime.parse)
+        )
     }
 
     /// Whether an open `AuthErrorCardView` has been satisfied by re-authentication or a credential switch.
@@ -960,6 +1022,7 @@ final class ConsoleModel {
     /// made it.
     private(set) var cloneWorkspace: SessionAgentRef?
     private(set) var cloneWorkspaceReadAt: Date?
+    var cloneWorkspaceID: String? { cloneWorkspace?.id ?? agentID }
     /// The line this conversation opens with, when it made its workspace (board rule 8).
     var createdWorkspaceLine: CreatedWorkspaceLine? {
         guard let madeWorkspace, let name = madeWorkspace.name, let runnerName else { return nil }
@@ -2055,6 +2118,27 @@ final class ConsoleModel {
                                     Task { [weak self] in await self?.refreshPermissionMode() }
                                 default: break
                                 }
+                            } else if ev.type == .status {
+                                if let reason = SessionRunStart.statusFailureReason(from: ev),
+                                   sessionError != reason {
+                                    sessionError = reason
+                                }
+                                if let raw = ev.payload["status"]?.stringValue,
+                                   let st = RunStatus(rawValue: raw) {
+                                    if st == .failed {
+                                        if let retryAt = ev.payload["retryAt"]?.stringValue {
+                                            if sessionRetryAt != retryAt { sessionRetryAt = retryAt }
+                                        } else if ev.payload["final"]?.boolValue == true, sessionRetryAt != nil {
+                                            sessionRetryAt = nil
+                                        }
+                                        if serverStatus != .failed { serverStatus = .failed }
+                                        Task { [weak self] in await self?.refreshRetryText() }
+                                    } else if st.isTerminal {
+                                        if serverStatus != st { serverStatus = st }
+                                    }
+                                }
+                            } else if ev.type == .user {
+                                clearServerRetryCache()
                             }
                             foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
                             noteModeRefusals([ev])
@@ -2131,6 +2215,9 @@ final class ConsoleModel {
                 reducer.applyTailPage(page)   // also records the scroll-up window cursor (hasMoreOlder)
                 publishStateNow()
                 loadOlderPermissionModesIfNeeded()
+                if sessionStatus == .failed || sessionSourceState == SessionRunStart.refusedState {
+                    Task { [weak self] in await self?.refreshRetryText() }
+                }
             } else if attempt < 2 {
                 try? await Task.sleep(nanoseconds: UInt64(300 * (attempt + 1)) * 1_000_000)
             }
@@ -3352,7 +3439,7 @@ final class ConsoleModel {
     func refreshPermissionMode() async {
         if owedWhileHidden("permission-mode", { await $0.refreshPermissionMode() }) { return }
         if let session = try? await api.session(sessionID) {
-            adoptPermissionMode(session)
+            adoptServerSnapshot(session)
         }
     }
 
@@ -3375,6 +3462,15 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if let turns = session.numTurns, sessionNumTurns != turns { sessionNumTurns = turns }
+        if let ref = session.sourceRef, sessionSourceRef != ref { sessionSourceRef = ref }
+        if sessionEngineStartedAt != session.engineStartedAt { sessionEngineStartedAt = session.engineStartedAt }
+        if sessionRetryAt != session.retryAt { sessionRetryAt = session.retryAt }
+        if session.effectiveRunState != .queued {
+            if sessionQueuedReason != nil { sessionQueuedReason = nil }
+        } else if session.queuedReason != nil || session.pendingApprovals != nil {
+            if sessionQueuedReason != session.queuedReason { sessionQueuedReason = session.queuedReason }
+        }
         if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
         if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
         if sessionSourceRefusalCode != session.sourceRefusalCode {
@@ -3382,6 +3478,11 @@ final class ConsoleModel {
         }
         if sessionSourceRefusalDetail != session.sourceRefusalDetail {
             sessionSourceRefusalDetail = session.sourceRefusalDetail
+        }
+        if session.effectiveRunStatus == .failed || session.sourceState == SessionRunStart.refusedState {
+            Task { [weak self] in await self?.refreshRetryText() }
+        } else if !sending, !retryInFlight {
+            clearServerRetryCache()
         }
         // Only the detail read carries it, and a fork never changes (SR12): a list row's absence
         // is not taken as its end.
@@ -4613,6 +4714,23 @@ final class ConsoleModel {
     /// Fetched by `refreshRetryText`, from the same chooser the automatic retry re-sends with
     /// (auto-retry.service `messageToResend`). Web parity: `AutoRetryHelp.onNeedRetryText`.
     private(set) var serverRetryText = ""
+    private(set) var serverRetryDisplayPrompt = ""
+    private(set) var serverRetryTurnID: String?
+    /// The newest echoed message when the server was asked: an answer read before a newer echo names a
+    /// message that echo replaced (web keys its query by the same echo).
+    private var serverRetryEchoKey: String?
+    private var newestEchoKey: String? { UndeliveredRetry.newestEcho(in: state).map { $0.turnId ?? $0.id } }
+    /// The session failed and its window does not say on what: a later message may have been lost before
+    /// its echo, so the server is asked even when the window holds words of the reader's.
+    private var failureNeedsServerRetry: Bool {
+        sessionStatus == .failed && !UndeliveredRetry.failureIsOfNewestEcho(in: state, error: sessionError)
+    }
+    /// The server's answer is a message lost after the newest one on screen, so a retry re-sends that one.
+    private var serverRetryIsLostMessage: Bool {
+        sessionStatus == .failed && serverRetryEchoKey == newestEchoKey
+            && UndeliveredRetry.followsCrashedTurn(in: state, turnId: serverRetryTurnID)
+    }
+    private(set) var dismissedUndeliveredKey: String?
     /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
     /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
     private(set) var serverRetryAttachments: [TurnAttachment] = []
@@ -4625,16 +4743,63 @@ final class ConsoleModel {
     /// read from this window.
     private(set) var serverNothingToResend = false
 
+    var serverRetryMessage: RetryMessage? {
+        guard !serverRetryText.isEmpty || !serverRetryDisplayPrompt.isEmpty
+                || !serverRetryAttachments.isEmpty || serverRetrySender != nil || serverNothingToResend
+        else { return nil }
+        return RetryMessage(text: serverRetryText,
+                            attachments: serverRetryAttachments.isEmpty ? nil : serverRetryAttachments,
+                            sessionMessage: serverRetrySender,
+                            nothingToResend: serverNothingToResend ? true : nil,
+                            displayPrompt: serverRetryDisplayPrompt.isEmpty ? nil : serverRetryDisplayPrompt,
+                            turnId: serverRetryTurnID)
+    }
+
+    var undeliveredRetryBubble: UserBubble? { undeliveredRetryBubble(dismissedKey: dismissedUndeliveredKey) }
+
+    /// The accepted head the undelivered bubble is drawn in place of. Still hidden once that bubble was
+    /// put back in the composer, or the message would return looking delivered.
+    var undeliveredPlaceholderID: String? {
+        guard let head = UndeliveredRetry.failedPlaceholder(in: state, retryMessage: serverRetryMessage),
+              undeliveredRetryBubble(dismissedKey: nil) != nil else { return nil }
+        return head.id
+    }
+
+    private func undeliveredRetryBubble(dismissedKey: String?) -> UserBubble? {
+        guard serverRetryEchoKey == newestEchoKey else { return nil }
+        return UndeliveredRetry.bubble(status: sessionStatus,
+                                sourceState: sessionSourceState,
+                                numTurns: sessionNumTurns,
+                                state: state,
+                                retryMessage: serverRetryMessage,
+                                sending: sending,
+                                retryInFlight: retryInFlight,
+                                dismissedKey: dismissedKey)
+    }
+
+    private func clearServerRetryCache() {
+        if !serverRetryText.isEmpty { serverRetryText = "" }
+        if !serverRetryDisplayPrompt.isEmpty { serverRetryDisplayPrompt = "" }
+        if serverRetryTurnID != nil { serverRetryTurnID = nil }
+        if !serverRetryAttachments.isEmpty { serverRetryAttachments = [] }
+        if serverRetrySender != nil { serverRetrySender = nil }
+        if serverNothingToResend { serverNothingToResend = false }
+        if dismissedUndeliveredKey != nil { dismissedUndeliveredKey = nil }
+    }
+
     /// Whether the window holds words of the READER's to send — the only ones a press may promise
     /// from this client. False when it holds another session's message (whose press is the server's
     /// own re-send, so only the server's chooser can say what it carries — and may say there is
     /// nothing at all) or none at all.
     ///
-    /// Read off the window alone, deliberately: it decides whether to ask, so it must not depend on
-    /// the answer the asking produces.
+    /// Read off the window, deliberately: it decides whether to ask, so it must not depend on the answer
+    /// the asking produces. The one exception is a message lost after a crashed turn, whose asking has a
+    /// gate of its own (`failureNeedsServerRetry`).
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
             && !state.failureFollowsAnsweredMessage
+            && !(sessionStatus == .failed && state.latestUserTurnEnded)
+            && !serverRetryIsLostMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when
@@ -4656,10 +4821,16 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
+        let echo = newestEchoKey
+        if serverRetryMessage != nil, serverRetryEchoKey != echo { clearServerRetryCache() }
+        guard !retryWordsAreTheReaders || failureNeedsServerRetry, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
               serverRetrySender == nil, !serverNothingToResend else { return }
+        guard serverRetryDisplayPrompt.isEmpty, serverRetryTurnID == nil else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
+        serverRetryEchoKey = echo
         serverRetryText = answer?.text ?? ""
+        serverRetryDisplayPrompt = answer?.effectiveDisplayPrompt ?? ""
+        serverRetryTurnID = answer?.turnId
         serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
         serverNothingToResend = answer?.nothingToResend ?? false
@@ -4671,6 +4842,8 @@ final class ConsoleModel {
     /// here without the text flashing through the input field on its way out — and without a draft
     /// the user is part-way through typing having to be moved aside and put back.
     func retryLastMessage() async {
+        guard !sending, !retryInFlight else { return }
+        if failureNeedsServerRetry { await refreshRetryText() }
         // The bubble when this client holds one: its words AND the files they went out with, off
         // the same bubble. When it holds none — a first run before its user echo, or a run whose
         // message is thousands of events behind the window — the server's answer supplies both.
@@ -5740,10 +5913,19 @@ final class ConsoleModel {
     /// there too, or the next listing would bring it back. Attachments aren't rehydrated (the
     /// composer needs their bytes), as with Cancel. Offered where `SteerDelivery.offersPutBack` says.
     func putBack(_ bubble: UserBubble) async {
-        guard let words = ComposerLogic.restorableText(of: bubble) else { return }
-        let body = bubble.shell ? "!" + words : words
-        composerText = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? body : composerText + "\n\n" + body
+        let words = ComposerLogic.restorableText(of: bubble)
+        guard words != nil || (!bubble.attachments.isEmpty && SteerDelivery.isReadersOwn(bubble)) else { return }
+        if let words {
+            let body = bubble.shell ? "!" + words : words
+            composerText = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? body : composerText + "\n\n" + body
+        }
+        restoreAttachments(of: bubble)
+        if bubble.id == UndeliveredRetry.bubbleID {
+            dismissedUndeliveredKey = UndeliveredRetry.dismissalKey(
+                turnId: bubble.turnId, displayPrompt: bubble.text, attachments: bubble.attachments)
+            return
+        }
         guard reducer.state.queued.contains(where: { $0.id == bubble.id }) else { return }
         reducer.removeQueued(id: bubble.id)
         publishStateNow()
@@ -5754,6 +5936,18 @@ final class ConsoleModel {
             onToast(ToastRequest(message: "Couldn't discard the message",
                                  detail: APIClient.failureReason(error), tone: .error))
         }
+    }
+
+    private func restoreAttachments(of bubble: UserBubble) {
+        guard !bubble.attachments.isEmpty else { return }
+        let chips = bubble.attachments.map {
+            PendingAttachment(id: UUID().uuidString, remoteID: $0.id,
+                              filename: $0.name ?? "Attachment",
+                              mimeType: $0.mime ?? "application/octet-stream",
+                              byteCount: 0, previewImageData: nil)
+        }
+        let staged = Set(pendingAttachments.compactMap(\.remoteID))
+        pendingAttachments += chips.filter { $0.remoteID.map { !staged.contains($0) } ?? true }
     }
 
     /// The press that puts `bubble`'s words back, or nil where it is not offered: one rule for the

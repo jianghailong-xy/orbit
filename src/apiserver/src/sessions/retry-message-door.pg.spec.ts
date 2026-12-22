@@ -312,6 +312,8 @@ scenario('a first turn that failed before echoing returns its original displayPr
 
   const answer = await autoRetry.retryMessage(OWNER_ID, FIRST_TURN_IMAGE_SESSION);
   assert.equal(answer.text, originalChinese, 'returns what the person typed, not the translated English');
+  assert.equal(answer.displayPrompt, originalChinese);
+  assert.equal(answer.turnId, seeded.rows[0].id);
   assert.deepEqual(answer.attachments, [{ id: att.rows[0].id, mime: 'image/png', name: 'mockup.png' }]);
 });
 
@@ -353,6 +355,8 @@ scenario('a follow-up turn reaped as runtime not initialized before /inbox retur
 
   const answer = await autoRetry.retryMessage(OWNER_ID, REAPED_FOLLOWUP_IMAGE_SESSION);
   assert.equal(answer.text, followupChinese);
+  assert.equal(answer.displayPrompt, followupChinese);
+  assert.equal(answer.turnId, turn2.rows[0].id);
   assert.deepEqual(answer.attachments, [{ id: att2.rows[0].id, mime: 'image/png', name: 'followup.png' }]);
 });
 
@@ -381,6 +385,8 @@ scenario('a chat seq-1 opening turn without initial- prefix and an unseeded open
 
   assert.deepEqual(await autoRetry.retryMessage(OWNER_ID, CHAT_OPENING_IMAGE_SESSION), {
     text: '把图里的内容移到帮助页。',
+    displayPrompt: '把图里的内容移到帮助页。',
+    turnId: chatTurn[0].id,
     attachments: [{ id: chatUploaded[0].id, mime: 'image/png', name: 'chat.png' }],
   });
 
@@ -402,6 +408,93 @@ scenario('a chat seq-1 opening turn without initial- prefix and an unseeded open
 
   assert.deepEqual(await autoRetry.retryMessage(OWNER_ID, UNSEEDED_OPENING_IMAGE_SESSION), {
     text: 'Move the content in the image to the help page.',
+    displayPrompt: 'Move the content in the image to the help page.',
+    turnId: null,
     attachments: [{ id: unseededUploaded[0].id, mime: 'image/png', name: 'draft.png' }],
   });
 });
+
+
+const PRE_ECHO_CASES = [
+  {
+    name: 'SOURCE_REFUSED',
+    provider: 'claude',
+    error: 'SOURCE_REFUSED: the selected base ref was not found',
+    opening: '01a0b1c1-0000-7000-8000-00000000e00f',
+    followup: '01a0b1c1-0000-7000-8000-00000000e010',
+  },
+  {
+    name: 'runner offline',
+    provider: 'antigravity',
+    error: 'runner offline',
+    opening: '01a0b1c1-0000-7000-8000-00000000e011',
+    followup: '01a0b1c1-0000-7000-8000-00000000e012',
+  },
+  {
+    name: 'FAILED DSH run',
+    provider: 'dsh',
+    error: 'DeepSeek Harness failed before accepting the turn',
+    opening: '01a0b1c1-0000-7000-8000-00000000e013',
+    followup: '01a0b1c1-0000-7000-8000-00000000e014',
+  },
+] as const;
+
+for (const failure of PRE_ECHO_CASES) {
+  scenario(`${failure.name}: opening and pre-inbox follow-up turns return displayPrompt and turnId`, async () => {
+    for (const opening of [true, false]) {
+      const sessionId = opening ? failure.opening : failure.followup;
+      const delivered = `${failure.name}: ${opening ? 'opening' : 'follow-up'} delivered text`;
+      const original = `${failure.name}: ${opening ? 'opening' : 'follow-up'} original displayPrompt`;
+      const refused = failure.name === 'SOURCE_REFUSED';
+      const sourceState = refused ? 'REFUSED' : 'UNBOUND';
+      const refusalCode = refused ? 'BASE_REF_NOT_FOUND' : null;
+      await admin.query(
+        `INSERT INTO "session"("id","owner_id","creator_id","workspace_id","assigned_runner_id",
+                                "title","prompt","provider","turn_state","num_turns","started_at",
+                                "retry_attempts","updated_at","finished_at","last_turn_outcome","error",
+                                "source_state","source_refusal_code","source_kind","source_revision_sha","source_ref_authority")
+         VALUES ($1::uuid,$2::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::text,
+                 NULL,$8::int,clock_timestamp(),0,clock_timestamp(),clock_timestamp(),'FAILED',$9::text,$10::text,$11::text,
+                 $12::text,$13::text,$14::text)`,
+        [sessionId, OWNER_ID, WORKSPACE_ID, RUNNER_ID, failure.name, delivered, failure.provider,
+          opening ? 0 : 1, failure.error, sourceState, refusalCode,
+          refused ? 'SESSION_FORK' : null, refused ? 'a'.repeat(40) : null, refused ? 'RUNNER_LOCAL' : null],
+      );
+      let previousTurnId: string | null = null;
+      if (!opening) {
+        const first = await admin.query<{ id: string }>(
+          `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+           VALUES (gen_random_uuid(),$1::uuid,1,'answered-opening','message','already answered','ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+           RETURNING id`,
+          [sessionId],
+        );
+        previousTurnId = first.rows[0].id;
+      }
+      const failed = await admin.query<{ id: string }>(
+        `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","display_prompt",
+                                        "translation_state","translation_lang",
+                                        "status","delivered_at","answered_at","outcome","error")
+         VALUES (gen_random_uuid(),$1::uuid,$2::int,$3::text,'message',$4::text,$5::text,'DONE','en',
+                 'ANSWERED',NULL,clock_timestamp(),'FAILED',$6::text)
+         RETURNING id`,
+        [sessionId, opening ? 1 : 2, opening ? SessionsService.initialTurnClientId(sessionId) : `followup-${sessionId}`,
+          delivered, original, failure.error],
+      );
+      if (previousTurnId) {
+        await admin.query(
+          `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+             (gen_random_uuid(),$1::uuid,1,'user','{"text":"already answered"}'::jsonb,$2::uuid),
+             (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"done"}'::jsonb,$2::uuid),
+             (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$2::uuid)`,
+          [sessionId, previousTurnId],
+        );
+      }
+
+      assert.deepEqual(await autoRetry.retryMessage(OWNER_ID, sessionId), {
+        text: original,
+        displayPrompt: original,
+        turnId: failed.rows[0].id,
+      });
+    }
+  });
+}
