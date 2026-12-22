@@ -151,6 +151,28 @@ export interface AttentionWorkspace {
   repoHealth?: RunnerRepoHealth | null;
 }
 
+/** A workspace row of GET /workspaces. Its top-level folder, disk and checkout are its primary
+ *  machine's; each attached machine's own folder and disk are in `machines` (absent from an older server). */
+interface AttachedWorkspace extends AttentionWorkspace {
+  runnerId?: string | null;
+  machines?: ReadonlyArray<
+    Pick<AttentionWorkspace, 'workDir' | 'workDirFreeBytes' | 'workDirTotalBytes'> & { runnerId: string }
+  >;
+}
+
+/** The workspaces attached to this runner, primary or not, each read as it stands there: another
+ *  machine's folder, full disk or stuck checkout is never this one's (OrbitKit's
+ *  `RunnerAttentionWorkspace.init(_:runnerID:)`). */
+export function workspacesOnRunner<W extends AttachedWorkspace>(workspaces: ReadonlyArray<W>, runnerId: string): W[] {
+  return workspaces.flatMap((workspace) => {
+    if (workspace.runnerId === runnerId) return [workspace];
+    const machine = workspace.machines?.find((m) => m.runnerId === runnerId);
+    if (!machine) return [];
+    const { workDir, workDirFreeBytes, workDirTotalBytes } = machine;
+    return [{ ...workspace, workDir, workDirFreeBytes, workDirTotalBytes, repoHealth: null }];
+  });
+}
+
 export interface RunnerAttentionInput {
   runner: AttentionRunner;
   workspaces: AttentionWorkspace[];
