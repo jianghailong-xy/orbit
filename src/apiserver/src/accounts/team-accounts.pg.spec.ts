@@ -26,7 +26,7 @@ import { Client } from 'pg';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { TEAM_ROLE_REQUIRED } from '../auth/team-role';
-import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
+import { censusFixtures, runnerTokenOf, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { INVITE_NO_LONGER_LIVE } from '../email/email-outbox';
 import { RESEND_API_URL_ENV } from '../email/resend.client';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -200,7 +200,7 @@ test('a team: made, its people invited by email, and each role held to what it m
     const list = await accountsOf(blair);
     assert.deepEqual(list.map(({ id, kind, name, role, memberCount, waitingCount }) => ({ id, kind, name, role, memberCount, waitingCount })), [
       { id: blair.userId, kind: 'PERSONAL', name: 'Tenant blair', role: 'OWNER', memberCount: 1, waitingCount: 0 },
-      { id: teamId, kind: 'TEAM', name: teamName, role: 'MEMBER', memberCount: 2, waitingCount: 1 },
+      { id: teamId, kind: 'TEAM', name: teamName, role: 'MEMBER', memberCount: 2, waitingCount: 0 },
     ]);
   });
 
@@ -214,6 +214,97 @@ test('a team: made, its people invited by email, and each role held to what it m
   const admin = await joined('admin', 'ADMIN', owner);
   const member = inTeam(blair, teamId);
   const viewer = await joined('viewer', 'VIEWER', owner);
+
+  await t.test('new work is private by default, each member chooses their own default, and list badges count Mine', async () => {
+    const create = async (who: CensusAccount, title: string) =>
+      idOf(await api(who, 'POST', '/api/tasks', newTask(title)), title);
+    const change = (who: CensusAccount, target: CensusAccount, visibility: string) =>
+      api(who, 'PATCH', `/api/account/members/${target.userId}/visibility-default`, { visibility });
+    const share = (who: CensusAccount, kind: string, id: string, visibility: string) =>
+      api(who, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility });
+    const privateTask = await create(member, 'private default');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: privateTask } })).visibility, 'PRIVATE');
+    assert.equal((await change(admin, member, 'TEAM')).status, 403);
+    ok(await change(member, member, 'TEAM'), 'member sets their own default');
+    const sharedTask = await create(member, 'shared default');
+    const ownerPrivate = await create(owner, 'owner still private');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedTask } })).visibility, 'TEAM');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: ownerPrivate } })).visibility, 'PRIVATE');
+    const ids = async (who: CensusAccount, scope = '') => {
+      const reply = ok(await api(who, 'GET', `/api/tasks${scope}`), 'list');
+      return (reply.json as Array<{ id: string }>).map((row) => toUuid(row.id));
+    };
+    assert.ok((await ids(member)).includes(privateTask));
+    assert.ok((await ids(member)).includes(sharedTask));
+    assert.ok(!(await ids(owner)).includes(sharedTask));
+    assert.ok((await ids(owner, '?scope=team')).includes(sharedTask));
+    assert.ok(!(await ids(owner, '?scope=team')).includes(privateTask));
+    assert.equal((await share(admin, 'task', sharedTask, 'PRIVATE')).status, 403);
+    ok(await share(member, 'task', privateTask, 'TEAM'), 'share');
+    assert.ok((await ids(owner, '?scope=team')).includes(privateTask));
+    ok(await share(member, 'task', privateTask, 'PRIVATE'), 'make private');
+    assert.ok(!(await ids(owner, '?scope=team')).includes(privateTask));
+    const mine = ok(await api(member, 'GET', '/api/tasks/counts'), 'Mine counts').json;
+    const teamPage = ok(await api(member, 'GET', '/api/tasks/page?scope=team'), 'Team page').json;
+    assert.equal(teamPage.counts.total, mine.total);
+    const project = idOf(await api(member, 'POST', '/api/projects', { title: 'Shared project', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }] }), 'project');
+    const inside = idOf(await api(owner, 'POST', '/api/tasks', { ...newTask('owner task'), projectId: project }), 'project task');
+    assert.equal((await share(member, 'project', project, 'PRIVATE')).status, 409);
+    await db.task.update({ where: { id: inside }, data: { responsibleId: member.userId } });
+    ok(await share(member, 'project', project, 'PRIVATE'), 'project private');
+    assert.equal((await api(owner, 'GET', `/api/projects/${project}`)).status, 404);
+    const activity = await db.activity.findFirst({ where: { actorId: member.userId, type: 'team.work_visibility_changed' } });
+    assert.ok(activity);
+    ok(await change(member, member, 'PRIVATE'), 'restore default');
+  });
+
+  await t.test('settings tools distinguish person and account settings, and only that person confirms the default', async () => {
+    const runnerId = await runner(teamId, 'settings-runner');
+    const workspaceId = await workspace(teamId, runnerId, 'settings-workspace');
+    const sessionId = await session(teamId, workspaceId, runnerId, 'settings session', member.userId);
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'TEAM' } });
+    const headers = { 'x-orbit-session-id': sessionId };
+    const token = runnerTokenOf(runnerId, RUN);
+    const settings = ok(await call(server!, 'GET', '/api/runner/settings', token, undefined, headers), 'settings').json.settings;
+    assert.equal(settings.find((row: { key: string }) => row.key === 'theme').scope, 'person');
+    assert.equal(settings.find((row: { key: string }) => row.key === 'defaultModel').scope, 'account');
+    assert.equal(settings.find((row: { key: string }) => row.key === 'newWorkVisibility').value, 'PRIVATE');
+    const propose = async (changes: Record<string, unknown>) =>
+      idOf(await call(server!, 'POST', '/api/runner/settings-proposals', token, { changes, why: 'The member asked.' }, headers), 'proposal');
+    const apply = (who: CensusAccount, id: string) => api(who, 'POST', `/api/owner-requests/${id}/apply-settings`);
+    const visibility = await propose({ newWorkVisibility: 'TEAM' });
+    assert.equal((await apply(admin, visibility)).status, 403);
+    ok(await apply(member, visibility), 'member alone applies their default');
+    assert.equal((await db.accountMember.findUniqueOrThrow({ where: { accountId_userId: { accountId: teamId, userId: member.userId } } })).newWorkVisibility, 'TEAM');
+    const accountSetting = await propose({ coordinatorLivenessWindowSeconds: 3600 });
+    assert.equal((await apply(member, accountSetting)).status, 403);
+    ok(await apply(admin, accountSetting), 'admin applies the account setting');
+    const preferences = (await db.account.findUniqueOrThrow({ where: { id: teamId } })).preferences as Record<string, unknown>;
+    assert.equal(preferences.coordinatorLivenessWindowSeconds, 3600);
+    ok(await api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility: 'PRIVATE' }), 'restore default');
+  });
+
+  await t.test('a member moves a standalone task in privately and an admin approves its move out without seeing content', async () => {
+    const personal = { ...member, accountId: undefined };
+    const title = 'Personal content for move';
+    const task = idOf(await api(personal, 'POST', '/api/tasks', newTask(title)), 'personal task');
+    ok(await api(member, 'POST', `/api/account/work/task/${task}/move-in`), 'move in');
+    const moved = await db.task.findUniqueOrThrow({ where: { id: task } });
+    assert.deepEqual([moved.ownerId, moved.visibility], [teamId, 'PRIVATE']);
+    assert.equal((await api(admin, 'GET', `/api/tasks/${task}`)).status, 404);
+    const request = idOf(await api(member, 'POST', `/api/account/work/task/${task}/move-out`), 'request move out');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task } })).ownerId, teamId, 'the request moves nothing');
+    const cards = ok(await api(admin, 'GET', '/api/account/move-requests'), 'admin cards').json as Array<{ id: string; requestedById: string; kind: string }>;
+    const card = cards.find((row) => toUuid(row.id) === request)!;
+    assert.equal(toUuid(card.requestedById), member.userId);
+    assert.equal(card.kind, 'task');
+    assert.ok(!JSON.stringify(card).includes(title));
+    assert.equal((await api(member, 'POST', `/api/account/move-requests/${request}/approve`)).status, 403);
+    ok(await api(admin, 'POST', `/api/account/move-requests/${request}/approve`), 'approve move out');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task } })).ownerId, member.userId);
+    assert.equal((await api(member, 'GET', `/api/tasks/${task}`)).status, 404);
+    assert.equal((await api(personal, 'GET', `/api/tasks/${task}`)).status, 200);
+  });
 
   await t.test('an ADMIN manages members up to ADMIN; only an OWNER makes, changes or removes an OWNER', async () => {
     const casey = await joined('casey', 'MEMBER', admin);
@@ -315,6 +406,19 @@ test('a team: made, its people invited by email, and each role held to what it m
     refusedAs(await api(left, 'GET', '/api/account/members'), 404, ACCOUNT_NOT_FOUND, 'who left');
     ok(await accept(left, tokenOf(await invite(stays, left.email, 'OWNER'))), 'invited back');
     assert.equal((await rolesIn(teamId))[left.userId], 'OWNER', 'with the new role, on the old row');
+  });
+
+  await t.test('leaving hands private work to the owners', async () => {
+    const leaving = await joined('leaving', 'MEMBER', owner);
+    const id = idOf(await api(leaving, 'POST', '/api/tasks', newTask('private work before leaving')), 'task');
+    assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 404);
+    ok(await leave(leaving), 'leave');
+    const task = await db.task.findUniqueOrThrow({ where: { id } });
+    assert.ok([owner.userId, admin.userId].includes(task.responsibleId!));
+    assert.equal(task.requestedById, leaving.userId);
+    assert.equal(task.handedOverToOwners, true);
+    assert.equal((await api(admin, 'GET', `/api/tasks/${id}`)).status, 200);
+    assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 200);
   });
 
   await t.test('a VIEWER leaves; nobody leaves or manages their own account', async () => {

@@ -323,6 +323,8 @@ What carries it:
 
 - **Settings → Team → Visibility of new work**, per member and per team: "Only me" (the default) or "Team". It
   sets the visibility of what that member creates from then on, and changes nothing that exists.
+- An agent creates work with the effective visibility of the session it works in, including on unattended turns.
+  Work under a project or task continues to follow its parent. Changing a session’s visibility affects future creations.
 - **On one piece of work**, its responsible person changes the scope from its own menu: "Share with team" or "Make
   private". Sharing takes effect at once and is recorded with its actor. Making a project private is refused while
   another member is responsible for a task inside it, because it would take their own work out of their sight.
@@ -349,11 +351,12 @@ Private is about who can read the work in Orbit. The team's shared things stay s
 ### 7.4 Leaving and moving
 
 - The team owns the data, including private work. When a member leaves, their private work is not deleted. It
-  passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it, and the
+  passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it. One remaining OWNER
+  is recorded as the responsible person for routing and notifications. The other OWNERs can see and manage the handed-over work. The
   confirmation the leaving member and the OWNER both see says so before it happens. A member who wants to keep
   something asks to move it out first, under the rule below.
 - Work that should never reach the team belongs in the person's own account. `session_move` already moves a session
-  between owners. Moving work between a personal and a team account is an explicit move, behind a card, and records
+  between workspaces in an account. Moving work between a personal and a team account is an explicit move, behind a card, and records
   who moved it. Moving in is the person's own decision, and the work stays private in the team until they share
   it. Moving out takes work away from the team (owner's decision, 2026-12-21): its responsible person asks and an
   ADMIN approves, as a card about the team's resources (§5). For private work the ADMIN sees what is asked for and

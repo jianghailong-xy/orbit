@@ -16,16 +16,16 @@ import { sameSettingValue, type SettingsChangeEntry } from './settings-change';
 export async function applySettingsChanges(
   tx: Prisma.TransactionClient,
   card: {
-    ownerId: string; requestId: string; askedBySessionId: string | null; askedByHelpAskId?: string;
+    ownerId: string; account?: boolean; requestId: string; askedBySessionId: string | null; askedByHelpAskId?: string;
     changes: readonly SettingsChangeEntry[];
   },
   now: Date,
   client: string | null,
 ): Promise<void> {
   const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
-    SELECT "preferences" FROM "user" WHERE "id" = ${card.ownerId}::uuid FOR NO KEY UPDATE`;
+    SELECT "preferences" FROM ${Prisma.raw(card.account ? 'account' : '"user"')} WHERE "id" = ${card.ownerId}::uuid FOR NO KEY UPDATE`;
   const current = (row?.preferences ?? {}) as Record<string, unknown>;
-  const stale = card.changes.filter((change) => !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
+  const stale = card.changes.filter((change) => change.key === 'newWorkVisibility' || !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
   if (stale.length > 0) {
     throw new ConflictException({
       code: SETTINGS_STALE,
@@ -41,6 +41,10 @@ export async function applySettingsChanges(
     at: now.toISOString(),
     from: from.get(key),
   }));
-  await tx.user.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
-  await recordDefaultPermissionModeChange(tx, card.ownerId, current, preferences, { senderClient: client ?? undefined });
+  if (card.account) {
+    await tx.account.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
+  } else {
+    await tx.user.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
+    await recordDefaultPermissionModeChange(tx, card.ownerId, current, preferences, { senderClient: client ?? undefined });
+  }
 }

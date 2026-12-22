@@ -83,6 +83,9 @@ const both = <Line>(first: string, second: string, routes: Readonly<Record<strin
 
 /** The routes whose cross-account case is read by hand, each with a request that names a private piece of work or a row under one. */
 export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => TenantRequest>> = {
+  'PATCH /account/work/:kind/:id/visibility': (of) => ({ params: { kind: 'task', id: of.taskId }, body: { visibility: 'TEAM' } }),
+  'POST /account/work/task/:id/move-out': (of) => on(of.taskId),
+
   'GET /conditions/:id': (of) => on(of.rows.conditionId),
 
   // ── schedules ──
@@ -392,6 +395,12 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',
+      'GET /account/visibility-default',
+      'GET /account/move-requests',
+      'POST /account/work/task/:id/move-in',
+      'POST /account/move-requests/:id/approve',
+      'POST /account/move-requests/:id/decline',
+      'PATCH /account/members/:userId/visibility-default',
       'GET /session-tags',
       'GET /session-folders',
       'GET /task-lists/:id/revisions',

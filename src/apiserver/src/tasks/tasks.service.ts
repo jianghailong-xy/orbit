@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
-import { hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -4628,7 +4628,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ownerId, singleItem, scopeWorld, referencedTasks, dependencyCrossings.answers, noneFrozen,
         )
       : null;
-    const data = this.taskCreateData(
+    const data = await this.taskCreateData(
       ownerId,
       dto,
       creator,
@@ -5051,7 +5051,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** The Task row one create DTO turns into. Shared by create and createMany so the two
    *  write paths can never drift on a newly added field. */
-  private taskCreateData(
+  private async taskCreateData(
     ownerId: string,
     dto: CreateTaskDto,
     creator: Creator | undefined,
@@ -5062,7 +5062,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     criterionDeclaration: { criterionDefinitionId: string; criterionRevision: number } | null,
     /** Migration 0615: the fork `resolveTaskFork` checked, or null/absent for a task not forked. */
     fork?: TaskForkColumns | null,
-  ): Prisma.TaskUncheckedCreateInput {
+  ): Promise<Prisma.TaskUncheckedCreateInput> {
     const sessionId = origin?.sessionId;
     // A person's own request, else whoever the filing session works for (docs/team-design.md §5).
     const requestedById = creator?.type === CreatorType.USER ? creator.id : origin?.requestedById;
@@ -5075,6 +5075,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       creatorType: creator?.type ?? CreatorType.USER,
       creatorId: creator?.id ?? requestedById ?? ownerId,
       requestedById,
+      visibility: await newWorkVisibility(this.prisma, ownerId, requestedById, sessionId),
       creatorSessionId: sessionId,
       idempotencyKey,
       assigneeId: dto.assigneeId,
@@ -5972,7 +5973,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const task =
           existing ??
           (await tx.task.create({
-            data: this.taskCreateData(
+            data: await this.taskCreateData(
               ownerId,
               row,
               creator,
@@ -8645,6 +8646,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     //
     // Opt-in rather than "skip when a cursor is set", because `counts` is a required field for
     // already-shipped native clients.
+    const badgeViewer = viewer.listActor ? { ownerId, people: [viewer.listActor], mine: true } : viewer;
+    const badgeWhere = { ...scopedWhere, ...seenWhere(badgeViewer, 'task') };
     const wantCounts = countsMode === undefined;
     const wantTotal = countsMode !== 'none';
     // On the Ready tab the filtered total IS the runnable count; count it once and share it.
@@ -8664,12 +8667,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // badge, so that case still needs its own count.
       // The full counts block already carries the Ready total. In `counts=total` mode it does not,
       // so Ready still needs its one authoritative count instead of falling back to page length.
-      !wantTotal || (runnableOnly && !search && wantCounts)
+      !wantTotal || (runnableOnly && !search && wantCounts && !viewer.listActor)
         ? undefined
         : runnableOnly
           ? this.runnableTaskCount(viewer, scopedWhere, search)
           : this.prisma.task.count({ where: filteredWhere }),
-      wantCounts ? this.scopeCounts(viewer, scopedWhere) : undefined,
+      wantCounts ? this.scopeCounts(badgeViewer, badgeWhere) : undefined,
     ]);
 
     const hasMore = rows.length > limit;

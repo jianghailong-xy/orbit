@@ -251,7 +251,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import {
   askerInSession, askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
-import { hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
@@ -1865,7 +1865,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId: string | undefined, workspaceMachineId: string | null) => client.session.create({
+    const insertSessionRow = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId: string | undefined, workspaceMachineId: string | null) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -1932,7 +1932,7 @@ export class SessionsService {
         parentSessionId: opts?.parentSessionId ?? null,
         creatorId: person,
         requestedById: person,
-        ...(opts?.visibility ? { visibility: opts.visibility } : {}),
+        visibility: opts?.visibility ?? await newWorkVisibility(client, ownerId, person, opts?.parentSessionId),
         ownerId,
         openingSenderClient: opts?.openingSenderClient?.client ?? null,
         // SR28: the SOURCE selector is frozen by THIS statement, not a follow-up UPDATE. The
@@ -2552,6 +2552,7 @@ export class SessionsService {
             workspaceMachineId: machine.id,
             creatorId: person,
             requestedById: person,
+            visibility: await newWorkVisibility(tx, ownerId, person, opts?.fromSessionId),
             ownerId,
           },
         });

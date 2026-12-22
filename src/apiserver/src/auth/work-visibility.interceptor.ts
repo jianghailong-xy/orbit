@@ -18,7 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AgentViewers, CALLER_SESSION_HEADER } from './agent-viewer';
 import { workOver } from './work-places';
 import { idOf, idsIn, isHiddenRow, isRow, without } from './work-redaction';
-import { hiddenWork, seesAll, viewerOf, workAmong, type WorkViewer } from './work-visibility';
+import { hiddenWork, seesAll, viewerOf, workAmong, type WorkViewer, type WorkSeen } from './work-visibility';
 import { WorkVisibilityWatch } from './work-visibility-watch';
 
 /**
@@ -137,10 +137,23 @@ export class WorkVisibilityInterceptor implements NestInterceptor {
   /** What the handler answered, less what links to hidden work. */
   private async answer(viewer: WorkViewer, body: unknown): Promise<unknown> {
     if (typeof body !== 'object' || body === null || body instanceof StreamableFile) return body;
-    const hidden = await hiddenWork(this.prisma, viewer, idsIn(body));
-    if (hidden.size === 0) return body;
+    const work = await workAmong(this.prisma, viewer, idsIn(body), true);
+    const hidden = new Set([...work].filter(([, row]) => !row.visible).map(([id]) => id));
     if (isRow(body) && isHiddenRow(body, hidden)) throw new NotFoundException('not found');
-    return without(body, hidden);
+    return this.describeWork(hidden.size ? without(body, hidden) : body, work);
+  }
+
+  /** A list row carries its effective visibility, including its parent's scope. */
+  private describeWork(value: unknown, work: ReadonlyMap<string, WorkSeen>): unknown {
+    if (Array.isArray(value)) return value.map((row) => this.describeWork(row, work));
+    if (!isRow(value)) return value;
+    const details = typeof value.title === 'string' ? work.get(idOf(value.id) ?? '')?.details : undefined;
+    return {
+      ...Object.fromEntries(Object.entries(value).map(([key, child]) => [
+        key, key === 'payload' || key === 'input' ? child : this.describeWork(child, work),
+      ])),
+      ...details,
+    };
   }
 
   /** A refusal's body is an answer too: a 409 names what stands in the way. */

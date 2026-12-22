@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   GoneException,
@@ -9,7 +10,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { type AccountRole, Prisma } from '@prisma/client';
+import { type AccountRole, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { roleCovers, teamRoleRefusal } from '../auth/team-role';
@@ -21,6 +22,7 @@ import { publicOrigin } from '../email/email-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
+import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 
 type Tx = Prisma.TransactionClient;
@@ -73,7 +75,7 @@ export class AccountsService {
     });
     const views = await Promise.all(rows.map(async ({ role, account }) => ({
       ...viewOf(account, role),
-      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions({ ownerId: account.id, people: [userId] })).length,
+      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions({ ownerId: account.id, people: [userId], mine: account.id !== userId })).length,
     })));
     return views.sort((a, b) => Number(b.kind === 'PERSONAL') - Number(a.kind === 'PERSONAL') || a.name.localeCompare(b.name));
   }
@@ -240,6 +242,130 @@ export class AccountsService {
     return { userId, role };
   }
 
+  async visibilityDefault(accountId: string, actorId: string) {
+    const member = await this.prisma.accountMember.findFirst({
+      where: { accountId, userId: actorId, ...LIVE },
+      select: { newWorkVisibility: true },
+    });
+    if (!member) throw new NotFoundException('account not found');
+    return { visibility: member.newWorkVisibility };
+  }
+
+  async setVisibilityDefault(accountId: string, actorId: string, userId: string, visibility: WorkVisibility) {
+    if (userId !== actorId) throw new ForbiddenException('Only the member can change their visibility default');
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'MEMBER');
+      await tx.accountMember.update({
+        where: { accountId_userId: { accountId, userId } },
+        data: { newWorkVisibility: visibility },
+      });
+      await record(tx, actorId, 'team.visibility_default_changed', { accountId, visibility });
+      return { visibility };
+    }, loggedRetry(this.log, 'accounts.setVisibilityDefault'));
+  }
+
+  async setWorkVisibility(accountId: string, actorId: string, kind: WorkKind, id: string, visibility: WorkVisibility) {
+    if (!WORK_KINDS.includes(kind)) throw new BadRequestException('Unknown kind of work');
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const team = await this.lockTeam(tx, accountId, actorId, 'MEMBER');
+      const [work] = await tx.$queryRaw<Array<{ responsibleId: string | null; handedOver: boolean; follows: boolean }>>(Prisma.sql`
+        SELECT responsible_id AS "responsibleId", handed_over_to_owners AS "handedOver", ${followsWorkSql(kind, 'w')} AS follows
+        FROM ${Prisma.raw(kind)} w WHERE id = ${id}::uuid AND owner_id = ${accountId}::uuid FOR UPDATE`);
+      if (!work) throw new NotFoundException('work not found');
+      if (work.responsibleId !== actorId && !(work.handedOver && team.role === 'OWNER')) throw new ForbiddenException('Only the responsible person can change visibility');
+      if (work.follows) throw new ConflictException('This work follows its parent. Change visibility on the parent.');
+      if (visibility === 'PRIVATE' && kind === 'project') {
+        const another = await tx.task.findFirst({
+          where: { ownerId: accountId, projectId: id, responsibleId: { not: actorId } },
+          select: { id: true },
+        });
+        if (another) throw new ConflictException('Another member is responsible for a task in this project');
+      }
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE ${Prisma.raw(kind)} SET visibility = ${visibility}::work_visibility WHERE id = ${id}::uuid`);
+      await record(tx, actorId, 'team.work_visibility_changed', { accountId, kind, id, visibility });
+      return { id, visibility };
+    }, loggedRetry(this.log, 'accounts.setWorkVisibility'));
+  }
+
+  /** A personal task can be moved into a team by its person. Moving out needs a separate admin decision. */
+  async moveTaskIn(actorId: string, teamId: string, taskId: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, teamId, actorId, 'MEMBER');
+      await this.moveTask(tx, actorId, teamId, actorId, taskId);
+      await record(tx, actorId, 'team.work_moved_in', { accountId: teamId, kind: 'task', id: taskId });
+      return { id: taskId, visibility: 'PRIVATE' };
+    }, loggedRetry(this.log, 'accounts.moveTaskIn'));
+  }
+
+  async requestTaskMoveOut(accountId: string, actorId: string, taskId: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'MEMBER');
+      await this.portableTask(tx, accountId, actorId, taskId);
+      const existing = await tx.workMoveRequest.findFirst({ where: { accountId, workId: taskId, state: 'PENDING' } });
+      if (existing && existing.requestedById !== actorId) throw new ConflictException('This work already has a pending move request');
+      return existing ?? tx.workMoveRequest.create({
+        data: { accountId, workId: taskId, kind: 'task', requestedById: actorId },
+      });
+    }, loggedRetry(this.log, 'accounts.requestTaskMoveOut'));
+  }
+
+  async moveRequests(accountId: string, actorId: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      return tx.workMoveRequest.findMany({
+        where: { accountId, state: 'PENDING' }, orderBy: { createdAt: 'desc' },
+        select: { id: true, kind: true, requestedById: true, createdAt: true, state: true },
+      });
+    }, loggedRetry(this.log, 'accounts.moveRequests'));
+  }
+
+  async decideTaskMoveOut(accountId: string, actorId: string, requestId: string, approve: boolean) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      const request = await tx.workMoveRequest.findFirst({ where: { accountId, id: requestId } });
+      if (!request) throw new NotFoundException('move request not found');
+      if (request.state !== 'PENDING') throw new ConflictException('This move request has already been decided');
+      if (approve) {
+        const role = team.members.get(request.requestedById);
+        if (!role || !roleCovers(role, 'MEMBER')) throw new ConflictException('The requesting member is no longer in the team');
+        await this.moveTask(tx, accountId, request.requestedById, request.requestedById, request.workId);
+      }
+      const state = approve ? 'APPROVED' : 'DECLINED';
+      await tx.workMoveRequest.update({ where: { id: requestId }, data: { state, decidedById: actorId, decidedAt: new Date() } });
+      await record(tx, actorId, 'team.work_move_decided', { accountId, requestId, state, requestedById: request.requestedById });
+      return { id: requestId, state };
+    }, loggedRetry(this.log, 'accounts.decideTaskMoveOut'));
+  }
+
+  private async portableTask(tx: Tx, accountId: string, actorId: string, id: string) {
+    const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM task WHERE id = ${id}::uuid AND owner_id = ${accountId}::uuid FOR UPDATE`;
+    if (!locked) throw new NotFoundException('task not found');
+    const task = await tx.task.findUniqueOrThrow({
+      where: { id },
+      include: { _count: { select: {
+        children: true, discovered: true, supersedes: true, verifiedBy: true, sessions: true, contextSessions: true,
+        dependsOn: true, dependedOnBy: true, attachments: true, conditions: true, shareLinks: true, comments: true,
+        attempts: true, completionEvidence: true, acceptanceRounds: true, routeDecisions: true, openItems: true,
+        scopeRevisions: true, convergenceDecisions: true, verificationFindings: true, checkpoints: true,
+      } } },
+    });
+    if (task.responsibleId !== actorId) throw new ForbiddenException('Only the responsible person can move work');
+    if (task.status !== 'OPEN' || task.autoRunWhenReady || task.creatorSessionId || task.assigneeId || task.listId ||
+        task.projectId || task.parentTaskId || task.sourceTaskId || task.sourceSessionId || task.discoveredFromProjectId ||
+        task.verifiesTaskId || task.supersededByTaskId || task.fixesOpenItemId || task.criterionDefinitionId ||
+        task.startWhenConditionId || Object.values(task._count).some((count) => count > 0)) {
+      throw new ConflictException('Only a standalone task with no execution or linked work can move between accounts');
+    }
+  }
+
+  private async moveTask(tx: Tx, from: string, to: string, person: string, id: string) {
+    await this.portableTask(tx, from, person, id);
+    await tx.task.update({ where: { id }, data: { ownerId: to, requestedById: person, responsibleId: person, visibility: 'PRIVATE', handedOverToOwners: false } });
+    await tx.$queryRaw`SELECT pg_notify('orbit_work_visibility', ${from})`;
+  }
+
   async removeMember(accountId: string, actorId: string, userId: string) {
     await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
@@ -263,6 +389,13 @@ export class AccountsService {
 
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
     assertAnOwnerStays(members, userId);
+    const nextOwner = [...members].filter(([id, role]) => id !== userId && role === 'OWNER')
+      .map(([id]) => id).sort()[0];
+    for (const kind of WORK_KINDS) {
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE ${Prisma.raw(kind)} SET responsible_id = ${nextOwner}::uuid, handed_over_to_owners = TRUE
+        WHERE owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`);
+    }
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date() } });
   }
 

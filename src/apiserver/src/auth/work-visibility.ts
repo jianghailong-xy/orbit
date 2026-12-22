@@ -1,4 +1,5 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type WorkVisibility } from '@prisma/client';
+import { BadRequestException } from '@nestjs/common';
 import type { AuthUser } from '../common/current-user.decorator';
 
 /**
@@ -28,6 +29,8 @@ export interface WorkViewer {
    * for one who sees all of it, which is a person in their own account, and Orbit itself.
    */
   readonly people: readonly string[];
+  readonly mine?: boolean;
+  readonly listActor?: string;
 }
 
 /** Nobody in particular, who sees what the team shares and nothing else: a VIEWER, and a caller with no person. */
@@ -36,6 +39,36 @@ export const NOBODY = '00000000-0000-0000-0000-000000000000';
 /** A signed-in person's view of the account their request acts in. A VIEWER sees shared work only (§4). */
 export function viewerOf(user: Pick<AuthUser, 'ownerId' | 'actorId' | 'role'>): WorkViewer {
   return { ownerId: user.ownerId, people: [user.role === 'VIEWER' ? NOBODY : user.actorId] };
+}
+
+/** List scope is independent of the permission to open a particular item. */
+export function listViewerOf(user: Pick<AuthUser, 'ownerId' | 'actorId' | 'role'>, scope?: string): WorkViewer {
+  if (scope !== undefined && scope !== 'mine' && scope !== 'team') {
+    throw new BadRequestException('scope must be mine or team');
+  }
+  if (user.ownerId === user.actorId) return viewerOf(user);
+  return scope === 'team'
+    ? { ownerId: user.ownerId, people: [NOBODY], listActor: viewerOf(user).people[0] }
+    : { ...viewerOf(user), mine: true };
+}
+
+export async function newWorkVisibility(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  ownerId: string,
+  personId?: string,
+  sessionId?: string | null,
+): Promise<WorkVisibility> {
+  if (!personId || ownerId === personId) return 'PRIVATE';
+  if (sessionId) {
+    const [row] = await db.$queryRaw<Array<{ shared: boolean }>>(Prisma.sql`
+      SELECT ${visibleSql({ ownerId, people: [NOBODY] }, 'session', 's')} AS shared
+      FROM session s WHERE s.id = ${sessionId}::uuid AND s.owner_id = ${ownerId}::uuid`);
+    return row?.shared ? 'TEAM' : 'PRIVATE';
+  }
+  const [member] = await db.$queryRaw<Array<{ visibility: WorkVisibility }>>(Prisma.sql`
+    SELECT new_work_visibility AS visibility FROM account_member
+    WHERE account_id = ${ownerId}::uuid AND user_id = ${personId}::uuid AND removed_at IS NULL`);
+  return member?.visibility ?? 'PRIVATE';
 }
 
 /** A viewer, or the account itself for a caller that names only the account. */
@@ -54,10 +87,10 @@ export async function everybodyIn(db: Pick<Prisma.TransactionClient, '$queryRaw'
 }
 
 /** Whether every row of the account is this viewer's to see, so a query needs nothing added. */
-export const seesAll = (viewer: WorkViewer): boolean => viewer.people.every((person) => person === viewer.ownerId);
+export const seesAll = (viewer: WorkViewer): boolean => !viewer.mine && viewer.people.every((person) => person === viewer.ownerId);
 
 /** The viewer as a key: two with the same key see the same work. */
-export const viewerKey = (viewer: WorkViewer): string => `${viewer.ownerId}:${[...viewer.people].sort().join(',')}`;
+export const viewerKey = (viewer: WorkViewer): string => `${viewer.ownerId}:${[...viewer.people].sort().join(',')}${viewer.mine ? ':mine' : ''}${viewer.listActor ? ':' + viewer.listActor : ''}`;
 
 // ── the rule in SQL ─────────────────────────────────────────────────────────────────────────────
 
@@ -66,11 +99,20 @@ interface Asked {
   readonly people: readonly (string | Prisma.Sql)[];
 }
 
+/** The remaining owners share responsibility for work handed over on a member's departure. */
+function theirWorkSql(alias: string, person: string | Prisma.Sql): Prisma.Sql {
+  const row = Prisma.raw(alias);
+  return Prisma.sql`(${row}.requested_by_id = ${person}::uuid OR ${row}.responsible_id = ${person}::uuid
+    OR (${row}.handed_over_to_owners AND EXISTS (
+      SELECT 1 FROM account_member wv_owner WHERE wv_owner.account_id = ${row}.owner_id
+        AND wv_owner.user_id = ${person}::uuid AND wv_owner.removed_at IS NULL AND wv_owner.role = 'OWNER'
+    )))`;
+}
+
 /** The row's own columns. IS TRUE, because a row that names nobody compares null, and `bool_and` skips a null. */
 function ownSql(viewer: Asked, alias: string): Prisma.Sql {
   const row = Prisma.raw(alias);
-  const theirs = viewer.people.map((person) =>
-    Prisma.sql`(${row}.requested_by_id = ${person}::uuid OR ${row}.responsible_id = ${person}::uuid)`);
+  const theirs = viewer.people.map((person) => theirWorkSql(alias, person));
   return Prisma.sql`((${row}.visibility = 'TEAM' OR (${Prisma.join(theirs, ' AND ')})) IS TRUE)`;
 }
 
@@ -86,9 +128,9 @@ function taskSql(viewer: Asked, alias: string): Prisma.Sql {
  * Any other session stands alone, one another session started included (as sessions/session-project-membership.ts says
  * of its project), and goes by its own columns.
  */
-function sessionSql(viewer: Asked, alias: string, repairs = true): Prisma.Sql {
+function sessionParentSql(viewer: Asked, alias: string, repairs = true): Prisma.Sql {
   const s = Prisma.raw(alias);
-  return Prisma.sql`COALESCE((SELECT bool_and(wv_parent.visible) FROM (
+  return Prisma.sql`(SELECT bool_and(wv_parent.visible) FROM (
       SELECT ${ownSql(viewer, 'wv_p')} FROM project wv_p WHERE wv_p.coordinator_session_id = ${s}.id
       UNION ALL
       SELECT ${ownSql(viewer, 'wv_wp')} FROM project_coordinator_wake wv_w JOIN project wv_wp ON wv_wp.id = wv_w.project_id
@@ -116,7 +158,18 @@ function sessionSql(viewer: Asked, alias: string, repairs = true): Prisma.Sql {
       SELECT ${sessionSql(viewer, 'wv_ps', false)} FROM session wv_ps
         WHERE wv_ps.id = ${s}.parent_session_id AND ${s}.source = 'merge-repair'`
         : Prisma.empty}
-    ) wv_parent(visible)), ${ownSql(viewer, alias)})`;
+    ) wv_parent(visible))`;
+}
+
+function sessionSql(viewer: Asked, alias: string, repairs = true): Prisma.Sql {
+  return Prisma.sql`COALESCE(${sessionParentSql(viewer, alias, repairs)}, ${ownSql(viewer, alias)})`;
+}
+
+/** Whether an item follows another item and therefore cannot set its own visibility. */
+export function followsWorkSql(kind: WorkKind, alias: string): Prisma.Sql {
+  if (kind === 'session') return Prisma.sql`${sessionParentSql({ people: [NOBODY] }, alias)} IS NOT NULL`;
+  if (kind === 'task') return Prisma.sql`${Prisma.raw(alias)}.project_id IS NOT NULL`;
+  return Prisma.sql`FALSE`;
 }
 
 const SQL_RULE: Readonly<Record<WorkKind, (viewer: Asked, alias: string) => Prisma.Sql>> = {
@@ -132,7 +185,10 @@ const SQL_RULE: Readonly<Record<WorkKind, (viewer: Asked, alias: string) => Pris
  */
 export function visibleSql(reader: WorkReader, kind: WorkKind, alias: string): Prisma.Sql {
   const viewer = viewerFrom(reader);
-  return seesAll(viewer) ? Prisma.sql`TRUE` : SQL_RULE[kind](viewer, alias);
+  if (seesAll(viewer)) return Prisma.sql`TRUE`;
+  const visible = SQL_RULE[kind](viewer, alias);
+  if (!viewer.mine) return visible;
+  return Prisma.sql`(${visible} AND ${theirWorkSql(alias, viewer.people[0])})`;
 }
 
 /** The whole rule, the account included: `WHERE ${seenSql(viewer, 'session', 's')} AND …`. */
@@ -153,11 +209,19 @@ export function everybodySeesSql(kind: WorkKind, alias: string): Prisma.Sql {
 
 // ── the same rule as a Prisma `where` ───────────────────────────────────────────────────────────
 
+function handedOverWhere(person: string) {
+  return { handedOverToOwners: true, owner: { members: { some: { userId: person, role: 'OWNER' as const, removedAt: null } } } };
+}
+
+function theirWorkWhere(person: string) {
+  return { OR: [{ requestedById: person }, { responsibleId: person }, handedOverWhere(person)] };
+}
+
 function ownWhere(viewer: WorkViewer) {
   return {
     OR: [
       { visibility: 'TEAM' as const },
-      { AND: viewer.people.map((person) => ({ OR: [{ requestedById: person }, { responsibleId: person }] })) },
+      { AND: viewer.people.map(theirWorkWhere) },
     ],
   };
 }
@@ -170,6 +234,7 @@ function notOwnWhere(viewer: WorkViewer) {
       AND: [
         { OR: [{ requestedById: null }, { requestedById: { not: person } }] },
         { OR: [{ responsibleId: null }, { responsibleId: { not: person } }] },
+        { NOT: handedOverWhere(person) },
       ],
     })),
   };
@@ -228,7 +293,9 @@ const WHERE_RULE: { readonly [Kind in WorkKind]: (viewer: WorkViewer) => WorkWhe
 /** `visibleSql` as a Prisma `where`. Empty for one who sees all of it. */
 export function visibleWhere<Kind extends WorkKind>(reader: WorkReader, kind: Kind): WorkWhere[Kind] {
   const viewer = viewerFrom(reader);
-  return seesAll(viewer) ? {} : WHERE_RULE[kind](viewer);
+  if (seesAll(viewer)) return {};
+  const visible = WHERE_RULE[kind](viewer);
+  return viewer.mine ? { AND: [visible, theirWorkWhere(viewer.people[0])] } as WorkWhere[Kind] : visible;
 }
 
 /** `seenSql` as a Prisma `where`, to spread into one that has no AND of its own: `{ ...seenWhere(viewer, 'task'), status }`. */
@@ -247,18 +314,23 @@ export const WORK_KINDS: readonly WorkKind[] = ['session', 'task', 'project', 's
 export interface WorkSeen {
   kind: WorkKind;
   visible: boolean;
+  details?: { visibility: WorkVisibility; requestedById: string | null; responsibleId: string | null; handedOverToOwners: boolean };
 }
 
 /** Of `ids`, those of the account's work, each with whether this viewer sees it. An id that is nothing of its is left out. */
-export async function workAmong(db: RawDb, viewer: WorkViewer, ids: readonly string[]): Promise<Map<string, WorkSeen>> {
+export async function workAmong(db: RawDb, viewer: WorkViewer, ids: readonly string[], details = false): Promise<Map<string, WorkSeen>> {
   if (ids.length === 0) return new Map();
   const asked = Prisma.sql`${[...ids]}::uuid[]`;
   const rows = await db.$queryRaw<Array<WorkSeen & { id: string }>>(Prisma.join(
     WORK_KINDS.map((kind) => Prisma.sql`SELECT wv.id, ${kind} AS kind, ${visibleSql(viewer, kind, 'wv')} AS visible
+      ${details ? Prisma.sql`, jsonb_build_object(
+        'visibility', CASE WHEN ${SQL_RULE[kind]({ people: [NOBODY] }, 'wv')} THEN 'TEAM' ELSE 'PRIVATE' END,
+        'requestedById', wv.requested_by_id, 'responsibleId', wv.responsible_id,
+        'handedOverToOwners', wv.handed_over_to_owners) AS details` : Prisma.empty}
       FROM ${Prisma.raw(kind)} wv WHERE wv.id = ANY(${asked}) AND wv.owner_id = ${viewer.ownerId}::uuid`),
     ' UNION ALL ',
   ));
-  return new Map(rows.map(({ id, kind, visible }) => [id, { kind, visible }]));
+  return new Map(rows.map(({ id, ...row }) => [id, row]));
 }
 
 /** Of `ids`, the account's work this viewer does not see. */

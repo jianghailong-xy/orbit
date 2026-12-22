@@ -12,7 +12,7 @@ import { OwnerRequestsService, ownerRequestClient } from './owner-requests.servi
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
-import { viewerOf } from '../auth/work-visibility';
+import { listViewerOf } from '../auth/work-visibility';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -32,8 +32,8 @@ export class OwnerRequestsController {
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
   @Get()
   @Reads('actorId', 'ownerId')
-  list(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.requests.list(viewerOf(user), state);
+  list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('scope') scope?: string) {
+    return this.requests.list(listViewerOf(user, scope), state);
   }
 
   @Get(':id')
@@ -101,15 +101,15 @@ export class OwnerRequestsController {
   @Post(':id/apply-settings')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
-  @TeamRole('ADMIN')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   applySettings(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.applySettings(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client));
+    return this.requests.applySettings(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client), user.actorId);
   }
 
   /**

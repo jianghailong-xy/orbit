@@ -275,7 +275,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
   askerInSession, askerOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
-import { seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { toolCallsInSession } from '../common/run-event-tool-calls';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
@@ -360,6 +360,7 @@ export interface ProjectCreatePrincipal {
   id: string;
   /** The requester of a project a session records without coordinating it. An OWNER is the requester. */
   personId?: string;
+  sessionId?: string;
 }
 
 /** Internal retry signal: the coordinator pointer changed between the optimistic pre-read (which
@@ -2414,6 +2415,7 @@ export class ProjectsService {
           data: {
             title: dto.title,
             ownerId,
+            visibility: await newWorkVisibility(client, ownerId, principal.type === 'OWNER' ? principal.id : principal.personId ?? coordinator?.personId, coordinator?.sessionId ?? spinoff?.originSessionId ?? principal.sessionId),
             requestedById: principal.type === 'OWNER' ? principal.id : principal.personId ?? coordinator?.personId,
             goal: ProjectsService.blankToNull(dto.goal),
             instructions: ProjectsService.blankToNull(dto.instructions),
@@ -2736,7 +2738,7 @@ export class ProjectsService {
     credential?: AuthCredential,
   ) {
     ProjectsService.assertIntegrationIsNotWrittenFromASession(dto, actingSessionId);
-    if (principal.type !== 'OWNER') principal = { ...principal, personId: await askerInSession(this.prisma, actingSessionId) };
+    if (principal.type !== 'OWNER') principal = { ...principal, personId: await askerInSession(this.prisma, actingSessionId), sessionId: actingSessionId };
     const project = await this.create(ownerId, dto, undefined, principal, credential);
     await this.coordinator(ownerId, project.id, workspaceId);
     return this.get(ownerId, project.id);

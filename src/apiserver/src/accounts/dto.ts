@@ -1,4 +1,4 @@
-import type { AccountRole } from '@prisma/client';
+import type { AccountRole, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
@@ -35,4 +35,9 @@ export class AcceptInviteDto {
 export class ChangeRoleDto {
   @IsIn(ROLES)
   role!: AccountRole;
+}
+
+export class WorkVisibilityDto {
+  @IsIn(['PRIVATE', 'TEAM'])
+  visibility!: WorkVisibility;
 }

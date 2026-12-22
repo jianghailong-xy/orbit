@@ -33,7 +33,7 @@ import { requireExplicitCompletionCriterion } from './task-completion-criterion-
 import { TasksService } from './tasks.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole, teamRoleRefusal } from '../auth/team-role';
-import { viewerOf } from '../auth/work-visibility';
+import { listViewerOf, viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('tasks')
@@ -73,9 +73,10 @@ export class TasksController {
   @Reads('ownerId', 'actorId')
   list(
     @CurrentUser() user: AuthUser,
+    @Query('scope') scope?: string,
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.list(viewerOf(user), { creatorSessionId }, workspaceConfinement(user));
+    return this.tasks.list(listViewerOf(user, scope), { creatorSessionId }, workspaceConfinement(user));
   }
 
   // Kept above :id so Nest never interprets the literal "page" as a task UUID.
@@ -84,6 +85,7 @@ export class TasksController {
   @Reads('ownerId', 'actorId')
   listPage(
     @CurrentUser() user: AuthUser,
+    @Query('scope') scope?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
     @Query('status') status?: string,
@@ -102,7 +104,7 @@ export class TasksController {
     // A number, never an id: no PublicIdPipe.
     @Query('minPriority') minPriority?: string,
   ) {
-    return this.tasks.listPage(viewerOf(user), {
+    return this.tasks.listPage(listViewerOf(user, scope), {
       cursor,
       limit,
       status,
@@ -130,7 +132,7 @@ export class TasksController {
     @Query('labels') labels?: string | string[],
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.taskCounts(viewerOf(user), { listId, projectId, assigneeId, labels, creatorSessionId });
+    return this.tasks.taskCounts(listViewerOf(user), { listId, projectId, assigneeId, labels, creatorSessionId });
   }
 
   // Above :id, like "page" and "labels" — none of these literals is a task uuid.
@@ -139,10 +141,11 @@ export class TasksController {
   @Reads('ownerId', 'actorId')
   activeTasks(
     @CurrentUser() user: AuthUser,
+    @Query('scope') scope?: string,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
   ) {
-    return this.tasks.activeTasks(viewerOf(user), { listId, projectId });
+    return this.tasks.activeTasks(listViewerOf(user, scope), { listId, projectId });
   }
 
   // Above :id for the same reason as "page" — "labels" is not a task uuid.
@@ -151,11 +154,12 @@ export class TasksController {
   @Reads('ownerId', 'actorId')
   labelSummary(
     @CurrentUser() user: AuthUser,
+    @Query('scope') scope?: string,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
     @Query('assigneeId', PublicIdPipe) assigneeId?: string,
   ) {
-    return this.tasks.labelSummary(viewerOf(user), { listId, projectId, assigneeId });
+    return this.tasks.labelSummary(listViewerOf(user, scope), { listId, projectId, assigneeId });
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })

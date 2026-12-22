@@ -1,3 +1,4 @@
+import { askerInSession } from '../auth/work-people';
 import {
   BadRequestException,
   ConflictException,
@@ -93,9 +94,11 @@ import {
   sameSettingsChanges,
   settingsChangeDeclinedMessage,
   settingsChangeEntries,
+  settingScope,
   validateSettingsChanges,
   wideningKeys,
   type SettingsChangePayload,
+  type SettingsChangeEntry,
 } from './settings-change';
 import {
   BROWSER_SIGN_IN_KIND,
@@ -536,9 +539,14 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<OwnerRequestView & { created: true; withdrawnRequestIds: string[] }> {
     const why = proposal.why?.trim();
     if (!why) throw new BadRequestException('why is required: say what the person asked for');
+    const visibility = proposal.changes?.newWorkVisibility;
+    const visibilityProposal = Object.hasOwn(proposal.changes ?? {}, 'newWorkVisibility');
+    if (visibilityProposal && (Object.keys(proposal.changes).length !== 1 || (visibility !== 'PRIVATE' && visibility !== 'TEAM'))) {
+      throw new BadRequestException('Propose Visibility of new work separately, with PRIVATE or TEAM');
+    }
     let proposed: Awaited<ReturnType<typeof validateSettingsChanges>>;
     try {
-      proposed = await validateSettingsChanges(proposal.changes ?? {});
+      proposed = visibilityProposal ? {} : await validateSettingsChanges(proposal.changes ?? {});
     } catch (error) {
       if (error instanceof SettingsProposalInvalid) throw new BadRequestException(error.message);
       throw error;
@@ -552,7 +560,29 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       proposed.defaultModels = await normalizeDefaultModels(this.prisma, ownerId, proposed.defaultModels as Record<string, string>);
     }
     const user = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
-    const changes = settingsChangeEntries((user?.preferences ?? {}) as Record<string, unknown>, proposed);
+    let preferences = (user?.preferences ?? {}) as Record<string, unknown>;
+    let scope: SettingsChangePayload['scope'];
+    let visibilityChange: SettingsChangeEntry | undefined;
+    let personId: string | undefined;
+    if (user && visibilityProposal) throw new BadRequestException('Visibility of new work is a team setting');
+    if (!user) {
+      personId = await askerInSession(this.prisma, askingSessionId);
+      const member = personId && await this.prisma.accountMember.findFirst({
+        where: { accountId: ownerId, userId: personId, removedAt: null, role: { not: 'VIEWER' } },
+        select: { newWorkVisibility: true, user: { select: { preferences: true } }, account: { select: { preferences: true } } },
+      });
+      if (!member) throw new ForbiddenException('This session has no member whose settings it can propose');
+      if (visibilityProposal) {
+        scope = 'person';
+        if (member.newWorkVisibility !== visibility) visibilityChange = { key: 'newWorkVisibility', tier: 2, from: member.newWorkVisibility, to: visibility };
+      } else {
+        const scopes = new Set(Object.keys(proposed).map((key) => settingScope(key as keyof typeof proposed)));
+        if (scopes.size !== 1) throw new BadRequestException('Propose person and account settings separately');
+        scope = [...scopes][0];
+      }
+      preferences = (scope === 'person' ? member.user.preferences : member.account.preferences) as Record<string, unknown>;
+    }
+    const changes = visibilityChange ? [visibilityChange] : settingsChangeEntries(preferences, proposed);
     if (changes.length === 0) {
       throw new ConflictException({
         code: SETTINGS_ALREADY_SET,
@@ -577,7 +607,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    const payload: SettingsChangePayload = { changes };
+    const payload: SettingsChangePayload<SettingsChangeEntry['key']> = { changes, ...(scope ? { scope, personId } : {}) };
     // Two filings of one session at once: the second's insert waits on the pending key and fails once the first
     // commits. Filed again, it withdraws the first, as filing after it would have.
     const fileOnce = () => withTransactionRetry(this.prisma, async (tx) => {
@@ -1516,6 +1546,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -1532,9 +1563,32 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         message: `this request is already ${request.state}; an ended request is final and nothing was written`,
       });
     }
-    const { changes } = request.payload as unknown as SettingsChangePayload;
-    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
-      applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
+    const { changes, scope, personId } = request.payload as unknown as SettingsChangePayload<SettingsChangeEntry['key']>;
+    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, async (tx, now) => {
+      if (scope) {
+        const member = await tx.accountMember.findFirst({
+          where: { accountId: ownerId, userId: actorId, removedAt: null },
+          select: { role: true },
+        });
+        if (!member || (scope === 'person' ? personId !== actorId || member.role === 'VIEWER' : !['ADMIN', 'OWNER'].includes(member.role))) {
+          throw new ForbiddenException('Only the person may confirm their settings, and only an admin may confirm account settings');
+        }
+      }
+      const visibility = changes.find((change) => change.key === 'newWorkVisibility');
+      if (visibility) {
+        if (scope !== 'person' || personId !== actorId || (visibility.to !== 'PRIVATE' && visibility.to !== 'TEAM')) {
+          throw new ForbiddenException('Only the member can change their visibility default');
+        }
+        const updated = await tx.accountMember.updateMany({
+          where: { accountId: ownerId, userId: actorId, removedAt: null, newWorkVisibility: visibility.from as 'PRIVATE' | 'TEAM' },
+          data: { newWorkVisibility: visibility.to },
+        });
+        if (!updated.count) throw new ConflictException('Visibility of new work changed since it was proposed');
+        await tx.activity.create({ data: { actorId, type: 'team.visibility_default_changed', payload: { accountId: ownerId, visibility: visibility.to }, credentialKind: 'LOGIN' } });
+      } else {
+        await applySettingsChanges(tx, { ownerId: scope === 'person' ? actorId : ownerId, account: scope === 'account', requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client);
+      }
+    });
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
     return settled;
