@@ -90,8 +90,11 @@ partner `ProjectAuthorizationService`, the revision's only reader. 2341 then dro
 three advance triggers and its seed trigger, with their five functions. What 0132 left in force is the
 Session INSERT's commit-time check `session_dispatch_dependency_check` (see §4), proven by
 `dispatch-dependency-check.pg.spec.ts`. The path that starts a run today (`TasksService.execute` →
-`sessions.create` / `sessions.resume`) reaches rank 70 not at all: its Session INSERT takes only `user`(10)
-and `workspace`/`runner`/`task` `FOR KEY SHARE` through its foreign keys. The rule itself stays, and other
+`sessions.create` / `sessions.resume`) does not reach rank 70 in the transaction that inserts the Session:
+its Session INSERT takes only `user`(10) and `workspace`/`runner`/`task` `FOR KEY SHARE` through its foreign
+keys. Afterwards `clearFailedForRetry` and `consumeRunAt` (`tasks.service.ts`) update `task` in statements of
+their own, and when they change `status` or `run_at` the trigger `task_dispatch_epoch_update` (0137; its
+function since 0154) advances `task_dispatch_epoch`, which is rank 70. The rule itself stays, and other
 writers follow it (`runner-api/scheduled-wakeup.ts` takes the session `FOR KEY SHARE` first for its tick
 insert).
 

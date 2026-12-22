@@ -42,9 +42,13 @@ import type { Prisma } from '@prisma/client';
  *  `6418a1e5^`), called inside `ProjectTaskDispatcherService`'s dispatch transaction, which took
  *  the owner row first; both were deleted with the coordinator loop in `6418a1e5` (2026-08-23),
  *  and 2341 dropped the table with its triggers and functions. The path that starts
- *  a run today (`TasksService.execute` → `sessions.create` / `sessions.resume`) reaches rank 70 not
- *  at all; what 0132 left in force is `session_dispatch_dependency_check`, which refuses at COMMIT
- *  a session whose task has a prerequisite that is not DONE.
+ *  a run today (`TasksService.execute` → `sessions.create` / `sessions.resume`) does not reach
+ *  rank 70 in the transaction that inserts the Session. Afterwards `clearFailedForRetry` and
+ *  `consumeRunAt` (tasks.service.ts) update `task` in statements of their own, and when they change
+ *  `status` or `run_at` the trigger `task_dispatch_epoch_update` (0137; its function since 0154)
+ *  advances `task_dispatch_epoch`, which is rank 70. What 0132 left in force is
+ *  `session_dispatch_dependency_check`, which refuses at COMMIT a session whose task has a
+ *  prerequisite that is not DONE.
  *
  *  **I3 — one write per Session row per transaction.** PostgreSQL skips a foreign key's re-check
  *  when no key column changed, *except* when the row being updated was written by the current
