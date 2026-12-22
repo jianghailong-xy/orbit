@@ -2,20 +2,20 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
-import { trackPicture, usePicturesInFlight } from './picturesInFlight';
+import { trackLoad, useLoadsInFlight } from './loadsInFlight';
 
-describe('trackPicture', () => {
+describe('trackLoad', () => {
   it('notifies only when the count crosses zero', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const seen: boolean[] = [];
     function Probe() {
-      seen.push(usePicturesInFlight());
+      seen.push(useLoadsInFlight());
       return null;
     }
     const root = createRoot(document.createElement('div'));
     await act(async () => root.render(<Probe />));
     const settle: Array<() => void> = [];
-    const picture = () => trackPicture(new Promise<void>((resolve) => settle.push(resolve)));
+    const picture = () => trackLoad(new Promise<void>((resolve) => settle.push(resolve)));
     await act(async () => { void picture(); });
     await act(async () => { void picture(); void picture(); });
     await act(async () => { settle[0](); settle[1](); });
@@ -27,7 +27,7 @@ describe('trackPicture', () => {
 
   it('counts a picture that fails as done', async () => {
     let fail!: (e: Error) => void;
-    const loading = trackPicture(new Promise<void>((_, reject) => { fail = reject; }));
+    const loading = trackLoad(new Promise<void>((_, reject) => { fail = reject; }));
     fail(new Error('gone'));
     await expect(loading).rejects.toThrow('gone');
   });

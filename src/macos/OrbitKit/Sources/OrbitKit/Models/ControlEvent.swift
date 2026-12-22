@@ -212,6 +212,14 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
     /// `Session.enginePhase`. Doubly optional for `retryAt`'s reason: `.some(nil)` is the server
     /// saying the phase is over, `nil` an older one that never sends the key.
     public let enginePhase: String??
+    /// The session's failure reason. Doubly optional for `retryAt`'s reason: `nil` is an older
+    /// control plane that omits the key, `.some(nil)` clears it, and `.some(value)` updates it.
+    public let error: String??
+    /// Completed engine turns, matching the list row; nil from an older control plane.
+    public let numTurns: Int?
+    /// The PENDING gate computed by `queuedReasonSql`. Doubly optional for `retryAt`'s reason:
+    /// `nil` omits the key (keep while queued), `.some(nil)` clears it, `.some(value)` updates it.
+    public let queuedReason: String??
 
     public var effectiveRunStatus: RunStatus { runStatus ?? status }
     public var effectiveRunState: SessionRunState {
@@ -319,6 +327,13 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
             : nil
         enginePhase = values.contains(.enginePhase)
             ? .some(try? values.decodeIfPresent(String.self, forKey: .enginePhase))
+            : nil
+        error = values.contains(.error)
+            ? .some(try? values.decodeIfPresent(String.self, forKey: .error))
+            : nil
+        numTurns = try? values.decodeIfPresent(Int.self, forKey: .numTurns)
+        queuedReason = values.contains(.queuedReason)
+            ? .some(try? values.decodeIfPresent(String.self, forKey: .queuedReason))
             : nil
     }
 }

@@ -1,5 +1,5 @@
 import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
 import { splitRecordedNote } from './deliveredMessage';
@@ -145,6 +145,12 @@ export function readSessionSubagents(sessionId: string): Promise<SubagentRunView
 
 const EMPTY_ROWS: readonly SubagentRunView[] = [];
 
+/** Each session's newest answer, so a return to it draws its Agents row at once instead of after the re-read. */
+const lastRows = new Map<string, readonly SubagentRunView[]>();
+
+/** Whether the session's SubAgent runs have been read since the page loaded. */
+export const subagentRunsKnown = (sessionId: string): boolean => lastRows.has(sessionId);
+
 /**
  * Key each SubAgent run by its transcript `delegate` call id. A run recorded with a fallback `delegate_*`
  * `toolUseId` is re-keyed to the loaded `delegate` call whose result named its `runId`, keeping one entry per
@@ -191,25 +197,23 @@ export function useSubagentRuns(
   refreshTick = 0,
 ): ReadonlyMap<string, SubagentRunView> {
   const signature = delegateRunsSignature(events);
-  const [state, setState] = useState<{ sessionId: string; rows: readonly SubagentRunView[] }>({
-    sessionId,
-    rows: EMPTY_ROWS,
-  });
+  const [, answered] = useReducer((n: number) => n + 1, 0);
+  const rows = lastRows.get(sessionId) ?? EMPTY_ROWS;
   useEffect(() => {
     if (!sessionId) return;
-    let closed = false;
+    // Kept under its own session, so an answer that lands after a switch is not the next session's. One a
+    // newer read has already been asked for is still drawn: the transcript landing asks again, and the row
+    // need not wait for both.
     readSessionSubagents(sessionId)
-      .then((rows) => {
-        if (!closed) setState({ sessionId, rows: Array.isArray(rows) ? rows : EMPTY_ROWS });
+      .then((read) => {
+        lastRows.set(sessionId, Array.isArray(read) ? read : EMPTY_ROWS);
+        answered();
       })
       .catch(() => undefined);
-    return () => {
-      closed = true;
-    };
   }, [sessionId, signature, refreshTick]);
   return useMemo(
-    () => (state.sessionId === sessionId ? indexSubagentRuns(state.rows, events) : NO_RUNS),
-    [state, sessionId, events],
+    () => indexSubagentRuns(rows, events),
+    [rows, events],
   );
 }
 
