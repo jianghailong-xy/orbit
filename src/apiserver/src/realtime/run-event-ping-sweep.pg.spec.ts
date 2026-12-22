@@ -1,5 +1,5 @@
 /**
- * The sweep of run_event's stored progress pings (realtime/run-event-ping-sweep.ts, migration 2327), against a real
+ * The sweep of run_event's stored progress pings (realtime/run-event-ping-sweep.ts, migration 2377), against a real
  * PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/realtime/run-event-ping-sweep.pg.spec.ts

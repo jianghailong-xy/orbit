@@ -22,7 +22,7 @@ change, the affected surface, and the upgrade or migration impact.
 - After an upgrade, the apiserver deletes `run_event`'s stored progress pings in the background
   (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). The host switch is `ORBIT_RUN_EVENT_PING_SWEEP_MODE`
   (`on` by default, `off` to stop); Compose maps it to the container's `ORBIT_RUN_EVENT_PING_SWEEP`. Migration
-  `2327_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
+  `2377_run_event_ping_sweep` creates only the sweep's state table and reads and writes no row of `run_event`.
   About a minute after start the leader walks the heap once, paced to about 1 GB of the sweep's own WAL an hour.
   Installs that ran a release from before 2026-09-18 still hold those pings; a newer install finishes in one
   quick pass. The table file does not shrink; the space is reused. Progress is in the apiserver log and

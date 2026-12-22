@@ -3161,7 +3161,7 @@ docker compose up -d --wait --no-deps --force-recreate docker-channel
 
 Progress pings have not been stored in `run_event` since 2026-09-18. The ones stored before then are deleted by a
 background sweep in the apiserver (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). An upgrade needs no step of
-its own: the control plane applies migration `2327_run_event_ping_sweep` on start, which creates the sweep's one-row
+its own: the control plane applies migration `2377_run_event_ping_sweep` on start, which creates the sweep's one-row
 state table and reads and writes no row of `run_event`. About one minute after the apiserver starts (`tickMs` is
 60 000), the process that holds the singleton lock begins deleting those old ping rows, once.
 
