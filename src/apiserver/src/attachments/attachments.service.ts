@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { WorkReader } from '../auth/work-visibility';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import type { FileUpload } from '../files/file-upload-storage';
 import { FilesService, type FileView, type FolderView, type OpenedFile, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
@@ -116,20 +117,20 @@ export class AttachmentsService {
   }
 
   /** What this account keeps (§2.10), for its Settings. */
-  usage(ownerId: string): Promise<StorageUsage> {
-    return this.files.usage(ownerId);
+  usage(reader: WorkReader): Promise<StorageUsage> {
+    return this.files.usage(reader);
   }
 
   /** The files one of Settings' storage rows counts; a project or task that is not this account's is the same 404 as none. */
-  async storedFiles(ownerId: string, scope: StoredFilesScope, order: 'size' | 'newest', cursor: string | null): Promise<StoredFilesPage> {
-    const page = await this.files.storedFiles(ownerId, scope, order, cursor);
+  async storedFiles(reader: WorkReader, scope: StoredFilesScope, order: 'size' | 'newest', cursor: string | null): Promise<StoredFilesPage> {
+    const page = await this.files.storedFiles(reader, scope, order, cursor);
     if (!page) throw new NotFoundException(`${scope.kind} not found`);
     return page;
   }
 
   /** Delete a file everywhere this account keeps it, from Settings → Storage. */
-  async deleteEverywhere(ownerId: string, id: string): Promise<void> {
-    if (!(await this.files.deleteEverywhere(ownerId, id))) throw new NotFoundException('attachment not found');
+  async deleteEverywhere(reader: WorkReader, id: string): Promise<void> {
+    if (!(await this.files.deleteEverywhere(reader, id))) throw new NotFoundException('attachment not found');
   }
 
   /** Pin one of this account's files or take its pin away; another account's is the same 404 as one that is not there. */
