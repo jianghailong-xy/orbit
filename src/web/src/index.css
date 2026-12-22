@@ -15136,20 +15136,116 @@ a.md-reference:hover .md-reference-name {
   margin-top: 12px;
 }
 /* A decision recorded from the conversation, kept where it was made (`EvidenceDecisionReceipt`):
-   the card's frame at rest, without the brand tone of a question that is waiting for somebody.
-   Two classes, because `.approval-card` is written further down and would win at one. It is kept
-   to the width of the conversation's other cards (`.crc`), not stretched across the stream. */
+   a compact 2-line quiet card on one surface (no heavy header divider or amber warning glare),
+   capped to `--chat-card-max` (720px). */
 .approval-card.evidence-decision-receipt {
   max-width: var(--chat-card-max, 720px);
   border-color: var(--border);
   background: var(--bg-raised);
 }
-.evidence-decision-receipt .approval-head {
-  background: var(--bg-raised);
-  border-bottom-color: var(--border-subtle);
+.evidence-decision-receipt-main {
+  padding: 10px 14px;
+}
+.evidence-decision-receipt-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
 }
 .evidence-decision-receipt-mark {
+  flex: none;
+  font-weight: 700;
   color: var(--success-solid);
+}
+.evidence-decision-receipt-mark.is-send-back {
+  color: var(--warning);
+}
+.evidence-decision-receipt-verdict {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.evidence-decision-receipt-meta {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-right {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-decision-receipt-time {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.evidence-decision-receipt-subject {
+  margin-top: 5px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence-decision-receipt-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-1);
+  text-decoration: none;
+}
+a.evidence-decision-receipt-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.evidence-decision-receipt-ext {
+  margin-left: 4px;
+  color: var(--brand);
+  font-size: 12px;
+}
+.evidence-decision-receipt-toggle {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-body {
+  padding: 10px 14px 12px 34px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.evidence-decision-receipt-note {
+  margin-bottom: 8px;
+  color: var(--text-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.evidence-decision-receipt-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.evidence-decision-receipt-claim {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .evidence-decision-receipt-subject {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-decision-receipt-body {
+    padding-left: 14px;
+  }
 }
 /* Handed to the coordinator: the conversation's one-line pill, as a merge's line is drawn. */
 .evidence-sent {
@@ -17694,6 +17790,14 @@ a.md-reference:hover .md-reference-name {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+.criteria-provenance.is-quiet {
+  margin-left: 0;
+  padding: 1px 6px;
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10.5px;
 }
 .evidence-decision-submitted {
   flex: none;
