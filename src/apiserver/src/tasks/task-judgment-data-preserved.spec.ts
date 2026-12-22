@@ -4063,9 +4063,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
-      // 2337 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // 2336 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2337_session_seed_from_record'],
+      '2336_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
