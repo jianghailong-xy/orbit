@@ -1,5 +1,6 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { sessionTurnStateSql } from '../sessions/session-turn-state';
 
 /**
  * Which work a runner takes (docs/team-design.md §6.1).
@@ -7,7 +8,8 @@ import { Prisma } from '@prisma/client';
  * A runner takes the work of the account it belongs to. A member's own runner also takes a team's once they added it to
  * that team (`AddedRunner`): only what they asked for themselves until they open it, then any member's. Everything that
  * sends work to a machine asks here: placement, the claim, the inbox, and the features that pick a machine by themselves,
- * which ask for nobody and so are never sent to a runner that is not open.
+ * which ask for nobody and so are never sent to a runner that is not open. So does everything that hands a runner more of a
+ * session it already holds, which it is given only while it works for that session, or until what runs there has finished.
  */
 
 /** The runners that take work of `accountId` that `person` asked for, or nobody did. */
@@ -70,31 +72,104 @@ export function machineTakesSql(machine: string, person: Prisma.Sql = Prisma.sql
      WHERE added."runner_id" = ${m}."runner_id" AND added."account_id" = ${m}."owner_id" AND added."opened"))`;
 }
 
-/**
- * Whether runner `runnerId` takes session `session`'s next turn. Until it is open that is a session its person asked for
- * and still answers for, with no message of somebody else's waiting in it.
- */
-export function runnerTakesSessionSql(runnerId: Prisma.Sql, session: string): Prisma.Sql {
-  const s = Prisma.raw(session);
-  return Prisma.sql`(${s}."owner_id" = (SELECT own."owner_id" FROM "runner" own WHERE own."id" = ${runnerId}) OR EXISTS (
+/** `runnersTaking` in SQL, for one runner. `untilOpen`: what else has to hold while it is not open. */
+export function runnerTakesSql(
+  runnerId: Prisma.Sql, account: Prisma.Sql, person: Prisma.Sql, untilOpen: Prisma.Sql = Prisma.empty,
+): Prisma.Sql {
+  return Prisma.sql`(${account} = (SELECT own."owner_id" FROM "runner" own WHERE own."id" = ${runnerId}) OR EXISTS (
     SELECT 1 FROM "added_runner" added
-     WHERE added."runner_id" = ${runnerId} AND added."account_id" = ${s}."owner_id"
-       AND (added."opened" OR (added."person_id" = ${s}."requested_by_id"
-         AND added."person_id" = COALESCE(${s}."responsible_id", ${s}."requested_by_id")
-         AND NOT EXISTS (
-           SELECT 1 FROM "conversation_turn" theirs
-            WHERE theirs."session_id" = ${s}."id" AND theirs."status" = 'PENDING' AND theirs."sent_by_id" <> added."person_id")))))`;
+     WHERE added."runner_id" = ${runnerId} AND added."account_id" = ${account}
+       AND (added."opened" OR (added."person_id" = ${person} ${untilOpen}))))`;
 }
 
-/** Which of these sessions runner `runnerId` takes now: a merge or a commit somebody pressed is handed over only for one. */
-export async function sessionsTaken(
-  db: Pick<Prisma.TransactionClient, '$queryRaw'>, runnerId: string, sessionIds: string[],
-): Promise<Set<string>> {
+/** `onlyPersonOf` in SQL, for the session `s`. */
+const onlyPersonSql = (s: Prisma.Sql) => Prisma.sql`CASE
+  WHEN COALESCE(${s}."responsible_id", ${s}."requested_by_id") = ${s}."requested_by_id" THEN ${s}."requested_by_id" END`;
+
+/** Whether runner `runnerId` works for session `session`. Until it is open that is one its person asked for and still answers for. */
+export function runnerWorksForSql(runnerId: Prisma.Sql, session: string): Prisma.Sql {
+  const s = Prisma.raw(session);
+  return runnerTakesSql(runnerId, Prisma.sql`${s}."owner_id"`, onlyPersonSql(s));
+}
+
+/** Whether it takes the session's next turn: it works for it and, until it is open, no message of somebody else's waits in it. */
+export function runnerTakesSessionSql(runnerId: Prisma.Sql, session: string): Prisma.Sql {
+  const s = Prisma.raw(session);
+  return runnerTakesSql(runnerId, Prisma.sql`${s}."owner_id"`, onlyPersonSql(s), Prisma.sql`AND NOT EXISTS (
+    SELECT 1 FROM "conversation_turn" theirs
+     WHERE theirs."session_id" = ${s}."id" AND theirs."status" = 'PENDING' AND theirs."sent_by_id" <> added."person_id")`);
+}
+
+/**
+ * Whether it is still given what the session needs there. It is while it works for it. Once it was closed or taken back it is
+ * until what runs there has finished, the turn, a SubAgent or a workflow, and only while its person is in the team.
+ */
+export function runnerServesSql(runnerId: Prisma.Sql, session: string): Prisma.Sql {
+  const s = Prisma.raw(session);
+  return Prisma.sql`(${runnerWorksForSql(runnerId, session)} OR (
+    (${s}."assigned_runner_id" = ${runnerId} AND (${sessionTurnStateSql(session)} = 'IN_FLIGHT' OR EXISTS (
+        SELECT 1 FROM "subagent_workflow_run" flow WHERE flow."session_id" = ${s}."id" AND flow."status" = 'RUNNING'))
+      OR EXISTS (
+        SELECT 1 FROM "subagent_run" run
+         WHERE run."session_id" = ${s}."id" AND run."status" = 'RUNNING'
+           AND COALESCE(run."target_runner_id", ${s}."assigned_runner_id") = ${runnerId}))
+    AND EXISTS (
+      SELECT 1 FROM "runner" own JOIN "account_member" person ON person."user_id" = own."owner_id"
+       WHERE own."id" = ${runnerId} AND person."account_id" = ${s}."owner_id" AND person."removed_at" IS NULL)))`;
+}
+
+type Raw = Pick<Prisma.TransactionClient, '$queryRaw'>;
+
+async function sessionsWhere(db: Raw, rule: typeof runnerWorksForSql, runnerId: string, sessionIds: string[]): Promise<Set<string>> {
   if (sessionIds.length === 0) return new Set();
   const rows = await db.$queryRaw<Array<{ id: string }>>`
     SELECT s."id" FROM "session" s
-     WHERE s."id" = ANY(${sessionIds}::uuid[]) AND ${runnerTakesSessionSql(Prisma.sql`${runnerId}::uuid`, 's')}`;
+     WHERE s."id" = ANY(${sessionIds}::uuid[]) AND ${rule(Prisma.sql`${runnerId}::uuid`, 's')}`;
   return new Set(rows.map((row) => row.id));
+}
+
+/** Which of these sessions the runner works for now: a merge, a commit or a file somebody asked for is handed over only for one. */
+export const sessionsWorkedFor = (db: Raw, runnerId: string, sessionIds: string[]) =>
+  sessionsWhere(db, runnerWorksForSql, runnerId, sessionIds);
+
+/** Which of these it is still given what they need of (`runnerServesSql`). */
+export const sessionsServed = (db: Raw, runnerId: string, sessionIds: string[]) =>
+  sessionsWhere(db, runnerServesSql, runnerId, sessionIds);
+
+/** Refuses what a runner asks for a session it is given nothing of any more, with why. */
+export async function assertSessionServed(
+  db: Raw & Pick<Prisma.TransactionClient, 'runner'>, runnerId: string,
+  session: { id: string; ownerId: string; requestedById: string | null; responsibleId: string | null },
+): Promise<void> {
+  if ((await sessionsServed(db, runnerId, [session.id])).has(session.id)) return;
+  const refusal = await runnerRefusal(db, runnerId, session.ownerId, onlyPersonOf(session));
+  throw new ForbiddenException(refusal?.getResponse() ?? 'session does not belong to this runner');
+}
+
+/** A merge or a commit nobody will do there any more. */
+const NOT_DONE_THERE = "The runner this ran on is a member's own and stopped taking this session's work before it could do this.";
+
+/** Ends the merges and commits that wait for the runner to pick them up in sessions it does not work for: each says so. */
+export async function endUnclaimed(tx: Prisma.TransactionClient, runnerId: string): Promise<string[]> {
+  const waiting = await tx.$queryRaw<Array<{ id: string; merge: boolean; commit: boolean }>>`
+    SELECT s."id", s."merge_status" = 'pending' AND s."merge_operation_owner" IS NULL AS "merge",
+           s."commit_status" = 'pending' AND s."commit_operation_owner" IS NULL AS "commit"
+      FROM "session" s
+     WHERE s."assigned_runner_id" = ${runnerId}::uuid
+       AND ((s."merge_status" = 'pending' AND s."merge_operation_owner" IS NULL)
+         OR (s."commit_status" = 'pending' AND s."commit_operation_owner" IS NULL))
+       AND NOT ${runnerWorksForSql(Prisma.sql`${runnerId}::uuid`, 's')}
+     ORDER BY s."id" FOR UPDATE`;
+  for (const { id, merge, commit } of waiting) {
+    await tx.session.update({
+      where: { id },
+      data: {
+        ...(merge ? { mergeStatus: 'error', mergeError: NOT_DONE_THERE } : {}),
+        ...(commit ? { commitStatus: 'error', commitError: NOT_DONE_THERE } : {}),
+      },
+    });
+  }
+  return waiting.map(({ id }) => id);
 }
 
 /** What a queued session waits with on a runner that does not take it (queue/hold-notice.ts). */

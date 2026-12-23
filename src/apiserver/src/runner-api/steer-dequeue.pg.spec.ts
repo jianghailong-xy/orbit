@@ -109,7 +109,7 @@ before(async () => {
   // 2360): a message joins a starting turn only when it is of the one that turn answers (sessions/join-starting-turn.ts).
   // NULL on every case here.
   // The runner's `owner_id` is compared with the session's: a runner takes its own account's work, and a team's only once
-  // it is added there (`added_runner`, runners/added-runner.ts). One account on every case here, so no row in it.
+  // it is added there (`added_runner`, runners/added-runner.ts). One account on every case here but the last, so no row in it.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
   // read it in place of `status` (task T8), IN_FLIGHT on every case here. The lock reads the word through the
   // projector's SQL twin (session_legacy_status, migration 1671, from the migrated public schema), so the row carries
@@ -270,7 +270,7 @@ function pgTx() {
     // Everything past the predicate is stubbed: this file is about which row is chosen.
     runEvent: { findFirst: async () => null },
     attachment: { findMany: async () => [] },
-    session: { findUnique: async () => null },
+    session: { findUnique: async () => null, update: async () => ({}) },
     conversationTurn: {
       findMany: async () => [],
       updateMany: async () => ({ count: 1 }),
@@ -302,7 +302,7 @@ function dequeue(
   const prisma = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) } as never;
   const controller = new RunnerApiController(
     prisma,
-    {} as never,
+    { notifySessionQueued: () => undefined } as never,
     // A reload that records its mode announces the session (b2d4327304); nobody here listens.
     { publishSessionUpdated: () => undefined } as never,
     {} as never,
@@ -731,4 +731,21 @@ pgTest('a withdraw past its window is never handed over: nobody is waiting on it
   await steerAwaitingWithdrawal(9_000);
 
   assert.equal(await dequeue(true, DECLARES_WITHDRAW), null);
+});
+
+pgTest('a session its runner does not work for any more is handed its interrupt, and nothing that is somebody\'s to say', async () => {
+  // The runner is a member's own and was taken back while a turn runs on it (runners/added-runner.ts).
+  await client.query(`UPDATE "session" SET owner_id = gen_random_uuid()`);
+  await addTurn(1, 'message', 'IN_FLIGHT', 'refactor everything', 60_000);
+  await addTurn(2, 'steer', 'PENDING', 'and the tests');
+  await addTurn(3, 'message', 'PENDING', 'then deploy');
+  await addTurn(4, 'reload', 'PENDING', '{"model":"claude-haiku-4-5"}');
+  await addTurn(5, 'interrupt', 'PENDING', '');
+  assert.equal((await dequeue())?.kind, 'interrupt', 'what runs there can still be stopped');
+  assert.equal(await dequeue(), null);
+
+  await client.query(`UPDATE "conversation_turn" SET status = 'ANSWERED' WHERE status = 'IN_FLIGHT'`);
+  await assert.rejects(dequeue(), /this runner does not take the next turn/, 'nor once the turn is over');
+  await client.query(`UPDATE "session" SET owner_id = $1::uuid`, [OWNER_ID]);
+  assert.equal((await dequeue())?.kind, 'reload', 'and it waits for the runner to take the session again');
 });

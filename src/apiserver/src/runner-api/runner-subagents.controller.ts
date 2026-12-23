@@ -59,7 +59,9 @@ import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { assertEngineSession } from '../sessions/engine-session';
-import { onlyPersonOf, RUNNER_NOT_OPENED, runnerRefusal, runnersIn, runnersNotTaking } from '../runners/added-runner';
+import {
+  assertSessionServed, onlyPersonOf, RUNNER_NOT_OPENED, runnerRefusal, runnersIn, runnersNotTaking,
+} from '../runners/added-runner';
 import { SessionsService } from '../sessions/sessions.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { sessionProviderExec, type SubagentPoolMemberChoice } from './session-provider-exec';
@@ -356,16 +358,22 @@ export class RunnerSubagentsController {
     }
   }
 
-  private async assertParentOfRunner(sessionId: string, runner: Runner): Promise<void> {
+  private async assertParentOfRunner(sessionId: string, runner: Runner) {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: { ownerId: true, assignedRunnerId: true, sessionKind: true },
+      select: { id: true, ownerId: true, assignedRunnerId: true, sessionKind: true, ...WORK_PEOPLE },
     });
     // A delegate never runs inside the platform's landing container (§2.9 LS6); refused as the other doors refuse it.
     if (session && session.ownerId === runner.ownerId) assertEngineSession(session);
     if (!session || session.assignedRunnerId !== runner.id) {
       throw new NotFoundException('session not found');
     }
+    return session;
+  }
+
+  /** `assertParentOfRunner` where more of the session is to run there, not only reported from there (added-runner.ts). */
+  private async assertParentServed(sessionId: string, runner: Runner): Promise<void> {
+    await assertSessionServed(this.prisma, runner.id, await this.assertParentOfRunner(sessionId, runner));
   }
 
   @Post('sessions/:id/workflows')
@@ -375,7 +383,7 @@ export class RunnerSubagentsController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() dto: WorkflowRunCreateDto,
   ): Promise<{ workflowRunId: string; status: SubagentRunStatus }> {
-    await this.assertParentOfRunner(sessionId, runner);
+    await this.assertParentServed(sessionId, runner);
     if (Buffer.byteLength(dto.script, 'utf8') > WORKFLOW_SCRIPT_MAX_BYTES) {
       throw new BadRequestException('Workflow scripts must be at most 512 KB.');
     }
@@ -483,7 +491,7 @@ export class RunnerSubagentsController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() dto: SubagentRunCreateDto,
   ): Promise<SubagentRunCreateResponse | SubagentRemoteRunCreateResponse> {
-    await this.assertParentOfRunner(sessionId, runner);
+    await this.assertParentServed(sessionId, runner);
     const opened = await this.prisma.subagentRun.findUnique({
       where: { sessionId_toolUseId: { sessionId, toolUseId: dto.toolUseId } },
     });
@@ -1141,6 +1149,9 @@ export class RunnerSubagentsController {
   ): Promise<SubagentFallbackResponse> {
     const initial = await runOfTarget(this.prisma, runId, runner);
     const sessionId = initial.sessionId;
+    await assertSessionServed(this.prisma, runner.id, await this.prisma.session.findUniqueOrThrow({
+      where: { id: sessionId }, select: { id: true, ownerId: true, ...WORK_PEOPLE },
+    }));
     const failure = movableFailure(dto.error, dto.failure, dto.admission);
     const failing: TrialAttempt | undefined = initial.status === 'RUNNING'
       ? attemptsOf(initial.attempts).at(-1)
@@ -1448,7 +1459,7 @@ export class RunnerSubagentsController {
     @Param('runId', PublicIdPipe) runId: string,
     @Body() dto: SubagentFallbackDto,
   ): Promise<SubagentFallbackResponse> {
-    await this.assertParentOfRunner(sessionId, runner);
+    await this.assertParentServed(sessionId, runner);
     const failure = movableFailure(dto.error, dto.failure, dto.admission);
     // The attempt that failed, as it stood before this closes it: what account health is told of (§6.3).
     const before = await this.prisma.subagentRun.findFirst({

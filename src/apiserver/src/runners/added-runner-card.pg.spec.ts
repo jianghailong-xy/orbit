@@ -217,7 +217,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
       const { mergeStatus, mergeError } = await db.session.findUniqueOrThrow({ where: { id } });
       return [mergeStatus, mergeError];
     }));
-    const reason = 'The runner this ran on is a member\'s own, and they took it back or closed it before it could do this.';
+    const reason = 'The runner this ran on is a member\'s own and stopped taking this session\'s work before it could do this.';
     ok(await put(alice, false), 'closed');
     assert.deepEqual(await states(), [['pending', null], ['error', reason]]);
     ok(await takeBack(alice), 'taken back');

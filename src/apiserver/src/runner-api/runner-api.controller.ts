@@ -264,7 +264,7 @@ import { claimMachineSelect, sessionMachineCheckout, workspaceMachineEnv } from 
 import { multiMachineReads, reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
-import { accountsOfRunner, runnerHoldSql } from '../runners/added-runner';
+import { accountsOfRunner, assertSessionServed, runnerHoldSql, sessionsServed } from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   CLAUDE_ACCOUNT_SWAP_NO_ANSWER,
@@ -377,7 +377,9 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimExecConfig, reclaimIds, reclaimPage, reclaimRuntimeIds, reclaimScope, reclaimStatusFilter } from './reclaim-runtime';
+import {
+  reclaimCarriesConfig, reclaimExecConfig, reclaimIds, reclaimPage, reclaimRuntimeIds, reclaimScope, reclaimStatusFilter,
+} from './reclaim-runtime';
 import { readAttachSessionIds, sessionNeededSql } from './session-needed';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
@@ -5119,9 +5121,16 @@ export class RunnerApiController {
     })).map(m => [m.workspaceId, m]));
     // The credential row of each (owner, slug, built-in, workspace holds a DeepSeek key) a page's sessions share.
     const baseKeyRows = new Map<string, ReturnType<typeof dispatchKeyRow>>();
-    // The accounts an agent here may still act for: not a team's the runner was taken back from (added-runner.ts).
-    const accounts = reclaimable.some((s) => s.ownerId !== runner.ownerId) ? await accountsOfRunner(this.prisma, runner) : [runner.ownerId];
+    // A team's session still on a member's own runner that was closed or taken back (added-runner.ts): it keeps its cold row,
+    // which carries none of the team's keys and starts no agent, and is left out where the row would carry them.
+    const served = await sessionsServed(
+      this.prisma, runner.id, reclaimable.filter((s) => s.ownerId !== runner.ownerId).map((s) => s.id),
+    );
     for (const s of reclaimable) {
+      // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
+      const status = legacySessionStatus(s);
+      const isServed = s.ownerId === runner.ownerId || served.has(s.id);
+      if (!isServed && reclaimCarriesConfig(status, runnerDeclares)) continue;
       const workspace = s.workspace;
       const machine = s.workspaceMachineId == null && s.workspaceId != null
         ? activeMachines.get(s.workspaceId)
@@ -5324,15 +5333,13 @@ export class RunnerApiController {
       // but orchestration discovery and credential issuance use the authorizer's exact live
       // eligibility conditions. This prevents tools from appearing only to fail every call.
       const allowOrchestration =
-        accounts.includes(s.ownerId) &&
+        isServed &&
         s.assignedRunnerId === runner.id &&
         s.deletedAt === null &&
         s.cancelRequestedAt === null &&
         isHeld(s) &&
         workspace?.deletedAt === null &&
         orchestrationEnabled(preferencesHolderOf(s));
-      // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
-      const status = legacySessionStatus(s);
       out.push({
         sessionId: s.id,
         status,
@@ -6325,7 +6332,7 @@ export class RunnerApiController {
     @Query('subagentRunId', PublicIdPipe) subagentRunId?: string,
   ): Promise<StreamableFile> {
     const session = (await sessionOfRemoteSubagent(this.prisma, runner, sessionId, subagentRunId))
-      ?? (await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId));
+      ?? (await this.assertSessionServed(sessionId, runner));
     const file = await this.files.open(await this.files.readableInSession(session, attId));
     if (!file) throw new NotFoundException('attachment not found');
     return streamable(file, res);
@@ -6378,7 +6385,7 @@ export class RunnerApiController {
     @Query('subagentRunId', PublicIdPipe) subagentRunId?: string,
   ): Promise<FileView> {
     const session = (await sessionOfRemoteSubagent(this.prisma, runner, sessionId, subagentRunId))
-      ?? (await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId));
+      ?? (await this.assertSessionServed(sessionId, runner));
     assertValidUpload(file);
     return this.files.uploadFile(file as FileUpload, session, dto);
   }
@@ -6777,6 +6784,8 @@ export class RunnerApiController {
           }
         }
       }
+      // What more of the session a runner that does not take it (runnerHold) is not given: a reload, a steer.
+      const withheld = owned[0].runnerHold != null;
       const rows = resent.length > 0 ? resent : await tx.$queryRaw<HandedTurn[]>`
         UPDATE "conversation_turn"
           SET status = 'IN_FLIGHT',
@@ -6816,13 +6825,13 @@ export class RunnerApiController {
               -- A reload is ordered between executable turns, but does not itself consume
               -- an active-turn slot. A cold runtime can leave it queued until the next claim.
               -- It replaces the engine's process, so the runner dispatch pause holds it, and so does a
-              -- fetch that says its runner is draining for an update.
+              -- fetch that says its runner is draining for an update, or whose runner it is withheld from.
               OR (turn."kind" = 'reload' AND turn."status" = 'PENDING' AND NOT EXISTS (
                 SELECT 1 FROM "conversation_turn" inflight
                 WHERE inflight."session_id" = ${sessionId}::uuid
                   AND inflight."kind" IN ('message', 'shell')
                   AND inflight."status" = 'IN_FLIGHT'
-              ) AND NOT (${DISPATCH_PAUSED} OR ${draining}::boolean))
+              ) AND NOT (${DISPATCH_PAUSED} OR ${draining || withheld}::boolean))
               -- A steer is the mirror image of an executable turn: it is deliverable
               -- BECAUSE one is already running, and it is written into that turn instead of
               -- waiting for its result. It neither occupies the single in-flight slot (the
@@ -6833,8 +6842,9 @@ export class RunnerApiController {
               -- Delivered once and never re-leased: an expired steer lease means the runner
               -- died holding it, and re-writing a message the engine may already have acted
               -- on is the one thing mid-turn delivery must not do. A legacy steer left PENDING
-              -- when its turn ends is re-filed; explicit CURRENT_WORK is terminalized visibly.
-              OR (turn."kind" = 'steer' AND turn."status" = 'PENDING'
+              -- when its turn ends is re-filed; explicit CURRENT_WORK is terminalized visibly. So is one
+              -- withheld from the runner.
+              OR (turn."kind" = 'steer' AND turn."status" = 'PENDING' AND NOT ${withheld}::boolean
                 AND (
                   (turn."send_intent" IS NULL AND ${deliverLegacySteer}::boolean)
                   OR (turn."send_intent" = 'CURRENT_WORK' AND ${deliverCurrentWorkSteer}::boolean)
@@ -12834,7 +12844,7 @@ export class RunnerApiController {
     workDir: string | null;
     title: string;
   }> {
-    const session = await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    const session = await this.assertSessionServed(sessionId, runner);
     const runtimeSessionId = session.runtimeSessionId ?? undefined;
     if (!runtimeSessionId) {
       throw new NotFoundException('session has no runtime session ID');
@@ -12881,7 +12891,7 @@ export class RunnerApiController {
     events: { seq: number; type: string; payload: unknown; ts: Date }[];
     hasMore: boolean;
   }> {
-    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    await this.assertSessionServed(sessionId, runner);
     const asInt = (s: string | undefined, fallback: number): number => {
       const n = Number(s);
       return s !== undefined && s !== '' && Number.isFinite(n) ? Math.trunc(n) : fallback;
@@ -13446,6 +13456,15 @@ export class RunnerApiController {
     if (!session || session.assignedRunnerId !== runnerId) {
       throw new ForbiddenException('session does not belong to this runner');
     }
+    return session;
+  }
+
+  /** `assertSessionOwnership` where the runner is handed something of the session rather than reporting on it: a member's own
+   * runner only while it works for the session or something of it still runs there (added-runner.ts). */
+  private async assertSessionServed(sessionId: string, runner: { id: string }) {
+    const ownerId = (runner as { ownerId?: string }).ownerId;
+    const session = await this.assertSessionOwnership(sessionId, runner.id, ownerId);
+    if (ownerId !== undefined && session.ownerId !== ownerId) await assertSessionServed(this.prisma, runner.id, session);
     return session;
   }
 

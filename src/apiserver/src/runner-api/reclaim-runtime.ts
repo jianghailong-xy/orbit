@@ -110,6 +110,11 @@ export function reclaimIds(ids: string | undefined): string[] | undefined {
   }
 }
 
+/** Whether a reclaim row carries its config whole, provider keys included (reclaimExecConfig). */
+export function reclaimCarriesConfig(status: RunStatus | undefined, runnerCapabilities: readonly string[] | undefined): boolean {
+  return !status || status === RunStatus.RUNNING || !runnerCapabilities?.includes(RECLAIM_COLD_CONFIG_ON_CLAIM_V1);
+}
+
 /**
  * The exec config a reclaim row carries (ReclaimSession.agent). A row the runner keeps cold — any status but RUNNING or
  * blank — never starts its engine from it: the claim that wakes it brings the config the engine runs with. So a runner
@@ -122,9 +127,7 @@ export function reclaimExecConfig(
   status: RunStatus | undefined,
   runnerCapabilities: readonly string[] | undefined,
 ): AgentExecConfig {
-  if (!status || status === RunStatus.RUNNING || !runnerCapabilities?.includes(RECLAIM_COLD_CONFIG_ON_CLAIM_V1)) {
-    return config;
-  }
+  if (reclaimCarriesConfig(status, runnerCapabilities)) return config;
   const scalars: AgentExecConfig = { ...config, allowedTools: [], disallowedTools: [] };
   delete scalars.systemPrompt;
   delete scalars.appendSystemPrompt;

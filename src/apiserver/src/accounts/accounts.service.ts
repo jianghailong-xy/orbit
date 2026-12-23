@@ -414,14 +414,15 @@ export class AccountsService {
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
-    const { runners, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
       const ended = await this.end(tx, accountId, userId, team.members, actorId);
       await record(tx, actorId, 'team.member_removed', { accountId, userId });
       return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
-    this.realtime?.markRunnerChanged(runners);
+    this.realtime?.markRunnerChanged(back.runners);
+    for (const id of back.ended) this.realtime?.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     void this.push.notifyWorkPassedOn({ accountId, ...passed });
@@ -429,13 +430,14 @@ export class AccountsService {
   }
 
   async leave(accountId: string, userId: string) {
-    const { runners, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
       const ended = await this.end(tx, accountId, userId, members, userId);
       await record(tx, userId, 'team.left', { accountId });
       return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
-    this.realtime?.markRunnerChanged(runners);
+    this.realtime?.markRunnerChanged(back.runners);
+    for (const id of back.ended) this.realtime?.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     void this.push.notifyWorkPassedOn({ accountId, ...passed });
@@ -479,16 +481,16 @@ export class AccountsService {
   }
 
   /**
-   * Ends a membership. Answers which of their own runners the team had, theirs alone again, and, for the word sent after the
-   * commit, who left and what of their work passed to whom.
+   * Ends a membership. Answers which of their own runners the team had, theirs alone again, with the sessions a merge or a
+   * commit ended in there, and, for the word sent after the commit, who left and what of their work passed to whom.
    */
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>, actorId: string) {
     assertAnOwnerStays(members, userId);
     const { name } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
-    const runners = await takeRunnersBack(tx, userId, actorId, [accountId]);
+    const back = await takeRunnersBack(tx, userId, actorId, [accountId]);
     const received = await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
-    return { runners, leaver: name, received };
+    return { back, leaver: name, received };
   }
 
   /**

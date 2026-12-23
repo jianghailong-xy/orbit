@@ -1500,7 +1500,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Somebody removed already is the 404.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process, and markRunnerChanged for the runners taken back; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process, markRunnerChanged for the runners taken back and publishSessionUpdated for the sessions whose merge or commit ended there; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1511,7 +1511,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Two owners leaving at once are one after the other under the account row, and the second is the last and refused.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process, and markRunnerChanged for the runners taken back; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process, markRunnerChanged for the runners taken back and publishSessionUpdated for the sessions whose merge or commit ended there; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1979,6 +1979,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "The process exits 1 with the error; nothing was written.",
   },
   {
+    at: 'realtime/realtime.service.ts#operationsOf',
+    shape: 'TX_RETRIED',
+    locks: "runners/added-runner.ts#endUnclaimed alone: the sessions (30) with a merge or commit waiting on a runner that does not work for them, FOR UPDATE in id order, and one UPDATE of each.",
+    identity: 'The runner.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Every attempt reads again what waits there; what was picked up or ended meanwhile no longer matches.',
+    effects: 'None inside. After commit each session is published (RealtimeService.publishSessionUpdated).',
+    answer: 'The heartbeat answers the typed 503, and the next one asks again: until then they stay pending and are handed to nobody.',
+  },
+  {
     at: 'realtime/reaper.service.ts#forceFinalize',
     shape: 'TX_RETRIED',
     locks: 'session (rank 30) and its conversation_turn rows (rank 60), both by conditional UPDATE. The hold of an auto-run task\'s run for its lost runner (sessions/lost-runner-run.ts) is the same conditional UPDATE of the session, leaving it held, and retires its inbox generation (inbox_lease_generation, a child of the session) as a release does; it reclaims no task and freezes no identity. Before that UPDATE the hold takes the session FOR NO KEY UPDATE and, for an engine whose lease the database guards (dsh, cursor, grok, pi), the runner row FOR SHARE SKIP LOCKED, which never waits: a runner row somebody else holds leaves the run for the next sweep (sessions/lost-runner-run.ts#declareHoldLease). A finish that ends the last unfinished work session of a DONE task freezes that task\'s delivered identity in the same transaction (projects/project-integration-job.ts#settleDeliveredIdentity, §10.5 O-L4 3): one UPDATE of the rank-50 task row, its only write in this transaction, and — for an unknown identity in an AGENT_PUSH project — one project_open_item (rank 60). Before the drain answers the queued turns, the wakeups filed onto its queued bg-wake turns are settled by the status just written (runner-api/wake-turn-withdraw.ts#settleUnrunWakeTurns, `drained`): background_job_wake DELETE, session_wakeup_loop UPDATE (the counts, loop rows sorted by id) and then session_scheduled_wakeup UPDATE / one INSERT (rank 60), the session row already held by the status UPDATE. No new lock on a parent: the loop rows are the session\'s children, and the INSERT\'s foreign key takes the session FOR KEY SHARE, which the session\'s own FOR NO KEY UPDATE covers.',
@@ -2357,12 +2368,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runners/added-runners.service.ts#put',
     shape: 'TX_RETRIED',
-    locks: "The person's `user` row FOR KEY SHARE (10), then the team's `account` row FOR NO KEY UPDATE (12), under which its members change, then the added_runner row FOR UPDATE (13), then one INSERT of it, whose foreign keys take the runner and the person's account_member row FOR KEY SHARE, or one UPDATE of `opened`, which no key has; closing it then ends the merges and commits nobody has picked up there (#endUnclaimed); and one `activity` INSERT, which has no foreign key and no trigger.",
+    locks: "The person's `user` row FOR KEY SHARE (10), then the team's `account` row FOR NO KEY UPDATE (12), under which its members change, then the added_runner row FOR UPDATE (13), then one INSERT of it, whose foreign keys take the runner and the person's account_member row FOR KEY SHARE, or one UPDATE of `opened`, which no key has; closing it then ends the merges and commits nobody has picked up there (runners/added-runner.ts#endUnclaimed); and one `activity` INSERT, which has no foreign key and no trigger.",
     identity: 'The person, their runner, the team and whether it is open.',
     isolation: '',
     attempts: 4,
     replay: 'Every attempt reads the role, the runner and the row again under the locks. A runner that already is what was asked for is answered with nothing written.',
-    effects: 'None inside. After commit the runner is woken to claim (QueueService.notifySessionQueued).',
+    effects: 'None inside. After commit the runner is woken to claim (QueueService.notifySessionQueued), and each session whose merge or commit ended is published.',
     answer: 'Typed 503 from the global boundary once the retries are spent; nothing was written, and the person presses again.',
   },
   {
@@ -2373,7 +2384,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'Every attempt reads what is added again under the locks. A runner that is not added is answered with nothing written.',
-    effects: 'None inside. After commit the runner is marked changed (RealtimeService.markRunnerChanged) and woken to claim.',
+    effects: 'None inside. After commit the runner is marked changed (RealtimeService.markRunnerChanged) and woken to claim, and each session whose merge or commit ended is published.',
     answer: 'Typed 503 from the global boundary once the retries are spent; nothing was written, and the person presses again.',
   },
   {
@@ -4700,8 +4711,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'accounts/accounts.service.ts#record', under: 'every accounts.service unit: one `activity` INSERT, last' },
   // A member's own runner in a team (docs/team-design.md §6.1).
   { at: 'runners/added-runners.service.ts#member', under: "addedRunners.put and .takeBack, first: the person's `user` row FOR KEY SHARE (10), then the team's `account` row FOR NO KEY UPDATE (12), and a read of their membership under it" },
-  { at: 'runners/added-runners.service.ts#takeRunnersBack', under: "addedRunners.takeBack, accounts.removeMember, accounts.leave and accountClosure.close, under the teams' account rows: the added_runner rows FOR UPDATE in key order (13), the workspaces with a machine there FOR UPDATE in id order (15) and those workspaces' machine rows FOR UPDATE in id order (18), then the DELETE of the added_runner rows, which cascades to the machines (session.workspace_machine_id SET NULL), one UPDATE of each held workspace (workspace-machine.ts#repointWorkspace), #endUnclaimed, and one `activity` INSERT per runner and team" },
-  { at: 'runners/added-runners.service.ts#endUnclaimed', under: 'addedRunners.put (closing) and #takeRunnersBack, after the added_runner row says the runner no longer takes them: the sessions (30) whose merge or commit nobody has picked up there FOR UPDATE in id order, and one UPDATE of each' },
+  { at: 'runners/added-runners.service.ts#takeRunnersBack', under: "addedRunners.takeBack, accounts.removeMember, accounts.leave and accountClosure.close, under the teams' account rows: the added_runner rows FOR UPDATE in key order (13), the workspaces with a machine there FOR UPDATE in id order (15) and those workspaces' machine rows FOR UPDATE in id order (18), then the DELETE of the added_runner rows, which cascades to the machines (session.workspace_machine_id SET NULL), one UPDATE of each held workspace (workspace-machine.ts#repointWorkspace), runners/added-runner.ts#endUnclaimed for each runner, and one `activity` INSERT per runner and team" },
+  { at: 'runners/added-runner.ts#endUnclaimed', under: 'addedRunners.put (closing) and #takeRunnersBack, after the added_runner row says the runner no longer works for them, and realtime.operationsOf, for one asked for in that moment: the sessions (30) whose merge or commit nobody has picked up there FOR UPDATE in id order, and one UPDATE of each' },
   { at: 'runners/added-runners.service.ts#record', under: 'addedRunners.put and #takeRunnersBack: one `activity` INSERT, last' },
   { at: 'workspaces/workspace-machine.ts#repointWorkspace', under: "runnerDeletion.deleteRunnerWithWorkspaces and addedRunners' #takeRunnersBack, with the workspace row held FOR UPDATE and its gone machines deleted: a read of the machine left first and one UPDATE of the workspace's legacy columns by its key" },
   { at: 'accounts/work-handover.ts#putInCharge', under: "accounts.handOver: UPDATEs of responsible_id and handed_over_to_owners alone, on `session` (30), then the project (40), task (50) or schedule itself, then a project's tasks (50), under the `account` row it holds" },

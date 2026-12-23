@@ -779,14 +779,14 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/restart')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   restart(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-client') client?: string,
     @Headers('x-orbit-device') device?: string,
   ) {
-    return this.sessions.restart(user.ownerId, id, senderClientOfRequest(user.credential, client, device));
+    return this.sessions.restart(user.ownerId, id, senderClientOfRequest(user.credential, client, device), user.actorId);
   }
 
   /** Which of its runner's Codex or Claude accounts the session runs on — see switchAccount. */

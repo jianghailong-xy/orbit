@@ -1,5 +1,5 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
-import { runnerAccountsSql, runnerTakesSessionSql } from '../runners/added-runner';
+import { runnerAccountsSql, runnerWorksForSql } from '../runners/added-runner';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -954,7 +954,7 @@ async function claimOne(
         JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
        WHERE wm."runner_id" = ${runnerId}::uuid
          -- A member's own runner lands their work for the team, and other members' once it is open (added-runner.ts).
-         AND ${runnerTakesSessionSql(Prisma.sql`${runnerId}::uuid`, 's')}
+         AND ${runnerWorksForSql(Prisma.sql`${runnerId}::uuid`, 's')}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch

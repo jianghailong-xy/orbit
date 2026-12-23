@@ -14392,9 +14392,12 @@ export class SessionsService {
    * A reload already queued that will carry the env is the restart: nothing more is queued.
    *
    * An ended engine is refused 409 ENGINE_NOT_RUNNING: there is nothing to reload, and the claim that
-   * starts the next one builds it with the env as it is then.
+   * starts the next one builds it with the env as it is then. So is `person`'s on a member's own runner
+   * that does not take their work (assertRunnerTakes).
    */
-  async restart(ownerId: string, id: string, senderClient?: TurnSenderClient): Promise<SessionRestartResponse> {
+  async restart(
+    ownerId: string, id: string, senderClient?: TurnSenderClient, person: string = ownerId,
+  ): Promise<SessionRestartResponse> {
     const { afterTurn, queued } = await withTransactionRetry(this.prisma, async (tx) => {
       // Serialized with the settings PATCH and other restarts, so two restarts cannot both queue one.
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -14414,6 +14417,7 @@ export class SessionsService {
           message: 'The session has ended, so there is no engine to restart. Its next message starts one with the new env.',
         });
       }
+      await this.assertRunnerTakes(tx, session, person);
       const inFlight = await tx.conversationTurn.findFirst({
         where: { sessionId: id, kind: { in: ['message', 'shell'] }, status: 'IN_FLIGHT' },
         select: { id: true },

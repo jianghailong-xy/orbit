@@ -32,7 +32,7 @@ import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
-import { onlyPersonOf, RUNNER_NOT_OPENED, runnersIn, runnersNotTaking } from '../runners/added-runner';
+import { onlyPersonOf, RUNNER_NOT_OPENED, runnersIn, runnersNotTaking, sessionsServed } from '../runners/added-runner';
 import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import {
   routeSubagent,
@@ -931,8 +931,9 @@ export async function runOfTarget(
 
 /**
  * The parent session a remote SubAgent keeps a file under (§10.2): its `file_upload` acts for the parent's session, which
- * the run's target runner does not host. Only while the run is RUNNING, of this session, and handed to this runner; null
- * otherwise, and the caller's own door then decides as for any session.
+ * the run's target runner does not host. Only while the run is RUNNING, of this session, and handed to this runner, which
+ * is still given what the session needs (runners/added-runner.ts); null otherwise, and the caller's own door then decides as
+ * for any session.
  */
 export async function sessionOfRemoteSubagent(
   db: Prisma.TransactionClient,
@@ -945,7 +946,7 @@ export async function sessionOfRemoteSubagent(
     where: { id: subagentRunId, sessionId, targetRunnerId: runner.id, status: 'RUNNING' },
     select: { ownerId: true },
   });
-  if (!run) return null;
+  if (!run || !(await sessionsServed(db, runner.id, [sessionId])).has(sessionId)) return null;
   const session = await db.session.findFirst({ where: { id: sessionId, ownerId: run.ownerId, deletedAt: null } });
   if (session) assertEngineSession(session);
   return session;
