@@ -129,7 +129,7 @@ internal class RunnersModel(private val api: ManagementApi) {
     private var releaseRead = false
     val latestVersion get() = RunnerPage.latestRunnerVersion(published, runners.map { it.str("version") })
     fun runner(id: String) = runners.firstOrNull { ObjectId.same(it.text("id"), id) }
-    fun workspacesOf(runnerId: String) = workspaces.filter { ObjectId.same(it.text("runnerId"), runnerId) }
+    fun workspacesOf(runnerId: String) = RunnerPage.workspacesOnRunner(runnerId, workspaces)
 
     suspend fun load() {
         try {
@@ -432,7 +432,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        if (remove != null) Box {
+        if (remove != null && !pinned) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
@@ -657,7 +657,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 workspaces.forEachIndexed { index, workspace ->
                     if (index > 0) HorizontalDivider()
                     WorkspaceRow(workspace, RunnerPage.runningCount(workspace, model.counts), isolation = {
-                        WorktreeIsolationSwitch(api, workspace, reload = { model.load() }, failed = notice::show)
+                        // The account's own row: its warnings are about the main checkout, on the primary machine.
+                        WorktreeIsolationSwitch(api, model.workspaces.firstOrNull { it.text("id") == workspace.text("id") } ?: workspace, reload = { model.load() }, failed = notice::show)
                     }) { openWorkspace(workspace.text("id")) }
                 }
                 // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet, Start a
@@ -683,15 +684,18 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRows(RunnerCopy.ABOUT_RUNS_AS to RunnerPage.runsAsValue(runner), RunnerCopy.ABOUT_REPOS_FOLDER to runner.str("reposRoot"),
                     RunnerCopy.ABOUT_LAST_CHECK_IN to RunnerPage.lastCheckIn(runner, now), RunnerCopy.ABOUT_REGISTERED to RunnerPage.registered(runner, now))
             }
-            FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
-                TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
-                rotatedToken?.let { token ->
-                    SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+                FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
+                    TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
+                    rotatedToken?.let { token ->
+                        SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+                    }
                 }
-            }
-            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
-                TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
+                    TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }

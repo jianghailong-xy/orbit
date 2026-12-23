@@ -36,6 +36,15 @@ public struct DagApprovalPreview: Equatable, Sendable {
     public let cycle: [String]
     public let edgesBefore: Int
     public let edgesAfter: Int
+    /// Tasks whose state the restructure changes, drawn on the Mac's card as on web's.
+    public var changes: [DagStateChange] = []
+}
+
+/// One task a restructure moves from one state to another.
+public struct DagStateChange: Equatable, Sendable {
+    public let title: String
+    public let from: String
+    public let to: String
 }
 
 /// One task in the window the card was given, with the wiring needed to show the batch's shape.
@@ -83,6 +92,10 @@ public struct CreateApprovalPreview: Equatable, Sendable {
     /// The completion criterion the caller declared (`EXECUTABLE`, `OWNER_CONFIRMED`, …). Empty on
     /// a project, which states acceptance criteria instead of declaring how the work settles.
     public let criterion: String
+    /// What the caller wrote for a new project's coordinator. Empty on a task.
+    public let brief: String
+    /// Which session will coordinate the project. Empty on a task, and from a runner that does not say.
+    public let coordinatorLine: String
 
     /// The consequence lines, first and largest — the batch card's own, which is the point: one
     /// task is a batch of one and the two cards should say the same kind of thing first.
@@ -458,7 +471,27 @@ public extension Approvals {
             // and the body is not. Absent on an older runner, which costs the card its pill and
             // nothing else.
             preview: batchPreview(from: input),
-            criterion: input["completionCriterion"]?.stringValue ?? "")
+            criterion: input["completionCriterion"]?.stringValue ?? "",
+            brief: isProject ? input["brief"]?.stringValue ?? "" : "",
+            coordinatorLine: isProject ? coordinatorLine(input["coordinator"]) : "")
+    }
+
+    /// Who will coordinate a new project, in web's words (`createInput` in `ApprovalPanel.tsx`): this
+    /// session, or a new one the approval opens.
+    private static func coordinatorLine(_ coordinator: JSONValue?) -> String {
+        func text(_ value: JSONValue?) -> String { value?.stringValue ?? "" }
+        switch text(coordinator?["mode"]) {
+        case "bind":
+            return "This session becomes this project's coordinator."
+        case "new":
+            let current = text(coordinator?["currentProject"]?["title"])
+            let workspace = text(coordinator?["workspace"]?["name"])
+            return (current.isEmpty ? "" : "This session coordinates \(current) and stays with it. ")
+                + "Approving creates this project and opens a new coordinator session"
+                + (workspace.isEmpty ? "." : " in \(workspace).")
+        default:
+            return ""
+        }
     }
 
     /// The caption over the field the owner is agreeing to. The same two words web puts over it.
@@ -550,6 +583,13 @@ public extension Approvals {
         if case .array(let raw)? = p["cycle"] {
             cycle = raw.compactMap { $0["title"]?.stringValue }
         }
+        var changes: [DagStateChange] = []
+        if case .array(let raw)? = p["changes"] {
+            changes = raw.map {
+                DagStateChange(title: $0["title"]?.stringValue ?? $0["taskId"]?.stringValue ?? "",
+                               from: $0["from"]?.stringValue ?? "", to: $0["to"]?.stringValue ?? "")
+            }
+        }
         return DagApprovalPreview(
             listTitle: p["listTitle"]?.stringValue ?? "this list",
             note: input["note"]?.stringValue ?? "",
@@ -559,7 +599,8 @@ public extension Approvals {
             ops: ops,
             cycle: cycle,
             edgesBefore: p["edgesBefore"]?.intValue ?? 0,
-            edgesAfter: p["edgesAfter"]?.intValue ?? 0)
+            edgesAfter: p["edgesAfter"]?.intValue ?? 0,
+            changes: changes)
     }
 
     /// The `tasks` array of a batch, from wherever it appears.
@@ -758,5 +799,154 @@ public extension Approvals {
         }
         return ProviderWritePreview(verb: verb, name: verb == .add ? text("label") : text("slug"),
                                     fields: fields, models: models)
+    }
+}
+
+/// An Antigravity `.agents/hooks.json` trust card (`orbit_agy_hooks_trust`): the hooks the file
+/// runs before the session's tool calls, the programs pinned by sha256, and the raw file content.
+/// Mirrors `src/shared/src/agyHookTrust.ts`.
+public struct AgyHooksTrustPreview: Equatable, Sendable {
+    public struct Hook: Equatable, Sendable, Identifiable {
+        public let id: Int
+        public let group: String
+        public let matcher: String
+        public let command: String
+        public let timeoutSeconds: Int?
+
+        public init(id: Int, group: String, matcher: String, command: String, timeoutSeconds: Int? = nil) {
+            self.id = id
+            self.group = group
+            self.matcher = matcher
+            self.command = command
+            self.timeoutSeconds = timeoutSeconds
+        }
+
+        /// "Before delegate and session_create calls · timeout 10s", or without timeout when omitted.
+        public var caption: String {
+            let head = Approvals.agyHooksTrustBefore(matcher)
+            guard let timeoutSeconds else { return head }
+            return "\(head) · \(Approvals.agyHooksTrustTimeout(timeoutSeconds))"
+        }
+    }
+
+    public struct Executable: Equatable, Sendable, Identifiable {
+        public let id: Int
+        public let path: String
+        public let sha256: String
+
+        public init(id: Int, path: String, sha256: String) {
+            self.id = id
+            self.path = path
+            self.sha256 = sha256
+        }
+
+        public var shortSha: String { Approvals.shortSha256(sha256) }
+    }
+
+    public let path: String
+    public let sha256: String
+    public let content: String
+    public let hooks: [Hook]
+    public let executables: [Executable]
+    public let runnerId: String?
+    public let runnerName: String?
+    public let bypassUnavailable: Bool
+
+    public var shortSha: String { Approvals.shortSha256(sha256) }
+    public var lead: String { Approvals.agyHooksTrustLead(path) }
+    public var fileCaption: String { "\(path) · sha256 \(shortSha)" }
+}
+
+public extension Approvals {
+    /// Copy and helpers for the Antigravity hooks-trust card (`src/shared/src/agyHookTrust.ts`,
+    /// pinned by `AgyHooksTrustCardCopyParityTests`).
+    static let agyHooksTrustToolName = "orbit_agy_hooks_trust"
+    static let agyHooksTrustTitle = "Antigravity found hooks in this folder"
+    static func agyHooksTrustLead(_ path: String) -> String {
+        "\(path) runs these before the session's tool calls:"
+    }
+    static func agyHooksTrustBefore(_ matcher: String) -> String {
+        "Before \(agyHookMatcherWords(matcher))"
+    }
+    static func agyHooksTrustTimeout(_ seconds: Int) -> String { "timeout \(seconds)s" }
+    static let agyHooksTrustPinned = "Programs pinned with it"
+    static let agyHooksTrustTrust = "Review and trust"
+    static let agyHooksTrustOpenFile = "Open file"
+    static let agyHooksTrustHideFile = "Hide file"
+    static let agyHooksTrustUseBypass = "Use Bypass for this session"
+    static let agyHooksTrustUseBypassHint =
+        "Bypass turns off permission checks for the whole session. Nothing is trusted."
+    static let agyHooksTrustBypassUnavailable =
+        "This runner runs as root, so its sessions can’t use Bypass."
+    static let agyHooksTrustFootnote =
+        "Trust stays while this file and the programs it runs are unchanged; any edit asks again. "
+        + "A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply."
+    static let agyHooksTrustWaiting = "Waiting for you · message held"
+
+    /// What "Use Bypass for this session" sends: deny trust and carry `useBypass: true`.
+    static let agyHooksTrustUseBypassRequest = ApprovalDecisionRequest(behavior: .deny, useBypass: true)
+
+    /// First 4 and last 4 characters separated by an ellipsis when longer than 12 characters.
+    static func shortSha256(_ sha256: String) -> String {
+        sha256.count > 12 ? "\(sha256.prefix(4))…\(sha256.suffix(4))" : sha256
+    }
+
+    /// Plain-English description of a hook's tool-name matcher. Mirrors `agyHookMatcherWords` in
+    /// `src/shared/src/agyHookTrust.ts`.
+    static func agyHookMatcherWords(_ matcher: String) -> String {
+        let trimmed = matcher.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "*" || trimmed == ".*" { return "every tool call" }
+        let names = trimmed.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let isSimpleName: (String) -> Bool = { name in
+            !name.isEmpty && name.allSatisfy {
+                ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" || $0 == "." || $0 == ":" || $0 == "-"
+            }
+        }
+        if names.allSatisfy(isSimpleName) {
+            let list = names.count == 1
+                ? names[0]
+                : "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
+            return "\(list) calls"
+        }
+        return "tool calls matching \(trimmed)"
+    }
+
+    /// The hooks-trust facts carried on an `orbit_agy_hooks_trust` approval, or nil for any other tool.
+    static func agyHooksTrustPreview(toolName: String, from input: JSONValue) -> AgyHooksTrustPreview? {
+        guard isAgyHooksTrust(toolName: toolName) else { return nil }
+        func text(_ value: JSONValue?) -> String? {
+            guard let string = value?.stringValue, !string.isEmpty else { return nil }
+            return string
+        }
+        var hooks: [AgyHooksTrustPreview.Hook] = []
+        if case .array(let raw)? = input["hooks"] {
+            hooks = raw.enumerated().map { index, row in
+                AgyHooksTrustPreview.Hook(
+                    id: index,
+                    group: row["group"]?.stringValue ?? "",
+                    matcher: row["matcher"]?.stringValue ?? "",
+                    command: row["command"]?.stringValue ?? "",
+                    timeoutSeconds: row["timeoutSeconds"]?.intValue)
+            }
+        }
+        var executables: [AgyHooksTrustPreview.Executable] = []
+        if case .array(let raw)? = input["executables"] {
+            executables = raw.enumerated().map { index, row in
+                AgyHooksTrustPreview.Executable(
+                    id: index,
+                    path: row["path"]?.stringValue ?? "",
+                    sha256: row["sha256"]?.stringValue ?? "")
+            }
+        }
+        return AgyHooksTrustPreview(
+            path: input["path"]?.stringValue ?? "",
+            sha256: input["sha256"]?.stringValue ?? "",
+            content: input["content"]?.stringValue ?? "",
+            hooks: hooks,
+            executables: executables,
+            runnerId: text(input["runnerId"]),
+            runnerName: text(input["runnerName"]),
+            bypassUnavailable: input["bypassUnavailable"]?.boolValue == true)
     }
 }

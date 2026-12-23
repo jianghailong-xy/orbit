@@ -255,6 +255,9 @@ extension OrbitTokens.Radius {
 extension OrbitTokens.ListRow {
     /// A project row: title, goal, progress. Its height comes from its contents on the web.
     static var projectHeight: CGFloat { OrbitTextScale.points(67) }
+    /// `.session-folder-preview .session-row` `margin-left`: how far an open folder's rows step in, which is
+    /// the room its triangle takes before its icon.
+    static var folderIndent: CGFloat { OrbitTextScale.points(28) }
 }
 
 extension OrbitTokens.Sidebar {

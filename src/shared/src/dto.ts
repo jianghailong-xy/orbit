@@ -1,3 +1,4 @@
+import type { AgyHookTrust } from './agyHookTrust';
 import type { OwnerConfirmationNotReviewedReason } from './owner-confirmation-review';
 import type { MainCheckoutRunnerRequest } from './mainCheckoutGit';
 import type { ConditionProbe, ConditionSampleReport } from './condition';
@@ -35,6 +36,7 @@ import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managed
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -78,9 +80,11 @@ export interface SessionMoveTarget {
   /** Null when the session can move here; otherwise why not, in English, shown as it is. */
   reason: string | null;
   /** How the agent's memory of the conversation comes along: `continues` — the same runner carries
-   *  it over as it is; `rebuilt` — another runner rebuilds it from Orbit's record, the earlier part
-   *  summarized. */
-  conversation: 'continues' | 'rebuilt';
+   *  it over as it is; `rebuilt` — another runner rebuilds Claude's own conversation from Orbit's
+   *  record, without most tool output and with the earlier part summarized when it is long;
+   *  `handedOver` — the engine starts a new conversation, whichever runner it is on, and its first
+   *  message carries a rendering of that record. */
+  conversation: 'continues' | 'rebuilt' | 'handedOver';
   /** The folders the session can be filed in there. */
   folders: SessionMoveFolder[];
   /** The session is a project's coordinator and a new coordinator for that project could open here
@@ -145,6 +149,18 @@ export interface SessionRestartResponse {
 
 /** `GET /sessions/:id/move-targets`: everything the Move panel and its confirmation need. */
 export interface SessionMoveTargets {
+  /** A session-wide refusal for machine switches only. */
+  machineReason?: string | null;
+  machines?: {
+    machineId: string;
+    runnerId: string;
+    runnerName: string;
+    runnerOnline: boolean;
+    workDir: string;
+    current: boolean;
+    available: boolean;
+    reason: string | null;
+  }[];
   workspaceId: string | null;
   folderId: string | null;
   /** The folders of the session's own workspace. */
@@ -951,7 +967,21 @@ export interface RunnerSessionExecuting {
   shells?: string[];
 }
 
+export interface SessionMoveReport {
+  moveSyncId?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
+  moveSyncError?: string;
+}
+
+/** A runner's answer to one of a heartbeat's sessionMoveRequests, echoing the ids that request carried. */
+export interface SessionMoveResult extends SessionMoveReport {
+  sessionId: string;
+  status: 'pushed' | 'fetched' | 'failed';
+}
+
 export interface RunnerHeartbeatRequest {
+  sessionMoveResults?: SessionMoveResult[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */
@@ -1761,6 +1791,16 @@ export interface StorageBudget {
 }
 
 export interface RunnerHeartbeatResponse {
+  sessionMoveRequests?: {
+    moveSyncId: string;
+    sessionId: string;
+    leaseOwner: string;
+    action: 'push' | 'fetch';
+    workDir: string;
+    branch: string;
+    moveSyncRef?: string;
+    moveSyncSha?: string;
+  }[];
   /** Session IDs the control plane wants the runner to interrupt / end. */
   cancelSessionIds: string[];
   /** Those of cancelSessionIds whose end is a coordinator handing over (docs/coordinator-handoff-v2-design.md §1):
@@ -1937,6 +1977,10 @@ export interface RunnerHeartbeatResponse {
    *  (docs/first-workspace-contract.md §2.3). Present only on the heartbeat that hands it over, once;
    *  absent on older control planes, and whenever nobody is asking. */
   dirProbeRequest?: DirProbeCommand;
+  /** The guide's named checks to run and redact on the machine, answered via POST /runner/guide-probe-result
+   *  (docs/guide-in-ask-design.md §4.4). Present only on the heartbeat that hands a collection over, once, and
+   *  only to a process that declared guide-probe/v1. */
+  guideProbeRequest?: GuideProbeCommand;
   /** Integration jobs this runner has just claimed: the platform's own git work, putting a task's
    *  branch onto its project's integration line
    *  (docs/project-integration-line-contract.md §2.3 J-T2). Sent only to a process that declared
@@ -4023,6 +4067,16 @@ export interface SubagentRunUpdateResponse {
 
 // ─────────────────────────── Interactive sessions (Route B) ───────────────────────────
 
+/** Where a session moved by handoff came from (ClaimedSession.seedFromRecord), for the note its handoff opens with. */
+export interface SessionHandoffSeed {
+  /** The workspace it was moved from, by name: its code stayed there. */
+  workspace?: string;
+  /** Instead of `workspace`, the machine it was switched from within its workspace: its branch came along. */
+  machine?: string;
+  /** The branch its work was on there; absent when it ran in that workspace's own directory. */
+  branch?: string;
+}
+
 /** An interactive session atomically claimed by its assigned runner via long-poll. */
 export interface ClaimedSession {
   sessionId: string;
@@ -4041,6 +4095,8 @@ export interface ClaimedSession {
    *  and workDir is a git repo, the runner runs claude in a per-session `git worktree` on
    *  this branch instead of the shared workDir. Generated server-side at session creation. */
   branch?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
   /** A codeless task's run with no branch yet (docs/task-fork-from-session-design.md §3 B2), sent only to a runner
    *  that declares `codeless-checkout/v1` and only when `branch` is absent: run in a checkout of its own, detached
    *  at the run's base (`git worktree add --detach`). At finalize, nothing changed → the checkout is removed and no
@@ -4084,6 +4140,11 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
+  /** The seed-from-record flag (migration 2377): the session was moved by handoff and its new conversation has not
+   *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
+   *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
+   *  every other claim. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Runner-process identity currently authorized to activate inbox generations. */
   leaseOwner?: string;
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
@@ -4140,6 +4201,10 @@ export interface ClaimedSession {
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
+  /** Present only on an Antigravity session's claim whose owner has approved hooks on this runner: their approvals
+   *  of a checkout's own `.agents/hooks.json` (agyHookTrust.ts), each for one file at one SHA-256 with the programs
+   *  its hooks run. The runner lets exactly those files through its `.agents` guard, and stores none of this. */
+  agyHookTrust?: AgyHookTrust[];
   /** Present only for isolated Agent-First Landing sessions (`POLICY_GATE` or `LANDING_VERIFIER`,
    *  docs/design/agent-first-landing.md §6.1, §6.4, §9.2). Injected as ORBIT_SESSION_ROLE so the
    *  runner strips write git credentials, enforces strict MCP allowlists, and runs CHECK_MUTATED_TREE. */
@@ -4213,6 +4278,9 @@ export interface ApprovalInfo {
    *  `toolUseId` is then the child's own call, prefixed with the run id as the parent's transcript writes it.
    *  Absent on every card the session asked itself. */
   subagentRunId?: string;
+  /** A session this one created, whose hooks trust card this is (`orbit_agy_hooks_trust`): listed here too because
+   *  its owner may never open that session. `sessionId` is that session; the card is answered through either. */
+  childSession?: { id: string; title: string };
   status: ApprovalStatus;
   message?: string;
   createdAt: string;
@@ -4299,6 +4367,10 @@ export interface ApprovalDecisionRequest {
    *  `orbit_task_create` card whose asker acts on it (`input.acceptsStartAfterCreate`; 400 on any
    *  other); absent or false is the plain yes. */
   startAfterCreate?: boolean;
+  /** The hooks trust card's "Use Bypass for this session" (`orbit_agy_hooks_trust`, agyHookTrust.ts): the card is
+   *  declined, nothing is trusted, and the session's permission mode becomes Bypass, which is what delivers the
+   *  message the card was holding. Accepted only with `deny` on that card (400 on any other). */
+  useBypass?: boolean;
 }
 
 /** Control plane → runner: the resolved decision (returned by the approval
@@ -4321,6 +4393,12 @@ export interface ApprovalDecisionResponse {
    *  start": the runner creates the task and starts it at once, as `task_create`'s `startNow` does.
    *  A runner that predates the field ignores it and only creates the task. */
   startAfterCreate?: boolean;
+  /** On an ALLOWED `orbit_agy_hooks_trust` card: the approval as the server holds it, which is what the runner
+   *  trusts. Absent when no record covers the card as it was asked, and then the yes trusts nothing. */
+  agyHookTrust?: AgyHookTrust;
+  /** On a DENIED `orbit_agy_hooks_trust` card answered "Use Bypass for this session": the mode change follows as a
+   *  reload, and the runner keeps the held message for it. */
+  useBypass?: boolean;
 }
 
 // 'reload' carries no user text: it tells the runner the session's model /
@@ -4578,6 +4656,7 @@ export interface TakeoverTurnLeasesRequest {
 
 /** Authoritative Session state read while takeover holds the Session row lock. */
 export interface TakeoverTurnLeasesResponse {
+  moveSyncId?: string;
   ok: true;
   status: RunStatus;
 }
@@ -4623,6 +4702,8 @@ export interface ReclaimSession {
   maxSeq: number;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
+  /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Cf. ClaimedSession.importOnly: finishing this reclaimed import does not spawn either. */
   importOnly?: boolean;
   /** How to re-drive `claude` — same shape a fresh claim hands the runner, so the
@@ -4640,6 +4721,8 @@ export interface ReclaimSession {
   /** Git branch for this session's worktree, cf. ClaimedSession.branch. On reclaim the
    *  runner re-attaches to (or re-creates from this branch) the same worktree. */
   branch?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
   /** cf. ClaimedSession.codelessCheckout: the codeless run's detached checkout is re-attached. */
   codelessCheckout?: boolean;
   /** cf. ClaimedSession.codelessBranch. */
@@ -4784,8 +4867,9 @@ export interface TurnCompleteRequest {
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
-  /** The shell's combined stdout/stderr, untrimmed. An empty string is a real raw output and is
-   *  therefore distinct from omission by older runners. */
+  /** The end of the shell's combined stdout/stderr, at most 64 KiB of it; older runners send all of it.
+   *  An empty string is a real raw output and is therefore distinct from omission, by older runners or
+   *  by one whose completion was refused as too large. */
   shellOutput?: string;
   /** The engine's own result subtype, except for the two the runner uses to say what KIND of
    *  completion this is: `steer` settles one mid-turn message, and TURN_COMPLETE_STEER_REQUEUE
@@ -4973,7 +5057,7 @@ export interface FilePatch {
  * Runner → control plane: finalize the whole session to a terminal status,
  * distinct from per-turn /turn-complete.
  */
-export interface RunFinalizeRequest {
+export interface RunFinalizeRequest extends SessionMoveReport {
   status: RunStatus;
   /** Stable UUID for the runner process finalizing this run. Omitted only by legacy runners. */
   leaseOwner?: string;
@@ -5926,6 +6010,8 @@ export interface SandboxUsageView {
   sandboxes: SandboxCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
+  /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
+  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS'>;
 }
 
 /**
@@ -6378,8 +6464,13 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2307). */
+  /** True while the owner's approval waits for the serial line to free (2307). */
   approvalQueued?: boolean;
+  /**
+   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
+   * line to free (2354). Absent otherwise.
+   */
+  landingQueued?: true;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

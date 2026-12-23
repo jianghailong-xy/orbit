@@ -22,7 +22,8 @@ const FIX = 'c3'.repeat(20);
 const PARENT = 'b2'.repeat(20);
 
 const QUEUE = [
-  'import { runner } from "./runner";',
+  // Split, here and in QUEUE_BEFORE, so the scans for dangling relative imports do not read these fixtures as one.
+  'import { runner } from ' + '"./runner";',
   '',
   '/** A merge is queued at once, whether or not the turn of its session is over. */',
   'export function queueMerge(sessionId: string) {',
@@ -30,7 +31,7 @@ const QUEUE = [
   '}',
 ].join('\n');
 const QUEUE_BEFORE = [
-  'import { runner } from "./runner";',
+  'import { runner } from ' + '"./runner";',
   '',
   'export function queueMerge(sessionId: string) {',
   '  if (turnActive(sessionId)) throw new ConflictException("wait for the current turn to finish");',

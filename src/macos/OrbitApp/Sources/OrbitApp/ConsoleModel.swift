@@ -244,7 +244,9 @@ final class ConsoleModel {
     private(set) var runnerAntigravity: RunnerAntigravityState?
     private(set) var runnerLastHeartbeatAt: String?
     private(set) var runnerLoginState: RunnerLoginState?
-    private var sawSignedOutScopes: Set<String> = []
+    /// Not observed: the sign-in card's `body` records into it, and an observed write there re-renders every
+    /// card reading it without end. Nothing needs the notice: it only counts once `runnerEngines` changes.
+    @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     private(set) var sessionNumTurns: Int?
@@ -2402,6 +2404,7 @@ final class ConsoleModel {
         }
         clearAwaitingReplyIfSatisfied()
         reconcileReplyContext()
+        placeAwaitingLandingCard()
         followPendingWaitingCard()
     }
 
@@ -3098,19 +3101,27 @@ final class ConsoleModel {
             && !pendingAttachments.isEmpty && wikiChat?.create == nil
     }
 
+    /// Whether the session's turn is running now. The stream says so only to a console that was open when
+    /// the turn started (no stored event does), so one opened mid-turn goes by the server's record, until
+    /// the stream ends the turn: a record read before that must not keep it running.
+    var turnRunning: Bool {
+        if state.status == .running { return true }
+        return serverStatus == .running && !state.status.isTerminal && !detached && TurnHead.newestIsOpen(state)
+    }
+
     /// Whether to show a "working" row at the transcript tail: the agent owes a response it hasn't
     /// begun to stream. This fills the send→first-token gap where the message page would otherwise
     /// look inert — the native port of web's "Waiting for the agent…" note (AgentView.tsx),
     /// generalized to follow-ups on an existing session. Shown while a turn is in flight — `sending`
     /// covers the POST round-trip, `awaitingReply` bridges to the live `RUNNING` status, and
-    /// `state.status == .running` covers the rest — and suppressed the moment the tail already
+    /// `turnRunning` covers the rest — and suppressed the moment the tail already
     /// animates on its own (a streaming assistant/thinking block or a running tool) or an approval
     /// card is pending, since each of those already signals the state.
     var showWorkingIndicator: Bool {
         guard !isDraft else { return false }
         // Held for the Claude region, nothing is working on its message (web parity).
         guard !regionHeld else { return false }
-        guard sending || awaitingReply || state.status == .running else { return false }
+        guard sending || awaitingReply || turnRunning else { return false }
         guard state.pendingApprovals.isEmpty else { return false }
         // Nothing works under a message the server has not taken yet.
         guard !state.tailIsSending else { return false }
@@ -6274,6 +6285,15 @@ final class ConsoleModel {
             placeholder: ExceptionCards.chatPlaceholder)
     }
 
+    /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
+    /// the merge and what holds it carried in front of it.
+    func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: PromotionCards.chatContext(projectTitle: projectTitle, view: view, item: item)),
+            banner: PromotionCards.chatBanner(view),
+            placeholder: ExceptionCards.chatPlaceholder)
+    }
+
     /// Talk about a request this session filed for the owner instead of answering it: the next
     /// composer send is an ordinary turn to this session, with the request named in front of it. The
     /// card stays, and its own buttons stay the ways out.
@@ -6316,8 +6336,10 @@ final class ConsoleModel {
         }
     }
 
+    /// `useBypass` is the Antigravity hooks-trust card's Use Bypass for this session.
     func decide(_ approval: PendingApproval, behavior: ApprovalBehavior,
                 answers: [String: [String]]? = nil, remember: Bool = false,
+                useBypass: Bool = false,
                 sendAsWritten: Bool = false) async {
         var rules: [PermissionRule]?
         if remember, behavior == .allow, !executesDsh, let input = approval.input {
@@ -6328,8 +6350,10 @@ final class ConsoleModel {
         reducer.removeApproval(id: approval.id)
         publishStateNow()
         approvalAnswers[approval.id] = .sending
-        let req = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
+        // Use Bypass sends its own body; every other press sends the one it always has, with no useBypass key in it at all.
+        let own = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
                                           sendAsWritten: sendAsWritten ? true : nil)
+        let req = useBypass ? Approvals.agyHooksTrustUseBypassRequest : own
         do {
             try await api.decideApproval(sessionID: sessionID, approvalID: approval.id, req)
             untranslatedDecisions[approval.id] = nil
@@ -6408,6 +6432,8 @@ final class ConsoleModel {
     /// candidate (`PromotionCards.blockedByLine`). Kept as last read, and read only while one is
     /// blocked: the three states that are not blocked have nothing to look past.
     private(set) var promotionLandings: [ProjectLandTask] = []
+    /// Why a candidate asks, for the Mac's review (`PromotionCards.askReason`). Nil until its settings are read.
+    private(set) var promotionAskReason: String?
     /// The criteria themselves, carried on the confirmation card: confirming a set the reader
     /// cannot read is the "signed unread" the whole path exists to prevent.
     private(set) var projectCriteria: [ProjectCriteriaDocument.Item] = []
@@ -6515,6 +6541,8 @@ final class ConsoleModel {
     /// publishing a question once it is answered, and keeps at most its verdict, so this is the
     /// one copy of what was asked — kept as long as this console is.
     private(set) var answeredDecisions: [String: AnsweredDecision] = [:]
+    /// Where each criteria answer pressed here was sent, by proposal: the door says it once.
+    private(set) var criteriaReplies: [String: CriteriaDecisionReply] = [:]
     /// The coordinator's questions answered HERE, by item id. A question's record reads the same
     /// whoever answered it, and the review sheet has to tell them apart: its own press leaves it a
     /// moment later, and an answer from another end does not.
@@ -6614,6 +6642,10 @@ final class ConsoleModel {
                 // waiting on somebody else — none of the three is something to point a reader at.
                 return waiting(PromotionCards.stage(promotionStanding(promotionID)) == .askingYou,
                                question: true)
+            case .landingCandidate(_, let candidateID):
+                // Merge or Decline on the card itself, by pressing.
+                guard isAwaitingLanding(candidateID) else { return nil }
+                return (card, BelowRow(rowID: card.id, isQuestion: false, glyph: .merge))
             case .escalatedItem(let itemID), .fusePause(let itemID):
                 // The owner answers one of these by pressing a door, not by replying — so it counts,
                 // and the bar is told it is not a question (see `openBelowRows`' doc).
@@ -6737,6 +6769,14 @@ final class ConsoleModel {
 
     /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
     func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
+        // The card drawn apart from any call is counted with the delivered cards (`openBelowRows`).
+        if let card = decisionCards.first(where: { $0.id == rowID }) {
+            if !waitsOnOwner, case .landingCandidate(_, let candidateID) = card.kind, isAwaitingLanding(candidateID) {
+                awaitingLandingCandidate = nil
+                Task { await refreshRulerQuestions(force: true) }
+            }
+            return
+        }
         if waitingLandingIDs.contains(rowID) != waitsOnOwner {
             if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
         }
@@ -6747,6 +6787,26 @@ final class ConsoleModel {
             awaitingLandingCandidate = nil
             Task { await refreshRulerQuestions(force: true) }
         }
+    }
+
+    private func isAwaitingLanding(_ candidateID: String) -> Bool {
+        awaitingLandingCandidate.map { PublicID.storageKey($0.id) == PublicID.storageKey(candidateID) } ?? false
+    }
+
+    /// Draw the candidate waiting on the owner as a card of its own when no call in the loaded window
+    /// draws it, and let go of that card once one does: never both. A card whose candidate has been
+    /// answered stays where it was drawn, as the record its own read settles into.
+    private func placeAwaitingLandingCard() {
+        if let awaiting = awaitingLandingCandidate, let projectID, !state.items.isEmpty,
+           mountedAwaitingLandingItemID == nil {
+            deliver(.landingCandidate(projectID: projectID, candidateID: awaiting.id))
+        }
+        let mounted = decisionCards.filter { card in
+            guard case .landingCandidate(_, let candidateID) = card.kind else { return false }
+            return LandingCandidateCall.mountedItemID(candidateID: candidateID, in: state.items) != nil
+                || (isAwaitingLanding(candidateID) && mountedAwaitingLandingItemID != nil)
+        }.map(\.id)
+        if !mounted.isEmpty { decisionCards.removeAll { mounted.contains($0.id) } }
     }
 
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
@@ -6866,6 +6926,14 @@ final class ConsoleModel {
                                                 : .escalatedItem(itemID: row.itemId),
                         placement: DeliveryAnchor.exception(row, items: state.items))
             }
+            #if os(macOS)
+            // One whose handling has ended keeps its card, saying how, as the browser's does. The
+            // phone folds its settled items instead.
+            for row in ExceptionCards.settled(items) {
+                deliver(.escalatedItem(itemID: row.itemId),
+                        placement: DeliveryAnchor.exception(row, items: state.items))
+            }
+            #endif
         }
         // `do` rather than `try?`, because this door answers `null` for "asking nothing" and `try?`
         // would flatten that into the same nil a failed read gives (SE-0230). The two are opposite
@@ -6884,6 +6952,13 @@ final class ConsoleModel {
                let integration = try? await api.projectIntegration(projectID) {
                 promotionLandings = integration.landTasks
             }
+            #if os(macOS)
+            if PromotionCards.stage(current) == .askingYou,
+               let integration = try? await api.projectIntegration(projectID) {
+                promotionAskReason = PromotionCards.askReason(current, line: integration.line,
+                                                              deliveryMode: integration.deliveryMode)
+            }
+            #endif
             if let current, let stage = PromotionCards.stage(current) {
                 // A merge that has HAPPENED is neither asking nor telling anything now: it is a
                 // record, and the conversation draws it where it happened (`adoptPromotionReceipts`
@@ -6943,6 +7018,7 @@ final class ConsoleModel {
         if let rows = try? await api.projectCrossings(projectID: projectID) {
             adoptCrossings(rows)
         }
+        placeAwaitingLandingCard()
         // A press that arrived before this read now has its row to land on.
         scrollToPendingOwnerItem()
         followPendingWaitingCard()
@@ -7742,6 +7818,7 @@ final class ConsoleModel {
                 CriteriaDecisions.request(row: row, decision: decision))
             answeredDecisions[DeliveredDecisionCard(kind: .criteriaDecision(intentID: row.intentId)).id] =
                 .criteria(row, decision, resultingSeal: result.applied ? result.resultingSeal : nil, at: Date())
+            criteriaReplies[row.intentId] = result.reply
             close(.criteriaDecision(intentID: row.intentId))
             // The card that was answered HERE gives way to its receipt, which the re-read below
             // draws where the decision happened (`adoptReceipts`). Nothing is written locally: left
@@ -8246,7 +8323,7 @@ final class ConsoleModel {
         let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
                                         conversationCreatedAt: conversationCreatedAt)
-        guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)
+        guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows)
         else { return }
         pendingWaitingCardAt = nil
         scrollTick += 1
@@ -8299,6 +8376,10 @@ final class ConsoleModel {
             }
             return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
                 ?? mountedAwaitingLandingItemID
+                ?? decisionCards.last {
+                    if case .landingCandidate = $0.kind { return true }
+                    return false
+                }?.id
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's
@@ -8570,6 +8651,22 @@ final class ConsoleModel {
         }
     }
 
+    /// Cancel task: recorded as cancelled, and the exceptions it opened close with it.
+    func cancelItemTask(_ row: ProjectOpenItemRow) async {
+        guard let taskID = row.taskId, ExceptionCards.addressed(row, .cancelTask) else { return }
+        do {
+            _ = try await api.updateTask(taskID, UpdateTaskRequest(status: .cancelled))
+            await refreshRulerQuestions(force: true)
+        } catch {
+            statusMessage = "\(ExceptionCards.taskNotCancelled) — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Bring a delivered exception's card into view.
+    func revealItem(_ itemID: String) {
+        requestScroll(to: DeliveredDecisionCard(kind: .escalatedItem(itemID: itemID)).id)
+    }
+
     /// Accept (§10.8): the owner's answer to work that reached main without their confirmation. It
     /// stays where it landed and the item ends ACCEPTED; undoing it is not a door but a task the
     /// coordinator files when Chat about this asks it to. The read that follows publishes the item
@@ -8787,7 +8884,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

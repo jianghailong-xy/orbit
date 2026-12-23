@@ -59,9 +59,12 @@ type Stats struct {
 	PongMaxNs int64  `json:"pongMaxNs"`
 	PongHist  Hist   `json:"pongHist"`
 	// Drains of the watcher: how many, how long, how many events.
-	Drains      uint64 `json:"drains"`
-	DrainNs     int64  `json:"drainNs"`
-	DrainEvents uint64 `json:"drainEvents"`
+	RefreshPassHist  Hist   `json:"refreshPassHist"`
+	WalkStepHist     Hist   `json:"walkStepHist"`
+	ViewLockWaitHist Hist   `json:"viewLockWaitHist"`
+	Drains           uint64 `json:"drains"`
+	DrainNs          int64  `json:"drainNs"`
+	DrainEvents      uint64 `json:"drainEvents"`
 }
 
 var opNames = [...]string{OpTree: "TREE", OpLookup: "LOOKUP", OpGetattr: "GETATTR", OpReadlink: "READLINK",
@@ -72,19 +75,20 @@ var opNames = [...]string{OpTree: "TREE", OpLookup: "LOOKUP", OpGetattr: "GETATT
 
 // serverStats is guarded by its own lock, so timing a request never waits on the server's.
 type serverStats struct {
-	mu          sync.Mutex
-	started     time.Time
-	ops         [len(opNames)]OpTiming
-	outPeak     int
-	aboveSince  time.Time
-	above       time.Duration
-	pongs       uint64
-	pongTime    time.Duration
-	pongHist    Hist
-	pongMax     time.Duration
-	drains      uint64
-	drainTime   time.Duration
-	drainEvents uint64
+	mu                              sync.Mutex
+	started                         time.Time
+	ops                             [len(opNames)]OpTiming
+	outPeak                         int
+	aboveSince                      time.Time
+	above                           time.Duration
+	pongs                           uint64
+	pongTime                        time.Duration
+	pongHist                        Hist
+	pongMax                         time.Duration
+	refreshPass, walkStep, viewWait Hist
+	drains                          uint64
+	drainTime                       time.Duration
+	drainEvents                     uint64
 }
 
 func (t *serverStats) op(op uint16, queue, work time.Duration) {
@@ -138,6 +142,12 @@ func (t *serverStats) ponged(d time.Duration) {
 	t.mu.Unlock()
 }
 
+func (t *serverStats) sample(h *Hist, d time.Duration) {
+	t.mu.Lock()
+	h.add(d)
+	t.mu.Unlock()
+}
+
 func (t *serverStats) drained(d time.Duration, events int) {
 	t.mu.Lock()
 	t.drains++
@@ -159,6 +169,7 @@ func (s *Server) Stats() Stats {
 	out := Stats{MountID: hex.EncodeToString(s.cfg.MountID[:]), UptimeMs: now.Sub(t.started).Milliseconds(),
 		Ops: map[string]OpTiming{}, OutPeakBytes: t.outPeak, AboveHighWaterNs: int64(above),
 		PongCount: t.pongs, PongNs: int64(t.pongTime), PongMaxNs: int64(t.pongMax), PongHist: t.pongHist,
+		RefreshPassHist: t.refreshPass, WalkStepHist: t.walkStep, ViewLockWaitHist: t.viewWait,
 		Drains: t.drains, DrainNs: int64(t.drainTime), DrainEvents: t.drainEvents}
 	for op, o := range t.ops {
 		if o.Count != 0 {

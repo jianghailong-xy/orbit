@@ -296,12 +296,146 @@ settings 从 gemini 目录读到）。真被拿掉时的退路是给 agy 一个�
 ### 3.5 仓库自带的 `.agents/` 配置【实测，安全】
 
 agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`：hook 在每次工具调用前执行，MCP 服务器在启动时就被拉起。
-**这和权限模式无关**，默认模式下也一样。查找位置是 cwd 所在 git 仓库的根目录，不在 git 仓库里就只看 cwd，不会往父目录找
+**这和权限模式无关**，默认模式下也一样。agy 1.2.16 会读 cwd 到 git 仓库根之间每一层的 `.agents/`；不在 git 仓库里就只看 cwd，不会往父目录找
 （实验 `r1`/`r2`/`r3`）。无头模式没有"信任这个工作区吗"的对话框，等于默认信任。
 
-**对策**：照 `guardKimiProjectMCP` 的做法，受保护模式（除 `auto`、`bypassPermissions` 外）在 `<git 根，否则 cwd>/.agents/`
-下发现 `hooks.json` 或 `mcp_config.json` 就拒绝启动，并说明原因。`.agents/plugins.json` 和插件目录也能带 hook 和 MCP，
-1.2.15 没实测，闸门应该一并按"存在即拒绝"处理。
+**对策**：照 `guardKimiProjectMCP` 的做法（`guardAntigravityProjectConfig`），除 `bypassPermissions` 外的每个模式（含 `auto`）
+都受保护：从 cwd 起逐层往上走到仓库根（不在 git 仓库里只查 cwd），任何一层的 `.agents/` 下有 `hooks.json`、`mcp_config.json`、
+`plugins.json` 或 `plugins/`（存在即拒绝，悬空软链也算）就拒绝启动。`plugins.json` 和插件目录也能带 hook 和 MCP，1.2.15 没实测，所以按存在处理。
+每次拉起 agy 都检查，包括首次启动、reload 之后的重启、agy 退出后的重启，所以在 Bypass 下启动、再切到别的模式的会话，
+下一次拉起 agy 时就会被拒绝（只让那一轮失败，会话继续；切回 Bypass 就能再跑）。
+
+拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
+（`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
+唯一的例外是 owner 在卡片上批准过的 `hooks.json`（§3.7）：只在 ACP 路径、只对 `hooks.json`；`mcp_config.json`、`plugins.json`、`plugins/` 没有信任选项。
+引擎还没说过话就被拒绝的会话，各端的 "This run never started" 卡片写 `Orbit refused to start Antigravity because of <path>`，
+下面是拒绝原文，不提供 "Send it again"（不删文件、不换模式，再发一次还是同样被拒）。客户端按拒绝原文识别（含 `cannot safely inspect …` 两句），
+改文案时要一起改：web `RunNeverStartedCard.tsx`、OrbitKit `SessionRunStart.swift`、Android `SessionRunStart.kt`，三端测试都从 `antigravity_home.go` 读原句。
+本节只管起 agy 时；ACP 路径下 agy 已经在跑时才出现的 `.agents/` 配置见 §3.6。
+
+### 3.6 会话运行中冒出来的 `.agents/` 配置（ACP）【实测，agy 1.6.0】
+
+§3.5 的闸门只在起 agy 时查。ACP 路径下一个 agy 进程跨多轮常驻，所以还要管运行中才出现的配置。
+实测（API key 模式 + mockgemini，工作区不在 `/tmp` 下：那里的写入在任何模式下都不问）：
+
+- `accept-edits`（Orbit 的 Auto、Accept Edits 都映射到它）下，agent 用 `write_file` 写 `.agents/hooks.json`
+  **不发** `session/request_permission`，直接写入；`default` 下会问。
+- 写进去的 hook 在同一轮里后面的工具调用前不执行，从**下一次** `session/prompt` 起每次工具调用前都执行。
+- settings.json 加 `permissions.ask: ["write_file(<目录>/.agents)"]` 后，`accept-edits` 下同样的写入会发
+  `session/request_permission`，回 `reject_once` 就不写；同样写法的 `deny` 不问直接拒。规则要写目录本身：
+  `write_file(<目录>/.agents/**)` 匹配不上，照样不问就写。
+
+**对策**（`antigravity_acp.go`）：
+
+1. 除 Bypass 外的模式，起 agy 前在 settings.json 里给 §3.5 闸门查的每一级目录（会话目录到仓库根）各写一条
+   `write_file(<目录>/.agents)` 的 ask 规则（`agyACPConfigAskRules`）。这样 agent 写 `.agents/` 下的文件会走
+   `handlePermissionRequest`，Auto 和 Accept Edits 下出 Orbit 审批卡片，由 owner 决定。各模式写的规则相同，
+   模式间切换不重启 agy 也不会留旧规则。
+2. 每次给活着的 agy 发 `session/prompt` 之前（新的一轮、steer、被拒后接着跑的那次）都重跑
+   `guardAntigravityProjectConfig`。查到配置就让这一轮以它的拒绝原文失败，停掉 agy，会话结束，
+   不再发这一轮的 prompt（与无头路径 `agyApprovalGate.check` 的 `breakGate` 一致）。
+   Auto 下不问就跑的 shell 命令写出来的、owner 在卡片上批准写入的，都在这里拦住，agy 来不及加载。
+
+实测脚本、每次运行的 JSON-RPC 记录和 hook 日志：附件 `orbit-attachment:6QGFXC8s1wYOBLwOXGE6H2`；
+用真 agy 走 runner 的回归测试是 `TestAntigravityACPRealAgentsConfigIsAskedAndCaught`。
+
+### 3.7 owner 信任自己的 `hooks.json`（ACP）【实测，agy 1.5.31 与 1.6.0】
+
+自己装了 hook 的 owner 不该只能在"删掉 hook"和"整个会话用 Bypass"之间选。§3.5 的闸门对一份具体的 `hooks.json` 可以放行，
+前提是 owner 在会话里的卡片上批准过它。
+
+**信任是什么。** 服务端表 `agy_hook_trust` 的一行：账号、runner、文件的真实路径（软链已解析）、文件的 SHA-256，
+以及 hook 所跑的每个程序的路径和 SHA-256（`executables`）。一个文件一行，重新批准就覆盖。只有 owner 本人在 Orbit 里点卡片才会写
+（`SessionsService.decideApproval` 的同一个事务里，`recordAgyHookTrust`）；常设规则、飞书卡片、"Always allow" 都不行。
+服务端在每次 Antigravity 的 claim 里把这台 runner 上该账号的行带给 runner（`ClaimedSession.agyHookTrust`）。
+**runner 上不存任何信任**：Auto 下不问就跑的 shell 命令可以改 runner 上的任何文件。
+
+**能被信任的文件只有一种形状**（`parseTrustableAgyHooks` / `agyTrustableHookCommands`，两边都是严格解析）：
+`{"<名字>":{"PreToolUse":[{"matcher":"…","hooks":[{"type":"command","command":"…","timeout":10}]}]}}`，至少一个 hook，
+不超过 32 KiB，不含未知字段。别的事件（PreInvocation、PostToolUse 等）、别的 hook 类型、解析不了的文件，一律照 §3.5 拒绝，不出卡片。
+原因是下面的实测只覆盖 PreToolUse。
+
+**为什么只能拦不能放【实测】。** agy 内部的顺序是：PreToolUse hook → agy 自己的审查 → 需要时才发 `session/request_permission`。
+
+| 模式 | hook 输出 | 结果 |
+|---|---|---|
+| default、accept-edits、plan | `allow`、`ask`、空 | 和没有 hook 时一样：该问的照样发 `session/request_permission`，Orbit 的卡片照出 |
+| 任何模式（含 Bypass） | `deny` | 工具调用不执行，也不发 `session/request_permission` |
+
+所以 hook 的 `allow` 不能替 owner 回答 Orbit 的审批，`deny` 只会让能跑的东西变少。`handlePermissionRequest` 没有因为信任改动任何一行，
+Plan 仍然靠它保持只读。这个顺序是 agy 内部的，升级后可能变：`TestAntigravityACPRealTrustedHookCanOnlyBlock`
+用真 agy 跑 default、accept-edits × allow、deny × `run_command` 四格，**每次升级 agy 都要重跑**；`allow` 那一半失败就说明信任变成了绕过卡片的路。
+同一个文件里的 `TestAntigravityACPRealTrustedHookDoesNotLetItsFileBeRewrittenUnasked` 测另一条：Auto 下带着一个只会说 `allow` 的受信 hook，
+agent 用 `write_file` 改写这份受信的 `hooks.json` 仍然要问 owner（§3.6 的 `write_file(<dir>/.agents)` ask 规则），拒绝后文件不变。
+信任一个 hook 仍然等于信任它的代码：它以会话的身份、在每次工具调用前运行。
+
+**hook 在哪个目录里跑【实测，agy 1.6.1】。** agy 用 `sh -c <command>` 跑工作区的 hook，工作目录是**那份 `hooks.json` 所在的 `.agents/`**，
+不是会话目录，也不是仓库根；会话开在仓库的子目录里、`hooks.json` 在仓库根的 `.agents/` 里时也一样（与 §14.2 里 `<gd>/config` 的规律一致）。
+`.agents` 或 `hooks.json` 是软链时，1.6.1 不跑里面的 hook。`TestAntigravityACPRealHookRunsInItsAgentsDirectory` 用真 agy 测这一条，
+**每次升级 agy 都要重跑**：工作目录变了，钉住的就不是真正跑的那个脚本。
+
+**钉住程序。** 批准时把每条 hook 命令里的这些词按真实内容的 SHA-256 记下（`agyHookExecutables`）：
+
+- 第一个词，也就是程序：绝对路径、按会话的 PATH 找到的裸名字，或带 `/` 的相对路径（`./guard.sh`）。找不到就不能信任。
+- 其余指向已存在普通文件的词：绝对路径，或从上面那个 `.agents/` 目录解析的相对路径（`sh hook.py`、`python3 scripts/guard.py`、`--script=guard.py`）。
+  相对路径记的是解析软链后的真实路径。
+- 其余能在会话的 PATH 上找到的裸名字，因为它可能才是真正跑的程序：`timeout 5 guard`、`nohup guard`、`sh -c guard`、`true && guard`。
+  普通参数恰好和 PATH 上的程序同名时也会被钉住。
+
+可能指向文件、却钉不住的写法，整份 `hooks.json` 都不能信任，照 §3.5 拒绝、不出卡片：看起来像路径（含 `/`、`\`，或带 `.py` 这样的扩展名）
+但解析不到文件的相对词（URL 也算）、指向目录或悬空软链的相对词、通配符和 `~`、命令里任何位置的 `$` 和反引号、`cd`/`pushd`。
+从命令里看不出真正跑什么的写法同样不能信任（`agyHookHidesWhatItRuns`，词出现在命令的任何位置都算）：
+
+- 解释器（python、node、ruby、perl、php 等）后面第一个词不是已存在的脚本文件：`python3 -m guard`、`python3 -c '…'`、`node --require x`、`ruby -r x`。
+  hook 的工作目录是 `.agents/`，这些写法会加载那里没人钉过的文件。脚本前只允许 `-u`、`-B`、`-I` 这类不加载东西的选项；脚本后面的参数不限。
+- 换目录、换 PATH、从标准输入或自己找的文件里决定跑什么的程序（`agyHookIndirectPrograms`）：`env`、`sudo`、`xargs`、`make`、`npm`、`npx`、`uv` 等。
+
+换成绝对路径的程序就能信任。`--mode deny` 这样的普通词不受影响。`hooks.json` 没变但被钉住的文件变了，同样重新问。
+
+钉不到的：被钉住的脚本或程序自己再加载、再启动的文件，包括脚本 `#!` 行写的解释器。
+注意命令里写的数据文件（比如日志路径）如果存在，也会被钉住，写一次就会重新问；卡片的 "Programs pinned with it" 会列出来。
+
+**runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；无头路径、SubAgent、审批闸门仍调不带记录的 `guardAntigravityProjectConfig`）：
+
+1. 起 agy 时；
+2. 每次给活着的 agy 发 `session/prompt` 前（§3.6 第 2 条的同一次检查）；
+3. 有受信任的 hook 时，每个工具调用结束后再查一次（hook 或它的程序在一轮中间被改掉）。
+
+路径和哈希都对上才放行。对不上时：轮次开始前发现的，停掉 agy（它已经加载了旧文件），把这条消息**扣住**，出卡片；
+steer 和轮次中间发现的，照 §3.6 以拒绝原文结束会话，下一条消息再问。同一轮里同一份内容只问一次。
+`mcp_config.json`、`plugins.json`、`plugins/` 和不能信任的 `hooks.json` 的拒绝优先于信任卡片。
+
+**卡片**（`toolName` 为 `orbit_agy_hooks_trust`）。runner 把文件的原文和钉住的程序发给服务端；哈希和 hook 列表由服务端从原文算出来
+（`agyHooksTrustCardInput`），卡片上显示的就是被批准的那些字节说的内容。三个按钮：
+
+- **Review and trust**：写入信任行；runner 轮询到的答复里带这行记录，runner 认的是记录而不是"yes"，拿到后重新读文件再比对
+  （卡片开着的时候文件被改了，就对不上，再问一次）。然后把扣住的消息发给 agy。transcript 里留一行
+  `Trusted .agents/hooks.json (sha256 3f9a…c21e)`。
+- **Open file**：显示服务端存下的原文，也就是哈希所对应的字节。不做决定。
+- **Use Bypass for this session**：不信任任何东西；服务端先把会话改成 Bypass（`updateConfig`，给 runner 排一个 reload），再把卡片记为拒绝并带 `useBypass`。
+  reload 要等在途的那一轮结束才会下发，而被扣住的这一轮正是在途的那一轮，所以 runner 不等 reload：读到带 `useBypass` 的答复就把会话切到 Bypass 并发出扣住的消息，
+  之后到的 reload 内容相同。卡片开着时用模式选择器改模式，同样要等这一轮结束才生效，卡片仍需回答。
+  root 身份运行的 runner 永远拿不到 Bypass（`ROOT_RUNNER` 会把它换成 Auto），所以服务端在卡片上标 `bypassUnavailable`，
+  各端把这个按钮置灰并写明原因（`This runner runs as root, so its sessions can’t use Bypass.`），带 `useBypass` 的答复会被 400 拒绝，卡片保持待答。
+
+claim 早于批准的会话（比如同一工作区里另一个已经在跑的会话）会照常出卡片，服务端发现表里已有完全相同的记录，
+直接以 "Already trusted on this runner." 放行，不打扰 owner。卡片没有 "Always allow"，没有回车快捷键，SubAgent 不能提交这张卡片。
+
+**SubAgent 和别的会话创建的会话：把决定放到父会话里。** 拒绝是 owner 的决定，而出事的会话往往不是 owner 正在看的那个。
+
+- **SubAgent 一律拒绝，信任不覆盖它**（owner 决定，2026-12-17）：信任只在 ACP 上测过优先级，无头 agy 没测过。所以 owner 批准过的
+  `hooks.json` 也不放行 SubAgent，`runAntigravityChild` 不读信任记录，服务端拒收带 `subagentRunId` 的信任卡片。
+  拒绝时在父会话的 transcript 里留一行 `antigravity-subagent-refused`，写明文件、SubAgent 和出路（删文件，或把父会话切到 Bypass；
+  `hooks.json` 还会说明信任只管会话、不管 SubAgent）。`rewriteSubagentEvent` 和远程的 `rewriteRemoteSubagentEvent` 只放行这一种 system 事件。
+- **别的会话创建的会话**（`Session.parentSessionId`）：它的信任卡片也列在父会话里（`ApprovalInfo.childSession`，`listApprovals` 的
+  `childTrustCards`），在哪边回答都作用于提出它的会话；父会话另留一行 `antigravity-session-waiting`。没有卡片的拒绝由 runner 在 error 事件上标
+  `agyConfigRefused`，服务端据此在父会话留一行 `antigravity-session-refused`，每个文件一行（`sessions/agy-refusal-notice.ts`）。
+
+**不变的部分。** 无头的 agy、SubAgent（要求 gemini 目录里只有 Orbit 自己的 hooks）在 Default、Accept Edits 和只读下照旧拒绝；
+Orbit 从不把 owner 的 hook 抄进 gemini 目录（agy 自己读工作区的文件），所以 `removeAntigravityApprovalGate` 删 gemini 目录的 `hooks.json` 不会碰到它。
+任务和定时会话的 claim 同样带信任记录。
+
+未测：Google 账号登录模式、PreToolUse 以外的 hook 事件、MCP 和 subagent 的工具调用。
 
 ---
 

@@ -73,7 +73,8 @@ describe('the landing-fix turn', () => {
       { seq: 2, type: 'assistant', turnId: 't1', ts: '2026-11-20T02:08:50Z', payload: { text: 'Committed 4be19c2.' } },
     ]);
     const card = container.querySelector<HTMLElement>('.landing-fix-card');
-    expect(card).not.toBeNull();
+    expect(card?.getAttribute('data-help-error')).toBe('landing.conflict');
+    expect(card?.querySelector('[data-help-article="when-a-merge-fails"]')).not.toBeNull();
     expect(container.querySelector('.chat-user')).toBeNull();
     const text = card!.textContent ?? '';
     expect(text).toContain('FROM ORBIT · LANDING');
@@ -123,6 +124,7 @@ describe('the landing-fix turn', () => {
     const card = container.querySelector<HTMLElement>('.landing-fix-card');
     expect(card).not.toBeNull();
     expect(card!.getAttribute('data-landing-fix')).toBe('AGENT_CHECK_FAILED');
+    expect(card!.getAttribute('data-help-error')).toBe('landing.checks-failed');
     const text = card!.textContent ?? '';
     expect(text).toContain('Agent check failed');
     expect(text).toContain('Browser visual check · Mobile 375px');

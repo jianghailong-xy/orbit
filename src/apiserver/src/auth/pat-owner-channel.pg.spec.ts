@@ -285,6 +285,15 @@ test('the owner channel refuses a personal access token door by door and field b
     { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
     // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
     { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
+    // The guide's machine checks; help-ask-probes.pg.spec.ts presses each for real, with a token and for a session.
+    {
+      route: 'POST /help/ask/:id/checks', path: `/help/ask/${nobody()}/checks`,
+      body: { machineId: nobody(), probes: [{ name: 'runner-log' }] }, login: 404,
+    },
+    { route: 'POST /help/ask/:id/checks/:checkId/send', path: `/help/ask/${nobody()}/checks/${nobody()}/send`, login: 404 },
+    { route: 'POST /help/ask/:id/checks/:checkId/discard', path: `/help/ask/${nobody()}/checks/${nobody()}/discard`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/approve', path: `/help/ask/${nobody()}/actions/${nobody()}/approve`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/dismiss', path: `/help/ask/${nobody()}/actions/${nobody()}/dismiss`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -570,6 +579,7 @@ test('the owner channel refuses a personal access token door by door and field b
     // A card that names nothing: the login is answered the door's 404 for another owner's card, or none — an Edit with no
     // ops is refused for its shape first, before any card is read.
     { route: 'POST /wiki/chat-drafts/:id/apply', path: `/wiki/chat-drafts/${nobody()}/apply`, login: 404 },
+    { route: 'POST /wiki/chat-drafts/:id/check', path: `/wiki/chat-drafts/${nobody()}/check`, body: { dropped: [] }, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/edit', path: `/wiki/chat-drafts/${nobody()}/edit`, body: {}, login: 400 },
     { route: 'POST /wiki/chat-drafts/:id/discard', path: `/wiki/chat-drafts/${nobody()}/discard`, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/undo', path: `/wiki/chat-drafts/${nobody()}/undo`, login: 404 },

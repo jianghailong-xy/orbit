@@ -170,7 +170,8 @@ func TestAStreamTheSessionsRefusalEndedIsNeverTakenUpAgain(t *testing.T) {
 // The spool counts an event once its line is in the segment's file. A write the disk refuses (ENOSPC, EIO) counts
 // nothing, and every event the spool counts is there to be read back.
 func TestTheSpoolCountsOnlyWhatReachedItsFile(t *testing.T) {
-	q := newLinkSpool(t.TempDir(), (&linkTestLog{}).log).queue("session-w")
+	logs := &linkTestLog{}
+	q := newLinkSpool(t.TempDir(), logs.log).queue("session-w")
 	events := linkSpoolTestEvents(1, 5)
 	for _, ev := range events[:3] {
 		if err := q.append(ev); err != nil {
@@ -187,7 +188,7 @@ func TestTheSpoolCountsOnlyWhatReachedItsFile(t *testing.T) {
 	counted := q.count()
 	read := linkSpoolReadAll(q)
 	if len(read) != counted || counted+refused != len(events) {
-		t.Errorf("the spool counted %d events and refused %d of %d, and its segments held %v", counted, refused, len(events), read)
+		t.Errorf("the spool counted %d events and refused %d of %d, and its segments held %v: %q", counted, refused, len(events), read, logs.all())
 	}
 }
 

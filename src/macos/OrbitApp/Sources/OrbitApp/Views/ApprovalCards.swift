@@ -28,6 +28,10 @@ struct ApprovalCard: View {
             UntranslatedDecisionRow(console: console, approval: approval)
         }
         .environment(\.approvalReviewTarget, .approval(id: approval.id))
+        #if os(macOS)
+        .environment(\.askingSubagent, SubagentBlock.askingLine(approval, state: console.state,
+                                                                runs: console.subagentRuns))
+        #endif
     }
 }
 
@@ -78,6 +82,22 @@ extension View {
     ///
     /// `emphasized` draws the edge solid and heavier, for the one card that must not be scrolled
     /// past: a coordinator question still waiting on the owner (the owner's pick, 2026-11-13).
+    ///
+    /// `mac` is the head and frame the Mac draws instead, as web does (`MacAskCard`): the card's own
+    /// `ApprovalHeader` and `SaidInMacHead` lines step aside for that head.
+    @ViewBuilder func approvalChrome(_ tone: Color, dimmed: Bool = false, dashed: Bool = false,
+                                     emphasized: Bool = false, mac face: MacCardFace?) -> some View {
+        #if os(macOS)
+        if let face {
+            MacAskCard(title: "", face: face, dimmed: dimmed) { self } actions: { EmptyView() }
+        } else {
+            approvalChrome(tone, dimmed: dimmed, dashed: dashed, emphasized: emphasized)
+        }
+        #else
+        approvalChrome(tone, dimmed: dimmed, dashed: dashed, emphasized: emphasized)
+        #endif
+    }
+
     func approvalChrome(_ tone: Color, dimmed: Bool = false, dashed: Bool = false,
                         emphasized: Bool = false) -> some View {
         padding(ApprovalMetrics.padding)
@@ -89,6 +109,22 @@ extension View {
                                   style: StrokeStyle(lineWidth: emphasized ? 1.5 : 1, dash: dashed ? [4, 3] : []))
             }
             .opacity(dimmed ? 0.72 : 1)
+    }
+
+    /// The neutral frame of a record at rest: web's raised surface on the Mac, a grey wash on the phone.
+    @ViewBuilder func recordChrome(dashed: Bool = false) -> some View {
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
+        padding(ApprovalMetrics.padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OrbitTokens.Palette.bgRaised, in: shape)
+            .overlay {
+                shape.strokeBorder(OrbitTokens.Palette.border,
+                                   style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
+            }
+        #else
+        approvalChrome(.gray, dashed: dashed)
+        #endif
     }
 }
 
@@ -124,8 +160,14 @@ struct ApprovalHeader: View {
     var inlineTagTint: Color? = nil
     /// The title that is a sentence the board draws whole ("Create task that starts on a condition?") wraps.
     var titleLines: Int = 1
+    /// The Mac's card names itself in its own head (`MacAskCard`).
+    @Environment(\.inMacCard) private var inMacCard
 
     var body: some View {
+        if !inMacCard { row }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.orbitMeta)
@@ -175,6 +217,7 @@ struct ApprovalHeader: View {
 struct ApprovalActions<Content: View>: View {
     private let content: () -> Content
     private let stacked: Bool
+    @Environment(\.stackedCardActions) private var stackedInCard
 
     init(stacked: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.stacked = stacked
@@ -185,7 +228,7 @@ struct ApprovalActions<Content: View>: View {
         #if os(iOS)
         VStack(spacing: 10) { content() }
         #else
-        if stacked {
+        if stacked || stackedInCard {
             VStack(alignment: .leading, spacing: 8) { content() }
         } else {
             HStack(spacing: 8) { content() }
@@ -199,10 +242,12 @@ struct ApprovalActions<Content: View>: View {
 /// a fumbled tap and a deliberate one feel identical. No-op on macOS.
 private func decide(_ console: ConsoleModel, _ approval: PendingApproval,
                     _ behavior: ApprovalBehavior,
-                    answers: [String: [String]]? = nil, remember: Bool = false) {
+                    answers: [String: [String]]? = nil, remember: Bool = false,
+                    useBypass: Bool = false) {
     PlatformHaptics.tap()
     Task {
-        await console.decide(approval, behavior: behavior, answers: answers, remember: remember)
+        await console.decide(approval, behavior: behavior, answers: answers, remember: remember,
+                             useBypass: useBypass)
     }
 }
 
@@ -225,6 +270,8 @@ struct ToolApprovalCard: View {
     /// of the transcript.
     @State private var descriptionOpen = false
     @State private var criteriaOpen = false
+    /// A new project's brief, folded for the same reason its goal is.
+    @State private var briefOpen = false
     /// Orbit's own cards drawn in the owner's language flip back to what the agent wrote, whole card
     /// at once, from the foot under the body (`Approvals.orbitCardFoot`).
     @State private var showOriginal = false
@@ -275,7 +322,7 @@ struct ToolApprovalCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(layer == "landing" ? LandingCheckCopy.label : "Merge check").font(.orbitSubtext)
             ForEach([false, true], id: \.self) { after in
-                Text(after ? "after" : "now").font(.orbitLabel).foregroundStyle(.secondary)
+                CardCaption(after ? "after" : "now")
                 workspaceWriteBlock(preview.commandLine(layer, after: after))
                 if let budget = preview.budgetLine(layer, after: after) {
                     Text(budget).font(.orbitLabel)
@@ -316,21 +363,33 @@ struct ToolApprovalCard: View {
         approval.input.flatMap { Approvals.providerWritePreview(toolName: approval.toolName ?? "", from: $0) }
     }
 
+    /// Antigravity `.agents/hooks.json` trust prompt: hooks, pinned executables, and raw file content.
+    private var agyHooksTrust: AgyHooksTrustPreview? {
+        approval.input.flatMap { Approvals.agyHooksTrustPreview(toolName: approval.toolName ?? "", from: $0) }
+    }
+
+    /// The task's name on its card, web's `.create-title` on the Mac.
+    #if os(macOS)
+    private static var taskTitle: Font { .orbitProse.weight(.semibold) }
+    #else
+    private static let taskTitle: Font = .orbitProse
+    #endif
+
     /// The field written for the agent that will execute the task, folded to a line that carries its
     /// length. It is the longest thing on the card by an order of magnitude — 1.4k to 3.9k characters
     /// across the last twenty single creates in this deployment — and the one field nobody decides
     /// from: you are agreeing to the task, not reading its prompt.
     @ViewBuilder
-    private func descriptionFold(_ create: CreateApprovalPreview) -> some View {
-        let text = create.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func proseFold(_ noun: String, _ prose: String, open: Binding<Bool>) -> some View {
+        let text = prose.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty {
-            DisclosureToggle(open: descriptionOpen,
-                             label: descriptionOpen
-                                 ? Approvals.createFoldHide(create.foldNoun)
-                                 : Approvals.createFold(create.foldNoun, text.count)) {
-                descriptionOpen.toggle()
+            DisclosureToggle(open: open.wrappedValue,
+                             label: open.wrappedValue
+                                 ? Approvals.createFoldHide(noun)
+                                 : Approvals.createFold(noun, text.count)) {
+                open.wrappedValue.toggle()
             }
-            if descriptionOpen {
+            if open.wrappedValue {
                 // Opened, it is the Markdown the runner actually sent: headings, lists, fenced
                 // commands — folded is a line, open is the document.
                 MarkdownView(source: text).font(.orbitProse)
@@ -348,9 +407,7 @@ struct ToolApprovalCard: View {
         let full = OwnerConfirmations.plainText(create.criteriaText)
         let folded = OwnerConfirmations.foldedBody(create.criteriaText)
         if !full.isEmpty {
-            Text(Approvals.createDoneWhen)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            CardCaption(Approvals.createDoneWhen)
             Text(criteriaOpen ? full : folded.text)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,6 +429,71 @@ struct ToolApprovalCard: View {
     }
 
     var body: some View {
+        if let agyHooksTrust {
+            AgyHooksTrustCard(console: console, approval: approval, preview: agyHooksTrust)
+        } else {
+            toolCard
+        }
+    }
+
+    @ViewBuilder private var toolCard: some View {
+        #if os(macOS)
+        MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
+        #else
+        phoneBody
+        #endif
+    }
+
+    #if os(macOS)
+    /// Nil for a plain tool call, whose heading is the call's own (web's `plainCall`).
+    private var macHeading: String? {
+        if let batch { return DesktopCards.batch(batch.taskCount) }
+        if let dag { return DesktopCards.dag(dag.listTitle) }
+        if let create {
+            if create.isProject { return DesktopCards.createProject(create.title) }
+            return create.startWhen != nil ? DesktopCards.createConditionTask : DesktopCards.createTask
+        }
+        if let blocker { return DesktopCards.blocker(blocker.projectTitle) }
+        if let skipCheck { return DesktopCards.skipCheck(skipCheck.taskTitle) }
+        if mergeCheck != nil { return MergeCheckChangePreview.heading }
+        if let deleting { return DesktopCards.delete(deleting.noun, deleting.name) }
+        if let writing { return DesktopCards.workspace(isCreate: writing.isCreate, writing.name) }
+        if let provider { return DesktopCards.provider(provider.verb, provider.name) }
+        return nil
+    }
+
+    private var macFace: MacCardFace {
+        if let macHeading { return MacCardFace(title: macHeading) }
+        return MacCardFace(tone: .toolCall, symbol: macToolSymbol, badge: approval.toolName)
+    }
+
+    private var macToolSymbol: String {
+        switch approval.toolName {
+        case "Bash": return "terminal"
+        case "Edit", "MultiEdit", "Write", "NotebookEdit": return "pencil"
+        case "Read": return "doc"
+        case "WebFetch", "WebSearch": return "globe"
+        case "Grep", "Glob": return "magnifyingglass"
+        default:
+            if case .command = toolCall.body { return "terminal" }
+            return "wrench"
+        }
+    }
+
+    @ViewBuilder private var macActions: some View {
+        HStack(spacing: 8) {
+            allowButton
+            if !rememberRules.isEmpty { rememberButton(rememberRules) }
+            // A plain call's no stands apart from its two yeses.
+            if macHeading == nil { Spacer(minLength: 0) }
+            denyButton
+        }
+        if !rememberRules.isEmpty { MacRememberScope(names: Approvals.ruleNames(rememberRules)) }
+    }
+    #endif
+
+    #if os(iOS)
+    @ViewBuilder private var phoneBody: some View {
         if batch != nil || dag != nil || blocker != nil {
             ApprovalReviewLayout(title: reviewTitle, symbol: "checklist", tone: .orange,
                                  summary: reviewSummary, grouped: batch != nil) {
@@ -407,6 +529,7 @@ struct ToolApprovalCard: View {
             denyButton
         }
     }
+    #endif
 
     @ViewBuilder private var details: some View {
         cardDetails
@@ -417,6 +540,22 @@ struct ToolApprovalCard: View {
     }
 
     @ViewBuilder private var cardDetails: some View {
+        #if os(macOS)
+        if let batch {
+            MacBatchBody(batch: batch)
+        } else if let dag {
+            MacDagBody(dag: dag)
+        } else if let blocker {
+            MacBlockerBody(blocker: blocker)
+        } else {
+            sharedDetails
+        }
+        #else
+        sharedDetails
+        #endif
+    }
+
+    @ViewBuilder private var sharedDetails: some View {
         if let batch {
             // No header of its own: the review's navigation bar already asks "Create 3 tasks?", and
             // the transcript's preview draws its own. The tasks are listed by level, each one push
@@ -451,13 +590,24 @@ struct ToolApprovalCard: View {
                            badge: create.isProject ? "new project" : create.startWhen != nil ? nil : "new task",
                            titleLines: create.startWhen != nil ? 2 : 1)
             VStack(alignment: .leading, spacing: 6) {
+                #if os(macOS)
+                if let preview = create.preview {
+                    MacImpactPills(pills: DesktopCards.impact(preview, withZeroStarting: false))
+                }
+                #else
                 ForEach(create.impactRows) { BatchImpactRowView(row: $0) }
+                #endif
                 if !create.detail.isEmpty {
                     Text(create.detail).font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if !create.coordinatorLine.isEmpty {
+                    Text(create.coordinatorLine).font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                proseFold("brief", create.brief, open: $briefOpen)
                 if !create.titleLine.isEmpty {
-                    Text(create.titleLine).font(.orbitProse)
+                    Text(create.titleLine).font(Self.taskTitle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // A task that starts on a condition (condition-triggers board frame 2): what it waits for, how it
@@ -465,7 +615,7 @@ struct ToolApprovalCard: View {
                 if let startWhen = create.startWhen {
                     StartWhenLinesView(lines: startWhen).padding(.vertical, 4)
                 }
-                descriptionFold(create)
+                proseFold(create.foldNoun, create.descriptionText, open: $descriptionOpen)
                 criteriaBlock(create)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -494,21 +644,20 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "forward.end", title: SkipMergeCheckPreview.heading,
                            tone: .orange, badge: "merge check")
             VStack(alignment: .leading, spacing: 6) {
-                Text(skipCheck.taskLine).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let project = skipCheck.projectLine {
-                    Text(project).font(.orbitLabel).foregroundStyle(.secondary)
+                SaidInMacHead {
+                    Text(skipCheck.taskLine).font(.orbitProse)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(SkipMergeCheckPreview.commandCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let project = skipCheck.projectLine {
+                    CardCaption(project)
+                }
+                CardCaption(SkipMergeCheckPreview.commandCaption)
                 workspaceWriteBlock(skipCheck.checkCommand)
                 if !skipCheck.failure.isEmpty {
                     Text(skipCheck.failure).font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(SkipMergeCheckPreview.reasonCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                CardCaption(SkipMergeCheckPreview.reasonCaption)
                 if !skipCheck.reason.isEmpty {
                     MarkdownView(source: skipCheck.reason).font(.orbitProse)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -543,8 +692,10 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "trash", title: deleting.heading, tone: .orange,
                            badge: deleting.noun)
             VStack(alignment: .leading, spacing: 6) {
-                Text(deleting.name).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(deleting.name).font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Text(deleting.status).font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let workDir = deleting.workDir {
@@ -563,16 +714,17 @@ struct ToolApprovalCard: View {
             // A value is on its own block in full: a value cut short would be a yes to something nobody read.
             ApprovalHeader(symbol: "gearshape", title: writing.heading, tone: .orange, badge: writing.badge)
             VStack(alignment: .leading, spacing: 6) {
-                Text(writing.name).font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(writing.name).font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Text(writing.status).font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let workDir = writing.workDir {
                     workspaceWriteBlock(workDir)
                 }
                 if let env = writing.env {
-                    Text(Approvals.workspaceVariables).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(Approvals.workspaceVariables)
                     if env.isEmpty {
                         Text(Approvals.workspaceNoVariables).font(.orbitLabel).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -580,13 +732,11 @@ struct ToolApprovalCard: View {
                     ForEach(env) { workspaceWriteBlock($0.line) }
                 }
                 if !writing.envRemoved.isEmpty {
-                    Text(Approvals.workspaceVariablesRemoved).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(Approvals.workspaceVariablesRemoved)
                     ForEach(writing.envRemoved, id: \.self) { workspaceWriteBlock($0) }
                 }
                 ForEach(writing.fields) { field in
-                    Text(field.caption).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(field.caption)
                     workspaceWriteBlock(field.value)
                 }
                 Text(Approvals.workspaceWriteNote).font(.orbitLabel).foregroundStyle(.secondary)
@@ -598,9 +748,11 @@ struct ToolApprovalCard: View {
             ApprovalHeader(symbol: "powerplug", title: provider.heading, tone: .orange, badge: provider.badge)
             VStack(alignment: .leading, spacing: 6) {
                 if !provider.name.isEmpty {
-                    Text(provider.name).font(provider.verb == .add ? Font.orbitProse : Font.orbitMono)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SaidInMacHead {
+                        Text(provider.name).font(provider.verb == .add ? Font.orbitProse : Font.orbitMono)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 ForEach(provider.fields) { field in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -612,8 +764,7 @@ struct ToolApprovalCard: View {
                     }
                 }
                 if let models = provider.models {
-                    Text(provider.modelsCaption).font(.orbitLabel).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CardCaption(provider.modelsCaption)
                         .padding(.top, 4)
                     ForEach(models) { model in
                         VStack(alignment: .leading, spacing: 2) {
@@ -660,8 +811,7 @@ struct ToolApprovalCard: View {
             Text(Approvals.deleteNoWorkspaces).font(.orbitLabel).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(Approvals.deleteGoesWith).font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            CardCaption(Approvals.deleteGoesWith)
             ForEach(workspaces) { workspace in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("− \(workspace.name)").font(.orbitProse)
@@ -680,7 +830,7 @@ struct ToolApprovalCard: View {
             Text(allowLabel)
                 .approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
     }
 
     /// The yes, in the words of what it does. A batch names its count, because the question above
@@ -695,7 +845,11 @@ struct ToolApprovalCard: View {
         if deleting != nil { return Approvals.deleteAction }
         if let writing { return writing.action }
         if let provider { return provider.action }
+        #if os(macOS)
+        return DesktopCards.approve
+        #else
         return "Allow"
+        #endif
     }
     // Secondary "allow": same intent as Allow, so a bordered button (not plain text) that keeps
     // Allow the one filled/prominent action. The exact scope it will remember rides in monospace.
@@ -703,10 +857,15 @@ struct ToolApprovalCard: View {
         Button {
             decide(console, approval, .allow, remember: true)
         } label: {
+            #if os(macOS)
+            // What it remembers is on the row under the answers (`MacRememberScope`).
+            Text(DesktopCards.alwaysAllow)
+            #else
             (Text("Allow & remember ") + Text(Approvals.rememberLabel(rules)).font(.orbitMono))
                 .approvalActionLabel()
+            #endif
         }
-        .buttonStyle(.bordered)
+        .cardAction(.accent)
     }
     /// Saying no. To a tool call that is one press and done. To one of Orbit's own proposals it is
     /// the press plus what to do instead: the refusal arms the composer and rides back with the
@@ -729,10 +888,14 @@ struct ToolApprovalCard: View {
             // Orbit's own asks say what the question card says, because the press does what the
             // question card's press does. Only a plain tool call still says Deny: that one is
             // refused where it stands, with nothing to discuss.
+            #if os(macOS)
+            Text(Approvals.isOrbitAsk(toolName: approval.toolName ?? "") ? DesktopCards.chat : DesktopCards.reject)
+            #else
             Text(Approvals.isOrbitAsk(toolName: approval.toolName ?? "") ? Approvals.chatAction : "Deny")
                 .approvalActionLabel()
+            #endif
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
     }
 
     /// What the composer's bar names as the thing not being done: the proposal's own subject.
@@ -746,6 +909,138 @@ struct ToolApprovalCard: View {
         if let deleting { return deleting.declineName }
         if let writing { return writing.declineName }
         return approval.toolName ?? ""
+    }
+}
+
+/// Antigravity `.agents/hooks.json` trust card (`orbit_agy_hooks_trust`), shared by macOS and iOS.
+/// Shows the hooks and pinned programs in full, lets the owner inspect the raw file even after the
+/// card can no longer be answered, and offers only Review and trust, Open/Hide file, and Use Bypass.
+private struct AgyHooksTrustCard: View {
+    @Environment(\.reviewRecord) private var record
+    let console: ConsoleModel
+    let approval: PendingApproval
+    let preview: AgyHooksTrustPreview
+    @State private var fileOpen = false
+
+    private var answerable: Bool {
+        record == nil
+            && console.approvalAnswers[approval.id] == nil
+            && console.state.pendingApprovals.contains { $0.id == approval.id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+            ApprovalHeader(symbol: "shield.lefthalf.filled",
+                           title: Approvals.agyHooksTrustTitle,
+                           tone: .orange,
+                           titleLines: 2)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(preview.lead)
+                    .font(.orbitProse)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(preview.hooks) { hook in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(hook.caption)
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(hook.command)
+                            .font(.orbitMono).foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !preview.executables.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Approvals.agyHooksTrustPinned)
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(preview.executables) { executable in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(executable.path)
+                                    .font(.orbitMono).foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text("sha256 \(executable.shortSha)")
+                                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(Approvals.agyHooksTrustFootnote)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ApprovalActions {
+                Button {
+                    guard answerable else { return }
+                    decide(console, approval, .allow)
+                } label: {
+                    Text(Approvals.agyHooksTrustTrust).approvalActionLabel()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!answerable)
+
+                Button {
+                    PlatformHaptics.tap()
+                    fileOpen.toggle()
+                } label: {
+                    Text(fileOpen ? Approvals.agyHooksTrustHideFile : Approvals.agyHooksTrustOpenFile)
+                        .approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    guard answerable, !preview.bypassUnavailable else { return }
+                    decide(console, approval, .deny, useBypass: true)
+                } label: {
+                    Text(Approvals.agyHooksTrustUseBypass).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(!answerable || preview.bypassUnavailable)
+                .help(preview.bypassUnavailable
+                    ? Approvals.agyHooksTrustBypassUnavailable
+                    : Approvals.agyHooksTrustUseBypassHint)
+            }
+            if answerable {
+                Text(preview.bypassUnavailable
+                    ? "\(Approvals.agyHooksTrustWaiting) · \(Approvals.agyHooksTrustBypassUnavailable)"
+                    : Approvals.agyHooksTrustWaiting)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if fileOpen {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(preview.fileCaption)
+                        .font(.orbitMonoFine).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(preview.content)
+                        .font(.orbitMono).foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
+            }
+        }
+        .approvalChrome(.orange)
     }
 }
 
@@ -824,6 +1119,7 @@ struct QuestionCard: View {
     #if os(macOS)
     /// Which question's own-answer field is being typed in: it draws the field's focused edge.
     @FocusState private var focusedField: String?
+    @Environment(\.askingSubagent) private var askingSubagent
     #else
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -917,11 +1213,12 @@ struct QuestionCard: View {
         let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
         let rule = Rectangle().fill(Color.blue.opacity(0.28)).frame(height: 1)
         return VStack(alignment: .leading, spacing: 0) {
+            if let askingSubagent { AskingSubagentLine(text: askingSubagent, inset: 14) }
             // Web's `.approval-head`: the ❓ and its words, on the card's tint.
             Text("❓ Claude has a question for you")
                 .font(.orbitProse.bold())
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).padding(.vertical, 12)
+                .padding(.horizontal, 14).padding(.top, askingSubagent == nil ? 12 : 4).padding(.bottom, 12)
             rule
             questionList
                 .padding(.horizontal, 14).padding(.vertical, 6)
@@ -1085,7 +1382,7 @@ struct QuestionCard: View {
         .disabled(!allAnswered)
         #if os(macOS)
         // Until every question is answered it is pale, as web's disabled Submit is, not a faded blue.
-        button.buttonStyle(QuestionActionStyle(prominent: true))
+        button.cardAction(.primary)
         #else
         button.buttonStyle(.borderedProminent)
         #endif
@@ -1107,7 +1404,7 @@ struct QuestionCard: View {
             #endif
         }
         #if os(macOS)
-        .buttonStyle(QuestionActionStyle(prominent: false))
+        .cardAction(.outline)
         #else
         .buttonStyle(.bordered)
         #endif
@@ -1139,53 +1436,6 @@ struct QuestionCard: View {
         )
     }
 }
-
-#if os(macOS)
-/// Web's `.card-action` on the question card: 13/500 in a 31pt box with a 7pt radius. Submit is the
-/// filled one (`--primary`, here in the card's accent) and pale grey until it can be pressed; "Chat
-/// about this" is white with an accent edge and accent words (`--outline`).
-private struct QuestionActionStyle: ButtonStyle {
-    let prominent: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, prominent: prominent)
-    }
-
-    private struct Face: View {
-        let configuration: Configuration
-        let prominent: Bool
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var hovering = false
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 7)
-            configuration.label
-                .font(.orbitProseAside.weight(.medium))
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .foregroundStyle(foreground)
-                .background(fill, in: shape)
-                .overlay { shape.strokeBorder(edge) }
-                .contentShape(shape)
-                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
-                .onHover { hovering = $0 }
-        }
-
-        private var foreground: Color {
-            guard isEnabled else { return OrbitTokens.Palette.text2 }
-            return prominent ? .white : .accentColor
-        }
-        private var fill: Color {
-            guard isEnabled else { return OrbitTokens.Palette.bgRaised }
-            if prominent { return hovering ? Color.accentColor.opacity(0.88) : .accentColor }
-            return hovering ? Color.accentColor.opacity(0.07) : OrbitTokens.Palette.bgRaised
-        }
-        private var edge: Color {
-            guard isEnabled else { return OrbitTokens.Palette.border }
-            return prominent ? .clear : Color.accentColor.opacity(0.28)
-        }
-    }
-}
-#endif
 
 /// One pickable answer. A real target: the whole row takes the tap, it is 44pt tall on a phone, and
 /// being picked is legible from across the room (tinted fill + accented border, web's `.is-picked`).
@@ -1332,11 +1582,16 @@ private struct EvidenceDecisionCard: View {
         case .restart(let row):
             EvidenceRestartCard(row: row) { await console.restartFromEvidence(row) }
         default:
+            #if os(macOS)
+            review(standing)
+            #else
             if inReview { review(standing) } else { card(standing) }
+            #endif
         }
     }
 
-    /// The card in the conversation.
+    #if os(iOS)
+    /// The card in the conversation. The Mac's is `review`, which its layout draws whole in place.
     private func card(_ standing: EvidenceDecisionStanding) -> some View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             ApprovalHeader(symbol: "checkmark.seal.fill",
@@ -1358,12 +1613,15 @@ private struct EvidenceDecisionCard: View {
         }
         .approvalChrome(.blue)
     }
+    #endif
 
     private func review(_ standing: EvidenceDecisionStanding) -> some View {
         ApprovalReviewLayout(title: EvidenceDecisions.heading(standing),
                              symbol: "checkmark.seal.fill", tone: .blue,
-                             summary: EvidenceDecisions.heading(standing)) {
-            provenance(standing)
+                             summary: EvidenceDecisions.heading(standing),
+                             mac: MacCardFace(chip: .orbit, note: EvidenceDecisions.submittedLine(standing),
+                                              stackedActions: true)) {
+            SaidInMacHead { provenance(standing) }
             facts(standing)
             if case .sent(let sent) = standing.state {
                 SentToCoordinatorLine(sent: sent)
@@ -1427,7 +1685,7 @@ private struct EvidenceDecisionCard: View {
         Button { decide(standing, .confirm) } label: {
             Text(EvidenceDecisions.confirmAction).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -1445,7 +1703,7 @@ private struct EvidenceDecisionCard: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
         // The same promise the card prints under these buttons, kept as a pointer's tooltip for a
         // mouse that hovers before it presses.
@@ -1924,11 +2182,9 @@ private struct OwnerConfirmationCardView: View {
     /// with nothing to press — the owner was not asked, so the buttons are gone, not disabled.
     private func returnedRecord(_ returned: ReviewerReturnedRequest) -> some View {
         ApprovalReviewLayout(title: OwnerConfirmations.heading, symbol: "checkmark.seal.fill", tone: .blue,
-                             summary: console.ownerConfirmation?.title ?? taskID, dimmed: true) {
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(OwnerConfirmations.authorshipTitle)
+                             summary: console.ownerConfirmation?.title ?? taskID, dimmed: true,
+                             mac: MacCardFace(chip: .orbit, hasActions: false)) {
+            SaidInMacHead { provenance }
             if let view = console.ownerConfirmation {
                 lead(view)
             }
@@ -1946,13 +2202,11 @@ private struct OwnerConfirmationCardView: View {
     private func question(_ standing: OwnerConfirmationStanding) -> some View {
         ApprovalReviewLayout(title: OwnerConfirmations.heading, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: console.ownerConfirmation?.title ?? taskID,
-                             dimmed: !OwnerConfirmations.isOpen(standing)) {
+                             dimmed: !OwnerConfirmations.isOpen(standing),
+                             mac: MacCardFace(chip: .orbit, stackedActions: true)) {
             // The ruler card's mark, for its reason: this card is Orbit's rather than the agent's
             // typing, and a press goes to the door rather than into the conversation.
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(OwnerConfirmations.authorshipTitle)
+            SaidInMacHead { provenance }
 
             if let view = console.ownerConfirmation {
                 lead(view)
@@ -2031,6 +2285,13 @@ private struct OwnerConfirmationCardView: View {
         }
     }
 
+    private var provenance: some View {
+        Text(CriteriaDecisions.provenanceLabel)
+            .font(.orbitLabel).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(OwnerConfirmations.authorshipTitle)
+    }
+
     /// What is being confirmed: the task, and whose call it is — in words, with the id beside them.
     /// The line used to read `<id> · OWNER_CONFIRMED`, which spent the card's second line on an
     /// enum nobody outside this system reads.
@@ -2073,7 +2334,7 @@ private struct OwnerConfirmationCardView: View {
         return Button { decide(standing, .confirm) } label: {
             Text(OwnerConfirmations.confirmAction).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable
                   || !OwnerConfirmations.reviewAnswersComplete(review, choices: answers(review).wrappedValue))
     }
@@ -2091,7 +2352,7 @@ private struct OwnerConfirmationCardView: View {
         } label: {
             Text(OwnerConfirmations.sendBackAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
         // The same promise the card prints under these buttons, kept as a pointer's tooltip for a
         // mouse that hovers before it presses.
@@ -2307,6 +2568,15 @@ private struct OwnerDecisionReceiptView: View {
     /// Reopen task's question, asked once before the write (the task panel's own).
     @State private var confirmingReopen = false
 
+    /// The Mac's receipt keeps its full ink, as web's does.
+    private var phoneDims: Bool {
+        #if os(macOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     var body: some View {
         if let decided = console.ownerReceipt(taskID, decisionID),
            let view = console.ownerConfirmation {
@@ -2316,10 +2586,12 @@ private struct OwnerDecisionReceiptView: View {
                                title: confirmed ? OwnerConfirmations.confirmedHeading
                                                 : OwnerConfirmations.sentBackHeading,
                                tone: .blue)
-                Text(CriteriaDecisions.provenanceLabel)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(OwnerConfirmations.authorshipTitle)
+                SaidInMacHead {
+                    Text(CriteriaDecisions.provenanceLabel)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(OwnerConfirmations.authorshipTitle)
+                }
                 Text(view.title)
                     .font(.orbitProse.bold())
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2356,7 +2628,10 @@ private struct OwnerDecisionReceiptView: View {
             }
             // Dimmed for the reason the criteria card's receipt is: the question is over, and the
                 // record should not read as something still waiting to be pressed.
-            .approvalChrome(.blue, dimmed: true)
+            .approvalChrome(.blue, dimmed: phoneDims,
+                            mac: MacCardFace(title: confirmed ? OwnerConfirmations.confirmedHeading
+                                                              : OwnerConfirmations.sentBackHeading,
+                                             chip: .orbit, hasActions: false))
             // The task panel's own question and write (`TaskReopen`), so this is a second place to
             // press the one door rather than a door of its own.
             .orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {
@@ -2697,7 +2972,8 @@ struct PlanCard: View {
 
     var body: some View {
         ApprovalReviewLayout(title: "Review this plan", symbol: "list.bullet.clipboard", tone: .purple,
-                             summary: OwnerConfirmations.plainText(plan)) {
+                             summary: OwnerConfirmations.plainText(plan),
+                             mac: MacCardFace(title: DesktopCards.plan)) {
             MarkdownView(source: plan).font(.orbitProse).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } actions: {
@@ -2714,13 +2990,13 @@ struct PlanCard: View {
         Button { decide(console, approval, .allow) } label: {
             Text("Approve & run").approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
     }
     private var keepPlanningButton: some View {
         Button(role: .cancel) { decide(console, approval, .deny) } label: {
             Text("Keep planning").approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
     }
 }
 
@@ -2750,7 +3026,7 @@ struct DeliveredDecisionCardView: View {
             case .criteriaDecision(let intentID):
                 CriteriaDecisionCard(console: console, intentID: intentID)
             case .criteriaDecisionReceipt(let settled):
-                CriteriaDecisionReceiptCard(settled: settled)
+                CriteriaDecisionReceiptCard(settled: settled, reply: console.criteriaReplies[settled.intentId])
             case .acceptanceConfirmation:
                 AcceptanceConfirmationCard(console: console)
             case .startProject(let itemID):
@@ -2771,7 +3047,7 @@ struct DeliveredDecisionCardView: View {
             case .ownerDecisionReceipt(let taskID, let decisionID):
                 OwnerDecisionReceiptView(console: console, taskID: taskID, decisionID: decisionID)
             case .evidenceDecisionReceipt(let decided):
-                EvidenceDecisionReceiptCard(decided: decided)
+                EvidenceDecisionReceiptCard(api: console.api, decided: decided)
             case .coordinatorQuestion(let itemID):
                 CoordinatorQuestionCardView(console: console, itemID: itemID)
             case .coordinatorQuestionRecord(let record):
@@ -2787,6 +3063,11 @@ struct DeliveredDecisionCardView: View {
                 OwnerItemCardView(console: console, itemID: itemID, isPause: true)
             case .promotionApproval(let promotionID):
                 PromotionEventLine(console: console, promotionID: promotionID)
+            case .landingCandidate(let projectID, let candidateID):
+                InlineLandingCandidateCardView(
+                    call: LandingCandidateCall(projectId: projectID, candidateId: candidateID,
+                                               initialState: .awaitingOwner),
+                    showsToolHeader: false, rowID: card.id)
             case .promotionReceipt(let promotion):
                 PromotionReceiptLine(promotion: promotion)
             case .ownerRequest(let requestID):
@@ -2992,14 +3273,18 @@ private struct CriteriaDecisionCard: View {
         ApprovalReviewLayout(title: CriteriaDecisions.title, symbol: "exclamationmark.triangle.fill", tone: .orange,
                              summary: standing.row.map { CriteriaDecisions.changeSummary($0.diff) } ?? CriteriaDecisions.heading(standing),
                              dimmed: CriteriaDecisions.isDimmed(standing),
-                             badge: CriteriaDecisions.badge(standing)) {
+                             badge: CriteriaDecisions.badge(standing),
+                             mac: MacCardFace(title: CriteriaDecisions.heading(standing), tone: .warning,
+                                              chip: .orbit)) {
             // The browser's longer heading, kept for the states where it is the VERDICT rather than
             // a restatement: on a live card the title already asked the question, and saying it
             // twice is how a card teaches its reader to skip the top of it.
             if !standing.answerable {
-                Text(CriteriaDecisions.heading(standing))
-                    .font(.orbitProse)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(CriteriaDecisions.heading(standing))
+                        .font(.orbitProse)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             // The mark, and which ruler this was drafted against — the one line that says this card
             // is the server's rather than the conversation's.
@@ -3152,7 +3437,7 @@ private struct CriteriaDecisionCard: View {
         Button { decide(standing, .approve) } label: {
             Text(CriteriaDecisions.approveLabel).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -3160,7 +3445,7 @@ private struct CriteriaDecisionCard: View {
         Button { decide(standing, .reject) } label: {
             Text(CriteriaDecisions.refuseLabel).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(deciding || !standing.answerable)
     }
 
@@ -3186,6 +3471,8 @@ private struct CriteriaDecisionCard: View {
 /// was about: web's "What this approved · …" (`CriteriaDecisions.settledFold`).
 private struct CriteriaDecisionReceiptCard: View {
     let settled: SettledCriteriaDecision
+    /// Where the answer went, which only the window that pressed the button learns.
+    var reply: CriteriaDecisionReply? = nil
     @State private var foldOpen = false
     @State private var unchangedOpen = false
 
@@ -3201,9 +3488,7 @@ private struct CriteriaDecisionReceiptCard: View {
             ApprovalHeader(symbol: "checkmark.circle.fill",
                            title: CriteriaDecisions.recordedHeading,
                            tone: Self.color(CriteriaDecisions.receiptTone))
-            Text(CriteriaDecisions.receiptLine(settled))
-                .font(.orbitProse.weight(.semibold))
-                .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
+            verdict
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let fold = CriteriaDecisions.settledFold(settled) {
                 foldView(fold)
@@ -3211,11 +3496,27 @@ private struct CriteriaDecisionReceiptCard: View {
             // Who is speaking, on the line that is standing in for the card's meta row: the browser
             // puts the same mark on its receipt, and a record of a decision the owner made is no
             // more the agent's writing than the question was.
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitMonoFine).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SaidInMacHead {
+                Text(CriteriaDecisions.provenanceLabel)
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .approvalChrome(Self.color(CriteriaDecisions.receiptTone))
+        .approvalChrome(Self.color(CriteriaDecisions.receiptTone),
+                        mac: MacCardFace(title: CriteriaDecisions.recordedHeading, tone: .warning,
+                                         chip: .orbit, hasActions: false))
+    }
+
+    private var verdict: Text {
+        let line = Text(CriteriaDecisions.receiptLine(settled))
+            .font(.orbitProse.weight(.semibold))
+            .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
+        #if os(macOS)
+        guard let reply, let told = CriteriaDecisions.replyClause(reply) else { return line }
+        return line + Text(" · ") + Text(told.lead).bold() + Text(told.rest)
+        #else
+        return line
+        #endif
     }
 
     /// Closed by default, like the Project started card's "What the coordinator was told": the
@@ -3296,6 +3597,7 @@ private struct CriteriaDecisionReceiptCard: View {
 /// window that pressed, so it is here after the console is opened again; the words are the
 /// browser's, held by `EvidenceDecisionCopyParityTests`.
 private struct EvidenceDecisionReceiptCard: View {
+    let api: APIClient
     let decided: RecordedEvidenceDecision
     @Environment(\.openEvidenceFiles) private var openFiles
     /// Whether the note is showing. Folded: a record is three lines, and its note can be thirty
@@ -3303,6 +3605,14 @@ private struct EvidenceDecisionReceiptCard: View {
     @State private var noteOpen = false
 
     var body: some View {
+        #if os(macOS)
+        MacEvidenceReceipt(api: api, decided: decided)
+        #else
+        phone
+        #endif
+    }
+
+    private var phone: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
@@ -3393,7 +3703,8 @@ private struct AcceptanceConfirmationCard: View {
         let standing = self.standing
         ApprovalReviewLayout(title: AcceptanceConfirmations.title, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: "\(console.projectTitle) · \(items.count) criteria",
-                             dimmed: AcceptanceConfirmations.isDimmed(standing)) {
+                             dimmed: AcceptanceConfirmations.isDimmed(standing),
+                             mac: MacCardFace(chip: .orbit)) {
             Text(AcceptanceConfirmations.meta(standing, started: console.projectStarted,
                                               projectTitle: console.projectTitle))
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -3480,7 +3791,7 @@ private struct AcceptanceConfirmationCard: View {
             Text(AcceptanceConfirmations.actionLabel(started: console.projectStarted))
                 .approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(confirming || !AcceptanceConfirmations.answerable(standing))
     }
 
@@ -3497,7 +3808,7 @@ private struct AcceptanceConfirmationCard: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(standing == nil)
     }
 }
@@ -3549,11 +3860,14 @@ private struct AcceptanceConfirmationReceiptCard: View {
                 .font(.orbitMonoFine).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             AcceptanceReceiptFold(confirmed: confirmed)
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitMonoFine).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SaidInMacHead {
+                Text(CriteriaDecisions.provenanceLabel)
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .approvalChrome(.blue)
+        .approvalChrome(.blue, mac: MacCardFace(title: AcceptanceConfirmations.receiptHeading,
+                                                chip: .orbit, hasActions: false))
     }
 }
 
@@ -3573,6 +3887,14 @@ struct AcceptanceReceiptFold: View {
     private var criteria: [ConfirmedCriterionReading] { confirmed.criteria }
     /// The keys this confirmation added, for the `new` tag after a criterion's words.
     private var added: Set<String> { Set((confirmed.changes?.added ?? []).map(\.key)) }
+    /// The disclosure mark web's `<summary>` leads with.
+    private var caret: String {
+        #if os(macOS)
+        open ? "▾ " : "▸ "
+        #else
+        ""
+        #endif
+    }
 
     var body: some View {
         if !criteria.isEmpty {
@@ -3582,9 +3904,9 @@ struct AcceptanceReceiptFold: View {
                 PlatformHaptics.tap()
                 open.toggle()
             } label: {
-                Text(open ? AcceptanceConfirmations.receiptCloseLabel
-                          : AcceptanceConfirmations.receiptOpenLabel(
-                                count: confirmed.criteriaMaterial.count))
+                Text(caret + (open ? AcceptanceConfirmations.receiptCloseLabel
+                                   : AcceptanceConfirmations.receiptOpenLabel(
+                                        count: confirmed.criteriaMaterial.count)))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.blue)
             }
@@ -4944,7 +5266,8 @@ private struct CriteriaChangeCardView: View {
         let standing = self.standing
         ApprovalReviewLayout(title: CriteriaChanges.title, symbol: "checkmark.seal.fill", tone: .blue,
                              summary: previewSummary,
-                             dimmed: !CriteriaChanges.isOpen(standing)) {
+                             dimmed: !CriteriaChanges.isOpen(standing),
+                             mac: MacCardFace(chip: .orbitBrand)) {
             if let standing {
                 Text(CriteriaChanges.meta(standing, projectTitle: console.projectTitle))
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -5048,7 +5371,7 @@ private struct CriteriaChangeCardView: View {
         } label: {
             Text(CriteriaChanges.confirmLabel(count)).approvalActionLabel()
         }
-        .buttonStyle(.borderedProminent)
+        .cardAction(.primary)
         .disabled(confirming || !CriteriaChanges.answerable(standing))
     }
 
@@ -5061,7 +5384,7 @@ private struct CriteriaChangeCardView: View {
         } label: {
             Text(Approvals.chatAction).approvalActionLabel()
         }
-        .buttonStyle(.bordered)
+        .cardAction(.secondary)
         .disabled(standing == nil)
     }
 }
@@ -5221,11 +5544,17 @@ private struct CoordinatorQuestionCardView: View {
         return ApprovalReviewLayout(title: CoordinatorQuestions.heading,
                              symbol: "questionmark.bubble.fill", tone: .blue,
                              summary: previewSummary,
-                             dimmed: !open, emphasized: open) {
-            Text(CoordinatorQuestions.provenance)
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(CoordinatorQuestions.provenanceTitle)
+                             dimmed: !open, emphasized: open,
+                             mac: MacCardFace(tone: .question,
+                                              chip: .init(text: CoordinatorQuestions.provenance, brand: true,
+                                                          help: CoordinatorQuestions.provenanceTitle),
+                                              hasActions: open)) {
+            SaidInMacHead {
+                Text(CoordinatorQuestions.provenance)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(CoordinatorQuestions.provenanceTitle)
+            }
 
             if case .open(let row) = standing, let question = row.question {
                 asked(row, row.shownQuestion(owner: owner, showOriginal: showOriginal) ?? question)
@@ -5245,14 +5574,22 @@ private struct CoordinatorQuestionCardView: View {
                     Button { send(row, question) } label: {
                         Text(CoordinatorQuestions.sendAnswer).approvalActionLabel()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(sending
                               || !CoordinatorQuestions.sendable(question: question,
                                                                 chosen: draft.chosen, text: draft.text))
+                    #if os(macOS)
+                    // At the row's far end, as web has it.
+                    Spacer(minLength: 8)
+                    Text(CoordinatorQuestions.askedLine(since: row.waitingSince))
+                        .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                    #endif
                 }
+                #if os(iOS)
                 Text(CoordinatorQuestions.askedLine(since: row.waitingSince))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                #endif
             }
         }
         // The recommendation is where the choice starts, as it does in the browser — a
@@ -5510,7 +5847,7 @@ struct CoordinatorQuestionRecordView: View {
                 .buttonStyle(.plain)
             }
         }
-        .approvalChrome(.gray, dashed: queued)
+        .recordChrome(dashed: queued)
         .contentShape(Rectangle())
     }
 
@@ -5594,9 +5931,14 @@ struct CoordinatorQuestionRecordView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
+                #if os(macOS)
+                MacCardChip(chip: .init(text: CoordinatorQuestions.provenance.uppercased(), brand: true,
+                                        help: CoordinatorQuestions.provenanceTitle))
+                #else
                 Text(CoordinatorQuestions.provenance)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .help(CoordinatorQuestions.provenanceTitle)
+                #endif
                 Spacer(minLength: 8)
                 if let asked = CoordinatorQuestions.askedAtLine(record) {
                     Text(asked).font(.orbitLabel).foregroundStyle(.secondary)
@@ -5756,6 +6098,12 @@ private struct OwnerItemCardView: View {
     /// The kind the item was last read as, so a card whose item went — accepted here or elsewhere —
     /// keeps the header it was drawn with.
     @State private var lastKind: ProjectOpenItemKind?
+    /// The head the Mac's card last wore while the item was open, kept once it has gone.
+    @State private var lastTitle: String?
+    /// The "Who fixes it?" body's live reading, which the Mac's card is headed by.
+    @State private var cause: CoordinatorCause?
+    /// Whether Cancel task's question is up.
+    @State private var cancelling: ProjectOpenItemRow?
 
     @Environment(\.openURL) private var openURL
 
@@ -5810,9 +6158,90 @@ private struct OwnerItemCardView: View {
                 .onChange(of: standing, initial: true) { _, now in
                     if case .open(let row) = now { lastKind = row.kind }
                 }
+        } else if let settled = settledRow {
+            settledCard(settled)
         } else {
             exceptionCard
         }
+    }
+
+    /// The item once the coordinator's handling has ended it, which the browser keeps a card for and
+    /// the phone folds away.
+    private var settledRow: ProjectOpenItemRow? {
+        #if os(macOS)
+        guard !isPause, shownReceipt == nil, case .gone = standing else { return nil }
+        return ExceptionCards.settled(console.openItems).first { $0.itemId == itemID }
+        #else
+        return nil
+        #endif
+    }
+
+    private var main: String { console.projectDone?.main ?? RunSettings.defaultMainBranch }
+
+    /// The browser's `SettledItemCard`: what it was about, how it ended and why, with no door left.
+    private func settledCard(_ row: ProjectOpenItemRow) -> some View {
+        VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+            decisionBox {
+                Text(ExceptionCards.requiredAction(row))
+                    .font(.orbitProse.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            factBlock(row)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(ExceptionCards.outcomeRows(row, main: main), id: \.label) { factRow($0) }
+                if let newer = row.outcome?.supersededByItemId {
+                    Button { console.revealItem(newer) } label: { Text(ExceptionCards.seeTheNewItem) }
+                        .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
+                        .padding(.leading, 68)
+                }
+            }
+            chatRow(row)
+        }
+        .approvalChrome(.gray, mac: MacCardFace(
+            title: ExceptionCards.settledHeading(row), tone: .record, chip: Self.chip,
+            tag: row.outcome?.superseded == true
+                ? .init(text: ExceptionCards.supersededTag, tint: .quiet)
+                : .init(text: ExceptionCards.handledTag, tint: .success),
+            footer: ExceptionCards.settledLine(row), hasActions: false))
+    }
+
+    /// The way to talk about it on a row of its own, as the browser draws it — with why, when it cannot be had.
+    private func chatRow(_ row: ProjectOpenItemRow) -> some View {
+        let refusal = ExceptionCards.chatRefusal(row)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button { console.startOwnerItemReply(row, isPause: isPause) } label: { Text(Approvals.chatAction) }
+                .cardAction(.secondary)
+                .disabled(sending || refusal != nil)
+            if let refusal {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static let chip = MacCardFace.Chip(text: ExceptionCards.provenance, help: ExceptionCards.provenanceTitle)
+
+    /// The Mac's head and footer for the item as it stands: why it is the owner's (or what is
+    /// paused), where its handling is, and whose it is.
+    private func macFace(whoFixes: ProjectOpenItemRow?, row: ProjectOpenItemRow?) -> MacCardFace {
+        guard let row, shownReceipt == nil else {
+            return MacCardFace(title: lastTitle ?? ExceptionCards.title(shownKind, isPause: isPause),
+                               tone: .warning, chip: Self.chip, hasActions: false)
+        }
+        if let whoFixes {
+            return MacCardFace(title: whoFixesTitle(whoFixes), tone: .warning, chip: Self.chip,
+                               note: ExceptionCards.whoFixesClock(whoFixes), hasActions: false)
+        }
+        return MacCardFace(title: ExceptionCards.headingLine(row), tone: .warning, chip: Self.chip,
+                           tag: row.handling != nil ? .init(text: ExceptionCards.handlingLabel, tint: .brand)
+                               : ExceptionCards.fixing(row) ? .init(text: ExceptionCards.fixingTag, tint: .brand) : nil,
+                           footer: ExceptionCards.ownerLine(row), hasActions: false)
+    }
+
+    private func whoFixesTitle(_ row: ProjectOpenItemRow) -> String {
+        ExceptionCards.whoFixesHeading(
+            cause ?? ExceptionCards.readCoordinatorCause(row, status: nil, workspace: nil).cause)
     }
 
     private var exceptionCard: some View {
@@ -5842,14 +6271,14 @@ private struct OwnerItemCardView: View {
             } else {
                 header(whoFixes, row: shownRow)
             }
-            #else
-            header(whoFixes, row: shownRow)
             #endif
             if whoFixes == nil {
-                Text(ExceptionCards.provenance)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(ExceptionCards.provenanceTitle)
+                SaidInMacHead {
+                    Text(ExceptionCards.provenance)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(ExceptionCards.provenanceTitle)
+                }
             }
 
             if let receipt = shownReceipt {
@@ -5864,17 +6293,23 @@ private struct OwnerItemCardView: View {
                                    PlatformHaptics.tap()
                                    askingToHandle = true
                                },
-                               makePress: { makePress($0, row: whoFixes) })
+                               makePress: { makePress($0, row: whoFixes) },
+                               onCause: {
+                                   cause = $0
+                                   lastTitle = ExceptionCards.whoFixesHeading($0)
+                               })
                 if askingToHandle { markHandledPanel() }
                 if observing {
                     ObserveAgainPanel(console: console, sending: $sending) { observing = false }
                 }
-                Text(ExceptionCards.provenance)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(ExceptionCards.provenanceTitle)
+                SaidInMacHead {
+                    Text(ExceptionCards.provenance)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(ExceptionCards.provenanceTitle)
+                }
             } else if case .open(let row) = standing {
-                heading(row)
+                SaidInMacHead { heading(row) }
                 // What has to happen next, and the doors that do it — ahead of the facts, because
                 // it is the thing the reader came for (§7.5, T9), and in the browser's own order
                 // for the same reason.
@@ -5884,13 +6319,18 @@ private struct OwnerItemCardView: View {
                 // A repair task is live on it: every door is a quiet link in one row with the chat,
                 // under the facts (board card-ui-polish ①, D1 = A).
                 if ExceptionCards.fixing(row) { quietRow(row) }
+                #if os(macOS)
+                if !ExceptionCards.fixing(row) { chatRow(row) }
+                #endif
                 if askingToHandle { markHandledPanel() }
                 if observing {
                     ObserveAgainPanel(console: console, sending: $sending) { observing = false }
                 }
-                Text(ExceptionCards.ownerLine(row))
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SaidInMacHead {
+                    Text(ExceptionCards.ownerLine(row))
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else if case .unread = standing {
                 Text(ExceptionCards.unreadable)
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -5901,9 +6341,31 @@ private struct OwnerItemCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .approvalChrome(.orange, dimmed: shownReceipt != nil || !ExceptionCards.isOpen(standing))
+        .approvalChrome(.orange, dimmed: shownReceipt != nil || !ExceptionCards.isOpen(standing),
+                        mac: macFace(whoFixes: whoFixes, row: shownRow))
         .onChange(of: standing, initial: true) { _, now in
-            if case .open(let row) = now { lastKind = row.kind }
+            if case .open(let row) = now {
+                lastKind = row.kind
+                lastTitle = whoFixesRow(now).map(whoFixesTitle) ?? ExceptionCards.headingLine(row)
+            }
+        }
+        // The one press here that asks for a yes: a cancelled task starts no further run.
+        .orbitConfirmation({ _ in ExceptionCards.cancelTaskTitle },
+                           isPresented: Binding(get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }),
+                           presenting: cancelling) { row in
+            Button(ExceptionCards.cancelTaskOK, role: .destructive) { cancelTask(row) }
+            Button("Back", role: .cancel) {}
+        } message: { _ in
+            Text(ExceptionCards.cancelTaskBody)
+        }
+    }
+
+    private func cancelTask(_ row: ProjectOpenItemRow) {
+        guard !sending else { return }
+        sending = true
+        Task {
+            await console.cancelItemTask(row)
+            sending = false
         }
     }
 
@@ -5945,7 +6407,7 @@ private struct OwnerItemCardView: View {
         if ExceptionCards.fixing(row) {
             fixingBlock(row)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            decisionBox {
                 Text(ExceptionCards.requiredAction(row))
                     #if os(iOS)
                     // Never a large bold block on a phone (board owner-card-ios-text, rule 2): the doors
@@ -5974,7 +6436,7 @@ private struct OwnerItemCardView: View {
                                 Button { press(row) } label: {
                                     Text(ExceptionCards.resume).approvalActionLabel()
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .cardAction(.primary)
                                 .disabled(sending)
                             }
                         }
@@ -5987,7 +6449,8 @@ private struct OwnerItemCardView: View {
                     // And the other way out, which is a sentence rather than a press: the card hands the
                     // item to the composer, and the coordinator is told what to do about it. The same
                     // control — and the same word — as the four other cards that do this
-                    // (`Approvals.chatAction`).
+                    // (`Approvals.chatAction`). The Mac draws it under the facts, as the browser does.
+                    #if os(iOS)
                     Button {
                         PlatformHaptics.tap()
                         console.startOwnerItemReply(row, isPause: isPause)
@@ -5996,6 +6459,7 @@ private struct OwnerItemCardView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(sending)
+                    #endif
                     // The owner's own ending, drawn last and quietest (方案 B): it is for an exception
                     // nobody has to act on any more, offered to the one reader who knows — and it is a
                     // door like every other one here, so it wears its own line saying what it ends
@@ -6007,13 +6471,18 @@ private struct OwnerItemCardView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The washed panel what has to happen next is said in (`project-open-item-next`).
+    private func decisionBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) { content() }
             .padding(.horizontal, 10).padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.22))
             }
-        }
     }
 
     /// The one line a live repair is drawn as: "Being fixed in <task ↗>", each title a link to the
@@ -6075,7 +6544,7 @@ private struct OwnerItemCardView: View {
                         }
                         .buttonStyle(.plain)
                         .font(.orbitLabel)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(cardPress.action == .cancelTask ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
                         .disabled(sending)
                     }
                 }
@@ -6258,15 +6727,15 @@ private struct OwnerItemCardView: View {
     }
 
     /// One press, in the weight the card gave it (mock 7 方案 B) and under it the line the model
-    /// wrote about what pressing it does. A door this client has no press for — `Cancel task`, which
-    /// this console stops by no door of its own — draws nothing at all, consequence line included,
-    /// which is the rule the card has always followed: a control that goes nowhere is worse than no
-    /// control.
+    /// wrote about what pressing it does. A door this client has no press for — `Cancel task` on a
+    /// phone — draws nothing at all, consequence line included, which is the rule the card has always
+    /// followed: a control that goes nowhere is worse than no control.
     @ViewBuilder private func cardPressDoor(_ cardPress: ExceptionCards.CardPress,
                                             row: ProjectOpenItemRow) -> some View {
         if let make = makePress(cardPress, row: row) {
             doorRow(cardPress.consequence) {
-                weighted(cardPress.tier, tint: cardPress.action == .abandon ? .red : nil) {
+                weighted(cardPress.tier, tint: cardPress.action == .abandon ? .red : nil,
+                         danger: cardPress.action == .cancelTask) {
                     Button(action: make) {
                         #if os(iOS)
                         // A link is a link-blue word at the start of its line, never centred grey
@@ -6328,6 +6797,11 @@ private struct OwnerItemCardView: View {
         case .observe:
             // §10.8: look at the line again — after the reason the door requires, asked in place.
             return { PlatformHaptics.tap(); observing = true }
+        #if os(macOS)
+        case .cancelTask:
+            guard ExceptionCards.addressed(row, .cancelTask) else { return nil }
+            return { cancelling = row }
+        #endif
         default:
             return nil
         }
@@ -6361,21 +6835,21 @@ private struct OwnerItemCardView: View {
     /// style is the only thing the tier decides here: WHICH presses exist, and in what order, is
     /// `ExceptionCards.presses` — the browser's own rule, so the two cards cannot disagree.
     @ViewBuilder private func weighted<V: View>(_ tier: ExceptionCards.PressTier,
-                                                tint: Color? = nil,
+                                                tint: Color? = nil, danger: Bool = false,
                                                 @ViewBuilder _ button: () -> V) -> some View {
+        #if os(macOS)
+        button().exceptionPress(tier, danger: danger || tint == .red)
+        #else
         if tier == .primary {
             // Abandon leads X-E5 in the board's solid red; every other leading door wears the
             // accent. The tint is the style's, not a second button.
             button().buttonStyle(.borderedProminent).tint(tint ?? .accentColor)
         } else if tier == .link {
-            #if os(iOS)
             button().buttonStyle(.plain).font(.orbitLabel).foregroundStyle(tint ?? .accentColor)
-            #else
-            button().buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.secondary)
-            #endif
         } else {
             button().buttonStyle(.bordered)
         }
+        #endif
     }
 
     /// The owner's own ending: the press, and the reason it is not allowed to go without (§4.7).
@@ -6795,6 +7269,16 @@ struct PromotionReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let source: any PromotionReviewSource
     let promotionID: String
+    #if os(macOS)
+    /// Why the candidate asks, and the way to stop it asking: How it runs, on the project's page.
+    var askReason: String? = nil
+    var onLetAgentPush: (() -> Void)? = nil
+    /// What a blocked candidate still offers, as web's card does: a message to the coordinator about it, and the way to
+    /// where it is being handled — the item's card in the coordinator's conversation, or that conversation.
+    var onChat: ((ProjectPromotionView, ProjectOpenItemRow?) -> Void)? = nil
+    var onSeeException: ((ProjectOpenItemRow) -> Void)? = nil
+    var onOpenCoordinator: (() -> Void)? = nil
+    #endif
     @State private var acting = false
     @State private var actionError: String?
 
@@ -6896,8 +7380,68 @@ struct PromotionReviewSheet: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            #if os(macOS)
+            if let askReason {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(askReason).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let onLetAgentPush {
+                        Button(PromotionCards.letAgentPushInstead) { leave(onLetAgentPush) }
+                            .buttonStyle(.plain).font(.orbitNote.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.brand)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8))
+            }
+            #endif
         }
     }
+
+    #if os(macOS)
+    /// Closes the review before what a press opens is brought into view.
+    private func leave(_ action: () -> Void) {
+        dismiss()
+        action()
+    }
+
+    private var held: ProjectOpenItemRow? {
+        if case .open(let row) = holder { return row }
+        return nil
+    }
+
+    @ViewBuilder private func blockedActions(_ view: ProjectPromotionView) -> some View {
+        let refusal = held.flatMap(ExceptionCards.chatRefusal)
+        ApprovalActions {
+            if let resolving = PromotionCards.resolvingLine(holder) {
+                Button {} label: {
+                    HStack(spacing: 6) {
+                        if PromotionCards.resolvingSpins(holder) { ProgressView().controlSize(.mini) }
+                        Text(resolving)
+                    }
+                }
+                .cardAction(.primary).disabled(true)
+            }
+            if let onChat {
+                Button(Approvals.chatAction) { leave { onChat(view, held) } }
+                    .cardAction(.secondary).disabled(refusal != nil)
+                    .accessibilityIdentifier("promotion-chat")
+            }
+            // Only an item that is the owner's has a card in the conversation to go to.
+            if let onSeeException, let held, held.assignee == .owner {
+                Button(PromotionCards.seeTheException) { leave { onSeeException(held) } }.requestLink()
+            } else if let onOpenCoordinator {
+                Button(PromotionCards.openCoordinator) { leave(onOpenCoordinator) }.requestLink()
+            }
+            Spacer(minLength: 0)
+        }
+        if let refusal {
+            Text(refusal).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    #endif
 
     /// B: it is landing, and the reader may walk away.
     private func merging(_ view: ProjectPromotionView) -> some View {
@@ -6942,10 +7486,21 @@ struct PromotionReviewSheet: View {
         case .askingYou:
             ApprovalActions {
                 Button { act { await source.confirmMergeToMain(view) } } label: {
+                    #if os(macOS)
+                    HStack(spacing: 6) {
+                        Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
+                        Text("⌘⏎").font(.orbitCardFoot).opacity(0.8)
+                    }
+                    #else
                     Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
                         .approvalActionLabel()
+                    #endif
                 }
-                .buttonStyle(.borderedProminent)
+                .cardAction(.primary)
+                #if os(macOS)
+                // The chord rather than the bare key: this press changes main.
+                .keyboardShortcut(.return, modifiers: .command)
+                #endif
                 .disabled(acting || !PromotionCards.confirmable(view))
                 Button(role: .cancel) {
                     act {
@@ -6956,7 +7511,7 @@ struct PromotionReviewSheet: View {
                 } label: {
                     Text(PromotionCards.notNow).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(acting)
             }
         case .blocked:
@@ -6965,6 +7520,9 @@ struct PromotionReviewSheet: View {
             // door would refuse a confirm on a blocked candidate — so it is a state, not a press
             // the reader is being told they may not make. With nobody holding it there is nothing
             // to say, and nothing is drawn.
+            #if os(macOS)
+            blockedActions(view)
+            #else
             if let resolving = PromotionCards.resolvingLine(holder) {
                 ApprovalActions {
                     Button {} label: {
@@ -6980,15 +7538,16 @@ struct PromotionReviewSheet: View {
                     .disabled(true)
                 }
             }
+            #endif
         case .merging:
             ApprovalActions {
                 Button {} label: { Text(PromotionCards.mergingActionLabel(view)).approvalActionLabel() }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(true)
                 Button(role: .cancel) { act { await source.cancelMergeToMain(view) } } label: {
                     Text(PromotionCards.cancel).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(acting || view.execution?.phase == "PUSH")
             }
         case .merged, .none:

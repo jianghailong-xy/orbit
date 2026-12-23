@@ -17,10 +17,11 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
-import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { openItemsBeingRedone, openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
 import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
+import { FILED_BY_A_SESSION, filedBySession } from '../owner-requests/owner-request-origin';
 import {
   projectsAwaitingStandardSetConfirmation,
   projectsReadyToStart,
@@ -455,6 +456,7 @@ async function readOwnerItemSignals(
     },
   });
   const settled = await openItemsNoLongerOwed(tx, rows.map((row) => row.id));
+  for (const id of (await openItemsBeingRedone(tx, rows.map((row) => row.id))).keys()) settled.add(id);
 
   // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
   // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session,
@@ -613,10 +615,12 @@ async function readOwnerRequestSignals(
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
   const now = new Date();
-  const rows = await tx.ownerRequest.findMany({
+  const rows = (await tx.ownerRequest.findMany({
     where: {
       ownerId,
       state: 'PENDING',
+      // A card the guide filed waits in its Ask, on no session's row (owner-requests/owner-request-origin.ts).
+      ...FILED_BY_A_SESSION,
       // A scheduled run's card is counted once, as the pending approval it is on the run's session; its Waiting on you
       // item (SCHEDULE_APPROVAL, schedules/schedule-attention.ts) points at that same card and adds nothing.
       kind: { not: 'SCHEDULE_APPROVAL' },
@@ -625,7 +629,7 @@ async function readOwnerRequestSignals(
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, kind: true, title: true, createdAt: true, askedBySessionId: true, projectId: true },
-  });
+  })).filter(filedBySession);
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId), sessionIds);
 

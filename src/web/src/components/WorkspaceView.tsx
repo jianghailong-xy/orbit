@@ -1,3 +1,4 @@
+import { GuideSession, HelpForError } from './help/HelpLearnMore';
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { useLoadsInFlight } from '../lib/loadsInFlight';
@@ -352,6 +353,7 @@ import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
+import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
@@ -6269,6 +6271,7 @@ export function WorkspaceView({
     QUEUED_NOTICE_DELAY_MS,
     queuedNoticeScope,
   );
+  const waitError = selectedStartingSession?.queuedReason === 'runner_offline' ? 'session.waiting-to-resume' : undefined;
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
   // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
@@ -6294,7 +6297,10 @@ export function WorkspaceView({
     ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
-  const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
+  // Not while a card is waiting on the owner: a turn held behind one (the hooks trust card) has not started for
+  // that reason, and the card says so itself, as the session's row already does.
+  const selectedHeldByCard = ((selectedStartingSession as { pendingApprovals?: number } | null)?.pendingApprovals ?? 0) > 0;
+  const selectedWaiting = selected && !selectedHeldByCard ? waitingNoticeFor(selectedStartingSession) : null;
   // A normal cold start is only a few seconds. Preserve its honest state everywhere else, but
   // keep this explanatory transcript notice out of the common fast path so sending a message does
   // not immediately make a large banner flash below it. Scoped per run (waitingNoticeScope), so
@@ -7041,7 +7047,9 @@ export function WorkspaceView({
   const answerableApprovalIds = new Set(
     approvals
       .filter((a) =>
-        a.subagentRunId
+        // A card of a session this one created is read there, whatever this one is doing; the server lists it only
+        // while it can be answered.
+        a.childSession ? true : a.subagentRunId
           ? (turnStillGenerating || subagentsStillRunning) && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))
           : readByLiveJob(a) ||
             (turnStillGenerating && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))),
@@ -8880,6 +8888,22 @@ export function WorkspaceView({
     }
     return undefined;
   };
+  // A project row on the list, or inside a folder expanded on it: those rows are the folder's own
+  // listing, which `folderListing` does not hold.
+  const findProjectRow = (match: (project: SessionProjectRow<SessionListItem>) => boolean): SessionProjectRow<SessionListItem> | undefined => {
+    const listed = folderListing.projects.find(match);
+    if (listed) return listed;
+    for (const folderId of openFolders.ids) {
+      const cached = qc.getQueryData(
+        sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+      );
+      if (!cached?.pages.length) continue;
+      for (const entry of folderListingEntries(folderId, cached.pages)) {
+        if (entry.kind === 'project' && match(entry)) return entry;
+      }
+    }
+    return undefined;
+  };
   // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
   // sessions in preview order (needs-you first, then listing order — including loaded rows past
   // the preview cap so completing the last previewed row advances to the row sliding into view).
@@ -9096,7 +9120,7 @@ export function WorkspaceView({
       }
       // A finished project's row completes as its menu's Complete does: the coordinator and the
       // members still open, together. Its menu is keyed by the project's id, not a session's.
-      const completeFinishedProject = (project: (typeof folderListing.projects)[number] | undefined): boolean => {
+      const completeFinishedProject = (project: SessionProjectRow<SessionListItem> | undefined): boolean => {
         if (!project || projectStateAction(project, effectiveView) !== 'complete') return false;
         completeProjectMut.mutate({ projectId: project.projectId, memberIds: project.members.map((m: any) => m.id) });
         return true;
@@ -9104,7 +9128,7 @@ export function WorkspaceView({
       if (menuOpenId) {
         e.preventDefault();
         e.stopPropagation();
-        const project = folderListing.projects.find((p) => p.id === menuOpenId);
+        const project = findProjectRow((p) => p.id === menuOpenId);
         if (project) {
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
@@ -9123,7 +9147,7 @@ export function WorkspaceView({
       // The coordinator stands for its project's row, which may stay in Open after the coordinator
       // itself is completed, while members are still open.
       const coordinated = selectedSession?.projectMembership?.role === 'COORDINATOR'
-        ? folderListing.projects.find((p) => p.coordinator?.id === selectedSession.id)
+        ? findProjectRow((p) => p.coordinator?.id === selectedSession.id)
         : undefined;
       if (coordinated && projectStateAction(coordinated, effectiveView) === 'complete') {
         e.preventDefault();
@@ -9147,7 +9171,7 @@ export function WorkspaceView({
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
       !inOpenFolder(menuOpenId) &&
-      !folderListing.projects.some((p) => p.id === menuOpenId) &&
+      !findProjectRow((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
   }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
@@ -10091,16 +10115,19 @@ export function WorkspaceView({
       const key = `pending:${clientRequestId}`;
       // No model connected and the trial offered: an account that accepted it once goes straight onto it; one
       // that has not holds the message under the card ('Not sent yet'), which sends it.
+      // First run's Use a free model for now, pressed in this browser, is the card's press made ahead (board
+      // guide-in-ask/05 part 4): the message goes on the trial and carries the acceptance.
       const trial = trialOffer && trialEligibility.data
-        ? { model: trialOffer.id, consented: trialEligibility.data.consented }
+        ? { model: trialOffer.id, consented: trialEligibility.data.consented, chosen: readModelStepChoice(me.data?.id) === 'free' }
         : null;
       const pendingVars: ComposerSendVars = {
         ...vars,
         clientRequestId,
         pendingKey: key,
         ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
+        ...(trial && !trial.consented && trial.chosen ? { freeTrial: { model: trial.model, consent: true } } : {}),
       };
-      const holds = !!trial && !trial.consented;
+      const holds = !!trial && !trial.consented && !trial.chosen;
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,
@@ -14685,6 +14712,7 @@ export function WorkspaceView({
               </div>
             )}
             <div className={`workspace-sessions${revealHeld ? ' reveal-held' : ''}`} ref={scrollRef}>
+              <GuideSession.Provider value={selectedId}>
               <TranslationCtx.Provider value={translationActions}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
@@ -14709,7 +14737,7 @@ export function WorkspaceView({
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
-                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
+                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state" data-help-error={waitError}>
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
                     <span />
@@ -14734,6 +14762,7 @@ export function WorkspaceView({
                       </>
                     )
                   )}
+                  <HelpForError error={waitError} />
                 </div>
               )}
               {placeholder === 'starting' && showStartingNotice && !neverStarted && !scheduleRunCard && (
@@ -14980,7 +15009,8 @@ export function WorkspaceView({
                     </div>
                     {startAnywayAction}
                   </div>
-                ) : <div className="chat-note chat-slot-wait">
+                ) : <div className="chat-note chat-slot-wait" data-help-error={waitError}>
+                  <HelpForError error={waitError} />
                   <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
                   <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
@@ -15144,6 +15174,7 @@ export function WorkspaceView({
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
               </TranslationCtx.Provider>
+              </GuideSession.Provider>
             </div>
             </>
           ) : setupCardPage ? (
@@ -16382,7 +16413,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     }
     if (m.kind === 'machine') {
       const r = m.runner;
-      const names = (mentionWorkspacesQ.data ?? []).filter((w) => w.runnerId === r.id).map((w) => w.name as string);
+      const names = (mentionWorkspacesQ.data ?? []).filter((w) => workspaceUsesRunner(w, r.id)).map((w) => w.name as string);
       const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
       const os = OS_LABEL[machineOs(r) ?? ''];
       return {

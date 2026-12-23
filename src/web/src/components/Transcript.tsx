@@ -1,3 +1,4 @@
+import { HelpForError, WhyFailure } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -151,7 +152,7 @@ import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
 import { SANDBOX_REVEAL_EVENT } from '../lib/sandboxRows';
 import { useNow } from './WatchParts';
-import { routeId } from '../lib/idCodec';
+import { encodeId, routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
 import { InlineLandingCard } from './InlineLandingCard';
@@ -550,13 +551,16 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
+    : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
   const needsRetryText = keyProblem && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
+    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -663,13 +667,16 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  const helpError = repair === 'updateRunner' ? 'runner.outdated'
+    : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
   const needsRetryText = repair === 'needsKey' && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -1053,6 +1060,10 @@ type NoticeNode = {
   mainCheckout?: MainCheckoutChangedNotice | MainCheckoutResultNotice;
   /** An account switch the session has since moved past (see `settleAccountSwitches`). */
   settled?: boolean;
+  /** The owner's own yes, reported back (a trusted .agents/hooks.json): drawn with a check, not a warning. */
+  confirmed?: boolean;
+  /** A session this one created, which the line is about: linked after it (@orbit/shared AGY_REFUSAL_NOTICE_KINDS). */
+  childSessionId?: string;
 };
 // A failure that fixes itself, so the card carries a pending retry rather than a remedy: the
 // account's quota spent, or the provider briefly unable to answer. `stale` marks every such
@@ -2118,6 +2129,8 @@ function buildTranscript(
             seq: ev.seq,
             message: String(p.notice),
             ...(isMainCheckoutChanged(p) || isMainCheckoutResult(p) ? { mainCheckout: p } : {}),
+            ...(p.subtype === 'agy_hooks_trusted' ? { confirmed: true } : {}),
+            ...(typeof p.childSessionId === 'string' ? { childSessionId: p.childSessionId } : {}),
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
@@ -3403,6 +3416,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
               {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
             </span>
             <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            {!log && <WhyFailure error={null} />}
             {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
           </div>
         </Tooltip>
@@ -3416,8 +3430,14 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return <MainCheckoutResultRow notice={node.mainCheckout} seq={node.seq} />;
       }
       return (
-        <div className={node.settled ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
-          ⚠ {node.message}
+        <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
+          {node.confirmed ? '✓' : '⚠'} {node.message}
+          {node.childSessionId && (
+            <>
+              {' '}
+              <SameOriginLink href={`/sessions/${encodeId(node.childSessionId)}`}>Open session</SameOriginLink>
+            </>
+          )}
         </div>
       );
     case 'freeModel':
@@ -3622,8 +3642,11 @@ function AuthErrorCard({
   const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
   const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
   const continues = !help?.retryText && !!help?.nothingToResend;
+  // Signed back in, the card reports no failure, so it offers no help for one either.
+  const helpError = signedIn ? undefined : local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined}>
+    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         {signedIn ? (
           <CheckCircleFilled className="chat-authfix-settled-ok" />
@@ -3994,7 +4017,8 @@ function AutoRetryCard({
   );
 
   return (
-    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>
+      {quota && <HelpForError error="account.quota-exhausted" />}
       <div className="chat-quota-head">
         {needsYou ? (
           <WarningFilled className="chat-quota-icon" />

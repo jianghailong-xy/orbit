@@ -96,7 +96,8 @@ test('GET /api/help/articles/:slug: an article\'s front matter and Markdown, to 
   assert.equal(status, 200);
   assert.equal(json.title, 'A machine shows Offline');
   assert.equal(json.category, 'machines-and-engines');
-  assert.match(json.body, /^Orbit marks a machine \*\*Offline\*\*/);
+  // The article opens on its runner.offline answer, under the marker help-failure-answer.ts reads it by.
+  assert.match(json.body, /^<!-- why: runner\.offline -->\nOrbit marks a machine \*\*Offline\*\*/);
   assert.match(json.body, /```bash\norbit status\n```/);
   const missing = await get('/api/help/articles/no-such-article');
   assert.equal(missing.status, 404);
@@ -275,6 +276,17 @@ test('plainText: what a reader sees of the Markdown', () => {
     plainText('| You see | What to do |\n| --- | :---: |\n| **Runner offline** | See [it](orbit:/help/x), *then* `wait`. |\n\n---\n\nDone.\n'),
     'You see What to do Runner offline See it, then wait. Done.',
   );
+  assert.equal(
+    plainText('<!-- why: runner.offline -->\nThe runner is offline.\n\nWait <!-- note --> a minute.\n'),
+    'The runner is offline. Wait a minute.',
+  );
+});
+
+test('GET /api/help/search: a snippet never shows the guide\'s why marker', async (t) => {
+  const get = await boot(t);
+  const { json } = await get('/api/help/search?q=machine%20offline');
+  assert.ok(json.hits.length > 0);
+  for (const hit of json.hits) assert.ok(!hit.snippet.text.includes('<!--'), hit.snippet.text);
 });
 
 /** Markdown a snippet must not show: table pipes and separator runs, emphasis, code marks, fences, link targets. */

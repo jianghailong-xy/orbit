@@ -16,6 +16,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxes": [
@@ -505,6 +506,9 @@
         "coreHours": 2.002,
         "sandboxes": 2
       }
+    ],
+    "kinds": [
+      "LINUX"
     ]
   },
   "turnedOff": {
@@ -526,6 +530,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxesStopping": [
@@ -1051,6 +1056,9 @@
         "coreHours": 2.002,
         "sandboxes": 2
       }
+    ],
+    "kinds": [
+      "LINUX"
     ]
   },
   "refusal": {
@@ -1084,6 +1092,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
+    "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "emptyUsage": {
@@ -1097,6 +1106,9 @@
       }
     ],
     "sandboxes": [],
-    "days": []
+    "days": [],
+    "kinds": [
+      "LINUX"
+    ]
   }
 }

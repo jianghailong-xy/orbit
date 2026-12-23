@@ -362,6 +362,11 @@ describe('a runner’s page, laid out as web.png', () => {
       ['warn', 'Can’t update itself', 'Copy Command'],
       ['warn', 'Claude Code update failed', 'Update Engines Now'],
     ]);
+    const warnings = $$('.rd-attention-card');
+    expect(warnings[0].dataset.helpError).toBe('engine.signed-out');
+    expect(warnings[0].querySelector('[data-help-article="install-or-update-an-engine"]')).not.toBeNull();
+    expect(warnings[2].dataset.helpError).toBeUndefined(); // 99% is not exhausted.
+    expect(warnings[5].dataset.helpError).toBe('runner.outdated');
     // A window with no reset time reported says nothing about one.
     expect(cards()[3].detail).toBe('tools runs on this machine’s Codex login — its sessions pause if the limit runs out.');
 
@@ -629,6 +634,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('[data-testid="arrived"]'))).toBe('/settings/general');
   });
 
+  it('offers neither Rotate token nor Delete on Orbit Cloud, which the server refuses for it', async () => {
+    await mount(machine('real wikova', { managed: true }));
+    expect((await openActions()).map(text)).toEqual(['Rename', 'Update engines', 'Refresh models']);
+    expect(sectionTitles()).toContain('About This Runner');
+    expect(sectionTitles()).not.toContain('Danger Zone');
+  });
+
   it('lists the workspaces on it, each a link to its own page, with its folder and running sessions', async () => {
     await mount(machine('real wikova'), [{ workspaceId: 'ws-orbit', running: 4 }]);
     const rows = $$('.machine-workspace-row').map((row) => [
@@ -651,6 +663,22 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
   });
 
+  it('lists a workspace whose primary machine is another, with this machine’s own folder and disk', async () => {
+    const m = machine('no CLI signed in and no workspace');
+    const elsewhere = { runnerId: 'runner-elsewhere', workDir: '/srv/primary', workDirFreeBytes: '1', workDirTotalBytes: '100' };
+    const attached = { runnerId: RUNNER_ID, workDir: '/srv/attached', workDirFreeBytes: '60', workDirTotalBytes: '100' };
+    m.workspaces = [
+      { id: 'ws-shared', name: 'shared', ...elsewhere, machines: [elsewhere, attached] } as Workspace,
+      { id: 'ws-other', name: 'other', ...elsewhere, machines: [elsewhere] } as Workspace,
+    ];
+    await mount(m);
+    expect($$('.machine-workspace-row').map((row) => row.getAttribute('href'))).toEqual(['/settings/workspaces/ws-shared']);
+    expect(text($('.machine-workspace-row .machine-workdir'))).toBe('/srv/attached');
+    expect(document.querySelector('.machine-empty')).toBeNull();
+    // The primary machine's nearly full disk is not this one's.
+    expect(text($('.machine-section-resources'))).toContain('40%');
+  });
+
   it('the Mac mini, offline: when it was last seen, how to wake it, and the command that updates it', async () => {
     await mount(machine('real longdeMac-mini.local'));
     expect(text($('[data-testid="machine-status"]'))).toMatch(/^Offline · last seen /);
@@ -668,13 +696,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(offlineCard.getAttribute('data-help-error')).toBe('runner.offline');
     expect(text($('.help-learn-more', offlineCard))).toBe('Learn more →');
     expect($('.help-learn-more', offlineCard).dataset.helpArticle).toBe('machine-offline');
-    expect($$('.rd-attention-card')[1].hasAttribute('data-help-error')).toBe(false);
+    expect($$('.rd-attention-card')[1].dataset.helpError).toBe('runner.outdated');
     // Nothing on it can be updated, re-read or signed in from here while it is away, and the page
     // says why.
     // The keys footer's Connect a provider is the account's, not the machine's, and stays.
     expect(
       $$('.machine-section-engines button')
-        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot'))
+        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot, .help-learn-more'))
         .map(text),
     ).toEqual([]);
     expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');

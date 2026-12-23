@@ -406,7 +406,6 @@ struct ProjectDetailView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #else
-    @State private var macPanelWidth: CGFloat = 0
     #endif
     let projectID: String
 
@@ -697,36 +696,10 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            // The head is on the window bar: the page's first block keeps 16pt under the card's top edge.
-            .padding(.top, 16)
             .padding(.bottom, 24)
         }
-        .macWindowBarHeadAbove { macBackRow }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macPanelWidth = $0 }
         #endif
     }
-
-    #if os(macOS)
-    /// The web's `← Back` on the window bar above the project's card (project "macOS one window bar", layout A), over
-    /// the centered 1040pt column: on a wide panel it starts where the column does, and on a narrow one it moves only
-    /// as far as the traffic lights and the sidebar toggle need. The page is the panel's only column, so the leftmost.
-    private var macBackRow: some View {
-        let side = MacChromeLayout.centeredColumnLeading(containerWidth: macPanelWidth, maxColumnWidth: 1040,
-                                                         horizontalPadding: OrbitTokens.Space.pageSide)
-        return HStack(spacing: 0) {
-            Button { model.selectedProjectID = nil } label: {
-                Label("Back", systemImage: "arrow.left")
-                    .labelStyle(.titleAndIcon)
-                    .font(.orbitListTitle)
-                    .foregroundStyle(OrbitTokens.Palette.brand)
-                    .contentShape(Rectangle())
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.trailing, side)
-        .macWindowBarHead(leading: side, leftmost: true)
-    }
-    #endif
 
     /// One block of the page: a list section on the phone, a card on the Mac.
     @ViewBuilder
@@ -769,7 +742,20 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // `← Back` is on the window bar above the card (`macBackRow`); the 33pt title starts the card's column.
+            Button { model.selectedProjectID = nil } label: {
+                Label("Back", systemImage: "arrow.left")
+                    .labelStyle(.titleAndIcon)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    .contentShape(Rectangle())
+            }
+            // The 44pt band centred on the 17pt Back row, 5 under the web's page top so the whole button sits under
+            // the title bar's band (owner ruling E, 2026-12-03); 14 under it puts the title on the web's line (the
+            // web's grows from 33 to 34px between 1100 and 1600, so it is within 1pt at both).
+            .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 17) / 2)
+            .padding(.top, 25 + 5)
+            .padding(.bottom, 14)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -2446,7 +2432,7 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, let section = ProjectGraph.section(graph) {
+        if let graph = store.graph.map(ProjectGraph.linked), let section = ProjectGraph.section(graph) {
             pageSection {
                 switch section {
                 case .card:

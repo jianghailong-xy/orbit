@@ -2234,6 +2234,8 @@ public struct ApprovalInfo: Codable, Equatable, Sendable, Identifiable {
     public let input: JSONValue?
     /// The engine's call this card asks about: an answered question's record finds its card by it.
     public let toolUseId: String?
+    /// The SubAgent run that asked under this session; absent on a card the session asked itself.
+    public let subagentRunId: String?
     /// Settings › Translation (3A): what the card shows in the owner's language. Raw, read by
     /// `ApprovalTranslation.parse`.
     public let translation: JSONValue?
@@ -2325,15 +2327,20 @@ public struct ApprovalDecisionRequest: Codable, Sendable {
     /// Settings › Translation: send the owner's own words untranslated — the Send as written of a
     /// decision refused 422 TRANSLATION_FAILED. Nil leaves the key out.
     public let sendAsWritten: Bool?
+    /// Antigravity hooks trust (`orbit_agy_hooks_trust`): deny trust and switch this session to
+    /// Bypass instead. Nil leaves the key out of the JSON altogether.
+    public let useBypass: Bool?
     public init(behavior: ApprovalBehavior, message: String? = nil,
                 answers: [String: [String]]? = nil, rememberRules: [PermissionRule]? = nil,
-                startAfterCreate: Bool? = nil, sendAsWritten: Bool? = nil) {
+                startAfterCreate: Bool? = nil, sendAsWritten: Bool? = nil,
+                useBypass: Bool? = nil) {
         self.sendAsWritten = sendAsWritten
         self.behavior = behavior
         self.message = message
         self.answers = answers
         self.rememberRules = rememberRules
         self.startAfterCreate = startAfterCreate
+        self.useBypass = useBypass
     }
 }
 

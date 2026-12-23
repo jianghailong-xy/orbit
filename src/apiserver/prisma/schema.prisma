@@ -337,6 +337,7 @@ model User {
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
@@ -1258,6 +1259,8 @@ model Runner {
   accountHealth     AccountHealth[]
   // The directory syncs into Drive this runner runs (migration 1560).
   driveSyncs     DriveSync[]
+  // The owner's approvals of a checkout's own .agents/hooks.json on this machine (migration 2315).
+  agyHookTrusts  AgyHookTrust[]
 
   @@index([ownerId])
   /// The tenancy fence `project_codebase` hangs off: naming BOTH the runner and the owner in one
@@ -2168,10 +2171,53 @@ model WorkspacePermissionRule {
   @@map("workspace_permission_rule")
 }
 
+model SessionMachineMove {
+  sessionId   String   @id @map("session_id") @db.Uuid
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  operationId String   @map("operation_id")
+  runnerId    String   @map("runner_id") @db.Uuid
+  phase       String
+  workDir     String   @map("work_dir")
+  branch      String
+  ref         String?
+  sha         String?
+  error       String?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([runnerId, expiresAt])
+  @@map("session_machine_move")
+}
+
+/// The account owner's approval of a checkout's own `.agents/hooks.json` for Antigravity sessions on one runner
+/// (migration 2315, sessions/agy-hook-trust.ts): the file at `path` — its real path on that machine — with this
+/// SHA-256, and the SHA-256 of each program its hooks run. Written only by the owner's "Review and trust" on an
+/// `orbit_agy_hooks_trust` card, and sent to the runner with each Antigravity claim: the runner keeps none of it,
+/// since a command a session runs unasked could write one there. One row per file; approving it again replaces the row.
+model AgyHookTrust {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// No FK, like Approval.decidedById: the rows go with their runner, which goes with its owner.
+  ownerId     String   @map("owner_id") @db.Uuid
+  runnerId    String   @map("runner_id") @db.Uuid
+  runner      Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  path        String
+  sha256      String
+  /// [{ path, sha256 }]: what the hooks run, as the runner resolved it when the card was asked.
+  executables Json
+  /// The card the owner answered (no FK: its session may be deleted long before the trust is).
+  approvalId  String?  @map("approval_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([ownerId, runnerId, path])
+  @@map("agy_hook_trust")
+}
+
 // A first-class interactive chat session (Route B): a long-lived conversation
 // driven by one claude process on a runner. Chat events, user-input turns, tool
 // calls, and llm usage hang directly off the Session.
 model Session {
+  machineMove SessionMachineMove?
+  moveSyncRef String? @map("move_sync_ref")
+  moveSyncSha String? @map("move_sync_sha")
   id                   String    @id @default(uuid(7)) @db.Uuid
   /// The key a person's POST /sessions carried, so a repeat of the same request (a Retry whose first answer was
   /// lost) returns the session it made instead of opening a second. Unique per owner over the rows that have one
@@ -2268,6 +2314,12 @@ model Session {
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays
   // null then.
   runtimeSessionId     String?   @map("runtime_session_id")
+  // The seed-from-record flag (migration 2377): set by a move that hands the conversation over (sessions/session-move.ts
+  // moveIsHandoff), which also clears runtimeSessionId, to where the session came from — {workspace, branch} — for the
+  // note the handoff opens with. While it is set, the claim carries it: the runner starts the engine's new-session path
+  // and opens that conversation's first prompt with Orbit's record of the old one (runner-go session_handoff.go). The
+  // runner's `session_handoff` event clears it and stores the new conversation's id.
+  seedFromRecord       Json?     @map("seed_from_record")
   // For a session created by importing a local Claude transcript: the transcript's original cwd
   // (CLI import) or the workspace workDir used to locate and verify the transcript against (web
   // import). Non-null marks the import PENDING: the runner copies the transcript into the
@@ -5191,8 +5243,10 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// An owner approval, or a PASS that needs none, recorded while the J1 serial line was busy (2307); lands when the line frees.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
+  /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
+  approvalQueuedBy   String?   @map("approval_queued_by")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -7410,8 +7464,6 @@ model Task {
   dependsOn    TaskDependency[] @relation("DependencyFromTask")
   // Dependency edges where THIS task is the prerequisite: tasks blocked until it's DONE.
   dependedOnBy TaskDependency[] @relation("DependencyToTask")
-  /// The dispatch version of this task's prerequisite set (0132). Always present.
-  dependencyRevision TaskDependencyRevision?
   /// The automatic doors' request identity (0137). Always present.
   dispatchEpoch      TaskDispatchEpoch?
   /// Structured progress and the lifecycle epoch it belongs to (0271). Absent until the task first
@@ -8588,22 +8640,6 @@ model TaskDependency {
   @@map("task_dependency")
 }
 
-/// The dispatch version boundary for one task's prerequisite set (migration 0132).
-///
-/// An edge carries no version and an empty edge set has no row to lock, so a dispatch decision
-/// had nothing to hold while it read the prerequisites — 0122 borrowed the dependent Task's row
-/// for that, at the cost of an unrelated `updated_at` write, its creator-session FK re-check and
-/// every Task trigger. This row is the thing to hold instead: one per task, created with the task
-/// and advanced once per statement that changes any of its edges, entirely in the database
-/// (`task_dependency_revision_advance`). No application code writes it.
-model TaskDependencyRevision {
-  taskId   String @id @map("task_id") @db.Uuid
-  task     Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  revision BigInt @default(0)
-
-  @@map("task_dependency_revision")
-}
-
 // A control-plane-configured model provider (e.g. DeepSeek) that borrows a built-in
 // runtime CLI instead of shipping its own. Sessions/agents keep its `slug` in their
 // `provider` column as a first-class identity (shown in pickers). At dispatch the queue
@@ -9226,7 +9262,14 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  askedBySessionId    String    @map("asked_by_session_id") @db.Uuid
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2330): exactly one of this
+  /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
+  askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
+  /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
+  /// one PENDING per Ask (`owner_request_help_ask_pending_key`). Such a request is read and decided only through the
+  /// guide's own doors (help/help-ask-actions.ts), never the session cards' ones.
+  askedByHelpAskId    String?   @map("asked_by_help_ask_id") @db.Uuid
+  askedByHelpAsk      HelpAskConversation? @relation(fields: [askedByHelpAskId], references: [id], onDelete: Cascade)
   projectId           String?   @map("project_id") @db.Uuid
   kind                String
   state               String    @default("PENDING")
@@ -9255,6 +9298,7 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
+  /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
   /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
   payload             Json?
@@ -10312,7 +10356,7 @@ model WikiPlanJob {
   space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_plan_job_space_fkey")
   /// `draft` | `revise` | `build`.
   kind         String
-  /// `space_created` | `owner` | `support` (an administrator, 0429): what asked for it.
+  /// `space_created` | `owner` | `support` (an administrator, 0429) | `maintenance` (2375): what asked for it.
   trigger      String
   /// A revision's instructions: the owner's words.
   instructions String?
@@ -11731,6 +11775,10 @@ model HelpAskConversation {
   owner         User      @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
+  origin        Json?
+  stuckRetry    Int       @default(0) @map("stuck_retry")
+  stuckGithub   Int       @default(0) @map("stuck_github")
+  stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
@@ -11740,9 +11788,38 @@ model HelpAskConversation {
   sentToAdminAt DateTime? @map("sent_to_admin_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+  /// The machine checks collected for this Ask (migration 2329).
+  probes        HelpAskProbe[]
+  /// The action cards the guide filed from this Ask (migration 2330).
+  actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
+}
+
+/// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design
+/// docs/guide-in-ask-design.md §4.4). `state`: PENDING → COLLECTING (handed to the machine on one heartbeat) →
+/// COLLECTED (the person can read `result`; nothing was sent) → SENT (the person sent it to the guide) or DISCARDED
+/// (`result` is NULL again). `probes` is `[{ name, engine?, workspaceId?, label }]`, names from @orbit/shared
+/// GUIDE_PROBES; `result` is the runner's redacted outputs. `runnerId` is history, not a foreign key. SQL holds a
+/// runner to one PENDING or COLLECTING collection (`help_ask_probe_runner_open_key`), which Prisma does not model.
+model HelpAskProbe {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  askId       String              @map("ask_id") @db.Uuid
+  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  runnerId    String              @map("runner_id") @db.Uuid
+  machine     String
+  probes      Json
+  state       String              @default("PENDING")
+  result      Json?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  collectedAt DateTime?           @map("collected_at")
+  decidedAt   DateTime?           @map("decided_at")
+
+  @@index([askId, createdAt])
+  @@map("help_ask_probe")
 }
 
 /// Yes / No on one article (`kind` article, `itemId` its slug) or one Ask answer (`kind` answer, `itemId`

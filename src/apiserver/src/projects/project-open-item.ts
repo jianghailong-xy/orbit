@@ -32,6 +32,7 @@ import {
   sessionHeldSql,
 } from '../common/session-release';
 import { evidenceUndecidedOwed } from './evidence-undecided';
+import { IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
 import { LIVE_PROMOTION_STATES } from './project-promotion';
 import {
   doorsForOpenItem,
@@ -1279,6 +1280,62 @@ export function inWorkSessionHands(item: {
 export function openItemInWorkSessionHands(alias: string): Prisma.Sql {
   const item = Prisma.raw(`"${alias}"`);
   return Prisma.sql`(${item}."work_session_offered_at" IS NOT NULL AND ${item}."work_session_returned_at" IS NULL)`;
+}
+
+/** The newest open work session of the task `item` is about — for an item being redone, the run redoing it. */
+export function openItemRedoSession(alias: string): Prisma.Sql {
+  const item = Prisma.raw(`"${alias}"`);
+  return Prisma.sql`(SELECT redo."id" FROM "session" redo
+    WHERE redo."task_id" = ${item}."task_id" AND redo."starts_task_work" AND ${sessionHeldSql('redo')}
+    ORDER BY redo."created_at" DESC, redo."id" DESC LIMIT 1)`;
+}
+
+/**
+ * Whether the landing failure `alias` names is being redone: its task was sent back while its own work session held
+ * the item (W7, TASK_MOVED_ON), and the landing that answers it is still on its way. The item stays OPEN and owed
+ * (`openItemOwed`: it still holds its lane), but there is nothing for the coordinator or the owner to do about it, so
+ * no reader puts it in front of either. Without this the orphan sweep reported it as nobody's, and the coordinator,
+ * refused the hand-close (O-X1), could only hand the owner an item with nothing in it to decide (2026-12-23).
+ *
+ * On its way means one of: a work session of the task is open, or has an auto-retry pending; the new landing is
+ * queued or running (H1); or the task has not finished and no run of it has stopped since the send-back — it waits
+ * for its run to start, which the task itself answers for. A run that ended `task_done` finished rather than stopped.
+ * Otherwise — the task FAILED, or its run stopped short — the item is its assignee's again. Parameter-free.
+ */
+export function openItemBeingRedone(alias: string): Prisma.Sql {
+  const item = Prisma.raw(`"${alias}"`);
+  return Prisma.sql`(${item}."work_session_return_reason" IS NOT DISTINCT FROM 'TASK_MOVED_ON' AND EXISTS (
+    SELECT 1 FROM "task" redone
+     WHERE redone."id" = ${item}."task_id"
+       AND redone."status" NOT IN ('CANCELLED', 'FAILED')
+       AND redone."superseded_by_task_id" IS NULL
+       AND (EXISTS (
+              SELECT 1 FROM "session" redo
+               WHERE redo."task_id" = redone."id" AND redo."starts_task_work"
+                 AND (${sessionHeldSql('redo')} OR redo."retry_at" IS NOT NULL))
+            OR EXISTS (
+              SELECT 1 FROM "project_integration_job" relanding
+               WHERE relanding."id" = ${item}."handling_job_id" AND relanding."state" IN ${IN_FLIGHT_JOB_STATES_SQL})
+            OR (redone."status" <> 'DONE' AND NOT EXISTS (
+              SELECT 1 FROM "session" stopped
+               WHERE stopped."task_id" = redone."id" AND stopped."starts_task_work"
+                 AND stopped."finished_at" > (${item}."work_session_returned_at" AT TIME ZONE 'UTC')
+                 AND stopped."end_reason" IS DISTINCT FROM 'task_done')))))`;
+}
+
+/** Which of these items are being redone (`openItemBeingRedone`), each with the run redoing it, or null while none is
+ *  open. For a reader that found its items through Prisma; no query for an empty list. */
+export async function openItemsBeingRedone(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  itemIds: readonly string[],
+): Promise<Map<string, string | null>> {
+  if (itemIds.length === 0) return new Map();
+  const rows = await db.$queryRaw<Array<{ id: string; redoSessionId: string | null }>>(Prisma.sql`
+    SELECT item."id", ${openItemRedoSession('item')} AS "redoSessionId"
+      FROM "project_open_item" item
+     WHERE item."id" IN (${Prisma.join(itemIds.map((id) => Prisma.sql`${id}::uuid`))})
+       AND ${openItemBeingRedone('item')}`);
+  return new Map(rows.map((row) => [row.id, row.redoSessionId]));
 }
 
 /** The `work_session_*` columns, and what the item is about, an item's `workSession` is read from (§12.7). */

@@ -1193,7 +1193,14 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		slashReg.learnFor(providerGrok, initCommands, nil)
 	}
 
+	// A claim that seeds from Orbit's record starts a new conversation whatever conversation it names: the one it
+	// names is not here to resume, or the handoff never reached it (session_handoff.go). Without the flag a
+	// conversation that is not here is still refused (grokOpenFailure).
+	handoff := newSessionHandoff(p.ctx, p.t, p.job, p.emit)
 	sessionID, method := p.job.RuntimeSessionID, "session/resume"
+	if handoff != nil {
+		sessionID = ""
+	}
 	if sessionID == "" {
 		method = "session/new"
 		sessionID, err = app.open(initCtx, launch.Cwd, servers)
@@ -1281,7 +1288,23 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		req.WorktreeBranch = currentBranch(p.job.WT)
 	}
 
+	// leading is whether the active turn's prompt leads with the handoff. Grok Build answers a prompt when its turn
+	// ends: an answer says the prompt is in the new conversation, an error leaves the handoff to the next message.
+	leading := false
+	answered := func(done grokPromptResult) {
+		if !leading {
+			return
+		}
+		leading = false
+		if done.err != nil {
+			handoff.release()
+			return
+		}
+		handoff.delivered(sessionID)
+	}
+
 	settle := func(done grokPromptResult) string {
+		answered(done)
 		bridge.close()
 		end := grokTurnEnd{result: done.result, err: done.err, stopped: stopped}
 		if !end.answered() && !stopped && app.connectionClosed() {
@@ -1396,6 +1419,16 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		p.setTurn(activeID)
 		blocks, refs := prepareGrokPrompt(p.ctx, p.t, p.job, resp, app.images, shellContext, instructions, takeResetNote())
 		shellContext = nil
+		// The handoff leads what Grok Build reads; the `user` event the clients show is the person's words alone. A
+		// slash command goes as it is, and the message after it carries the handoff.
+		if !isClaudeSlashCommand(trimmed) {
+			if record, claimed := handoff.lead(""); claimed {
+				leading = true
+				if record != "" {
+					blocks = append([]map[string]interface{}{{"type": "text", "text": record + "\n\n"}}, blocks...)
+				}
+			}
+		}
 		userEvent := map[string]interface{}{"text": resp.Content}
 		if len(refs) > 0 {
 			userEvent["attachments"] = refs
@@ -1521,6 +1554,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			if reasons := bridge.takeUnasked(); !stopped && grokRefusalEndedPrompt(done) && len(reasons) > 0 &&
 				refusalPrompts < modeRefusalPromptLimit {
 				refusalPrompts++
+				answered(done)
 				mapper.carry(done.turnID, done.result)
 				send(done.turnID, []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Grok Build", `"User rejected the execution"`, reasons)}})
 				continue

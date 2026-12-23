@@ -169,6 +169,30 @@ test('a storage fence counts only persistent, propagated and complete; a tempora
   assert.ok(storageFence((f) => void (f.propagationVerifiedAt = '2026-10-09T11:00:00.000Z')).some((p) => p.includes('propagationVerifiedAt')));
 });
 
+test('a node reboot receipt requires reboot/boot timestamps in order, a boot ID and post-boot watcher verification', () => {
+  const nodeReboot = (change: (reboot: Record<string, any>, receipt: Record<string, any>) => void = () => undefined) => {
+    const r = exampleReceipt();
+    r.method = 'NODE_REBOOT';
+    r.verification.result = 'NODE_REBOOTED';
+    delete r.nodePowerOff;
+    r.nodeReboot = {
+      rebootedAt: '2026-10-09T11:45:00.000Z',
+      bootedAt: '2026-10-09T11:51:00.000Z',
+      bootId: '9a7e4f12-1111-4222-8333-444444444444',
+      storageWatchersVerifiedNoneAt: '2026-10-09T11:54:00.000Z',
+      evidenceReference: 'journalctl --list-boots; rbd status orbit-test/csi-vol-image-1 Watchers: none',
+    };
+    change(r.nodeReboot, r);
+    return problems(r);
+  };
+  assert.deepEqual(nodeReboot(), []);
+  assert.ok(nodeReboot((_n, r) => void (r.verification.result = 'POWERED_OFF')).some((p) => p.includes('NODE_REBOOTED')));
+  assert.ok(nodeReboot((n) => void (n.bootedAt = '2026-10-09T11:40:00.000Z')).some((p) => p.includes('before nodeReboot.rebootedAt')));
+  assert.ok(nodeReboot((n) => void (n.storageWatchersVerifiedNoneAt = '2026-10-09T11:50:00.000Z')).some((p) => p.includes('before nodeReboot.bootedAt')));
+  assert.ok(nodeReboot((n) => void (n.bootId = '')).some((p) => p.includes('nodeReboot.bootId')));
+  assert.ok(nodeReboot((n) => void delete n.evidenceReference).some((p) => p.includes('nodeReboot.evidenceReference')));
+});
+
 /** The kubelet's report, as a runner Pod's status shows it. */
 function pod(phase: string, states: Record<string, Record<string, unknown>>, conditions: PodCondition[] = []): Pod {
   return {

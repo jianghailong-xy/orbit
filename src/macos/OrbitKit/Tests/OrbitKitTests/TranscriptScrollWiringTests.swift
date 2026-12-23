@@ -140,9 +140,14 @@ final class TranscriptScrollWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(route.contains("guard case .decisionCard(let card) = row else { return }"),
                       "ordinary transcript rows and pending tool cards keep their inline behavior")
         let promotion = try section(route, from: "case .promotionApproval(let promotionID):",
-                                    to: "case .criteriaDecision")
+                                    to: "#if os(macOS)")
         XCTAssertTrue(promotion.contains("openPromotionReview(promotionID)"))
         XCTAssertFalse(promotion.contains("openApprovalReview("), "merge uses its own existing review")
+        // The Mac draws every other card whole in the conversation: only these two are previews there.
+        let mac = try section(route, from: "#if os(macOS)", to: "#else")
+        XCTAssertTrue(mac.contains("case .startProject, .projectDone:\n            openApprovalReview(.delivered(card))"),
+                      "the Mac's two previews open their review")
+        XCTAssertEqual(mac.components(separatedBy: "case .").count - 1, 1, "a card drawn whole gains no sheet")
         let shared = try section(route, from: "case .criteriaDecision", to: "default:")
         for kind in [".criteriaDecision", ".acceptanceConfirmation", ".startProject", ".criteriaChange",
                      ".ownerConfirmation", ".coordinatorQuestion"] {

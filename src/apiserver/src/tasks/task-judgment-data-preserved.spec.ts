@@ -4045,6 +4045,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
@@ -4056,6 +4060,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
+      '2328_help_ask_origin',
+      // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
+      // changes, and it creates or replaces no function.
+      '2329_help_ask_probe',
+      // 2330 gives owner_request an Ask origin: asked_by_session_id becomes nullable, asked_by_help_ask_id and its
+      // foreign key are added, and the kind, payload and origin CHECKs are set. Catalog changes on owner_request only:
+      // no row is written, no task or judgment data changes, and it creates or replaces no function.
+      '2330_owner_request_ask_origin',
       // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
@@ -4066,7 +4079,32 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2340 widens two CHECKs on `wiki_plan` and `wiki_plan_proposal` (maintenance confirms an Automatic space's
       // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
       // is named.
-      '2340_wiki_plan_accepted_by_maintenance'],
+      '2340_wiki_plan_accepted_by_maintenance',
+      // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. It names two
+      // preserved relations: it locks `task` and `task_dependency` ACCESS EXCLUSIVE and drops triggers on them. Catalog
+      // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
+      // function or DONE fence is named.
+      '2341_retire_task_dependency_revision',
+      // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
+      // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
+      // and no `task`, ledger table, preserved relation or DONE fence is named.
+      '2343_merge_receipt_checkpoint_clear',
+      // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
+      // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
+      // not another writer of the DONE fence.
+      '2354_landing_candidate_queued_by',
+      // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
+      // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
+      // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
+      // main's 2375 when the project line synced main in.
+      '2376_session_machine_move',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

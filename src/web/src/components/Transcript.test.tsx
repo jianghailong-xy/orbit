@@ -83,7 +83,7 @@ describe('transcript sign-in cards', () => {
     expect(html).toContain('data-settled="superseded"');
   });
 
-  it('shows the message the retry would re-send', () => {
+  it('renders engine.signed-out and shows the message the retry would re-send', () => {
     const html = renderToStaticMarkup(
       <AuthErrorCtx.Provider
         value={{ provider: 'codex', onRetry: () => {}, retryText: 'ship the thing' }}
@@ -92,7 +92,24 @@ describe('transcript sign-in cards', () => {
       </AuthErrorCtx.Provider>,
     );
 
+    expect(html).toMatch(/<div class="chat-authfix"[^>]*data-help-error="engine\.signed-out"/);
+    expect(html).toContain('data-help-article="install-or-update-an-engine"');
     expect(html).toContain('ship the thing');
+    expect(html).toContain('Retry — re-send my last message');
+  });
+
+  it('drops the guide help once the engine is signed back in, and keeps the retry', () => {
+    const html = renderToStaticMarkup(
+      <AuthErrorCtx.Provider
+        value={{ provider: 'codex', onRetry: () => {}, retryText: 'ship the thing', isSignedIn: () => true }}
+      >
+        <Transcript events={[errorEvent(1, AUTH_FAILED)]} />
+      </AuthErrorCtx.Provider>,
+    );
+
+    expect(html).toContain('data-signed-in="true"');
+    expect(html).toContain('Signed in to Codex');
+    expect(html).not.toContain('data-help-');
     expect(html).toContain('Retry — re-send my last message');
   });
 
@@ -177,6 +194,7 @@ describe('transient provider error card', () => {
     const html = render(OVERLOADED);
 
     expect(html).toContain('chat-quota');
+    expect(html).not.toContain('data-help-error="account.quota-exhausted"');
     expect(html).toContain('Provider unavailable');
     expect(html).toContain('overloaded_error');
     expect(html).not.toContain('chat-error');
@@ -678,8 +696,10 @@ describe('spent quota card', () => {
       </AutoRetryCtx.Provider>,
     );
 
-  it('keeps the switch on the card when auto-retry is off, in the off position', () => {
+  it('renders account.quota-exhausted and keeps the switch visible when auto-retry is off', () => {
     const html = offCard(LIMIT);
+    expect(html).toMatch(/<div class="chat-quota"[^>]*data-help-error="account\.quota-exhausted"/);
+    expect(html).toContain('data-help-article="account-out-of-quota"');
 
     expect(html).toContain('data-on="false"');
     expect(html).toContain('aria-checked="false"');
@@ -1316,6 +1336,32 @@ describe('engine stderr', () => {
     expect(html).toContain('Startup');
     expect(html).toContain('token_invalidated');
     expect(html).not.toContain('chat-error');
+  });
+
+  it('draws a trusted hooks.json as a check, not a warning', () => {
+    const trusted = renderToStaticMarkup(
+      <Transcript
+        events={[{
+          seq: 1,
+          type: 'system',
+          payload: { subtype: 'agy_hooks_trusted', notice: 'Trusted .agents/hooks.json (sha256 3f9a…c21e)' },
+        }]}
+      />,
+    );
+    expect(trusted).toContain('✓ Trusted .agents/hooks.json (sha256 3f9a…c21e)');
+    expect(trusted).not.toContain('⚠');
+
+    const other = renderToStaticMarkup(
+      <Transcript events={[{ seq: 1, type: 'system', payload: { subtype: 'other', notice: 'Something to know' } }]} />,
+    );
+    expect(other).toContain('⚠ Something to know');
+
+    // A line about a session this one created links to it.
+    const child = '019fe1dd-3f39-7610-8e5d-507e36a4ea9c';
+    const refused = renderToStaticMarkup(
+      <Transcript events={[{ seq: 1, type: 'system', payload: { noticeKind: 'antigravity-session-refused', notice: 'It failed.', childSessionId: child } }]} />,
+    );
+    expect(refused).toMatch(new RegExp(`⚠ It failed\\. <a[^>]*href="/sessions/${encodeId(child)}"[^>]*>Open session</a>`));
   });
 
   it('recognizes the same recoverable diagnostic in an older persisted stderr event', () => {

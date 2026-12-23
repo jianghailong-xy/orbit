@@ -591,6 +591,9 @@ func readModelCatalog(ctx context.Context, runtimes []catalogRuntime, signedOut 
 	catalog := &ModelCatalog{}
 	empty := map[string]bool{}
 	for _, rt := range runtimes {
+		if ctx.Err() != nil {
+			break // the runner is stopping, and waits for this
+		}
 		if !rt.available() {
 			continue
 		}
@@ -790,6 +793,8 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Agent:              agent,
 		WorkDir:            r.WorkDir,
 		Branch:             r.Branch,
+		MoveSyncRef:        r.MoveSyncRef,
+		MoveSyncSha:        r.MoveSyncSha,
 		AutoInitGit:        r.AutoInitGit,
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,
@@ -812,6 +817,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Reclaimed:          true,
 		SessionUUID:        r.SessionUUID,
 		RuntimeSessionID:   r.RuntimeSessionID,
+		SeedFromRecord:     r.SeedFromRecord,
 		LeaseOwner:         r.LeaseOwner,
 		MaxSeq:             r.MaxSeq,
 		Source:             r.Source,
@@ -2203,7 +2209,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// engine's new models are in the list seconds later rather than at the next hourly tick.
 	//
 	// The engine probe (started below) is what tells a signed-out engine's empty list from a failure.
+	//
+	// catalogReading is held while the CLIs are read, for the stop to wait on: the cancelled loop context kills the CLI
+	// being read, but first freezes its process tree (terminateProcessTree), and a runner that exited in between left it
+	// stopped for good, holding every file it had open.
+	var catalogReading sync.Mutex
 	refreshModelCatalog := coalescingRefresh(func() {
+		catalogReading.Lock()
+		defer catalogReading.Unlock()
 		catalog, signedOut := readModelCatalog(loopCtx, catalogRuntimes, engineHealth.signedOut, logln)
 		modelSnapshotMu.Lock()
 		hbModelCatalog = mergeModelCatalog(hbModelCatalog, catalog, signedOut)
@@ -2321,6 +2334,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Condition probes (condition_probe.go): the heartbeat answer names them, each runs on its own interval, and
 	// what they read rides the next beat.
 	conditions := newConditionProber(loopCtx)
+	var moves sessionMoves
 	setOrbitGitCredentialSource(t.gitCredential)
 	defer setOrbitGitCredentialSource(nil)
 
@@ -2429,6 +2443,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			cloneReports, cloneSeq := clones.snapshot()
 			storage.diskResources(&resources)
 			conditionSamples := conditions.take()
+			moveResults := moves.results()
 			resp, supervisors, err := sendHeartbeatCycle(pool, telemetry, HeartbeatRequest{
 				Status: "ONLINE", Version: version,
 				LeaseOwner: t.leaseOwner, Draining: draining,
@@ -2447,6 +2462,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				Browser:              runnerBrowser().Report(),
 				CloneReports:         cloneReports,
 				ConditionSamples:     conditionSamples,
+				SessionMoveResults:   moveResults,
 			}, t.heartbeat)
 			if err != nil {
 				// Kept for the next beat (bounded per condition).
@@ -2500,10 +2516,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				agentDirs.trigger(resp.AgentDirs)
 				// Where an owner-request secret file may not go (secret_path.go).
 				setSecretWorkspaceDirs(resp.AgentDirs)
+				// The folders a guide workspace check may look at (guide_probe.go).
+				setGuideWorkspaces(resp.AgentDirs)
 			}
 			// Owner-request secrets: fetch what is newly listed and remove what is not. Off this goroutine, which
 			// the fetches must not hold up; one reconcile runs at a time, in the order the answers came.
 			secretSync.post(resp.SecretGrants, resp.SecretGrantsRemoving)
+			if !draining {
+				moves.reconcile(loopCtx, pool, t.leaseOwner, resp.SessionMoveRequests, moveResults, &heartbeatOps, beatNow)
+			}
 			// Fork keep-alive refs no open task names any more (design §2.6). Only on a beat that states
 			// both the open snapshots and the workspaces' directories, which is a full reconcile.
 			forkRefs.post(resp.ForkSnapshotsOpen, resp.AgentDirs)
@@ -3107,6 +3128,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
 			// the reason the history scan is.
 			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
+			// Collect the checks someone asked for in the guide's panel (guide_probe.go), off this goroutine too.
+			startGuideProbe(resp.GuideProbeRequest, &heartbeatOps, guideProbeSources{
+				logLines:   guideLog.snapshot,
+				engines:    engineHealth.snapshotNow,
+				workspaces: knownGuideWorkspaces,
+				look:       lookAtGuideWorkspace,
+				names:      guideMachineNames,
+			}, t.guideProbeResult)
 		}
 		// A managed instance beats before it claims anything: as soon as the engine probe has answered,
 		// rather than at the first tick, so that the control plane sees it online, with its engines,
@@ -3902,6 +3931,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			{"session telemetry", telemetry.wait},
 			{"agent directories", agentDirs.wait},
 			{"sign-ins", login.stop},
+			{"model catalog", func() {
+				catalogReading.Lock()
+				defer catalogReading.Unlock()
+			}},
 		},
 		stopInstall: func() {
 			install.stop()
@@ -3979,8 +4012,11 @@ func artifactRequestRoots(sessionID string) []string {
 }
 
 func logln(args ...interface{}) {
-	fmt.Print("[orbit-runner ", nowISO(), "] ")
+	stamp := nowISO()
+	fmt.Print("[orbit-runner ", stamp, "] ")
 	fmt.Println(args...)
+	// The newest lines, for the guide's log check (guide_probe.go), which reads them from here and opens no file.
+	guideLog.add(stamp + " " + strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
 }
 
 func nowISO() string {

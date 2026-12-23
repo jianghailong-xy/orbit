@@ -341,6 +341,23 @@ final class OwnerItemCardsTests: XCTestCase {
         XCTAssertEqual(PromotionCards.previewTitle(candidate(.blocked)), "Merge to main blocked")
     }
 
+    /// A blocked merge's Chat about this tells the coordinator which merge, why, and who has it.
+    func testABlockedMergesChatCarriesItsFacts() {
+        let view = ProjectPromotionView(promotionId: "pr-1", state: .blocked, sourceRef: "refs/heads/project/x",
+                                        sourceSha: "abc", upstreamRef: "refs/heads/main", taskIds: ["t1"],
+                                        conflicts: ["a.swift"])
+        XCTAssertEqual(PromotionCards.chatBanner(view), "About this merge: project/x can’t merge into main yet")
+        let row = ProjectOpenItemRow(itemId: "item-1", kind: .integrationConflict, title: "Merge conflict",
+                                     waitingSince: "2026-09-13T12:00:00Z", assignee: .coordinator, promotionId: "pr-1")
+        let held = PromotionCards.chatContext(projectTitle: "Orbit", view: view, item: row)
+        XCTAssertTrue(held.hasPrefix("About the merge of project/x into main in “Orbit”, which can’t happen yet:\n\nWhy: "))
+        XCTAssertTrue(held.contains("\nException: Merge conflict"))
+        XCTAssertTrue(held.contains("\nWhere it stands: Coordinator is resolving it"))
+        XCTAssertTrue(held.contains("(promotion pr-1 · open item item-1"))
+        let alone = PromotionCards.chatContext(projectTitle: nil, view: view, item: nil)
+        XCTAssertTrue(alone.contains("Where it stands: no exception item has been filed for it yet"))
+    }
+
     func testMergePreviewDoesNotReportPassedForMissingOrFailedChecks() {
         func view(_ checks: [IntegrationCheckResult]) -> ProjectPromotionView {
             ProjectPromotionView(promotionId: "pr-1", state: .ready, sourceRef: "project/long-branch",

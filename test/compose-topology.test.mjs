@@ -726,6 +726,12 @@ const APPROVED_WEB_BLOCK = [
 const APPROVED_WEB_ANALYTICS = [
   '        GA_MEASUREMENT_ID: "${GA_MEASUREMENT_ID:-}"',
 ];
+// The public homepage's switch (2026-12-23), which the account owner asked for in place of the orbitd.io host name: web's
+// only environment, off unless the host's .env says true. No service, mount or port is added.
+const APPROVED_WEB_HOMEPAGE = [
+  '    environment:',
+  '      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"',
+];
 // Drive' off-host copy (2026-11-02, the top of this file): the sidecar reads the files directory and cannot write it.
 // Its bucket settings were amended on 2026-11-24 like the apiserver's: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*.
 const PGBACKUP_FILES_MOUNT = '      - ./data/files:/var/lib/orbit/files:ro';
@@ -759,7 +765,7 @@ const APPROVED_POSTGRES_BLOCKS = [
   ],
 ];
 test('nothing beyond the approved configuration was added to pgbackup, apiserver or web', () => {
-  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK] };
+  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK, ...APPROVED_WEB_HOMEPAGE] };
   for (const [name, additions] of Object.entries(approved)) {
     assert.deepEqual(
       directivesNotInBaseline(currentServices.get(name), survivingConfigurationServices.get(name)),
@@ -814,9 +820,10 @@ function withoutApprovedAdditions(source) {
     while (from > 0 && /^\s*#/.test(lines[from - 1])) from -= 1;
     lines = [...lines.slice(0, from), ...lines.slice(last + 1)];
   }
-  for (const block of APPROVED_POSTGRES_BLOCKS) {
+  // Found by their last line: their first, such as `    environment:`, opens other blocks too.
+  for (const block of [...APPROVED_POSTGRES_BLOCKS, APPROVED_WEB_HOMEPAGE]) {
     const last = lines.indexOf(block[block.length - 1]);
-    assert.ok(last > 0, `docker-compose.yml no longer has the approved postgres ${block[block.length - 1].trim()}`);
+    assert.ok(last > 0, `docker-compose.yml no longer has the approved ${block[block.length - 1].trim()}`);
     const first = last - (block.length - 1);
     assert.deepEqual(lines.slice(first, last + 1), block);
     let from = first;
@@ -1467,7 +1474,7 @@ test('(t) the monitoring profile adds exactly five named volumes, and the file e
 });
 
 // The logs phase (task 350mIJ1Dm9cOVsvHhJAhm, the top of this file), every directive of both services in order. Loki: no
-// port, a read-only root, no capability, a memory limit and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
+// port, a read-only root, no capability, a memory limit with GOMEMLIMIT below it, and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
 // read-only and never the Docker socket, nor any other host path; it tells this project's containers from others, and from
 // managed runners', by their own records there (deploy/monitoring/alloy/log-targets.sh).
 test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them without the Docker socket', () => {
@@ -1477,13 +1484,14 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
     `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_LOKI_IMAGE:-${LOKI_IMAGE}}`,
     '    container_name: orbit-loki',
     '    restart: unless-stopped',
-    '    mem_limit: 512m',
+    '    mem_limit: 1g',
     '    read_only: true',
     '    cap_drop: [ALL]',
     '    security_opt: ["no-new-privileges:true"]',
     '    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]',
     '    environment:',
     '      ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"',
+    '      GOMEMLIMIT: "900MiB"',
     '    volumes:',
     '      - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro',
     '      - loki-data:/loki',

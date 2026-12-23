@@ -465,6 +465,9 @@ services:
     container_name: orbit-web
     restart: unless-stopped
     logging: *logging
+    # true shows the public homepage to signed-out visitors at /; off, the default, sends them to sign in.
+    environment:
+      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"
     depends_on:
       apiserver:
         condition: service_healthy
@@ -908,13 +911,15 @@ services:
     container_name: orbit-loki
     restart: unless-stopped
     logging: *logging
-    mem_limit: 512m
+    mem_limit: 1g
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
     environment:
       ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"
+      # Go frees memory harder as it nears this, short of mem_limit, where the kernel kills it.
+      GOMEMLIMIT: "900MiB"
     volumes:
       - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki

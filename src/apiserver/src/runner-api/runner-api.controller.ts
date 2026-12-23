@@ -1,4 +1,5 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
+import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -10,7 +11,8 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import {
+  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -167,6 +169,7 @@ import {
   ClaudeHistoryTranscript,
   RunnerClaudeHistoryResult,
   RunnerDirProbeResult,
+  RunnerGuideProbeResult,
   RunnerRegisterRequest,
   RunnerRegisterResponse,
   RunnerRepoCleanupResult,
@@ -481,12 +484,14 @@ import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
+  credentialHoldMessage,
   isBuiltinProvider,
   openCodeKeyRows,
   resolveProviderExec,
   usableProviderScope,
 } from '../providers/custom-provider';
-import { runtimeInitSessionId } from './runtime-init';
+import { runtimeInitSessionId, sessionHandoffSeeded } from './runtime-init';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { bgLaunchConfirmed, bgLaunchKind } from './bg-launch-receipt';
 import { enginePhaseAfter, enginePhaseSinceAfter, engineStreamedIn, engineTurnActiveAfter } from './engine-turn';
 import { hasSessionActivity } from './session-activity';
@@ -584,6 +589,7 @@ import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../com
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
+import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -644,6 +650,11 @@ import { storedBrowserState } from '../managed-runners/browser-state';
 import { deleteRunnerWithWorkspaces } from '../runners/runner-deletion';
 import { DELETE_APPROVAL_TOOL_NAMES, deleteCardInput } from './runner-delete-approval';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runner-browser-clear-approval';
+import {
+  AGY_HOOKS_ALREADY_TRUSTED_MESSAGE, AGY_HOOKS_TRUST_TOOL_NAME, agyHooksAlreadyTrusted, agyHooksTrustCardInput,
+  agyHookTrustAnswer,
+} from '../sessions/agy-hook-trust';
+import { refusedAgyConfigOf, tellParentOfAgyRefusal, tellParentOfAgyTrustCard } from '../sessions/agy-refusal-notice';
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
@@ -786,6 +797,8 @@ const INGEST_SESSION_SELECT = {
   // The release column: a released session's events are refused (common/session-release.ts).
   finishedAt: true,
   runtimeSessionId: true,
+  // A handoff not taken yet: the runner's `session_handoff` event clears it (sessionHandoffSeeded).
+  seedFromRecord: true,
   // Read under the row lock so the three conditional writes this transaction used to
   // issue as separate guarded statements can be decided here instead. Nothing can move
   // them between this read and the single write ingestEvents makes: the row is held FOR UPDATE.
@@ -987,6 +1000,7 @@ const INGESTED_SESSION_COLUMNS: Record<string, { column: string; type: 'text' | 
   poolSwitchNotice: { column: 'pool_switch_notice', type: 'text' },
   lastTurnAt: { column: 'last_turn_at', type: 'timestamp' },
   runtimeSessionId: { column: 'runtime_session_id', type: 'text' },
+  seedFromRecord: { column: 'seed_from_record', type: 'jsonb' },
   engineStartedAt: { column: 'engine_started_at', type: 'timestamp' },
   lastAssistantText: { column: 'last_assistant_text', type: 'text' },
   lastToolUse: { column: 'last_tool_use', type: 'text' },
@@ -1124,6 +1138,8 @@ interface HandedTurn {
 // is swallowing the message, and a fourth hand-over asks the same question the last three asked.
 /** The subtype a runner completes a `setconfig` turn with (runner-go claude_setconfig.go subtypeSetConfig). */
 const TURN_COMPLETE_SETCONFIG = 'setconfig';
+const TURN_COMPLETE_DELIVERY_UNCONFIRMED = 'delivery_unconfirmed';
+const TURN_COMPLETE_DELIVERY_FAILED = 'delivery_failed';
 
 // See the delivery count in `turnComplete` for what it bounds and how it is spent.
 const UNANSWERED_DELIVERY_BUDGET = 3;
@@ -1873,6 +1889,15 @@ export class RunnerApiController {
   @Inject(CreateRequestReceipts)
   private readonly createReceipts?: CreateRequestReceipts;
 
+  /**
+   * The guide's machine checks (docs/guide-in-ask-design.md §4.4): the heartbeat hands a waiting collection to a
+   * runner that declares guide-probe/v1, and its redacted answer is stored for the person to read. Property-injected
+   * for the same reason; with none, no collection is handed over.
+   */
+  @Optional()
+  @Inject(HelpAskProbes)
+  private readonly guideProbes?: HelpAskProbes;
+
   /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
   @Optional()
   @Inject(SandboxControl)
@@ -2230,18 +2255,10 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
-    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
-      ? await this.queuedGateSnapshot(runner.id)
-      : undefined;
-    try {
-      if (link?.admission) {
-        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
-      }
-      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
-    } finally {
-      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    if (link?.admission) {
+      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
     }
+    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2335,6 +2352,9 @@ export class RunnerApiController {
         // The plan usage it overwrote was read with the beat (planUsageRead): a plan that changed makes trials due.
         if (written.planUsageStored && row.planUsageRead && verdict.reports.includes('planUsage')) {
           await this.makePlanChangeTrialsDue(runnerId, admission.ownerId, row.planUsage, dto?.planUsage);
+        }
+        for (const sessionId of written.diskHoldChangedSessions) {
+          this.realtime.publishSessionUpdated(sessionId);
         }
         if (reposChanged) {
           for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? [])) {
@@ -2491,7 +2511,14 @@ export class RunnerApiController {
         ...(dto?.expiredCommitErrors ?? []).map((e) => e?.sessionId),
       ], (runner as { ownerId?: string }).ownerId);
     }
-    // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    // Quiet/report link beats handle disk-hold flips inside writeLinkBeatReports (and non-managed runners
+    // have no memory gate); full reconciles (HTTPS, managed runners, FULL link beats) snapshot here.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
     const unwritten = new Set<HeartbeatFactKind>();
     const reportedEngines = dto?.engines == null ? null : (sanitizeRunnerEngines(dto.engines) ?? []);
     // Whether each engine is signed in, as the runner list says it: an engine whose Default the owner
@@ -2765,6 +2792,9 @@ export class RunnerApiController {
     } catch (error) {
       this.logger.warn(`runner ${runner.id}: integration jobs skipped this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
+    const sessionMoveRequests = heartbeatLeaseOwner && reportedCapabilities?.includes(SESSION_MACHINE_MOVE_V1)
+      ? await sessionMoveHeartbeat(this.prisma, runner.id, heartbeatLeaseOwner, dto?.sessionMoveResults, draining)
+      : [];
     // The repository operations this process has just claimed (contract `repoOps`, design §7). The
     // same shape as the integration queue above and for the same reason — the claim is a
     // compare-and-set on a row, so an operation named here is already RUNNING and is nobody else's —
@@ -2918,6 +2948,7 @@ export class RunnerApiController {
                 ...(heartbeatLeaseOwner ? { inboxLeaseOwner: heartbeatLeaseOwner } : {}),
               },
               data: {
+                ...(s.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
                 isolationStatus: s.isolationStatus,
                 ...(s.baseSha !== undefined ? { baseSha: s.baseSha } : {}),
                 changedFiles: (s.changedFiles ?? []) as unknown as Prisma.InputJsonValue,
@@ -3040,6 +3071,7 @@ export class RunnerApiController {
     let repoCleanupRequest: RunnerHeartbeatResponse['repoCleanupRequest'];
     let claudeHistoryRequest: RunnerHeartbeatResponse['claudeHistoryRequest'];
     let dirProbeRequest: RunnerHeartbeatResponse['dirProbeRequest'];
+    let guideProbeRequest: RunnerHeartbeatResponse['guideProbeRequest'];
     let refreshModelCatalog: RunnerHeartbeatResponse['refreshModelCatalog'];
     let checkSelfUpdate: RunnerHeartbeatResponse['checkSelfUpdate'];
     let postponeSelfUpdateUntil: RunnerHeartbeatResponse['postponeSelfUpdateUntil'];
@@ -3109,6 +3141,11 @@ export class RunnerApiController {
       repoCleanupRequest = await this.drainRepoCleanupRequest(runner.id);
       claudeHistoryRequest = await this.drainClaudeHistoryRequest(runner.id);
       dirProbeRequest = await this.drainDirProbeRequest(runner.id);
+      // The guide's checks go only to a process that says it runs them and redacts what it collects: an older
+      // runner is never asked, and the person is told it needs an update (HelpAskProbes.offer).
+      if (this.guideProbes && runnerSupportsCapability(capabilities, GUIDE_PROBE_CAPABILITY)) {
+        guideProbeRequest = await this.guideProbes.drain(runner.id);
+      }
       // The directories to stat before the next heartbeat. Sent every cycle rather than on
       // change, so an edited path is picked up without any invalidation to get wrong, and the
       // runner never has to hold a workspace list of its own. After the relays on purpose: it is
@@ -3278,6 +3315,7 @@ export class RunnerApiController {
       ...(claudeHistoryRequest ? { claudeHistoryRequest } : {}),
       // The same, for the directory probe: only on the beat that hands one over.
       ...(dirProbeRequest ? { dirProbeRequest } : {}),
+      ...(guideProbeRequest ? { guideProbeRequest } : {}),
       // Present only when this beat claimed something, for the same reason.
       ...(integrationJobs ? { integrationJobs } : {}),
       ...(wikiRepoOps ? { wikiRepoOps } : {}),
@@ -3285,6 +3323,7 @@ export class RunnerApiController {
       ...(!draining && remoteSubagents.remoteSubagentRuns.length > 0 ? { remoteSubagentRuns: remoteSubagents.remoteSubagentRuns } : {}),
       ...(remoteSubagents.stopSubagentRunIds.length > 0 ? { stopSubagentRunIds: remoteSubagents.stopSubagentRunIds } : {}),
       ...(stopBackgroundJobs.length > 0 ? { stopBackgroundJobs } : {}),
+      ...(sessionMoveRequests.length ? { sessionMoveRequests } : {}),
       ...(mainCheckoutRequests ? { mainCheckoutRequests } : {}),
       // Only to the instance being drained to sleep: every other runner's response keeps its shape.
       ...(managedBeat.sleep ? { managedSleep: managedBeat.sleep } : {}),
@@ -3303,8 +3342,11 @@ export class RunnerApiController {
       // Only on a link call, which the gateway takes it out of: an HTTPS response keeps its shape.
       ...(linkHints ? { linkHints } : {}),
     };
-    if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
-    return answer;
+      if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
+      return answer;
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    }
   }
 
   /**
@@ -4013,6 +4055,23 @@ export class RunnerApiController {
       data: { dirProbeStatus: 'done', dirProbeResult: answer as unknown as Prisma.InputJsonValue },
     });
     return { ok: true, applied: stored.count > 0 };
+  }
+
+  /**
+   * POST /runner/guide-probe-result — what this runner collected for the guide (docs/guide-in-ask-design.md §4.4),
+   * redacted before it left the machine. Stored only for the collection this runner was handed and has not answered,
+   * and only what was asked for: the body is re-read against the request rather than trusted
+   * (HelpAskProbes.store). It is held for the person to read; the model sees none of it until they send it.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('guide-probe-result')
+  @HttpCode(200)
+  async guideProbeResult(
+    @CurrentRunner() runner: { id: string },
+    @Body() body: RunnerGuideProbeResult,
+  ) {
+    if (!this.guideProbes) return { ok: true, applied: false };
+    return this.guideProbes.store(runner.id, body);
   }
 
   /**
@@ -5131,11 +5190,12 @@ export class RunnerApiController {
       try {
         exec = resolveExec(s.model);
       } catch (error) {
-        // A credential its engine cannot run — a key whose protocol was changed under it — is left
-        // out with the reason the claim holds it with (QueueService.pausedPendingSessions).
+        // A credential it cannot run on — a key whose protocol was changed under it, or whose model list was
+        // emptied — is left out with the reason the claim holds it with (QueueService.pausedPendingSessions).
         const refusal = (error as { getResponse?: () => { code?: string; message?: string } }).getResponse?.();
-        if (refusal?.code !== 'PROVIDER_ENGINE_INCOMPATIBLE' || !refusal.message) throw error;
-        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, refusal.message,
+        const held = credentialHoldMessage(refusal);
+        if (!held) throw error;
+        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, held,
           turnStateOf(s) === 'QUEUED' ? [{ id: s.id, error: s.error }] : []);
         continue;
       }
@@ -5266,6 +5326,8 @@ export class RunnerApiController {
         title: s.title,
         sessionUuid: runtime.sessionUuid,
         maxSeq: maxSeqs.get(s.id) ?? 0,
+        // cf. the claim path: a handoff its new conversation has not taken yet is seeded again.
+        ...(s.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(s.seedFromRecord) } : {}),
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step
         // inside this claim before the spawn (a runner restarted mid-import resumes it here).
         importSourceCwd: s.importSourceCwd ?? undefined,
@@ -5276,6 +5338,7 @@ export class RunnerApiController {
         agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: machine?.workDir || undefined,
         branch: s.branch ?? undefined,
+        ...(s.moveSyncRef ? { moveSyncRef: s.moveSyncRef, moveSyncSha: s.moveSyncSha! } : {}),
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
         // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.
@@ -5449,6 +5512,7 @@ export class RunnerApiController {
           providerBuiltin: boolean;
           engine: string | null;
           ownerId: string;
+          moveSyncId: string | null;
           inboxLeaseGeneration: string | null;
           inboxLeaseOwner: string | null;
           status: string;
@@ -5464,7 +5528,11 @@ export class RunnerApiController {
           commitRequestedAt: Date | null;
         }>
       >`
-        SELECT id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
+        SELECT CASE WHEN "end_reason" = 'moved' AND "cancel_requested_at" IS NOT NULL THEN (
+                 SELECT m."operation_id" FROM "session_machine_move" m
+                  WHERE m."session_id" = ${sessionId}::uuid AND m."runner_id" = ${runner.id}::uuid
+                    AND m."phase" = 'release' AND m."expires_at" > now()
+               ) END AS "moveSyncId", id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
                "inbox_lease_owner" AS "inboxLeaseOwner", ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt",
                "merge_status" AS "mergeStatus",
                "merge_operation_id" AS "mergeOperationId",
@@ -5489,7 +5557,7 @@ export class RunnerApiController {
       const word = owned[0].status as RunStatus;
       const currentOwner = owned[0].inboxLeaseOwner;
       if (currentOwner === leaseOwner) {
-        return { status: word, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
+        return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
       }
       if (
         (pendingWorktreeOperationMayBeExecuting(
@@ -5579,7 +5647,7 @@ export class RunnerApiController {
       // itself, and none is left RUNNING.
       const interruptedSubagents = currentOwner ? await interruptOrphanedSubagentRuns(tx, sessionId) : [];
       const interruptedWorkflows = currentOwner ? await interruptOrphanedWorkflowRuns(tx, sessionId) : [];
-      return { status: word, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
+      return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
     }, loggedRetry(this.logger, 'runnerApi.takeoverLeases'));
     if (taken.interruptedSubagents.length > 0 && this.sessions) {
       for (const runId of taken.interruptedSubagents) {
@@ -5612,7 +5680,7 @@ export class RunnerApiController {
       });
     }
     this.realtime.notifyInbox(sessionId);
-    return { ok: true, status: taken.status };
+    return { ok: true, status: taken.status, ...(taken.moveSyncId ? { moveSyncId: taken.moveSyncId } : {}) };
   }
 
   /**
@@ -7363,6 +7431,17 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    // A hooks trust card (sessions/agy-hook-trust.ts) says what this server read out of the file the runner sent, and
+    // is not a question at all when the owner has already approved exactly that file and its programs on this runner:
+    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent's agy
+    // keeps refusing hooks, so its run cannot file one.
+    if (stripNul(dto.toolName) === AGY_HOOKS_TRUST_TOOL_NAME && stripNul(dto.subagentRunId ?? '').trim() !== '') {
+      throw new BadRequestException('a SubAgent cannot ask to trust a hooks.json: its agy refuses checkout hooks');
+    }
+    const trustCard = existing ? null
+      : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
+    const alreadyTrusted = trustCard !== null && !refused && !conditionRun
+      && await agyHooksAlreadyTrusted(this.prisma, session.ownerId, trustCard);
     const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
     const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
     const context = projectCard
@@ -7401,7 +7480,9 @@ export class RunnerApiController {
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = replayMessage ?? (conditionAnswer?.status === 'ALLOWED'
+    const allowedMessage = replayMessage ?? (alreadyTrusted
+      ? AGY_HOOKS_ALREADY_TRUSTED_MESSAGE
+      : conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
       : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
@@ -7440,7 +7521,7 @@ export class RunnerApiController {
       // 22P05, and the runner retries a 5xx forever. An approval that cannot be written is an
       // agent that waits for a card nobody can ever be shown.
       toolName: stripNul(dto.toolName),
-      input: await this.cardInput(session.ownerId, stripNul(dto.toolName),
+      input: trustCard ? trustCard as unknown as Prisma.InputJsonValue : await this.cardInput(session.ownerId, stripNul(dto.toolName),
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
         dto.acceptsStartAfterCreate === true, context && {
           mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
@@ -7530,6 +7611,8 @@ export class RunnerApiController {
       // slow APNs round-trip can't delay the runner's approval-create response.
       if (fallback) void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName, true);
       else void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName);
+      // The session that created this one shows the card too, under a line that names this session.
+      if (trustCard) await tellParentOfAgyTrustCard(this.prisma, this.realtime, sessionId, approval.id, trustCard.path);
       // Settings › Translation (3A, reply-translation.ts): the card goes out in the agent's words at once, and again in
       // the owner's language once it is translated.
       if (cardHasText(approval.input, approval.toolName)) {
@@ -7670,6 +7753,8 @@ export class RunnerApiController {
     if (dto.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return false;
     // The same for a workspace write: each one is its own question, about values no rule has read.
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
+    // And trusting a hooks.json: only the owner's own press on that card writes the approval (agy-hook-trust.ts).
+    if (dto.toolName === AGY_HOOKS_TRUST_TOOL_NAME) return false;
     // A card that names only a server may be about any of its tools, and a rule cannot have been
     // given for a tool nobody named.
     if (reachesPastOneMcpTool(dto.toolName)) return false;
@@ -7704,7 +7789,7 @@ export class RunnerApiController {
     @CurrentRunnerLink() link?: RunnerLinkContext,
   ): Promise<ApprovalDecisionResponse> {
     const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId }, select: { subagentRunId: true } });
-    await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
+    const session = await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
     const deadline = Date.now() + (link ? 0 : APPROVAL_LONG_POLL_MS);
     for (;;) {
       const a = await this.prisma.approval.findFirst({
@@ -7732,6 +7817,13 @@ export class RunnerApiController {
             : {}),
           // Only when the owner chose it, so every other answer reads exactly as it did before.
           ...(a.startAfterCreate ? { startAfterCreate: true } : {}),
+          // A hooks trust card (agy-hook-trust.ts): the yes carries the row that covers it, read from the table, and
+          // the no says when it was "Use Bypass for this session".
+          ...(a.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+            ? a.status === 'ALLOWED'
+              ? await agyHookTrustAnswer(this.prisma, session.ownerId, a.input as unknown as AgyHooksTrustCardInput)
+              : (a.input as { useBypass?: unknown } | null)?.useBypass === true ? { useBypass: true } : {}
+            : {}),
         };
       }
       // A stopping apiserver answers at once, as when the window elapses: the reader asks again, of another apiserver.
@@ -8522,6 +8614,13 @@ export class RunnerApiController {
       // decision ④, §10). It ran, so it is answered and billed like any turn, and it is not replayed; but the session
       // does not fail: it rests resumable with the stopped sentence, or waits under the hold when messages are queued.
       const regionStopped = dto.subtype === CLAUDE_REGION_STOPPED_SUBTYPE;
+      // An unconfirmed delivery means the runner cannot prove whether the engine received the
+      // message, so auto-retrying or requeuing to PENDING could duplicate side effects. Settle
+      // the turn ANSWERED and leave retrying to the user's explicit manual action.
+      const deliveryUnconfirmed =
+        dto.subtype === TURN_COMPLETE_DELIVERY_UNCONFIRMED
+        || (dto.subtype === TURN_COMPLETE_DELIVERY_FAILED
+          && Boolean(dto.result?.includes('delivery unconfirmed:') || dto.error?.includes('delivery unconfirmed:')));
       // A turn that failed mid-run (e.g. an API/content-filter error the workspace couldn't
       // recover from — the runner reports such turns as FAILED) would otherwise park at
       // AWAITING_INPUT, which is indistinguishable from an ordinary idle session: the list
@@ -8617,6 +8716,7 @@ export class RunnerApiController {
         && await stopOvertookTarget(tx, sessionId, completedTurn.seq);
       const unanswered =
         !regionStopped
+        && !deliveryUnconfirmed
         && !settledByItsRun
         && !stoppedUnrun
         && completedTurn?.kind === 'message'
@@ -8693,6 +8793,7 @@ export class RunnerApiController {
         dto.status === RunStatus.FAILED
         // A region stop is no credential's failure: the session waits under the hold (§10, §11).
         && !regionStopped
+        && !deliveryUnconfirmed
         && completedTurn?.kind === 'message'
         && current.retryAt == null
         // Only a configured provider's slug can name a pool, as in quotaRetryAt.
@@ -10572,6 +10673,16 @@ export class RunnerApiController {
         const runtimeId = runtimeInitSessionId(durable);
         if (runtimeId) sessionData.runtimeSessionId = runtimeId;
       }
+      // The engine took the first prompt of the conversation a handoff move seeded (runner session_handoff.go): the flag
+      // that had the claim seed it is spent, and that conversation is the one every later claim resumes — stored over
+      // whatever an init filled in above or before, which may name a conversation the handoff never reached.
+      if (session.seedFromRecord != null) {
+        const seeded = sessionHandoffSeeded(durable);
+        if (seeded) {
+          sessionData.seedFromRecord = Prisma.DbNull;
+          sessionData.runtimeSessionId = seeded;
+        }
+      }
 
       // Denormalize the latest assistant reply onto the session for the list's preview
       // line. Take the highest-seq assistant event in this batch with non-empty text;
@@ -11163,6 +11274,9 @@ export class RunnerApiController {
         })();
       }
     }
+    // A start the checkout's .agents configuration refused is put to the owner on the session that created this one.
+    const refusedConfig = refusedAgyConfigOf(durable);
+    if (refusedConfig) void tellParentOfAgyRefusal(this.prisma, this.realtime, sessionId, refusedConfig);
     // Settings › Translation (reply-translation.ts): a reply or suggestion this batch stored whole is translated
     // for an owner with translation on, in the background. The owner's switch is read only for a batch that holds
     // something to translate — most hold none.
@@ -11490,6 +11604,7 @@ export class RunnerApiController {
           ...(storableBranchSha(dto.branchSha) ? { branchSha: dto.branchSha } : {}),
           // The branch's commits, for the status bar's commit list: written when reported, beside its tip.
           ...branchCommitsData(dto.branchCommits),
+          ...(dto.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
           isolationStatus: dto.isolationStatus ?? undefined,
           ...(dto.changedFiles !== undefined
             ? {
@@ -11531,6 +11646,9 @@ export class RunnerApiController {
       });
       const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
+      if (current.endReason === SessionEndReason.MOVED && dto.moveSyncId) {
+        await recordMovePush(tx, runner.id, sessionId, 'release', dto);
+      }
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
       // runner's link gave up were the last turn's), the latest (common/carrying-turn.ts).

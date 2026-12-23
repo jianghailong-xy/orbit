@@ -21,7 +21,7 @@ A space is one codebase. The first space is made when a session proposes somethi
 - **Pages**: longer documents grouped into topics.
 - **Activity**: what changed recently, and the proposals waiting for review.
 
-Use **Search the wiki** (⌘K) to find anything by words or by a file path.
+Use **Search the wiki**, under the wiki's name, to find sections of its documents and its entries by words, or its entries by a file path. Remove the wiki's name from the search to look in all your wikis. ⌘K searches sessions, not the wiki.
 
 ## How it changes
 

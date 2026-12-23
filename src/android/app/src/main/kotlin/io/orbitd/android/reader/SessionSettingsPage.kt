@@ -3,6 +3,8 @@ package io.orbitd.android.reader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -33,8 +35,11 @@ import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.directory.DirectoryApi
+import io.orbitd.android.directory.MoveTargets
+import io.orbitd.android.directory.SessionMoveMachine
 import io.orbitd.android.directory.Tag
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.ShareCopy
 import io.orbitd.android.management.sharingPublicUrl
 import io.orbitd.android.navigation.ObjectId
@@ -47,7 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import io.orbitd.android.reader.SessionSettings as S
 
-private enum class SettingsPage { MAIN, VARIABLES, WORK }
+private enum class SettingsPage { MAIN, MACHINE, VARIABLES, WORK }
 
 /**
  * The session's Settings (docs/mocks/session-settings, Android ⑤-⑦): a whole page over the conversation, its back arrow closing it.
@@ -60,7 +65,7 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
     open: (String) -> Unit, refresh: () -> Unit, close: () -> Unit) {
     val detail = session?.snapshot?.detail ?: return
     val id = session.id
-    var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    var page by remember(id) { mutableStateOf(SettingsPage.MAIN) }
     // What the last write answered, until the session's own detail catches up.
     var answered by remember(id) { mutableStateOf<S.State?>(null) }
     var labels by remember(id) { mutableStateOf<List<S.Label>?>(null) }
@@ -92,14 +97,61 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
             OrbitToasts.show(S.ENGINE_ENDED, tone = ToastTone.INFO)
         }
     }
-    val back = { if (page == SettingsPage.MAIN) close() else page = SettingsPage.MAIN }
+    var moveTargets by remember(id) { mutableStateOf<MoveTargets?>(null) }
+    var destination by remember(id) { mutableStateOf<SessionMoveMachine?>(null) }
+    var moving by remember(id) { mutableStateOf<SessionMoveMachine?>(null) }
+    var movedFrom by remember(id) { mutableStateOf<Pair<String, SessionMoveMachine>?>(null) }
+    var moveError by remember(id) { mutableStateOf<String?>(null) }
+    var moveRevision by remember(id) { mutableIntStateOf(0) }
+    val assignedRunner = detail["assignedRunner"] as? JsonObject
+    val assignedRunnerId = detail.string("assignedRunnerId")
+    LaunchedEffect(api, id, assignedRunnerId, moveRevision) {
+        try { moveTargets = api.moveTargets(id) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { moveTargets = null }
+    }
+    val current = moveTargets?.currentMachine ?: movedFrom?.second
+    val machineName = current?.runnerName
+        ?: RunnerPage.nameOf(assignedRunnerId, assignedRunner?.string("name"), assignedRunner?.string("displayName"))
+            .ifEmpty { "—" }
+    val machineHint = moving?.let { "Moving to ${it.runnerName}…" }
+        ?: movedFrom?.takeIf { it.second.machineId == current?.machineId }?.let { "Moved from ${it.first} just now" }
+        ?: if (moveTargets?.machines?.size == 1) "The only machine in this workspace" else "Where this session runs"
+    val canPick = moveTargets?.offersMachinePicker == true && moving == null
+    val workspace = detail["workspace"] as? JsonObject
+    val workspaceName = workspace?.string("name") ?: (detail["agent"] as? JsonObject)?.string("name")
+    fun moveMachine(target: SessionMoveMachine) {
+        if (!canWrite || moving != null || moveTargets?.canMoveTo(target) != true) return
+        destination = null
+        moving = target
+        moveError = null
+        val source = machineName
+        scope.launch {
+            try {
+                api.moveToMachine(id, target.machineId)
+                movedFrom = source to target
+                moveTargets = null
+                page = SettingsPage.MAIN
+                refresh()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                moveError = machineMoveError(failure)
+                moveTargets = null
+                refresh()
+            } finally {
+                moving = null
+                moveRevision++
+            }
+        }
+    }
+    val back = { if (page == SettingsPage.MAIN) { if (moving == null) close() } else page = SettingsPage.MAIN }
     Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) {
                     Icon(painterResource(R.drawable.ic_back), if (page == SettingsPage.MAIN) "Close settings" else "Back to settings")
                 }
-                Text(when (page) { SettingsPage.MAIN -> "Session settings"; SettingsPage.VARIABLES -> "Variables"; SettingsPage.WORK -> "Worktree and background jobs" },
+                Text(when (page) { SettingsPage.MAIN -> "Session settings"; SettingsPage.MACHINE -> "Machine"; SettingsPage.VARIABLES -> "Variables"; SettingsPage.WORK -> "Worktree and background jobs" },
                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             when (page) {
@@ -107,16 +159,122 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
                     sessionGroup(id, labels ?: S.labels(detail), allTags, server, api, canWrite) { next ->
                         labels = next; write { api.mutate(listOf("sessions", id, "tags"), HttpMethod.PUT, S.tagsBody(next.map { it.id })) }
                     }
+                    item { Header("Environment", "Applies when the engine next starts") }
+                    item {
+                        MachineRow(if (moving != null) "Moving…" else machineName, machineHint,
+                            current?.runnerOnline, { page = SettingsPage.MACHINE }.takeIf { canPick })
+                        moveError?.let { MachineExplanation(it, error = true) }
+                    }
+                    item {
+                        val worktree = !S.branch(detail).isNullOrEmpty()
+                        val path = if (worktree) "~/.orbit/worktrees/${ObjectId.canonical(id) ?: id}"
+                            else current?.workDir ?: S.workingDirectory(detail)
+                        val hint = if (worktree) "This session's worktree" else "The workspace's folder"
+                        Row2("Working directory", path ?: "Not reported", sub = hint.takeIf { path != null }, mono = true)
+                    }
                     if (state != null) {
-                        environmentGroup(detail, state, running, canWrite, { patch(S.envPatch(it)) }, { page = SettingsPage.VARIABLES }, ::restart)
+                        environmentGroup(state, running, canWrite, { patch(S.envPatch(it)) }, { page = SettingsPage.VARIABLES }, ::restart)
                         notificationsGroup(state, canWrite, ::patch)
+                    } else {
+                        item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
                     }
                     infoGroup(id, detail, session.fresh, open) { page = SettingsPage.WORK }
+                }
+                SettingsPage.MACHINE -> MachinePicker(workspaceName, moveTargets, moveError, canWrite && moving == null) {
+                    destination = it
                 }
                 SettingsPage.VARIABLES -> if (state != null) VariablesPage(state, running, canWrite, { patch(S.envPatch(it)) }, ::restart)
                 SettingsPage.WORK -> SessionWorkContent(session, api, Modifier.fillMaxSize())
             }
         } }
+        destination?.let { target ->
+            AlertDialog(
+                onDismissRequest = { destination = null },
+                title = { Text("Move to ${target.runnerName}?") },
+                text = {
+                    Text(machineMoveMessage(machineName, target.runnerName, moveTargets?.branch ?: S.branch(detail),
+                        detail.string("engine") == "claude"), Modifier.verticalScroll(rememberScrollState()))
+                },
+                confirmButton = {
+                    Button(onClick = { moveMachine(target) }, enabled = canWrite && moveTargets?.canMoveTo(target) == true) {
+                        Text("Move")
+                    }
+                },
+                dismissButton = { TextButton(onClick = { destination = null }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+internal fun machineMoveError(error: Throwable): String =
+    (error as? ApiError)?.takeIf { it.status == 409 }?.messages?.firstOrNull() ?: directoryError(error)
+
+internal fun machineMoveMessage(source: String, destination: String, branch: String?, claude: Boolean): String = buildList {
+    add(branch?.let { "The conversation and the code on branch $it go with it. $source pushes the branch and $destination checks it out." }
+        ?: "The conversation goes with it.")
+    if (claude) add("Earlier parts of the conversation are summarized for the agent.")
+    add("The next reply starts without the engine's cache, so it uses more tokens.")
+}.joinToString("\n\n")
+
+@Composable
+private fun MachineExplanation(text: String, error: Boolean = false) {
+    Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun MachineDot(online: Boolean) {
+    Box(Modifier.size(8.dp).background(if (online) Color(0xFF16A34A) else MaterialTheme.colorScheme.outline, CircleShape))
+}
+
+@Composable
+private fun MachineRow(name: String, hint: String, online: Boolean?, open: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().testTag("session-machine").heightIn(min = 48.dp)
+        .let { if (open == null) it else it.clickable(role = Role.Button, onClick = open) }
+        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Machine")
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically) {
+            online?.let { MachineDot(it) }
+            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (open != null) Icon(painterResource(R.drawable.ic_chevron_forward), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MachinePicker(workspace: String?, targets: MoveTargets?, error: String?, writable: Boolean,
+    choose: (SessionMoveMachine) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().testTag("session-machine-picker"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { Header(workspace?.let { "Machines in $it" } ?: "Machines") }
+        targets?.machineReason?.let { item { MachineExplanation(it) } }
+        error?.let { item { MachineExplanation(it, error = true) } }
+        targets?.machines.orEmpty().forEach { machine ->
+            item(machine.machineId) {
+                val enabled = writable && targets?.canMoveTo(machine) == true
+                val dimmed = !enabled && !machine.current
+                val nameColor = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                Row(Modifier.fillMaxWidth().selectable(machine.current, enabled = enabled, role = Role.RadioButton) { choose(machine) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    machine.runnerOnline?.let { MachineDot(it) }
+                    Column(Modifier.weight(1f)) {
+                        Text(machine.runnerName, color = nameColor)
+                        machine.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (!machine.current && targets?.machineReason == null) {
+                            machine.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                    if (machine.current) Text("✓", color = MaterialTheme.colorScheme.primary)
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            }
+        }
+        item { MachineExplanation("Moving takes the conversation and the code on this session's branch to the machine you pick.") }
     }
 }
 
@@ -130,10 +288,8 @@ private fun LazyListScope.sessionGroup(id: String, labels: List<S.Label>, allTag
     item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
 }
 
-private fun LazyListScope.environmentGroup(detail: JsonObject, state: S.State, running: Boolean, enabled: Boolean,
+private fun LazyListScope.environmentGroup(state: S.State, running: Boolean, enabled: Boolean,
     setEnv: (Map<String, String>) -> Unit, variables: () -> Unit, restart: () -> Unit) {
-    item { Header("Environment", "Applies when the engine next starts") }
-    item { Row2("Working directory", S.workingDirectory(detail) ?: "Not reported", mono = true) }
     item {
         var choosing by remember { mutableStateOf(false) }
         Row2("Compact at", S.compactLabel(state), onClick = { choosing = true }.takeIf { enabled })
@@ -174,7 +330,7 @@ private fun LazyListScope.notificationsGroup(state: S.State, enabled: Boolean, p
 private fun LazyListScope.infoGroup(id: String, detail: JsonObject, fresh: Boolean, open: (String) -> Unit, work: () -> Unit) {
     item { Header("Info") }
     item { Row2("Engine", S.engineLine(detail) ?: "Not reported") }
-    item { Row2("Runner · Account", S.runnerAccount(detail) ?: "Not assigned") }
+    S.account(detail)?.let { item { Row2("Account", it) } }
     S.branch(detail)?.let { item { Row2("Branch", it, mono = true) } }
     S.created(detail.string("createdAt"))?.let { item { Row2("Created", it) } }
     S.usage(detail)?.let { u ->

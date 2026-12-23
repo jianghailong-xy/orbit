@@ -6,11 +6,12 @@ import { test } from 'node:test';
 /**
  * What keeps `schema.prisma` from pointing a reader at the wrong migration.
  *
- * Two features landed one migration apart and are described a few hundred lines apart in the same
- * file: 0131 added the @mention/context ledger, 0132 added the dependency revision. A bulk edit
- * once moved eight of the ledger's citations onto 0132, which changes no SQL and so passes every
- * runtime test, while telling anyone reading the rolling-deploy and backfill contract to look in a
- * migration that does not contain the column, table, CHECK or trigger under discussion.
+ * Two features landed one migration apart and were described a few hundred lines apart in the same
+ * file: 0131 added the @mention/context ledger, 0132 added the dependency revision (HISTORY: 2341
+ * dropped it, model and all). A bulk edit once moved eight of the ledger's citations onto 0132,
+ * which changes no SQL and so passes every runtime test, while telling anyone reading the
+ * rolling-deploy and backfill contract to look in a migration that does not contain the column,
+ * table, CHECK or trigger under discussion.
  *
  * Nothing here hard-codes a migration number. The creating migration is looked up from the
  * migration that actually contains the object, so renumbering the tree moves this check with it.
@@ -21,8 +22,8 @@ const MIGRATIONS = path.join(PRISMA, 'migrations');
 
 /** The database objects the @mention/context ledger is made of. */
 const LEDGER = ['context_task_id', 'mention_delivery_version', 'task_comment_mention_delivery'];
-/** The dependency revision, whose own citations must NOT follow the ledger. */
-const DEPENDENCY_REVISION = ['task_dependency_revision'];
+/** The neighbour a bulk edit once moved the ledger's citations onto. */
+const NEIGHBOUR = '0132';
 
 /** A citation of a migration by number: `migration 0131`, `0131's trigger`, `(see 0131)`. */
 const CITATION = /\b(0\d{3})\b/g;
@@ -148,15 +149,15 @@ function blocks(declarations: Map<number, Declaration>): Array<{
   return found;
 }
 
-test('the ledger and the dependency revision were created by the migrations they are cited as', () => {
+test('the ledger was created by one migration, and not by the neighbour its citations were moved onto', () => {
   for (const object of LEDGER) assert.equal(creatorOf(object), creatorOf(LEDGER[0]), `${object} is not created alongside the rest of the ledger`);
-  assert.notEqual(creatorOf(LEDGER[0]), creatorOf(DEPENDENCY_REVISION[0]), 'the two features must be separate migrations for this file to have a subject');
-  const ledgerSql = readFileSync(
-    path.join(MIGRATIONS, readdirSync(MIGRATIONS).filter((n) => n.startsWith(creatorOf(DEPENDENCY_REVISION[0])))[0], 'migration.sql'),
+  assert.notEqual(creatorOf(LEDGER[0]), NEIGHBOUR, 'the ledger and its neighbour must be separate migrations for this file to have a subject');
+  const neighbourSql = readFileSync(
+    path.join(MIGRATIONS, readdirSync(MIGRATIONS).filter((n) => n.startsWith(`${NEIGHBOUR}_`))[0], 'migration.sql'),
     'utf8',
   );
   for (const object of LEDGER) {
-    assert.ok(!ledgerSql.includes(object), `the dependency-revision migration must not contain ${object}`);
+    assert.ok(!neighbourSql.includes(object), `migration ${NEIGHBOUR} must not contain ${object}`);
   }
 });
 
@@ -164,7 +165,6 @@ test('every schema comment about the ledger cites the migration that created it'
   const parsed = parse();
   const subjects = [
     { objects: LEDGER, what: 'the @mention/context ledger' },
-    { objects: DEPENDENCY_REVISION, what: 'the dependency revision' },
   ].map((subject) => ({
     ...subject,
     owns: declarationsFor(subject.objects, parsed),
@@ -190,5 +190,6 @@ test('every schema comment about the ledger cites the migration that created it'
   assert.deepEqual(wrong, [], `a schema comment points at a migration that does not contain what it describes:\n${wrong.join('\n')}`);
   // The count is pinned so that a refactor that stops matching any declaration fails loudly rather
   // than passing by checking nothing.
-  assert.equal(checked, 10, 'expected 10 documented citations across the ledger and the dependency revision');
+  // 10 until 2341 removed the dependency revision's model, and its two documented declarations with it.
+  assert.equal(checked, 8, 'expected 8 documented citations of the ledger');
 });
