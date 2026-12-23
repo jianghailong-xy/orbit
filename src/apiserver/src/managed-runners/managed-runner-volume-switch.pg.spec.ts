@@ -56,6 +56,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
 import { DockerBackend } from './docker-backend';
 import type { ManagedRunnerVolumeSwitchDto } from './dto';
 import type { PersistentVolume, PersistentVolumeClaim, Pod } from './kube-client';
+import { FENCING_RECEIPT_KEY, FENCING_RECEIPT_KIND } from './managed-runner-fencing';
 import { ManagedRunnerAdminController } from './managed-runner-admin.controller';
 import { MANAGED_RUNNER_GATE, ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import { ManagedRunnerManager } from './managed-runner-manager';
@@ -66,6 +67,7 @@ import {
   RUNNER_ANNOTATION,
   buildManagedPod,
   buildManagedPvc,
+  managedFencingReceiptName,
   managedPodName,
 } from './managed-runner-resources';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
@@ -506,6 +508,76 @@ test('managed runner volume switch: an administrator puts a restored volume back
     stuck = await w.mappingOf(stuckOwner);
     assert.deepEqual([codeOf(stuck), w.cluster.object<Pod>('pods', managedPodName(stuck.runnerId))!.status!.phase], ['STARTUP_TIMEOUT', 'Running']);
     await refused('its Pod still running', stuck, request(stuck, randomUUID(), { confirmReplacement: true }), 'RECORDED_VOLUME_IN_USE', /^nothing proves Pod .* stopped$/);
+
+    // A runner that failed with its Pod gone unobserved (no stored stop proof) and its volume already replaced:
+    // refused with an invalid fencing receipt ConfigMap, then accepted once a valid bound receipt is present.
+    w.cluster.remove('pods', managedPodName(stuck.runnerId));
+    w.cluster.remove('persistentvolumeclaims', stuck.pvcName);
+    const stuckRestored = restoreClaim(stuck);
+    const baseReceipt = {
+      schemaVersion: 1,
+      kind: FENCING_RECEIPT_KIND,
+      method: 'NODE_POWER_OFF',
+      predecessor: {
+        runnerId: stuck.runnerId,
+        generation: stuck.generation,
+        podName: stuck.podName!,
+        podUid: stuck.podUid!,
+        nodeName: stuck.nodeName ?? 'node-a',
+        nodeUid: 'node-a-uid',
+        pvcUid: stuck.pvcUid!,
+        volumeHandle: stuck.volumeHandle!,
+        rbdImage: { pool: 'kubernetes', image: 'csi-vol-stuck' },
+      },
+      action: {
+        performedBy: 'operator',
+        performedAt: new Date(w.now().getTime() - 60_000).toISOString(),
+        description: 'verified node power-off after reboot',
+        reference: 'inc-switch-fence',
+      },
+      verification: {
+        observedBy: 'operator',
+        observedAt: new Date(w.now().getTime() - 30_000).toISOString(),
+        result: 'POWERED_OFF',
+        evidenceReference: 'bmc-log',
+      },
+      nodePowerOff: {
+        mechanism: 'BMC',
+        quarantined: true,
+        quarantineReference: 'taint-node-a',
+      },
+    };
+    w.cluster.plant('configmaps', {
+      apiVersion: 'v1',
+      kind: 'ConfigMap',
+      metadata: { name: managedFencingReceiptName(stuck.runnerId) },
+      data: { [FENCING_RECEIPT_KEY]: JSON.stringify({ ...baseReceipt, predecessor: { ...baseReceipt.predecessor, generation: stuck.generation - 1 } }) },
+    });
+    await refused(
+      'invalid fencing receipt ConfigMap',
+      stuck,
+      request(stuck, stuckRestored.metadata.uid!, { confirmReplacement: true }),
+      'RECORDED_VOLUME_IN_USE',
+      /fencing receipt mr-fence-.* is not valid: predecessor\.generation/,
+    );
+    w.cluster.remove('configmaps', managedFencingReceiptName(stuck.runnerId));
+    w.cluster.plant('configmaps', {
+      apiVersion: 'v1',
+      kind: 'ConfigMap',
+      metadata: { name: managedFencingReceiptName(stuck.runnerId) },
+      data: { [FENCING_RECEIPT_KEY]: JSON.stringify(baseReceipt) },
+    });
+    const { answer: fencedAnswer, audit: fencedAudit } = await switched(
+      stuck,
+      request(stuck, stuckRestored.metadata.uid!, { confirmReplacement: true }),
+    );
+    assert.deepEqual([fencedAnswer.managementState, fencedAnswer.generation, fencedAnswer.to.pvcUid], ['SLEEPING', stuck.generation + 1, stuckRestored.metadata.uid]);
+    assert.deepEqual((fencedAudit.payload as { retired: unknown }).retired, { generation: stuck.generation, podUid: stuck.podUid, proof: 'FENCING_RECEIPT' });
+    const stuckAfter = await w.mappingOf(stuckOwner);
+    assert.deepEqual(
+      [stuckAfter.podUid, (stuckAfter.fencingReceipt as { kind: string }).kind, typeof (stuckAfter.fencingReceipt as { retiredAt?: string }).retiredAt],
+      [null, 'FENCING_RECEIPT', 'string'],
+    );
   });
 
   // ── (5) ─────────────────────────────────────────────────────────────────────────────────────

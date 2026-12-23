@@ -111,6 +111,8 @@ export const apiCases = {
     'the four advisory-lock triggers record their locks',
     'a helper reached through an assignment or a condition is followed, and only defined functions are',
     'each entry records its function, level and WHEN condition',
+    '--show prints the transition tables and the deferral each CREATE TRIGGER declares',
+    '--show ends quietly when the reader closes the pipe',
     'task-list writes are absent from the live acceptance-trigger inventory',
     'every excluded source still exists and every class is still used',
   ],

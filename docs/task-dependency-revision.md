@@ -1,24 +1,39 @@
-# dependency revision：把 dispatch 版本边界从 `task.updated_at` 挪走
+# HISTORY — dependency revision：把 dispatch 版本边界从 `task.updated_at` 挪走
+
+> **HISTORY. This whole document is a record, not a description of the live schema.** Migration 0132
+> added `task_dependency_revision` (a table, four triggers, five functions) as the version a
+> Coordinator dispatch decision locked. Its only reader was deleted with the coordinator loop in
+> `6418a1e5` (2026-08-23), and migration **2341** (`2341_retire_task_dependency_revision`) dropped
+> the table, its triggers and its functions. Nothing in the database or the application has a
+> revision row any more.
+>
+> What 0132 did that still holds: the 0122 touch (`task_dependency_dispatch_touch`) is gone, so an
+> edge write writes no `task` row and takes no Session lock (its statement triggers advance only
+> `task_dispatch_epoch`, 0137); and `session_dispatch_dependency_check` refuses at COMMIT a session
+> that starts work on a task whose prerequisites are not all DONE. Both are proven by
+> `src/apiserver/src/deadlock/dispatch-dependency-check.pg.spec.ts`
+> (`scripts/deadlock-barrier.sh dispatch-dependency-check`). The lock order without rank 70's
+> revision is `src/apiserver/src/common/lock-order.ts`.
 
 `docs/postgres-lock-order.md` §4 把 `task_dependency_dispatch_touch` 记成"**保留**，已标注替换路径"。
 本文件是那条替换路径的交付：migration **0132**。
 
 | | |
 |---|---|
-| migration | `src/apiserver/prisma/migrations/0132_task_dependency_revision/migration.sql` |
-| 锁序里的位置（秩 70） | `src/apiserver/src/common/lock-order.ts` |
+| migration | `src/apiserver/prisma/migrations/0132_task_dependency_revision/migration.sql`; dropped by `2341_retire_task_dependency_revision` |
+| 锁序里的位置（秩 70） | `src/apiserver/src/common/lock-order.ts` (rank 70 is `task_dispatch_epoch` alone since 2341) |
 | ~~dispatch 侧：秩 70 取锁~~ | ~~`src/apiserver/src/projects/project-authorization.service.ts`~~ **已删除（`6418a1e5`，见 §3）** |
 | ~~dispatch 侧：秩 10 预锁（I4）~~ | ~~`src/apiserver/src/projects/project-task-dispatcher.service.ts`~~ **已删除（`6418a1e5`，见 §3）** |
-| 真实 PG 回归（两种提交顺序、批量、回滚） | `src/apiserver/src/deadlock/dependency-revision.pg.spec.ts` |
-| 回归夹具 + **可执行的回滚 SQL**（`ROLLBACK_0132`） | `src/apiserver/src/deadlock/dependency-revision-fixture.ts` |
+| ~~真实 PG 回归（两种提交顺序、批量、回滚）~~ | ~~`src/apiserver/src/deadlock/dependency-revision.pg.spec.ts`~~ **Retired by 2341**; what still holds is `dispatch-dependency-check.pg.spec.ts` |
+| ~~回归夹具 + 可执行的回滚 SQL（`ROLLBACK_0132`）~~ | ~~`src/apiserver/src/deadlock/dependency-revision-fixture.ts`~~ **Retired by 2341** (now `dispatch-dependency-check-fixture.ts`, without the rollback) |
 | 基线要用的历史 touch 触发器 | `src/apiserver/src/deadlock/pre-0132-dispatch-touch.ts` |
 
 ```
-scripts/deadlock-barrier.sh dependency-revision   # 只跑本文件的回归
-scripts/deadlock-barrier.sh all                   # 两条基线 + 锁序回归 + 本回归 + 0130 事件域回归
+scripts/deadlock-barrier.sh dispatch-dependency-check   # what 0132 left in force (was: dependency-revision)
+scripts/deadlock-barrier.sh all                         # 两条基线 + 锁序回归 + 本回归 + 0130 事件域回归
 ```
 
-## 1. 被替换的是什么
+## 1. (HISTORY) 被替换的是什么
 
 0122 的注释说 touch 给决策"一行可锁、可比版本的东西"。**可比版本从来没被读过**——仓库里没有任何一处
 把 `task.updated_at` 当 dispatch 版本比较。真正起作用的一直是那把**行锁**：
@@ -40,7 +55,7 @@ Session 之后。**空边集**也因此可锁——边集为空时没有边行�
    会做一次 `to_jsonb(NEW) - […] IS DISTINCT FROM …` 比较，结论是不发事件——白跑）。
 3. `updated_at` 是用户可见的时钟，加一条依赖会把任务顶到"最近更新"的最前面。
 
-## 2. 换成什么
+## 2. (HISTORY) 换成什么
 
 ```sql
 CREATE TABLE "task_dependency_revision" (
@@ -71,12 +86,13 @@ UPDATE "task_dependency_revision" r SET "revision" = r."revision" + 1
 * **级联也算**：删掉一个**前置** Task 会级联删掉指向它的边，那些 dependent 的前置集合确实变了，
   语句级 DELETE 触发器把它们一起推进。
 
-## 3. dispatch 侧：读/锁 + 提交边界复查
+## 3. (HISTORY) dispatch 侧：读/锁 + 提交边界复查
 
 > **本节描述的 dispatch 侧两半今天都已删除**（`6418a1e5`，2026-08-23，随 coordinator 控制环一起：
-> `ProjectAuthorizationService` 与 `ProjectTaskDispatcherService`）。它们留在这里，是因为 0132 装进
-> **数据库**的那一半还在——表、三个推进触发器、提交边界 `session_dispatch_dependency_check`——而下面是
-> 那次 migration 的记录。今天 `src/apiserver/src` 里没有一处读 `task_dependency_revision`。
+> `ProjectAuthorizationService` 与 `ProjectTaskDispatcherService`）。HISTORY: the half 0132 put in the
+> **database** outlived them until 2341 — the table, its seed trigger and its three advance triggers were dropped by
+> `2341_retire_task_dependency_revision`; only the commit-time check `session_dispatch_dependency_check`
+> is still installed. What follows is the record of that migration.
 
 ~~`ProjectAuthorizationService.authorizeInTransaction`~~（当时的 fencing transaction，已随控制环删除）
 在锁完前置 Task 之后加一条：
@@ -111,8 +127,9 @@ writer    持有 user(10)      →  等 revision(70)  （边写之后的推进�
 
 **这条语句今天不存在了**（**已删除：`6418a1e5`**）：`ProjectTaskDispatcherService` 与产生上面那个
 `40P01` 的 `ProjectAuthorizationService` 一起随控制环删除，所以 I4 在应用侧的两半都没有现役实现。
-回归保留，因为它测的是 0132 装进数据库的那套边界（表、推进触发器、`session_dispatch_dependency_check`），
-不是今天谁会发出的语句——夹具与 migration 的文本由 spec 直接钉住，历史不会漂。
+HISTORY: that regression (`deadlock/dependency-revision.pg.spec.ts`) was kept while the table and its advance
+triggers were installed, and 2341 retired it with them. Its successor, `deadlock/dispatch-dependency-check.pg.spec.ts`,
+keeps only what is still in the database: `session_dispatch_dependency_check` and an edge write that leaves the Task alone.
 
 它还有一个副作用值得写下来：`FOR KEY SHARE` 与 `FOR UPDATE` 冲突，所以**一次派发和本 owner 的任何边
 写入现在完全串行**。这意味着今天所有边写入方（它们全都拿 owner mutex）与派发之间，秩 10 就已经是一道
@@ -123,7 +140,7 @@ mutex、也不要求派发恰好会插一行外键指向 `user` 的 Session。�
 Session INSERT 在 revision 之后发生，但它触发的 `session_project_capacity_serialize`（project，秩 40）
 与 `session_dispatch_authority_guard`（task，秩 50）要的都是本事务**已经持有**的行，不新增等待边。
 
-### 提交边界那一半：`session_dispatch_dependency_check`
+### 提交边界那一半：`session_dispatch_dependency_check` (the check is still live; the revision it backed up is HISTORY)
 
 ```sql
 CREATE CONSTRAINT TRIGGER "session_dispatch_dependency_check"
@@ -131,15 +148,15 @@ CREATE CONSTRAINT TRIGGER "session_dispatch_dependency_check"
 ```
 
 COMMIT 时重读该 Session（**不信 `NEW`**——延迟约束触发器在 COMMIT 才跑，拿到的却是事件当时的行），
-若它是 `dispatch_origin = 'PROJECT_COORDINATOR'` 且其 Task 还有未完成前置，就 `RAISE EXCEPTION
-DISPATCH_DEPENDENCY_CHANGED`，整个 dispatch（action、Session、状态写）一起回滚，交给 reconciler 重试。
+若它开始任务工作（`starts_task_work` 且 `task_id` 非空）且该 Task 还有某个前置的 supersession 尾部任务不是
+`DONE`，就 `RAISE EXCEPTION DISPATCH_DEPENDENCY_CHANGED`，插入该 Session 的事务整笔回滚。这是 0200 起的函数体，
+不再看 `dispatch_origin`。
 
-它不是装饰，它是**滚动升级期间的那张网**：新副本靠 revision 行锁互斥，旧副本不知道要取它——这条检查是
-两个版本都绕不过去的。谓词与授权适配器计数的那条完全同形（同 owner、只有 `DONE` 算满足），并且只对
-Coordinator 派发生效：用户手动"开始执行"一个前置未完成的任务是合法的，`dependenciesReady` 是准入事实
-不是数据规则。
+它不是装饰，它是**滚动升级期间的那张网**（HISTORY: the 0132 rollout）：新副本靠 revision 行锁互斥，旧副本不知道要取它——这条检查是
+两个版本都绕不过去的。HISTORY: 0132 的谓词与授权适配器计数的那条同形，且只对 Coordinator 派发生效；
+0200 之后手动、即时、定时、sweep 与批量开始的 session 都受同一条检查。
 
-## 4. 连带去掉的东西
+## 4. (HISTORY) 连带去掉的东西
 
 | 位置 | 之前 | 现在 |
 |---|---|---|
@@ -151,21 +168,21 @@ Coordinator 派发生效：用户手动"开始执行"一个前置未完成的任
 这不是顺手清理：`FOR KEY SHARE` 与 runner 持有 Session 的 `FOR UPDATE` 冲突，所以旧的预锁会让一次改依赖
 去等一个**无关的正在跑的 run**。这正是任务说的"扩大 Task/creator_session FK 锁域"。
 
-## 5. 上线、回滚、混版
+## 5. (HISTORY) 上线、回滚、混版
 
-**滚动升级（新 schema + 新旧副本混跑）**
+**滚动升级（新 schema + 新旧副本混跑）** (HISTORY: the 0132 rollout)
 
 * 新副本：取 revision 行，互斥成立。
 * 旧副本：不取，但它的 dispatch 在 COMMIT 撞上 `session_dispatch_dependency_check`——要么本来就对，
   要么整笔回滚由 reconciler 重试。**不会静默错误 dispatch**，这一条有专门用例覆盖
   （`an old replica that skips the revision is refused at COMMIT`）。
-* 旧副本建的 Task 照样有 revision 行（seed 触发器在数据库里）。
+* 旧副本建的 Task 照样有 revision 行（the seed trigger was in the database until 2341）。
 
 **新代码 + 旧 schema（先发代码后跑 migration）**：新代码会查一张不存在的表 → dispatch 直接报错、
 不 dispatch。所以顺序必须是**先 migration 后代码**，与本仓库既有的部署顺序（apiserver 启动时跑
 migration）一致。
 
-**回滚**：`ROLLBACK_0132`（`dependency-revision-fixture.ts`，回归里真的执行过一遍）。它**先装回 touch
+**回滚**（HISTORY: `ROLLBACK_0132` was retired with its fixture by 2341）：`ROLLBACK_0132`（`dependency-revision-fixture.ts`，回归里真的执行过一遍）。它**先装回 touch
 再删 revision**——回程上边界必须每一刻都存在，否则回滚窗口里的 dispatch 会一条边界都没有。
 没有需要撤销的数据：`task_dependency_revision` 全表丢弃，`task.updated_at` 只多了一些历史抖动。
 
@@ -176,9 +193,13 @@ migration）一致。
 升级期间原先还要盯 `project_action` 里被回滚后卡住不动的 `DISPATCH_TASK` 认领。那张表随控制环
 （6418a1e5）失去了写入方，已在迁移 0272 删除，现在只看上面的 `DISPATCH_DEPENDENCY_CHANGED`。
 
-## 6. 验证
+## 6. (HISTORY) 验证
 
-`scripts/deadlock-barrier.sh dependency-revision`，9 个用例：
+HISTORY: until 2341, `scripts/deadlock-barrier.sh dependency-revision`, 9 个用例. Since 2341 the target is
+`dispatch-dependency-check`, with four cases: the touch is gone and the commit-time check is deferred; an
+edge write (insert, update, delete) leaves its Task's `xmin` and `updated_at` alone; a start whose
+prerequisites changed after it read them is refused at COMMIT; ready work commits and a manual start is
+held to the same rule. The nine cases were：
 
 * schema 事实：touch 不在了、三个推进触发器都是语句级带 transition table、提交边界检查是 DEFERRED、
   **没有一个 Task 缺 revision 行**、夹具声称在重放的两个源文件仍含它们那一半；
