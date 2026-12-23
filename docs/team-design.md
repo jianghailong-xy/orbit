@@ -15,7 +15,7 @@ only its own person until they open it (§6.1). No question in §10 is open.
 ## 1. Where Orbit stands today
 
 Orbit is a multi-user server made of single-person accounts. Every row that matters carries an `ownerId` that points
-at one `User`. Isolation rests on that column: 142 of the 242 models carry it (60 with a foreign key to `user`),
+at one `User`. Isolation rests on that column: 142 of the 241 models carry it (60 with a foreign key to `user`),
 596 handler parameters take `@CurrentUser()` and read its `userId` as "the owner", and
 `auth/tenant-isolation-census.spec.ts` fails any route that a second account can reach.
 

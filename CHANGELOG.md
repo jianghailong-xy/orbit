@@ -19,6 +19,10 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Added
 
+- The Feishu and Lark bot takes images, files, voice messages, videos and rich text, in direct messages and in group
+  @mentions, up to 25 MB a file; before, it answered that only text was supported. **Upgrade impact:** an app connected
+  earlier needs the `im:message:readonly` permission added in its developer console and a new version published; until
+  then text keeps working and the bot answers a file with what to add.
 - A public front page on the hosted service (web): a signed-out visitor to `orbitd.io/` now sees what Orbit is
   (every machine, many agents, one project, Orbit Cloud, and the requests that reach a person) instead of the sign-in
   page, with links to sign in, the downloads, the help center and the source. A server you run yourself is unchanged:

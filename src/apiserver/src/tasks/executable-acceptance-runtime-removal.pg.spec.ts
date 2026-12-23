@@ -765,7 +765,8 @@ suite('(q) the core tables keep every trigger that predates this project', async
   // Scheduled page chat or not, and writes nothing.
   // `session` 30 since 2304 added `session_pi_runner_acquisition_guard`, which does for PI what 0426's and 2227's do
   // for Cursor CLI and Grok Build and writes no other relation either.
-  assert.deepEqual(counts, { run_event: 1, session: 30, task: 37 });
+  // `task` 36 since 2341 dropped 0132's `task_dependency_revision_seed` with the revision table nothing read.
+  assert.deepEqual(counts, { run_event: 1, session: 30, task: 36 });
 
   // And every one that went is named, so a reader can tell a removal from an accident.
   for (const trigger of [
@@ -774,6 +775,7 @@ suite('(q) the core tables keep every trigger that predates this project', async
     'task_judgment_verifier_terminal_guard',             // 0228
     'task_open_verification_request_carrier_guard',      // 0228
     'task_dispatch_authority_derive',                    // 0329
+    'task_dependency_revision_seed',                     // 2341
   ]) {
     const gone = await client.query(
       `SELECT 1 FROM pg_trigger WHERE NOT tgisinternal AND tgname = $1`, [trigger]);
