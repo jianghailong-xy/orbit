@@ -24,6 +24,11 @@
   outline: none;
 }
 
+/* The decided light text-3 (docs/mocks/ui-spec/F1-colour.md): small grey text reads at 4.5:1 or better. */
+:root:not([data-theme='dark']) .home-page {
+  --text-3: #6d7178;
+}
+
 :root[data-theme='dark'] .home-page {
   --home-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 60px -20px rgba(0, 0, 0, 0.6);
 }
