@@ -3157,6 +3157,74 @@ docker compose up -d --wait --no-deps --force-recreate apiserver
 docker compose up -d --wait --no-deps --force-recreate docker-channel
 ```
 
+### Stored progress pings after an upgrade
+
+Progress pings have not been stored in `run_event` since 2026-09-18. The ones stored before then are deleted by a
+background sweep in the apiserver (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). An upgrade needs no step of
+its own: the control plane applies migration `2377_run_event_ping_sweep` on start, which creates the sweep's one-row
+state table and reads and writes no row of `run_event`. About one minute after the apiserver starts (`tickMs` is
+60 000), the process that holds the singleton lock begins deleting those old ping rows, once.
+
+**Who has anything to delete.** An install that ran a release from before 2026-09-18 still holds the pings that
+release stored. A newer install finishes in one quick pass: the sweep still walks the heap, finds nothing to delete,
+and records that it is done. After a completed sweep, `scripts/pg-run-event-pings.sh` can still report `noise_rows`
+larger than `sessions_ending_on_a_ping`: each session's highest-seq row stays if it is a ping, a ping that was locked
+when its page was passed stays, a ping kept as the highest-seq row stays even if that session later stores more
+events (the table is walked once), and a `system` row whose payload is not a JSON object is left.
+
+If you upgrade straight from a release of 2026-08-02 to 2026-09-18, let running OpenCode turns finish first. Those
+releases stored OpenCode's bare `step_start`, which the re-delivery guard reads; the sweep deletes it once the
+session has a later row, and an unanswered turn handed out again after that gets the original message instead of the
+continuation.
+
+**What it costs.** The sweep holds the WAL of its own batches to about 250 MB an hour, so the archive and any replica
+see that much from the sweep itself. That pace is `walBytesPerHour` 250 000 000 in `run-event-ping-sweep.ts`
+(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.5 hours: that
+duration is from the rehearsal at this pace, which deleted 680,880 rows an hour. The autovacuum that follows the
+deletes (heap pruning, and the entries leaving `run_event_pkey`, `run_event_session_id_seq_key` and
+`run_event_turn_id_idx`) writes about 0.70 to 0.91 byte for each byte the sweep writes, in bursts the pace does not
+control. Sweep and vacuum together write about 0.54 to 0.60 GB per million pings.
+
+**On disk.** The table file does not shrink. Postgres keeps the freed space and reuses it.
+
+**How to see progress.** The apiserver logs these lines (Nest prefixes them with `[RunEventPingSweep]`). `P`, `M`,
+`N`, `X` and the timestamp are filled in from the sweep's state:
+
+```text
+off (ORBIT_RUN_EVENT_PING_SWEEP=off): stored progress pings stay in run_event
+ORBIT_RUN_EVENT_PING_SWEEP="false" is none of on, off: the sweep is off
+off: stored progress pings stay in run_event
+on: not started yet; the process that runs the singleton sweeps starts it
+resuming at page P of M (N row(s) deleted, X MB of WAL so far)
+page P of M done: N row(s) deleted, X MB of WAL
+complete since TIMESTAMP: M page(s) scanned, N row(s) deleted, X MB of WAL
+failed, and the next try goes on from the saved page: ERROR
+```
+
+The off line names the container variable `ORBIT_RUN_EVENT_PING_SWEEP`. On the host you set
+`ORBIT_RUN_EVENT_PING_SWEEP_MODE` in `.env`. The first-start line is
+`on: not started yet; the process that runs the singleton sweeps starts it`. A progress line is written every five
+minutes while a pass is running.
+
+To count remaining pings, run the read-only measurement from this checkout (it talks to the `orbit-postgres`
+container by default):
+
+```bash
+scripts/pg-run-event-pings.sh
+```
+
+**How to turn it off.** Set `ORBIT_RUN_EVENT_PING_SWEEP_MODE=off` in `.env` and recreate the apiserver so Compose
+passes the new value:
+
+```bash
+docker compose up -d apiserver
+```
+
+`docker-compose.override.yml` ([Several apiservers](#several-apiservers)) is the other documented way to set an
+apiserver environment value. Turning the sweep off does not undo deletes already committed. Turning it back on
+resumes from the saved page. A value that is neither `on` nor `off` is read as off, and the apiserver logs the
+warning quoted above.
+
 ### The runner protocol switch
 
 `ORBIT_SESSION_RELEASE_V1` ([configuration](configuration.md)) is off by default. While it is off, runners report a

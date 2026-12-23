@@ -2,12 +2,15 @@ import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
 
 /**
- * `system` subtypes anything actually reads. The runner forwards every Claude Code / Codex
- * `system` message verbatim (claude.go), so the stream also carries per-token progress pings
- * (`thinking_tokens`, `status`, `task_progress`, …) that nothing renders — the macOS reducer
- * files them under "lifecycle noise — no transcript item", and web only ever looks for
- * `resumed`. `init`/`resumed` are the two with real consumers: runtimeInitSessionId reads the
- * runtime's own session id off them, and `resumed` clears the running background/sub-workspace sets.
+ * The two `system` subtypes a bare event is kept for. For a Claude Code `system` message, claude.go
+ * copies exactly its subtype, model and sessionId and drops the rest; it adds `compactMetadata` to
+ * a compaction boundary and a derived `enginePhase` to a compaction status, and sends
+ * task_started / task_progress on as the live-only `task_progress` event instead. So a runtime's
+ * progress reports (`thinking_tokens`, `status`, …) come out as bare pings that nothing renders,
+ * and those are dropped before they are stored (see `isNoiseSystemEvent`). Codex sends no
+ * `system` message: the runner builds Codex's `system` events itself. A bare `init` or `resumed`
+ * is still kept: runtimeInitSessionId reads the runtime's own session id off them, and `resumed`
+ * clears the running background/sub-workspace sets.
  */
 export const MEANINGFUL_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set(['init', 'resumed']);
 
@@ -20,14 +23,23 @@ export const MEANINGFUL_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set(['init', 
 export const PING_KEYS: ReadonlySet<string> = new Set(['model', 'subtype', 'sessionId']);
 
 /**
- * Is this a `system` event carrying nothing anyone could use? These are ~92% of all stored
- * run_events and three quarters of every transcript page, which both inflates the bytes a client
- * downloads on open and — because pages are capped by event *count* — starves the tail page of
- * real content (a 200-event page holds ~47 things the user could actually see).
+ * Is this a progress ping: a `system` event carrying nothing anyone could use? A runtime emits
+ * these repeatedly while it works (`thinking_tokens`, `status`, …), and the payload holds only
+ * `model` / `subtype` / `sessionId`, with a subtype other than `init` or `resumed`.
  *
- * They are still PERSISTED in full: run_event stays the complete archive of what the runtime
- * emitted. This predicate gates only what crosses the wire — the live broadcast and the two read
- * paths (see `notNoiseSql`, which must select exactly the complement of this function).
+ * A ping is not stored. The runner drops it at source (src/runner-go/link_events_kind.go: its fate
+ * is `linkDropped`, and it takes no seq), and the server drops it at ingest
+ * (runner-api.controller.ts: `const storable = durable.filter((e) => !isNoiseSystemEvent(e))`,
+ * since 2026-09-18). The same predicate gates the live broadcast, and `notNoiseSql`, which must
+ * select exactly the complement of this function, keeps the pings stored up to then (the newest
+ * at 2026-09-18 17:58:14Z) out of the paged and replayed reads.
+ *
+ * The rule for whoever adds an event producer: `run_event` holds durable events, and a ping is not
+ * one. A `system` event that carries only model / subtype / sessionId, with a subtype other than
+ * `init` or `resumed`, is a ping and is not stored through the runner's event ingest, so a `system`
+ * event that must be stored, or read back later, has to carry a key that says something. The
+ * coordinator context boundaries (`compact_boundary`, `compact_summary`, `context_compacted`) are
+ * the example: when one arrives bare, the runner adds `provider` to it so that it is stored.
  *
  * Keyed on the payload's SHAPE, not on a list of known-boring subtypes. Codex streams its
  * stderr as `system` events with no subtype at all (codex.go / codex_appserver.go) — "No
@@ -53,7 +65,7 @@ export function isNoiseSystemEvent(e: { type: string; payload?: unknown }): bool
 /**
  * The SQL complement of `isNoiseSystemEvent`, for the read paths that page/replay run_event.
  * Applied in the query rather than after it so a `tail=200` page comes back holding 200 events
- * the client can render — filtering in JS would return whatever survived out of 200 rows (~47)
+ * the client can render — filtering in JS would return whatever survived out of 200 rows
  * and make `hasMore` describe the wrong thing.
  *
  * `payload - 'model' - 'subtype' - 'sessionId' = '{}'` is the jsonb spelling of "holds nothing

@@ -134,7 +134,8 @@ func TestEnginePhaseCrossesOnlyForCompaction(t *testing.T) {
 	// The negative that matters, and the reason this is not just "forward `status`": the other
 	// phases fire on every single turn. Naming one would put a key outside the ping set on that
 	// event, which is exactly what lifts it out of the control plane's noise filter — and the
-	// filter exists because these are ~92% of all stored events.
+	// filter exists because these pings were ~92% of all stored events before ingest stopped
+	// storing them.
 	for _, phase := range []string{"requesting", "responding", "thinking", "tool-use"} {
 		emitOther, gotOther := collect()
 		handleMessage(statusFrame(map[string]interface{}{"status": phase}), emitOther, nil)

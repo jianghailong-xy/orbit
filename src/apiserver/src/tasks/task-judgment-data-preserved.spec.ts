@@ -4092,7 +4092,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2354_landing_candidate_queued_by',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
-      '2375_wiki_plan_job_maintenance_trigger'],
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2377 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
+      // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
+      '2377_run_event_ping_sweep'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

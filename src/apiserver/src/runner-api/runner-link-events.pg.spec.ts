@@ -33,6 +33,9 @@
  *   (9) An event at a seq the session holds another event at, over either door: answered as before, the row there left
  *       as it was, and the event logged as an error and counted (run-event-seq-conflicts.ts). The same event sent again
  *       is neither.
+ *  (10) An OpenCode turn whose runner reported its first step, and nothing after it, is handed out again as a
+ *       continuation and not as the message: what the runner sent for it is the runner's own fixture. One row says the
+ *       turn started, and the bare progress pings beside it are stored as nothing.
  *
  * Every state is read on a second connection, never through the answer that wrote it.
  *
@@ -45,7 +48,7 @@
  */
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -807,5 +810,52 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
     assert.deepEqual((await viaHttpsBatch(s.sessionId, [tick(5, 5)])).body, { ok: true });
     assert.deepEqual(runEventSeqConflictsSnapshot(), { https: 2, link: 2 });
     assert.equal(errors.length, 2);
+  });
+
+  await t.test('(10) an OpenCode turn that has started and said nothing yet is resumed when its lease runs out, not replayed, and its pings stay unstored', async () => {
+    const message = 'deploy it';
+    /** What the runner sends once OpenCode has started the turn's first step, as its own code puts it on the link. */
+    const started = (JSON.parse(
+      readFileSync(path.resolve(__dirname, '../../../runner-go/testdata/opencode-turn-start.json'), 'utf8'),
+    ) as { events: Array<{ type: string; payload: Record<string, unknown> }> }).events;
+    assert.equal(started[0]?.type, RunEventType.USER, 'the fixture: the turn opens with the message');
+
+    /** Sends `events` for a turn over the link, runs its lease out, and returns what the next inbox fetch is handed. */
+    async function redelivered(events: Array<{ type: string; payload: unknown }>) {
+      const s = await liveSession(message);
+      const { rows: [{ generation }] } = await sql.query<{ generation: string }>(
+        `UPDATE "session" SET provider = 'opencode' WHERE id = $1 RETURNING inbox_lease_generation AS generation`,
+        [s.sessionId],
+      );
+      const answer = await viaLinkBatch(s.sessionId, events.map((e, i) => ev(i + 1, e.type, e.payload, s.turnId)));
+      assert.deepEqual(answer.body, { ok: true, durableSeq: events.length, rejected: [] });
+      await sql.query(
+        `UPDATE "conversation_turn" SET lease_generation = $2, lease_deadline_at = now() - interval '1 second' WHERE id = $1`,
+        [s.turnId, generation],
+      );
+      const handed = await send(door.linkPort, 'GET', `/api/runner/sessions/${s.sessionId}/inbox?leaseGeneration=${generation}`, viaLink());
+      assert.equal(handed.status, 200, JSON.stringify(handed.body));
+      assert.equal(handed.body?.kind, 'message', 'the turn is handed out again');
+      const systemRows = (await storedRows(s.sessionId)).filter((r) => r.type === RunEventType.SYSTEM).map((r) => r.payload);
+      return { turn: handed.body as { content: string; runtimeStarted?: boolean }, systemRows };
+    }
+
+    const resumed = await redelivered([...started, { type: RunEventType.SYSTEM, payload: { subtype: 'status', model: null, sessionId: 'ses_1' } }]);
+    assert.match(
+      resumed.turn.content,
+      /^\[Orbit\] The last message you were working on was interrupted/,
+      'a turn that has started is resumed with the continuation, never handed out as the message again',
+    );
+    assert.equal(resumed.turn.runtimeStarted, true, 'and the runner is told that its start is already recorded');
+    assert.deepEqual(resumed.systemRows.map((p) => p.subtype), ['step_start'], 'one row says it started; the ping is stored as nothing');
+
+    // A turn that never started is handed out as it was: nothing of it ran. So is one whose step report came bare, as
+    // OpenCode's later steps do: a ping, stored as nothing.
+    for (const events of [[started[0]], [started[0], { type: RunEventType.SYSTEM, payload: { subtype: 'step_start', sessionId: 'ses_1' } }]]) {
+      const replayed = await redelivered(events);
+      assert.equal(replayed.turn.content, message);
+      assert.equal(replayed.turn.runtimeStarted, undefined);
+      assert.deepEqual(replayed.systemRows, []);
+    }
   });
 });

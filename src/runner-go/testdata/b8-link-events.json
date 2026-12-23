@@ -129,13 +129,23 @@
       "noise": false
     },
     {
-      "name": "opencode step start",
+      "name": "opencode step start, bare: a later step of a turn",
       "type": "system",
       "payload": {
         "subtype": "step_start",
         "sessionId": "sess-1"
       },
       "noise": true
+    },
+    {
+      "name": "opencode step start naming its provider: the start of a turn",
+      "type": "system",
+      "payload": {
+        "subtype": "step_start",
+        "sessionId": "sess-1",
+        "provider": "opencode"
+      },
+      "noise": false
     },
     {
       "name": "claude compaction boundary with its metadata",

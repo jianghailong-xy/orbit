@@ -2016,6 +2016,9 @@ type RunInboxResponse struct {
 	// fetch appends a block saying so after the words (external_sender.go), so the agent does not
 	// take them as the account owner's. Nil for every other turn and from an older control plane.
 	ExternalSender *ExternalSender `json:"externalSender,omitempty"`
+	// RuntimeStarted: this message turn is handed out again and the control plane already holds an event saying its
+	// runtime started, so Content is a continuation. Absent from an older control plane.
+	RuntimeStarted bool `json:"runtimeStarted,omitempty"`
 	// Env is the process environment to re-spawn the engine with, sent only on a `reload` that
 	// moved the session to another provider on the same runtime (a second account with the same
 	// vendor, say). It REPLACES job.Agent.Env, so the previous provider's variables go with it —
