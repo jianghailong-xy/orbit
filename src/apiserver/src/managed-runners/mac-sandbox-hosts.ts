@@ -135,7 +135,10 @@ export class MacHosts {
         const sandboxId = sandboxOfMacMachine(name);
         if (host === null || sandboxId === null) return null;
         const silent = this.silent.get(host);
-        if (silent && this.now().getTime() - silent.asked < SILENT_RETRY_MS) throw new MacChannelUnreachable(`the Mac ${host} is not answering`);
+        if (silent && this.now().getTime() - silent.asked < SILENT_RETRY_MS) {
+          if (silent.asked - silent.since >= MAC_LOST_AFTER_MS) return null;
+          throw new MacChannelUnreachable(`the Mac ${host} is not answering`);
+        }
         let machine: MacMachine | null;
         try {
           machine = await this.channel(host).machine(name);
