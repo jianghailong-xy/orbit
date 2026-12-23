@@ -5944,6 +5944,7 @@ export const messages: Messages = {
   "sessions.folderCollapse": [["text","收起 "],["arg","name"]],
   "sessions.folderExpand": [["text","展开 "],["arg","name"]],
   "sessions.approvalBatchWaitsOutside": [["plural","count",{"one":[["arg","count"],["text"," 个任务等待批次外的任务"]],"other":[["arg","count"],["text"," 个任务等待批次外的任务"]]}]],
+  "sessions.repliedToHeading": [["text","回复"]],
   "projects.title": [["text","项目"]],
   "projects.checkoutFiles": [["plural","count",{"one":[["arg","count"],["text"," 个文件"]],"other":[["arg","count"],["text"," 个文件"]]}]],
   "projects.checkoutUncommittedFiles": [["plural","count",{"one":[["arg","count"],["text"," 个未提交的文件"]],"other":[["arg","count"],["text"," 个未提交的文件"]]}]],

@@ -3028,5 +3028,6 @@
   "folderShowAll": "Show all {count}",
   "folderCollapse": "Collapse {name}",
   "folderExpand": "Expand {name}",
-  "approvalBatchWaitsOutside": "{count, plural, one {# waits on a task outside this batch} other {# wait on tasks outside this batch}}"
+  "approvalBatchWaitsOutside": "{count, plural, one {# waits on a task outside this batch} other {# wait on tasks outside this batch}}",
+  "repliedToHeading": "Replying to"
 }

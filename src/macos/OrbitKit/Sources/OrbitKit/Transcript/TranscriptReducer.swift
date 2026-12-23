@@ -1994,6 +1994,8 @@ public struct TranscriptReducer: Sendable, Codable {
         // And when somebody outside Orbit sent it — a Feishu group's member (`externalSender`,
         // `ExternalSender.parse`), by the same rule.
         let externalSender = ExternalSender.parse(ev.payload["externalSender"])
+        // And the message a Feishu reply was made to (`repliedTo`, `RepliedTo.parse`), by the same rule.
+        let repliedTo = RepliedTo.parse(ev.payload["repliedTo"])
         // And that Orbit wrote it (`authoredByOrbit`, apiserver runner-api ingest, by the turn's key):
         // a turn no card or line of its own knows is then Orbit's line, never the reader's bubble.
         let echoedByOrbit = ev.payload["authoredByOrbit"] == .bool(true)
@@ -2101,6 +2103,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.startedCard = startedCard
                 b.sessionMessage = sessionMessage
                 b.externalSender = externalSender
+                b.repliedTo = repliedTo
                 b.sessionReplies = sessionReplies
                 b.reviewRequest = reviewRequest
                 b.reviewReturn = reviewReturn
@@ -2155,7 +2158,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 coordinatorDelivery: coordinatorDelivery, taskStart: taskStart,
                                 startedCard: startedCard,
                                 sessionMessage: sessionMessage,
-                                externalSender: externalSender,
+                                externalSender: externalSender, repliedTo: repliedTo,
                                 sessionReplies: sessionReplies,
                                 authoredByOrbit: echoedByOrbit || acceptedHead?.authoredByOrbit == true,
                                 reviewRequest: reviewRequest,
@@ -2174,7 +2177,8 @@ public struct TranscriptReducer: Sendable, Codable {
                                     attachments: atts.isEmpty ? placeholder.attachments : atts, ts: bubble.ts,
                                     clientTurnId: bubble.clientTurnId, turnId: bubble.turnId, pending: false,
                                     note: bubble.note, steer: true, delivery: bubble.delivery,
-                                    withdrawable: bubble.withdrawable, translation: bubble.translation)
+                                    withdrawable: bubble.withdrawable, repliedTo: bubble.repliedTo,
+                                    translation: bubble.translation)
                 if ev.seq > 0 { bubble.seq = ev.seq }
             }
             if let turnId = bubble.turnId { heldAt[turnId] = state.items.count }

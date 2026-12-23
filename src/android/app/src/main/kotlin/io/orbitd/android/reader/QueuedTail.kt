@@ -228,6 +228,8 @@ private fun echoPayload(row: JsonObject) = buildJsonObject {
     SteerDelivery.cardKeys.forEach { key -> row[key]?.takeIf { it != JsonNull }?.let { put(key, it) } }
     // Who outside Orbit sent it, which the listing carries beside the cards (turn-cards.ts): the accepted head says what its echo will.
     row["externalSender"]?.takeIf { it != JsonNull }?.let { put("externalSender", it) }
+    // And the message a Feishu reply was made to, quoted in its bubble ([repliedToOf]).
+    row["repliedTo"]?.takeIf { it != JsonNull }?.let { put("repliedTo", it) }
     // And a translated message's own words and state, as the runner's echo will carry them (Settings › Translation).
     row["translation"]?.takeIf { it != JsonNull }?.let { put("translation", it) }
     // The session's opening prompt, which the server never lets be withdrawn ([cancelHeldMessage]).
@@ -307,7 +309,7 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
                 val doors = LocalSessionConsole.current?.composer
                 UserTurnColumn {
                     QueuedAttachments(turn, open, hasFollowingText = turn.translation.original.isNotBlank())
-                    turn.translation.original.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
+                    turn.translation.original.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open, repliedToOf(turn.event.fields)) }
                     UserTranslationFoot(turn.translation, flipped = false, onFlip = {},
                         retry = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/retry") } },
                         sendAsWritten = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/send-as-written") } },
@@ -318,7 +320,8 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             else -> UserTurnColumn {
                 val queuedText = turn.event.fields.text("text")
                 QueuedAttachments(turn, open, hasFollowingText = !queuedText.isNullOrBlank())
-                queuedText?.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
+                val repliedTo = repliedToOf(turn.event.fields)
+                if (!queuedText.isNullOrBlank() || repliedTo != null) UserWordsBubble(queuedText.orEmpty(), null, open, repliedTo)
                 foot()
             }
         }

@@ -25,6 +25,7 @@ import { registerBotMessage } from './feishu-bot-message';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
 import { groupReason } from './feishu-group.service';
 import { resolveFeishuLocale } from './feishu-locale';
+import { alertWords, quoteOf } from './feishu-quoted-message';
 import { messageContentOf, type FeishuMessageFile } from './feishu-message-content';
 import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenRequest } from './feishu-open-limits';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
@@ -321,7 +322,7 @@ export class FeishuDirectService {
     // Only a chain this sender opened in this chat: never the owner's chains, nor an alert card.
     const threads = await this.prisma.feishuThread.findMany({
       where: { appId: app.appId, ownerId: app.ownerId, chatId: message.chatId, rootMessageId: { in: roots }, openAccessOpenId: openId },
-      select: { sessionId: true, rootMessageId: true },
+      select: { sessionId: true, rootMessageId: true, messageText: true },
     });
     // The chain's root before the message replied to, which may be the bot's own and have a row too.
     const thread = threads.find((t) => t.rootMessageId === message.rootId) ?? threads[0];
@@ -330,6 +331,8 @@ export class FeishuDirectService {
       return;
     }
     const { sessionId, rootMessageId } = thread;
+    const repliedTo = message.parentId ?? message.rootId;
+    const quotedMessage = threads.find((t) => t.rootMessageId === repliedTo && t.sessionId === sessionId)?.messageText;
     const sender: ExternalTurnSender = { source: 'FEISHU', id: openId, name: await this.userName(app, openId) };
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
@@ -338,6 +341,7 @@ export class FeishuDirectService {
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
         externalSender: sender,
+        ...(quotedMessage ? { quotedMessage } : {}),
         // Written with the turn, so a replay of this clientTurnId records nothing again. The chain is the one the slot
         // was held on, stamped as spoken in; no other chain is written for the session.
         onTurnWritten: async (tx, turn) => {
@@ -415,8 +419,10 @@ export class FeishuDirectService {
       // translated is refused (422 TRANSLATION_FAILED, answered below in the chat) and nothing is written.
       const langs = await translationLanguages(this.prisma, app.ownerId);
       const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
+      const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
+        ...(quotedMessage ? { quotedMessage } : {}),
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
@@ -456,6 +462,24 @@ export class FeishuDirectService {
       if (card?.sessionId) return card.sessionId;
     }
     return null;
+  }
+
+  /**
+   * The start of the message of session `sessionId` a reply was made to — in a thread, the one it was started on: an
+   * answer of the session, or an alert card's words. Null for a message that has none kept, such as a receipt.
+   */
+  private async quotedMessage(app: FeishuDirectApp, message: DirectMessage, sessionId: string): Promise<string | null> {
+    const id = message.parentId ?? message.rootId!;
+    const own = await this.prisma.feishuThread.findFirst({
+      where: { appId: app.appId, ownerId: app.ownerId, chatId: message.chatId, rootMessageId: id, sessionId, messageText: { not: null } },
+      select: { messageText: true },
+    });
+    if (own) return own.messageText;
+    const card = await this.prisma.feishuMessage.findFirst({
+      where: { appId: app.appId, ownerId: app.ownerId, messageId: id, sessionId },
+      select: { alert: true },
+    });
+    return quoteOf(alertWords(card?.alert));
   }
 
   /** A new message: a session in the default workspace, and the receipt (§7.3, 2). */

@@ -5944,6 +5944,7 @@ export const messages: Messages = {
   "sessions.folderCollapse": [["text","Collapse "],["arg","name"]],
   "sessions.folderExpand": [["text","Expand "],["arg","name"]],
   "sessions.approvalBatchWaitsOutside": [["plural","count",{"one":[["arg","count"],["text"," waits on a task outside this batch"]],"other":[["arg","count"],["text"," wait on tasks outside this batch"]]}]],
+  "sessions.repliedToHeading": [["text","Replying to"]],
   "projects.title": [["text","Projects"]],
   "projects.checkoutFiles": [["plural","count",{"one":[["arg","count"],["text"," file"]],"other":[["arg","count"],["text"," files"]]}]],
   "projects.checkoutUncommittedFiles": [["plural","count",{"one":[["arg","count"],["text"," uncommitted file"]],"other":[["arg","count"],["text"," uncommitted files"]]}]],

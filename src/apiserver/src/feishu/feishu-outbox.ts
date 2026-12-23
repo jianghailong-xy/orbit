@@ -170,7 +170,7 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
       });
       if (result.ok) {
         // Before the row is settled: if this fails the row is tried again, and Feishu names the same message for its uuid.
-        if (!group && result.messageId) await registerBotMessage(this.prisma, row, result.messageId);
+        if (!group && result.messageId) await registerBotMessage(this.prisma, row, result.messageId, row.text);
         await this.settle(row, 'SENT', { messageId: result.messageId });
         await this.rearm(row.appId);
         this.logger.log(`feishu app ${row.appId}: a reply of session ${row.sessionId} went back to its chain`);

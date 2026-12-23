@@ -3028,5 +3028,6 @@
   "folderShowAll": "显示全部 {count} 个",
   "folderCollapse": "收起 {name}",
   "folderExpand": "展开 {name}",
-  "approvalBatchWaitsOutside": "{count, plural, one {# 个任务等待批次外的任务} other {# 个任务等待批次外的任务}}"
+  "approvalBatchWaitsOutside": "{count, plural, one {# 个任务等待批次外的任务} other {# 个任务等待批次外的任务}}",
+  "repliedToHeading": "回复"
 }

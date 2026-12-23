@@ -3034,6 +3034,7 @@ object Sessions {
     const val folderCollapse = "sessions.folderCollapse"
     const val folderExpand = "sessions.folderExpand"
     const val approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
+    const val repliedToHeading = "sessions.repliedToHeading"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6157,9 +6158,10 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.folderCollapse"] = listOf(Node.Text("Collapse "), Node.Arg("name"))
     m["sessions.folderExpand"] = listOf(Node.Text("Expand "), Node.Arg("name"))
     m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" waits on a task outside this batch")), "other" to listOf(Node.Arg("count"), Node.Text(" wait on tasks outside this batch")))))
+    m["sessions.repliedToHeading"] = listOf(Node.Text("Replying to"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3030) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3031) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9314,9 +9316,10 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.folderCollapse"] = listOf(Node.Text("收起 "), Node.Arg("name"))
     m["sessions.folderExpand"] = listOf(Node.Text("展开 "), Node.Arg("name"))
     m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")))))
+    m["sessions.repliedToHeading"] = listOf(Node.Text("回复"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3030) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3031) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

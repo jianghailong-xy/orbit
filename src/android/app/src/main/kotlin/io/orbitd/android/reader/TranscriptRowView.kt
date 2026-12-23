@@ -420,7 +420,9 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             UserTurnColumn {
                 if (title != l10n.t(Sessions.lineYou)) UserTurnSender(title)
                 UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
-                if (words.isNotBlank()) UserWordsBubble(words, BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open)
+                val repliedTo = repliedToOf(shown.fields)
+                if (words.isNotBlank() || repliedTo != null) UserWordsBubble(words,
+                    BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open, repliedTo)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }

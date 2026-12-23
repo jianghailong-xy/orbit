@@ -5945,6 +5945,7 @@ export interface MessageParams {
   "sessions.folderCollapse": { name: string };
   "sessions.folderExpand": { name: string };
   "sessions.approvalBatchWaitsOutside": { count: number };
+  "sessions.repliedToHeading": undefined;
   "projects.title": undefined;
   "projects.checkoutFiles": { count: number };
   "projects.checkoutUncommittedFiles": { count: number };

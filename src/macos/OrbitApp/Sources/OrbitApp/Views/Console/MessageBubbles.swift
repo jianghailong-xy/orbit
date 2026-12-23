@@ -128,9 +128,11 @@ struct UserBubbleView: View {
                     attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
                 }
                 // The bubble is the person's words; the note delivery appended stays out of it.
-                if !bubble.text.isEmpty {
+                // A Feishu reply opens with the message it answers, which a reply of pictures alone has too.
+                if !bubble.text.isEmpty || bubble.repliedTo != nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        typedText(shown, showsCard: showsCard)
+                        if let quote = bubble.repliedTo { RepliedToQuoteView(text: RepliedTo.shown(quote)) }
+                        if !bubble.text.isEmpty { typedText(shown, showsCard: showsCard) }
                         if let english { BilingualEnglishView(english: english, agentLanguage: agentLanguage) }
                     }
                         // The English under the words fills what it is offered, divider and all; the
@@ -1041,3 +1043,27 @@ extension EnvironmentValues {
     }
 }
 #endif
+
+/// The message a Feishu reply answers, at the top of the reply's bubble (web `RepliedToQuote`): two lines, and a
+/// press shows the rest.
+private struct RepliedToQuoteView: View {
+    @Environment(\.l10n) private var l10n
+    let text: String
+    @State private var expanded = false
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(RepliedTo.heading(l10n)).font(.orbitMeta).foregroundStyle(.tertiary)
+                Text(text).font(.orbitLabel).foregroundStyle(.secondary)
+                    .lineLimit(expanded ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) { Rectangle().fill(.tint.opacity(0.35)).frame(width: 3) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

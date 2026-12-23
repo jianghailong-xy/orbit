@@ -3031,10 +3031,11 @@ extension OrbitL10n {
         public static let folderCollapse = "sessions.folderCollapse"
         public static let folderExpand = "sessions.folderExpand"
         public static let approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
+        public static let repliedToHeading = "sessions.repliedToHeading"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3030)
+        var m = [String: [Node]](minimumCapacity: 3031)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6190,10 +6191,11 @@ extension OrbitL10n {
         m["sessions.folderCollapse"] = [.text("Collapse "), .arg("name")]
         m["sessions.folderExpand"] = [.text("Expand "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" waits on a task outside this batch")], "other": [.arg("count"), .text(" wait on tasks outside this batch")]])]
+        m["sessions.repliedToHeading"] = [.text("Replying to")]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3030)
+        var m = [String: [Node]](minimumCapacity: 3031)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9349,5 +9351,6 @@ extension OrbitL10n {
         m["sessions.folderCollapse"] = [.text("收起 "), .arg("name")]
         m["sessions.folderExpand"] = [.text("展开 "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务等待批次外的任务")], "other": [.arg("count"), .text(" 个任务等待批次外的任务")]])]
+        m["sessions.repliedToHeading"] = [.text("回复")]
     }
 }
