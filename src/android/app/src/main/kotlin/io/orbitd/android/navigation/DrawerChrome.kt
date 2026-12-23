@@ -63,7 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
+import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.directory.QueuedDiskLow
+import io.orbitd.android.teams.AccountSwitchRow
+import io.orbitd.android.teams.TeamColorLine
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
@@ -272,17 +275,20 @@ fun DrawerPanel(header: @Composable () -> Unit, actions: @Composable () -> Unit,
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(bottom = 12.dp)) { header() }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to clear, 0.3f to surface))
             .padding(top = 16.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))) { actions() }
+        TeamColorLine(Modifier.align(Alignment.TopCenter))
     }
 }
 
 private val HEADER_HEIGHT = 66.dp
 
-/** iOS `drawerHeader`: the title and the search disc. */
+/** iOS `drawerHeader`: the account the app is in, its row the way to the others, and the search disc. The title until the accounts are read. */
 @Composable
-fun DrawerHeader(onSearch: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = DrawerMetrics.textLeading, end = DrawerMetrics.hInset, top = 14.dp, bottom = 8.dp),
+fun DrawerHeader(account: AccountSummary?, onSearch: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = if (account == null) DrawerMetrics.textLeading else DrawerMetrics.hInset,
+        end = DrawerMetrics.hInset, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Orbit", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        if (account == null) Text("Orbit", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        else AccountSwitchRow(account, Modifier.weight(1f).padding(end = 10.dp))
         DrawerDisc(R.drawable.ic_search, "Search sessions", raised = false, onClick = onSearch)
     }
 }

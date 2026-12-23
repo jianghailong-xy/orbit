@@ -115,6 +115,8 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.TeamAdminOnly
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -454,9 +456,9 @@ fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revisio
                  back: () -> Unit, openWorkspace: (String) -> Unit) {
     when {
         runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
-        record == "name" -> RunnerNamePage(api, runnerId, revision, back)
-        record?.startsWith("engine:") == true -> RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open)
-        else -> RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace)
+        record == "name" -> TeamAdminOnly { RunnerNamePage(api, runnerId, revision, back) }
+        record?.startsWith("engine:") == true -> TeamAdminOnly { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
+        else -> TeamAdminOnly { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
     }
 }
 
@@ -472,6 +474,7 @@ private fun RunnerGone(title: String) {
 @Composable
 private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
+    val manages = LocalAccounts.current.manages
     val resumed = rememberResumed()
     val now = rememberNow()
     val scope = rememberCoroutineScope()
@@ -649,7 +652,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
             }
             FormSection(RunnerCopy.WORKSPACES, workspaces.size.takeIf { it > 0 }?.toString(),
-                footer = if (workspaces.isEmpty()) null else MachineSetupCopy.RUNNER_WORKSPACES_TAP) {
+                footer = if (workspaces.isEmpty() || !manages) null else MachineSetupCopy.RUNNER_WORKSPACES_TAP) {
                 if (workspaces.isEmpty()) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner)), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.START_A_SESSION) }
@@ -663,7 +666,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
                 // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet, Start a
                 // session above is the way to its first.
-                if (workspaces.isNotEmpty()) {
+                if (workspaces.isNotEmpty() && manages) {
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(newWorkspaceRoute(id, hasWorkspace = true, Origin.LIST)) }
                         .padding(vertical = 10.dp).testTag("machine-new-workspace"),
