@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { type AccountRole, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { AddedRunnerView, RunnerTeamsAnswer, RunnerTeamView } from '@orbit/shared';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { roleCovers, teamRoleRefusal } from '../auth/team-role';
