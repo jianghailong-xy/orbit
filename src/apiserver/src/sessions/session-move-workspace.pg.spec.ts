@@ -1253,6 +1253,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       }, provider);
       if (provider !== 'codex') continue;
       // Moved to another workspace before its handoff is taken: the branch stays behind this time, and the flag says so.
+      // (Test 10's heartbeat left sleepy declaring move support alone.)
+      await db.runner.update({ where: { id: runners.sleepy }, data: { capabilities: [MOVE, HANDOFF] } });
       const on = await move(id, { workspaceId: pub(ws.nap) });
       assert.equal(on.status, 201, on.text);
       assert.deepEqual(await conversationOf(id), {
