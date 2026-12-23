@@ -42,7 +42,7 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
  *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
  *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3). A preview's owner reaching
- *                    it, signed in, is activity; a public visitor is not (docs/cloud-services-design.md §2.4)
+ *                    it, signed in, is activity; a public visitor is not (docs/cloud-services-design.md §4.1)
  *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
  *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
  *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list

@@ -1,6 +1,6 @@
 /**
  * Sandbox preview routes against a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty
- * (sandbox-preview.ts; docs/cloud-services-design.md §2.3, §2.4, §3.3, §4.1):
+ * (sandbox-preview.ts; docs/cloud-services-design.md §2.3, §3.3, §4.1):
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-preview.pg.spec.ts
  *
