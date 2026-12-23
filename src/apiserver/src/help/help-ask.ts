@@ -520,12 +520,12 @@ export function exchangesOf(messages: readonly HelpAskMessage[]): { question: st
 
 /** The admin's task, in their words: who is stuck, where the Ask is, and the conversation. */
 export function adminTaskDescription(input: {
-  asker: { name: string; email: string };
+  asker: { name: string; email: string | null };
   link: string;
   exchanges: { question: string; answer: string }[];
 }): string {
   const lines = [
-    `${input.asker.name} (${input.asker.email}) asked Orbit's help, is still stuck, and sent you the conversation.`,
+    `${input.asker.name}${input.asker.email ? ` (${input.asker.email})` : ''} asked Orbit's help, is still stuck, and sent you the conversation.`,
     '',
     `Ask: ${input.link} (it opens in ${input.asker.name}'s account)`,
   ];

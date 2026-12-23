@@ -49,9 +49,10 @@ export function idempotencyKey(row: { id: string; kind: string; userId: string; 
  */
 export async function enqueueWelcome(
   tx: Prisma.TransactionClient,
-  account: { id: string; email: string },
+  account: { id: string; email: string | null },
   createdById: string | null,
 ): Promise<void> {
+  if (!account.email) return;
   const settings = await readEmailSettings(tx);
   await tx.emailOutbox.create({
     data: {
@@ -241,7 +242,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     const admin = row.createdById
       ? await tx.user.findUnique({ where: { id: row.createdById }, select: { name: true, email: true } })
       : null;
-    const adminName = admin ? admin.name?.trim() || admin.email : 'An administrator';
+    const adminName = admin?.name?.trim() || admin?.email || 'An administrator';
     const signIn: WelcomeSignIn = !row.createdById
       ? { kind: 'GOOGLE_SIGNUP' }
       : user?.passwordHash
@@ -267,7 +268,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     });
     if (!invitation) return null;
     return renderSessionInviteEmail({
-      ownerName: ownerNameOf(invitation.session.owner),
+      ownerName: ownerNameOf({ name: invitation.session.owner.name, email: invitation.session.owner.email ?? '' }),
       sessionTitle: invitation.session.title,
       guestEmail: row.toAddress,
       origin: publicOrigin(),

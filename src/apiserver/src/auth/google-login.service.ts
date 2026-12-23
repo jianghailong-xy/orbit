@@ -220,7 +220,7 @@ function signupName(identity: VerifiedGoogleIdentity): string {
 /** An Orbit account a Google sign-in signs in as: what AuthService.completeLogin issues tokens for. */
 interface SignedInUser {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
 }
 

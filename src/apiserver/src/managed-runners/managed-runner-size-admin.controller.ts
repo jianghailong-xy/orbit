@@ -184,7 +184,7 @@ export class ManagedRunnerSizeAdminController {
   private async account(userId: string): Promise<string> {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
     if (!user) throw new NotFoundException('user not found');
-    return user.email;
+    return user.email ?? '';
   }
 }
 

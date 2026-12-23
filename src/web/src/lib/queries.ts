@@ -247,6 +247,7 @@ export interface UserPreferences {
 
 /** How an account signs in (docs/google-sign-in-design.md §6): a password, and the Google account linked. */
 export interface SignInMethods {
+  wechat?: boolean;
   password: boolean;
   google: { email: string } | null;
 }

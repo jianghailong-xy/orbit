@@ -116,7 +116,7 @@ export function ProfilePage() {
               </div>
             }
           />
-          <SettingsRow anchor={S.email.anchor} title={S.email.title} control={<span style={{ color: 'var(--text-2)' }}>{me.data?.email ?? '—'}</span>} />
+          <SettingsRow anchor={S.email.anchor} title={S.email.title} control={<span style={{ color: 'var(--text-2)' }}>{me.data?.email || '—'}</span>} />
         </SettingsCard>
       </SettingsSection>
 

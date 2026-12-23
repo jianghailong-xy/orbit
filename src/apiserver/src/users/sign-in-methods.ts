@@ -9,17 +9,19 @@ import { GOOGLE } from '../auth/sign-in-providers.service';
  */
 export interface AccountSignInMethods {
   password: boolean;
+  wechat?: boolean;
   google: { email: string } | null;
 }
 
 /** What a read of `user` selects so that `signInMethodsOf` can answer it. */
 export const SIGN_IN_METHODS_SELECT = {
   passwordHash: true,
-  identities: { where: { provider: GOOGLE }, select: { email: true } },
+  identities: { select: { provider: true, email: true } },
 } satisfies Prisma.UserSelect;
 
 /** An account read with SIGN_IN_METHODS_SELECT, answered as its sign-in methods. */
-export function signInMethodsOf(account: { passwordHash: string | null; identities: Array<{ email: string }> }): AccountSignInMethods {
-  const [google] = account.identities;
-  return { password: account.passwordHash !== null, google: google ? { email: google.email } : null };
+export function signInMethodsOf(account: { passwordHash: string | null; identities: Array<{ provider: string; email: string | null }> }): AccountSignInMethods {
+  const google = account.identities.find(i => i.provider === GOOGLE);
+  const wechat = account.identities.some(i => i.provider === 'wechat');
+  return { ...(wechat ? { wechat } : {}), password: account.passwordHash !== null, google: google?.email ? { email: google.email } : null };
 }

@@ -179,7 +179,7 @@ export class SessionGuestsService {
       guests: rows.map((r) => ({
         userId: r.userId,
         name: r.user.name,
-        email: r.user.email,
+        email: r.user.email ?? '',
         addedAt: r.addedAt.toISOString(),
         messagesToday: counted.get(r.userId) ?? 0,
         opened: r.openedAt !== null,
@@ -228,14 +228,15 @@ export class SessionGuestsService {
       where: { email: { equals: email.trim(), mode: 'insensitive' }, disabledAt: null },
       select: { id: true, email: true },
     });
-    if (!person) throw new NotFoundException(GUEST_NO_ACCOUNT);
+    const address = person?.email;
+    if (!person || !address) throw new NotFoundException(GUEST_NO_ACCOUNT);
     if (person.id === ownerId) throw new BadRequestException(GUEST_NOT_YOURSELF);
     await withTransactionRetry(this.prisma, async (tx) => {
       const added = await tx.$executeRaw`
         INSERT INTO "session_guest" ("id", "session_id", "owner_id", "user_id")
         VALUES (gen_random_uuid(), ${sessionId}::uuid, ${ownerId}::uuid, ${person.id}::uuid)
         ON CONFLICT ("session_id", "user_id") WHERE "removed_at" IS NULL DO NOTHING`;
-      if (added === 1) await enqueueSessionInvite(tx, { guestId: person.id, toAddress: person.email, sessionId, ownerId });
+      if (added === 1) await enqueueSessionInvite(tx, { guestId: person.id, toAddress: address, sessionId, ownerId });
     }, loggedRetry(this.logger, 'sessionGuests.invite'));
     return this.list(ownerId, sessionId);
   }

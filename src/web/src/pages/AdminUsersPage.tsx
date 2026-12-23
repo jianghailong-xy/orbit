@@ -163,6 +163,7 @@ function sortRows(rows: readonly AdminUser[], sort: ColumnSort, dir: SortDir): A
     .map(({ u }) => u);
 }
 
+const accountLabel = (u: AdminUser) => u.email || u.id;
 const nameOf = (u: AdminUser) => u.name.trim() || u.email.split('@')[0];
 
 /** The account: its photo (its initial while it has none), its name, a mark for you and for an administrator, and its email. */
@@ -184,9 +185,9 @@ function UserCell({ user, you }: { user: AdminUser; you: boolean }) {
           {you && <Badge tone="blue">You</Badge>}
           {user.role === 'ADMIN' && <Badge tone="gold">Admin</Badge>}
         </div>
-        <Tooltip content={user.email} truncatedOnly>
+        <Tooltip content={accountLabel(user)} truncatedOnly>
           <div className="admin-users-email">
-            {user.email}
+            {accountLabel(user)}
           </div>
         </Tooltip>
         {/* Where the Drive column does not fit, the account's Drive is a line of its own here. */}
@@ -234,7 +235,7 @@ function DriveCell({ user }: { user: AdminUser }) {
  */
 function SignInCell({ methods }: { methods?: SignInMethods }) {
   const { password, google } = methods ?? { password: true, google: null };
-  if (!password && !google) {
+  if (!password && !google && !methods?.wechat) {
     return (
       <Tooltip content="No password: the Google account of this email address is linked at its first Google sign-in" delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="admin-users-pending">
@@ -245,6 +246,8 @@ function SignInCell({ methods }: { methods?: SignInMethods }) {
   }
   return (
     <span className="admin-users-signin">
+      {methods?.wechat && 'WeChat'}
+      {methods?.wechat && (password || google) && ' · '}
       {password && 'Password'}
       {password && google && ' · '}
       {google && <Tooltip content={google.email} delay={TEXT_TOOLTIP_DELAY_MS}><span>Google</span></Tooltip>}
@@ -383,7 +386,7 @@ export function AdminUsersPage() {
   const askReset = async (u: AdminUser) => {
     let reset: CreateResult | undefined;
     const confirmed = await confirm({
-      title: `Reset ${u.email}'s password?`,
+      title: `Reset ${accountLabel(u)}'s password?`,
       description: 'A new one-time password is generated and shown once. Their current password stops working.',
       confirmText: RESET_PASSWORD,
       onConfirm: async () => {
@@ -415,7 +418,7 @@ export function AdminUsersPage() {
   /** Delete, once confirmed; a refusal (an account that still owns things) is said in the question. */
   const askDelete = (u: AdminUser) =>
     void confirm({
-      title: `Delete ${u.email}?`,
+      title: `Delete ${accountLabel(u)}?`,
       description:
         'This cannot be undone. It fails while the account owns runners, workspaces or tasks; disable it instead to keep them out.',
       confirmText: DELETE_USER,
@@ -433,7 +436,7 @@ export function AdminUsersPage() {
   /** Unlink, once confirmed: an account without a password is told it is left with no way in. */
   const askUnlink = (u: AdminUser) =>
     void confirm({
-      title: `Unlink Google from ${u.email}?`,
+      title: `Unlink Google from ${accountLabel(u)}?`,
       description: u.signInMethods?.password
         ? `Signing in with ${u.signInMethods.google?.email} stops working for this account. They can still sign in with their password, and connect Google again from their profile.`
         : `This account has no password: once ${u.signInMethods?.google?.email} is unlinked, nobody can sign in to it until you reset its password.`,
@@ -456,7 +459,7 @@ export function AdminUsersPage() {
    */
   const askDisable = (u: AdminUser) =>
     void confirm({
-      title: `Disable ${u.email}?`,
+      title: `Disable ${accountLabel(u)}?`,
       description:
         'They are signed out everywhere and cannot sign in. Their access tokens, runners and service tokens stop working until you enable the account again. Nothing they own is deleted.',
       confirmText: DISABLE_USER,
@@ -475,7 +478,7 @@ export function AdminUsersPage() {
    */
   const askRemoveFeishu = (u: AdminUser) =>
     void confirm({
-      title: `Remove the Feishu app of ${u.email}?`,
+      title: `Remove the Feishu app of ${accountLabel(u)}?`,
       description:
         'Orbit disconnects the Feishu app this account connected and forgets its App ID, App Secret and owner. The app itself stays in their Feishu developer console, and they can connect it again.',
       confirmText: REMOVE_FEISHU_APP,
@@ -494,7 +497,7 @@ export function AdminUsersPage() {
       invalidate();
       message.success('Welcome email queued', u.email);
     },
-    onError: (e: Error, u) => message.error(`Couldn't send the welcome email to ${u.email}`, e.message),
+    onError: (e: Error, u) => message.error(`Couldn't send the welcome email to ${accountLabel(u)}`, e.message),
   });
 
   /**
@@ -530,7 +533,7 @@ export function AdminUsersPage() {
         : { label: VIEW_AS, run: () => openViewAs(u), busy: false };
     const items: MenuItem[] = [
       ...(phone && own ? [{ key: 'own', label: own.label, onSelect: own.run }, { type: 'separator', key: 'own-end' }] as MenuItem[] : []),
-      { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
+      ...(u.email ? [{ key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) }] : []),
       { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
       ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
       ...(sandboxesOn ? [{ key: 'sandbox-usage', label: SANDBOX_USAGE, onSelect: () => setSandboxOf(u) }] : []),
@@ -582,7 +585,7 @@ export function AdminUsersPage() {
           items={items}
           tooltip={MORE_ACTIONS}
           trigger={
-            <Button size="small" variant="text" icon={<MoreOutlined />} aria-label={`${MORE_ACTIONS} for ${u.email}`} />
+            <Button size="small" variant="text" icon={<MoreOutlined />} aria-label={`${MORE_ACTIONS} for ${accountLabel(u)}`} />
           }
         />
       </div>
@@ -608,7 +611,7 @@ export function AdminUsersPage() {
             cell: (u: AdminUser) =>
               sandboxUsage.data ? (
                 <Tooltip content={`${coreHoursLine(sandboxHours.get(u.id) ?? 0)} in ${monthLabel(sandboxUsage.data.month)}`}>
-                  <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
+                  <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${accountLabel(u)}`} onClick={() => setSandboxOf(u)}>
                     {coreHoursNumber(sandboxHours.get(u.id) ?? 0)} core-h
                   </button>
                 </Tooltip>
@@ -625,7 +628,7 @@ export function AdminUsersPage() {
   const all = users.data ?? [];
   const wanted = query.trim().toLowerCase();
   const found = useMemo(
-    () => (wanted ? all.filter((u) => `${u.name}\n${u.email}`.toLowerCase().includes(wanted)) : all),
+    () => (wanted ? all.filter((u) => `${u.name}\n${accountLabel(u)}`.toLowerCase().includes(wanted)) : all),
     [all, wanted],
   );
   const sorted = sortBy && columns.find((c) => c.key === sortBy.key)?.sort;
@@ -753,7 +756,7 @@ export function AdminUsersPage() {
 
       <Dialog
         className="admin-user-dialog"
-        title={viewAs ? `View Orbit as ${viewAs.email}?` : VIEW_AS}
+        title={viewAs ? `View Orbit as ${accountLabel(viewAs)}?` : VIEW_AS}
         open={viewAs !== null}
         onClose={() => setViewAs(null)}
         footer={
@@ -788,7 +791,7 @@ export function AdminUsersPage() {
 
       <Dialog
         className="admin-user-dialog"
-        title={tokensOf ? `Access tokens — ${tokensOf.email}` : 'Access tokens'}
+        title={tokensOf ? `Access tokens — ${accountLabel(tokensOf)}` : 'Access tokens'}
         open={tokensOf !== null}
         onClose={() => setTokensOf(null)}
         width={1120}

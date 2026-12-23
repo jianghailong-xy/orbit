@@ -185,6 +185,7 @@ export class EmailSettingsService {
    * be tried before it is turned on), and answers what Resend said. Nothing is written.
    */
   async sendTest(adminEmail: string): Promise<TestEmailResult> {
+    if (!adminEmail) return { ok: false, to: '', status: null, error: 'Your account has no email address for a test message.' };
     const row = await readEmailSettings(this.prisma);
     if (!row?.resendApiKeyEnc) return { ok: false, to: adminEmail, status: null, error: 'Save a Resend API key first.' };
     if (!row.fromAddress) return { ok: false, to: adminEmail, status: null, error: 'Save a From address first.' };

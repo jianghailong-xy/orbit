@@ -125,7 +125,7 @@ test('Google account resolution on PostgreSQL: 0392, §5.2 row by row under both
       + (c.column_default === null ? '' : ` DEFAULT ${c.column_default}`));
     const shape = [
       'id uuid NOT NULL',
-      'email text NOT NULL',
+      'email text NULL',
       'name text NOT NULL',
       'password_hash text NULL',
       'created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP',

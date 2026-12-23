@@ -119,10 +119,10 @@ test('account closure and Sign in with Apple on PostgreSQL', { skip: !URL_, conc
         { table_name: 'user_identity', column_name: 'refresh_token_enc', udt_name: 'text', is_nullable: 'YES', column_default: null },
       ],
     );
-    // …and widened user_identity_provider_chk to admit 'apple' beside 'google', and nothing else.
+    // …and widened user_identity_provider_chk to admit 'apple' beside 'google'. Migration 2380 also admits 'wechat'.
     assert.deepEqual(
       await rows(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'user_identity_provider_chk'`),
-      [{ def: "CHECK ((provider = ANY (ARRAY['google'::text, 'apple'::text])))" }],
+      [{ def: "CHECK ((provider = ANY (ARRAY['google'::text, 'apple'::text, 'wechat'::text])))" }],
     );
   });
 

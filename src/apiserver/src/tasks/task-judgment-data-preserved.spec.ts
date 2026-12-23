@@ -4109,7 +4109,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2378_feishu_quoted_message',
       // 2379 admits WeChat in the OAuth flow provider check. It touches no task rows or triggers.
-      '2379_wechat_login_flow'],
+      '2379_wechat_login_flow',
+      // 2380 changes only user and user_identity to allow email-free WeChat accounts.
+      '2380_wechat_accounts'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

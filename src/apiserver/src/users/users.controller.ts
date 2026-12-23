@@ -51,12 +51,13 @@ const ME_SELECT = {
  *  fetches and caches it by — and null while the account has none. `signInMethods` says whether it
  *  has a password and which Google account it is linked to (docs/google-sign-in-design.md §6); the
  *  password hash it is read from is not answered. */
-function asMe<T extends { avatar?: { updatedAt: Date } | null; passwordHash: string | null; identities: Array<{ email: string }> }>(
+function asMe<T extends { email: string | null; avatar?: { updatedAt: Date } | null; passwordHash: string | null; identities: Array<{ provider: string; email: string | null }> }>(
   account: T,
 ) {
   const { avatar, passwordHash, identities, ...rest } = account;
   return {
     ...rest,
+    email: account.email ?? '',
     avatarUpdatedAt: avatar?.updatedAt ?? null,
     signInMethods: signInMethodsOf({ passwordHash, identities }),
     // Whether the server can translate at all (MeTranslation, @orbit/shared translation.ts): without its

@@ -83,8 +83,8 @@ export class AuthService {
    * issued. A refresh is not a sign-in and does not come through here. Every sign-in starts a new
    * login session (docs/push-login-session-design.md).
    */
-  async completeLogin(user: { id: string; email: string; name: string }) {
-    const issued = await this.tokenFor(user.id, user.email, user.name);
+  async completeLogin(user: { id: string; email: string | null; name: string }) {
+    const issued = await this.tokenFor(user.id, user.email ?? '', user.name);
     // Off, it returns at once; on, it records intent and never throws, so the session above stands.
     await this.managedRunners?.signedIn(user);
     return issued;
@@ -136,7 +136,7 @@ export class AuthService {
     if (user?.passwordHash === null) {
       throw new BadRequestException({
         code: 'PASSWORD_NOT_SET',
-        message: 'This account signs in with Google and has no password to change — an administrator can set one',
+        message: user.email === null ? 'This account has no email or password.' : 'This account signs in with Google and has no password to change — an administrator can set one',
       });
     }
     // Wrong current password returns 400, not 401: the web client treats any 401 as an
@@ -204,7 +204,7 @@ export class AuthService {
     if (!user) throw new UnauthorizedException('invalid refresh token');
     // Disabled since the token was read.
     if (user.disabledAt) throw accountDisabled();
-    return this.tokenFor(user.id, user.email, user.name, row.loginSessionId ?? undefined);
+    return this.tokenFor(user.id, user.email ?? '', user.name, row.loginSessionId ?? undefined);
   }
 
   /** Revoke a refresh token (sign-out). Idempotent: an unknown/already-revoked token is a no-op. */

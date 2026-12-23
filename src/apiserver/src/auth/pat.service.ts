@@ -235,7 +235,7 @@ export class PatService {
     return {
       tokenId: row.id,
       userId: row.ownerId,
-      email: row.owner.email,
+      email: row.owner.email ?? '',
       scopes: currentScopeNames(row.scopes),
       workspaceIds: row.workspaceIds,
     };

@@ -120,6 +120,7 @@ export class AdminController {
     const driveUsage = await this.driveQuota?.usageByOwner();
     return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, driveQuotaBytes, driveQuotaUnlimited, ...user }) => ({
       ...user,
+      email: user.email ?? '',
       // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
       // where no DriveQuotaService is provided.
       ...(this.driveQuota && driveUsage
@@ -166,11 +167,12 @@ export class AdminController {
         if (admins <= 1) throw new BadRequestException('cannot demote the last admin');
       }
     }
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       where: { id },
       data: { role: dto.role },
       select: { id: true, email: true, name: true, role: true, createdAt: true },
     });
+    return { ...user, email: user.email ?? '' };
   }
 
   /**
@@ -262,7 +264,7 @@ export class AdminController {
       });
     });
     await this.disabledAccounts?.reload();
-    return user;
+    return user && { ...user, email: user.email ?? '' };
   }
 
   /**
@@ -320,7 +322,7 @@ export class AdminController {
     if (!target) throw new NotFoundException('user not found');
     if (target.role === 'ADMIN') throw new BadRequestException('you cannot view Orbit as another administrator');
     if (target.disabledAt !== null) throw new BadRequestException('this account is disabled');
-    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.userId, target);
+    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.userId, { id, email: target.email ?? '' });
     await this.prisma.activity.create({
       data: {
         actorId: admin.userId,
@@ -329,7 +331,7 @@ export class AdminController {
         credentialKind: 'LOGIN',
       },
     });
-    return { accessToken, expiresAt, user: { id: target.id, email: target.email, name: target.name } };
+    return { accessToken, expiresAt, user: { id: target.id, email: target.email ?? '', name: target.name } };
   }
 
   /** A user's personal access tokens, as their own list shows them (§11.4). Never the token itself:

@@ -86,7 +86,7 @@ const flowMismatch = () =>
 
 interface SignedInUser {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
 }
 

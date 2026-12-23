@@ -94,7 +94,7 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
   // A server that predates Google sign-in says nothing: the account has a password and nothing else.
   const signIn = me.signInMethods ?? { password: true, google: null };
   const googleOn = methods.data?.google === true;
-  const googleRow = googleOn || signIn.google !== null || !signIn.password;
+  const googleRow = googleOn || signIn.google !== null || (!signIn.password && !signIn.wechat);
   const { google } = signIn;
 
   const askDisconnect = () =>
@@ -136,7 +136,9 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
           <div className="signin-method-detail">
             {signIn.password
               ? 'You can sign in with your email and password.'
-              : 'No password is set: you sign in with Google. An administrator can set one for you.'}
+              : signIn.wechat
+                ? 'You can sign in with WeChat.'
+                : 'No password is set: you sign in with Google. An administrator can set one for you.'}
           </div>
         </div>
         <div className="signin-method-actions">

@@ -129,11 +129,12 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
       'user_id uuid NOT NULL',
       'provider text NOT NULL',
       'subject text NOT NULL',
-      'email text NOT NULL',
+      'email text NULL',
       'hosted_domain text NULL',
       'created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP',
       'last_sign_in_at timestamptz NULL',
       'refresh_token_enc text NULL',
+      'wechat_union_id text NULL',
     ]);
     assert.deepEqual(await columns('oauth_login_flow'), [
       'id uuid NOT NULL',
@@ -159,6 +160,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
       [table],
     );
     assert.deepEqual(await constraints('user_identity'), [
+      { conname: 'user_identity_email_chk', contype: 'c', confdeltype: ' ' },
       { conname: 'user_identity_pkey', contype: 'p', confdeltype: ' ' },
       { conname: 'user_identity_provider_chk', contype: 'c', confdeltype: ' ' },
       { conname: 'user_identity_subject_chk', contype: 'c', confdeltype: ' ' },
@@ -180,6 +182,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
       'user_identity_pkey UNIQUE id',
       'user_identity_provider_subject_key UNIQUE provider, subject',
       'user_identity_user_id_provider_key UNIQUE user_id, provider',
+      'user_identity_wechat_union_id_key UNIQUE wechat_union_id',
     ]);
     assert.deepEqual(await indexes('oauth_login_flow'), [
       'oauth_login_flow_expires_at_idx expires_at',
