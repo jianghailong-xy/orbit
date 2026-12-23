@@ -154,7 +154,7 @@ final class RunnerTeamsShotsTests: XCTestCase {
                                 ready: () -> Bool = { true }) throws {
         #if os(iOS)
         let screen = UIScreen.main.bounds.size
-        let size = sheet ? screen : CGSize(width: screen.width, height: 1700)
+        let size = sheet ? screen : CGSize(width: screen.width, height: 2100)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(origin: .zero, size: size)
@@ -172,8 +172,9 @@ final class RunnerTeamsShotsTests: XCTestCase {
         let platform = "ios"
         #else
         _ = NSApplication.shared
-        let size = sheet ? NSSize(width: 760, height: 620) : NSSize(width: 760, height: 1500)
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let size = sheet ? NSSize(width: 760, height: 620) : NSSize(width: 900, height: 1600)
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .background(Color(nsColor: .windowBackgroundColor)))
         host.frame.size = size
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)

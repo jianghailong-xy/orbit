@@ -134,6 +134,7 @@ struct RunnerTeamSheet: View {
                         .font(.orbitListSubtitle)
                         .foregroundStyle(Color.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .padding(14)
@@ -173,13 +174,9 @@ struct RunnerTeamSheet: View {
 
     private var actions: some View {
         VStack(spacing: 6) {
-            Button { press(opened) } label: {
-                Text(confirm).fontWeight(.semibold).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .disabled(unchanged)
+            Button(confirm) { press(opened) }
+                .buttonStyle(RunnerTeamConfirmStyle(faded: unchanged || saving))
+                .disabled(unchanged)
             if added {
                 Button(RunnerPageCopy.RUNNER_TEAM_TAKE_BACK, role: .destructive) { press(nil) }
                     .frame(minHeight: 44)
@@ -214,3 +211,21 @@ struct RunnerTeamSheet: View {
         }
     }
 }
+
+#if os(iOS)
+/// The card's main button, at 45% while there is nothing to save. The system's disabled capsule is black on a dark sheet,
+/// and its words cannot be read there (`RunNowButtonStyle` is drawn the same way).
+private struct RunnerTeamConfirmStyle: ButtonStyle {
+    let faded: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color.accentColor, in: Capsule())
+            .opacity(faded ? 0.45 : configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+#endif
