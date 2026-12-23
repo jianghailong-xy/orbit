@@ -241,7 +241,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     mac1.createConsoleLocked = true;
     const blocked = await w.lifecycle.create({ kind: 'MACOS', accountId: ownerId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, purpose: 'channel lock on mac-1' });
     await drive(blocked.id, 'QUEUED');
-    assert.deepEqual([(await row(blocked.id)).macHost, w.mac.creates], [null, [blocked.id]]);
+    assert.deepEqual([(await row(blocked.id)).macHost, mac1.creates], [null, [blocked.id]]);
     mac1.createConsoleLocked = false;
     mac1.consoleLocked = true;
     await w.readiness!.macos.refresh();
