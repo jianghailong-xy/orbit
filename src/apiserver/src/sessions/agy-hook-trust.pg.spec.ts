@@ -242,6 +242,31 @@ test('the owner approves a hooks.json once: the trust is a row on the server, th
   });
 });
 
+test('a team’s session on a runner its member added asks the same, and the approval is the team’s', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const member = await account(stack, 'added');
+    const { runnerId } = member;
+    const [ownerId, workspaceId, sessionId] = [randomUUID(), randomUUID(), randomUUID()];
+    await stack.db.account.create({ data: {
+      id: ownerId, kind: 'TEAM', plan: 'TEAM', name: 'Harbor', slug: ownerId, members: { create: { userId: member.ownerId, role: 'MEMBER' } },
+    } });
+    await stack.db.addedRunner.create({ data: { runnerId, accountId: ownerId, personId: member.ownerId } });
+    await stack.db.workspace.create({ data: {
+      id: workspaceId, ownerId, runnerId: await runnerOf(stack, ownerId, 'added-lab'), name: 'repo', enabled: true, workDir: '/srv/repo',
+    } });
+    await stack.db.session.create({ data: {
+      id: sessionId, ownerId, creatorId: member.ownerId, requestedById: member.ownerId, workspaceId, assignedRunnerId: runnerId,
+      title: 'trust', prompt: 'trust', provider: 'antigravity', engine: 'antigravity', providerBuiltin: true, permissionMode: 'auto',
+    } });
+    const f: Fixture = { ownerId, runnerId, workspaceId, sessionId };
+    const asked = await fileCard(stack, f, card());
+    assert.equal((await storedCard(stack, asked.id)).input.runnerId, runnerId, 'the card names the machine it is for');
+    await stack.sessions.decideApproval(ownerId, sessionId, asked.id, { behavior: 'allow' }, LOGIN, member.ownerId);
+    assert.deepEqual((await poll(stack, f, asked.id)).agyHookTrust, { path: HOOKS_PATH, sha256: sha256(hooksFile()), executables: [GUARD_PIN] });
+    assert.deepEqual(await trustRows(stack, member.ownerId), [], 'their own account trusts nothing by it');
+  });
+});
+
 test('a changed hooks.json, or a changed program it runs, is not covered: it is asked again, and the new approval replaces the old', { skip, timeout: 120_000 }, async () => {
   await withStack(async (stack) => {
     const f = await account(stack, 'changed');
