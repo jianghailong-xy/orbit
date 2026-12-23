@@ -76,6 +76,7 @@ import { answerRefusedUntranslated, criterionTextIn } from '../lib/translation';
 import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
 import { streamPoll } from '../lib/listBudget';
+import { projectOpenItemsPath } from '../lib/queries';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -730,7 +731,7 @@ export function SessionProjectSettlementCard({
   const openItemsRead = useQuery({
     queryKey: ['project', project, 'open-items'],
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(project)}/open-items`),
+    queryFn: async ({ client }) => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(await projectOpenItemsPath(client, project)),
     enabled: Boolean(projectId) && coordinator,
     refetchInterval: streamPoll(20_000),
   });
@@ -1514,7 +1515,7 @@ export function ProjectDoneDialog({
   const openItemsRead = useQuery({
     queryKey: ['project', projectId, 'open-items'],
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+    queryFn: async ({ client }) => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(await projectOpenItemsPath(client, projectId)),
     enabled: open && Boolean(projectId) && suppliedRow === undefined,
     refetchInterval: open ? streamPoll(20_000) : false,
   });

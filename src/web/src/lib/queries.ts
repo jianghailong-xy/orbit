@@ -1,5 +1,5 @@
 import { STRIPS_KEEP_MS } from './useStripsHeld';
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import type {
   EventSearchResponse,
   LinkPreviewRef,
@@ -88,7 +88,9 @@ import {
   type TaskCounts,
 } from './taskPages';
 import { integrationInFlight, pollWhileInFlight, streamPoll, streamStaleTime } from './listBudget';
+import { currentAccount } from './accounts';
 import { teamKey, type ListScope } from './listScope';
+import type { Visibility } from './teamAccount';
 import { readOpenList, type OpenListAnswer } from './openListDelta';
 import { shareListingData, type SessionListingPage } from './sessionListingData';
 import type { SessionReach, SessionReachDeclaration, TaskReachDeclaration } from './sessionReach';
@@ -993,8 +995,21 @@ export const projectDetailsQuery = (projectId: string) =>
         status?: string;
         tasksByStatus?: Record<string, number>;
         coordinatorWorkspaceId?: string | null;
+        visibility?: Visibility;
       }>(`/projects/${encodeURIComponent(projectId)}`),
   });
+
+/**
+ * Where to read what one project waits for. In a team the server answers for the reader alone unless it is asked for
+ * the team, and whoever opens a shared project is shown what it waits for, whoever answers.
+ */
+export async function projectOpenItemsPath(client: QueryClient, projectId: string): Promise<string> {
+  const path = `/projects/${encodeURIComponent(projectId)}/open-items`;
+  if (currentAccount()?.kind !== 'TEAM') return path;
+  // Read again only once something said the project changed: who sees it is in the document the page already holds.
+  const { visibility } = await client.fetchQuery({ ...projectDetailsQuery(projectId), staleTime: Infinity });
+  return visibility === 'TEAM' ? `${path}?scope=team` : path;
+}
 
 /**
  * `GET /projects/:id/coordinator/status` — what this project's coordination IS, and what pressing
@@ -1305,8 +1320,7 @@ export const projectOpenItemsQuery = (projectId: string) =>
   queryOptions({
     queryKey: ['project', projectId, 'open-items'] as const,
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () =>
-      api<ProjectOpenItemsView>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+    queryFn: async ({ client }) => api<ProjectOpenItemsView>(await projectOpenItemsPath(client, projectId)),
     gcTime: STRIPS_KEEP_MS,
   });
 

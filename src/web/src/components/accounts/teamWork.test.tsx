@@ -303,3 +303,26 @@ describe('who a task confirmed by a person waits for', () => {
     expect(chip()).toBe('Judged by · the account owner');
   });
 });
+
+describe('what an opened project waits for', () => {
+  it("is asked of the whole team where the project is shared, of the reader alone where it is theirs, and as ever in a personal account", async () => {
+    const { projectOpenItemsPath } = await import('../../lib/queries');
+    const { QueryClient } = await import('@tanstack/react-query');
+    const reads = vi.mocked(api).mockImplementation((async (path: string) => ({ id: path, visibility: path.endsWith('shared') ? 'TEAM' : 'PRIVATE' })) as never);
+    const client = new QueryClient();
+    await drawIn(acme(), [OWN, acme()], null);
+    expect(await projectOpenItemsPath(client, 'shared')).toBe('/projects/shared/open-items?scope=team');
+    expect(await projectOpenItemsPath(client, 'mine')).toBe('/projects/mine/open-items');
+    await projectOpenItemsPath(client, 'shared');
+    expect(reads.mock.calls.filter(([path]) => path === '/projects/shared')).toHaveLength(1);
+    // Who sees it was changed: the answer kept is not trusted.
+    reads.mockImplementation((async () => ({ visibility: 'PRIVATE' })) as never);
+    await client.invalidateQueries({ queryKey: ['project', 'shared'] });
+    expect(await projectOpenItemsPath(client, 'shared')).toBe('/projects/shared/open-items');
+    await clear();
+    reads.mockClear();
+    await drawIn(OWN, [OWN, acme()], null);
+    expect(await projectOpenItemsPath(client, 'other')).toBe('/projects/other/open-items');
+    expect(reads.mock.calls.filter(([path]) => path === '/projects/other')).toHaveLength(0);
+  });
+});
