@@ -70,5 +70,7 @@ test('local links validate GitHub headings, reference links, images, HTML IDs, a
     'README.md: missing local anchor: #missing',
     'README.md: missing tracked local target: docs/a&b.md',
   ]);
+  assert.match((await check('<img alt="x" src="docs/missing.png">'))[0], /missing tracked local target/);
+  assert.deepEqual(await check('<!-- <a href="missing.md">example</a> -->'), []);
   assert.deepEqual(await check('[external](https://example.invalid/private) [mail](mailto:nobody@example.invalid)'), []);
 });
