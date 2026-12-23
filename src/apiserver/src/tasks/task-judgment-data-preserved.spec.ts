@@ -4154,8 +4154,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.
       '2400_purge_leaves_team_work',
       // 2410 makes `added_runner`, a member's own runner added to a team, adds `person_id` and the generated
-      // `runner_owner_id` to `workspace_machine`, and re-points that table's runner key. No trigger or function is added,
-      // and no `task`, evidence or preserved ledger table is touched.
+      // `runner_owner_id` to `workspace_machine`, and re-points the runner keys of that table and of
+      // `owner_request_secret`. No trigger or function is added, and no `task`, evidence or preserved ledger table is
+      // touched.
       '2410_added_runner',
       // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
       '2411_session_requester_claimed_idx',

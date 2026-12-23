@@ -12,10 +12,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { WORK_PEOPLE } from '../auth/work-people';
 import { visibleUnderSql } from '../auth/work-places';
 import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { RealtimeService } from '../realtime/realtime.service';
-import { runnerAccountsSql, runnersIn } from '../runners/added-runner';
+import { onlyPersonOf, runnerAccountsSql, runnerRefusal, runnersIn, runnerWorksForSql } from '../runners/added-runner';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
@@ -76,18 +77,18 @@ const onRunner = (runner: { id: string; ownerId: string }, grantId: string) => P
   AND ${runner.ownerId}::uuid IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)}`;
 
 /**
- * Is grant `g` still allowed to exist (§6.1)? Its runner still exists and works for its account (a member may take
- * their own back from a team, docs/team-design.md §6.1), it has not passed its expiry, its session is
- * not deleted and still on that runner; task scope: the task has not ended; session scope: the session is not
+ * Is grant `g` still allowed to exist (§6.1)? Its runner still exists and works for its session (a member may take
+ * their own back from a team or close it to the others, docs/team-design.md §6.1), it has not passed its expiry, its
+ * session is not deleted and still on that runner; task scope: the task has not ended; session scope: the session is not
  * completed or archived. A grant not yet delivered also needs its request still PENDING and not past its deadline.
  */
 const LIVE = Prisma.sql`
   g."runner_id" IS NOT NULL
-  AND g."owner_id" IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)}
   AND g."expires_at" > now()
   AND EXISTS (
     SELECT 1 FROM "session" s
      WHERE s."id" = g."session_id" AND s."deleted_at" IS NULL
+       AND ${runnerWorksForSql(Prisma.sql`g."runner_id"`, 's')}
        AND (s."assigned_runner_id" IS NULL OR s."assigned_runner_id" = g."runner_id")
        AND (g."task_id" IS NOT NULL OR (s."completed_at" IS NULL AND s."archived_at" IS NULL)))
   AND (g."task_id" IS NULL OR EXISTS (
@@ -101,7 +102,10 @@ const LIVE = Prisma.sql`
 const END_REASON = Prisma.sql`
   CASE
     WHEN g."runner_id" IS NULL THEN 'RUNNER_DELETED'
-    WHEN g."owner_id" NOT IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)} THEN 'REVOKED'
+    WHEN EXISTS (
+      SELECT 1 FROM "session" s
+       WHERE s."id" = g."session_id" AND NOT ${runnerWorksForSql(Prisma.sql`g."runner_id"`, 's')})
+      THEN 'REVOKED'
     WHEN g."expires_at" <= now() THEN 'EXPIRED'
     WHEN g."task_id" IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM "task" t WHERE t."id" = g."task_id" AND t."status"::text NOT IN ('DONE', 'CANCELLED', 'FAILED')
@@ -243,8 +247,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The runner a SECRET request filed by this session goes to (§4.1): the session's own, never the caller's choice.
-   * A `claimed` runner id is accepted only when it is that one. Refused when the store has no key or the runner
-   * cannot hold a secret.
+   * A `claimed` runner id is accepted only when it is that one. Refused when the store has no key, the runner cannot hold
+   * a secret, or it is a member's own that does not work for this session (runners/added-runner.ts).
    */
   async runnerForFiling(ownerId: string, sessionId: string, claimed: string | undefined): Promise<string> {
     if (!ownerSecretStoreAvailable()) {
@@ -255,13 +259,15 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     }
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, ownerId, deletedAt: null },
-      select: { assignedRunnerId: true },
+      select: { assignedRunnerId: true, ...WORK_PEOPLE },
     });
     const runnerId = session?.assignedRunnerId;
     if (!runnerId) throw new BadRequestException('this session runs on no runner, so a secret has nowhere to go');
     if (claimed && claimed !== runnerId) {
       throw new BadRequestException('secretSpec.runnerId must be omitted: a secret goes to the runner this session runs on');
     }
+    const refused = await runnerRefusal(this.prisma, runnerId, ownerId, onlyPersonOf(session));
+    if (refused) throw refused;
     const runner = await this.prisma.runner.findFirst({
       where: { id: runnerId, ...runnersIn(ownerId) },
       select: { capabilities: true },
@@ -280,7 +286,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The owner enters the value (§4.2 step 1). In one transaction holding the request's row lock: it is a PENDING
-   * SECRET request, its session is still on the runner the card names, and no grant of it was delivered yet. A grant
+   * SECRET request, its session is still on the runner the card names, that runner works for it (a member may have closed
+   * or taken back their own since the card was filed), and no grant of it was delivered yet. A grant
    * waiting for delivery is replaced (a typo fix) by one with a new id, so a runner that fetched the old one is told
    * 404 when it acknowledges and drops it.
    *
@@ -334,7 +341,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       const order = keysInOrder(keys, entries, multi);
       const session = await tx.session.findFirst({
         where: { id: request.asked_by_session_id, ownerId, deletedAt: null },
-        select: { assignedRunnerId: true, taskId: true },
+        select: { assignedRunnerId: true, taskId: true, ...WORK_PEOPLE },
       });
       if (!session || session.assignedRunnerId !== spec.runnerId) {
         throw new ConflictException({
@@ -342,6 +349,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           message: 'the session that asked is no longer on the runner this card names; nothing was stored',
         });
       }
+      const refused = await runnerRefusal(tx, spec.runnerId, ownerId, onlyPersonOf(session));
+      if (refused) throw refused;
       const existing = await tx.ownerRequestSecret.findMany({ where: { requestId }, select: { state: true } });
       if (existing.some((grant) => grant.state === 'REMOVING')) {
         throw new ConflictException({

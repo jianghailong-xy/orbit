@@ -18,18 +18,21 @@
 --   workspace_machine_runner_fkey held (runner_id, owner_id), which refuses every runner that is not the account's own.
 --   It now holds (runner_id, runner_owner_id): the same for a row with no person_id. A row with one is also held to
 --   added_runner, for the same team and person, and goes with that row when the runner is taken back.
+--   owner_request_secret_runner_fkey held (runner_id, owner_id) too, so no key could be stored for a team's session on an
+--   added runner. It now holds runner_id alone, and deleting the runner empties it as before. Which runner a key may go to
+--   is asked where one is stored, listed and handed out (owner-requests/owner-secrets.service.ts).
 --
 -- ROLLBACK
 -- --------
 -- The code of the release before runs on this schema: it writes rows with no person_id, which are checked as before.
--- down.sql, which Prisma does not read, puts the old key back. It refuses while a runner is added to a team.
+-- down.sql, which Prisma does not read, puts the old keys back. It refuses while a runner is added to a team.
 --
 -- LOCKS
 -- -----
--- SHARE ROW EXCLUSIVE on account_member (rank 12, common/lock-order.ts), then ACCESS EXCLUSIVE on workspace_machine (18)
--- and runner. The generated column rewrites workspace_machine, one small row per agent and machine, and the new key reads
--- it once. Asked for 100 ms at a time, all given back when one is not free, 1 s apart, up to 100 tries (as 2344).
--- prisma migrate deploy sends the file whole, as one transaction. Nothing in it COMMITs.
+-- SHARE ROW EXCLUSIVE on account_member (rank 12, common/lock-order.ts), then ACCESS EXCLUSIVE on workspace_machine (18),
+-- runner and owner_request_secret. The generated column rewrites workspace_machine, one small row per agent and machine,
+-- and each new key reads its table once. Asked for 100 ms at a time, all given back when one is not free, 1 s apart, up to
+-- 100 tries (as 2344). prisma migrate deploy sends the file whole, as one transaction. Nothing in it COMMITs.
 --
 -- NUMBERING
 -- ---------
@@ -44,7 +47,7 @@ BEGIN
   LOOP
     BEGIN
       LOCK TABLE "account_member" IN SHARE ROW EXCLUSIVE MODE;
-      LOCK TABLE "workspace_machine", "runner" IN ACCESS EXCLUSIVE MODE;
+      LOCK TABLE "workspace_machine", "runner", "owner_request_secret" IN ACCESS EXCLUSIVE MODE;
 
       CREATE TABLE "added_runner" (
         "runner_id"  UUID           NOT NULL,
@@ -72,6 +75,9 @@ BEGIN
           REFERENCES "runner" ("id", "owner_id") ON DELETE CASCADE,
         ADD CONSTRAINT "workspace_machine_added_runner_fkey" FOREIGN KEY ("runner_id", "owner_id", "person_id")
           REFERENCES "added_runner" ("runner_id", "account_id", "person_id") ON DELETE CASCADE;
+      ALTER TABLE "owner_request_secret"
+        DROP CONSTRAINT "owner_request_secret_runner_fkey",
+        ADD CONSTRAINT "owner_request_secret_runner_fkey" FOREIGN KEY ("runner_id") REFERENCES "runner" ("id") ON DELETE SET NULL;
       EXIT;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;

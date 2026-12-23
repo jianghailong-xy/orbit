@@ -1,7 +1,7 @@
 /**
  * Migration 2410 over a database that already holds a team, its agent and a member's own runner (docs/team-design.md §6.1):
  * the machines there stay as they were, and from then on a team's machine is on the team's own runner, or on one a member
- * added to that team, for as long as it is added.
+ * added to that team, for as long as it is added. A key entered for a team's session may name such a runner too.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runners/added-runner-migration.pg.spec.ts
  */
@@ -59,6 +59,17 @@ test('2410 lets a team machine sit on a runner its person added, and on no other
   const machine = (workspace_id: string, owner_id: string, runner_id: string, person_id?: string) =>
     insert('workspace_machine', { id: randomUUID(), workspace_id, owner_id, runner_id, work_dir: '/srv/app', ...(person_id && { person_id }) });
   const add = (runner_id: string, account_id: string, person_id: string) => insert('added_runner', { runner_id, account_id, person_id });
+  const session = (owner_id: string, creator_id: string, workspace_id: string, assigned_runner_id: string, row: Record<string, unknown> = {}) =>
+    insert('session', { id: randomUUID(), owner_id, creator_id, workspace_id, assigned_runner_id, title: 'there', prompt: 'x', phase: 'IDLE', updated_at: new Date(), ...row });
+  /** A key entered for a session's agent and handed to its runner, as its row stays once it is removed there. */
+  const key = async (owner_id: string, session_id: string, runner_id: string) => {
+    const request_id = await insert('owner_request', { id: randomUUID(), owner_id, asked_by_session_id: session_id, kind: 'SECRET', title: 'A key', why: 'x', updated_at: new Date() });
+    return insert('owner_request_secret', {
+      id: randomUUID(), owner_id, request_id, session_id, runner_id, runner_name: 'its name', name: 'API_KEY', exposure: 'ENV',
+      state: 'REMOVED', end_reason: 'SESSION_ENDED', expires_at: new Date(), updated_at: new Date(),
+    });
+  };
+  const runnerOfKey = async (id: string) => (await rows('SELECT runner_id, runner_name FROM owner_request_secret WHERE id = $1', [id]))[0];
   const machinesOf = (workspaceId: string) => rows('SELECT id FROM workspace_machine WHERE workspace_id = $1', [workspaceId]);
 
   const [alex, blair] = [await person('alex'), await person('blair')];
@@ -69,6 +80,9 @@ test('2410 lets a team machine sit on a runner its person added, and on no other
   const already = [await machine(teamAgent, team, teamRunner), await machine(alexsAgent, alex, alexs)];
   const there = () => rows(`SELECT to_jsonb(m) - 'person_id' - 'runner_owner_id' AS data FROM workspace_machine m WHERE id = ANY($1) ORDER BY id`, [already]);
   const before = await there();
+  const theirOwn = await key(alex, await session(alex, alex, alexsAgent, alexs), alexs);
+  const teams = await session(team, alex, teamAgent, alexs);
+  await assert.rejects(key(team, teams, alexs), /owner_request_secret_runner_fkey/, 'what the release before refuses');
 
   cpSync(join(API, 'prisma', 'migrations', MIGRATION), join(migrations, MIGRATION), { recursive: true });
   deploy();
@@ -98,14 +112,11 @@ test('2410 lets a team machine sit on a runner its person added, and on no other
     await assert.rejects(machine(teamAgent, team, alexs), /workspace_machine_runner_fkey/, 'not as the team\'s own');
     await assert.rejects(machine(teamAgent, team, alexs, blair), /workspace_machine_(runner|added_runner)_fkey/, 'not as another member\'s');
     const added = await machine(teamAgent, team, alexs, alex);
-    const session = await insert('session', {
-      id: randomUUID(), owner_id: team, creator_id: alex, workspace_id: teamAgent, assigned_runner_id: alexs, workspace_machine_id: added,
-      title: 'there', prompt: 'x', phase: 'IDLE', updated_at: new Date(),
-    });
+    const there = await session(team, alex, teamAgent, alexs, { workspace_machine_id: added });
     await rows('DELETE FROM added_runner WHERE runner_id = $1 AND account_id = $2', [alexs, team]);
     assert.deepEqual((await machinesOf(teamAgent)).map((row) => row.id), [already[0]], 'the team\'s machine stays');
     assert.equal((await machinesOf(alexsAgent)).length, 1, 'their own agent keeps its machine');
-    assert.deepEqual(await rows('SELECT assigned_runner_id, workspace_machine_id FROM session WHERE id = $1', [session]),
+    assert.deepEqual(await rows('SELECT assigned_runner_id, workspace_machine_id FROM session WHERE id = $1', [there]),
       [{ assigned_runner_id: alexs, workspace_machine_id: null }], 'the session stays, on the runner its files are on');
   });
 
@@ -121,15 +132,30 @@ test('2410 lets a team machine sit on a runner its person added, and on no other
     assert.deepEqual([await added(), (await machinesOf(teamAgent)).length], [0, 1]);
   });
 
-  await t.test('down.sql refuses while a runner is added, then puts the old key back', async () => {
+  await t.test('a key for a team\'s session is handed to an added runner, and only stops naming it when the runner is deleted', async () => {
+    const gone = await runner(blair, 'gone');
+    const handed = await key(team, await session(team, blair, teamAgent, gone), gone);
+    assert.deepEqual(await runnerOfKey(handed), { runner_id: gone, runner_name: 'its name' });
+    await rows('DELETE FROM runner WHERE id = $1', [gone]);
+    assert.deepEqual(await runnerOfKey(handed), { runner_id: null, runner_name: 'its name' });
+    await assert.rejects(key(team, teams, randomUUID()), /owner_request_secret_runner_fkey/, 'a runner there is none of');
+  });
+
+  await t.test('down.sql refuses while a runner is added, then puts the old keys back', async () => {
     const down = readFileSync(join(API, 'prisma', 'migrations', MIGRATION, 'down.sql'), 'utf8');
     await insert('account_member', { account_id: team, user_id: alex, role: 'MEMBER' }).catch(() => undefined);
     await add(alexs, team, alex);
     await assert.rejects(sql.query(down), /2410 down: a member's own runner is added/);
     await rows('DELETE FROM added_runner');
+    const handed = await key(team, teams, alexs);
     await sql.query(down);
     assert.deepEqual(await there(), before);
-    assert.deepEqual(await rows(`SELECT pg_get_constraintdef(oid) AS key FROM pg_constraint WHERE conname = 'workspace_machine_runner_fkey'`),
-      [{ key: 'FOREIGN KEY (runner_id, owner_id) REFERENCES runner(id, owner_id) ON UPDATE CASCADE ON DELETE CASCADE' }]);
+    assert.deepEqual([await runnerOfKey(handed), await runnerOfKey(theirOwn)],
+      [{ runner_id: null, runner_name: 'its name' }, { runner_id: alexs, runner_name: 'its name' }], 'what the old key has no row for keeps the name');
+    assert.deepEqual(await rows(`SELECT pg_get_constraintdef(oid) AS key FROM pg_constraint
+                                  WHERE conname IN ('workspace_machine_runner_fkey', 'owner_request_secret_runner_fkey') ORDER BY conname DESC`), [
+      { key: 'FOREIGN KEY (runner_id, owner_id) REFERENCES runner(id, owner_id) ON UPDATE CASCADE ON DELETE CASCADE' },
+      { key: 'FOREIGN KEY (runner_id, owner_id) REFERENCES runner(id, owner_id) ON DELETE SET NULL (runner_id)' },
+    ]);
   });
 });
