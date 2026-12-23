@@ -68,6 +68,14 @@ export type GrantEndReason =
   | 'KEY_UNREADABLE' | 'DELIVERY_FAILED';
 
 /**
+ * Grant `g` as the runner that asks holds it: the one it names, and one that works for the account it asks in. The grant
+ * itself may be of any account the runner works for (runners/added-runner.ts).
+ */
+const onRunner = (runner: { id: string; ownerId: string }, grantId: string) => Prisma.sql`
+  g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid
+  AND ${runner.ownerId}::uuid IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)}`;
+
+/**
  * Is grant `g` still allowed to exist (§6.1)? Its runner still exists and works for its account (a member may take
  * their own back from a team, docs/team-design.md §6.1), it has not passed its expiry, its session is
  * not deleted and still on that runner; task scope: the task has not ended; session scope: the session is not
@@ -685,8 +693,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       -- One statement, under the row's lock: the fetch is stamped (fetched_at) as it reads, so an ending of the grant
       -- either comes first, and nothing is handed out, or sees the fetch and waits for the runner (§2).
       UPDATE "owner_request_secret" g SET "fetched_at" = COALESCE(g."fetched_at", now())
-       WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid
-         AND g."state" IN ('PENDING_DELIVERY', 'ACTIVE') AND ${LIVE}
+       WHERE ${onRunner(runner, grantId)} AND g."state" IN ('PENDING_DELIVERY', 'ACTIVE') AND ${LIVE}
       RETURNING g."id"::text AS id, g."request_id"::text AS request_id, g."owner_id"::text AS owner_id,
              g."runner_id"::text AS runner_id, g."session_id"::text AS session_id, g."task_id"::text AS task_id,
              g."name", g."exposure", g."file_path", g."value_enc", g."expires_at",
@@ -733,7 +740,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     const result = await withTransactionRetry(this.prisma, async (tx) => {
       const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string; entered_by_id: string | null }>>`
         SELECT g."request_id"::text AS request_id, g."state", g."entered_by_id" FROM "owner_request_secret" g
-         WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid`;
+         WHERE ${onRunner(runner, grantId)}`;
       if (!grant || grant.state === 'REMOVING' || grant.state === 'REMOVED') return null;
       if (grant.state === 'ACTIVE' && outcome === 'DELIVERED') return { state: 'ACTIVE', resolved: false };
       if (grant.state === 'ACTIVE') {
@@ -817,10 +824,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
 
   /** §6.3: the runner removed its copy. REMOVING → REMOVED, idempotent; anything else this runner does not hold is 404. */
   async removed(runner: { id: string; ownerId: string }, grantId: string, note: string | undefined): Promise<{ state: string }> {
-    const grant = await this.prisma.ownerRequestSecret.findFirst({
-      where: { id: grantId, runnerId: runner.id },
-      select: { state: true },
-    });
+    const [grant] = await this.prisma.$queryRaw<Array<{ state: string }>>`
+      SELECT g."state" FROM "owner_request_secret" g WHERE ${onRunner(runner, grantId)}`;
     if (!grant) throw new NotFoundException('secret grant not found');
     if (grant.state === 'REMOVED') return { state: 'REMOVED' };
     if (grant.state !== 'REMOVING') {

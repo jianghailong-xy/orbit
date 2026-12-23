@@ -9,9 +9,9 @@ import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The runner's half of secret delivery (design docs/design/owner-request-secrets.md §4.2, §6.3). Every route reads the
- * grant by (id, the authenticated runner, its owner): another runner's grant — the same owner's second runner included —
- * is the same 404 as an id that does not exist. The heartbeat names grant ids only; the value leaves through `fetch`
- * and nothing else, and none of these log a body.
+ * grant by (id, the authenticated runner, an account it works for): another runner's grant — the same owner's second
+ * runner included — is the same 404 as an id that does not exist. The heartbeat names grant ids only; the value leaves
+ * through `fetch` and nothing else, and none of these log a body.
  */
 @UseGuards(RunnerAuthGuard)
 // The runner's own protocol: ids stay the UUIDs the runner compares with its session and task, and nothing here is
