@@ -450,12 +450,20 @@ internal object MoveCopy {
     val CONFIRM_ACTION: String get() = CONFIRM_ACTION(en)
     fun CONFIRM_ACTION(l10n: OrbitL10n) = l10n.t(Sessions.folderMove)
 
-    /** The conversation goes, the agent's memory of it is summarized when another runner rebuilds it, the changes stay on their
+    /** What the agent keeps when another runner rebuilds Claude's own conversation (web `MOVE_REBUILT`). */
+    val REBUILT: String get() = en.t(Sessions.folderConfirmSummarized)
+    /** What the agent keeps when its engine starts a new conversation led by Orbit's handoff (web `MOVE_HANDED_OVER`). */
+    val HANDED_OVER: String get() = en.t(Sessions.folderConfirmHandedOver)
+
+    /** The conversation goes, what the agent keeps of it when it is rebuilt or handed over, the changes stay on their
      * branch in the old workspace — with how many aren't merged yet when some aren't. An away
      * runner, which iOS says on the workspace's page, is said here, where Android chooses the workspace. */
     fun confirmMessage(targets: MoveTargets, target: MoveTarget, from: String, l10n: OrbitL10n = en): String {
         val paragraphs = mutableListOf(l10n.t(Sessions.folderConfirmConversation, mapOf("workspace" to target.name)))
-        if (target.conversation == "rebuilt") paragraphs += l10n.t(Sessions.folderConfirmSummarized)
+        when (target.conversation) {
+            "rebuilt" -> paragraphs += l10n.t(Sessions.folderConfirmSummarized)
+            "handedOver" -> paragraphs += l10n.t(Sessions.folderConfirmHandedOver)
+        }
         val branch = targets.branch
         if (branch != null && targets.changedFiles > 0) {
             val unmerged = targets.unmergedFiles

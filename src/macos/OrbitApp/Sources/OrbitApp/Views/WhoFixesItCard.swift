@@ -32,6 +32,8 @@ struct WhoFixesItBody: View {
     /// What one of the server's other doors does from here (the host card's `makePress`), or nil
     /// for a door this client cannot make — which is then not drawn.
     let makePress: (ExceptionCards.CardPress) -> (() -> Void)?
+    /// The live cause, for the head the Mac's card draws around this body.
+    var onCause: (CoordinatorCause) -> Void = { _ in }
 
     @Environment(AppModel.self) private var model
     @Environment(\.opensPagesOverConsole) private var overConsole
@@ -74,6 +76,14 @@ struct WhoFixesItBody: View {
         drawn.contains(.openTaskSession) ? ExceptionCards.openTaskSessionLink(row) : nil
     }
 
+    /// Cancel task's press, where the server lists it and this client makes it.
+    private var cancelTask: (() -> Void)? {
+        guard drawn.contains(.cancelTask) else { return nil }
+        return makePress(ExceptionCards.CardPress(action: .cancelTask, tier: .link,
+                                                  label: cardWords.cancelTaskOK,
+                                                  consequence: cardWords.cancelTaskSettledConsequence))
+    }
+
     /// The server's other doors onto the work, each only where this client can make it.
     private var youDoors: [WhoFixesYouDoor] {
         ExceptionCards.youDoors(row, mergeCard: console.mergeCardPromotionID, l10n: l10n).compactMap { press in
@@ -89,10 +99,12 @@ struct WhoFixesItBody: View {
     var body: some View {
         let reading = self.reading
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-            Text(ExceptionCards.whoFixesHeading(reading.cause, l10n: l10n))
-                .font(.orbitProse.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SaidInMacHead {
+                Text(ExceptionCards.whoFixesHeading(reading.cause, l10n: l10n))
+                    .font(.orbitProse.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             #if os(iOS)
             // One line, cut at its tail; the whole title leads Details (board owner-card-ios-text,
             // rule 4).
@@ -136,7 +148,7 @@ struct WhoFixesItBody: View {
             #else
             details
             #endif
-            if ExceptionCards.markable(row) {
+            if ExceptionCards.markable(row) || cancelTask != nil {
                 Divider()
                 #if os(iOS)
                 // "Already settled? Mark as handled" — the question and its link-blue door on one
@@ -155,19 +167,27 @@ struct WhoFixesItBody: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(cardWords.alreadySettled)
                         .font(.orbitLabel).foregroundStyle(.secondary)
-                    doorRow(cardWords.markHandledSettledConsequence) {
-                        Button(action: markHandled) {
-                            Text(cardWords.markHandled)
+                    if ExceptionCards.markable(row) {
+                        doorRow(cardWords.markHandledSettledConsequence) {
+                            Button(action: markHandled) {
+                                Text(cardWords.markHandled)
+                            }
+                            .exceptionPress(.link)
+                            .disabled(sending)
                         }
-                        .buttonStyle(.plain)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .disabled(sending)
+                    }
+                    if let cancelTask {
+                        doorRow(cardWords.cancelTaskSettledConsequence) {
+                            Button(action: cancelTask) { Text(cardWords.cancelTaskOK) }
+                                .exceptionPress(.link, danger: true)
+                                .disabled(sending)
+                        }
                     }
                 }
                 #endif
             }
         }
+        .onChange(of: reading.cause, initial: true) { _, cause in onCause(cause) }
         .task(id: readKey) {
             guard !askable else { return }
             await readStatus()
@@ -426,6 +446,9 @@ struct WhoFixesItBody: View {
     @ViewBuilder private func weighted<V: View>(_ tier: ExceptionCards.PressTier,
                                                 tint: Color? = nil,
                                                 @ViewBuilder _ button: () -> V) -> some View {
+        #if os(macOS)
+        button().exceptionPress(tier, danger: tint == .red)
+        #else
         switch tier {
         case .primary:
             button().buttonStyle(.borderedProminent).tint(tint ?? .accentColor)
@@ -434,6 +457,7 @@ struct WhoFixesItBody: View {
         case .link:
             button().buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
         }
+        #endif
     }
 
     /// One door and its line: under it on a phone, beside it on a Mac (the host card's `doorRow`).

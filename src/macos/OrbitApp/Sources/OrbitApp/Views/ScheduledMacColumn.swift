@@ -182,6 +182,8 @@ private struct ScheduleColumnSession: View {
         .task(id: sessionID) {
             _ = model.consoleRegistry?.model(for: sessionID, agentID: model.agentID(for: sessionID))
             model.syncConsoleFocus()
+            // The record Stop and the head read; the app's poll and session events keep it fresh from here.
+            await model.refreshFocusedSessionDetailIfNeeded()
         }
     }
 }
@@ -215,8 +217,9 @@ struct ScheduleRunPane: View {
         let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, l10n: l10n)
         let started = run.startedAt.flatMap(ScheduleDisplay.parse)
         let minutes = { (from: Date, to: Date) in max(0, Int((to.timeIntervalSince(from) / 60).rounded())) }
+        // Whole minutes gone by, as the timeline's row counts them.
         let state: String = run.state == "RUNNING" && started != nil
-            ? capitalFirst(l10n.say(SC.Row.runningFor, ["minutes": "\(minutes(started!, now))"]))
+            ? capitalFirst(l10n.say(SC.Row.runningFor, ["minutes": "\(max(0, Int(now.timeIntervalSince(started!) / 60)))"]))
             : view.tag?.text ?? ScheduleDisplay.runStateText(run.state, l10n)
         let took = !underWay ? started.flatMap { s in
             run.endedAt.flatMap(ScheduleDisplay.parse).map {

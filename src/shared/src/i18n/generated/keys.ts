@@ -3370,6 +3370,7 @@ export interface MessageParams {
   "sessions.folderSameRunnerNamed": { runner: string };
   "sessions.folderOtherRunner": undefined;
   "sessions.folderOtherRunnerNamed": { runner: string };
+  "sessions.folderHandedOver": undefined;
   "sessions.folderRunsOn": { runner: string };
   "sessions.folderWorksIn": { folder: string };
   "sessions.folderRunnerOffline": { runner: string };
@@ -3378,6 +3379,7 @@ export interface MessageParams {
   "sessions.folderConfirmCoordinatorTitle": { workspace: string };
   "sessions.folderConfirmConversation": { workspace: string };
   "sessions.folderConfirmSummarized": undefined;
+  "sessions.folderConfirmHandedOver": undefined;
   "sessions.folderConfirmCoordinates": { project: string; workspace: string };
   "sessions.folderConfirmUpdatesWait": undefined;
   "sessions.folderFilesStay": { branch: string; workspace: string };
@@ -5926,6 +5928,14 @@ export interface MessageParams {
   "sessions.listSearchWikiNoResults": undefined;
   "sessions.listSearchWikiTop": { count: string };
   "sessions.listSearchWikiFound": { count: number };
+  "sessions.listSearchWikiGroupDocs": undefined;
+  "sessions.listSearchWikiGroupEntries": undefined;
+  "sessions.listSearchWikiShowTopSections": { sent: string; total: string };
+  "sessions.listSearchWikiShowAllSections": { total: string };
+  "sessions.listSearchWikiTopSections": { sent: string; total: string };
+  "sessions.listSearchWikiFoundSections": { count: number };
+  "sessions.listSearchWikiFootPath": undefined;
+  "sessions.listSearchWikiFootShort": undefined;
   "sessions.approvalSettingsTheGuide": undefined;
   "sessions.folderLoadFailed": undefined;
   "sessions.folderShowAll": { count: string };

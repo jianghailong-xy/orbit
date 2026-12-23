@@ -62,6 +62,7 @@ import type {
   WikiPlanVersion,
   WikiPlanVersionSummary,
   WikiJobsRead,
+  WikiDocSearch,
   WikiSearchRow,
   WikiSpaceHealth,
   WikiSpaceWorkspaces,
@@ -1758,15 +1759,15 @@ export const wikiEntryQuery = (entryId: string | null) =>
  *
  * `include=space,topics` because this caller OPENS what it finds: an entry's page is
  * `/wiki/<space>/e/<id>`, a space AND an id (`WikiSearchRowAdditions`). The last anchor check its row
- * marks comes on every hit.
+ * marks comes on every hit. `docs` adds the documents' sections (absent from a server a release behind).
  */
 export const wikiSearchQuery = (q: string, spaceId: string | null) =>
   queryOptions({
     queryKey: ['wiki', 'search', q, spaceId] as const,
     meta: { entities: ['wiki'] },
     queryFn: () =>
-      api<{ q: string; semantic: boolean; hits: WikiSearchRow[] }>(
-        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics`,
+      api<{ q: string; semantic: boolean; hits: WikiSearchRow[]; docs?: WikiDocSearch }>(
+        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics,docs`,
       ),
     // The same minute the session search keeps: a result set is a snapshot of a corpus that moves
     // when somebody writes, and one palette session is not a reason to re-read it per keystroke.

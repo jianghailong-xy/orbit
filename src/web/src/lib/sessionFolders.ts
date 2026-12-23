@@ -296,6 +296,9 @@ export const moveTargetFooter = (target: SessionMoveTarget, t: TranslateFn = eng
     sentences.push(runner ? t('sessions.folderSameRunnerNamed', { runner }) : t('sessions.folderSameRunner'));
   } else if (target.conversation === 'rebuilt') {
     sentences.push(runner ? t('sessions.folderOtherRunnerNamed', { runner }) : t('sessions.folderOtherRunner'));
+  } else if (target.conversation === 'handedOver') {
+    if (runner) sentences.push(t('sessions.folderRunsOn', { runner }));
+    sentences.push(t('sessions.folderHandedOver'));
   } else if (runner) {
     sentences.push(t('sessions.folderRunsOn', { runner }));
   }
@@ -313,8 +316,13 @@ export const moveConfirmTitle = (
 ): string =>
   t(answer?.coordinates ? 'sessions.folderConfirmCoordinatorTitle' : 'sessions.folderConfirmTitle', { workspace: target.name });
 
-/** The confirmation's paragraphs (§5.3): the conversation goes, the agent's memory of it is
- *  summarized when another runner rebuilds it, the changes stay on their branch in the old
+/** What the agent keeps when another runner rebuilds Claude's own conversation (§5.3), word for word on iOS and Android. */
+export const MOVE_REBUILT = englishT('sessions.folderConfirmSummarized');
+/** What the agent keeps when its engine starts a new conversation led by Orbit's handoff (§5.3), likewise. */
+export const MOVE_HANDED_OVER = englishT('sessions.folderConfirmHandedOver');
+
+/** The confirmation's paragraphs (§5.3): the conversation goes, what the agent keeps of it when it is
+ *  rebuilt or handed over, the changes stay on their branch in the old
  *  workspace — with how many aren't merged yet when some aren't — and, for a project's coordinator that is still
  *  held, where Orbit's updates wait once the move has let it go. The server releasing a held session before it
  *  moves it (SessionsService.releaseForMove) is not something the person is asked about. */
@@ -327,6 +335,8 @@ export const moveConfirmParagraphs = (
   const paragraphs = [t('sessions.folderConfirmConversation', { workspace: target.name })];
   if (target.conversation === 'rebuilt') {
     paragraphs.push(t('sessions.folderConfirmSummarized'));
+  } else if (target.conversation === 'handedOver') {
+    paragraphs.push(t('sessions.folderConfirmHandedOver'));
   }
   // A project's coordinator takes its project along (the server writes both in one transaction).
   if (answer.coordinates) {

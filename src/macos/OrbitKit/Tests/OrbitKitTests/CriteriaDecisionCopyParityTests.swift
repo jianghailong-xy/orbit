@@ -232,6 +232,29 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
         XCTAssertNotEqual(CriteriaDecisions.meta(unread, l10n: zh), CriteriaDecisions.meta(unread))
     }
 
+    /// Where the answer went, which the window that pressed adds to its receipt (catalog-key parity).
+    func testTheReplyClauseMatchesTheWebCard() throws {
+        let web = try flatWebCard()
+        let swift = try swiftSource()
+        for key in ["criteriaReplySent", "criteriaReplyOnTask", "criteriaReplySessionGone",
+                    "criteriaReplySessionEnded", "criteriaReplyDeliveryFailed", "criteriaReplyNotSent",
+                    "criteriaReplyWhere"] {
+            assertNamesKey(web, swift, "projects.\(key)", "the receipt's reply clause (\(key))")
+        }
+        let at = "2026-09-11T15:40:00.000Z"
+        let clock = CriteriaDecisions.receiptClock(at)
+        let told = try JSONDecoder().decode(CriteriaDecisionReply.self, from: Data(
+            #"{"channel":"SESSION","sessionId":"s","sessionTitle":"Fix login","turnId":"t","sentAt":"\#(at)"}"#.utf8))
+        XCTAssertEqual(CriteriaDecisions.replyClause(told)?.lead, CriteriaDecisions.replySentToSession)
+        XCTAssertEqual(CriteriaDecisions.replyClause(told)?.rest, " (Fix login) at \(clock)")
+        XCTAssertEqual(CriteriaDecisions.replyClause(.init(channel: "NOT_SENT", reason: "SESSION_GONE"))?.rest,
+                       CriteriaDecisions.replyNotSent["SESSION_GONE"])
+        XCTAssertNil(CriteriaDecisions.replyClause(.init(channel: "ELSEWHERE")))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(CriteriaDecisions.replyClause(told, l10n: zh)?.lead, zh.t(OrbitL10n.Projects.criteriaReplySent))
+        XCTAssertNotEqual(CriteriaDecisions.replyClause(told, l10n: zh)?.lead, CriteriaDecisions.replySentToSession)
+    }
+
     // MARK: the words the diff is said in
 
     /// The vocabulary for what a proposal does to a criterion.

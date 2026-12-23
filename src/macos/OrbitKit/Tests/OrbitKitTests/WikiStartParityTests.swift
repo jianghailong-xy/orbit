@@ -923,7 +923,7 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(card, "if request.kind == .wikiCreate { wikiCreateActions } else { kindActions }", in: "OwnerRequestViews.swift")
         let actions = try slice(card, from: "private var wikiCreateActions: some View {", to: "private var declineForm: some View {")
         assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold()",
-                              ".buttonStyle(.borderedProminent)", "Button { changingSettings = true } label: {",
+                              ".cardAction(.primary)", "Button { changingSettings = true } label: {",
                               "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()", "chat",
                               "Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
                               "WikiCreateSheet(wiki: wiki, workspaceID: request.workspaceId, created: { await model.load() })"], "the native buttons")

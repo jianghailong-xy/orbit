@@ -106,7 +106,7 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
         let record = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
                                  to: "/// The exception that became the owner's without anybody asking")
         let code = statements(record)
-        for line in [".approvalChrome(.gray, dashed: queued)", ".foregroundStyle(Color.gray)",
+        for line in [".recordChrome(dashed: queued)", ".foregroundStyle(Color.gray)",
                      ".font(.orbitMeta).foregroundStyle(Color.green)",
                      "Text(l10n.t(OrbitL10n.Sessions.approvalCoordinatorQueued))", "if let notice {",
                      "if let told { toldFold(told) }", "Text(l10n.t(OrbitL10n.Sessions.ownerAnswerTold))", "Text(told.text)"] {

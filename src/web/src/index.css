@@ -32207,6 +32207,12 @@ button.project-open-item-action:disabled {
                 font-size: 12px; color: var(--text-3); }
 .ssearch-row.ssearch-action { align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border-subtle);
                               color: var(--brand); font-size: 14px; }
+.ssearch-group { padding: 12px 16px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.ssearch-group > span { margin-left: 4px; font-weight: 400; }
+.ssearch-row > .ssearch-doc { flex: none; justify-content: center; width: 22px; height: 22px; font-size: 16px; color: var(--text-3); }
+.ssearch-sep { color: var(--text-3); }
+.ssearch-row.ssearch-more { align-items: center; color: var(--brand); font-size: 14px; }
+.ssearch-more > .anticon { justify-content: center; width: 22px; }
 .ssearch-failed { color: var(--error); }
 .ssearch-meta .ok { color: var(--success); }
 

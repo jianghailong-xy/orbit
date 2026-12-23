@@ -615,6 +615,12 @@ public enum EvidenceDecisions {
         public var agentRecordedHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionAgentRecorded) }
         public var receiptReasonLabel: String { l10n.t(OrbitL10n.Projects.evidenceReceiptReasonLabel) }
         public var receiptNoteLabel: String { l10n.t(OrbitL10n.Projects.evidenceReceiptNoteLabel) }
+        public var receiptConfirmed: String { l10n.t(OrbitL10n.Projects.evidenceReceiptConfirmed) }
+        public var receiptSentBack: String { l10n.t(OrbitL10n.Projects.evidenceReceiptSentBack) }
+        public var receiptOpen: String { l10n.t(OrbitL10n.Projects.evidenceReceiptOpen) }
+        public var receiptHide: String { l10n.t(OrbitL10n.Projects.evidenceReceiptHide) }
+        public var receiptLoading: String { l10n.t(OrbitL10n.Projects.evidenceReading) }
+        public var receiptUnread: String { l10n.t(OrbitL10n.Projects.evidenceReceiptUnread) }
         public var sentToCoordinator: String { l10n.t(OrbitL10n.Projects.evidenceDecisionSentToCoordinator) }
         /// `rev 8`, after the task's id on a card's address.
         public func rev(_ revision: String) -> String {
@@ -885,6 +891,29 @@ public enum EvidenceDecisions {
     /// The label over a confirm's note: it is not a reason anything was sent back (web:
     /// `DECISION_RECEIPT_NOTE`).
     public static let receiptNoteLabel = en.receiptNoteLabel
+
+    // The Mac's receipt, in web's compact form (`DECISION_RECEIPT_*`).
+    public static let receiptConfirmed = en.receiptConfirmed
+    public static let receiptSentBack = en.receiptSentBack
+    public static let receiptOpen = en.receiptOpen
+    public static let receiptHide = en.receiptHide
+    public static let receiptLoading = en.receiptLoading
+    public static let receiptUnread = en.receiptUnread
+    public static let receiptProvenance = "ORBIT"
+
+    /// Which version, and whether the owner or a run of the session answered it.
+    public static func receiptMeta(_ decided: RecordedEvidenceDecision, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        let byWho = l10n.t(decided.recordedByAgent ? OrbitL10n.Projects.evidenceReceiptByAgent
+                                                   : OrbitL10n.Projects.evidenceReceiptByYou)
+        return "· \(words.rev(decided.evidenceRevision)) · \(byWho)"
+    }
+
+    /// The label over a receipt's note: a send-back's reason, or a confirm's note.
+    public static func noteLabel(_ decided: RecordedEvidenceDecision, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        return decided.decision == .confirm ? words.receiptNoteLabel : words.receiptReasonLabel
+    }
 
     /// A receipt's note under its label: a send-back's reason (`projects.evidenceReceiptReason`), or a
     /// confirm's note, which is not a reason anything was sent back (`projects.evidenceReceiptNote`).

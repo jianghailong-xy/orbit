@@ -486,15 +486,38 @@ public struct CriteriaDecisionResult: Codable, Equatable, Sendable {
     public let resultingSeal: String
     /// True for an APPROVE and only an APPROVE: whether any criterion actually moved.
     public let applied: Bool
+    /// Where the answer went; nil when no session asked for the change, or from an older server.
+    public let reply: CriteriaDecisionReply?
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
-                baseSeal: String, resultingSeal: String, applied: Bool) {
+                baseSeal: String, resultingSeal: String, applied: Bool,
+                reply: CriteriaDecisionReply? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
         self.applied = applied
+        self.reply = reply
+    }
+}
+
+/// Where Orbit sent the answer to the session that asked for the change: `SESSION`, `TASK_COMMENT`
+/// when that session had already ended, or `NOT_SENT` with the reason.
+public struct CriteriaDecisionReply: Codable, Equatable, Sendable {
+    public let channel: String
+    public let sessionTitle: String?
+    public let taskTitle: String?
+    public let sentAt: String?
+    public let reason: String?
+
+    public init(channel: String, sessionTitle: String? = nil, taskTitle: String? = nil,
+                sentAt: String? = nil, reason: String? = nil) {
+        self.channel = channel
+        self.sessionTitle = sessionTitle
+        self.taskTitle = taskTitle
+        self.sentAt = sentAt
+        self.reason = reason
     }
 }
 
@@ -1183,6 +1206,38 @@ public enum CriteriaDecisions {
         return settled.decision == .approve
             ? l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
             : l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
+    }
+
+    public static var replySentToSession: String { OrbitL10n(.en).t(OrbitL10n.Projects.criteriaReplySent) }
+    public static var replyWrittenOnTask: String { OrbitL10n(.en).t(OrbitL10n.Projects.criteriaReplyOnTask) }
+    private static let replyNotSentKeys: [String: String] = [
+        "SESSION_GONE": OrbitL10n.Projects.criteriaReplySessionGone,
+        "SESSION_ENDED_WITHOUT_TASK": OrbitL10n.Projects.criteriaReplySessionEnded,
+        "DELIVERY_FAILED": OrbitL10n.Projects.criteriaReplyDeliveryFailed,
+    ]
+    /// Web's `REPLY_NOT_SENT`, by the door's own code.
+    public static var replyNotSent: [String: String] {
+        let l10n = OrbitL10n(.en)
+        return replyNotSentKeys.mapValues { l10n.t($0) }
+    }
+
+    /// Where the proposing session was told, after the receipt's line: the lead web draws bold, and
+    /// the rest. Web's `ReplyReceipt`. Nil for a channel this client does not know.
+    public static func replyClause(_ reply: CriteriaDecisionReply,
+                                   now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, rest: String)? {
+        func to(_ title: String?) -> String {
+            l10n.t(OrbitL10n.Projects.criteriaReplyWhere,
+                   ["title": .text(title ?? ""), "time": .text(receiptClock(reply.sentAt ?? "", now: now))])
+        }
+        switch reply.channel {
+        case "SESSION": return (l10n.t(OrbitL10n.Projects.criteriaReplySent), to(reply.sessionTitle))
+        case "TASK_COMMENT": return (l10n.t(OrbitL10n.Projects.criteriaReplyOnTask), to(reply.taskTitle))
+        case "NOT_SENT":
+            let key = replyNotSentKeys[reply.reason ?? ""] ?? OrbitL10n.Projects.criteriaReplyNotSent
+            return ("", l10n.t(key))
+        default: return nil
+        }
     }
 
     /// A receipt's moment: the reader's short clock when it is today, `M/D` before it otherwise —

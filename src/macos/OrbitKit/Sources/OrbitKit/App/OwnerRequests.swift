@@ -381,6 +381,7 @@ public enum OwnerRequests {
         return out
     }
 
+
     /// The secret the owner is typing: held by the card's own state only, never stored, never in a
     /// URL, and emptied the moment it is handed to the request (design §7.2).
     public struct SecretDraft: Equatable, Sendable {
@@ -438,7 +439,7 @@ public enum OwnerRequests {
     public static func outcomeLine(_ request: OwnerRequest, runner: String,
                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
+        if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request, l10n: l10n) }
         if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request, l10n: l10n) }
         if request.kind == .browserSignIn, request.state == .declined { return l10n.t(OrbitL10n.Sessions.ownerRequestNotNow) }
         let said = note?.isEmpty == false ? note : nil

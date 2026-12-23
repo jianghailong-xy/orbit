@@ -333,7 +333,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
         XCTAssertFalse(card.contains("CriteriaDecisions.Words(l10n).approveLabel"),
                        "and no button that would send a second decision to the door")
         // D1 A: the frame and head in the warning tone, the verdict in the success tone.
-        XCTAssertTrue(card.contains(".approvalChrome(Self.color(CriteriaDecisions.receiptTone))"),
+        XCTAssertTrue(card.contains(".approvalChrome(Self.color(CriteriaDecisions.receiptTone),"),
                       "the receipt is framed in OrbitKit's receipt tone")
         XCTAssertTrue(card.contains("tone: Self.color(CriteriaDecisions.receiptTone)"),
                       "and its head is in it too")

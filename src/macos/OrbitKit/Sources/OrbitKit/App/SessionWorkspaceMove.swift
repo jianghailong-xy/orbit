@@ -114,6 +114,9 @@ public extension SessionMoveCopy {
             sentences.append(target.runnerName.map {
                 l10n.t(OrbitL10n.Sessions.folderOtherRunnerNamed, ["runner": .text($0)])
             } ?? l10n.t(OrbitL10n.Sessions.folderOtherRunner))
+        case .handedOver:
+            if let name = target.runnerName { sentences.append(l10n.t(OrbitL10n.Sessions.folderRunsOn, ["runner": .text(name)])) }
+            sentences.append(l10n.t(OrbitL10n.Sessions.folderHandedOver))
         case nil:
             if let name = target.runnerName { sentences.append(l10n.t(OrbitL10n.Sessions.folderRunsOn, ["runner": .text(name)])) }
         }
@@ -149,16 +152,23 @@ public extension SessionMoveCopy {
                    : OrbitL10n.Sessions.folderConfirmCoordinatorTitle, ["workspace": .text(target.name)])
     }
 
-    /// The confirmation's body, put together as §5.3 says: the conversation goes, the agent's memory
-    /// of it is summarized when another runner rebuilds it, the changes stay on their branch in the
+    /// What the agent keeps when another runner rebuilds Claude's own conversation (web `MOVE_REBUILT`).
+    static var rebuilt: String { OrbitL10n(.en).t(OrbitL10n.Sessions.folderConfirmSummarized) }
+    /// What the agent keeps when its engine starts a new conversation led by Orbit's handoff (web `MOVE_HANDED_OVER`).
+    static var handedOver: String { OrbitL10n(.en).t(OrbitL10n.Sessions.folderConfirmHandedOver) }
+
+    /// The confirmation's body, put together as §5.3 says: the conversation goes, what the agent keeps
+    /// of it when it is rebuilt or handed over, the changes stay on their branch in the
     /// old workspace — named with how many aren't merged yet when some aren't — and, for a project's
     /// coordinator still held, where Orbit's updates wait once the move has let it go. The server
     /// releasing a held session before it moves it (`POST /sessions/:id/move`) is not the person's to see.
     static func confirmMessage(_ answer: SessionMoveTargets, to target: SessionMoveTarget,
                                from workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var paragraphs = [l10n.t(OrbitL10n.Sessions.folderConfirmConversation, ["workspace": .text(target.name)])]
-        if target.conversation == .rebuilt {
-            paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmSummarized))
+        switch target.conversation {
+        case .rebuilt: paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmSummarized))
+        case .handedOver: paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmHandedOver))
+        case .continues, nil: break
         }
         // A project's coordinator takes its project along (the server writes both together).
         if let coordinates = answer.coordinates {

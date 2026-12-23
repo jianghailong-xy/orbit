@@ -19,7 +19,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
-import { conversationIsOver, openItemsNoLongerOwed } from './project-open-item';
+import { conversationIsOver, openItemsBeingRedone, openItemsNoLongerOwed } from './project-open-item';
 
 /**
  * THE ORPHAN SWEEP (docs/evidence-always-has-an-addressee-design.md §4, owner decision D3 = A).
@@ -284,7 +284,8 @@ export class ProjectOrphanSweepService {
       });
       if (candidates.length === 0) return null;
       const gone = await openItemsNoLongerOwed(this.prisma, candidates.map((item) => item.id));
-      const owed = candidates.find((item) => !gone.has(item.id) && item.taskId);
+      const redone = await openItemsBeingRedone(this.prisma, candidates.map((item) => item.id));
+      const owed = candidates.find((item) => !gone.has(item.id) && !redone.has(item.id) && item.taskId);
       if (!owed?.taskId) return null;
       fallbackExceptionTaskId = owed.taskId;
     }

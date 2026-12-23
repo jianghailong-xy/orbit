@@ -100,6 +100,8 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         "evidenceDecisionUnread", "evidenceDecisionRecordedLine", "evidenceDecisionRecordedNote",
         "evidenceDecisionRev", "evidenceDecisionRecordedHeading", "evidenceDecisionAgentRecorded",
         "evidenceReceiptReasonLabel", "evidenceReceiptNoteLabel", "evidenceSubmitted", "evidenceDecisionSentToCoordinator",
+        "evidenceReceiptConfirmed", "evidenceReceiptSentBack", "evidenceReceiptOpen", "evidenceReceiptHide",
+        "evidenceReading", "evidenceReceiptUnread", "evidenceReceiptByYou", "evidenceReceiptByAgent",
     ]
 
     func testWebAndSwiftDrawTheSameCatalogKeys() throws {
@@ -343,11 +345,28 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
                        "t(isConfirm ? 'projects.evidenceReceiptNoteLabel' : 'projects.evidenceReceiptReasonLabel')",
                        "which label the receipt puts over its note")
 
+        for (name, key, words) in [("CONFIRMED", "evidenceReceiptConfirmed", EvidenceDecisions.receiptConfirmed),
+                                   ("SENT_BACK", "evidenceReceiptSentBack", EvidenceDecisions.receiptSentBack),
+                                   ("OPEN", "evidenceReceiptOpen", EvidenceDecisions.receiptOpen),
+                                   ("HIDE", "evidenceReceiptHide", EvidenceDecisions.receiptHide),
+                                   ("LOADING", "evidenceReading", EvidenceDecisions.receiptLoading),
+                                   ("UNREAD", "evidenceReceiptUnread", EvidenceDecisions.receiptUnread)] {
+            assertContains(web, "DECISION_RECEIPT_\(name) = englishT('projects.\(key)')", "the Mac's compact receipt (\(name))")
+            XCTAssertEqual(words, OrbitL10n(.en).t("projects.\(key)"))
+            XCTAssertNotEqual(OrbitL10n(.zhHans).t("projects.\(key)"), words)
+        }
+        assertDeclares(web, "DECISION_RECEIPT_PROVENANCE", EvidenceDecisions.receiptProvenance, "the Mac's compact receipt provenance")
+
         let decided = RecordedEvidenceDecision(
             taskId: "t", title: "T", projectId: nil, evidenceRevision: "8", decision: .confirm,
             note: nil, decidedAt: "2026-09-16T09:45:00.000Z", decidedByType: "USER")
         XCTAssertEqual(EvidenceDecisions.receiptLine(decided),
                        "Confirm done · rev 8 · \(EvidenceDecisions.receiptTime(decided.decidedAt))")
+        XCTAssertEqual(EvidenceDecisions.receiptMeta(decided), "· rev 8 · by you")
+        assertContains(web, "`· ${t('projects.evidenceDecisionRev', { revision: decided.evidenceRevision })} · ${byWho}`",
+                       "the compact receipt's meta")
+        assertContains(web, "t(decided.decidedByType === 'AGENT' ? 'projects.evidenceReceiptByAgent' : 'projects.evidenceReceiptByYou')",
+                       "who answered it")
 
         let sentBack = RecordedEvidenceDecision(
             taskId: "t", title: "T", projectId: nil, evidenceRevision: "8", decision: .sendBack,

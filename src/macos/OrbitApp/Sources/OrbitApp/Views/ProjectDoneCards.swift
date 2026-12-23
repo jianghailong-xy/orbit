@@ -557,12 +557,13 @@ struct ProjectDoneReceiptCard: View {
                     } label: {
                         Text(done.reopenProject).approvalActionLabel()
                     }
-                    .buttonStyle(.bordered)
+                    .cardAction(.secondary)
                     .disabled(reopening)
                 }
             }
         }
-        .approvalChrome(.green)
+        .approvalChrome(.green, mac: MacCardFace(title: done.thisProjectIsDone,
+                                                 chip: .init(text: done.provenance), hasActions: false))
     }
 }
 

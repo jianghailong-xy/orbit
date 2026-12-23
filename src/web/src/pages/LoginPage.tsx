@@ -60,6 +60,9 @@ function signupLineFor(methods: SignInMethods | null, t: Translator['t']): strin
  */
 export const REMEMBERED_EMAIL_KEY = 'orbit_login_email';
 
+/** How long Continue with Apple keeps spinning after the browser is sent to Apple. */
+const APPLE_LEAVE_MS = 3000;
+
 export function LoginPage() {
   const { t } = useLocale();
   // Read once: with an email already there, the password is the only field left to type.
@@ -200,6 +203,9 @@ export function LoginPage() {
     setError(null);
     try {
       await startAppleSignIn(new URLSearchParams(window.location.search).get('next'));
+      // Safari answers Apple's page with its own sheet over this one, and closing that sheet tells
+      // the page nothing: no navigation, no pageshow. Still here after a moment, offer the button again.
+      setTimeout(() => setAppleBusy(false), APPLE_LEAVE_MS);
     } catch {
       setError(t('auth.errorAppleUnstartable'));
       setAppleBusy(false);

@@ -36,9 +36,29 @@ struct SettingsChangeCardView: View {
         .accessibilityIdentifier("owner-request-\(request.id)")
     }
 
+    #if os(macOS)
+    private var card: some View {
+        MacAskCard(title: SettingsChangeCopy.heading(entries.count, l10n: l10n), face: MacCardFace()) {
+            details
+        } actions: {
+            if declining { declineForm } else { actions }
+        }
+    }
+    #else
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(SettingsChangeCopy.heading(entries.count, l10n: l10n)).font(.headline)
+            details
+            if declining { declineForm } else { actions }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.45)))
+    }
+    #endif
+
+    @ViewBuilder private var details: some View {
             ForEach(Array(SettingsFromConversation.groups(entries, l10n: l10n).enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 8) {
                     if let path = group.path { Text(path).font(.orbitLabel).foregroundStyle(.secondary) }
@@ -57,12 +77,6 @@ struct SettingsChangeCardView: View {
                 }
                 .font(.orbitLabel).foregroundStyle(.red)
             }
-            if declining { declineForm } else { actions }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.45)))
     }
 
     private func changeRow(_ entry: SettingsChangeEntry) -> some View {
@@ -88,14 +102,14 @@ struct SettingsChangeCardView: View {
             Button { save() } label: {
                 Text(l10n.t(OrbitL10n.Sessions.approvalSaveChanges)).bold().approvalActionLabel()
             }
-            .buttonStyle(.borderedProminent)
+            .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
             .accessibilityIdentifier("settings-change-save")
             Button { declining = true } label: {
                 Text(l10n.t(OrbitL10n.Sessions.approvalChatEmoji)).approvalActionLabel()
             }
-            .buttonStyle(.bordered)
+            .cardAction(.secondary)
             .disabled(busy)
             .accessibilityIdentifier("settings-change-chat")
         }
@@ -109,9 +123,9 @@ struct SettingsChangeCardView: View {
                 .textFieldStyle(.roundedBorder)
             HStack(spacing: 12) {
                 Button(l10n.t(OrbitL10n.Sessions.ownerRequestDecline)) { decline(reason.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(busy || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt)) { declining = false }.buttonStyle(.borderless)
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt)) { declining = false }.keepAction()
             }
         }
     }
@@ -124,14 +138,12 @@ struct SettingsChangeCardView: View {
             Button(l10n.t(OrbitL10n.Sessions.ownerRequestDecline)) { decline(SettingsChangeCopy.stale) }
                 .buttonStyle(.borderless).disabled(busy)
         }
-        .font(.orbitSubtext)
-        .padding(.vertical, 8)
+        .foldedRequestRow()
     }
 
     private func folded(_ text: String, symbol: String, tint: Color) -> some View {
         Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
-            .font(.orbitSubtext)
-            .padding(.vertical, 8)
+            .foldedRequestRow()
     }
 
     private func save() {
@@ -192,8 +204,7 @@ struct SettingsChangeDoneLine: View {
             }
             if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
         }
-        .font(.orbitSubtext)
-        .padding(.vertical, 8)
+        .foldedRequestRow(done: true)
     }
 }
 

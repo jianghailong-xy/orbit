@@ -5,6 +5,7 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.booleanOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -319,7 +320,9 @@ class AccountSandboxesTest {
         }
         val usage = Wire.json.parseToJsonElement("""{"asOf":"2026-12-22T00:00:00Z","kinds":["LINUX","WINDOWS","PLAN9"]}""")
         assertEquals(listOf("LINUX", "WINDOWS", "PLAN9"), AccountSandboxes.decodeUsage(usage).kinds)
-        assertEquals(emptyList<String>(), AccountSandboxes.decodeUsage(capture()["emptyUsage"]!!).kinds)
+        // Dropping the field gives what an apiserver from before kinds answered.
+        val old = JsonObject(capture()["emptyUsage"]!!.jsonObject - "kinds")
+        assertEquals(emptyList<String>(), AccountSandboxes.decodeUsage(old).kinds)
         assertEquals(SandboxOs.LINUX, SandboxOs.of(null))
         assertNull(SandboxOs.of("PLAN9"))
     }

@@ -195,6 +195,44 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.resume, try tableEntry(web, "RESUME"))
     }
 
+    /// A settled card, a chat that cannot be had, and Cancel task, in the browser's words.
+    func testTheSettledCardAndCancelTaskAreTheBrowsersWords() throws {
+        let web = try webSource()
+        for (name, words) in [("HANDLED_TAG", ExceptionCards.handledTag), ("SUPERSEDED_TAG", ExceptionCards.supersededTag),
+                              ("CANCEL_TASK_MODAL_TITLE", ExceptionCards.cancelTaskTitle),
+                              ("CANCEL_TASK_MODAL_OK", ExceptionCards.cancelTaskOK),
+                              ("CANCEL_TASK_MODAL_BODY", ExceptionCards.cancelTaskBody),
+                              ("CANCEL_TASK_SETTLED_CONSEQUENCE", ExceptionCards.cancelTaskSettledConsequence)] {
+            XCTAssertEqual(words, try declaration(web, name))
+        }
+        let swift = try String(contentsOf: try repoRoot().appendingPathComponent(
+            "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift"), encoding: .utf8)
+        for key in ["projectTaskNotCancelled", "projectSeeNewItem", "projectSettledHandled",
+                    "projectSettledSuperseded", "projectOutcomeClosed", "projectOutcomeFailedAgain",
+                    "projectOutcomeLanded", "projectItemConflict", "projectItemChecksFailed",
+                    "projectItemIntegrationError", "projectItemTaskFailed"] {
+            try require(web, "'projects.\(key)'")
+            XCTAssertTrue(swift.contains("P.\(key)"), "OwnerItemCards.swift is missing P.\(key)")
+        }
+        XCTAssertEqual(ExceptionCards.taskNotCancelled, OrbitL10n(.en).t(OrbitL10n.Projects.projectTaskNotCancelled))
+        XCTAssertEqual(ExceptionCards.seeTheNewItem, OrbitL10n(.en).t(OrbitL10n.Projects.projectSeeNewItem))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertNotEqual(ExceptionCards.Words(zh).taskNotCancelled, ExceptionCards.taskNotCancelled)
+        XCTAssertNotEqual(ExceptionCards.Words(zh).seeTheNewItem, ExceptionCards.seeTheNewItem)
+        let chat = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/coordinatorChat.ts"),
+                              encoding: .utf8)
+        for (refusal, key) in [("NO_COORDINATOR", "projectChatNoCoordinator"),
+                               ("COORDINATOR_UNAVAILABLE", "projectChatUnavailable"),
+                               ("SUPERSEDED", "projectChatSuperseded")] {
+            let item = ProjectOpenItemRow(itemId: "i", kind: .taskFailed, title: "T", waitingSince: "",
+                                          chat: .init(refusal: refusal))
+            XCTAssertTrue(chat.contains("'projects.\(key)'"), refusal)
+            XCTAssertEqual(ExceptionCards.chatRefusal(item), OrbitL10n(.en).t("projects.\(key)"), refusal)
+            XCTAssertEqual(ExceptionCards.chatRefusal(item, l10n: zh), zh.t("projects.\(key)"), refusal)
+            XCTAssertNotEqual(ExceptionCards.chatRefusal(item, l10n: zh), ExceptionCards.chatRefusal(item), refusal)
+        }
+    }
+
     /// The card's second control is the one every other Orbit card uses to hand its reply to the
     /// composer — one word for one thing (`Approvals.chatAction`) — and the two sentences that
     /// control arms are this card's own: the composer has to say WHAT the reply is about, and the

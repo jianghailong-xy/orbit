@@ -25,6 +25,8 @@ public enum ProjectReopenCopy {
         public var keep: String { l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt) }
         public var projectPageRow: String { l10n.t(OrbitL10n.Projects.reopenRowTitle) }
         public var declined: String { l10n.t(OrbitL10n.Sessions.ownerRequestDeclined) }
+        public var openProject: String { l10n.t(OrbitL10n.Sessions.consoleOpenProject) }
+        public var foot: String { l10n.t(OrbitL10n.Projects.reopenFoot) }
     }
 
     private static let en = Words(OrbitL10n(.en))
@@ -40,6 +42,24 @@ public enum ProjectReopenCopy {
     public static var keep: String { en.keep }
     public static var projectPageRow: String { en.projectPageRow }
     public static var declined: String { en.declined }
+    public static var openProject: String { en.openProject }
+    public static var foot: String { en.foot }
+
+    /// "↺ Reopened “Share to Orbit” · Nov 23 14:02", as the web folds an answered card. The server writes the
+    /// project's title into the request's own (`Reopen project “<title>”?`).
+    public static func reopenedLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var title = request.title
+        if title.hasPrefix("Reopen project “"), title.hasSuffix("”?") {
+            title = String(title.dropFirst("Reopen project “".count).dropLast(2))
+        }
+        guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else {
+            return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopened, ["title": .text(title)])
+        }
+        return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopenedAt, [
+            "title": .text(title),
+            "time": .text("\(monthDay(date, l10n)) \(clock(date, l10n))"),
+        ])
+    }
 
     /// "DONE since Nov 18" / "Cancelled since Nov 18".
     public static func settledLine(status: String?, settledAt: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {

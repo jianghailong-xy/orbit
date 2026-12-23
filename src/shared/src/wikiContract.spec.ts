@@ -1962,6 +1962,10 @@ describe('wiki contract', () => {
     // A written document's two lines on the home, which the directory carries.
     expect(docs.lead.rules).toEqual(WIKI_DOC_LEAD_RULES);
     expect(docs.reads.directory).toMatch(/\blead\b/u);
+    // The owner's search answers with documents only when asked, and an agent's never does.
+    expect(docs.reads.search).toMatch(/only when include names docs/u);
+    expect(docs.reads.search).toMatch(/limits\.docSearchMax/u);
+    expect(docs.reads.search).toMatch(/wiki_search returns entries only/u);
     expect(docs.schema).toEqual(Object.fromEntries(Object.entries(WIKI_DOC_SCHEMA).map(([level, keys]) => [level, [...keys]])));
     // What became of each piece of a section's material is written with it, and kept (migration 0337).
     expect(keysOf(docs.dispositionActions)).toEqual([...WIKI_DOC_DISPOSITION_ACTIONS]);
