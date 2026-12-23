@@ -106,7 +106,12 @@ class WindowsSandboxShotsTests: XCTestCase {
         """.utf8))
         app.selectedSection = .settings
         let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
-        store.seedForTests(active: scene.active.items, total: scene.all.items.count, history: scene.all.items,
+        var history = scene.all.items
+        #if os(iOS)
+        // The iPhone page reads one list of every row, and the server's history page leaves a queued one out.
+        history = scene.active.items.filter { row in !history.contains { $0.id == row.id } } + history
+        #endif
+        store.seedForTests(active: scene.active.items, total: history.count, history: history,
                            usage: SandboxUsage(asOf: scene.usage.asOf, months: scene.usage.months,
                                                sandboxes: scene.usage.sandboxes, days: scene.usage.days,
                                                kinds: kinds))
@@ -275,14 +280,18 @@ final class MacosSandboxShotsTests: WindowsSandboxShotsTests {
         {"code":"MACOS_HOST_UNAVAILABLE","message":"\(message)"}
         """
         for scheme in [ColorScheme.light, .dark] {
+            let card = ToolCard(
+                id: "toolu_mac_create", name: "mcp__orbit__sandbox_create",
+                input: .object(["kind": .string("macos"), "profile": .string("macos26-dev"),
+                                "purpose": .string("Build OrbitKit on macOS 26"), "seed": .string("checkout"),
+                                "ttlMinutes": .int(60)]),
+                result: refused, status: .error, inputSeq: 2, resultSeq: 3)
+            // The call as it folds, then what it opens to.
             try shoot("create-refused-\(scheme == .dark ? "dark" : "light")", scheme: scheme, fits: true,
-                      ToolCardView(card: ToolCard(
-                          id: "toolu_mac_create", name: "mcp__orbit__sandbox_create",
-                          input: .object(["kind": .string("macos"), "profile": .string("macos26-dev"),
-                                          "purpose": .string("Build OrbitKit on macOS 26"), "seed": .string("checkout"),
-                                          "ttlMinutes": .int(60)]),
-                          result: refused, status: .error, inputSeq: 2, resultSeq: 3))
-                          .padding(12).frame(width: width, alignment: .leading))
+                      VStack(alignment: .leading, spacing: 8) {
+                          ToolCardView(card: card)
+                          ToolCardView(card: card, showsHeader: false)
+                      }.padding(12).frame(width: width, alignment: .leading))
         }
     }
 }
