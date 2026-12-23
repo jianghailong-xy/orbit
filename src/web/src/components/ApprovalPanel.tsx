@@ -33,7 +33,7 @@ import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 import { encodeId } from '../lib/idCodec';
 import { Link } from 'react-router-dom';
-import { AnswersTo, answersByTurn, answersToMe, WhereLine, type WorkRef } from './accounts/WorkInCharge';
+import { AnsweredBy, AnswersTo, answersByTurn, answersToMe, WhereLine, type WorkRef } from './accounts/WorkInCharge';
 
 /**
  * What the card says once nothing is listening for its answer.
@@ -890,19 +890,7 @@ function seededAnswers(questions: QItem[], held: HeldDecision | undefined) {
 
 /** An inline card for a pending tool-permission request: an interactive multiple-choice
  *  form for AskUserQuestion, otherwise a plain allow/deny (with a rich render for plans). */
-export function ApprovalPanel({
-  approval,
-  onDecide,
-  active = false,
-  answerable = true,
-  onChatAbout,
-  onDecline,
-  rememberable = true,
-  subagent = null,
-  untranslated,
-  work = null,
-  onHandedOver,
-}: {
+interface ApprovalPanelProps {
   approval: ApprovalInfo;
   /** In a team, the work this card's conversation goes by: who sees what it creates, and what an admin may put
    *  somebody else in charge of. */
@@ -925,7 +913,26 @@ export function ApprovalPanel({
   /** Arm the composer to decline one of Orbit's own asks with the reason beside it; absent, the
    *  press falls back to denying where it stands. See `decliningPrefix`. */
   onDecline?: (id: string, toolName: string, subject: string) => void;
-}): JSX.Element {
+}
+
+/** This card says itself whose answer it waits for, so the conversation around it does not. */
+export function ApprovalPanel(props: ApprovalPanelProps): JSX.Element {
+  return <AnsweredBy work={props.work}><ApprovalCard {...props} /></AnsweredBy>;
+}
+
+function ApprovalCard({
+  approval,
+  onDecide,
+  active = false,
+  answerable = true,
+  onChatAbout,
+  onDecline,
+  rememberable = true,
+  subagent = null,
+  untranslated,
+  work = null,
+  onHandedOver,
+}: ApprovalPanelProps): JSX.Element {
   const isQuestion = approval.toolName === 'AskUserQuestion';
   const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
   // Whether it still waits for an answer, and whether that answer is this person's to give: in a team a card is its
