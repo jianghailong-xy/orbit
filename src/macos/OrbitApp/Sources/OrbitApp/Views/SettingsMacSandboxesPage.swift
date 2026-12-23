@@ -441,10 +441,11 @@ struct SettingsMacSandboxesPage: View {
         let res = AccountSandboxes.historyResources(row)
         return HStack(spacing: 16) {
             if let ran {
+                // Room for "Started Dec 16, 22:40". A layout priority here took the whole strip from the other cells.
                 meterCell(label: ran.label, value: ran.value)
-                    .layoutPriority(1)
+                    .frame(minWidth: 150)
             } else {
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+                Color.clear.frame(minWidth: 150, maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
             }
             meterCell(label: "CPU", value: res.cpu)
             if let memory = res.memory {
