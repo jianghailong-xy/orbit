@@ -2528,7 +2528,7 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, let section = ProjectGraph.section(graph) {
+        if let graph = store.graph.map(ProjectGraph.linked), let section = ProjectGraph.section(graph) {
             pageSection {
                 switch section {
                 case .card:

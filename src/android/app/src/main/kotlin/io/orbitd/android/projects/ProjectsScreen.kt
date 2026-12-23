@@ -744,7 +744,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             ProjectPageRow.GRAPH -> state.graph?.let { graph ->
                 tracked.add("graph") {
                     SectionHead("Task graph", "Prerequisite → dependent")
-                    if (graph.objects("marks").isNotEmpty()) ProjectGraph(graph, openTask)
+                    val linked = remember(graph) { ProjectGraphLayout.linked(DependencyGraph.of(graph)) }
+                    if (linked.marks.isNotEmpty()) ProjectGraph(linked, openTask)
                     else Text(ProjectGraphLayout.empty, Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
