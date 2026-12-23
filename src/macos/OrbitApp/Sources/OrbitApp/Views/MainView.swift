@@ -1068,6 +1068,9 @@ enum MacChromeLayout {
     static let sidebarTopBarHeight: CGFloat = 52
     /// The 44pt band used by the pre-window-bar page heads inside their panels. It grows with the text size (⌘+ / ⌘−).
     static var panelHeaderHeight: CGFloat { OrbitTextScale.points(44) }
+    /// The room over the session list's, the conversation's and the right-hand column's heads. It centres all three
+    /// 33pt into their cards, the line the web's heads share (`.workspace-view`, `.session-col`).
+    static let panelHeaderTop: CGFloat = 11
     /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
     /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
     /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the

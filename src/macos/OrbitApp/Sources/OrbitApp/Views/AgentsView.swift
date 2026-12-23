@@ -1452,8 +1452,9 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
-                // The band at the panel's top edge that the chat's and the right-hand column's heads share.
+                // The band that the chat's and the right-hand column's heads share.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.top, MacChromeLayout.panelHeaderTop)
                 .padding(.leading, OrbitTokens.Space.sessionColGutter)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
@@ -1487,8 +1488,6 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-            // New session 2 under the head's band.
-            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
@@ -1565,8 +1564,9 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
-        // Where the workspace's head sits: the band at the panel's top edge.
+        // Where the workspace's head sits.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
