@@ -10,6 +10,7 @@ import { GOOGLE } from '../auth/sign-in-providers.service';
 export interface AccountSignInMethods {
   password: boolean;
   wechat?: boolean;
+  apple?: boolean;
   google: { email: string } | null;
 }
 
@@ -23,5 +24,9 @@ export const SIGN_IN_METHODS_SELECT = {
 export function signInMethodsOf(account: { passwordHash: string | null; identities: Array<{ provider: string; email: string | null }> }): AccountSignInMethods {
   const google = account.identities.find(i => i.provider === GOOGLE);
   const wechat = account.identities.some(i => i.provider === 'wechat');
-  return { ...(wechat ? { wechat } : {}), password: account.passwordHash !== null, google: google?.email ? { email: google.email } : null };
+  const apple = account.identities.some(i => i.provider === 'apple');
+  return {
+    ...(wechat ? { wechat } : {}), ...(apple ? { apple } : {}),
+    password: account.passwordHash !== null, google: google?.email ? { email: google.email } : null,
+  };
 }

@@ -704,12 +704,12 @@ export class GoogleLoginService {
   private async removeGoogle(userId: string, by: { actorId: string; method: 'SETTINGS' | 'ADMIN' }): Promise<AccountSignInMethods> {
     const account = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { passwordHash: true, identities: { where: { provider: GOOGLE }, select: { id: true, email: true } } },
+      select: { email: true, passwordHash: true, identities: { where: { provider: GOOGLE }, select: { id: true, email: true } } },
     });
     if (!account) throw new NotFoundException('user not found');
     const [identity] = account.identities;
     if (identity) {
-      if (by.method === 'SETTINGS' && account.passwordHash === null) throw lockOut();
+      if (by.method === 'SETTINGS' && (!account.email || account.passwordHash === null)) throw lockOut();
       await this.prisma.$transaction(async (tx) => {
         const { count } = await tx.userIdentity.deleteMany({ where: { id: identity.id } });
         if (count === 0) return;
@@ -723,7 +723,7 @@ export class GoogleLoginService {
         });
       });
     }
-    return signInMethodsOf({ passwordHash: account.passwordHash, identities: [] });
+    return this.signInMethods(userId);
   }
 
   /** The account's sign-in methods as `me` answers them. */

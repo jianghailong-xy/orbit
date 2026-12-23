@@ -81,6 +81,11 @@ function secretIsUnreadable(stored: string): boolean {
   }
 }
 
+/** A stored Google identity can serve as a fallback only with working credentials. */
+export function googleIsUsable(row: SignInProvider | null) {
+  return googleIsOn(row) && !secretIsUnreadable(row.clientSecretEnc);
+}
+
 function settingsOf(row: SignInProvider | null): GoogleSignInSettings {
   const clientSecretEnc = row?.clientSecretEnc ?? '';
   return {

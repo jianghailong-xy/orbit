@@ -1475,6 +1475,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "A unique violation (P2002) is read again once by the exchange. Anything else — a second violation included — reaches the global boundary, a typed 503 for a transient conflict and a 500 otherwise, with nothing written; the ticket was spent at its first presentation, so the person signs in again.",
   },
   {
+    at: 'auth/wechat-login.service.ts#changeLink',
+    shape: 'TX_BARE',
+    locks: 'Insert a unique identity referencing its owner or delete one identity by id, then insert an activity.',
+    identity: 'Unique owner/provider, scoped OpenID and UnionID on connect. Only the identity read for this owner on disconnect.',
+    isolation: '',
+    attempts: 1,
+    replay: 'Confirmation spends its ticket once. Disconnecting an absent identity writes nothing.',
+    effects: 'None.',
+    answer: 'Conflicts return 409 and removing the only available sign-in method returns 403.',
+  },
+  {
     at: 'auth/wechat-login.service.ts#resolve',
     shape: 'TX_BARE',
     locks: 'Insert a new user, an identity referencing that new row, and an activity. Only competing identity keys can block.',

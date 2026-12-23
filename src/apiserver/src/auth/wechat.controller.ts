@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Get, Optional, Post,
+  BadRequestException, Body, Controller, Delete, Get, Optional, Post,
   Query, Req, Res, ServiceUnavailableException, UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -23,6 +23,7 @@ export type WechatIdentity = { subject: string; unionId: string | null };
 // Only the winner of ticket redemption can invoke account resolution. Never return claims to the browser.
 export abstract class WechatAccounts {
   abstract complete(identity: WechatIdentity, linkUserId: string | null): Promise<unknown>;
+  abstract unlink(userId: string): Promise<unknown>;
 }
 
 function bind(res: Response, binding: string) {
@@ -170,6 +171,14 @@ export class WechatController {
   @Post('link/confirm')
   confirm(@CurrentUser() user: AuthUser, @Req() req: Request, @Body() dto: GoogleExchangeDto) {
     return this.finish(req, dto, user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('link')
+  unlink(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    requireWechat(req, true);
+    if (!this.accounts) throw new ServiceUnavailableException();
+    return this.accounts.unlink(user.userId);
   }
 
   private async finish(req: Request, dto: GoogleExchangeDto, userId: string | null) {
