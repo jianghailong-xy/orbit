@@ -30,6 +30,7 @@ TestAntigravityACPEndsTheSessionWhenAgentsConfigAppearsBetweenTurns | engines | 
 TestAntigravityACPGuardsTheFirstSpawn | engines | Unix-only file: .agents config guard on each agy start, against the scripted agy acp [antigravity_acp_guard_test.go]
 TestAntigravityACPGuardsTheRespawnAfterAModeReload | engines | Unix-only file: .agents config guard on each agy start, against the scripted agy acp [antigravity_acp_guard_test.go]
 TestAntigravityACPGuardsTheRespawnAfterAgyExits | engines | Unix-only file: .agents config guard on each agy start, against the scripted agy acp [antigravity_acp_guard_test.go]
+TestAntigravityACPHeldTurnCarriesTheHandoffOnce | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAntigravityACPHeldTurnEndsOnInterrupt | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAntigravityACPHoldsTheMessageUntilTheHooksAreTrusted | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAntigravityACPMarksTheGuardsRefusal | engines | Unix-only file: SubAgent refusal notice against the scripted agy [antigravity_refusal_notice_test.go]
