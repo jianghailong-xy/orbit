@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.navigation.ObjectId
 import java.io.File
@@ -53,7 +54,8 @@ abstract class IncrementDeviceTest {
     }
 
     /** One request as the fixture reads it: [path] has no `/api/` prefix and spells each known id as [ids] do. */
-    protected class Req(val method: String, val path: String, val query: Map<String, String>, val body: String) {
+    protected class Req(val method: String, val path: String, val query: Map<String, String>, val body: String,
+        /** The team it was asked in; null is the person's own account. */ val account: String? = null) {
         val parts: List<String> get() = path.split('/')
         fun q(key: String) = query[key]
         override fun toString() = "$method $path" + if (query.isEmpty()) "" else "?" + query.entries.joinToString("&") { "${it.key}=${it.value}" }
@@ -104,7 +106,8 @@ abstract class IncrementDeviceTest {
         if (raw == "/api/auth/methods") return MockResponse().setResponseCode(404)
         val path = raw.removePrefix("/api/").split('/').joinToString("/") { part -> ids.firstOrNull { ObjectId.same(it, part) } ?: part }
         val query = url.queryParameterNames.associateWith { url.queryParameter(it).orEmpty() }
-        val req = Req(request.method ?: "GET", path, query, request.body.readUtf8())
+        val req = Req(request.method ?: "GET", path, query, request.body.readUtf8(),
+            request.getHeader(RequestAccount.HEADER)?.let { named -> ids.firstOrNull { ObjectId.same(it, named) } ?: named })
         if (path != "auth/login") {
             calls += req.toString()
             timed += SystemClock.uptimeMillis() to req.toString()
