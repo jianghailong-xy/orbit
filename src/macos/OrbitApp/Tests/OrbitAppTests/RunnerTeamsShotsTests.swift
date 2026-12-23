@@ -84,7 +84,7 @@ private final class TeamsServer: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// Teams on a machine's page (docs/mocks/team-accounts, board 7), drawn by the production views on each platform over a stub
+/// Teams on a machine's page (docs/mocks/team-accounts, board 8), drawn by the production views on each platform over a stub
 /// server: what a press asks for and what the page then holds, and the page and its card, light and dark. iOS renders them in
 /// the Simulator (the OrbitPanelTests bundle); each picture is an attachment, and a PNG in `RUNNER_TEAMS_SHOTS_DIR` when set.
 @MainActor

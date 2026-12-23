@@ -409,7 +409,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         }
     }
 
-    /// Teams (docs/mocks/team-accounts, board 7): only for somebody in a team, each row the team and what the server says the
+    /// Teams (docs/mocks/team-accounts, board 8): only for somebody in a team, each row the team and what the server says the
     /// machine does for it, and its card in the server's words, with Take back once the machine is added. The notice about other
     /// members' agents is the server's too.
     func testATeamsRowOpensTheCardThatAddsTheMachineAndTakesItBack() throws {

@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * Teams and the shared-machine notice on a runner's page (docs/team-design.md §6.1; board 7 of docs/mocks/team-accounts), over the
+ * Teams and the shared-machine notice on a runner's page (docs/team-design.md §6.1; board 8 of docs/mocks/team-accounts), over the
  * controlled server: a row for each team in the server's words, the card that adds the machine, opens it to the rest of the team and
  * takes it back, and what the page says while other members' agents run there. None of it for a runner that answers 404.
  */

@@ -64,7 +64,7 @@ export const RUNNER_ENGINES = 'Engines';
 export const RUNNER_WORKSPACES = 'Workspaces';
 export const RUNNER_ABOUT = 'About This Runner';
 
-// MARK: Teams. What a row and the card say comes with GET /runners/:id/teams (docs/mocks/team-accounts, board 7).
+// MARK: Teams. What a row and the card say comes with GET /runners/:id/teams (docs/mocks/team-accounts, board 8).
 
 export const RUNNER_TEAMS = 'Teams';
 /** The card's title while the runner is not added; after that it is the team's name. */

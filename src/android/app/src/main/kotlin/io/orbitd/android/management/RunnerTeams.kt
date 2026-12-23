@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Teams, on the page of a machine of one's own (docs/mocks/team-accounts, board 7): a row for each team its person is in, saying what
+ * Teams, on the page of a machine of one's own (docs/mocks/team-accounts, board 8): a row for each team its person is in, saying what
  * the machine does for it, that opens the card. Every sentence is the server's (GET runners/:id/teams). Nothing for somebody in no team.
  * [change] adds the machine to a team, opens it or closes it, or with null takes it back; it answers why it did not go through.
  */

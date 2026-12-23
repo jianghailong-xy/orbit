@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { RunnerTeamsSection } from './RunnerTeamsSection';
 
 /**
- * Teams on a runner's page (docs/mocks/team-accounts, board 7): what the runner does for each team its person is in, and the
+ * Teams on a runner's page (docs/mocks/team-accounts, board 8): what the runner does for each team its person is in, and the
  * card that adds it, opens it to the rest of the team and takes it back. Every sentence asserted here came with the answer.
  */
 

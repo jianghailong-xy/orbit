@@ -1,7 +1,7 @@
 import SwiftUI
 import OrbitKit
 
-/// Teams, on the page of a machine of one's own (docs/mocks/team-accounts, board 7): a row for each team its person is in,
+/// Teams, on the page of a machine of one's own (docs/mocks/team-accounts, board 8): a row for each team its person is in,
 /// saying what the machine does for it. Every sentence is the server's.
 struct RunnerTeamsSection: View {
     let runnerID: String

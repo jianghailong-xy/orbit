@@ -245,7 +245,7 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   person can take the runner back at any time, and it leaves the team when they do. An added
   personal runner takes only the work its own person requested (owner's decision, §10 Q12), and a second switch on
   the same card opens it to the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
-  everyone. The card and the runner's page are board 7 of `docs/mocks/team-accounts/`. In detail (`runners/added-runner.ts`
+  everyone. The card and the runner's page are board 8 of `docs/mocks/team-accounts/`. In detail (`runners/added-runner.ts`
   is the one place every door that sends work to a machine asks):
   - **What it takes.** Not added: none of the team's work. Added: a session its person asked for, while they also answer
     for it and no message of somebody else's waits in it. Opened: any member's. Work that nobody asked for, such as the

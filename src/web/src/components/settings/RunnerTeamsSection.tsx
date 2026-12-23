@@ -15,7 +15,7 @@ import { Switch } from '../ui/Switch';
 import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 
 /**
- * Teams, on the page of a runner in one's own account (docs/mocks/team-accounts, board 7): a row for each team its person is
+ * Teams, on the page of a runner in one's own account (docs/mocks/team-accounts, board 8): a row for each team its person is
  * in, saying what the runner does for it. Every sentence is the server's. Nothing for somebody in no team, nor for a runner
  * that is not theirs, whose GET /runners/:id/teams answers 404.
  */
