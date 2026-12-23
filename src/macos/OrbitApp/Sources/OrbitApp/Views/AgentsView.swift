@@ -1372,12 +1372,10 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
-                // The pre-bar 44pt head band, centred on the 40pt workspace row inside the panel.
+                // The band at the panel's top edge that the chat's and the right-hand column's heads share.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
-                .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 40) / 2)
                 .padding(.leading, OrbitTokens.Space.sessionColGutter)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
-                .padding(.top, 25)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1409,7 +1407,7 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
+            // New session 2 under the head's band.
             .padding(.top, 2)
             .padding(.bottom, 8)
         }
@@ -1487,12 +1485,10 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
-        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
+        // Where the workspace's head sits: the band at the panel's top edge.
         .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 40) / 2)
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
-        .padding(.top, 25)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 

@@ -107,13 +107,13 @@ export const TASK_RUN_TRIGGER = {
    * retry policy gave it again after its run ended, which the dependency and independent scans
    * dispatch under this same name.
    *
-   * Keyed on the epoch rather than on `task_dependency_revision` (0132), which is what H2F carried:
-   * the edge set does not change while a prerequisite goes DONE -> reopened -> DONE, nor while this
-   * task itself goes DONE -> reopened, so the revision cannot see the second legitimate READY
+   * Keyed on the epoch rather than on 0132's dependency revision, which is what H2F carried: the
+   * edge set does not change while a prerequisite goes DONE -> reopened -> DONE, nor while this
+   * task itself goes DONE -> reopened, so the revision could not see the second legitimate READY
    * transition and the second one was answered with the first one's Session. The epoch covers the
    * revision's whole trigger surface and the status surface besides — §7.7 D5-b4(3) — so the token
-   * needs one number rather than two. 0132's table is untouched: it is the dispatch decision's
-   * LOCK, not a name.
+   * needs one number rather than two. (HISTORY: the revision was the dispatch decision's LOCK, not
+   * a name; nothing read it after `6418a1e5`, and 2341 dropped it.)
    */
   dependency: (taskId: string, epoch: bigint | number | string): string =>
     `dep:${taskId}:${epoch}`,
