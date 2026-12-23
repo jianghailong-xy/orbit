@@ -147,9 +147,7 @@ async function seed(client: Client, ids: FixtureIds): Promise<void> {
   ]);
   for (const [id, taskId] of [
     [ids.contendedSessionId, null],
-    // The telemetry Session carries a project task, so the AFTER UPDATE event-source trigger
-    // runs its real body (it looks the project up through session.task_id) instead of
-    // short-circuiting on a NULL.
+    // The telemetry Session carries a project task, as a dispatched run's Session does.
     [ids.telemetrySessionId, ids.prerequisiteTaskId],
   ] as Array<[string, string | null]>) {
     await client.query(
@@ -228,13 +226,11 @@ export function twoPartyDeadlockScenario(ids: FixtureIds): ScenarioSpec {
 export interface VictimRollback {
   tasks: number;
   dependencies: number;
-  projectEvents: number;
   prerequisiteTouched: boolean;
 }
 
-/** Nothing the victim wrote may survive: not the task rows, not the dependency edge, not the
- *  project_event rows their triggers enqueued, and not the
- *  `task_dependency_dispatch_touch` bump of an unrelated task's updated_at. */
+/** Nothing the victim wrote may survive: not the task rows, not the dependency edge, and not
+ *  a `task_dependency_dispatch_touch` bump of an unrelated task's updated_at. */
 export async function inspectVictimRollback(client: Client, ids: FixtureIds): Promise<VictimRollback> {
   const doomed = [ids.batchTaskId, ids.victimTaskId];
   const one = async (sql: string, values: unknown[]): Promise<number> => {
@@ -252,10 +248,6 @@ export async function inspectVictimRollback(client: Client, ids: FixtureIds): Pr
     dependencies: await one(
       `SELECT count(*) AS n FROM "task_dependency"
         WHERE "task_id" = ANY($1::uuid[]) OR "depends_on_task_id" = ANY($1::uuid[])`,
-      [doomed],
-    ),
-    projectEvents: await one(
-      `SELECT count(*) AS n FROM "project_event" WHERE "source_id" = ANY($1::uuid[])`,
       [doomed],
     ),
     prerequisiteTouched: prereq[0]?.touched ?? true,
@@ -354,9 +346,7 @@ export async function seedThreePartyFixture(client: Client, ids: FixtureIds): Pr
  *   P2 → D1   the SECOND Session write of one transaction, for the same reason D3 blocks: P1 left
  *             the row's xmin current, so P2 re-checks every Session foreign key, and
  *             `session_owner_id_fkey` takes FOR KEY SHARE on the owner `user` row — which D1
- *             holds FOR UPDATE. `project_session_event_source` runs on both writes and enqueues
- *             nothing (neither changes status or merge_status), so it is not what waits and the
- *             round's whole outbox is the dependency transaction's.
+ *             holds FOR UPDATE.
  *
  * The victim is pinned the same way as in the two-party plan: only `dependency` has a
  * `deadlock_timeout` short enough to fire inside a round, so it is the backend that runs the
@@ -430,8 +420,6 @@ export function threePartyDeadlockScenario(ids: FixtureIds): ScenarioSpec {
 export interface ThreePartyRollback {
   /** The edge the victim tried to insert. */
   dependencies: number;
-  /** project_event rows the victim's own writes would have enqueued. */
-  projectEvents: number;
   /** The dependent Task, which existed before the round and must be untouched by it. */
   dependentTaskStatus: string | null;
   dependentTaskTouched: boolean;
@@ -442,12 +430,10 @@ export interface ThreePartyRollback {
 
 /**
  * Nothing the victim wrote may survive: not the edge, not the status it wrote on the dependent
- * task, not the `updated_at` bump `task_dependency_dispatch_touch` put there, and not the
- * outbox rows the task/dependency event-source triggers enqueued.
+ * task, and not the `updated_at` bump `task_dependency_dispatch_touch` put there.
  *
  * The dependent task is a COMMITTED row here, so "gone" is the wrong test — the row must still
- * be exactly what it was. `task.created` (enqueued when the seed committed it) is exactly the
- * project_event that must survive, which is why the count is by kind rather than by source.
+ * be exactly what it was.
  */
 export async function inspectThreePartyRollback(client: Client, ids: FixtureIds): Promise<ThreePartyRollback> {
   const one = async (sql: string, values: unknown[]): Promise<number> => {
@@ -472,12 +458,6 @@ export async function inspectThreePartyRollback(client: Client, ids: FixtureIds)
         WHERE "id" = $1::uuid OR "task_id" = $2::uuid`,
       [ids.dependencyId, ids.dependentTaskId],
     ),
-    projectEvents: await one(
-      `SELECT count(*) AS n FROM "project_event"
-        WHERE "source_id" = $1::uuid
-          AND "kind" IN ('task.status_changed', 'task.dependency_changed', 'task.updated')`,
-      [ids.dependentTaskId],
-    ),
     dependentTaskStatus: task[0]?.status ?? null,
     dependentTaskTouched: task[0]?.touched ?? true,
     dependentTaskDispatchAttempt: task[0]?.dispatch_attempt ?? null,
@@ -491,8 +471,6 @@ export interface ThreePartySurvivors {
   telemetryLastTurnAt: string | null;
   /** Written by `telemetry`, and never overwritten — both survivors are legible at once. */
   telemetryPreview: string | null;
-  /** The event-source trigger's verdict on a telemetry-only Session write: no signal. */
-  sessionProjectEvents: number;
 }
 
 /** What the two surviving transactions committed. */
@@ -508,15 +486,9 @@ export async function inspectThreePartySurvivors(
     `SELECT "last_turn_at", "last_assistant_text" FROM "session" WHERE "id" = $1::uuid`,
     [ids.telemetrySessionId],
   );
-  const { rows: signals } = await client.query<{ n: string }>(
-    `SELECT count(*) AS n FROM "project_event"
-      WHERE "source_type" = 'SESSION' AND "source_id" = $1::uuid AND "kind" <> 'session.started'`,
-    [ids.telemetrySessionId],
-  );
   return {
     runEvents: Number(events[0].n),
     telemetryLastTurnAt: session[0]?.last_turn_at?.toISOString() ?? null,
     telemetryPreview: session[0]?.last_assistant_text ?? null,
-    sessionProjectEvents: Number(signals[0].n),
   };
 }
