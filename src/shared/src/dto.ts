@@ -5856,12 +5856,12 @@ export interface UpstreamMovedCommitsEnriched {
 }
 
 export interface UpstreamMovedCommitEnriched extends UpstreamMovedCommit {
-  /** True when no LANDED LAND_PROMOTION on the job's serial key landed this commit, so it arrived
-   *  from outside the landing queue. */
+  /** True when no LANDED LAND_PROMOTION or LAND_CANDIDATE on the job's serial key landed this commit,
+   *  so it arrived from outside the landing queue. */
   outsideQueue: boolean;
-  /** The landing that put it there, when one did: the promotion job and its candidate for this
-   *  account, or only the reason for another account's — never its ids or titles. */
-  landedBy?: { jobId: string; promotionId: string } | { reason: 'ANOTHER_ACCOUNT' };
+  /** The landing that put it there, when one did: the job and its promotion or landing candidate for
+   *  this account, or only the reason for another account's — never its ids or titles. */
+  landedBy?: { jobId: string; promotionId: string } | { jobId: string; candidateId: string | null } | { reason: 'ANOTHER_ACCOUNT' };
 }
 
 /** Control plane → runner: whether the result was taken, and what it derived. */
