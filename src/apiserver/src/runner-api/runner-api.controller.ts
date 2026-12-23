@@ -266,7 +266,7 @@ import { claimMachineSelect, sessionMachineCheckout, workspaceMachineEnv } from 
 import { multiMachineReads, reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
-import { accountsOfRunner, assertSessionServed, runnerHoldSql, sessionsServed } from '../runners/added-runner';
+import { accountsOfRunner, assertSessionServed, runnerHoldSql, sessionsServed, sessionsWorkedFor } from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   CLAUDE_ACCOUNT_SWAP_NO_ANSWER,
@@ -5587,6 +5587,8 @@ export class RunnerApiController {
       if (!isHeld(owned[0])) {
         throw new ConflictException('session is no longer open');
       }
+      // The branch of a session it stopped taking the work of is not pushed for the switch: it only lets the session go.
+      if (owned[0].moveSyncId && !(await sessionsWorkedFor(tx, runner.id, [sessionId])).has(sessionId)) owned[0].moveSyncId = null;
       // The word answered: the projector's for the locked row (its SQL twin, sessions/session-legacy-words.ts).
       const word = owned[0].status as RunStatus;
       const currentOwner = owned[0].inboxLeaseOwner;

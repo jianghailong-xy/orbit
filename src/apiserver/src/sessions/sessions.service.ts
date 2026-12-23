@@ -472,7 +472,9 @@ import {
   PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
-import { MACHINE_ADDED, machinesTaking, onlyPersonOf, runnerRefusal, runnersIn } from '../runners/added-runner';
+import {
+  MACHINE_ADDED, type MachineAdded, machineRefusal, machinesTaking, onlyPersonOf, runnerRefusal, runnersIn,
+} from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   accountLabel,
@@ -14754,7 +14756,8 @@ export class SessionsService {
    * `POST /sessions/:id/move` (docs/session-folders-move-design.md §5.4): file a session in a
    * folder, or move it to another machine or workspace.
    *
-   * A machineId in its own workspace carries the branch through switchMachine.
+   * A machineId in its own workspace carries the branch through switchMachine, asked of both machines by `person`:
+   * without one, by nobody in particular.
    *
    * Without a machine choice, a move within its own workspace files it in one of that workspace's
    * folders, or in none. Any session outside Trash may be filed, a running one included: a folder
@@ -14771,7 +14774,7 @@ export class SessionsService {
    * is the lock the UPDATE's foreign-key check takes anyway, taken earlier rather than added. Then
    * the session FOR NO KEY UPDATE (30), written once.
    */
-  async move(ownerId: string, id: string, dto: MoveSessionDto) {
+  async move(ownerId: string, id: string, dto: MoveSessionDto, person: string = ownerId) {
     const folderId = dto.folderId ?? null;
     const workspaceId = dto.workspaceId ?? null;
     if (dto.machineId) {
@@ -14779,7 +14782,7 @@ export class SessionsService {
       if (!current) throw new NotFoundException('session not found');
       if (!workspaceId || workspaceId === current.workspaceId) {
         if (!current.workspaceId) throw new ConflictException('The session has no workspace.');
-        return this.switchMachine(ownerId, id, current.workspaceId, dto);
+        return this.switchMachine(ownerId, id, current.workspaceId, dto, person);
       }
     }
     if (workspaceId) await this.releaseForMove(ownerId, id, workspaceId, folderId, dto.machineId);
@@ -14856,7 +14859,7 @@ export class SessionsService {
 
   /** The attempt is committed with the end intent. Neither runner waits on an open transaction.
    * A released source (including a retry) pushes through the heartbeat instead of ending again. */
-  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto) {
+  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto, person: string) {
     const operationId = randomUUID();
     const expiresAt = new Date(Date.now() + SessionsService.moveReleaseWaitMs);
     const attempt = await withTransactionRetry(this.prisma, async tx => {
@@ -14870,7 +14873,7 @@ export class SessionsService {
         select: { enabled: true, machines: SessionsService.MOVE_MACHINES },
       });
       if (!workspace || session.workspaceId !== workspaceId) throw new ConflictException('Workspace not found.');
-      const { machines, source, reason } = this.machineChoices(subject, workspace);
+      const { machines, source, reason } = this.machineChoices(subject, workspace, person);
       const target = machines.find(m => m.machineId === dto.machineId);
       if (reason) throw new ConflictException(reason);
       if (!source || !target) throw new ConflictException('Machine not found in this workspace.');
@@ -14932,7 +14935,7 @@ export class SessionsService {
         await this.moveToWorkspaceLocked(tx, ownerId, id, {
           workspaceId, held: !!workspace, machineId: target.machineId,
           sync: {
-            ...tip, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            ...tip, person, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
             runnerId: target.runnerId, workDir: target.workDir,
           },
         }, folder, folderId);
@@ -15066,7 +15069,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+      person: string; updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -15096,7 +15099,7 @@ export class SessionsService {
     if (to.machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     if (to.sync) {
-      const choices = this.machineChoices(subject, workspace);
+      const choices = this.machineChoices(subject, workspace, to.sync.person);
       const choice = choices.machines.find(m => m.machineId === to.machineId);
       const refusal = choices.reason ?? choice?.reason;
       if (refusal) throw new ConflictException(refusal);
@@ -15285,10 +15288,14 @@ export class SessionsService {
     return { session, runtime, verdict, regionHeld };
   }
 
+  /** Both machines work for `person`, who switches: one pushes the branch, the other fetches it. So a member's own that is not
+   *  open to the team does so only for its person, in a session of theirs (assertRunnerTakes). */
   private machineChoices(
     { session, runtime, verdict }: NonNullable<Awaited<ReturnType<SessionsService['readMoveSubject']>>>,
     workspace: { enabled: boolean; machines: Prisma.WorkspaceMachineGetPayload<typeof SessionsService.MOVE_MACHINES>[] },
+    person: string,
   ) {
+    const notTaken = (m: MachineAdded) => machineRefusal(m, person === onlyPersonOf(session) ? person : null)?.message;
     const runner = session.assignedRunner;
     const runnerName = runner ? runnerLabel(runner) : 'its runner';
     const source = workspace.machines.find(m => session.workspaceMachineId
@@ -15300,6 +15307,7 @@ export class SessionsService {
     else if (!reason) {
       if (!runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) reason = `Update ${runnerName} to move sessions from here`;
       else if (!source) reason = 'The session’s machine is no longer in this workspace.';
+      else if (notTaken(source)) reason = notTaken(source)!;
       else if (!session.branch || source.workDirIsGit === false || source.workDirExists === false) {
         reason = 'This session needs a Git branch and a shared remote to switch machines.';
       } else if (isHeld(session) && (!verdict.needsEnd || session.cancelRequestedAt)) reason = MOVE_REFUSAL.STOP;
@@ -15309,7 +15317,7 @@ export class SessionsService {
       const current = source?.id === m.id;
       const refusal = moveTargetRefusal(
         { runtime, assignedRunnerId: session.assignedRunnerId, runnerName },
-        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner },
+        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner, notTaken: notTaken(m) },
         { online: runnerOnline, git: m.workDirIsGit !== false && m.workDirExists !== false },
       );
       return {
@@ -15329,7 +15337,7 @@ export class SessionsService {
    * asks them again on locked rows.
    */
   async moveTargets(reader: WorkReader, id: string): Promise<SessionMoveTargets> {
-    const { ownerId } = viewerFrom(reader);
+    const { ownerId, people: [person] } = viewerFrom(reader);
     const subject = await this.readMoveSubject(this.prisma, ownerId, id);
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
@@ -15374,7 +15382,7 @@ export class SessionsService {
     const seeds = await lastProviderByWorkspace(this.prisma, others.map((w) => w.id));
     const changedFiles = changedFileCount(session.changedFiles);
     const own = workspaces.find(w => w.id === session.workspaceId);
-    const choices = own && this.machineChoices(subject, own);
+    const choices = own && this.machineChoices(subject, own, person);
     return {
       machineReason: choices?.reason ?? null,
       machines: choices?.machines ?? [],

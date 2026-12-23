@@ -1064,13 +1064,13 @@ export class SessionsController {
    *  A move the rules refuse is a 409 with the reason. See SessionsService.move. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/move')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   move(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: MoveSessionDto,
   ) {
-    return this.sessions.move(user.ownerId, id, dto);
+    return this.sessions.move(user.ownerId, id, dto, user.actorId);
   }
 
   /** Replace the set of personal colored tags applied to this session (picker sends the full

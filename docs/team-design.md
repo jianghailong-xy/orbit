@@ -251,7 +251,9 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     for it and no message of somebody else's waits in it. Opened: any member's. Work that nobody asked for, such as the
     wiki's own upkeep, goes to it only once it is open. The same rule holds for a session's later turns, its restart, its
     merges and commits, its files and the keys entered for it, so a session that is handed over, or that another member
-    writes in, waits there and says why.
+    writes in, waits there and says why. It holds at both ends when a session is switched to another machine
+    (docs/session-folders-move-design.md §5.8): one pushes the branch and the other fetches it, so a closed runner does
+    either only for its own person, in a session of theirs.
   - **Who decides.** Only its person, for each team on its own, whatever account they act in:
     `GET /runners/:id/teams`, `PUT /runners/:id/teams/:teamId` with `{ opened }`, and `DELETE` of the same. No ADMIN,
     agent or access token does it for them. Adding and opening need MEMBER; closing and taking back need no role. Each

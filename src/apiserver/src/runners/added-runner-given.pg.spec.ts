@@ -13,7 +13,8 @@
  *   (3) the sessions it is told of when it starts again carry none of the team's keys for one it no longer works for;
  *   (4) a restart asked for then is refused and says why;
  *   (5) what was asked for before, and not picked up, is not handed over: a merge, a look into the folder, a key;
- *   (6) once its person is out of the team it is given nothing, whatever still runs.
+ *   (6) a session goes to another machine only where both take its work, whichever of the two is the member's;
+ *   (7) once its person is out of the team it is given nothing, whatever still runs.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -22,7 +23,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { MAIN_CHECKOUT_GIT_CAPABILITY, RECLAIM_COLD_CONFIG_ON_CLAIM_V1, toUuid } from '@orbit/shared';
+import { MAIN_CHECKOUT_GIT_CAPABILITY, RECLAIM_COLD_CONFIG_ON_CLAIM_V1, toUuid, uuidToBase62 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -32,11 +33,17 @@ import { grantAad, sealOwnerSecret } from '../owner-requests/owner-secret-crypto
 import { OWNER_SECRET_CAPABILITY } from '../owner-requests/owner-secrets.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { SESSION_MACHINE_MOVE_V1 } from '../sessions/session-machine-move';
+import { SESSION_MOVE_V1 } from '../sessions/session-move';
 import '../test-support/daemon-routes-over-http';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_OPENED } from './added-runner';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
+/** What each machine says it can do. */
+const DECLARES = [
+  'create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1', MAIN_CHECKOUT_GIT_CAPABILITY, OWNER_SECRET_CAPABILITY, SESSION_MOVE_V1, SESSION_MACHINE_MOVE_V1,
+];
 /** What the team's agent runs with, which no reply may carry to a machine that no longer works for the team. */
 const TEAM_KEY = `team-key-${RUN}`;
 const NOT_DONE_THERE = "The runner this ran on is a member's own and stopped taking this session's work before it could do this.";
@@ -72,7 +79,7 @@ test('what a member\'s own runner is still given of a team\'s sessions', { skip:
     const id = randomUUID();
     await db.runner.create({ data: {
       id, ownerId, name, displayName: name, tokenHash: createHash('sha256').update(tokenOf(id)).digest('hex'), status: 'ONLINE', lastHeartbeatAt: new Date(),
-      reposRoot: `/srv/${name}`, capabilities: ['create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1'], capabilitiesReportedAt: new Date(),
+      reposRoot: `/srv/${name}`, capabilities: DECLARES, capabilitiesReportedAt: new Date(),
       engines: [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }],
     } });
     return id;
@@ -230,10 +237,11 @@ test('what a member\'s own runner is still given of a team\'s sessions', { skip:
   });
 
   const LEASE = randomUUID();
-  /** A heartbeat of the laptop's daemon: what it is handed with the answer. */
-  const beat = async () => ok(await call(server!, 'POST', '/api/runner/heartbeat', tokenOf(laptop), {
-    status: 'ONLINE', idleCapacity: 4, reposRoot: '/srv/laptop', leaseOwner: LEASE, engines: [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }],
-  }, { 'x-orbit-runner-capabilities': `source-pin/v1,${MAIN_CHECKOUT_GIT_CAPABILITY},${OWNER_SECRET_CAPABILITY}` }), 'a heartbeat').json;
+  /** A heartbeat of the laptop's daemon, or of the lab's: what it is handed with the answer. */
+  const beat = async (runner = laptop, body: Record<string, unknown> = {}) => ok(await call(server!, 'POST', '/api/runner/heartbeat', tokenOf(runner), {
+    status: 'ONLINE', idleCapacity: 4, reposRoot: `/srv/${runner === lab ? 'lab' : 'laptop'}`, leaseOwner: LEASE,
+    engines: [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }], ...body,
+  }, { 'x-orbit-runner-capabilities': DECLARES.join() }), 'a heartbeat').json;
   const ids = (rows: Array<{ id?: string; sessionId?: string }> | undefined) => (rows ?? []).map((row) => toUuid((row.id ?? row.sessionId)!)).sort();
 
   await t.test('(5) what was asked for before and not picked up is not handed over', async () => {
@@ -293,7 +301,100 @@ test('what a member\'s own runner is still given of a team\'s sessions', { skip:
     assert.deepEqual(await fetched(alicesKey), [404, undefined]);
   });
 
-  await t.test('(6) once its person is out of the team it is given nothing, whatever still runs', async () => {
+  await t.test('(6) a session goes to another machine only where both take its work', async () => {
+    const CLOSED = "laptop is Tenant alice's own runner and takes only the work they asked for. They can open it to the team on the runner's page.";
+    await press('open');
+    await attach();
+    await beat(lab);
+    const machineOn = async (runnerId: string, workspaceId = repo) =>
+      (await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId, runnerId } })).id;
+    const at = { [lab]: await machineOn(lab), [laptop]: await machineOn(laptop) };
+    /** Ended, on a branch, for the whole team to see. */
+    const rested = (who: CensusAccount, on: string) => placed(who, {
+      assignedRunnerId: on, branch: `orbit/${randomUUID()}`, endReason: 'ended', finishedAt: new Date(), visibility: 'TEAM',
+    });
+    const move = (who: CensusAccount, id: string, body: Record<string, string>) => api(inTeam(who), 'POST', `/api/sessions/${id}/move`, body);
+    const go = (who: CensusAccount, id: string, to: string) => move(who, id, { machineId: at[to] });
+    const panel = async (who: CensusAccount, id: string) => ok(await api(inTeam(who), 'GET', `/api/sessions/${id}/move-targets`), 'the panel').json;
+    const refused = (reply: Reply) => { assert.equal(reply.status, 409, reply.text); return reply.json.message; };
+    /** Why the switch is refused: the panel says it before, and nothing is asked of either machine. */
+    const refusal = async (who: CensusAccount, id: string, to: string) => {
+      const { machineReason, machines } = await panel(who, id);
+      const why = refused(await go(who, id, to));
+      assert.equal(machineReason ?? machines.find((m: { machineId: string }) => toUuid(m.machineId) === at[to]).reason, why);
+      assert.equal(await db.sessionMachineMove.count({ where: { sessionId: id } }), 0);
+      return why;
+    };
+    /** Until the switch waits for this. */
+    const waitsFor = async (id: string, phase: string) => {
+      for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 25))) {
+        if ((await db.sessionMachineMove.findUnique({ where: { sessionId: id } }))?.phase === phase) return;
+      }
+      assert.fail(`the switch never came to ${phase}`);
+    };
+    /** The machine is asked for this, does it and says so. */
+    const does = async (runner: string, id: string, action: 'push' | 'fetch') => {
+      await waitsFor(id, action);
+      const asked = (await beat(runner)).sessionMoveRequests;
+      assert.deepEqual(asked.map((m: { sessionId: string; action: string }) => [toUuid(m.sessionId), m.action]), [[id, action]]);
+      await beat(runner, { sessionMoveResults: [{
+        sessionId: id, moveSyncId: asked[0].moveSyncId, status: `${action}ed`, moveSyncRef: `refs/orbit/session-move/${uuidToBase62(id)}`, moveSyncSha: 'a'.repeat(40),
+      }] });
+    };
+    const runnerOf = async (id: string) => (await db.session.findUniqueOrThrow({ where: { id } })).assignedRunnerId;
+
+    await press('closed');
+    const [alices, blairs, there] = [await rested(alice, lab), await rested(blair, lab), await rested(blair, laptop)];
+    assert.equal(await refusal(blair, blairs, laptop), CLOSED, 'it fetches nothing for another member');
+    assert.equal(await refusal(blair, there, lab), CLOSED, 'and pushes nothing for them');
+    assert.equal(await refusal(blair, alices, laptop), CLOSED, 'nor for them in a session of its person\'s');
+
+    // Asked for while it was open, and closed before the laptop heard of it.
+    await press('open');
+    const arriving = go(blair, blairs, laptop);
+    await does(lab, blairs, 'push');
+    await waitsFor(blairs, 'fetch');
+    const leaving = go(blair, there, lab);
+    await waitsFor(there, 'push');
+    await press('closed');
+    assert.equal((await beat()).sessionMoveRequests, undefined);
+    assert.deepEqual([refused(await arriving), refused(await leaving)], [CLOSED, CLOSED]);
+    assert.deepEqual([await runnerOf(blairs), await runnerOf(there)], [lab, laptop]);
+
+    // One it still holds: closed, it lets the session go and pushes nothing.
+    await press('open');
+    const held = await placed(blair, { branch: `orbit/${randomUUID()}` });
+    const releasing = go(blair, held, lab);
+    await waitsFor(held, 'release');
+    const pushAsked = async () => ok(await call(server!, 'POST', `/api/runner/sessions/${held}/takeover-leases`, tokenOf(laptop), { leaseOwner: LEASE }), 'its lease').json.moveSyncId;
+    await press('closed');
+    assert.equal(await pushAsked(), undefined);
+    await press('open');
+    assert.ok(await pushAsked());
+    await db.sessionMachineMove.update({ where: { sessionId: held }, data: { phase: 'failed', error: 'enough' } });
+    assert.equal(refused(await releasing), 'enough');
+
+    // Its person's own goes there while it is closed to everyone else.
+    await press('closed');
+    const own = go(alice, alices, laptop);
+    await does(lab, alices, 'push');
+    await does(laptop, alices, 'fetch');
+    ok(await own, 'the switch');
+    assert.equal(await runnerOf(alices), laptop);
+
+    // To another agent: the first machine that takes its work, unless the person names one.
+    const { id: site } = await db.workspace.create({ data: { ownerId: harbor, runnerId: lab, name: 'site', enabled: true, workDir: '/srv/lab/site' } });
+    for (const [position, runnerId, personId] of [[0, laptop, alice.userId], [1, lab, null]] as const) {
+      await db.workspaceMachine.create({ data: { ownerId: harbor, workspaceId: site, runnerId, personId, position, workDir: '/srv/site' } });
+    }
+    const target = (await panel(blair, blairs)).targets.find((w: { workspaceId: string }) => toUuid(w.workspaceId) === site);
+    assert.deepEqual([toUuid(target.runnerId), target.reason], [lab, null]);
+    assert.equal(refused(await move(blair, blairs, { workspaceId: site, machineId: await machineOn(laptop, site) })), CLOSED);
+    ok(await move(blair, blairs, { workspaceId: site }), 'the move');
+    assert.equal(await runnerOf(blairs), lab);
+  });
+
+  await t.test('(7) once its person is out of the team it is given nothing, whatever still runs', async () => {
     await press('open');
     const running = await placed(alice, { turnState: 'IN_FLIGHT' });
     assert.equal(await given(running), null);
