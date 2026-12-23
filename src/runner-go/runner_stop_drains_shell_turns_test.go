@@ -18,7 +18,7 @@ import (
 // that budget. A turn the runner runs itself, an EXECUTABLE acceptance command or a `!` shell, did
 // not: the Claude drain found nothing pending and tore the process down at once, and OpenCode ran
 // the command under a context the stop itself cancelled. Either way the command was killed within
-// seconds and reported as exit -1, and an acceptance command's -1 is a FAILED task.
+// seconds. Draining gives the command a chance to finish before a handback.
 
 // The Claude runtime, end to end through the real supervisor: the acceptance command is running
 // when runLoop's context is cancelled, which is what SIGTERM does.

@@ -612,9 +612,9 @@ test('managed runners wake on demand and sleep through the real application', {
     assert.equal(wordOf((await db.session.findUniqueOrThrow({ where: { id: scheduled } }))), 'PENDING', 'the wakeup\'s turn waits for its runner');
     // The watch's delivery, by the application's own workers.
     await until('the watch delivery', async () => wordOf((await db.session.findUniqueOrThrow({ where: { id: observer } }))) === 'PENDING', 60_000);
-    // Auto retry: armed and due, 45 minutes after its run failed. Not waited for as a managed runner
-    // coming back: it gives up the ordinary way, spending nothing.
-    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '45 minutes' WHERE id = $1`, [retried]);
+    // Auto retry: armed and due, 75 minutes after its run failed. Not waited for as a managed runner
+    // coming back: it gives up past the 60 minutes a silent managed runner is given, spending nothing.
+    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '75 minutes' WHERE id = $1`, [retried]);
     await app!.get(AutoRetryService).sweep();
     const gaveUp = await db.session.findUniqueOrThrow({ where: { id: retried } });
     assert.equal(gaveUp.retryAt, null);

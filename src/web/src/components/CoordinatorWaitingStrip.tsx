@@ -49,6 +49,7 @@ export const COORDINATOR_WAITING_COPY = {
   evidenceTitle: (title: string, revision: string): string => `${title} (rev ${revision})`,
   kindLabels: {
     TASK_FAILED: 'Task failed',
+    CHECK_UNAVAILABLE: 'The check could not run',
     INTEGRATION_CONFLICT: 'Merge conflict',
     INTEGRATION_CHECK_FAILED: 'Check failed',
     INTEGRATION_ERROR: 'Landing error',
