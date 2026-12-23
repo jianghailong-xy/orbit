@@ -6,6 +6,8 @@ struct AccountPauseControls: View {
     let name: String
     let pausedUntil: String?
     let scope: String
+    /// The account's quota windows, whose reset a pause can wait for.
+    var windows: [PlanUsageRow] = []
     var canManage = true
     var signedInAction: (() -> Void)? = nil
     var signInDisabled = false
@@ -26,7 +28,7 @@ struct AccountPauseControls: View {
             }
         }
         .sheet(isPresented: $choosing) {
-            AccountPauseSheet(name: name, scope: scope, save: save)
+            AccountPauseSheet(name: name, scope: scope, windows: windows, save: save)
         }
     }
 
@@ -104,67 +106,39 @@ struct AccountPauseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
     let scope: String
+    /// When the account's quota resets, as the sheet opened; nil offers no such choice.
+    let reset: AccountPause.Reset?
     let save: (Int?) async -> String?
 
-    init(name: String, scope: String, save: @escaping (Int?) async -> String?) {
+    init(name: String, scope: String, windows: [PlanUsageRow], save: @escaping (Int?) async -> String?) {
         self.name = name
         self.scope = scope
         self.save = save
+        let reset = AccountPause.reset(windows)
+        self.reset = reset
+        _choice = State(initialValue: reset == nil ? .preset(minutes: 8 * 60) : .reset)
     }
 
-    /// The preset picked, in hours; nil is Custom, which reads `customHours`.
-    @State private var hours: Int? = 2
-    @State private var customHours = "2"
-    @FocusState private var editingHours: Bool
+    @State private var choice: AccountPause.Choice
+    @State private var customUntil = Date().addingTimeInterval(24 * 3600)
     @State private var saving = false
     @State private var failure: String?
 
-    private var minutes: Int? { hours.map { $0 * 60 } ?? AccountPause.minutes(hours: customHours) }
+    private func minutes(now: Date) -> Int? {
+        switch choice {
+        case .reset: return reset.flatMap { AccountPause.minutes(until: $0.at, now: now) }
+        case .preset(let minutes): return minutes
+        case .custom: return AccountPause.minutes(until: customUntil, now: now)
+        }
+    }
+
+    private func when(_ date: Date, now: Date) -> String {
+        RunnerPageFormat.resetsWhen(ISO8601DateFormatter().string(from: date), now: now) ?? ""
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(name).font(.headline)
-                        Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
-                    }
-                }
-                Section {
-                    Picker("Duration", selection: $hours) {
-                        ForEach([1, 2, 4, 8], id: \.self) { Text("\($0)h").tag(Int?.some($0)) }
-                        Text("Custom").tag(Int?.none)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    if hours == nil {
-                        LabeledContent("Hours") {
-                            TextField("Hours", text: $customHours)
-                                .labelsHidden()
-                                .multilineTextAlignment(.trailing)
-                                .focused($editingHours)
-                                .onAppear { editingHours = true }
-                                #if os(iOS)
-                                .keyboardType(.decimalPad)
-                                #endif
-                        }
-                    }
-                } header: {
-                    Text("Pause for")
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let minutes {
-                            TimelineView(.periodic(from: .now, by: 30)) { context in
-                                let resumes = context.date.addingTimeInterval(Double(minutes) * 60)
-                                Text("Automatically resumes at \(resumes.formatted(date: .abbreviated, time: .shortened)).")
-                            }
-                        } else {
-                            Text("Enter 1 minute to 168 hours, in whole minutes.").foregroundStyle(Color.red)
-                        }
-                        Text("Skip this account for new turns. Any running turn will finish normally.")
-                    }
-                }
-            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in form(now: context.date) }
             .formStyle(.grouped)
             .navigationTitle("Pause Account")
             #if os(iOS)
@@ -174,10 +148,10 @@ struct AccountPauseSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
                 }
-                // In the bar, not the form: at half height the form's last row is below the fold.
+                // In the bar, not the form, whose last row can be below the fold.
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "Saving…" : "Pause", action: pause)
-                        .disabled(minutes == nil || saving)
+                        .disabled(minutes(now: Date()) == nil || saving)
                 }
             }
             .alert("Couldn’t Pause Account", isPresented: failed, presenting: failure) { _ in
@@ -187,13 +161,50 @@ struct AccountPauseSheet: View {
             .interactiveDismissDisabled(saving)
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 440)
+        .frame(minWidth: 440, minHeight: 480)
         #endif
-        .presentationDetents([.medium, .large])
-        #if os(iOS)
-        // Opaque: the iOS 26 glass sheet otherwise shows the account rows through the form.
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        #endif
+        // Full height: at half height the last choices and the time it resumes are below the fold.
+        .presentationDetents([.large])
+    }
+
+    private func form(now: Date) -> some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Picker("Pause for", selection: $choice) {
+                    if let reset {
+                        Text("Until quota resets\n\(Text("\(reset.label) · \(when(reset.at, now: now))").font(.orbitMeta).foregroundStyle(.secondary))")
+                            .tag(AccountPause.Choice.reset)
+                    }
+                    ForEach(AccountPause.presets, id: \.minutes) { preset in
+                        Text(preset.title).tag(AccountPause.Choice.preset(minutes: preset.minutes))
+                    }
+                    Text("Custom").tag(AccountPause.Choice.custom)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                if choice == .custom {
+                    DatePicker("Resume at", selection: $customUntil,
+                               in: now...now.addingTimeInterval(Double(AccountPause.maxMinutes) * 60))
+                }
+            } header: {
+                Text("Pause for")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let minutes = minutes(now: now) {
+                        Text("Automatically resumes at \(when(now.addingTimeInterval(Double(minutes) * 60), now: now)).")
+                    } else {
+                        Text("Choose a time within the next 7 days.").foregroundStyle(Color.red)
+                    }
+                    Text("Skip this account for new turns. Any running turn will finish normally.")
+                }
+            }
+        }
     }
 
     private var failed: Binding<Bool> {
@@ -201,7 +212,7 @@ struct AccountPauseSheet: View {
     }
 
     private func pause() {
-        guard let minutes else { return }
+        guard let minutes = minutes(now: Date()) else { return }
         saving = true
         failure = nil
         Task {
