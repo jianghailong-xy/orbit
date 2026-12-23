@@ -103,6 +103,7 @@ const CARD_FIELDS: Record<keyof TurnCards, true> = {
   sessionMessage: true,
   sessionReplies: true,
   externalSender: true,
+  repliedTo: true,
 };
 const FIELDS = Object.keys(CARD_FIELDS) as Array<keyof TurnCards>;
 
@@ -767,6 +768,17 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
       externalSender: { source: 'FEISHU', id: 'ou_parity_member', name: 'Lin Mei' },
     })).turnId;
     await assertSameCards('externalSender', recipient, sent, { ahead, listedWhileHanded: true });
+  });
+
+  // ── repliedTo ─────────────────────────────────────────────────────────────────────────────────
+
+  await t.test('a Feishu reply to one of the session\'s messages (repliedTo)', async () => {
+    const recipient = await session('a conversation answered in a thread');
+    const ahead = await ownerSays(recipient, 'the owner goes first');
+    const sent = (await sessions.createTurn(ownerId, recipient, { clientTurnId: randomUUID(), content: 'Why?' }, {
+      quotedMessage: 'The build host has 41 GB free.',
+    })).turnId;
+    await assertSameCards('repliedTo', recipient, sent, { ahead, listedWhileHanded: true });
   });
 
   // ── sessionReplies ────────────────────────────────────────────────────────────────────────────
