@@ -13,6 +13,7 @@ import QuartzCore
 struct DriveSyncCardView: View {
     let syncID: String
     @Environment(AppModel.self) private var app
+    @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var open = true
     @State private var allFailed = false
 
@@ -164,11 +165,10 @@ struct DriveSyncCardView: View {
             .disabled(sync.destEntryId == nil)
     }
 
-    /// The destination in Drive, from wherever the conversation is.
+    /// The destination in Drive; in a phone's conversation its page is pushed over it, so back returns here.
     private func openFolder(_ sync: DriveSync) {
-        guard let id = sync.destEntryId, let drive else { return }
-        drive.open(folder: id)
-        app.selectedSection = .drive
+        guard let id = sync.destEntryId else { return }
+        app.openDriveFolder(id, name: DriveLogic.folderLabel(sync.destPath), overConsole: overConsole)
     }
 }
 

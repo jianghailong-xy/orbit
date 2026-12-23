@@ -46,6 +46,23 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertEqual(found, found.sorted(), "\(what) is no longer in the order \(literals)", line: line)
     }
 
+    // MARK: a folder a conversation names
+
+    /// The sync card's Open folder and a reply's folder link open the folder itself: pushed over a phone's
+    /// conversation, on Drive's stack on an iPad. `DriveModel.open(folder:)` alone left iOS at the drive's root.
+    func testAConversationsFolderOpensThatFolder() throws {
+        let model = code(try source("AppModel.swift"))
+        let folder = try slice(model, from: "func openDriveFolder(", to: "\n    }")
+        assertOrder(folder, ["if overConsole { return push(.driveFolder(entryID: id, name: name)) }",
+                             "selectedSection = .drive", "#if os(macOS)", "drive?.open(folder: id)", "#else",
+                             "nav.path = [.driveFolder(entryID: id, name: name)]"], "openDriveFolder")
+        let entry = try slice(model, from: "func openDriveEntry(", to: "\n    }")
+        XCTAssertTrue(entry.contains("openDriveFolder(entry.id, name: entry.name, overConsole: overConsole)"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        XCTAssertTrue(card.contains("app.openDriveFolder(id, name: DriveLogic.folderLabel(sync.destPath), overConsole: overConsole)"))
+        XCTAssertFalse(card.contains("selectedSection"), "the card leaves the way there to the app model")
+    }
+
     // MARK: one chat, the Wiki's, docked on Drive
 
     /// The Drive chat is the Wiki chat's model with another origin, not a copy: its own instance on the app model,

@@ -5735,13 +5735,25 @@ final class AppModel {
     /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
     /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
     func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
-        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
-        if overConsole { return push(node) }
+        if entry.isFolder { return openDriveFolder(entry.id, name: entry.name, overConsole: overConsole) }
+        if overConsole { return push(.driveFile(entryID: entry.id)) }
         selectedSection = .drive
         #if os(macOS)
-        if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
+        drive?.reveal(entry)
         #else
-        nav.path = [node]
+        nav.path = [.driveFile(entryID: entry.id)]
+        #endif
+    }
+
+    /// A drive folder a conversation names — a reply's link, a sync card's Open folder — by the rule above. The phone
+    /// and the iPad show the folder on the stack; `DriveModel.open(folder:)` moves only the Mac's list.
+    func openDriveFolder(_ id: String, name: String, overConsole: Bool = false) {
+        if overConsole { return push(.driveFolder(entryID: id, name: name)) }
+        selectedSection = .drive
+        #if os(macOS)
+        drive?.open(folder: id)
+        #else
+        nav.path = [.driveFolder(entryID: id, name: name)]
         #endif
     }
 
