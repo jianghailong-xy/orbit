@@ -820,7 +820,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                         }
                     }, modifier = Modifier.align(Alignment.TopCenter)
                         .windowInsetsPadding(if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        .padding(top = toastTopPad).widthIn(max = 560.dp),
+                        // Keyed: another account's first look takes stock of its own list, not of the last one's.
+                        needsYou = { key(signedIn.handle) { NeedsYouToasts(app, signedIn.handle, ::open) } })
             }
         }
     }

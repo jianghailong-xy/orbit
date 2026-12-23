@@ -85,6 +85,7 @@ class TeamAccountsShellTest {
         assertTrue("$asked", "GET sessions $acme" in asked)
         assertTrue("what the last account listed is gone", !exists(hasRowMenu("Options for Plain notes")))
         compose.onNodeWithTag("session-mark-lock", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("needs-you-toast", useUnmergedTree = true).assertCountEquals(0) // It waited there before the switch: no news.
         // Team: what its members share, with who is in charge, and what waits on them is not asked of the reader.
         compose.onNodeWithTag("work-scope:TEAM").performClick()
         await { exists(hasRowMenu("Options for Ship the parser")) }
@@ -168,11 +169,11 @@ class TeamAccountsShellTest {
             path.startsWith("account/work/") -> ok("{}")
             path == "sessions" && view == "open" -> ok(when {
                 team == lab -> "[${NavShell.row(inLab, "Lab keys", fields = standing(inLab))}]"
-                scope.isEmpty() -> "[${NavShell.row(mine, "Rotate the keys", fields = standing(mine))}]"
+                scope.isEmpty() -> "[${NavShell.row(mine, "Rotate the keys", pending = 1, fields = standing(mine))}]"
                 else -> "[${NavShell.row(hers, "Ship the parser", pending = 1, fields = standing(hers))}]"
             })
             path in listOf(mine, hers, inLab).map { "sessions/$it" } -> ok(NavShell.row(api.path[1].let(::spelled), when (spelled(api.path[1])) {
-                mine -> "Rotate the keys"; hers -> "Ship the parser"; else -> "Lab keys" }, pending = if (path.endsWith(hers)) 1 else 0,
+                mine -> "Rotate the keys"; hers -> "Ship the parser"; else -> "Lab keys" }, pending = if (path.endsWith(inLab)) 0 else 1,
                 fields = standing(spelled(api.path[1])) + ""","engine":"claude","tags":[]"""))
             path == "sessions/$hers/approvals" -> ok("""[{"id":"34A05cApprovalMei00001","sessionId":"$hers","toolName":"orbit_task_create","status":"PENDING",
                 "input":{"title":"Write the parser tests","description":"Cover the empty file."},"createdAt":"2026-10-09T01:00:00Z",
