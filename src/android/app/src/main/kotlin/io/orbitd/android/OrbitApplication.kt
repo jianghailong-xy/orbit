@@ -8,6 +8,7 @@ import io.orbitd.android.core.net.OkHttpTransport
 import io.orbitd.android.storage.AndroidCredentialStore
 import io.orbitd.android.storage.AndroidEmailStore
 import io.orbitd.android.storage.AndroidInstanceStore
+import io.orbitd.android.storage.AndroidLastAccountStore
 import io.orbitd.android.storage.AndroidSessionDataStore
 import io.orbitd.android.core.realtime.RealtimeStore
 import io.orbitd.android.realtime.RealtimeLifecycle
@@ -168,7 +169,7 @@ open class OrbitApplication : Application() {
     protected open fun createSession() = AuthSession(
         OkHttpTransport(), AndroidCredentialStore(this), AndroidInstanceStore(this),
         AndroidSessionDataStore(this), BuildConfig.VERSION_NAME,
-        emails = AndroidEmailStore(this), log = { Log.i("OrbitAuth", it) },
+        emails = AndroidEmailStore(this), lastAccounts = AndroidLastAccountStore(this), log = { Log.i("OrbitAuth", it) },
     )
     protected open fun createPush() = io.orbitd.android.push.PushController(this, session, realtime, processScope)
     protected open fun createUpdates() = io.orbitd.android.update.AppUpdater(this, processScope, io.orbitd.android.update.UpdateConfig.forBuild())
