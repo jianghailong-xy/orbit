@@ -299,6 +299,9 @@
 .invite-page p {
   margin: 0;
 }
+.invite-page .waiting-card-actions {
+  justify-content: flex-end;
+}
 .invite-page .orbit-alert {
   margin-top: 12px;
 }

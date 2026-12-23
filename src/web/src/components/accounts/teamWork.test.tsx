@@ -13,6 +13,7 @@ const { useListScope } = await import('../../lib/listScope');
 const { AnsweredBy, WhereLine, WorkAccessMenu } = await import('./WorkInCharge');
 const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
 const { AccountSwitcher } = await import('./AccountSwitcher');
+const { TaskAccess } = await import('./MoveTask');
 const { PushAsMeCard } = await import('./PushAsMe');
 
 const mei = { userId: MEI, admins: false, you: false };
@@ -168,6 +169,47 @@ describe('who sees a piece of work', () => {
     await drawIn(acme('ADMIN'), [OWN, acme('ADMIN')], <WorkAccessMenu work={work} />);
     await press(button('Who sees this, and who is in charge'));
     expect([...document.querySelectorAll('[role="menuitem"]')].map((each) => each.textContent)).toEqual(['Put someone else in charge…']);
+  });
+});
+
+describe('moving a task between accounts', () => {
+  const mine = { ...work, visibility: 'PRIVATE' as const, requestedById: ME, responsibleId: ME };
+  const alone = { status: 'OPEN', autoRunWhenReady: false };
+  const items = () => [...document.querySelectorAll('[role="menuitem"]')];
+
+  it('goes into a team at once, says who sees it there, and opens there', async () => {
+    const switchTo = vi.fn();
+    await drawIn(OWN, [OWN, acme()], <TaskAccess work={mine} task={alone} />, switchTo);
+    await press(button('Which account this is in'));
+    expect(items().map((each) => each.textContent)).toEqual(['Move to Acme…']);
+    await press(items()[0]);
+    expect(text()).toContain("Still only you · it becomes Acme's");
+    expect(written()).toEqual([]);
+    await press(button('Move'));
+    expect(written()).toEqual([['/account/work/task/t1/move-in', { method: 'POST', headers: { 'x-orbit-account': 'acme-id' } }]]);
+    expect(switchTo).toHaveBeenCalledWith(expect.objectContaining({ id: 'acme-id' }), '/tasks/t1', { say: true });
+  });
+
+  it('out of a team is asked of an admin', async () => {
+    const switchTo = vi.fn();
+    await drawIn(acme(), [OWN, acme()], <TaskAccess work={mine} task={alone} />, switchTo);
+    await press(button('Who sees this, and who is in charge'));
+    await press(items().find((each) => each.textContent === 'Move to Personal…'));
+    expect(text()).toContain('An admin of Acme decides.');
+    await press(button('Ask to move'));
+    expect(written()).toEqual([['/account/work/task/t1/move-out', { method: 'POST' }]]);
+    expect(switchTo).not.toHaveBeenCalled();
+  });
+
+  it('is not offered for a task that has work around it, to a viewer, or to a person in no team', async () => {
+    for (const [accounts, task] of [
+      [[OWN, acme()], { ...alone, projectId: 'p1' }], [[OWN, acme()], { ...alone, status: 'IN_PROGRESS' }],
+      [[OWN, acme('VIEWER')], alone], [[OWN], alone],
+    ] as const) {
+      await drawIn(OWN, [...accounts], <TaskAccess work={mine} task={task} />);
+      expect(text()).toBe('');
+      await clear();
+    }
   });
 });
 

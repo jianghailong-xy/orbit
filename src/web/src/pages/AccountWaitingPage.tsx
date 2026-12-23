@@ -139,7 +139,7 @@ function MoveRequestCard({ request }: { request: MoveRequest }) {
   return (
     <section className="waiting-card" aria-labelledby={`move-${request.id}`}>
       <h2 id={`move-${request.id}`}>{nameOf(request.requestedById) ?? 'A former member'} asks to move a {request.kind} out of {team.name}</h2>
-      <p>It would leave the team for their own account, with its sessions and comments. What is in it is not shown here.</p>
+      <p>It would leave the team for their own account. What is in it is not shown here.</p>
       {decide.isError && <p className="team-error" role="alert">{teamRefusal(decide.error)}</p>}
       <div className="waiting-card-actions">
         <Button disabled={decide.isPending} onClick={() => decide.mutate('decline')}>Decline</Button>

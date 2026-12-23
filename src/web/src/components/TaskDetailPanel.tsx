@@ -25,7 +25,8 @@ import {
 import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
-import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import { AnsweredBy, answersToMe, useDeciderOf, type WorkRef } from './accounts/WorkInCharge';
+import { TaskAccess, type MovableTask } from './accounts/MoveTask';
 import type { WorkAccess } from '../lib/teamAccount';
 import { useMayWork } from '../lib/accounts';
 import { TaskInputs } from './TaskInputs';
@@ -2772,7 +2773,7 @@ export function TaskDetailPanel({
             )}
             {task?.id && <WaitingOnYouTaskBadge taskId={task.id} />}
             {supersession && <span className="tdp-meta-item muted">· {supersession}</span>}
-            {work && <WorkAccessMenu work={work} includes={work.kind === 'project' ? `This task and its project, “${work.title}”` : undefined} />}
+            {work && <TaskAccess work={work} task={q.data as MovableTask} includes={work.kind === 'project' ? `This task and its project, “${work.title}”` : undefined} />}
             {task?.assignee && (
               <span className="tdp-meta-item">
                 <Avatar size={18} style={{ background: 'var(--brand-tint-hover)', color: 'var(--brand)', fontSize: 10 }}>

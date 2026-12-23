@@ -218,7 +218,7 @@ export function HandOverDialog({ work, current = work.responsibleId ?? null, onC
  * Beside a title (⑯): the lock or Team, which the person in charge changes here, and who is in charge where that is
  * somebody else. Nothing in a personal account.
  */
-export function WorkAccessMenu({ work, includes }: { work: WorkRef; includes?: ReactNode }) {
+export function WorkAccessMenu({ work, includes, more = [] }: { work: WorkRef; includes?: ReactNode; more?: MenuItem[] }) {
   const team = useTeam();
   const [asking, setAsking] = useState<'share' | 'private' | 'hand-over' | null>(null);
   if (!team || !work.visibility) return null;
@@ -229,6 +229,7 @@ export function WorkAccessMenu({ work, includes }: { work: WorkRef; includes?: R
       : { key: 'private', label: 'Make private…', onSelect: () => setAsking('private') });
   }
   if (mayHandOver(team, work)) items.push({ key: 'hand-over', label: 'Put someone else in charge…', onSelect: () => setAsking('hand-over') });
+  items.push(...more);
   const said = isMe(work.responsibleId) && (work.visibility === 'TEAM' || isMe(work.requestedById))
     ? audienceLabel(work.visibility)
     : <WorkLine work={work} scope="team" />;
