@@ -46,7 +46,8 @@ struct SettingsMacSandboxesPage: View {
         let stopping = AccountSandboxes.stoppedByTurningOff(activeRows)
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
-                                                             windows: stopping.filter(\.isWindows).count)
+                                                             windows: stopping.filter(\.isWindows).count,
+                                                             macos: stopping.filter(\.isMacos).count)
 
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 16) {
@@ -553,7 +554,8 @@ struct SettingsMacSandboxesPage: View {
                      + Text(AccountSandboxes.failureLine(row)).foregroundStyle(OrbitTokens.Palette.errorSolid))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                        .lineLimit(1)
+                        // Why a macOS one failed is read whole: a person may have to unlock the Mac.
+                        .lineLimit(row.isMacos ? nil : 1)
                 } else {
                     (machineLead(row) + Text(factsText))
                         .font(.orbitNote)
