@@ -133,9 +133,9 @@ final class DesktopCardsParityTests: XCTestCase {
         XCTAssertTrue(review.contains("if let mac, !inReview {\n            MacAskCard("))
         let cards = try source(views + "ApprovalCards.swift")
         XCTAssertTrue(cards.contains("#if os(macOS)\n        MacAskCard(title: toolCall.heading, face: macFace)"))
-        XCTAssertEqual(cards.components(separatedBy: "mac: MacCardFace(").count - 1, 11,
+        XCTAssertEqual(cards.components(separatedBy: "mac: MacCardFace(").count - 1, 12,
                        "evidence, owner (asked and returned), plan, criteria, acceptance, change, coordinator; "
-                           + "and the receipts of owner, criteria and acceptance")
+                           + "the receipts of owner, criteria and acceptance; and a settled exception")
         XCTAssertEqual(try source(views + "ProjectDoneCards.swift").components(separatedBy: "MacCardFace").count - 1, 1,
                        "web's desktop previews Done, and so does the Mac; its receipt is drawn whole")
         let console = try source(views + "Console/ConsoleView.swift")

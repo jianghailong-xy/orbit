@@ -119,6 +119,20 @@ struct CardCaption: View {
 }
 
 #if os(macOS)
+extension View {
+    /// An exception card's press in the weight the model gave it (web's `PressButton`).
+    @ViewBuilder func exceptionPress(_ tier: ExceptionCards.PressTier, danger: Bool = false) -> some View {
+        switch tier {
+        case .primary where danger: buttonStyle(.borderedProminent).tint(OrbitTokens.Palette.error)
+        case .primary: cardAction(.primary)
+        case .secondary: cardAction(.secondary)
+        case .link:
+            buttonStyle(.plain).font(.orbitLabel)
+                .foregroundStyle(danger ? OrbitTokens.Palette.error : OrbitTokens.Palette.text2)
+        }
+    }
+}
+
 /// Web's desktop card, part for part: the head on its tint, a rule from edge to edge, the body, and
 /// the answers under another rule. The body is never a scroll box of its own: the transcript scrolls.
 struct MacAskCard<Content: View, Actions: View>: View {
@@ -202,7 +216,7 @@ struct MacAskCard<Content: View, Actions: View>: View {
                 Text(note).font(.orbitLabel).foregroundStyle(Palette.text3).lineLimit(1).fixedSize()
             }
             if let badge = face.badge { self.badge(badge) }
-            if let chip = face.chip { MacCardChip(chip: chip) }
+            if let chip = face.chip { MacCardChip(chip: chip, quiet: face.tone == .record) }
         }
         .padding(.horizontal, inset).padding(.top, askingSubagent == nil ? 10 : 4).padding(.bottom, 10)
         .background { Rectangle().fill(headFill) }
@@ -221,17 +235,20 @@ struct MacAskCard<Content: View, Actions: View>: View {
     }
 
     private func stateTag(_ tag: MacCardFace.Tag) -> some View {
-        let tint: Color
+        let shape = RoundedRectangle(cornerRadius: 4)
+        let ink: Color, fill: Color, edge: Color
         switch tag.tint {
-        case .brand: tint = Palette.brand
-        case .success: tint = Palette.successSolid
-        case .quiet: tint = Palette.text3
+        case .brand: (ink, fill, edge) = (Palette.brand, Palette.brandTint, Palette.brandBorder)
+        case .success:
+            (ink, fill, edge) = (Palette.successSolid, Palette.successBg, Palette.successSolid.opacity(0.4))
+        case .quiet: (ink, fill, edge) = (Palette.text3, .clear, Palette.border)
         }
         return Text(tag.text)
-            .font(.orbitCaps.weight(.semibold)).foregroundStyle(tint)
+            .font(.orbitCaps).foregroundStyle(ink)
             .fixedSize()
-            .padding(.horizontal, 7).padding(.vertical, 1)
-            .background(tint.opacity(0.14), in: Capsule(style: .circular))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(fill, in: shape)
+            .overlay { shape.strokeBorder(edge) }
     }
 
     private var rule: some View {

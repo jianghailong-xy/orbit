@@ -6907,6 +6907,14 @@ final class ConsoleModel {
                                                 : .escalatedItem(itemID: row.itemId),
                         placement: DeliveryAnchor.exception(row, items: state.items))
             }
+            #if os(macOS)
+            // One whose handling has ended keeps its card, saying how, as the browser's does. The
+            // phone folds its settled items instead.
+            for row in ExceptionCards.settled(items) {
+                deliver(.escalatedItem(itemID: row.itemId),
+                        placement: DeliveryAnchor.exception(row, items: state.items))
+            }
+            #endif
         }
         // `do` rather than `try?`, because this door answers `null` for "asking nothing" and `try?`
         // would flatten that into the same nil a failed read gives (SE-0230). The two are opposite
@@ -8615,6 +8623,22 @@ final class ConsoleModel {
         } catch {
             statusMessage = "\(ExceptionCards.abandonFailed) — \(APIClient.failureReason(error))."
         }
+    }
+
+    /// Cancel task: recorded as cancelled, and the exceptions it opened close with it.
+    func cancelItemTask(_ row: ProjectOpenItemRow) async {
+        guard let taskID = row.taskId, ExceptionCards.addressed(row, .cancelTask) else { return }
+        do {
+            _ = try await api.updateTask(taskID, UpdateTaskRequest(status: .cancelled))
+            await refreshRulerQuestions(force: true)
+        } catch {
+            statusMessage = "\(ExceptionCards.taskNotCancelled) — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Bring a delivered exception's card into view.
+    func revealItem(_ itemID: String) {
+        requestScroll(to: DeliveredDecisionCard(kind: .escalatedItem(itemID: itemID)).id)
     }
 
     /// Accept (§10.8): the owner's answer to work that reached main without their confirmation. It
