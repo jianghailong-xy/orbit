@@ -25,6 +25,7 @@ import { seenOrAnswered } from '../owner-requests/request-deciders';
 import { PrismaService } from '../prisma/prisma.service';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import { sessionCapacityGate } from '../sessions/queued-reason-sql';
+import { scheduleCardDeciders } from './schedule-card-deciders';
 import { scheduleRunDeadline } from './schedule-runs.service';
 import {
   scheduleCardViews,
@@ -56,6 +57,16 @@ export const SCHEDULE_PENDING_CREATE_NOTE =
 export const SCHEDULE_PENDING_UPDATE_NOTE =
   'Not changed yet: this grows what the schedule may do, so it waits on a card only the person can allow. The '
   + 'schedule runs as it was until they do.';
+
+/** The same two in a team, for a schedule whose runs may land: its card is the admins' (schedule-card-deciders.ts). */
+export const SCHEDULE_PENDING_LAND_CREATE_NOTE =
+  "Nothing is scheduled yet. Its runs may land work, so the create card is in front of the team's ADMINs; the schedule "
+  + 'exists only once one of them presses Create, and pressing Not now leaves nothing behind. Tell the person the card '
+  + 'is waiting for an ADMIN, not that it is scheduled.';
+
+export const SCHEDULE_PENDING_LAND_UPDATE_NOTE =
+  "Not changed yet: its runs may land work, so this waits on a card in front of the team's ADMINs, and only one of them "
+  + 'can allow it. The schedule runs as it was until they do. Tell the person it is waiting for an ADMIN.';
 
 /** §8.1: the session asked to create a schedule it already created; it is named so the agent changes that one. */
 export const SCHEDULE_EXISTS_NOTE =
@@ -431,6 +442,12 @@ export class ScheduleReadsService {
   // The answers of the write doors
   // -----------------------------------------------------------------------------------------------------------------
 
+  /** Whether this card is a team's admins' to answer. */
+  private async adminsAllow(ownerId: string, request: Parameters<typeof scheduleCardDeciders>[2][number]): Promise<boolean> {
+    if ((await scheduleCardDeciders(this.prisma, ownerId, [request])).get(request.id) !== 'ADMINS') return false;
+    return (await this.prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true } }))?.kind === 'TEAM';
+  }
+
   async createAnswer(ownerId: string, result: ScheduleCreateResult) {
     if (result.outcome === 'CREATED') return { outcome: 'CREATED' as const, schedule: await this.rowView(ownerId, result.schedule) };
     if (result.outcome === 'EXISTS') {
@@ -438,7 +455,8 @@ export class ScheduleReadsService {
       return { outcome: 'EXISTS' as const, scheduled: false, note: SCHEDULE_EXISTS_NOTE, scheduleId: schedule.id, schedule };
     }
     const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
-    return { outcome: 'PENDING' as const, scheduled: false, note: SCHEDULE_PENDING_CREATE_NOTE, card };
+    const note = await this.adminsAllow(ownerId, result.request) ? SCHEDULE_PENDING_LAND_CREATE_NOTE : SCHEDULE_PENDING_CREATE_NOTE;
+    return { outcome: 'PENDING' as const, scheduled: false, note, card };
   }
 
   async updateAnswer(ownerId: string, result: ScheduleUpdateAnswer) {
@@ -446,7 +464,8 @@ export class ScheduleReadsService {
     const intentKept = result.intentKept ? { intentKept: true as const } : {};
     if (result.outcome === 'PENDING') {
       const [card] = await scheduleCardViews(this.prisma, ownerId, [result.request], this.now(), this.gate);
-      return { outcome: 'PENDING' as const, changed: false, note: SCHEDULE_PENDING_UPDATE_NOTE + kept, ...intentKept, card };
+      const note = await this.adminsAllow(ownerId, result.request) ? SCHEDULE_PENDING_LAND_UPDATE_NOTE : SCHEDULE_PENDING_UPDATE_NOTE;
+      return { outcome: 'PENDING' as const, changed: false, note: note + kept, ...intentKept, card };
     }
     const schedule = await this.rowView(ownerId, result.schedule);
     if (result.outcome === 'UNCHANGED') {
