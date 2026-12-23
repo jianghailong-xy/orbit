@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { WorkKind } from '../auth/work-visibility';
+import { followsWorkSql, type WorkKind } from '../auth/work-visibility';
 
 /**
  * Putting someone else in charge of a piece of team work (docs/team-design.md §5): the work itself, and what is under it
@@ -15,6 +15,8 @@ export interface WorkInCharge {
   shared: boolean;
   /** Whether it is part of something else, and answers with that. */
   follows: boolean;
+  /** Whether it passed to the owners when its person left (§7.4). */
+  handedOver: boolean;
 }
 
 /**
@@ -39,32 +41,27 @@ function followedBy(alias: string, repairs = true): Prisma.Sql {
         : Prisma.empty}`;
 }
 
-const FOLLOWS: Readonly<Record<WorkKind, Prisma.Sql>> = {
-  session: Prisma.sql`EXISTS (SELECT 1 FROM (${followedBy('w')}) followed(id) WHERE followed.id IS NOT NULL)`,
-  task: Prisma.sql`w.project_id IS NOT NULL`,
-  project: Prisma.sql`FALSE`,
-  schedule: Prisma.sql`FALSE`,
-};
-
 /** This piece of the team's work, or undefined when the team has none by that id. */
 export async function workInCharge(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>, accountId: string, kind: WorkKind, id: string,
 ): Promise<WorkInCharge | undefined> {
   const [work] = await db.$queryRaw<WorkInCharge[]>(Prisma.sql`
-    SELECT COALESCE(w.responsible_id, w.requested_by_id) AS "personId", w.visibility = 'TEAM' AS shared, ${FOLLOWS[kind]} AS follows
+    SELECT COALESCE(w.responsible_id, w.requested_by_id) AS "personId", w.visibility = 'TEAM' AS shared,
+           ${followsWorkSql(kind, 'w')} AS follows, w.handed_over_to_owners AS "handedOver"
       FROM ${Prisma.raw(kind)} w WHERE w.id = ${id}::uuid AND w.owner_id = ${accountId}::uuid`);
   return work;
 }
 
 /**
  * `to` in charge of the work and of what is under it that answered to `from`: a task of the project another member answers
- * for stays theirs. Sessions first, then the project, then its tasks (common/lock-order.ts).
+ * for stays theirs. What passed to the owners stays theirs together while one of them is in charge of it. Sessions first,
+ * then the project, then its tasks (common/lock-order.ts).
  */
 export async function putInCharge(
-  tx: Prisma.TransactionClient, accountId: string, kind: WorkKind, id: string, from: string | null, to: string,
+  tx: Prisma.TransactionClient, accountId: string, kind: WorkKind, id: string, from: string | null, to: string, toAnOwner: boolean,
 ): Promise<void> {
   const hand = (table: WorkKind, which: Prisma.Sql) => tx.$executeRaw(Prisma.sql`
-    UPDATE ${Prisma.raw(table)} w SET responsible_id = ${to}::uuid
+    UPDATE ${Prisma.raw(table)} w SET responsible_id = ${to}::uuid, handed_over_to_owners = w.handed_over_to_owners AND ${toAnOwner}
      WHERE w.owner_id = ${accountId}::uuid AND COALESCE(w.responsible_id, w.requested_by_id) IS NOT DISTINCT FROM ${from}::uuid AND ${which}`);
   const itself = Prisma.sql`w.id = ${id}::uuid`;
   const under = Prisma.sql`${id}::uuid IN (${followedBy('w')})`;

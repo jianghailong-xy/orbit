@@ -2,7 +2,7 @@
  * Putting someone else in charge of a piece of team work (docs/team-design.md §5; AccountsService.handOver, over
  * PATCH /account/work/:kind/:id/responsible): by the one in charge of it, or by an admin where it is shared with the
  * team, and recorded with who did it. An admin hands no private work on. What is under the work goes with it, whichever
- * way it follows it.
+ * way it follows it. And who is in charge once the one who was has left.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/accounts/work-handover.pg.spec.ts
  *
@@ -176,6 +176,55 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
     const both = (await recorded(id)) as unknown as Array<{ from: string; to: string }>;
     const [first, second] = both[0].from === m ? both : [...both].reverse();
     assert.deepEqual([both.length, first.from, second.from, second.to], [2, m, first.to, await inChargeOf('task', id)]);
+  });
+
+  /** Who is in charge, and whether it is the owners' together (§7.4). */
+  const heldBy = async (kind: WorkKind, id: string): Promise<[string, boolean]> => {
+    const { rows: [row] } = await sql.query(`SELECT responsible_id, handed_over_to_owners FROM "${kind}" WHERE id = $1`, [id]);
+    return [row.responsible_id, row.handed_over_to_owners];
+  };
+  // The first of them by id is the one recorded.
+  const [first, second] = [owner, await member('OWNER')].sort();
+
+  await t.test("what passed to the owners is any owner's to hand on, private too, and theirs together until it is a member's", async () => {
+    const leaving = await member('MEMBER');
+    const ids: Array<[WorkKind, string]> = [];
+    for (const kind of KINDS) {
+      const id = await make[kind](leaving, `left behind: ${kind}`);
+      await sql.query(`UPDATE "${kind}" SET visibility = 'PRIVATE' WHERE id = $1`, [id]);
+      ids.push([kind, id]);
+    }
+    await accounts.leave(ownerId, leaving);
+    for (const [kind, id] of ids) {
+      assert.deepEqual(await heldBy(kind, id), [first, true], kind);
+      const { code, responsibleId } = await refusedAs(hand(admin, kind, id, admin));
+      assert.deepEqual([code, responsibleId], [NOT_IN_CHARGE, first], `${kind}: private, and no admin's`);
+      await hand(second, kind, id, second);
+      assert.deepEqual(await heldBy(kind, id), [second, true], `${kind}: another owner takes it on`);
+      await hand(first, kind, id, m);
+      assert.deepEqual(await heldBy(kind, id), [m, false], `${kind}: an owner who is not in charge of it gives it to a member`);
+      assert.equal((await refusedAs(hand(first, kind, id, first))).code, NOT_IN_CHARGE, `${kind}: whose own it is then`);
+      assert.deepEqual(await recorded(id), [
+        { actorId: second, accountId: ownerId, kind, id, from: first, to: second }, { actorId: first, accountId: ownerId, kind, id, from: second, to: m },
+      ]);
+    }
+  });
+
+  await t.test('what a member who leaves was in charge of for another goes back to them, or to the owners once that one left too or only looks on', async () => {
+    const [leaving, gone, looking] = [await member('MEMBER'), await member('MEMBER'), await member('MEMBER')];
+    const goes: Array<[WorkKind, string, string, boolean]> = [];
+    for (const kind of KINDS) {
+      for (const [asker, to, together] of [[m, m, false], [gone, first, true], [looking, first, true], [leaving, first, true]] as const) {
+        const id = await make[kind](asker, `for another: ${kind}`);
+        if (asker !== leaving) await hand(asker, kind, id, leaving);
+        goes.push([kind, id, to, together]);
+      }
+    }
+    await accounts.leave(ownerId, gone);
+    await db.accountMember.update({ where: { accountId_userId: { accountId: ownerId, userId: looking } }, data: { role: 'VIEWER' } });
+    for (const [kind, id] of goes) assert.deepEqual(await heldBy(kind, id), [leaving, false], kind);
+    await accounts.leave(ownerId, leaving);
+    for (const [at, [kind, id, to, together]] of goes.entries()) assert.deepEqual(await heldBy(kind, id), [to, together], `${kind} ${at % 4}`);
   });
 
   await t.test("a person's own account has nobody else to hand work to", async () => {

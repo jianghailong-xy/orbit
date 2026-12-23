@@ -197,10 +197,12 @@ their own name. Private work (§7) cannot be reassigned by an ADMIN while its pe
 cannot see it. The route is `PATCH /account/work/:kind/:id/responsible`, and the record is the Activity
 `team.work_handed_over`, which names who did it, from whom and to whom. What is under the work goes with it where it
 answered to the same person. A task in a project, or a session that works on something, is handed over with what it
-belongs to and not alone.
+belongs to and not alone. Work that passed to the OWNERs when its person left (§7.4) is decided by the one recorded as
+its responsible person; any OWNER may hand it on, private or not, and it stays theirs together while one of them is in
+charge of it.
 
 Every decision stores `decidedById`. When the responsible person leaves the team, their open work moves to its
-requester, or to the OWNERs when the requester left too, and an open item says so.
+requester, or to the OWNERs when the requester left too or only views the team now, and an open item says so.
 
 In the code, `auth/work-decisions.ts` keeps the rule: everybody else is refused with 403 `NOT_IN_CHARGE` and told whose
 the decision is. Whose a card is follows from what it asks (`sessions/card-deciders.ts`,

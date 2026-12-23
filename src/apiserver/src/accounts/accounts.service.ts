@@ -401,7 +401,8 @@ export class AccountsService {
   /**
    * Puts `userId` in charge of a piece of work (docs/team-design.md §5): the one in charge of it may, and an admin may
    * where it is shared with the team. They then decide in their own name. Private work is its person's alone to hand on,
-   * also where an admin asked for it. What is part of other work goes with that.
+   * also where an admin asked for it, unless it passed to the owners when its person left (§7.4): then any of them may.
+   * What is part of other work goes with that.
    */
   async handOver(accountId: string, actorId: string, kind: WorkKind, id: string, userId: string) {
     if (!WORK_KINDS.includes(kind)) throw new BadRequestException(`kind is one of ${WORK_KINDS.join(', ')}`);
@@ -415,7 +416,7 @@ export class AccountsService {
           message: 'This is part of a project, a task, a schedule or another conversation. Put someone in charge of that instead',
         });
       }
-      if (work.personId !== actorId && !(work.shared && roleCovers(role, 'ADMIN'))) {
+      if (work.personId !== actorId && !(work.shared && roleCovers(role, 'ADMIN')) && !(work.handedOver && role === 'OWNER')) {
         throw notInCharge(work.personId, work.shared
           ? 'Only the person in charge or an admin can put someone else in charge'
           : 'This work is private, so only the person in charge can put someone else in charge');
@@ -426,7 +427,7 @@ export class AccountsService {
         throw new ConflictException({ code: TEAM_VIEWER_NOT_IN_CHARGE, message: 'A viewer decides nothing. Give them the member role first' });
       }
       if (work.personId === userId) return;
-      await putInCharge(tx, accountId, kind, id, work.personId, userId);
+      await putInCharge(tx, accountId, kind, id, work.personId, userId, next === 'OWNER');
       await record(tx, actorId, 'team.work_handed_over', { accountId, kind, id, from: work.personId, to: userId });
     }, loggedRetry(this.log, 'accounts.handOver'));
     this.push.scheduleBadgeSync(accountId);

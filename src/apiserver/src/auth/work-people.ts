@@ -101,8 +101,11 @@ export function openingSenderOf(session: {
   return own && session.requestedById ? { sentById: session.requestedById } : {};
 }
 
-
-/** Called under the team's account lock before ending a membership, including when a person closes their account. */
+/**
+ * Called under the team's account lock before ending a membership, including when a person closes their account. What they
+ * were in charge of for another member goes back to that member, unless they left too or only view the team now; the rest
+ * passes to the owners (docs/team-design.md §5, §7.4).
+ */
 export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId: string, userId: string): Promise<void> {
   const next = await tx.accountMember.findFirst({
     where: { accountId, userId: { not: userId }, removedAt: null, role: 'OWNER' },
@@ -110,9 +113,15 @@ export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId
     select: { userId: true },
   });
   if (!next) throw new ConflictException('The team needs an owner before a member leaves');
+  const theirs = Prisma.sql`owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`;
   for (const kind of ['session', 'project', 'task', 'schedule']) {
     await tx.$executeRaw(Prisma.sql`
+      UPDATE ${Prisma.raw(kind)} SET responsible_id = requested_by_id, handed_over_to_owners = FALSE
+      WHERE ${theirs} AND requested_by_id IN (
+        SELECT user_id FROM account_member
+        WHERE account_id = ${accountId}::uuid AND user_id <> ${userId}::uuid AND removed_at IS NULL AND role <> 'VIEWER')`);
+    await tx.$executeRaw(Prisma.sql`
       UPDATE ${Prisma.raw(kind)} SET responsible_id = ${next.userId}::uuid, handed_over_to_owners = TRUE
-      WHERE owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`);
+      WHERE ${theirs}`);
   }
 }
