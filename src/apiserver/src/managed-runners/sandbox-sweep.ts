@@ -146,11 +146,13 @@ export class SandboxSweep {
 
   /** §3: every sandbox still on its way or running of an account whose owner turned sandboxes off in Settings stops. */
   private async turnedOffInSettings(report: SandboxSweepReport): Promise<void> {
+    const off = { path: ['sandboxesEnabled'], equals: false };
     const rows = await this.prisma.managedSandbox.findMany({
       where: {
         deploymentId: this.deploymentId,
         OR: [{ state: { in: [...SWITCH_OFF_STOPS] } }, RESETTING],
-        account: { preferences: { path: ['sandboxesEnabled'], equals: false } },
+        // A person's switch is in their settings, a team's in its own (managed-sandbox-capacity.ts, SANDBOX_SWITCH).
+        account: { OR: [{ user: { preferences: off } }, { kind: 'TEAM', preferences: off }] },
       },
       select: { id: true, accountId: true },
     });
@@ -165,13 +167,13 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: { user: { select: { disabledAt: true } } } },
         runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
       },
     });
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        if (row.account.user?.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
         else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
@@ -184,7 +186,7 @@ export class SandboxSweep {
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
-        account: { select: { disabledAt: true } },
+        account: { select: { user: { select: { disabledAt: true } } } },
         runsForSession: {
           select: {
             ...TURN_STATE_SELECT,
@@ -202,7 +204,7 @@ export class SandboxSweep {
     const now = this.now();
     for (const row of rows) {
       try {
-        if (row.account.disabledAt) {
+        if (row.account.user?.disabledAt) {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }

@@ -1,20 +1,21 @@
 /**
  * Migrations 2344 to 2353 (docs/team-design.md §3, §8.1), which point every `owner_id` foreign key at "account" instead
- * of "user", and 2380, which does it for the table main's 2329 made meanwhile, against PostgreSQL, on a database of its
- * own holding every migration before 2344 and two users who each own a row in every table such a key is on:
+ * of "user", 2380, which does it for the table main's 2329 made meanwhile, and 2430, which does it for the one owner key
+ * of another name, `managed_sandbox.account_id`, against PostgreSQL, on a database of its own holding every migration
+ * before 2344 and two users who each own a row in every table such a key is on:
  *
  *   (1) while something else uses "user" the first of them gives way and holds up nobody; once that has ended, `prisma
- *       migrate deploy` applies all eleven;
- *   (2) no `owner_id` key is left on "user": all 67 are on "account", with the names and the actions they had, and no
- *       other key changed;
+ *       migrate deploy` applies all twelve;
+ *   (2) no owner key is left on "user": all 68 are on "account", with the names and the actions they had, and no other
+ *       key changed;
  *   (3) no row was written: every owned table has the rows, the owner ids and the row versions it had, and every user one
  *       PERSONAL account with the user's id;
  *   (4) deleting a user removes, or is refused for, what it was before: with rows in one of the tables, for each of them,
  *       in all of them, and in all of those a delete takes;
- *   (5) the eleven down.sql put every key back, and a deploy after them moves them again;
+ *   (5) the twelve down.sql put every key back, and a deploy after them moves them again;
  *   (6) a team owns a row in every one of the tables, with no user behind it; from then on down.sql refuses.
  *
- * And, over all of this tree's migrations: no `owner_id` key is on "user".
+ * And, over all of this tree's migrations: every key on "user" names a person (PEOPLE).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/users/owner-account-keys-migration.pg.spec.ts
  */
@@ -37,10 +38,48 @@ import { assertOnePersonalAccountPerUser } from '../test-support/personal-accoun
 const URL_ = process.env.COORDINATOR_PG_URL;
 const API = join(__dirname, '..', '..');
 const MIGRATIONS = join(API, 'prisma', 'migrations');
-const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || migration.startsWith('2380_');
-const THE_ELEVEN = readdirSync(MIGRATIONS).filter(isOne).sort();
+const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || /^(2380|2430)_/.test(migration);
+const THE_TWELVE = readdirSync(MIGRATIONS).filter(isOne).sort();
 
-/** `prisma migrate deploy` over this tree's migrations before these eleven, with them or without. */
+/**
+ * Every foreign key on "user" once all of this tree's migrations have run, and the person it names. A column that names
+ * an account has its key on "account": a team is no user, so with a key here it could not have the row.
+ */
+const PEOPLE: Record<string, string> = {
+  'account_invite.accepted_by_id': 'who accepted the invitation',
+  'account_invite.invited_by_id': 'who sent the invitation',
+  'account_member.added_by_id': 'who let the member in',
+  'account_member.user_id': 'the member',
+  'client_version.user_id': 'who runs the client',
+  'conversation_turn.sent_by_id': 'who sent the message',
+  'device_token.user_id': 'whose device it is',
+  'email_outbox.user_id': 'who the email is for',
+  'feishu_member.user_id': 'the member a Feishu person is',
+  'feishu_setup_session.decided_by_id': 'who approved or declined the setup (its account_id is the account)',
+  'help_ask_admin_request.admin_id': 'the administrator asked',
+  'help_ask_conversation.admin_id': 'the administrator asked',
+  'help_feedback.user_id': 'who voted',
+  'key_gateway_token.user_id': 'whose allowance the session spends',
+  'oauth_login_flow.link_user_id': 'who links the identity',
+  'pat_device_login.decided_by_id': 'who approved or denied the login (its account_id is the account)',
+  'personal_access_token.created_by_id': 'who made the token (its owner_id is the account)',
+  'project.requested_by_id': 'who asked for it',
+  'project.responsible_id': 'who answers for it now',
+  'provider_pool_person.user_id': 'who may use the pool',
+  'refresh_token.user_id': 'who is signed in',
+  'schedule.requested_by_id': 'who asked for it',
+  'schedule.responsible_id': 'who answers for it now',
+  'session.creator_id': 'who started it',
+  'session.requested_by_id': 'who asked for it',
+  'session.responsible_id': 'who answers for it now',
+  'session_guest.user_id': 'the guest',
+  'task.requested_by_id': 'who asked for it',
+  'task.responsible_id': 'who answers for it now',
+  'user_avatar.user_id': 'whose photo it is',
+  'user_identity.user_id': 'who signs in with it',
+};
+
+/** `prisma migrate deploy` over this tree's migrations before these twelve, with them or without. */
 async function migrateDeploy(url: string, withThem: boolean): Promise<void> {
   // Inside the apiserver directory, so the config's imports resolve as they do for the real one.
   const dir = mkdtempSync(join(API, '.owner-keys-'));
@@ -63,7 +102,7 @@ async function migrateDeploy(url: string, withThem: boolean): Promise<void> {
   }
 }
 
-/** A row in every table that has an `owner_id` key, on the schema before 2344: `o` owns them all, and `p` is the person the rest of their columns name. */
+/** A row in every table that has an owner key, on the schema before 2344: `o` owns them all, and `p` is the person the rest of their columns name. */
 const OWN_ONE_OF_EACH = `
 CREATE FUNCTION own_one_of_each(o uuid, p uuid) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
@@ -82,6 +121,8 @@ BEGIN
   INSERT INTO agent (id, owner_id, name) VALUES (gen_random_uuid(), o, 'a');
   INSERT INTO managed_runner (id, owner_id, runner_id, cluster_key, namespace, pvc_name, updated_at)
     VALUES (gen_random_uuid(), o, r, 'k', 'n', 'mr-data-' || r, now());
+  INSERT INTO managed_sandbox (id, account_id, deployment_id, image_ref, pvc_name, cpu, memory_mib, disk_gib)
+    VALUES (gen_random_uuid(), o, 'd', 'i', 'sandbox-' || r, 1000, 1024, 10);
   INSERT INTO tenant_cell (owner_id, cell_id) VALUES (o, 'cell-1');
 
   INSERT INTO task_list (id, owner_id, title, updated_at) VALUES (l, o, 'l', now());
@@ -196,17 +237,18 @@ async function foreignKeys(db: Client): Promise<Map<string, string>> {
   return new Map(rows.map(({ key, def }) => [key, def]));
 }
 
-/** The tables with an `owner_id` key on "user", each with all its columns that have a key on "user". */
-async function ownerKeysOnUser(db: Client): Promise<Array<{ table: string; columns: string[] }>> {
-  const { rows } = await db.query<{ table: string; columns: string[] }>(
-    `SELECT c.conrelid::regclass::text AS "table", array_agg(a.attname::text ORDER BY a.attname) AS columns
+/** The tables with an owner key on "user", each with the column it is on and all its columns that have a key on "user". */
+async function ownerKeysOnUser(db: Client): Promise<Array<{ table: string; owner: string; columns: string[] }>> {
+  const { rows } = await db.query<{ table: string; owner: string; columns: string[] }>(
+    `SELECT c.conrelid::regclass::text AS "table", array_agg(a.attname::text ORDER BY a.attname) AS columns,
+            max(a.attname::text) FILTER (WHERE a.attname IN ('owner_id', 'account_id')) AS "owner"
        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
       WHERE c.contype = 'f' AND c.confrelid = '"user"'::regclass
-      GROUP BY c.conrelid HAVING bool_or(a.attname = 'owner_id') ORDER BY 1`);
+      GROUP BY c.conrelid HAVING bool_or(a.attname IN ('owner_id', 'account_id')) ORDER BY 1`);
   return rows;
 }
 
-test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('2344 to 2353, 2380 and 2430 point every owner key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_!);
   const run = randomUUID().slice(0, 8);
   const open = new Set<Client>();
@@ -242,20 +284,21 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
   const after = await connect(NEW);
 
   const keysBefore = await foreignKeys(before);
-  /** The owned tables, and in each the columns whose keys name a user, `owner_id` among them. */
+  /** The owned tables, and in each the columns whose keys name a user, the owner's among them. */
   const owned = await ownerKeysOnUser(before);
-  assert.equal(owned.length, 67, 'the tables with an owner_id key on "user" before 2344');
-  /** What every key is after the eleven: the owner ones on "account", the rest as they were. */
+  assert.equal(owned.length, 68, 'the tables with an owner key on "user" before 2344');
+  assert.deepEqual(owned.filter((each) => each.owner !== 'owner_id').map(({ table }) => table), ['managed_sandbox']);
+  /** What every key is after the twelve: the owner ones on "account", the rest as they were. */
   const keysAfter = new Map([...keysBefore].map(([key, def]) => [
-    key, def.replace(/^FOREIGN KEY \(owner_id\) REFERENCES "user"\(id\)/, 'FOREIGN KEY (owner_id) REFERENCES account(id)'),
+    key, def.replace(/^FOREIGN KEY \((owner_id|account_id)\) REFERENCES "user"\(id\)/, 'FOREIGN KEY ($1) REFERENCES account(id)'),
   ]));
-  assert.equal([...keysAfter].filter(([key, def]) => keysBefore.get(key) !== def).length, 67);
+  assert.equal([...keysAfter].filter(([key, def]) => keysBefore.get(key) !== def).length, 68);
 
   /** Each owned table's rows: whose, and which version of the row it is, which any write would change. */
   const ownedRows = async () => {
     const found: Record<string, string[]> = {};
-    for (const { table } of owned) {
-      const { rows } = await after.query<{ row: string }>(`SELECT concat_ws(' ', owner_id, ctid, xmin) AS row FROM "${table}" ORDER BY 1`);
+    for (const { table, owner: column } of owned) {
+      const { rows } = await after.query<{ row: string }>(`SELECT concat_ws(' ', ${column}, ctid, xmin) AS row FROM "${table}" ORDER BY 1`);
       found[table] = rows.map(({ row }) => row);
     }
     return found;
@@ -267,7 +310,7 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
   // From here on every row written to a table of the migrated database is recorded.
   await after.query(WRITE_TRAP);
 
-  await t.test('(1) the first gives way while something else uses "user", and all eleven are applied once that has ended', async () => {
+  await t.test('(1) the first gives way while something else uses "user", and all twelve are applied once that has ended', async () => {
     const reader = await connect(NEW);
     await reader.query('BEGIN');
     await reader.query('SELECT count(*) FROM "user"');
@@ -289,12 +332,12 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
     }
     await deploy;
     const { rows } = await after.query(
-      `SELECT migration_name, finished_at IS NOT NULL AS done FROM _prisma_migrations WHERE migration_name = ANY ($1) ORDER BY 1`, [THE_ELEVEN]);
-    assert.deepEqual(rows, THE_ELEVEN.map((name) => ({ migration_name: name, done: true })));
-    assert.equal(THE_ELEVEN.length, 11);
+      `SELECT migration_name, finished_at IS NOT NULL AS done FROM _prisma_migrations WHERE migration_name = ANY ($1) ORDER BY 1`, [THE_TWELVE]);
+    assert.deepEqual(rows, THE_TWELVE.map((name) => ({ migration_name: name, done: true })));
+    assert.equal(THE_TWELVE.length, 12);
   });
 
-  await t.test('(2) the 67 owner_id keys are on "account" under their old names and actions, and every other key is as it was', async () => {
+  await t.test('(2) the 68 owner keys are on "account" under their old names and actions, and every other key is as it was', async () => {
     assert.deepEqual(await ownerKeysOnUser(after), []);
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));
   });
@@ -314,10 +357,10 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
         await db.query(`INSERT INTO "user" (id, email, name) VALUES ($1, 'gone@owner-keys.invalid', 'gone')`, [gone]);
         // No trigger and no key acts on the rows changing hands, so any set of them can.
         await db.query('SET LOCAL session_replication_role = replica');
-        for (const { table, columns } of owned.filter((each) => tables.includes(each.table))) {
+        for (const { table, owner: column, columns } of owned.filter((each) => tables.includes(each.table))) {
           await db.query(
-            `UPDATE "${table}" SET ${columns.map((column) => `"${column}" = CASE "${column}" WHEN $2 THEN $1 ELSE "${column}" END`).join(', ')}
-              WHERE owner_id = $2`, [gone, owner]);
+            `UPDATE "${table}" SET ${columns.map((each) => `"${each}" = CASE "${each}" WHEN $2 THEN $1 ELSE "${each}" END`).join(', ')}
+              WHERE ${column} = $2`, [gone, owner]);
         }
         await db.query('SET LOCAL session_replication_role = origin');
         await db.query('DELETE FROM "user" WHERE id = $1', [gone]);
@@ -341,7 +384,7 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
     }
     // The tables whose key is RESTRICT, and the two a trigger keeps for as long as their project is there.
     assert.deepEqual(refused, [
-      'agent', 'attachment', 'enrollment_token', 'managed_runner', 'project', 'project_ratified_action_commit',
+      'agent', 'attachment', 'enrollment_token', 'managed_runner', 'managed_sandbox', 'project', 'project_ratified_action_commit',
       'project_ratified_action_intent', 'runner', 'session', 'session_merge_receipt', 'task', 'task_list', 'workspace',
     ]);
     const all = owned.map(({ table }) => table);
@@ -353,11 +396,11 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
     assert.deepEqual(await deleting(after, others), was);
   });
 
-  await t.test('(5) the eleven down.sql put every key back, and a deploy after them moves them again', async () => {
-    for (const name of [...THE_ELEVEN].reverse()) await after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8'));
+  await t.test('(5) the twelve down.sql put every key back, and a deploy after them moves them again', async () => {
+    for (const name of [...THE_TWELVE].reverse()) await after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8'));
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysBefore));
     assert.deepEqual(await ownedRows(), rowsBefore);
-    await after.query('DELETE FROM _prisma_migrations WHERE migration_name = ANY ($1)', [THE_ELEVEN]);
+    await after.query('DELETE FROM _prisma_migrations WHERE migration_name = ANY ($1)', [THE_TWELVE]);
     await migrateDeploy(urlOf(NEW), true);
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));
     assert.deepEqual(await ownedRows(), rowsBefore);
@@ -368,16 +411,20 @@ test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_,
     await after.query(`INSERT INTO account (id, kind, name, slug, plan) VALUES ($1, 'TEAM', 'Team', 'team', 'TEAM')`, [team]);
     await after.query('SELECT own_one_of_each($1, $2)', [team, other]);
     assert.equal((await after.query('SELECT 1 FROM "user" WHERE id = $1', [team])).rowCount, 0);
-    for (const { table } of owned) {
-      assert.ok((await after.query(`SELECT 1 FROM "${table}" WHERE owner_id = $1`, [team])).rowCount, `the team owns a row of ${table}`);
+    for (const { table, owner: column } of owned) {
+      assert.ok((await after.query(`SELECT 1 FROM "${table}" WHERE ${column} = $1`, [team])).rowCount, `the team owns a row of ${table}`);
     }
-    for (const name of THE_ELEVEN) {
+    for (const name of THE_TWELVE) {
       await assert.rejects(after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8')), /a TEAM account exists/, name);
     }
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));
   });
 
-  await t.test('after all of this tree\'s migrations no owner_id key is on "user"', async () => {
-    assert.deepEqual(await ownerKeysOnUser(admin), []);
+  await t.test('after all of this tree\'s migrations every key on "user" names a person', async () => {
+    const { rows } = await admin.query<{ column: string }>(
+      `SELECT c.conrelid::regclass || '.' || a.attname AS "column"
+         FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid = '"user"'::regclass`);
+    assert.deepEqual(rows.map(({ column }) => column).sort(), Object.keys(PEOPLE).sort());
   });
 });

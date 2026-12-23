@@ -1163,15 +1163,12 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     } });
     // And the model a SubAgent of its session ran on, for what the Providers page says of that one.
     await db.subagentRun.update({ where: { id: made.subagentRunId }, data: { attempts: [{ engine: 'claude', provider: 'census', model: 'census-model' }] } });
-    // Past the foreign key: managed_sandbox.account_id still names a person.
     const sandboxId = randomUUID();
-    await sql.query('SET session_replication_role = replica');
     await sql.query(
       `INSERT INTO "managed_sandbox"("id","account_id","runs_for_session_id","deployment_id","purpose","image_ref","pvc_name","cpu","memory_mib","disk_gib","state","stopped_at")
        VALUES ($1::uuid,$2,$3,'census',$4,'census',$1::text,1000,1024,10,'STOPPED',now())`,
       [sandboxId, ownerId, made.sessionId, `${work} sandbox`],
     );
-    await sql.query('RESET session_replication_role');
     await nameEachOther({ db, sql }, work, shared, made);
 
     // The private work in the team's shared places: its workspace and runner, a folder and a tag, a file and its sync, its wiki.

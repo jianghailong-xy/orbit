@@ -1,15 +1,15 @@
 /**
- * What deletes a user does what it did before migrations 2344 to 2353 and 2380 moved the `owner_id` keys from "user" to
+ * What deletes a user does what it did before migrations 2344 to 2353, 2380 and 2430 moved the owner keys from "user" to
  * "account" (docs/team-design.md §8.1), asked of this release's code on this tree's schema. The accounts are stood up
  * through the production apiserver, as the tenant isolation census stands its own up, in one database; in a copy of it
- * every `owner_id` key is put back on "user". On both:
+ * every `owner_id` key, and a sandbox's `account_id`, is put back on "user". On both:
  *
  *   (1) an administrator deletes every user (users/admin.controller.ts): refused for the same ones, and the same rows of
  *       every table are left;
  *   (2) the account with rows all over the database, closed eight days ago, is purged (users/account-purge.ts): the same
  *       is answered, and the same rows are left, none of them naming it.
  *
- * What the eleven migrations themselves leave a plain delete doing, for a row in each of the tables, is
+ * What the twelve migrations themselves leave a plain delete doing, for a row in each of the tables, is
  * owner-account-keys-migration.pg.spec.ts's.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/users/owner-account-keys-deletes.pg.spec.ts
@@ -36,7 +36,7 @@ import { AdminController } from './admin.controller';
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 
-test('deleting a user and purging an account do what they did with the owner_id keys on "user"', { skip: !URL_, concurrency: 1, timeout: 600_000 }, async (t) => {
+test('deleting a user and purging an account do what they did with the owner keys on "user"', { skip: !URL_, concurrency: 1, timeout: 600_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_!);
   const urlOf = (database: string) => Object.assign(new URL(URL_!), { pathname: `/${database}` }).toString();
   const connect = async (url: string): Promise<Client> => {
@@ -90,8 +90,9 @@ test('deleting a user and purging an account do what they did with the owner_id 
   // The keys as they were: the same ones, made in the same order, on "user".
   const { rows: keys } = await before.sql.query<{ table: string; name: string; def: string }>(
     `SELECT conrelid::regclass::text AS "table", conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
-      WHERE contype = 'f' AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (owner_id) REFERENCES account(id)%' ORDER BY oid`);
-  assert.ok(keys.length >= 67, `the owner_id keys are on "account": ${keys.length} of them`);
+      WHERE contype = 'f' AND (pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (owner_id) REFERENCES account(id)%'
+        OR conname = 'managed_sandbox_account_id_fkey') ORDER BY oid`);
+  assert.ok(keys.length >= 68, `the owner keys are on "account": ${keys.length} of them`);
   for (const { table, name, def } of keys) {
     await before.sql.query(
       `ALTER TABLE ${table} DROP CONSTRAINT "${name}", ADD CONSTRAINT "${name}" ${def.replace('REFERENCES account(id)', 'REFERENCES "user"(id)')}`);

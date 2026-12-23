@@ -340,10 +340,6 @@ model User {
   avatar           UserAvatar? // the profile photo, when one is set (0335)
   emailOutbox      EmailOutbox[] // the welcome email of this account (after 0517), and its session invitations (0618)
 
-
-  /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
-  managedSandboxes ManagedSandbox[]
-
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
   feishuSetupSessions FeishuSetupSession[]
@@ -727,6 +723,8 @@ model Account {
 
   /// The account's one managed runner mapping, when it has one (migration 0399).
   managedRunner    ManagedRunner?
+  /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; on `user` until 2430; docs/sandbox-design.md §10).
+  managedSandboxes ManagedSandbox[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
@@ -12494,7 +12492,7 @@ enum ManagedSandboxExecState {
 model ManagedSandbox {
   id                    String                     @id @default(uuid(7)) @db.Uuid
   accountId             String                     @map("account_id") @db.Uuid
-  account               User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account               Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
   createdBySessionId    String?                    @map("created_by_session_id") @db.Uuid
   createdBySession      Session?                   @relation("ManagedSandboxCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
   /// Null: it runs for the owner's own terminal (S17).
