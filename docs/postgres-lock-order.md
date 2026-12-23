@@ -48,8 +48,8 @@ UPDATE "session" SET last_assistant_text = …          → holds session "user"
 
 | 秩 | 关系 | 这些路径取的模式 | 为什么在这个位置 |
 |---|---|---|---|
-| 10 | `user` | `FOR NO KEY UPDATE` (first half of the owner graph mutex; settings writes) · `FOR UPDATE` (account deactivation, account purge) · `FOR KEY SHARE` (foreign keys pointing at a person, such as `session.creator_id`) | The first lock of every multi-row Task write. See I1. The mutex does not take `FOR UPDATE` here: a transaction that has already inserted an owned row (12) and then inserts a Session (rechecking creator, 10) would otherwise form a cycle with a mutex waiting on that `account` row; `FOR NO KEY UPDATE` does not conflict with `FOR KEY SHARE`. |
-| 12 | `account` / `account_member` | `FOR UPDATE` (second half of the owner graph mutex, account deactivation, account purge) · `FOR KEY SHARE` (every `owner_id` foreign key: task, session and so on, since 2344–2353; before that `user`) · `FOR NO KEY UPDATE` (Drive quota; a user rename carried to their PERSONAL account) · inserted/deleted along with the user | Inserting one row of owned data waits for the mutex here. Directly after `user`: the trigger 2342 puts on `user` writes this row within the statement that has just written the user row. It comes before everything the account owns, so a purge takes it here first instead of meeting it only when the user is deleted. |
+| 10 | `user` | `FOR NO KEY UPDATE` (first half of the owner graph mutex; settings writes) · `FOR UPDATE` (account closure, account purge) · `FOR KEY SHARE` (foreign keys pointing at a person, such as `session.creator_id`) | The first lock of every multi-row Task write. See I1. The mutex does not take `FOR UPDATE` here: a transaction that has already inserted an owned row (12) and then inserts a Session (rechecking creator, 10) would otherwise form a cycle with a mutex waiting on that `account` row; `FOR NO KEY UPDATE` does not conflict with `FOR KEY SHARE`. |
+| 12 | `account` / `account_member` | `FOR UPDATE` (second half of the owner graph mutex, account closure, account purge) · `FOR KEY SHARE` (every `owner_id` foreign key: task, session and so on, since 2344–2353; before that `user`) · `FOR NO KEY UPDATE` (Drive quota; a user rename carried to their PERSONAL account) · inserted/deleted along with the user | Inserting one row of owned data waits for the mutex here. Directly after `user`: the trigger 2342 puts on `user` writes this row within the statement that has just written the user row. It comes before everything the account owns, so a purge takes it here first instead of meeting it only when the user is deleted. |
 | 20 | `task_list` | `FOR UPDATE`（列表策略写）· `FOR KEY SHARE`（`task.list_id` 外键） | 暂停一个列表要先写列表行、再写列表里的每个 Task，所以列表在 Task 之前。 |
 | 30 | `session` | `FOR UPDATE`（runner lease fence / inbox / lifecycle）· `FOR KEY SHARE`（`task.creator_session_id` 外键） | 见 I2、I3。也是 runner events 事务的**全部**锁集合。 |
 | 40 | `project` | `FOR NO KEY UPDATE`（容量 fence、verdict 门、acceptance reopen、reconcile）· `FOR KEY SHARE`（外键；HISTORY: until 0164 也有 outbox） | 在 `session` 之下：`session_project_capacity_serialize` 是 Session 写入的 BEFORE 触发器，那时 Session 行已经在手。在 `task` 之上：这是全系统那一个顺序（project → task）——`session_admission_lock_order`（0130）在**同一条 Session 写入**里先取 project、再取它的 task `FOR SHARE`，而现役取锁方也都取这个方向（`SessionsService.resume` 先取 project `FOR NO KEY UPDATE`、再用 `FOR SHARE OF t NOWAIT` 确认 scope；`ProjectHandoffService.declare` 先两个 project、再它声明的那些 task）。 |
@@ -61,7 +61,7 @@ UPDATE "session" SET last_assistant_text = …          → holds session "user"
 
 **I1 — owner graph mutex 先行。** 写超过一行 `task`、或者写 `task_dependency` 的事务，第一件事是
 `lockOwnerTaskGraph(tx, ownerId)`: first the `user` row (10), then the `account` row (12); a TEAM account has no `user` row,
-so the second lock serialises it alone. This one rule is more useful than all the others combined: **two transactions that both hold it, whatever they
+so the second lock serialises it alone. This one rule is more useful than all the others combined: **two transactions that both hold it, no matter what they touch later:
 哪些行都不可能互相死锁**，于是整张锁图只剩下"Task 写入方 vs Session 写入方"和"Task 写入方 vs Project
 协调方"两类需要推理。
 
@@ -103,7 +103,7 @@ insert).
 
 **I3 — 一个事务对同一行 `session` 只写一次。** 理由见 §0。修复前 `POST /runner/sessions/:id/events`
 一个批次最多写八次同一行（telemetry 一次、runtime id 一次、预览反规范化一次、每个后台 shell / 子 Agent
-once per id), so every time after the second it went for the owner rows' locks **while holding that Session `FOR UPDATE`**
+once per id), so every write from the second on, **while already holding that Session `FOR UPDATE`**, went on to take the owner row's
 `FOR KEY SHARE`——正是 Task 事务取这两把锁的相反方向，也就是三方 05:47:43 环的第三条边。
 
 ## 2. 每个 Task 写入来源
