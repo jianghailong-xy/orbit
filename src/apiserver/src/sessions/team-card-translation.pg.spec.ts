@@ -14,7 +14,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { firstValueFrom, of, take, timeout, toArray } from 'rxjs';
 
+import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
+import { ProjectHandoffService } from '../projects/project-handoff.service';
+import { ProjectOpenItemService } from '../projects/project-open-item.service';
+import { ProjectsService } from '../projects/projects.service';
+import { RunnerApiController } from '../runner-api/runner-api.controller';
+import { TaskOwnerConfirmationService } from '../tasks/task-owner-confirmation.service';
+import { OwnerConfirmationReviewService } from '../tasks/owner-confirmation-review.service';
+import { PromptOptimizerController, PromptOptimizerService } from './prompt-optimizer';
+import { SessionsController } from './sessions.controller';
+import { SessionsService } from './sessions.service';
 import { TRANSLATION_LANGUAGE_NAMES } from '@orbit/shared';
 import { CreatorType } from '@prisma/client';
 
@@ -29,7 +40,7 @@ const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY ??= 'team-card-translation-pg-spec-key';
 
 test("a team's cards are translated for whoever reads them", { skip: !URL, concurrency: 1, timeout: 180_000 }, async (t) => {
-  const { db, prisma, sql, o, m, ownerId, member, workspaceId, session, task, project } = await privateWorkTeam(t, URL);
+  const { db, prisma, sql, o, m, ownerId, member, runnerId, workspaceId, session, task, project } = await privateWorkTeam(t, URL);
   const [realFetch, realKey] = [globalThis.fetch, process.env.DEEPSEEK_API_KEY];
   process.env.DEEPSEEK_API_KEY = 'test-key';
   /** Each text sent to the translator, with the languages its instructions name. */
@@ -42,7 +53,10 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
     const said = (role: string) => messages.find((message) => message.role === role)!.content;
     asked.push({ text: said('user'), system: said('system') });
     const lang = said('system').includes(nameOf('ja')) ? 'ja' : 'zh-Hans';
-    return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: into(lang, said('user')) } }] }) } as Response;
+    const content = said('system').includes('"segments"')
+      ? JSON.stringify({ segments: [{ text: 'Improved' }], language: 'en', gloss: into(lang, 'Improved') })
+      : into(lang, said('user'));
+    return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content } }] }) } as Response;
   }) as typeof fetch;
   t.after(() => {
     globalThis.fetch = realFetch;
@@ -134,5 +148,160 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
     } as never, { door: 'USER', userId: ownerId });
     assert.deepEqual(asked.map(({ text }) => text), ['check the phones'], '(c)');
     assert.ok(asked[0]!.system.includes(nameOf('zh-Hans')), asked[0]!.system);
+  });
+  const sessions = new SessionsService(prisma, quiet, quiet);
+  const api = new SessionsController(sessions, prisma, quiet, quiet, quiet, quiet);
+
+  await t.test('the sender, not the session requester, chooses the message and reply languages', async () => {
+    const sessionId = await session(m, 'shared conversation', { turnState: 'IN_FLIGHT', numTurns: 1, provider: 'claude', engine: 'claude' });
+    const sent = await sessions.createTurn(ownerId, sessionId, {
+      clientTurnId: randomUUID(), content: 'Please check', intent: 'NEXT_TURN',
+    }, { translate: true, sentById: o });
+    await sessions.translationsSettled();
+    const turn = await db.conversationTurn.findUniqueOrThrow({ where: { id: sent.turnId } });
+    assert.equal(turn.translationLang, 'ja');
+    assert.equal(turn.content, into('ja', 'Please check'));
+    const runner = new RunnerApiController(prisma, quiet, quiet, quiet, quiet, quiet, quiet, undefined, undefined, undefined, undefined, sessions);
+    await runner.events({ id: runnerId } as never, sessionId, {
+      events: [turn.id, null].map((turnId, i) => ({
+        seq: i + 1, type: 'assistant', ts: new Date().toISOString(), ...(turnId ? { turnId } : {}), payload: { text: 'Checked' },
+      })),
+    } as never);
+    await settle();
+    const page = async (actorId: string) => (await api.eventPage({ ownerId, actorId } as never, sessionId)).events
+      .map(({ payload }) => (payload as { translation?: { lang: string } }).translation?.lang);
+    assert.deepEqual(await page(o), ['ja', undefined]);
+    assert.deepEqual(await page(m), [undefined, 'zh-Hans']);
+    assert.deepEqual(await page(off), [undefined, undefined]);
+    assert.deepEqual((await api.eventFull({ ownerId, actorId: off } as never, sessionId, '1')).payload, { text: 'Checked' });
+    assert.deepEqual((await sessions.getSharedEventFull(sessionId, 1)).payload, { text: 'Checked' });
+    const realtime = {
+      turnPrefix: () => ({ text: '', thinking: '' }),
+      streamForRun: () => of(
+        { seq: 0, type: 'translation', payload: { of: 1, lang: 'ja', text: 'First' } },
+        { seq: 0, type: 'translation', payload: { of: 2, lang: 'zh-Hans', text: 'Second' } },
+      ),
+    };
+    const stream = new SessionsController(sessions, prisma, realtime as never, quiet, quiet, quiet);
+    const frames = await firstValueFrom(stream.events({ ownerId, actorId: m } as never, sessionId)
+      .pipe(take(3), timeout(5000), toArray()));
+    const payloads = frames.map(({ data }) => (data as { payload: { lang?: string; translation?: { lang: string } } }).payload);
+    assert.deepEqual(payloads.map((p) => p.lang ?? p.translation?.lang), [undefined, 'zh-Hans', 'zh-Hans']);
+  });
+
+  await t.test('the optimized draft follows its writer', async () => {
+    const optimizer = new PromptOptimizerController(new PromptOptimizerService(prisma, quiet));
+    const optimize = (actorId: string) => optimizer.optimize({ ownerId, actorId } as never, { draft: 'Check' });
+    assert.equal((await optimize(o)).gloss, into('ja', 'Improved'));
+    assert.equal((await optimize(off)).gloss, undefined);
+  });
+
+  const asking = await session(m, 'filing conversation');
+  await t.test('two members opening an approval together keep both translations', async () => {
+    const card = await db.approval.create({ data: { sessionId: asking, toolName: 'Bash', input: { description: 'Check' } } });
+    const read = async (person: string) => (await sessions.listApprovals(ownerId, asking, undefined, undefined, person))
+      .find((row) => row.id === card.id)?.translation;
+    await Promise.all([read(m), read(o)]);
+    await replyTranslationsSettled();
+    assert.equal((await read(m))?.description, into('zh-Hans', 'Check'));
+    assert.equal((await read(o))?.description, into('ja', 'Check'));
+    assert.equal(await read(off), undefined);
+  });
+
+  await t.test('an open question keeps both reader languages', async () => {
+    const projectId = await project(m, 'Question', { coordinatorSessionId: asking });
+    const items = new ProjectOpenItemService(prisma, sessions, undefined, quiet);
+    const { id } = await db.projectOpenItem.create({ data: {
+      projectId, ownerId, kind: 'COORDINATOR_QUESTION', state: 'OPEN', assignee: 'OWNER', assigneeReason: 'DEFAULT',
+      dedupeKey: randomUUID(), title: 'Choose', askedBySessionId: asking,
+      payload: { question: 'Ship?', options: [], blocksTaskIds: [], ifUnanswered: null }, waitingSince: new Date(), assignedAt: new Date(),
+    } });
+    items['translateFiledItem'](ownerId, projectId, id, 'question');
+    await settle();
+    await readByAll(
+      async () => (await sql.query('SELECT translation FROM project_open_item WHERE id = $1', [id])).rows[0].translation,
+      async (person) => {
+        const view = await items.list(ownerId, projectId, reading(person));
+        const translation = view.needsYou.find((item) => item.itemId === id)?.translation;
+        return translation && { lang: translation.lang, question: translation.question };
+      },
+      (lang) => ({ lang, question: into(lang, 'Ship?') }),
+    );
+  });
+
+  await t.test('a handoff answers to the destination project', async () => {
+    const handoffs = new ProjectHandoffService(prisma);
+    const from = await project(o, 'Source', { visibility: 'TEAM' });
+    const to = await project(m, 'Destination');
+    const id = randomUUID();
+    await sql.query(`INSERT INTO project_handoff_approval
+      (id,owner_id,from_project_id,to_project_id,kind,payload_digest,crossing_key,state,title,reason,requested_by_session_id,requested_at)
+      VALUES ($1,$2,$3,$4,'FILE_TASK',$5,$6,'PENDING','Move','Related',$7,now())`,
+      [id, ownerId, from, to, 'a'.repeat(64), 'b'.repeat(64), asking]);
+    handoffs.translateFiled(ownerId, id);
+    await settle();
+    await readByAll(
+      async () => (await sql.query('SELECT translation FROM project_handoff_approval WHERE id = $1', [id])).rows[0].translation,
+      async (readerId) => (await handoffs.listForProject(ownerId, from, { readerId }))[0]?.translation,
+      (lang) => ({ lang, title: into(lang, 'Move'), reason: into(lang, 'Related') }),
+    );
+  });
+
+  await t.test('a criteria proposal follows the project and its readers', async () => {
+    const projects = new ProjectsService(prisma, new ProjectAcceptanceService(prisma), undefined, quiet);
+    const projectId = await project(m, 'Criteria');
+    const verificationMethod = 'Read the report';
+    const edit = (items: Array<{ id?: string; text: string }>) => projects.update(ownerId, projectId, {
+      acceptanceCriteriaItems: items.map(({ id, text }) => ({ id, text, verificationMethod })),
+    } as never, undefined, undefined, m);
+    await edit([{ text: 'First' }, { text: 'Second' }]);
+    const first = await db.projectAcceptanceCriterionDefinition.findFirstOrThrow({ where: { projectId, text: 'First' } });
+    const held = await edit([first]) as { acceptanceCriteriaHold: { intentId: string } };
+    await settle();
+    await readByAll(
+      async () => (await sql.query('SELECT translation FROM project_criteria_change_translation WHERE intent_id = $1', [held.acceptanceCriteriaHold.intentId])).rows[0].translation,
+      async (person) => (await projects.pendingCriteriaDecisions(ownerId, projectId, undefined, person)).pending[0]?.translation,
+      (lang) => ({ lang, proposed: [{ text: into(lang, 'First'), verificationMethod: into(lang, verificationMethod) }] }),
+    );
+  });
+
+  await t.test('the confirmation review follows the task and its readers', async () => {
+    const taskId = await task(m, 'Confirm', { completionCriterion: 'OWNER_CONFIRMED', acceptanceCriteria: 'It works', assigneeId: workspaceId });
+    const sessionId = await session(m, 'Report', { taskId });
+    const claim = { taskId, ownerId, sessionId, turnId: randomUUID() };
+    const { id: claimId } = await db.taskOwnerConfirmationClaim.create({ data: claim });
+    const { id: requestId } = await db.taskOwnerConfirmationRequest.create({ data: { ...claim, claimId } });
+    const { id: reviewId } = await db.taskOwnerConfirmationReview.create({ data: {
+      requestId, taskId, ownerId, reviewerKind: 'TASK_CREATOR', reviewerSessionId: asking,
+      windowSeconds: 600, dueAt: new Date(Date.now() + 600_000),
+    } });
+    const { id } = await db.taskOwnerConfirmationReviewRecord.create({ data: {
+      reviewId, requestId, taskId, ownerId, kind: 'REVIEW', judgment: 'Ready', sessionId: asking,
+      turnId: randomUUID(), recordedAt: new Date(), body: { checked: [], notChecked: [], needsYou: [], leftOpen: [] },
+    } });
+    const reviews = new OwnerConfirmationReviewService(prisma, sessions, quiet);
+    reviews['translateLater'](ownerId, taskId, id, sessionId);
+    const confirmations = new TaskOwnerConfirmationService(prisma, sessions, undefined, quiet);
+    await settle();
+    await readByAll(
+      async () => (await sql.query('SELECT translation FROM task_owner_confirmation_review_record WHERE id = $1', [id])).rows[0].translation,
+      async (person) => (await confirmations.read(ownerId, taskId, person)).waiting?.review?.review?.translation,
+      (lang) => ({ lang, judgment: into(lang, 'Ready') }),
+    );
+  });
+
+  await t.test('secret grant labels follow the reader', async () => {
+    const { id: requestId } = await db.ownerRequest.create({ data: {
+      ownerId, askedBySessionId: asking, kind: 'SECRET', title: 'Key', why: 'Deploy',
+      secretSpec: { name: 'key', runnerId, envVar: 'KEY' },
+      translation: { lang: 'ja', title: 'Japanese label', others: [{ lang: 'zh-Hans', title: 'Chinese label' }] },
+    } });
+    await db.ownerRequestSecret.create({ data: {
+      ownerId, requestId, runnerId, sessionId: asking, name: 'KEY', exposure: 'ENV', state: 'REMOVING',
+      expiresAt: new Date(Date.now() + 600_000), endReason: 'REVOKED',
+    } });
+    const secrets = new OwnerSecretsService(prisma);
+    const label = async (person: string) => (await secrets.listGrants(reading(person), false)).grants[0]?.label;
+    assert.deepEqual(await Promise.all([label(m), label(o), label(off)]), ['Chinese label', 'Japanese label', 'Key']);
   });
 });

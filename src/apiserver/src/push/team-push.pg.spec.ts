@@ -165,6 +165,22 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
       secretSpec: { name: 'deploy key', runnerId: team.runnerId, envVar: 'DEPLOY_KEY' },
     } });
     assert.deepEqual((await rang(() => push.notifyOwnerRequest(requestId))).map(([to, account]) => [to, account]), [['olive', TEAM]]);
+    const key = process.env.DEEPSEEK_API_KEY;
+    process.env.DEEPSEEK_API_KEY = 'test-key';
+    try {
+      await db.user.update({ where: { id: olive }, data: { preferences: { translationEnabled: true, translationLanguage: 'ja' } } });
+      await db.ownerRequest.update({ where: { id: requestId }, data: {
+        translation: { lang: 'zh-Hans', title: 'Other reader', others: [{ lang: 'ja', title: 'Translated key' }] },
+      } });
+      await rang(() => push.notifyOwnerRequest(requestId));
+      assert.equal(sent[0]!.payload.aps.alert!.body, 'Translated key');
+      await db.user.update({ where: { id: olive }, data: { preferences: { translationEnabled: false } } });
+      await rang(() => push.notifyOwnerRequest(requestId));
+      assert.equal(sent[0]!.payload.aps.alert!.body, 'The deploy key');
+    } finally {
+      if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = key;
+    }
     await db.ownerRequest.delete({ where: { id: requestId } });
 
     const failed = await session(team, olive, { visibility: 'TEAM', turnState: null, engineTurnActive: false, finishedAt: new Date(), lastTurnOutcome: 'FAILED', error: 'x' }, mina);
