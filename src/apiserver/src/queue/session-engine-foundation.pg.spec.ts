@@ -29,6 +29,7 @@ import {
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
 import { engineIncompatibleMessage } from '../providers/custom-provider';
+import { noModelsRefusal } from '../providers/preset-overlay';
 import { encryptSecret } from '../providers/provider-crypto';
 import { ProvidersService } from '../providers/providers.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -563,6 +564,44 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     const orphan = await session(at, deleted.slug, { model: 'gpt-6' });
     await providers.remove(owner, deleted.id);
     assert.equal(await engineOf(orphan), AgentProvider.CODEX, 'deleting the key leaves its sessions their engine');
+  });
+
+  await t.test('a key with no models holds its session with the reason until one is added, and refuses a new one', async () => {
+    const owner = await account('no-models');
+    const at = await machine(owner);
+    const k = await key(owner);
+    const claim = () => queue.claimSessionForRunner({ id: at.id, supportedProviders: ALL });
+    const empty = () => db.modelProvider.update({ where: { slug: k.slug }, data: { models: [] } });
+    const refill = () => db.modelProvider.update({ where: { slug: k.slug }, data: { models: [{ value: 'test-model', label: 'Test model' }] } });
+    await empty();
+    await assert.rejects(sessions.create(owner, { prompt: 'hi', workspaceId: at.workspaceId, provider: k.slug }),
+      (error: { response?: { code?: string } }) => error.response?.code === 'PROVIDER_NO_MODELS');
+
+    // Created while the key had a model, which its owner removed before a runner took it.
+    const id = await session(at, k.slug, { engine: AgentProvider.CLAUDE, model: null });
+    assert.equal(await claim(), null, 'held before the claim, not run as Claude Opus');
+    assert.equal(wordOf(await row(id)), RunStatus.PENDING);
+    assert.equal((await row(id)).error, noModelsRefusal(k.slug));
+    await refill();
+    assert.equal((await claim())?.sessionId, id);
+    assert.equal((await row(id)).error, null, 'the claim clears the hold');
+
+    // The list emptied between the hold check and the build: the claimed session goes back to wait.
+    const raced = await session(at, k.slug, { engine: AgentProvider.CLAUDE, model: null });
+    const internals = queue as unknown as { pausedPendingSessions(...args: unknown[]): Promise<string[]> };
+    const holds = internals.pausedPendingSessions.bind(queue);
+    internals.pausedPendingSessions = async (...args) => { const held = await holds(...args); await empty(); return held; };
+    try {
+      assert.equal(await claim(), null);
+    } finally {
+      internals.pausedPendingSessions = holds;
+    }
+    assert.equal(wordOf(await row(raced)), RunStatus.PENDING, 'not left running with no turn');
+    assert.equal((await row(raced)).error, noModelsRefusal(k.slug));
+
+    // A runner's reclaim leaves such a session out instead of failing for every session it holds.
+    const live = await session(at, k.slug, { engine: AgentProvider.CLAUDE, status: RunStatus.AWAITING_INPUT, runtimeSessionId: 'thread' });
+    assert.ok(!(await api.reclaim(at.runner, ALL.join(','))).sessions.some((s) => s.sessionId === live));
   });
 
   await t.test('T2 reclaim, lease takeover and activation rebuild a session on its recorded engine', async () => {
