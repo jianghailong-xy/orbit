@@ -1252,6 +1252,8 @@ struct SessionProjectPage: View {
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.top, MacChromeLayout.panelHeaderTop)
+        // The web's list starts under a 40pt head, 2 inside this band.
+        .padding(.bottom, -2)
         .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
     }
