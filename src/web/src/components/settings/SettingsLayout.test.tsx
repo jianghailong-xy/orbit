@@ -127,6 +127,8 @@ let runners: typeof RUNNERS = RUNNERS;
 let account: Record<string, unknown> = {};
 /** What GET /auth/capabilities answers: Drive on unless a test turns it off. */
 let capabilities: Record<string, unknown> = {};
+/** What GET /accounts answers. */
+let accounts: unknown[] = [];
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -144,6 +146,7 @@ beforeEach(() => {
   runners = RUNNERS;
   account = {};
   capabilities = {};
+  accounts = [];
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -157,6 +160,7 @@ beforeEach(() => {
     if (path === '/providers/pools') return pools;
     if (path === '/users/me') return account;
     if (path === '/auth/capabilities') return capabilities;
+    if (path === '/accounts') return accounts;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -253,6 +257,17 @@ const button = (name: string) =>
   );
 
 describe('the Settings window', () => {
+  it("lists a team's audit log for its owners and admins, and for nobody else", async () => {
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'MEMBER' }];
+    await visit('/settings/general');
+    expect(group('Team')).toBeNull();
+    await act(async () => root!.unmount());
+    container.remove();
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'ADMIN' }];
+    await visit('/settings/general');
+    expect(rows('Team').map((r) => [r.label, r.href])).toEqual([['Audit log', '/settings/team/audit-log']]);
+  });
+
   it('takes over the window: no app sidebar, Back to Orbit, the title, a search box', async () => {
     await visit('/settings');
     expect(addressBar()).toBe('/settings/general');

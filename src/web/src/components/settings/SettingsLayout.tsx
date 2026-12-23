@@ -30,6 +30,7 @@ import {
   DatabaseOutlined,
   CloudServerOutlined,
   FolderOutlined,
+  HistoryOutlined,
   HolderOutlined,
   KeyOutlined,
   LockOutlined,
@@ -78,6 +79,7 @@ import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useToast } from '../../lib/toast';
 import { getWebPushConfig } from '../../lib/webPush';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { auditedTeamsQuery } from '../../lib/teamAudit';
 import { useDriveEnabled } from '../../lib/driveSwitch';
 import {
   INTEGRATION_PAGES,
@@ -85,6 +87,7 @@ import {
   PERSONAL_PAGES,
   PROFILE_PAGE,
   RESOURCE_PAGES,
+  TEAM_AUDIT_PAGE,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
@@ -253,6 +256,8 @@ function useFoundRowFlash(): void {
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
   const navigate = useNavigate();
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
+  // The Team group is there for somebody who runs a team, and nobody else.
+  const audited = (useQuery(auditedTeamsQuery()).data ?? []).length > 0;
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
   // Null while the server has the wiki off for this account: then there is no Wikis group at all.
   const wikiSpaces = useQuery(wikiSpacesQuery()).data;
@@ -340,6 +345,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           webPush: Boolean(webPush.data),
           drive,
           sandboxes,
+          audited,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         })}
       />
@@ -368,6 +374,12 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
           ))}
         </NavGroup>
+
+        {audited && (
+          <NavGroup title="Team">
+            <NavRow to={TEAM_AUDIT_PAGE.path} icon={<HistoryOutlined />} label={TEAM_AUDIT_PAGE.label} />
+          </NavGroup>
+        )}
 
         {resourcePages.length > 0 && (
           <NavGroup title="Resources">

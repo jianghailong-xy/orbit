@@ -454,6 +454,12 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   pool caps today.
 - A team audit log lists membership, role, runner, provider, secret, landing-rule changes and every widening card,
   each with its actor.
+  It is the team's `team.*` rows of `activity`, each written in the transaction of the change it records
+  (`accounts/team-audit.ts`): also invitations, handovers of responsibility, and work moved into and out of the team.
+  An OWNER or ADMIN reads it, newest first and a page at a time, at `GET /account/audit-log` and in Settings → Team →
+  Audit log on web; a MEMBER or VIEWER is refused. A change an agent made carries the person who allowed it. A machine
+  that removes itself, and any call that names no person, is shown as such and not as somebody's.
+  An entry never holds a secret's value, and says "a task" or "a project" for work the whole team cannot read.
 
 ### 8.1 Plans, seats and pooled allowances
 
