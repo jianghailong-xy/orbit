@@ -909,12 +909,14 @@ The canary needs a free slot. On a Mac that is already proven, it gives way to w
 | `MACOS_OWNER_ONLY` (403) | The account is not `ownerAccountId` | Nothing for the operator |
 | `MACOS_PROFILE_INVALID` (503) | `sandbox.macos` failed parsing | Fix the field the message names, and recreate the apiserver |
 | `MACOS_PROFILE_UNKNOWN`, `MACOS_PROFILE_FIXED` (400) | Another profile, or an image or a size, was asked for | Nothing for the operator |
-| `MACOS_HOST_UNAVAILABLE` (503) | Every Mac is out of reach, has its console locked, or has not baked the image | The message says which. Unlock the console, or bake the image |
+| `CONSOLE_LOCKED` (503) | Every Mac's console is locked | Unlock the Mac, then create the sandbox again |
+| `MACOS_HOST_UNAVAILABLE` (503) | Every Mac is out of reach or has not baked the image | The message says which. Bake the image if that is what it names |
 | `MACOS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, or a breach came later | Read the canary's reason in the log |
 | `MACOS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
 | `SANDBOX_MACOS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a macOS sandbox | Nothing for the operator |
 
-A sandbox already accepted when its Mac locks or fills waits in the queue. A Mac that does not answer for five minutes has lost
+A sandbox already accepted fails when every Mac is locked at its turn; one accepted while a Mac still has a slot waits in the
+queue when that Mac is full. A Mac that does not answer for five minutes has lost
 its machines: their sandboxes are `LOST`, and the sweep deletes what is still there ten minutes after the Mac is back.
 
 ### Turning off macOS sandboxes

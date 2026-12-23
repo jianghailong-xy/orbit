@@ -23,7 +23,7 @@ import { sandboxQueueWakeAfterPodRelease } from './sandbox-queue';
  */
 
 export type MacosRefusal = { code: 'MACOS_SANDBOX_DISABLED' | 'MACOS_PROFILE_INVALID' | 'MACOS_PROFILE_UNKNOWN'
-  | 'MACOS_HOST_UNAVAILABLE' | 'MACOS_READINESS_UNPROVEN'; message: string };
+  | 'CONSOLE_LOCKED' | 'MACOS_HOST_UNAVAILABLE' | 'MACOS_READINESS_UNPROVEN'; message: string };
 
 export const MACOS_DISABLED: MacosRefusal = { code: 'MACOS_SANDBOX_DISABLED', message: 'macOS sandboxes are turned off on this deployment.' };
 
@@ -82,7 +82,7 @@ export class MacReadiness {
     if (!config?.enabled) return config?.error ? { code: 'MACOS_PROFILE_INVALID', message: `macOS sandboxes are misconfigured: ${config.error}.` } : MACOS_DISABLED;
     const usable = [...this.macs.values()].filter((mac) => mac.unusable === null);
     if (usable.length === 0) {
-      if ([...this.macs.values()].every((mac) => mac.locked)) return { code: 'MACOS_HOST_UNAVAILABLE', message: MACOS_LOCKED };
+      if ([...this.macs.values()].every((mac) => mac.locked)) return { code: 'CONSOLE_LOCKED', message: MACOS_LOCKED };
       return { code: 'MACOS_HOST_UNAVAILABLE', message: `No Mac is available for macOS sandboxes: ${[...this.macs.values()].map((mac) => mac.unusable).join('; ')}.` };
     }
     if ((await this.proven()).length > 0 || usable.some((mac) => mac.untested && mac.waiting)) return null;
@@ -96,6 +96,12 @@ export class MacReadiness {
       if (mac.unusable === null && mac.unproven === null && !(await this.breachOf(name, mac))) names.push(name);
     }
     return names;
+  }
+
+  /** Every configured Mac had its console locked at the last check. */
+  allLocked(): boolean {
+    const macs = [...this.macs.values()];
+    return macs.length > 0 && macs.every((mac) => mac.locked);
   }
 
   /** No Mac is proven, and one waits for a slot to prove itself in: a create is queued at the call. */
@@ -197,6 +203,7 @@ export class MacReadiness {
       await channel.create(id, MACOS_DEFAULT_PROFILE, config.canary.deadlineSeconds * 1000);
       failure = await this.clockOf(name, mac.machine);
     } catch (error) {
+      if (error instanceof MacChannelError && error.code === 'CONSOLE_LOCKED') return noRoom();
       full = macHasNoRoom(error as Error);
       failure = error instanceof MacChannelError ? `${error.code}: ${error.said}` : (error as Error).message;
     }
