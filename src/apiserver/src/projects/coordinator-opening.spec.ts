@@ -294,24 +294,24 @@ test('an opening is recognized by the project id in its identity sentence, in En
   assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID), true);
 });
 
-test('unsealed coordinator instructions remain byte-identical to the pre-branch snapshot', () => {
+test('unsealed coordinator instructions remain byte-identical to origin/main', () => {
   const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
   assert.equal(
     sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false)),
-    'b7a01dd28d1e5f8a74ceb330e9e0458c504a97ad7721d5360e4e652268ec7e97',
+    '3413660833a708f873ae8df9008334985f9b6b2a65851cbefd840f2e288da3e4',
   );
   assert.equal(
     sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, false)),
-    '07dc6ca7d437edba4cc65b21b0ae2c445c8c321ae42e4cb3151ebead9a819f0c',
+    'f8c482c7f1069400d190d38c52ee1aca002c545c821c0ed8f45411c80d81523a',
   );
   assert.equal(
     sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, true)),
-    'ed7dcaf652f7e8c97681d603f69757349365f2f5ea8741283e4409967cffa4b8',
+    '6997eb5cd814a0c3a6d18bd35ca8b71f7b3539e24a79b24b93e07250bff8723c',
   );
   assert.equal(
     sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, true)),
-    'fcfb119980c286f65ed51f3eb4b13a192a49d55f95a5bd10e12aa4db196ced38',
+    '7b6135cbdf7c51064ebb94cda6d15c166b0e5e4b81702c092e882da084bb4c8d',
   );
   assert.equal(
     buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false, false, false),
