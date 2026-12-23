@@ -238,6 +238,8 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
       return last;
     };
     await w.readiness!.macos.refresh();
+    mac1.creates.length = 0;
+    mac2.creates.length = 0;
     mac1.createConsoleLocked = true;
     const blocked = await w.lifecycle.create({ kind: 'MACOS', accountId: ownerId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, purpose: 'channel lock on mac-1' });
     await drive(blocked.id, 'QUEUED');
@@ -265,7 +267,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
   });
 
   await t.test('(4d) the canary waits on CONSOLE_LOCKED and leaves no machine behind', async () => {
-    const w = await environment({ proven: false, slots: 2 });
+    const w = await environment({ slots: 2 });
     const running = await w.create();
     await w.drive(running.id, 'RUNNING');
     w.mac.createConsoleLocked = true;
@@ -307,10 +309,11 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     const now = w.clock.now;
     const [linuxId, androidId, macosId] = [randomUUID(), randomUUID(), randomUUID()];
     const base = { deploymentId: dep, state: 'QUEUED' as const, queuedFrom: 'STARTING' as const, queueCause: 'SCHEDULER' as const, queuedAt: now, requestedAt: now, reservedPods: 1, queuedMs: 0 };
+    const pvc = `sb-${linuxId}`;
     await db.managedSandbox.createMany({ data: [
-      { ...base, id: linuxId, accountId: ownerId, kind: 'LINUX', imageRef: 'postgres:17@sha256:' + 'a'.repeat(64), cpu: 500, memoryMiB: 512, diskGiB: 1, podName: `sandbox-${linuxId}-run` },
-      { ...base, id: androidId, accountId: ownerId, kind: 'ANDROID', androidProfile: 'api36-phone', imageRef: 'registry.example/android@sha256:' + 'b'.repeat(64), cpu: 500, memoryMiB: 512, diskGiB: 0, podName: `sandbox-${androidId}-run` },
-      { ...base, id: macosId, accountId: ownerId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', cpu: 4000, memoryMiB: 6144, diskGiB: 0, podName: `ms-${macosId}` },
+      { ...base, id: linuxId, accountId: ownerId, kind: 'LINUX', imageRef: 'postgres:17@sha256:' + 'a'.repeat(64), pvcName: pvc, cpu: 500, memoryMiB: 512, diskGiB: 1, reservedCpu: 500, reservedMemoryMiB: 512, reservedDiskGiB: 1, podName: `sandbox-${linuxId}-run` },
+      { ...base, id: androidId, accountId: ownerId, kind: 'ANDROID', androidProfile: 'api36-phone', imageRef: 'orbit-sandbox:latest', pvcName: null, cpu: 500, memoryMiB: 512, diskGiB: 0, reservedCpu: 500, reservedMemoryMiB: 512, podName: `sandbox-${androidId}-run` },
+      { ...base, id: macosId, accountId: ownerId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', pvcName: null, cpu: 4000, memoryMiB: 6144, diskGiB: 0, reservedCpu: 4000, reservedMemoryMiB: 6144, podName: `ms-${macosId}` },
     ] });
     w.later(MINUTE);
     const passed = await w.lifecycle.queuePass();
