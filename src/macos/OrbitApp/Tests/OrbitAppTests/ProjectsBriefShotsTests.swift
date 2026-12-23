@@ -51,6 +51,21 @@ final class ProjectsBriefShotsTests: XCTestCase {
         }
         let board = try XCTUnwrap(all.first?.input)
         try capture(brief(board), named: "normal-dark", scheme: .dark)
+        let failed = try XCTUnwrap(all.first { $0.case.hasPrefix("failed: what was true") }?.input)
+        try capture(brief(failed), named: "failed-dark", scheme: .dark)
+    }
+
+    func testTheWideContextDrawsOnlyTheSeverityWordInRed() throws {
+        let board = try XCTUnwrap(try cases().first { $0.case.hasPrefix("normal: the board") }?.input)
+        let rows = ProjectsBrief.view(board).groups.flatMap(\.rows)
+        XCTAssertTrue(rows.contains { $0.severity != nil })
+        for row in rows {
+            let context = ProjectsBriefContent.contextWithSeverity(row)
+            XCTAssertEqual(String(context.characters), row.context)
+            let red = context.runs.filter { $0.foregroundColor == BriefPalette.red }
+                .map { String(context[$0.range].characters) }
+            XCTAssertEqual(red, row.severity.map { [$0] } ?? [])
+        }
     }
 
     func testFilterResetsObsoleteChipAndClearsExpansionsOnChipChange() throws {

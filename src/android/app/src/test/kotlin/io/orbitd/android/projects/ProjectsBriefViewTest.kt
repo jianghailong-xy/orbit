@@ -2,7 +2,10 @@ package io.orbitd.android.projects
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.orbitd.android.TestOrbitApplication
@@ -152,5 +155,28 @@ class ProjectsBriefViewTest {
         compose.waitForIdle()
         assertEquals(before, compose.onNodeWithTag(row).fetchSemanticsNode().positionInRoot)
         compose.onNodeWithTag("brief-banner").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun aBlockersSeverityWordIsRedAndAStaleRowsButtonStillOpens() {
+        val input = caseInput("normal: the board").copy(refreshFailed = true)
+        val blocker = ProjectsBrief.view(input).groups.flatMap { it.rows }.first { it.severity != null }
+        val opened = mutableListOf<String>()
+        var red = Color.Unspecified
+        compose.setContent {
+            OrbitTheme {
+                red = MaterialTheme.colorScheme.error
+                ProjectsBriefPage(input = input, open = { _, row -> opened += row.itemId }, rest = {}, retry = {}, retrying = false)
+            }
+        }
+
+        val context = compose.onNodeWithTag("brief-row:${blocker.itemId}:context").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(blocker.context, context.text)
+        val span = context.spanStyles.single()
+        assertEquals(blocker.severity, context.text.substring(span.start, span.end))
+        assertEquals(red, span.item.color)
+
+        compose.onNodeWithTag("brief-row:${blocker.itemId}:button").performClick()
+        assertEquals(listOf(blocker.itemId), opened)
     }
 }

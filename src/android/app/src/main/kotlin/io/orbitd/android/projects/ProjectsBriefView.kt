@@ -2,6 +2,7 @@
 
 package io.orbitd.android.projects
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,11 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.ProjectsBrief
@@ -48,6 +52,8 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     val groups = remember(drawn) { ProjectsBrief.view(drawn).groups }
     val warning = LocalOrbitColors.current.needsYou
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // Refresh failed: what was last true stays on the page, dimmed under the warning bar, and its buttons still work.
+    val stale = if (view.banner != null) Modifier.alpha(STALE_ALPHA) else Modifier
     val list = rememberLazyListState()
     // The list holds its first visible keyed item in place, so a banner inserted above it would land off screen: a reader at the top
     // is kept at the top, and one who has scrolled down keeps their place.
@@ -66,7 +72,7 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                 }
             } }
             item(key = "headline") {
-                Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                Column(stale.fillMaxWidth().padding(bottom = 6.dp)) {
                     Text(view.headline, Modifier.testTag("brief-headline").semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                         color = if (view.state == ProjectsBrief.State.ZERO) MaterialTheme.colorScheme.onSurface else warning)
                     view.subline?.let { Text(it, Modifier.testTag("brief-subline"), style = MaterialTheme.typography.titleLarge,
@@ -74,7 +80,7 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                 }
             }
             view.chips?.let { chips -> item(key = "chips") {
-                FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(stale.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     chips.forEach { c ->
                         FilterChip(selected = kind == c.kind, onClick = {
                             chip = c.kind?.name
@@ -90,7 +96,7 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                 val showsAll = full.group.name in shownGroups
                 val cut = !showsAll && group.showAll != null
                 item(key = "group:${group.group.name}") {
-                    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp).testTag("brief-group:${group.group.name}"),
+                    Row(stale.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp).testTag("brief-group:${group.group.name}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(group.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("${group.count}", Modifier.background(muted.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
@@ -100,7 +106,7 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                                 style = MaterialTheme.typography.labelSmall, color = muted)
                         }
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(stale)
                 }
                 val rows = if (showsAll) ProjectsBrief.rowsUncapped(drawn.projects, group.group, drawn.now)
                     else group.rows.flatMap { row ->
@@ -109,10 +115,10 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                         else listOf(row)
                     }
                 items(rows, key = { "row:${group.group.name}:${it.itemId}" }) { row ->
-                    BriefRow(row, wide, open) { shownProjects = shownProjects + "${group.group.name}:${row.projectId}" }
+                    BriefRow(row, wide, stale, open) { shownProjects = shownProjects + "${group.group.name}:${row.projectId}" }
                 }
                 if (group.showAll != null && !showsAll) item(key = "show-all:${group.group.name}") {
-                    TextButton(onClick = { shownGroups = shownGroups + group.group.name }, modifier = Modifier.testTag("brief-show-all:${group.group.name}"),
+                    TextButton(onClick = { shownGroups = shownGroups + group.group.name }, modifier = stale.testTag("brief-show-all:${group.group.name}"),
                         contentPadding = PaddingValues(horizontal = 0.dp)) { Text(group.showAll!!) }
                 }
             }
@@ -142,6 +148,9 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     }
 }
 
+/** The board's strength for what a failed refresh left on the page. */
+private const val STALE_ALPHA = 0.7f
+
 /** The kind label's colour, as the board draws it: what is stuck or landed unconfirmed reads red, a start blue, the rest amber. */
 @Composable
 private fun kindInk(kind: Kind): Color = when (kind) {
@@ -153,17 +162,19 @@ private fun kindInk(kind: Kind): Color = when (kind) {
 /** One row: the kind, the question, its context and "+N more …", the coordinator door where the kind offers it, and the button.
  * A phone-width row stacks them and draws the shorter button word (contract §13.4). */
 @Composable
-private fun BriefRow(row: ProjectsBrief.Row, wide: Boolean, open: (ProjectsBrief.Target, ProjectsBrief.Row) -> Unit, more: () -> Unit) {
+private fun BriefRow(row: ProjectsBrief.Row, wide: Boolean, stale: Modifier, open: (ProjectsBrief.Target, ProjectsBrief.Row) -> Unit, more: () -> Unit) {
     val tag = "brief-row:${row.itemId}"
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val brand = MaterialTheme.colorScheme.primary
+    val context = contextWithSeverity(row, MaterialTheme.colorScheme.error)
     val label = @Composable { m: Modifier -> Text(row.kindLabel, m, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = kindInk(row.kind)) }
     val words = @Composable { m: Modifier ->
         Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.question, Modifier.testTag("$tag:question"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(row.context, Modifier.testTag("$tag:context"), style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(context, Modifier.testTag("$tag:context"), style = MaterialTheme.typography.labelMedium, color = muted)
                 row.more?.let { Text(it, Modifier.clickable(role = Role.Button, onClick = more).testTag("brief-more:${row.projectId}"),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                    style = MaterialTheme.typography.labelMedium, color = brand) }
             }
         }
     }
@@ -172,17 +183,19 @@ private fun BriefRow(row: ProjectsBrief.Row, wide: Boolean, open: (ProjectsBrief
             contentPadding = PaddingValues(horizontal = 8.dp)) { Text(row.secondary!!, style = MaterialTheme.typography.labelMedium, color = muted) }
     }
     val button = @Composable {
-        OutlinedButton(onClick = { open(row.target, row) }, Modifier.testTag("$tag:button"), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        OutlinedButton(onClick = { open(row.target, row) }, Modifier.testTag("$tag:button"),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = brand.copy(alpha = 0.12f), contentColor = brand),
+            border = BorderStroke(1.dp, brand.copy(alpha = 0.45f)), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(if (wide) row.button else row.buttonCompact, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
-    if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically,
+    if (wide) Row(stale.fillMaxWidth().padding(vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         label(Modifier.width(92.dp))
         words(Modifier.weight(1f))
         secondary()
         button()
-    } else Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    } else Column(stale.fillMaxWidth().padding(vertical = 10.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         label(Modifier)
         words(Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
@@ -190,5 +203,12 @@ private fun BriefRow(row: ProjectsBrief.Row, wide: Boolean, open: (ProjectsBrief
             button()
         }
     }
-    HorizontalDivider()
+    HorizontalDivider(stale)
+}
+
+/** The context line with a blocker's severity word in [red], as the board and the web draw it. */
+private fun contextWithSeverity(row: ProjectsBrief.Row, red: Color): AnnotatedString {
+    val at = row.severity?.let { row.context.lastIndexOf(it) } ?: -1
+    return if (at < 0) AnnotatedString(row.context)
+        else AnnotatedString(row.context, listOf(AnnotatedString.Range(SpanStyle(color = red), at, at + row.severity!!.length)))
 }

@@ -142,13 +142,15 @@ struct ProjectsBriefContent: View {
         let view = state.view
         let projects = state.projects
         let groups = state.groups
+        // Refresh failed: what was last true stays on the page, dimmed under the warning bar.
+        let strength = view.banner == nil ? 1 : 0.7
 
         VStack(alignment: .leading, spacing: compact ? 14 : 18) {
             if let banner = view.banner { bannerLine(banner) }
-            head(view)
-            if let chips = view.chips { chipRow(chips, activeKind: state.activeKind) }
+            head(view).opacity(strength)
+            if let chips = view.chips { chipRow(chips, activeKind: state.activeKind).opacity(strength) }
             ForEach(groups) { group in
-                groupBlock(group, projects: projects, now: input.now)
+                groupBlock(group, projects: projects, now: input.now).opacity(strength)
             }
             VStack(alignment: .leading, spacing: 10) {
                 if let rest = view.rest {
@@ -286,7 +288,8 @@ struct ProjectsBriefContent: View {
     }
 
     private func wideRow(_ row: BriefRow, group: BriefGroup) -> some View {
-        HStack(alignment: .center, spacing: 14) {
+        let context = Self.contextWithSeverity(row)
+        return HStack(alignment: .center, spacing: 14) {
             Text(row.kindLabel)
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(BriefPalette.kind(row.kind))
@@ -300,7 +303,7 @@ struct ProjectsBriefContent: View {
                 // the wait is never the part cut off.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 0) {
-                        Text(row.context)
+                        Text(context)
                             .foregroundStyle(BriefPalette.text2)
                         if let more = row.more {
                             Text(" · ").foregroundStyle(BriefPalette.text2)
@@ -309,7 +312,7 @@ struct ProjectsBriefContent: View {
                     }
                     .fixedSize()
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(row.context)
+                        Text(context)
                             .foregroundStyle(BriefPalette.text2)
                         if let more = row.more { moreButton(more, row: row, group: group) }
                     }
@@ -339,6 +342,16 @@ struct ProjectsBriefContent: View {
         }
         .padding(.vertical, 11)
         .padding(.horizontal, 4)
+    }
+
+    /// The wide row's context line with a blocker's severity word in red, as the web draws it; a
+    /// phone-width row has the word beside its red label instead.
+    static func contextWithSeverity(_ row: BriefRow) -> AttributedString {
+        var context = AttributedString(row.context)
+        if let severity = row.severity, let word = context.range(of: severity, options: .backwards) {
+            context[word].foregroundColor = BriefPalette.red
+        }
+        return context
     }
 
     private func compactRow(_ row: BriefRow, group: BriefGroup) -> some View {

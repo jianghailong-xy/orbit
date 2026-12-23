@@ -159,6 +159,8 @@ object ProjectsBrief {
         /** "Reply to coordinator" / "Start a coordinator", or null for kinds that do not offer it. */
         val secondary: String?,
         val secondaryTarget: Target?,
+        /** A blocker's severity word as [context] says it, which is drawn in red there. */
+        val severity: String?,
     )
 
     data class GroupView(
@@ -313,6 +315,7 @@ object ProjectsBrief {
             more = more(rest), moreCount = rest.size, button = label, buttonCompact = compact, target = target(item, project.id),
             secondary = if (!offers) null else if (project.hasCoordinator) REPLY_TO_COORDINATOR else START_A_COORDINATOR,
             secondaryTarget = if (offers) Target.Coordinator(project.id, null) else null,
+            severity = if (item.kind == Kind.BLOCKER) severityLabel(item.severity) else null,
         )
     }
 
