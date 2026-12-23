@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { SESSION_BACKGROUND_FIELD_NAMES, SESSION_PHASE_FIELD_NAMES } from '@orbit/shared';
+import { SESSION_BACKGROUND_FIELD_NAMES, SESSION_FAILURE_FIELD_NAMES, SESSION_PHASE_FIELD_NAMES } from '@orbit/shared';
 
 import { assertCoordinatorPgUrlIsIsolated } from '../projects/coordinator-pg-test-safety';
 import { buildWorld, connect, FIXTURE_CASES, PAYLOAD_KINDS, readPayloads, SEARCH_HIT } from './session-payloads.fixture';
@@ -24,6 +24,9 @@ import { buildWorld, connect, FIXTURE_CASES, PAYLOAD_KINDS, readPayloads, SEARCH
  *
  * Task 353YrK2AEGTm6mfl8GrW9 adds the search hit (`GET /sessions/search`) to the kinds, and the Background mark's two
  * inputs, `activity` and `runningBgCount`, to every kind, each with the values BACKGROUND gives — the list row's.
+ *
+ * The session failure reasons plan (T4) adds `failureReason` to every kind, with the values FAILURE gives: only the
+ * failed case carries one, the class its recorded code is in.
  */
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -74,6 +77,11 @@ const BACKGROUND: Record<string, { activity: string | null; runningBgCount: numb
   'settled landing': { activity: null, runningBgCount: 0 },
 };
 
+/** The failure reason per case (sessionFailureReason): the failed case's recorded code, and nothing on the rest. */
+const FAILURE: Record<string, { failureReason: unknown }> = Object.fromEntries(Object.keys(EXPECTED).map((label) => [label, {
+  failureReason: label === 'FAILED' ? { class: 'HARNESS', code: 'ENGINE_EXITED', said: null, canRetry: true } : null,
+}]));
+
 /** Every kind the phase fields are read on: the legacy golden's, then the search hit. */
 const KINDS = [...PAYLOAD_KINDS, SEARCH_HIT] as const;
 
@@ -81,18 +89,21 @@ test('the fixture, the expectations and the contract name the same cases and pay
   assert.deepEqual(FIXTURE_CASES.map((c) => c.label), Object.keys(EXPECTED));
   assert.deepEqual(FIXTURE_CASES.map((c) => c.label), Object.keys(BACKGROUND));
   assert.deepEqual(Object.keys(CONTRACT.payloads), [...KINDS]);
+  for (const kind of KINDS) {
+    assert.deepEqual((CONTRACT.payloads[kind] as { failure: string[] }).failure, [...SESSION_FAILURE_FIELD_NAMES], kind);
+  }
   assert.deepEqual(CONTRACT.vectors.map((v) => v.id), Object.keys(EXPECTED));
   for (const vector of CONTRACT.vectors) assert.deepEqual(vector.expect, EXPECTED[vector.id], vector.id);
 });
 
-test('every payload kind carries the six fields and the background inputs, alike, for every case', { skip }, async () => {
+test('every payload kind carries the six fields, the background inputs and the failure reason, alike, for every case', { skip }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const stack = connect(URL!);
   try {
     const world = await buildWorld(stack.db, randomUUID().slice(0, 8));
     const payloads = await readPayloads(stack, world);
     const differences: string[] = [];
-    const names = [...SESSION_PHASE_FIELD_NAMES, ...SESSION_BACKGROUND_FIELD_NAMES];
+    const names = [...SESSION_PHASE_FIELD_NAMES, ...SESSION_BACKGROUND_FIELD_NAMES, ...SESSION_FAILURE_FIELD_NAMES];
     for (const c of FIXTURE_CASES) {
       for (const kind of KINDS) {
         const payload = payloads.get(c.label)![kind];
@@ -102,7 +113,7 @@ test('every payload kind carries the six fields and the background inputs, alike
           continue;
         }
         const got = Object.fromEntries(names.map((field) => [field, payload![field]]));
-        const want = { ...EXPECTED[c.label], ...BACKGROUND[c.label] };
+        const want = { ...EXPECTED[c.label], ...BACKGROUND[c.label], ...FAILURE[c.label] };
         if (JSON.stringify(got) !== JSON.stringify(want)) {
           differences.push(`${c.label} / ${kind}: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
         }

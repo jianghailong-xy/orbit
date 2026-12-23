@@ -143,6 +143,20 @@ final class SessionUpsertTests: XCTestCase {
         XCTAssertNil(running.queuedReason)
     }
 
+    /// The failure's class moves with the error it classes: set, kept by a summary that omits it, cleared by null.
+    func testFoldsTheFailureClassWithItsError() throws {
+        let row = try session(#"{"id":"s1","status":"RUNNING"}"#)
+        let failed = row.applying(try summary(#"""
+        {"id":"s1","status":"FAILED","pendingApprovals":0,"error":"engine exited",
+         "failureReason":{"class":"HARNESS","code":"ENGINE_EXITED","said":null,"canRetry":true}}
+        """#))
+        XCTAssertEqual(failed.failureReason?.class, "HARNESS")
+        let ticked = failed.applying(try summary(#"{"id":"s1","status":"FAILED","pendingApprovals":0}"#))
+        XCTAssertEqual(ticked.failureReason, failed.failureReason)
+        let running = failed.applying(try summary(#"{"id":"s1","status":"RUNNING","pendingApprovals":0,"error":null,"failureReason":null}"#))
+        XCTAssertNil(running.failureReason)
+    }
+
     /// A fully-populated list row: everything the `GET /sessions` payload carries, including the
     /// fields the control summary does not.
     private func loadedRow() throws -> Session {

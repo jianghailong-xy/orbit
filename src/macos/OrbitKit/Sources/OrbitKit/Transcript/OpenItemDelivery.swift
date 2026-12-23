@@ -246,6 +246,7 @@ public enum OpenItemDeliveryCard {
         case .integrationCheckFailed: return "Checks failed"
         case .integrationError:       return "Integration error"
         case .taskFailed:             return "Task failed"
+        case .checkUnavailable:       return "The check could not run"
         case .promotionApproval:      return "Merge approval"
         case .coordinatorQuestion:    return "Question"
         case .fusePaused:             return "Project paused"
@@ -274,6 +275,8 @@ public enum OpenItemDeliveryCard {
             return "Its runner went offline and the attempt was taken back"
         case "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
             return "Its runtime never started and the attempt was taken back"
+        case "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED":
+            return "Its checkout was not ready in time, so the engine never started and the attempt was taken back"
         case "REPORTED_FAILED":
             return "Somebody filed it as failed"
         default:
