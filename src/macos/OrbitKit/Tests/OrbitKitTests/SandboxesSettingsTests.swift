@@ -393,7 +393,13 @@ final class SandboxesSettingsTests: XCTestCase {
         let usage = try JSONDecoder().decode(SandboxUsage.self, from: Data(
             #"{"asOf":"2026-12-22T00:00:00Z","months":[],"sandboxes":[],"kinds":["LINUX","WINDOWS"]}"#.utf8))
         XCTAssertEqual(usage.kinds, ["LINUX", "WINDOWS"])
-        XCTAssertNil(try capture().emptyUsage.kinds, "an older apiserver does not say")
+        // Dropping the field gives what an apiserver from before kinds answered.
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxSettingsPayloads.json"))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var old = try XCTUnwrap(json["emptyUsage"] as? [String: Any])
+        old["kinds"] = nil
+        let oldData = try JSONSerialization.data(withJSONObject: old)
+        XCTAssertNil(try JSONDecoder().decode(SandboxUsage.self, from: oldData).kinds, "an older apiserver does not say")
         XCTAssertEqual(SandboxOS(kind: nil), .linux)
         XCTAssertNil(SandboxOS(kind: "PLAN9"))
     }
