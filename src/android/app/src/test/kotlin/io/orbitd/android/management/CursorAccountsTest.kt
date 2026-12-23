@@ -105,8 +105,8 @@ class CursorAccountsTest {
         // Each account says its plan before its directory; Default's usage is unavailable, Team's month is a reading.
         val lines = RunnerPage.accountLines(cursor(runner), EngineAccounts.usage("cursor", runner))
         assertEquals(listOf("Free plan · ~/.orbit/cursor/default", "Pro plan · ~/.orbit/cursor-accounts/5c2e91a0"), lines.map { it.subtitle })
-        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(runner, "cursor", "default"))
-        assertEquals(listOf(34), RunnerPage.accountWindows(runner, "cursor", "5c2e91a0").map { it.percent })
+        assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(runner, "cursor", "default", now))
+        assertEquals(listOf(34), RunnerPage.accountWindows(runner, "cursor", "5c2e91a0", now).map { it.percent })
         // Why, as the board's iOS 2 ③ says it (OrbitKit CursorRuntime.usageUnavailable): the Free plan's requests by their own name.
         assertEquals("Cursor doesn’t report how many of the Free plan’s requests are left.", CursorCopy.usageUnavailable("Free"))
         assertEquals("Cursor doesn’t report how much of the Pro plan’s usage is left.", CursorCopy.usageUnavailable("Pro"))

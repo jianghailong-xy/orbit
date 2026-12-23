@@ -126,6 +126,18 @@ struct WhoFixesItBody: View {
             }
             whoBlock(reading)
             if ExceptionCards.closesByItself(row) {
+                #if os(macOS)
+                (Text("✓ ").foregroundColor(OrbitTokens.Palette.successSolid).fontWeight(.bold)
+                    + Text(ExceptionCards.closesByItselfLine).foregroundColor(OrbitTokens.Palette.text1))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(OrbitTokens.Menu.successBg, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8).strokeBorder(OrbitTokens.Palette.successSolid.opacity(0.4))
+                    }
+                #else
                 Text("✓ \(ExceptionCards.closesByItselfLine)")
                     .font(.orbitLabel)
                     .foregroundStyle(Color.green)
@@ -133,6 +145,7 @@ struct WhoFixesItBody: View {
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                #endif
             }
             let handling = ExceptionCards.handlingRows(
                 row, main: console.projectDone?.main ?? RunSettings.defaultMainBranch)
@@ -362,7 +375,13 @@ struct WhoFixesItBody: View {
                     Button {
                         PlatformHaptics.tap()
                         chat()
-                    } label: { Text(press.label) }
+                    } label: {
+                        #if os(macOS)
+                        Text(press.label).foregroundStyle(OrbitTokens.Palette.brand)
+                        #else
+                        Text(press.label)
+                        #endif
+                    }
                 }
                 .disabled(sending)
             }

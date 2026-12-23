@@ -50,7 +50,7 @@ const READS_ONLY = 'Reads only · asks before changing';
  * A new conversation in the guide's panel (docs/mocks/guide-in-ask 04 ④; help-center board 02 ①): the guide says
  * what it does, suggested questions from the page and its errors, and the composer with the page attached as a chip.
  * The server answers on its own DeepSeek key; the person only asks. `query` is a question handed over from a Help
- * center search, `article` the article "Ask the guide about this" was pressed on.
+ * center search, `article` the article "Ask the assistant about this" was pressed on.
  */
 export function NewAsk({
   query,
@@ -127,7 +127,7 @@ export function NewAsk({
         </div>
       </div>
       <AskComposer
-        placeholder="Ask the guide"
+        placeholder="Ask the assistant"
         initial={query ?? ''}
         disabled={false}
         sending={sending}
@@ -401,7 +401,7 @@ function StillStuck({
       <div className="help-ask-stuck-card">
         <div className="help-ask-stuck-head">
           <div className="help-ask-stuck-title">Still stuck?</div>
-          <div className="help-ask-stuck-sub">Say what's still wrong and the guide tries again, or hand it to a person.</div>
+          <div className="help-ask-stuck-sub">Say what's still wrong and the assistant tries again, or hand it to a person.</div>
         </div>
         <button type="button" className="help-ask-stuck-row" data-row-focus="" data-help-stuck="retry" onClick={() => {
           recordStuck(askId, 'retry');

@@ -2080,9 +2080,10 @@ public final class APIClient: @unchecked Sendable {
     public func wikiEntry(_ id: String) async throws -> WikiEntryDetail {
         try await get("wiki/entries/\(id)", query: [URLQueryItem(name: "include", value: "sources,history,exposure")])
     }
-    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched.
+    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched, and the sections of
+    /// its documents.
     public func wikiSearch(_ query: String, spaceID: String?) async throws -> WikiSearchResponse {
-        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics")]
+        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics,docs")]
         if let spaceID { items.append(URLQueryItem(name: "space", value: spaceID)) }
         return try await getCancellable("wiki/search", query: items)
     }

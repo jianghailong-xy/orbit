@@ -111,7 +111,8 @@ func TestMachineMoveRebuildsTheClaudeConversation(t *testing.T) {
 				t.Fatalf("the turns on the other machine are missing:\n%s", got)
 			}
 			for _, want := range []string{
-				"moved here from another machine of the same workspace. Its working directory is now " + execDir,
+				// As the transcript, which is JSON, spells the path: a Windows one has its backslashes escaped.
+				"moved here from another machine of the same workspace. Its working directory is now " + strings.Trim(quoteJSON(execDir), `"`),
 				"The session's branch orbit/moved came along and is checked out here",
 				"re-read files before relying on their contents",
 			} {

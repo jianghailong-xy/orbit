@@ -212,7 +212,8 @@ struct RunnerEngineTableRow: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $pausing) { line in
-            AccountPauseSheet(name: line.name, scope: Self.pauseScope) { minutes in
+            AccountPauseSheet(name: line.name, scope: Self.pauseScope,
+                              windows: RunnerPageFormat.accountWindows(runner, engine: eff.engine, account: line.id, now: Date())) { minutes in
                 await pause(line, minutes: minutes)
             }
         }

@@ -155,6 +155,7 @@ export async function searchWikiDocs(
   return {
     searched: true,
     total: ranked.length,
+    words,
     hits: shown.map((row): WikiDocSearchHit => {
       const text = row.sentenceId ? textOf.get(row.sentenceId) : undefined;
       return {

@@ -205,7 +205,7 @@ A `LAND_TASK` that ends `CONFLICT` at `MAIN_SYNC` (J-S2 paths ② and ③) opens
 | `integration_job_id` | The job that found the conflict. The hold joins through it to read `serial_key` and `phase` |
 | `session_id` | That job's session (a history reference) |
 | `dedupe_key` | `IMS:<serial_key>`: at most one OPEN line-sync item per line, enforced by the existing `project_open_item_open_dedupe_key` index (0278) |
-| `assignee` | As §4.2 of the contract assigns every integration item: the coordinator in an Automatic project, otherwise the owner (`NO_COORDINATOR`) |
+| `assignee` | The coordinator, always when it opens: it does not inherit the owner's hold on a task's item that the conflicting landing was handling (contract §4.7 H4). If the coordinator conversation has ended, the project pauses and the owner gets its Resume card, as for a task's exception |
 | Delivery and escalation | As every integration item: delivered to the coordinator's conversation as a turn (X-D4), or put in front of the owner when the owner holds it; escalates to the owner after `exceptionEscalationSeconds` (§4.6) |
 | Work session | Never offered to a task's work session (§4.2 below) |
 | `title` | `Merge conflict: syncing <upstream> into the project branch`, in `integrationItemTitle`'s pattern |

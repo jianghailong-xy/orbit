@@ -6,6 +6,8 @@ struct AccountPauseControls: View {
     let name: String
     let pausedUntil: String?
     let scope: String
+    /// The account's quota windows, whose reset a pause can wait for.
+    var windows: [PlanUsageRow] = []
     var canManage = true
     var signedInAction: (() -> Void)? = nil
     var signInDisabled = false
@@ -26,7 +28,7 @@ struct AccountPauseControls: View {
             }
         }
         .sheet(isPresented: $choosing) {
-            AccountPauseSheet(name: name, scope: scope, save: save)
+            AccountPauseSheet(name: name, scope: scope, windows: windows, save: save)
         }
     }
 
@@ -104,76 +106,39 @@ struct AccountPauseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
     let scope: String
+    /// When the account's quota resets, as the sheet opened; nil offers no such choice.
+    let reset: AccountPause.Reset?
     let save: (Int?) async -> String?
 
-    init(name: String, scope: String, save: @escaping (Int?) async -> String?) {
+    init(name: String, scope: String, windows: [PlanUsageRow], save: @escaping (Int?) async -> String?) {
         self.name = name
         self.scope = scope
         self.save = save
+        let reset = AccountPause.reset(windows)
+        self.reset = reset
+        _choice = State(initialValue: reset == nil ? .preset(minutes: 8 * 60) : .reset)
     }
 
-    @State private var hours = 2
-    @State private var custom = false
-    @State private var customHours = "2"
+    @State private var choice: AccountPause.Choice
+    @State private var customUntil = Date().addingTimeInterval(24 * 3600)
     @State private var saving = false
     @State private var failure: String?
 
-    private var minutes: Int? { custom ? AccountPause.minutes(hours: customHours) : hours * 60 }
-    private var confirmTitle: String {
-        custom ? "Pause Account" : "Pause for \(hours) Hour\(hours == 1 ? "" : "s")"
+    private func minutes(now: Date) -> Int? {
+        switch choice {
+        case .reset: return reset.flatMap { AccountPause.minutes(until: $0.at, now: now) }
+        case .preset(let minutes): return minutes
+        case .custom: return AccountPause.minutes(until: customUntil, now: now)
+        }
+    }
+
+    private func when(_ date: Date, now: Date) -> String {
+        RunnerPageFormat.resetsWhen(ISO8601DateFormatter().string(from: date), now: now) ?? ""
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(name).font(.headline)
-                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
-                }
-                Section("Pause for") {
-                    Picker("Duration", selection: $hours) {
-                        ForEach([1, 2, 4, 8], id: \.self) { Text("\($0)h").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: hours) { _, _ in custom = false }
-                    Toggle("Custom duration", isOn: $custom)
-                    if custom {
-                        TextField("Hours", text: $customHours)
-                            #if os(iOS)
-                            .keyboardType(.decimalPad)
-                            #endif
-                        Text("1 minute to 168 hours").font(.orbitMeta).foregroundStyle(.secondary)
-                    }
-                }
-                Section {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        if let minutes {
-                            let resumes = context.date.addingTimeInterval(Double(minutes) * 60)
-                            Label("Automatically resumes at \(resumes.formatted(date: .abbreviated, time: .shortened))",
-                                  systemImage: "clock")
-                                .font(.orbitListSubtitle)
-                        }
-                    }
-                    Text("Skip this account for new turns. Any running turn will finish normally.")
-                        .font(.orbitListSubtitle).foregroundStyle(.secondary)
-                    if let failure {
-                        Text(failure).font(.orbitLabel).foregroundStyle(Color.red)
-                    }
-                    Button(saving ? "Saving…" : confirmTitle) {
-                        guard let minutes else { return }
-                        saving = true
-                        failure = nil
-                        Task {
-                            failure = await save(minutes)
-                            saving = false
-                            if failure == nil { dismiss() }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .disabled(minutes == nil || saving)
-                }
-            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in form(now: context.date) }
             .formStyle(.grouped)
             .navigationTitle("Pause Account")
             #if os(iOS)
@@ -183,13 +148,77 @@ struct AccountPauseSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
                 }
+                // In the bar, not the form, whose last row can be below the fold.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Pause", action: pause)
+                        .disabled(minutes(now: Date()) == nil || saving)
+                }
             }
+            .alert("Couldn’t Pause Account", isPresented: failed, presenting: failure) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { Text($0) }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 440)
+        .frame(minWidth: 440, minHeight: 480)
         #endif
-        .presentationDetents([.medium, .large])
+        // Full height: at half height the last choices and the time it resumes are below the fold.
+        .presentationDetents([.large])
+    }
+
+    private func form(now: Date) -> some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Picker("Pause for", selection: $choice) {
+                    if let reset {
+                        Text("Until quota resets\n\(Text("\(reset.label) · \(when(reset.at, now: now))").font(.orbitMeta).foregroundStyle(.secondary))")
+                            .tag(AccountPause.Choice.reset)
+                    }
+                    ForEach(AccountPause.presets, id: \.minutes) { preset in
+                        Text(preset.title).tag(AccountPause.Choice.preset(minutes: preset.minutes))
+                    }
+                    Text("Custom").tag(AccountPause.Choice.custom)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                if choice == .custom {
+                    DatePicker("Resume at", selection: $customUntil,
+                               in: now...now.addingTimeInterval(Double(AccountPause.maxMinutes) * 60))
+                }
+            } header: {
+                Text("Pause for")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let minutes = minutes(now: now) {
+                        Text("Automatically resumes at \(when(now.addingTimeInterval(Double(minutes) * 60), now: now)).")
+                    } else {
+                        Text("Choose a time within the next 7 days.").foregroundStyle(Color.red)
+                    }
+                    Text("Skip this account for new turns. Any running turn will finish normally.")
+                }
+            }
+        }
+    }
+
+    private var failed: Binding<Bool> {
+        Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+    }
+
+    private func pause() {
+        guard let minutes = minutes(now: Date()) else { return }
+        saving = true
+        failure = nil
+        Task {
+            failure = await save(minutes)
+            saving = false
+            if failure == nil { dismiss() }
+        }
     }
 }
