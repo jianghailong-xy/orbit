@@ -644,6 +644,18 @@ def case_drive(case):
 CASES = {name[5:].replace("_", "-"): run for name, run in list(globals().items()) if name.startswith("case_")}
 
 
+def check_root():
+    """The init under test is the one in ROOTFS. An older root boots another one, or panics without any: switch_root,
+    which is PID 1 until it execs the init, exits when it is not there."""
+    build = HERE / "../rootfs/build-rootfs.sh"
+    stamp = Path(f"{ROOTFS}.inputs")
+    built_from = stamp.read_text().strip() if stamp.exists() else "not recorded"
+    now = sh("bash", build, "--inputs").strip()
+    if built_from != now:
+        sys.exit(f"{ROOTFS} was not built from this checkout (its inputs: {built_from}; the checkout's: {now}).\n"
+                 f"Build it: {build.resolve()} '' {ROOTFS.parent}")
+
+
 def prepare():
     WORK.mkdir(parents=True, exist_ok=True)
     vmm = WORK / "cloud-hypervisor"
@@ -679,6 +691,7 @@ if __name__ == "__main__":
         sys.exit(f"{__doc__}\ncases: {' '.join(CASES)}")
     VMLINUX, ROOTFS = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     WORK = Path(sys.argv[3] if len(sys.argv) > 3 else "/mnt/tmp/orbit-vm-image/test-init").resolve()
+    check_root()
     prepare()
     chosen = sys.argv[4:] or [name for name in CASES if name != "drive"]
     print(f"kernel {hashlib.sha256(VMLINUX.read_bytes()).hexdigest()[:16]}, root {ROOTFS}, Cloud Hypervisor {PINS['CH_VERSION']}, "

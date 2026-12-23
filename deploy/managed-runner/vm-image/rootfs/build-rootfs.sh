@@ -7,14 +7,28 @@
 #
 #   build-rootfs.sh [RUNNER_IMAGE] [OUT]     (default RUNNER_IMAGE from pins.env,
 #                                             default OUT=/mnt/tmp/orbit-vm-image/rootfs)
+#   build-rootfs.sh --inputs                 (print the digest of what a root built now is made from)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=../pins.env
 . "$HERE/../pins.env"
+
+# One digest of everything here that goes into the root. The build leaves it beside the root and test-init.py compares
+# the two: a root left by an older checkout would have the test boot another init than the one in the tree, or none.
+inputs() {
+  { (cd "$HERE/../../../../src" && find vm-runner-init drive-mount -type f ! -name '*_test.go' ! -name '*.md' -print0 \
+       | LC_ALL=C sort -z | xargs -0 sha256sum)
+    (cd "$HERE" && sha256sum rootfs.Dockerfile build-rootfs.sh)
+    echo "$RUNNER_IMAGE $DEBIAN_SNAPSHOT $BUILDER_IMAGE"; } | sha256sum | cut -d' ' -f1
+}
+if [ "${1:-}" = --inputs ]; then inputs; exit; fi
+
 RUNNER_IMAGE=${1:-$RUNNER_IMAGE}
 OUT=${2:-/mnt/tmp/orbit-vm-image/rootfs}
 TAG=orbit-vm-rootfs:local
 mkdir -p "$OUT"
+rm -f "$OUT/rootfs.erofs.inputs"
+built_from=$(inputs)
 
 docker build -q -f "$HERE/rootfs.Dockerfile" \
   --build-context vm-runner-init-source="$HERE/../../../../src/vm-runner-init" \
@@ -61,3 +75,4 @@ rm -rf "$OUT/tree"
 ls -l "$OUT/rootfs.erofs"
 # build-vm-image.sh names the image by this, so it need not hash 8 GiB again.
 (cd "$OUT" && sha256sum rootfs.erofs | tee rootfs.erofs.sha256)
+echo "$built_from" > "$OUT/rootfs.erofs.inputs"

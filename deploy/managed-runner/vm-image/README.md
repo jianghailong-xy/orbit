@@ -168,7 +168,9 @@ was made against.
   the CPU and memory check, the config disk, what the runner may do and see, Codex's sandbox, a
   stop, a grown volume, the idle reclaim and the clock over 30 minutes. The image has no way in to
   look around, so the checks inside the guest run in the runner's place, as uid 10001. Name cases
-  after the work directory to run only those; its docstring says how long they take.
+  after the work directory to run only those; its docstring says how long they take. It refuses a
+  root that was not built from the checkout it runs in (`rootfs.erofs.inputs`, written beside the
+  root): run `build-rootfs.sh` again after a change to the init, the Drive client or the pins.
 - **test-launcher.py** — the VM image in the manager's Pod, under a real kubelet: k3s in a throwaway
   Debian VM, so it needs nested KVM and changes nothing of the host's. Three kills of the storage
   daemon under a runner that syncs records (exit 75, the Pod terminal within 10 s, and every synced
