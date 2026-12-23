@@ -852,7 +852,7 @@ func requireStoppedMidTurn(t *testing.T, execDir, hooksPath, script string, reco
 	}
 	tool("tc-2", "completed")
 	if !strings.Contains(d.configBroken, hooksPath+" defines hooks") || d.client != nil ||
-		len(completed) != 1 || completed[0].Status != stFailed || completed[0].Error != d.configBroken {
+		len(completed) != 1 || completed[0].Status != stFailed || completed[0].Error != d.configBroken || completed[0].FailureCode != failureCodeWorkDirUnusable {
 		t.Fatalf("configBroken=%q client=%v completions=%+v, want agy stopped and t1 failed with the refusal", d.configBroken, d.client, completed)
 	}
 }

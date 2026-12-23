@@ -759,7 +759,9 @@ type agyACPDriver struct {
 	configBroken string
 	// refusedConfig marks the next failed turn's error as the guard's refusal (agyRefusalFields).
 	refusedConfig map[string]interface{}
-	turn          *agyACPActiveTurn
+	// failureCode is the code the next failed turn is decided with (agyRefusalCode), "" when none names it.
+	failureCode string
+	turn        *agyACPActiveTurn
 	// trustedHooks are the checkout's hooks.json files this agy runs with on the owner's approval
 	// (antigravity_hook_trust.go): while there are any, the guard runs again after every tool call.
 	trustedHooks []agyHooksInspection
@@ -942,7 +944,7 @@ func (d *agyACPDriver) inspectProjectConfig() ([]agyHooksInspection, error) {
 // before it gets another prompt, and the session loop ends once the turn is settled.
 func (d *agyACPDriver) breakOnProjectConfig(err error) {
 	d.configBroken = err.Error()
-	d.refusedConfig = agyRefusalFields(err)
+	d.refusedConfig, d.failureCode = agyRefusalFields(err), agyRefusalCode(err)
 	logln("antigravity acp:", d.job.SessionID+":", "stopping agy:", d.configBroken)
 	d.finishTurn(nil, d.configBroken)
 	d.retire()
@@ -1252,7 +1254,7 @@ func (d *agyACPDriver) deliverTurn(resp *RunInboxResponse, text string) {
 			case errors.Is(err, errAgySignInUnchecked):
 				d.finishTurn(nil, antigravityGoogleUnreachableMessage)
 			default:
-				d.refusedConfig = agyRefusalFields(err)
+				d.refusedConfig, d.failureCode = agyRefusalFields(err), agyRefusalCode(err)
 				d.finishTurn(nil, agySpawnFailure(err))
 			}
 			return
@@ -2056,7 +2058,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 
 	if errText != "" {
-		payload := map[string]interface{}{"message": errText}
+		payload := errorEvent(errText, d.failureCode)
 		for k, v := range d.refusedConfig {
 			payload[k] = v
 		}
@@ -2102,9 +2104,10 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		BranchCommits:    branchCommits(d.job.WT),
 		BranchMerged:     branchMergedInto(d.job.WT),
 		WorktreeBranch:   currentBranch(d.job.WT),
-	}.withFailure(turn.failure, turn.admission())); err != nil {
+	}.withFailure(turn.failure, turn.admission()).withFailureCode(d.failureCode)); err != nil {
 		logln("antigravity acp: turn-complete failed for", d.job.SessionID+":", err)
 	}
+	d.failureCode = ""
 	if d.inbox != nil {
 		d.inbox.clearInflight(turn.orbitTurnID)
 	}
@@ -2180,7 +2183,7 @@ func runAntigravityACPSessionProcess(
 	} else if errors.As(err, new(agyHooksTrustNeeded)) {
 		logln("antigravity acp:", job.SessionID+":", "the checkout's hooks.json needs the owner's approval; the first turn asks")
 	} else if err != nil {
-		payload := map[string]interface{}{"message": agySpawnFailure(err)}
+		payload := errorEvent(agySpawnFailure(err), agyRefusalCode(err))
 		for k, v := range agyRefusalFields(err) {
 			payload[k] = v
 		}

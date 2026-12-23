@@ -58,7 +58,8 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   ENGINE_NOT_INSTALLED: 'SETUP',
   /** The runner has no driver for the session's engine: it must be updated. */
   RUNNER_TOO_OLD: 'SETUP',
-  /** The directory the engine has to start in cannot be used (a Drive chat's mount gone). */
+  /** The directory the engine has to start in cannot be used (a Drive chat's mount gone, or a checkout whose `.agents`
+   *  configuration Orbit does not start Antigravity on). */
   WORK_DIR_UNUSABLE: 'SETUP',
   /** The task's check found no tool to run. */
   CHECK_TOOL_MISSING: 'SETUP',

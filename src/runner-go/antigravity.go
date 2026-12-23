@@ -888,6 +888,8 @@ type agyDriver struct {
 	// gateBroken is why the approval gate stopped holding (breakGate): the session ends once the
 	// process it broke in is gone.
 	gateBroken string
+	// failureCode is the code the next failed turn is decided with (agyRefusalCode), "" when none names it.
+	failureCode string
 	// signedOut is set once agy refused the runner's Google sign-in (signOut): the session ends.
 	signedOut bool
 	// lastFrame is the user frame the turn in flight sent, so a process that ended before reading it
@@ -1106,6 +1108,7 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 			d.failTurn(antigravityGoogleUnreachableMessage)
 			return
 		} else if err != nil {
+			d.failureCode = agyRefusalCode(err)
 			d.failTurn(agySpawnFailure(err))
 			return
 		}
@@ -1224,9 +1227,10 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		BranchSha:        effectiveBranchSha(d.job.WT), BranchCommits: branchCommits(d.job.WT),
 		BranchMerged:   branchMergedInto(d.job.WT),
 		WorktreeBranch: currentBranch(d.job.WT),
-	}.withFailure(turn.failure, turn.admission())); err != nil {
+	}.withFailure(turn.failure, turn.admission()).withFailureCode(d.failureCode)); err != nil {
 		logln("turn-complete failed for", d.job.SessionID+":", err)
 	}
+	d.failureCode = ""
 	d.turn = nil
 	d.setTurn("")
 }
@@ -1264,7 +1268,7 @@ func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, fai
 	// Whatever agy says about a step after this goes nowhere: the turn is over.
 	closeUnansweredAgyTools(d.emit, turn, agyUnansweredToolText(status))
 	if errText != "" {
-		d.emit(evError, map[string]interface{}{"message": errText})
+		d.emit(evError, errorEvent(errText, d.failureCode))
 	}
 	resultText = strings.TrimSpace(firstString(result, "response"))
 	if resultText == "" {
@@ -1325,6 +1329,7 @@ func (d *agyDriver) restartWithoutConversation(requested string) {
 	}
 	if err := d.spawn(); err != nil {
 		if d.turn != nil {
+			d.failureCode = agyRefusalCode(err)
 			d.failTurn(agySpawnFailure(err))
 		}
 		return
@@ -1375,7 +1380,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
 		return stFailed, true, false
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
+		emit(evError, errorEvent(agySpawnFailure(err), agyRefusalCode(err)))
 		return stFailed, true, false
 	}
 

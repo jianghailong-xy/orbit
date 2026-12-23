@@ -14,7 +14,8 @@ const (
 	failureCodeEngineNotInstalled = "ENGINE_NOT_INSTALLED"
 	// This runner has no session driver for the session's engine: it must be updated.
 	failureCodeRunnerTooOld = "RUNNER_TOO_OLD"
-	// The directory the engine has to start in cannot be used (a Drive chat's mount is gone).
+	// The directory the engine has to start in cannot be used (a Drive chat's mount is gone), or its
+	// .agents configuration is one Antigravity is not started on (agyRefusalCode).
 	failureCodeWorkDirUnusable = "WORK_DIR_UNUSABLE"
 )
 
