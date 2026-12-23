@@ -4866,8 +4866,9 @@ export interface TurnCompleteRequest {
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
-  /** The shell's combined stdout/stderr, untrimmed. An empty string is a real raw output and is
-   *  therefore distinct from omission by older runners. */
+  /** The end of the shell's combined stdout/stderr, at most 64 KiB of it; older runners send all of it.
+   *  An empty string is a real raw output and is therefore distinct from omission, by older runners or
+   *  by one whose completion was refused as too large. */
   shellOutput?: string;
   /** The engine's own result subtype, except for the two the runner uses to say what KIND of
    *  completion this is: `steer` settles one mid-turn message, and TURN_COMPLETE_STEER_REQUEUE
