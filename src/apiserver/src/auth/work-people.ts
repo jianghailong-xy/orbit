@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { ConflictException } from '@nestjs/common';
+import { followedBy } from '../accounts/work-handover';
 
 /**
  * Who a piece of work belongs to (docs/team-design.md §5): the member who asked for it, and the one who answers for it
@@ -109,23 +110,38 @@ export function openingSenderOf(session: {
  * Called under the team's account lock before ending a membership, including when a person closes their account. What they
  * were in charge of for another member goes back to that member, unless they left too or only view the team now; the rest
  * passes to the owners (docs/team-design.md §5, §7.4).
+ *
+ * Answers how many pieces of work passed to each person, for PushService.notifyWorkPassedOn to tell them once this has
+ * committed. What moved to them together with what it is under, as a project's tasks do, is one piece with it.
  */
-export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId: string, userId: string): Promise<void> {
+export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId: string, userId: string): Promise<ReadonlyMap<string, number>> {
   const next = await tx.accountMember.findFirst({
     where: { accountId, userId: { not: userId }, removedAt: null, role: 'OWNER' },
     orderBy: { userId: 'asc' },
     select: { userId: true },
   });
   if (!next) throw new ConflictException('The team needs an owner before a member leaves');
-  const theirs = Prisma.sql`owner_id = ${accountId}::uuid AND responsible_id = ${userId}::uuid`;
-  for (const kind of ['session', 'project', 'task', 'schedule']) {
-    await tx.$executeRaw(Prisma.sql`
-      UPDATE ${Prisma.raw(kind)} SET responsible_id = requested_by_id, handed_over_to_owners = FALSE
-      WHERE ${theirs} AND requested_by_id IN (
+  const theirs = Prisma.sql`w.owner_id = ${accountId}::uuid AND w.responsible_id = ${userId}::uuid`;
+  const under = { session: Prisma.sql`ARRAY(${followedBy('w')})`, project: Prisma.sql`ARRAY[]::uuid[]`, task: Prisma.sql`ARRAY[w.project_id]`, schedule: Prisma.sql`ARRAY[]::uuid[]` };
+  const moved: Array<{ id: string; to: string; under: Array<string | null> }> = [];
+  for (const kind of ['session', 'project', 'task', 'schedule'] as const) {
+    const returning = Prisma.sql`RETURNING w.id, w.responsible_id AS "to", ${under[kind]} AS under`;
+    moved.push(...await tx.$queryRaw<typeof moved>(Prisma.sql`
+      UPDATE "${Prisma.raw(kind)}" w SET responsible_id = w.requested_by_id, handed_over_to_owners = FALSE
+      WHERE ${theirs} AND w.requested_by_id IN (
         SELECT user_id FROM account_member
-        WHERE account_id = ${accountId}::uuid AND user_id <> ${userId}::uuid AND removed_at IS NULL AND role <> 'VIEWER')`);
-    await tx.$executeRaw(Prisma.sql`
-      UPDATE ${Prisma.raw(kind)} SET responsible_id = ${next.userId}::uuid, handed_over_to_owners = TRUE
-      WHERE ${theirs}`);
+        WHERE account_id = ${accountId}::uuid AND user_id <> ${userId}::uuid AND removed_at IS NULL AND role <> 'VIEWER')
+      ${returning}`));
+    moved.push(...await tx.$queryRaw<typeof moved>(Prisma.sql`
+      UPDATE "${Prisma.raw(kind)}" w SET responsible_id = ${next.userId}::uuid, handed_over_to_owners = TRUE
+      WHERE ${theirs}
+      ${returning}`));
   }
+  const to = new Map(moved.map((work) => [work.id, work.to]));
+  const received = new Map<string, number>();
+  for (const work of moved) {
+    if (work.under.some((id) => id !== null && to.get(id) === work.to)) continue;
+    received.set(work.to, (received.get(work.to) ?? 0) + 1);
+  }
+  return received;
 }

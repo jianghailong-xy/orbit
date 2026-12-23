@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
+import { PushService } from '../push/push.service';
 import { handoverMemberWork } from '../auth/work-people';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -48,13 +49,15 @@ export class AccountClosure {
     private readonly prisma: PrismaService,
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
     @Optional() private readonly apple?: AppleSignInClient,
+    /** Tells whoever their work passed to; optional for the specs. */
+    @Optional() private readonly push?: PushService,
   ) {}
 
   async close(userId: string): Promise<{ closed: true; purgeBy: string }> {
     const closedAt = new Date();
-    const appleTokens = await withTransactionRetry(this.prisma, async (tx) => {
-      const held = await tx.$queryRaw<Array<{ role: string; email: string; closed: boolean }>>`
-        SELECT "role", "email", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+    const { appleTokens, passed } = await withTransactionRetry(this.prisma, async (tx) => {
+      const held = await tx.$queryRaw<Array<{ role: string; email: string; name: string; closed: boolean }>>`
+        SELECT "role", "email", "name", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (held.length === 0) throw new NotFoundException('user not found');
       // And its account, which the credentials below name as their owner: one being minted now commits before this and
       // goes with the others, or waits.
@@ -65,7 +68,7 @@ export class AccountClosure {
             OR "id" IN (SELECT "account_id" FROM "account_member" WHERE "user_id" = ${userId}::uuid AND "removed_at" IS NULL)
          ORDER BY "id" FOR UPDATE`;
       // Already closed, by a request that got here first: the same answer.
-      if (held[0].closed) return [];
+      if (held[0].closed) return { appleTokens: [], passed: [] };
       if (held[0].role === 'ADMIN' && (await tx.user.count({ where: ENABLED_ADMINS })) <= 1) {
         throw new ConflictException({
           code: 'ACCOUNT_LAST_ADMIN',
@@ -110,15 +113,17 @@ export class AccountClosure {
       const memberOf = await tx.accountMember.findMany({
         where: { userId, accountId: { not: userId }, removedAt: null }, select: { accountId: true }, orderBy: { accountId: 'asc' },
       });
-      for (const { accountId } of memberOf) await handoverMemberWork(tx, accountId, userId);
+      const passed: Array<{ accountId: string; received: ReadonlyMap<string, number>; leaver: string }> = [];
+      for (const { accountId } of memberOf) passed.push({ accountId, received: await handoverMemberWork(tx, accountId, userId), leaver: held[0].name });
       await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({
         data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
       });
-      return sealed.map((row) => row.refreshTokenEnc!);
+      return { appleTokens: sealed.map((row) => row.refreshTokenEnc!), passed };
     }, loggedRetry(this.log, 'users.closeAccount'));
+    for (const each of passed) void this.push?.notifyWorkPassedOn(each);
     // This server refuses the account at once; every other within DISABLED_ACCOUNTS_WITHIN_MS.
     await this.disabledAccounts?.reload();
     await this.revokeAtApple(appleTokens);

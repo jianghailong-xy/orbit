@@ -410,25 +410,29 @@ export class AccountsService {
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
-    await withTransactionRetry(this.prisma, async (tx) => {
+    const passed = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
-      await this.end(tx, accountId, userId, team.members);
+      const ended = await this.end(tx, accountId, userId, team.members);
       await record(tx, actorId, 'team.member_removed', { accountId, userId });
+      return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
+    void this.push.notifyWorkPassedOn({ accountId, ...passed });
     return { userId, removed: true };
   }
 
   async leave(accountId: string, userId: string) {
-    await withTransactionRetry(this.prisma, async (tx) => {
+    const passed = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
-      await this.end(tx, accountId, userId, members);
+      const ended = await this.end(tx, accountId, userId, members);
       await record(tx, userId, 'team.left', { accountId });
+      return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
+    void this.push.notifyWorkPassedOn({ accountId, ...passed });
     return { accountId, left: true };
   }
 
@@ -468,10 +472,13 @@ export class AccountsService {
     return { id, responsibleId: userId };
   }
 
-  private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
+  /** Ends a membership. Answers who left and what of their work passed to whom, for the word sent after the commit. */
+  private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>) {
     assertAnOwnerStays(members, userId);
-    await handoverMemberWork(tx, accountId, userId);
+    const { name } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
+    const received = await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
+    return { leaver: name, received };
   }
 
   /**

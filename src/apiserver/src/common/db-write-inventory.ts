@@ -1500,7 +1500,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Somebody removed already is the 404.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1511,7 +1511,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Two owners leaving at once are one after the other under the account row, and the second is the last and refused.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1766,7 +1766,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every read is inside the closure, under the `user` row's lock; the deletes are by owner and remove whatever is there at that moment, so a re-run after a rolled-back attempt does the same work once.",
-    effects: "None inside. After commit: DisabledAccounts.reload, and each kept Apple refresh token revoked at Apple's endpoint; a failure there is logged and the closure stands.",
+    effects: "None inside. After commit: DisabledAccounts.reload, and each kept Apple refresh token revoked at Apple's endpoint; a failure there is logged and the closure stands. Each person who received work is told how much, best effort, by PushService.notifyWorkPassedOn.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person can ask again.",
   },
   // Erasing a closed account a week after it was closed (users/account-purge.ts, migration 1951).
@@ -4671,7 +4671,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'accounts/accounts.service.ts#lockMembers', under: "every accounts.service unit but create: the `user` rows it names FOR KEY SHARE, sorted (10), then the team's `account` row FOR NO KEY UPDATE (12), before any write" },
   { at: 'accounts/accounts.service.ts#portableTask', under: "moveTaskIn, requestTaskMoveOut and decideTaskMoveOut: locks the source task FOR UPDATE, then reads its relations and refuses a nonportable task." },
   { at: 'accounts/accounts.service.ts#moveTask', under: "moveTaskIn and decideTaskMoveOut: under the source task's lock the owner and people change together, then the source account is notified at commit." },
-  { at: 'auth/work-people.ts#handoverMemberWork', under: "accounts.removeMember, accounts.leave and accountClosure.close: under the team's account lock, identifies a remaining owner, then updates session, project, task and schedule responsibility for the departing member, each table twice: what another live member asked for goes back to them, the rest to that owner. The visibility notifications go out at commit." },
+  { at: 'auth/work-people.ts#handoverMemberWork', under: "accounts.removeMember, accounts.leave and accountClosure.close: under the team's account lock, identifies a remaining owner, then updates session, project, task and schedule responsibility for the departing member, each table twice: what another live member asked for goes back to them, the rest to that owner. Answers how many pieces each person received, for the caller to tell them after commit. The visibility notifications go out at commit." },
   { at: 'accounts/accounts.service.ts#end', under: 'accounts.removeMember and .leave: hand over work and UPDATE one account_member by its key, under the account row they hold' },
   { at: 'accounts/accounts.service.ts#record', under: 'every accounts.service unit: one `activity` INSERT, last' },
   { at: 'accounts/work-handover.ts#putInCharge', under: "accounts.handOver: UPDATEs of responsible_id and handed_over_to_owners alone, on `session` (30), then the project (40), task (50) or schedule itself, then a project's tasks (50), under the `account` row it holds" },

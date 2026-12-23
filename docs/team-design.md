@@ -202,7 +202,9 @@ its responsible person; any OWNER may hand it on, private or not, and it stays t
 charge of it.
 
 Every decision stores `decidedById`. When the responsible person leaves the team, their open work moves to its
-requester, or to the OWNERs when the requester left too or only views the team now, and an open item says so.
+requester, or to the OWNERs when the requester left too or only views the team now. Each person who receives work gets
+one notification per leave, once it is done: the team's name, who left and how many pieces of work passed to them (a
+project and its tasks are one). Nobody else is notified, and the work itself is not named, since it may be private.
 
 In the code, `auth/work-decisions.ts` keeps the rule: everybody else is refused with 403 `NOT_IN_CHARGE` and told whose
 the decision is. Whose a card is follows from what it asks (`sessions/card-deciders.ts`,

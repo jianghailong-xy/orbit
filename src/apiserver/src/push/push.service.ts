@@ -174,6 +174,7 @@ const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
   'project-orphan': 'Nobody has this',
   'held-message': 'Message not sent',
   'landing-awaiting-owner': 'Merge approval needed',
+  'work-passed-on': 'Work passed to you',
   schedule: 'Scheduled task',
   condition: 'Condition',
 };
@@ -1194,6 +1195,35 @@ export class PushService {
       ? await this.prisma.session.findFirst({ where: { id: input.sessionId }, select: { agentNotifiedAt: true } })
       : await this.prisma.user.findUnique({ where: { id: input.ownerId }, select: { agentNotifiedAt: true } });
     return holder?.agentNotifiedAt ?? now;
+  }
+
+  /**
+   * Somebody left a team and their work passed on (auth/work-people.ts, handoverMemberWork), once that has committed: one
+   * alert to each person who received some, saying how much, and to nobody else. It names none of the work, which may be
+   * private. Best-effort: a failure is logged, never thrown.
+   */
+  async notifyWorkPassedOn(input: { accountId: string; leaver: string; received: ReadonlyMap<string, number> }): Promise<void> {
+    if (!this.enabled || input.received.size === 0) return;
+    try {
+      const team = await this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } });
+      for (const [person, count] of input.received) {
+        const { tokens, feishu } = await this.channels(input.accountId, person);
+        if (tokens.length === 0 && !feishu) continue;
+        const alert = {
+          title: 'Work passed to you',
+          body: `${input.leaver} left ${team.name}. ${count === 1 ? '1 piece of their work' : `${count} pieces of their work`} passed to you.`,
+        };
+        const body = JSON.stringify({
+          aps: { alert, sound: 'default', 'thread-id': `account-${input.accountId}` },
+          // An alert that leads nowhere, as an agent's without a session is: the Android app drops a kind it does not know.
+          kind: 'agent-message',
+        });
+        this.background(this.feishuOther(feishu, { kind: 'work-passed-on', ...alert }));
+        await this.deliver(tokens, body, 'alert', '10');
+      }
+    } catch (err) {
+      this.log.warn(`work passed on notify failed: ${(err as Error).message}`);
+    }
   }
 
   /** The projection's successful OPEN → DONE edge, after its compare-and-set commits. */

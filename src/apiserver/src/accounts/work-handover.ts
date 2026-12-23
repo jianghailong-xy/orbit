@@ -23,7 +23,7 @@ export interface WorkInCharge {
  * The ids of what the session `alias` follows (auth/work-visibility.ts, sessionSql), and of the project a task among them
  * is in. accounts/work-handover.pg.spec.ts holds the two to each other.
  */
-function followedBy(alias: string, repairs = true): Prisma.Sql {
+export function followedBy(alias: string, repairs = true): Prisma.Sql {
   const s = Prisma.raw(alias);
   return Prisma.sql`
       SELECT wh_p.id FROM project wh_p WHERE wh_p.coordinator_session_id = ${s}.id
