@@ -306,7 +306,7 @@ test('the acceptance-criteria capability set carries no propose and no confirm',
   // The one PATCH, reaching the one write. Everything else on the body already went this way; the
   // point of the assertion is that acceptance criteria are no longer split off from it.
   assert.match(runner,
-    /@Patch\('projects\/:id'\)[\s\S]*?return this\.projects\.update\(runner\.ownerId, id, dto, sessionId\);/,
+    /@Patch\('projects\/:id'\)[\s\S]*?return this\.projects\.update\(runner\.ownerId, id, dto, sessionId, undefined, undefined, runner\);/,
     'the runner PATCH must forward the whole body, acceptance criteria included, to the write');
   assert.doesNotMatch(runner, /refuseEmptyCriteriaProposal/,
     '`acceptanceCriteriaItems: []` is an edit again — a drop of every criterion, held like any '
