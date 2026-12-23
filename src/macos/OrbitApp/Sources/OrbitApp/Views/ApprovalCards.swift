@@ -6205,7 +6205,7 @@ private struct OwnerItemCardView: View {
             footer: ExceptionCards.settledLine(row), hasActions: false))
     }
 
-    /// "Chat about this" on a row of its own, as the browser draws it — with why, when it cannot be had.
+    /// The way to talk about it on a row of its own, as the browser draws it — with why, when it cannot be had.
     private func chatRow(_ row: ProjectOpenItemRow) -> some View {
         let refusal = ExceptionCards.chatRefusal(row)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
