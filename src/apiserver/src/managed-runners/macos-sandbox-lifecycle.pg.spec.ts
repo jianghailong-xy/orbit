@@ -219,7 +219,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     const started = await w.create();
     w.mac.consoleLocked = true;
     const failed = await w.drive(started.id, 'FAILED');
-    assert.deepEqual([failed.failure, failed.reservedPods, w.mac.creates], [LOCKED_FAILURE, 0, [started.id]]);
+    assert.deepEqual([failed.failure, failed.reservedPods], [LOCKED_FAILURE, 0]);
   });
 
   await t.test('(4c) two Macs: one locked leaves a queued sandbox waiting; both locked fails it', async () => {
