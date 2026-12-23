@@ -1,6 +1,8 @@
 package io.orbitd.android.management
 
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.ui.OrbitTheme
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -19,6 +22,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Teams and the shared-machine notice on a runner's page (docs/team-design.md §6.1; board 7 of docs/mocks/team-accounts), over the
@@ -40,17 +45,17 @@ class RunnerTeamsTest {
     private val notice = "This runner is open to Lab, so other members' agents also run on this machine."
     private fun team(id: String, name: String, opened: Boolean?, line: String) =
         """{"id":"$id","name":"$name","addedAt":${if (opened == null) "null" else "\"2026-12-23T05:00:00.000Z\""},"opened":${opened == true},"line":"$line"}"""
-    private val card = """{"files":"With its files and logins.","own":"Only the work you ask for.","open":"Open it to the rest of the team",
+    private var card = """{"files":"With its files and logins.","own":"Only the work you ask for.","open":"Open it to the rest of the team",
         "openHint":"It then takes every member's work.","takeBack":"You can take the runner back at any time."}"""
     private fun answers(vararg teams: String) { fixture.runnerTeams = """{"teams":[${teams.joinToString()}],"card":$card}""" }
 
     @Before fun start() { fixture.reset() }
 
-    private fun page() {
+    private fun page(dark: Boolean = false) {
         val session = fixture.session()
         runBlocking { fixture.signIn(session) }
         val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
-        compose.setContent { OrbitTheme(darkTheme = false) { Surface(color = MaterialTheme.colorScheme.background) {
+        compose.setContent { OrbitTheme(darkTheme = dark) { Surface(color = MaterialTheme.colorScheme.background) {
             RunnerScreen(api, ManagementFixture.RUNNER, null, 0, {}, {}, {})
         } } }
         awaitTag("machine-new-workspace")
@@ -124,5 +129,45 @@ class RunnerTeamsTest {
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText("Teams").fetchSemanticsNodes().size)
         assertEquals(0, tagged("runner-shared-notice"))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "+xhdpi") fun framesInLight() = frames("light", dark = false)
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "+xhdpi") fun framesInDark() = frames("dark", dark = true)
+
+    /** The page and its card with the server's own sentences, as PNGs under `src/android/build/evidence/runner-teams-android/`. */
+    private fun frames(mode: String, dark: Boolean) {
+        card = """{"files":"The team's agents will run on this machine with the files and logins of the account its runner uses.",
+            "own":"The runner takes only the work you ask for.","open":"Open it to the rest of the team",
+            "openHint":"It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team sessions that run here.",
+            "takeBack":"You can take the runner back at any time. No new team work starts here then, and what is already running finishes."}"""
+        val lab = team("T2", "Lab", true, "Open to the whole team")
+        answers(team("T1", "Acme", null, "Not added. None of its work runs here."), lab)
+        fixture.runnerExtra = ""","sharedNotice":"This runner is open to Lab, so other members' agents also run on this machine, as the same machine account. A private session leaves its worktree and the engine's memory here: an agent of another member can read them, and can act on that session. Orbit does not keep them apart on one machine. Run work that must stay private on a runner only you use.""""
+        page(dark)
+        awaitTag("runner-shared-notice")
+        shot("1-notice-$mode")
+        awaitTag("runner-team:T2")
+        compose.onNodeWithTag("runner-team:T2").performScrollTo()
+        shot("2-teams-$mode")
+        open("T1")
+        shot("3-add-$mode")
+        compose.onNodeWithTag("runner-team-open").performClick()
+        shot("4-add-open-$mode")
+        fixture.onTeamWrite = { answers(team("T1", "Acme", true, "Open to the whole team"), lab) }
+        compose.onNodeWithTag("runner-team-confirm").performScrollTo().performClick()
+        settled("T1", "Open to the whole team")
+        open("T1")
+        shot("5-change-$mode")
+    }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val root = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }.first { File(it, "src/android/settings.gradle.kts").isFile }
+        val view = (ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window ?: compose.activity.window).decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(root, "src/android/build/evidence/runner-teams-android/$name.png").also { it.parentFile?.mkdirs() }
+            .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 }
