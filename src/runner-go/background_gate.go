@@ -519,9 +519,10 @@ func (s *bgJobService) startOwnerWait(args map[string]interface{}) bgSocketRespo
 	job := s.currentJob()
 	browserOn := job != nil && job.BrowserEnabled
 	sandboxOn := job != nil && job.SandboxEnabled
-	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
+	previewOn := job != nil && job.PreviewEnabled
+	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
 		shellQuote(file.Name()), shellQuote(s.agentID), shellQuote(s.taskID),
-		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn), envSandbox, sandboxEnv(sandboxOn),
+		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn), envSandbox, sandboxEnv(sandboxOn), envPreview, previewEnv(previewOn),
 		envMCPTools, shellQuote(name), envMCPCallTimeout,
 		shellQuote(exe), shellQuote(file.Name()))
 	status, err := s.bg.startJob(bgJobSpec{

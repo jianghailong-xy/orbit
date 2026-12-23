@@ -468,8 +468,8 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 			t.Errorf("%s says the queue's advice: %v", name, says)
 		}
 		schema, ok := tool["outputSchema"].(map[string]interface{})
-		if !ok {
-			continue // sandbox_mount and sandbox_unmount answer about the mount, not with a sandbox's view
+		if !ok || sandboxPreviewToolNames[name] {
+			continue // mount and preview tools answer about the mount/preview, not with a sandbox's view
 		}
 		out := schema["properties"].(map[string]interface{})
 		if name == "sandbox_list" {
@@ -717,5 +717,197 @@ func TestSandboxListAndFallbackHandleCancelledState(t *testing.T) {
 	allRows := all["structuredContent"].(map[string]any)["sandboxes"].([]any)
 	if len(allRows) != 2 || allRows[0].(map[string]any)["id"] != "sb-stopped" || allRows[1].(map[string]any)["id"] != "sb-cancel" {
 		t.Fatalf("expected stopped (bucket 2) before cancelled (bucket 3): %#v", allRows)
+	}
+}
+
+func TestSandboxPreviewToolsListedOnlyWhenClaimOn(t *testing.T) {
+	for _, env := range []string{"", "off", "0", "nonsense"} {
+		t.Setenv(envPreview, env)
+		s := &mcpServer{sessionID: "s", sandboxOn: true, previewOn: previewToolsEnabledFromEnv()}
+		for _, name := range []string{"sandbox_expose", "sandbox_unexpose"} {
+			if listsTool(s, name) {
+				t.Errorf("ORBIT_PREVIEW=%q: %s is listed", env, name)
+			}
+		}
+		if !listsTool(s, "sandbox_create") {
+			t.Errorf("ORBIT_PREVIEW=%q: sandbox_create missing while sandboxOn=true", env)
+		}
+	}
+	for _, env := range []string{"on", "1", "true"} {
+		t.Setenv(envPreview, env)
+		s := &mcpServer{sessionID: "s", sandboxOn: true, previewOn: previewToolsEnabledFromEnv()}
+		for _, name := range []string{"sandbox_expose", "sandbox_unexpose"} {
+			if !listsTool(s, name) {
+				t.Errorf("ORBIT_PREVIEW=%s: %s is not listed", env, name)
+			}
+		}
+	}
+	// When sandboxes are off, previews are off too.
+	s := &mcpServer{sessionID: "s", sandboxOn: false, previewOn: true}
+	for _, name := range []string{"sandbox_expose", "sandbox_unexpose"} {
+		if listsTool(s, name) {
+			t.Errorf("sandboxOn=false: %s is listed", name)
+		}
+	}
+}
+
+func TestSandboxPreviewEnvFollowsClaimField(t *testing.T) {
+	if previewEnv(true) != "on" || previewEnv(false) != "off" {
+		t.Fatalf("previewEnv: %q %q", previewEnv(true), previewEnv(false))
+	}
+	pairs := strings.Join(codexOrbitSessionEnv(&ClaimedSession{PreviewEnabled: true}), "\n")
+	if !strings.Contains(pairs, envPreview+"=on") {
+		t.Errorf("a claim with PreviewEnabled=true gives no %s=on", envPreview)
+	}
+	if pairs = strings.Join(codexOrbitSessionEnv(&ClaimedSession{}), "\n"); !strings.Contains(pairs, envPreview+"=off") {
+		t.Errorf("a claim with PreviewEnabled=false gives no %s=off", envPreview)
+	}
+}
+
+func TestSandboxPreviewSchemasAndDescriptions(t *testing.T) {
+	tools := map[string]map[string]interface{}{}
+	for _, tool := range toolDescriptors(true, true) {
+		tools[tool["name"].(string)] = tool
+	}
+	expose := tools["sandbox_expose"]
+	if expose == nil {
+		t.Fatal("sandbox_expose missing")
+	}
+	props := expose["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	for _, field := range []string{"id", "port", "name", "visibility", "publicMinutes"} {
+		if _, ok := props[field]; !ok {
+			t.Errorf("sandbox_expose missing input %q", field)
+		}
+	}
+	outProps := expose["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	if _, ok := outProps["preview"]; !ok {
+		t.Errorf("sandbox_expose outputSchema missing preview")
+	}
+	unexpose := tools["sandbox_unexpose"]
+	if unexpose == nil {
+		t.Fatal("sandbox_unexpose missing")
+	}
+	unProps := unexpose["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	for _, field := range []string{"id", "port"} {
+		if _, ok := unProps[field]; !ok {
+			t.Errorf("sandbox_unexpose missing input %q", field)
+		}
+	}
+	// sandbox_list view schema includes previews[].
+	listOut := tools["sandbox_list"]["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	rowProps := listOut["sandboxes"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	if _, ok := rowProps["previews"]; !ok {
+		t.Errorf("sandbox_list outputSchema row missing previews[]")
+	}
+	// Descriptions and sandbox guide topic carry §5.1 guidance.
+	desc := expose["description"].(string)
+	rules := strings.Join(guideTopicByID("sandbox").Rules, "\n")
+	for _, want := range []string{"127.0.0.1", "1024-65535", "orbit sandbox exec <id> -- curl localhost:<port>", "owner-only"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("sandbox_expose description missing %q: %s", want, desc)
+		}
+		if !strings.Contains(rules, want) {
+			t.Errorf("sandbox guide rules missing %q", want)
+		}
+	}
+}
+
+func TestSandboxExposeAndUnexposeRequestsAndReceipts(t *testing.T) {
+	// Invalid ports and visibility are refused before hitting the server.
+	for _, bad := range []map[string]interface{}{
+		{"id": "sb1"},
+		{"id": "sb1", "port": 80},
+		{"id": "sb1", "port": 65536},
+		{"id": "sb1", "port": 3000, "visibility": "anyone"},
+		{"id": "sb1", "port": 3000, "publicMinutes": 0},
+		{"id": "sb1", "port": 3000, "publicMinutes": 10081},
+	} {
+		if _, _, _, err := sandboxRequest("sandbox_expose", bad); err == nil {
+			t.Errorf("sandbox_expose accepted invalid args %+v", bad)
+		}
+	}
+	if _, _, _, err := sandboxRequest("sandbox_unexpose", map[string]interface{}{"id": "sb1", "port": 80}); err == nil {
+		t.Error("sandbox_unexpose accepted port 80")
+	}
+
+	// Old runner (previewOn=false) refuses stray calls without hitting the server.
+	var reached bool
+	offSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
+	defer offSrv.Close()
+	offMCP := &mcpServer{t: NewTransport(offSrv.URL, "tok"), sessionID: "s", sandboxOn: true, previewOn: false}
+	for _, name := range []string{"sandbox_expose", "sandbox_unexpose"} {
+		res := offMCP.callTool(name, map[string]interface{}{"id": "sb1", "port": 3000})
+		if res["isError"] != true || !strings.Contains(sandboxResultText(res), previewsOffMessage) {
+			t.Errorf("old runner %s: %#v", name, res)
+		}
+	}
+	if reached {
+		t.Error("off preview call reached the server")
+	}
+
+	// Request building, pendingPublicApproval receipt, and sandbox_list previews[].
+	type hit struct{ method, path, session, body string }
+	var hits []hit
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		hits = append(hits, hit{r.Method, r.URL.Path, r.Header.Get("X-Orbit-Session-Id"), string(raw)})
+		switch r.URL.Path {
+		case "/api/runner/sandboxes/sb1/expose":
+			_, _ = w.Write([]byte(`{"preview":{"id":"p1","sandboxId":"sb1","url":"https://p1.preview.invalid","port":3000,"visibility":"owner","state":"LIVE","publicUntil":null,"pendingPublicApproval":true}}`))
+		case "/api/runner/sandboxes/sb1/unexpose":
+			_, _ = w.Write([]byte(`{"sandboxId":"sb1","port":3000,"unexposed":true}`))
+		case "/api/runner/sandboxes/page":
+			_, _ = w.Write([]byte(`{"items":[{"id":"sb1","state":"RUNNING","previews":[{"id":"p1","url":"https://p1.preview.invalid","port":3000,"visibility":"owner","state":"LIVE"}]}],"total":1}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true, previewOn: true}
+
+	res := s.callTool("sandbox_expose", map[string]interface{}{"id": "sb1", "port": 3000, "name": "web", "visibility": "public", "publicMinutes": 60})
+	if res["isError"] == true {
+		t.Fatalf("sandbox_expose failed: %s", sandboxResultText(res))
+	}
+	if len(hits) != 1 || hits[0].method != "POST" || hits[0].path != "/api/runner/sandboxes/sb1/expose" || hits[0].session != "sess-1" {
+		t.Fatalf("expose hits = %+v", hits)
+	}
+	var sent map[string]interface{}
+	if err := json.Unmarshal([]byte(hits[0].body), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["port"] != float64(3000) || sent["name"] != "web" || sent["visibility"] != "public" || sent["publicMinutes"] != float64(60) {
+		t.Errorf("expose body = %+v", sent)
+	}
+	txt := sandboxResultText(res)
+	if !strings.Contains(txt, "pendingPublicApproval") || !strings.Contains(txt, "confirm a card") {
+		t.Errorf("pending public approval receipt missing card note: %s", txt)
+	}
+
+	hits = nil
+	unres := s.callTool("sandbox_unexpose", map[string]interface{}{"id": "sb1", "port": 3000})
+	if unres["isError"] == true {
+		t.Fatalf("sandbox_unexpose failed: %s", sandboxResultText(unres))
+	}
+	if len(hits) != 1 || hits[0].method != "POST" || hits[0].path != "/api/runner/sandboxes/sb1/unexpose" || strings.TrimSpace(hits[0].body) != `{"port":3000}` {
+		t.Fatalf("unexpose hits = %+v", hits)
+	}
+
+	listRes := s.callTool("sandbox_list", map[string]interface{}{})
+	if listRes["isError"] == true || !strings.Contains(sandboxResultText(listRes), "https://p1.preview.invalid") {
+		t.Errorf("sandbox_list summary missing previews[]: %s", sandboxResultText(listRes))
+	}
+
+	// Old base image refusal (409 PREVIEW_BASE_IMAGE_TOO_OLD) is surfaced clearly.
+	oldSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"PREVIEW_BASE_IMAGE_TOO_OLD","message":"This sandbox runs an older base image without previews. Stop and wake it to expose a port."}`))
+	}))
+	defer oldSrv.Close()
+	oldMCP := &mcpServer{t: NewTransport(oldSrv.URL, "tok"), sessionID: "sess-1", sandboxOn: true, previewOn: true}
+	oldRes := oldMCP.callTool("sandbox_expose", map[string]interface{}{"id": "sb1", "port": 3000})
+	if oldRes["isError"] != true || !strings.Contains(sandboxResultText(oldRes), "PREVIEW_BASE_IMAGE_TOO_OLD") || !strings.Contains(sandboxResultText(oldRes), "Stop and wake it") {
+		t.Errorf("old base image refusal = %s", sandboxResultText(oldRes))
 	}
 }
