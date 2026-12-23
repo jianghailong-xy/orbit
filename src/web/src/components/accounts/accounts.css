@@ -466,3 +466,24 @@ button.work-access[data-popup-open] {
 .sched-head-title > .account-chip {
   align-self: center;
 }
+/* Beside the title of a list a side panel has narrowed, Mine | Team goes under it rather than breaking it in two. */
+.tasks-title-row:has(> .mine-team) {
+  flex-wrap: wrap;
+}
+.tasks-title-row > .page-title {
+  white-space: nowrap;
+}
+/* A conversation's title comes before what stands beside it, where the "Needs you" pill or a phone leaves little room. */
+.workspace-header-main {
+  container-type: inline-size;
+}
+.workspace-title-line > .work-access {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+@container (max-width: 300px) {
+  .workspace-title-line > :is(.account-chip, .work-access) {
+    display: none;
+  }
+}
