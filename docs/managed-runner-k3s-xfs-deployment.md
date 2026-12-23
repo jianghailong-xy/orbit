@@ -967,6 +967,17 @@ Checked on 2026-12-03, before any release carried the jobs:
   container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
   afterwards.
 
+## Preview domain (`PREVIEW_DOMAIN`, 2026-12-23)
+
+Provisioned for Orbit Cloud preview URLs and hosted services (`docs/cloud-services-design.md`, O1 and C3):
+
+- **Domain:** `orbitd.app` (dedicated registrable domain, separate from `orbitd.io`)
+- **Cloudflare zone:** Active (Free plan, same account as `orbitd.io`)
+- **DNS record:** Proxied `A *.orbitd.app -> 46.250.234.74` (`orbit-prod` public IP, automatic TTL, record ID `1776b1d69749054ded0b487b02b86c69`); bare `orbitd.app` has no record
+- **SSL/TLS mode:** `Full (strict)`
+- **Universal SSL:** Active for `orbitd.app` and `*.orbitd.app` (Let's Encrypt)
+- **Origin TLS note:** `*.orbitd.app` returns HTTP 525 until `orbit-prod` serves a `*.orbitd.app` origin certificate and routes preview traffic to the preview listener (P5).
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes
