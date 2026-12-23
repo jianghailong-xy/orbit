@@ -240,7 +240,7 @@ struct MacAskCard<Content: View, Actions: View>: View {
         switch tag.tint {
         case .brand: (ink, fill, edge) = (Palette.brand, Palette.brandTint, Palette.brandBorder)
         case .success:
-            (ink, fill, edge) = (Palette.successSolid, Palette.successBg, Palette.successSolid.opacity(0.4))
+            (ink, fill, edge) = (Palette.successSolid, OrbitTokens.Menu.successBg, Palette.successSolid.opacity(0.4))
         case .quiet: (ink, fill, edge) = (Palette.text3, .clear, Palette.border)
         }
         return Text(tag.text)
