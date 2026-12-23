@@ -4194,6 +4194,11 @@ export interface ClaimedSession {
    *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
    *  absent, they are not there at all. */
   sandboxEnabled?: boolean;
+  /** Present, and true, only while sandbox previews are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on,
+   *  managed-runner-preview-gate.ts). Injected as ORBIT_PREVIEW=on so `orbit mcp` and the CLI offer the preview tools;
+   *  absent, they are not there at all. */
+  previewEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4751,6 +4756,8 @@ export interface ReclaimSession {
   browserEnabled?: boolean;
   /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
   sandboxEnabled?: boolean;
+  /** Sandbox previews switched on, cf. ClaimedSession.previewEnabled. */
+  previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */

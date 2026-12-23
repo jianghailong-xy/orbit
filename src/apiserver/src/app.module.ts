@@ -49,6 +49,7 @@ import { WikiChatModule } from './wiki/wiki-chat.module';
 import { ManagedRunnerGateModule } from './managed-runners/managed-runner-gate';
 import { ManagedRunnerBrowserGateModule } from './managed-runners/managed-runner-browser-gate';
 import { ManagedRunnerSandboxGateModule } from './managed-runners/managed-runner-sandbox-gate';
+import { ManagedRunnerPreviewGateModule } from './managed-runners/managed-runner-preview-gate';
 import { ManagedRunnerBrowserModule } from './managed-runners/browser-state';
 import { BrowserViewerModule } from './managed-runners/browser-viewer';
 import { ManagedRunnerModule } from './managed-runners/managed-runner.module';
@@ -121,6 +122,8 @@ import { ConditionsModule } from './conditions/conditions.module';
     ManagedRunnerModule,
     // The sandbox switch over it and the runtime's backend (docs/sandbox-design.md §3).
     ManagedRunnerSandboxGateModule,
+    // The preview switch over the sandbox switch (docs/cloud-services-design.md §7.2, milestone P1).
+    ManagedRunnerPreviewGateModule,
     // The browser's viewer, a WebSocket that listens only while that switch is on (managed-runners/browser-viewer.ts).
     BrowserViewerModule,
     // The sandbox exec, a WebSocket that listens only while sandboxes are on (managed-runners/sandbox-exec.ts).
