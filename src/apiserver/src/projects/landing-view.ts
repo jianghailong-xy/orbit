@@ -81,6 +81,7 @@ export async function readLandingView(
       progressProtocol: true,
       pushReportedGeneration: true,
       checks: true,
+      pullRequestId: true,
     },
   });
 
@@ -90,12 +91,23 @@ export async function readLandingView(
   const inFlight = job && isInFlightJobState(job.state)
     ? (await readInFlightJobs(prisma, landing.projectId)).find((row) => row.jobId === job.id) ?? null
     : null;
-  // docs/design/protected-branch-landing.md §8: the subject's newest pull request, open or settled.
+  const candidateRow = landing.subject === 'CANDIDATE'
+    ? await prisma.projectLandingCandidate.findFirst({
+        where: { landingId: landing.id, ownerId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : null;
+
+  // docs/design/protected-branch-landing.md §8: the subject's newest pull request, open or settled. One a Smart
+  // Catch-Up handed on to its child names the child's landing, so this landing shows the one it recorded.
+  const recordedPullRequestId = candidateRow?.pullRequestId ?? job?.pullRequestId ?? null;
   const pullRequestRow = await prisma.githubPullRequest.findFirst({
     where: { landingId: landing.id, ownerId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: PULL_REQUEST_VIEW_SELECT,
-  });
+  }) ?? (recordedPullRequestId
+    ? await prisma.githubPullRequest.findFirst({ where: { id: recordedPullRequestId, ownerId }, select: PULL_REQUEST_VIEW_SELECT })
+    : null);
 
   const [runner, sourceSession, jobRows] = await Promise.all([
     job?.runnerId
@@ -111,13 +123,6 @@ export async function readLandingView(
       select: { id: true },
     }),
   ]);
-
-  const candidateRow = landing.subject === 'CANDIDATE'
-    ? await prisma.projectLandingCandidate.findFirst({
-        where: { landingId: landing.id, ownerId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      })
-    : null;
 
   const todos = await readLandingTodos(prisma, ownerId, {
     projectId: landing.projectId,
