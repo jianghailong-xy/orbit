@@ -370,26 +370,26 @@ test('the sandbox preview section is optional, and a complete one is accepted as
 });
 
 test('every sandbox preview field is checked, and a malformed value is refused', () => {
-  const withPreview = (change: (preview: Record<string, any>) => void) => {
+  const withPreview = (change: (sandbox: Record<string, any>) => void) => {
     const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
-    change(profile.sandbox.preview);
+    change(profile.sandbox);
     return parseManagedRunnerProfile(profile);
   };
-  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
-    ['not an object', (p) => (p.preview = 'on'), /sandbox\.preview must be an object with domain, edgeNamespace, hmacKey and edgePublicKey/],
-    ['an unknown field', (p) => (p.preview.edge = 'orbit-cloud-ingress'), /sandbox\.preview\.edge is not a preview field/],
-    ['no domain', (p) => delete p.preview.domain, /sandbox\.preview\.domain must be a non-empty string/],
-    ['a bare label', (p) => (p.preview.domain = 'preview'), /sandbox\.preview\.domain must name a registrable domain with a dot/],
-    ['no dot', (p) => (p.preview.domain = 'LOCALHOST'), /sandbox\.preview\.domain must be a DNS subdomain/],
-    ['orbitd.io', (p) => (p.preview.domain = 'tenant.orbitd.io'), /sandbox\.preview\.domain must not be orbitd\.io/],
-    ['no edge namespace', (p) => delete p.preview.edgeNamespace, /sandbox\.preview\.edgeNamespace must be a non-empty string/],
-    ['a namespace that is no label', (p) => (p.preview.edgeNamespace = 'Orbit_Preview'), /sandbox\.preview\.edgeNamespace must be a DNS label/],
-    ['no HMAC key', (p) => delete p.preview.hmacKey, /sandbox\.preview\.hmacKey must be a non-empty string/],
-    ['a short HMAC key', (p) => (p.preview.hmacKey = 'abc'), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
-    ['an HMAC key that is no hex', (p) => (p.preview.hmacKey = 'g'.repeat(64)), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
-    ['no edge public key', (p) => delete p.preview.edgePublicKey, /sandbox\.preview\.edgePublicKey must be a non-empty string/],
-    ['a short edge public key', (p) => (p.preview.edgePublicKey = 'abc'), /sandbox\.preview\.edgePublicKey must be the 64 lowercase hex digits/],
-    ['a placeholder domain', (p) => (p.preview.domain = 'REPLACE_ME'), /sandbox\.preview\.domain is still a placeholder/],
+  const cases: Array<[string, (s: Record<string, any>) => void, RegExp]> = [
+    ['not an object', (s) => (s.preview = 'on'), /sandbox\.preview must be an object with domain, edgeNamespace, hmacKey and edgePublicKey/],
+    ['an unknown field', (s) => (s.preview.edge = 'orbit-cloud-ingress'), /sandbox\.preview\.edge is not a preview field/],
+    ['no domain', (s) => delete s.preview.domain, /sandbox\.preview\.domain must be a non-empty string/],
+    ['a bare label', (s) => (s.preview.domain = 'preview'), /sandbox\.preview\.domain must name a registrable domain with a dot/],
+    ['no dot', (s) => (s.preview.domain = 'LOCALHOST'), /sandbox\.preview\.domain must be a DNS subdomain/],
+    ['orbitd.io', (s) => (s.preview.domain = 'tenant.orbitd.io'), /sandbox\.preview\.domain must not be orbitd\.io/],
+    ['no edge namespace', (s) => delete s.preview.edgeNamespace, /sandbox\.preview\.edgeNamespace must be a non-empty string/],
+    ['a namespace that is no label', (s) => (s.preview.edgeNamespace = 'Orbit_Preview'), /sandbox\.preview\.edgeNamespace must be a DNS label/],
+    ['no HMAC key', (s) => delete s.preview.hmacKey, /sandbox\.preview\.hmacKey must be a non-empty string/],
+    ['a short HMAC key', (s) => (s.preview.hmacKey = 'abc'), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['an HMAC key that is no hex', (s) => (s.preview.hmacKey = 'g'.repeat(64)), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['no edge public key', (s) => delete s.preview.edgePublicKey, /sandbox\.preview\.edgePublicKey must be a non-empty string/],
+    ['a short edge public key', (s) => (s.preview.edgePublicKey = 'abc'), /sandbox\.preview\.edgePublicKey must be the 64 lowercase hex digits/],
+    ['a placeholder domain', (s) => (s.preview.domain = 'REPLACE_ME'), /sandbox\.preview\.domain is still a placeholder/],
   ];
   for (const [what, change, expected] of cases) {
     const result = withPreview(change);
