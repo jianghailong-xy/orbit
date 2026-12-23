@@ -24,7 +24,7 @@ Ask the person (if they have not already said) whether their workspace uses:
 
 ---
 
-## 2. Create the custom app and grant the 6 permissions
+## 2. Create the custom app and grant the 7 permissions
 
 - **If you have browser access** (Orbit Cloud browser via `browser_open` / `browser_request_sign_in`, or a local browser tool): open the developer console, pause for the person to sign in if needed, and complete steps 2a–2c yourself.
 - **If you do not have browser access:** give the person the exact steps and JSON below, and ask them to reply with only the **App ID** (`cli_` followed by 16 hex characters) — never the App Secret.
@@ -33,8 +33,8 @@ Ask the person (if they have not already said) whether their workspace uses:
 1. Create a custom app for the organization (e.g., named `Orbit`).
 2. Under **Add Features**, add **Bot**.
 
-### 2b. Grant these 6 tenant permissions
-In **Permissions & Scopes**, add these exact 6 permissions (you can paste the JSON below into **Batch Import/Export Permissions**):
+### 2b. Grant these 7 tenant permissions
+In **Permissions & Scopes**, add these exact 7 permissions (you can paste the JSON below into **Batch Import/Export Permissions**):
 
 ```json
 {
@@ -43,6 +43,7 @@ In **Permissions & Scopes**, add these exact 6 permissions (you can paste the JS
       "im:message:send_as_bot",
       "im:message.p2p_msg:readonly",
       "im:message.group_at_msg:readonly",
+      "im:message:readonly",
       "im:chat:readonly",
       "contact:user.base:readonly",
       "application:application:self_manage"

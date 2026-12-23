@@ -6,12 +6,14 @@ routes: [/settings/integrations/feishu, /settings/integrations/feishu/connect-gr
 errors: []
 platforms: [web]
 common: false
-updated: 2026-11-14
+updated: 2026-12-23
 ---
 
 You can connect a Feishu or Lark app of your own to Orbit as its bot. Orbit opens a long connection to Feishu itself, so your Orbit server needs no public address.
 
 Your alerts, such as approvals and finished sessions, then reach you in a direct message from the bot. In a group you have connected, @mention the bot to hand it work.
+
+Besides text, you can send the bot images, files, voice messages and videos, up to 25 MB each. In a group, put the image in the same message as the @mention.
 
 ## Before you start
 
@@ -34,6 +36,10 @@ Under **Your Feishu account**, press **Connect your Feishu account**. Send the c
 ## Groups
 
 Add the bot to a group. It replies with a card; open it to connect the group in Orbit. Connected groups are listed under **Groups**.
+
+## If the bot says it isn't allowed to download files
+
+Apps set up before the bot took images and files lack one permission. In the developer console, add `im:message:readonly` and publish a new version, then send the file again.
 
 ## Removing it
 
