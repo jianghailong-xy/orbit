@@ -42,6 +42,7 @@ import { StorageFilesPage } from './pages/drive/StorageFilesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminSignInPage } from './pages/AdminSignInPage';
 import { AdminEmailPage } from './pages/AdminEmailPage';
+import { AdminDingTalkPage } from './pages/AdminDingTalkPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
@@ -65,6 +66,7 @@ import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
 import { SharedLinksPage } from './pages/SharedLinksPage';
 import { AccessTokensPage } from './pages/AccessTokensPage';
 import { SecretsPage } from './pages/SecretsPage';
+import { DingTalkIntegrationPage } from './pages/DingTalkIntegrationPage';
 import { FeishuConnectGroupPage } from './pages/FeishuConnectGroupPage';
 import { FeishuIntegrationPage } from './pages/FeishuIntegrationPage';
 import { GithubIntegrationPage } from './pages/GithubIntegrationPage';
@@ -404,6 +406,7 @@ export function App() {
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
+            <Route path="integrations/dingtalk" element={<AdminDingTalkPage />} />
           </Route>
           {/* The Orbit Cloud runner's browser in a tab of its own (docs/runner-browser-design.md §5, option C): only the
               viewer and a slim bar. Not found while the server's browser switch is off. */}
@@ -434,6 +437,8 @@ export function App() {
             <Route path="integrations/feishu" element={<FeishuIntegrationPage />} />
             {/* Connecting a Feishu group, opened from the bot's card with its one-time ticket (docs/feishu-bot-design.md §8.1). */}
             <Route path="integrations/feishu/connect-group" element={<FeishuConnectGroupPage />} />
+            {/* The account's own DingTalk app (docs/design/dingtalk-bot.md). */}
+            <Route path="integrations/dingtalk" element={<DingTalkIntegrationPage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}
