@@ -349,9 +349,9 @@ Web 端没有对应的通知，一个 `NOTIFY_USER` 的 Watch 只在 Following �
 
 创建时观察者必须能读到**每一个**目标，否则 `PERMISSION_DENIED`。
 
-**团队里的「读得到」。** 在团队账号里，一个成员读得到共享给团队的工作和自己的工作（`docs/team-design.md` §7.1）。点名一个看不到的
-目标来建 Watch，回 404。求值和交付时看的是观察者会话的发起人和负责人：目标还在这个账号里，但两人都已看不到它（它被改成了别人的
-私有工作），和目标换了账号一样算撤销，按下面的规则处理。Watch 只列给看得到观察者会话和全部目标的人。个人账号没有这些区别。
+**"Can read" in a team.** In a team account, a member can read work shared with the team and their own work (`docs/team-design.md` §7.1). Creating a Watch that names a target
+one cannot see answers 404. Evaluation and delivery look at the observer session's requester and responsible person: if a target is still in this account but neither of them can see it any more (it has become someone else's
+private work), that counts as revocation, the same as a target changing accounts, and is handled by the rules below. A Watch is listed only to people who can see the observer session and every target. A personal account has none of these distinctions.
 
 **关键规则：权限在交付时再复核一次。** 创建与成立之间可能隔很久，期间访问可能被撤销；
 复核失败 → `REVOKED`，**不投递任何载荷**。只在创建时检查等于允许用一个旧 Watch 去读现在读不到的状态。
