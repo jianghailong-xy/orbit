@@ -1650,6 +1650,17 @@ struct ComposerView: View {
             automatic: console.accountRowsOffered && console.sessionAutomatic, accountLabel: console.accountLabel)
     }
 
+    /// Whether the model menu has a Provider row: when there is somewhere to go — another credential the
+    /// session's engine runs (a key, a pool, its own sign-in) or another of the runner's accounts. A lone
+    /// sign-in is left out rather than shown inert; a lone key is named, since nothing else here says which
+    /// key the session spends (DeepSeek Harness has no sign-in, so one DeepSeek key is all it lists). Web
+    /// parity: `providerRowShown`.
+    private var providerRowShown: Bool {
+        guard !console.isDriveDraft else { return false }
+        let choices = console.providerSwitchChoices
+        return choices.count > 1 || console.accountRowsOffered || choices.first?.kind == .key
+    }
+
     /// Provider, model and effort are one control, written the way the reference composer writes
     /// "model · effort": "Opus 5.5 Max" (web parity: `.composer-model-chip` and `modelMenuItems`).
     /// The menu lists the current provider's models, and puts the rarer choices — the provider and
@@ -1676,10 +1687,7 @@ struct ComposerView: View {
                     ) {}
                 }
             }
-            // A lone sign-in is left out; a lone key is named, since nothing else here says which key the
-            // session spends (DeepSeek Harness has no sign-in, so one DeepSeek key is all it lists).
-            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered
-                                         || console.providerSwitchChoices.first?.kind == .key) {
+            if providerRowShown {
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
                         "Provider",
@@ -1805,12 +1813,9 @@ struct ComposerView: View {
                 }
                 Divider()
             }
-            // Only when there is somewhere to go: another credential the session's engine runs — a key,
-            // a pool, its own sign-in — or another of the runner's accounts. One entry means no switch is
-            // possible, and the row is left out rather than shown inert — the common case, one Claude
-            // sign-in and no keys. Grouped by where a credential comes from (board iOS 4 ④): the
-            // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
-            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
+            // Grouped by where a credential comes from (board iOS 4 ④): the runner's own sign-in, the
+            // account pools, the keys — only what the session's engine runs.
+            if providerRowShown {
                 Menu {
                     providerMenuItems
                 } label: {
