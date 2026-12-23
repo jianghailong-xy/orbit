@@ -44,6 +44,7 @@ import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RunnerWikiController } from '../runner-api/runner-wiki.controller';
 import { WikiController } from './wiki.controller';
 import { broaden, normalizeSearchQuery } from '../sessions/search-query';
+import { docSnippet, rankSections, type SectionRow } from './wiki-doc-search';
 import {
   anyWordPatterns,
   compareRanked,
@@ -1448,4 +1449,190 @@ test('Phase 1A · quarantine challenged or missing-anchor machine entries, keep 
     assert.equal(ownerIds.has(machineChallenged), false, 'owner default search also quarantines challenged machine entry');
     assert.equal(ownerIds.has(vouchedChallenged), true, 'owner default search keeps vouched challenged entry');
   });
+});
+
+// ── the documents, on the owner door (contract `docs.reads.search`) ─────────────────────────────
+
+/** A document of a fixture: its sections, and each one's sentences (null: planned and not written). */
+type DocFixture = [slug: string, title: string, sections: Array<[key: string, title: string, sentences: string[] | null]>];
+
+/** A plan and what is written of it, as the build leaves them. Written straight to the tables: no door writes a document. */
+async function documents(h: Harness, ownerId: string, spaceId: string, docs: DocFixture[], confirmed = true): Promise<void> {
+  const space = toUuid(spaceId);
+  const plan = await h.prisma.wikiPlan.create({
+    data: {
+      spaceId: space, ownerId, version: 1, status: confirmed ? 'confirmed' : 'draft', origin: 'owner', docsMin: 1, docsMax: 10, gate: {},
+      authorUserId: ownerId, ...(confirmed ? { confirmedByUserId: ownerId, confirmedAt: new Date() } : {}),
+      categories: [{ key: 'runtime', title: 'Runtime' }],
+    },
+  });
+  for (const [position, [slug, title, sections]] of docs.entries()) {
+    const planDoc = await h.prisma.wikiPlanDoc.create({
+      data: {
+        planId: plan.id, ownerId, position, category: 'runtime', slug, title, question: `What is ${title}?`,
+        audience: [], scopeIn: [], scopeOut: [], lengthMin: 1, lengthMax: 2000,
+      },
+    });
+    const doc = await h.prisma.wikiDoc.create({
+      data: { spaceId: space, ownerId, slug, planId: plan.id, planVersion: 1, planDocId: planDoc.id, repoSha: 'a'.repeat(40) },
+    });
+    for (const [at, [key, sectionTitle, sentences]] of sections.entries()) {
+      const planSection = await h.prisma.wikiPlanSection.create({
+        data: { docId: planDoc.id, ownerId, position: at, key, title: sectionTitle, kind: 'flow', covers: 'What it covers.', length: 200, sources: {} },
+      });
+      if (!sentences) continue;
+      const section = await h.prisma.wikiDocSection.create({
+        data: { docId: doc.id, ownerId, key, planSectionId: planSection.id, materialSha256: 'f'.repeat(64), blocks: [], repoSha: 'a'.repeat(40) },
+      });
+      await h.prisma.wikiDocSentence.createMany({
+        data: sentences.map((text, i) => ({ sectionId: section.id, ownerId, position: i, block: 0, text, status: 'unsourced' })),
+      });
+    }
+  }
+}
+
+const docsFor = async (h: Harness, who: Account, query: Record<string, string>) =>
+  (await ownerSearch(h, who, { include: 'docs', ...query })).body.docs as {
+    searched: boolean;
+    total: number;
+    hits: Array<{ spaceSlug: string; docSlug: string; docTitle: string; sectionKey: string; sectionTitle: string; snippet: string | null }>;
+  };
+
+const found = (docs: Awaited<ReturnType<typeof docsFor>>): string[] => docs.hits.map((hit) => `${hit.docSlug}#${hit.sectionKey}`);
+
+test('the owner searches the documents beside the entries', { skip, timeout: 240_000 }, async (t) => {
+  const h = await boot();
+  const owner = await account(h, 'Reader');
+  const stranger = await account(h, 'Stranger');
+  const here = await space(h, owner, 'https://github.com/orbit/doc-search-a');
+  const there = await space(h, owner, 'https://github.com/orbit/doc-search-b');
+  const theirs = await space(h, stranger, 'https://github.com/orbit/doc-search-c');
+  await documents(h, owner.id, here, [
+    ['sessions', 'Session runtime', [
+      ['overview', 'Overview', ['A walrus opens every page.']],
+      ['leases', 'Turn leases', ['A runner holds a **lease** for ninety seconds.', 'The narwhal waits.', 'Then the walrus renews `it` twice.']],
+      ['spread', 'Delivery', ['The narwhal swims first.', 'The walrus follows later.']],
+      ['same', 'Order', ['The walrus and then the narwhal.']],
+      ['phrase', 'Together', ['Here the narwhal walrus pair is named.']],
+      ['planned', 'Walrus narwhal plans', null],
+    ]],
+    ['walrus', 'Walrus narwhal guide', [
+      ['intro', 'Introduction', ['Nothing here says it.']],
+      ['care', 'Care', ['A walrus needs ice.']],
+      ['feeding', 'Narwhal walrus feeding', ['They eat fish.']],
+    ]],
+    ['chinese', '会话运行', [['list', '侧栏', ['会话的列表按时间排序。']]]],
+  ]);
+  await documents(h, owner.id, there, [['other', 'Other notes', [['one', 'One', ['The walrus lives here too.']]]]]);
+  await documents(h, stranger.id, theirs, [['secret', 'Secret walrus', [['one', 'One', ['The walrus is a stranger.']]]]]);
+
+  await t.test('an answer that did not ask for them is unchanged, and so is the runner door', async () => {
+    const plain = (await ownerSearch(h, owner, { q: 'walrus', space: here })).body;
+    assert.deepEqual(Object.keys(plain), ['q', 'semantic', 'hits']);
+    const asked = (await ownerSearch(h, owner, { q: 'walrus', space: here, include: 'docs' })).body;
+    assert.deepEqual(Object.keys(asked), ['q', 'semantic', 'hits', 'docs']);
+    assert.deepEqual(asked.hits, plain.hits);
+
+    const machine = await runner(h, owner.id);
+    const ws = await workspace(h, owner.id, 'https://github.com/orbit/doc-search-a');
+    const ses = await session(h, owner.id, ws, machine.id, 'An agent searches');
+    const agent = await sessionSearch(h, machine, ses, { q: 'walrus', include: 'docs' });
+    assert.equal('docs' in agent.body, false, 'wiki_search returns entries only');
+  });
+
+  await t.test('sections that together hold every word, in the order of where they hold it', async () => {
+    const docs = await docsFor(h, owner, { q: 'narwhal walrus', space: here });
+    assert.equal(docs.searched, true);
+    assert.deepEqual(found(docs), [
+      'walrus#feeding', // the document's title, by its best section
+      'sessions#phrase', // the query as typed
+      'sessions#same', // both words in one sentence
+      'sessions#leases', // spread over sentences, in the plan's order
+      'sessions#spread',
+      'walrus#care', // its document's title holds the rest, and it says one word itself
+    ]);
+    assert.equal(docs.total, 6, 'neither the unwritten section nor the one that says none of the words');
+    const phrase = docs.hits[1];
+    assert.deepEqual(phrase, {
+      spaceSlug: (await call(h, { bearer: owner.bearer }, 'GET', `/wiki/spaces/${here}`)).body.slug,
+      docSlug: 'sessions', docTitle: 'Session runtime', sectionKey: 'phrase', sectionTitle: 'Together',
+      snippet: 'Here the narwhal walrus pair is named.',
+    });
+    assert.equal(docs.hits[0].snippet, null, 'only its titles matched');
+  });
+
+  await t.test('case and emphasis marks do not matter, and the words may be split between a title and a sentence', async () => {
+    const marked = await docsFor(h, owner, { q: 'A LEASE for `ninety`', space: here });
+    assert.deepEqual(found(marked), ['sessions#leases']);
+    assert.equal(marked.hits[0].snippet, 'A runner holds a lease for ninety seconds.');
+    assert.deepEqual(found(await docsFor(h, owner, { q: 'leases renews', space: here })), ['sessions#leases']);
+    assert.deepEqual(found(await docsFor(h, owner, { q: '100%', space: here })), [], 'a wildcard is a character');
+  });
+
+  await t.test('a Chinese query is matched by its words, down to one word of two characters', async () => {
+    assert.deepEqual(found(await docsFor(h, owner, { q: '会话列表', space: here })), ['chinese#list']);
+    assert.deepEqual(found(await docsFor(h, owner, { q: '排序', space: here })), ['chinese#list']);
+  });
+
+  await t.test('a path and a query too short leave the documents unsearched, and say so', async () => {
+    for (const q of ['src/apiserver/src/wiki', 'wa', '会', '']) {
+      assert.deepEqual(await docsFor(h, owner, { q, space: here }), { searched: false, total: 0, hits: [] }, `for ${JSON.stringify(q)}`);
+    }
+    assert.deepEqual(await docsFor(h, owner, { q: 'zebra', space: here }), { searched: true, total: 0, hits: [] });
+  });
+
+  await t.test('a withdrawn sentence is neither matched nor shown', async () => {
+    const before = await docsFor(h, owner, { q: 'ninety', space: here });
+    assert.deepEqual(found(before), ['sessions#leases']);
+    await h.sql.query(
+      `UPDATE "wiki_doc_sentence" SET "withdrawn_at" = now(), "withdrawn_reason" = 'anchor_missing', "withdrawn_path" = 'src/lease.ts', "status" = 'withdrawn'
+        WHERE "owner_id" = $1 AND "text" LIKE '%ninety%'`, [owner.id]);
+    assert.deepEqual(found(await docsFor(h, owner, { q: 'ninety', space: here })), []);
+  });
+
+  await t.test("every wiki in use, and never another owner's or one in Trash", async () => {
+    assert.ok(found(await docsFor(h, owner, { q: 'walrus' })).includes('other#one'));
+    assert.ok(!found(await docsFor(h, owner, { q: 'walrus', space: here })).includes('other#one'));
+    assert.ok(!found(await docsFor(h, owner, { q: 'walrus' })).includes('secret#one'));
+    const foreign = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/search?q=walrus&include=docs&space=${theirs}`);
+    assert.equal(foreign.status, 404);
+    expectStatus(await call(h, { bearer: owner.bearer }, 'DELETE', `/wiki/spaces/${there}`), 200, 'the owner moves the wiki to Trash');
+    assert.ok(!found(await docsFor(h, owner, { q: 'walrus' })).includes('other#one'));
+  });
+
+  await t.test('a plan nobody confirmed has no documents, and a long answer is cut at the limit', async () => {
+    const draft = await space(h, owner, 'https://github.com/orbit/doc-search-d');
+    await documents(h, owner.id, draft, [['draft', 'Draft', [['one', 'One', ['The walrus is a draft.']]]]], false);
+    assert.equal((await docsFor(h, owner, { q: 'walrus', space: draft })).total, 0);
+
+    const long = await space(h, owner, 'https://github.com/orbit/doc-search-e');
+    await documents(h, owner.id, long, [['long', 'Long', Array.from({ length: 25 }, (_, i) => [`s${i}`, `Part ${i}`, ['The walrus again.']] as [string, string, string[]])]]);
+    const docs = await docsFor(h, owner, { q: 'walrus', space: long });
+    assert.equal(docs.total, 25);
+    assert.equal(docs.hits.length, WIKI_LIMITS.docSearchMax);
+    assert.equal(docs.hits[0].sectionKey, 's0', "ties keep the plan's order");
+  });
+});
+
+test('a document whose title matches puts one section first, not all of them', () => {
+  const row = (docSlug: string, sectionKey: string, over: Partial<SectionRow> = {}): SectionRow => ({
+    spaceSlug: 'orbit', docSlug, docTitle: docSlug, sectionKey, sectionTitle: sectionKey, mask: 0, best: 0, phrase: false, sentenceId: null, ...over,
+  });
+  const keys = (rows: SectionRow[]) => rankSections(rows, [['queue']]).map((r) => `${r.docSlug}#${r.sectionKey}`);
+  assert.deepEqual(keys([row('queue', 'a'), row('queue', 'b')]), ['queue#a'], 'nothing but the title: its first written section');
+  assert.deepEqual(
+    keys([row('other', 'queue'), row('queue', 'a'), row('queue', 'b', { mask: 1, best: 1 }), row('queue', 'c', { mask: 1, best: 1, phrase: true })]),
+    ['queue#c', 'other#queue', 'queue#b'],
+  );
+});
+
+test('a long sentence is cut around the match, between words', () => {
+  const text = `${'before '.repeat(40)}the *needle* sits here ${'after '.repeat(40)}`;
+  const cut = docSnippet(text, 'needle', ['needle']);
+  assert.match(cut, /^…before .*the needle sits here .*after…$/u);
+  assert.ok([...cut].length <= 162, `${[...cut].length} characters`);
+  const chinese = docSnippet(`${'前'.repeat(200)}会话${'后'.repeat(200)}`, '会话', ['会话']);
+  assert.match(chinese, /^…前{50}会话后{108}…$/u);
+  assert.equal(docSnippet('Short *one*.', 'one', ['one']), 'Short one.');
+  assert.match(docSnippet(`needle ${'after '.repeat(60)}`, 'needle', ['needle']), /^needle after/u);
 });

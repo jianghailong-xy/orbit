@@ -124,8 +124,8 @@
 }
 
 .home-pill--muted {
-  border-color: var(--border-subtle);
-  background: var(--bg-sunken);
+  border-color: transparent;
+  background: transparent;
   color: var(--text-2);
 }
 
@@ -192,6 +192,11 @@
   align-items: center;
   gap: 10px;
   margin-top: 28px;
+}
+
+/* The apps button reads as text beside the two pills, so its padding is tighter at every pill size. */
+.home-cta .home-pill--muted {
+  padding: 0 12px;
 }
 
 .home-cta-mark {
@@ -2698,8 +2703,8 @@ button.home-send:disabled {
   color: var(--text-2);
 }
 
-/* ---- Larger displays: command 1080p, QHD and 5K/6K monitors with edge-anchored navigation, an editorial
-   two-column hero masthead, a framed studio control-plane stage, and proportional interior density. Vertical
+/* ---- Larger displays: command 1080p, QHD and 5K/6K monitors with edge-anchored navigation, a larger
+   hero masthead, a framed studio control-plane stage, and proportional interior density. Vertical
    growth inside .home-window stays gated on viewport height so wide-but-short windows never clip. ---- */
 @media (min-width: 1680px) {
   .home-page {
@@ -2717,7 +2722,7 @@ button.home-send:disabled {
   }
 
   .home-hero h1 {
-    font-size: clamp(62px, 3.35vw, 94px);
+    font-size: clamp(62px, 3.9vw, 104px);
     line-height: 1.02;
     letter-spacing: -0.044em;
   }
@@ -2895,44 +2900,24 @@ button.home-send:disabled {
   }
 }
 
-@media (min-width: 1800px) {
-  .home-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.44fr) minmax(420px, 0.76fr);
-    grid-template-rows: 1fr auto;
-    column-gap: clamp(48px, 3.8vw, 92px);
+/* Where the first two phrases fit on one line, the masthead is centered over the stage. */
+@media (min-width: 1228px) {
+  .home-hero > h1,
+  .home-hero > .home-sub {
+    text-align: center;
   }
 
-  .home-hero > h1 {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: end;
-    max-width: 12em;
+  .home-hero > h1 span {
+    display: block;
   }
 
   .home-hero > .home-sub {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: end;
-    max-width: 44ch;
-    margin-top: 0;
-    padding-left: clamp(28px, 2vw, 44px);
-    border-left: 1px solid var(--border);
+    max-width: 36em;
+    margin-inline: auto;
   }
 
   .home-hero > .home-cta {
-    grid-column: 2;
-    grid-row: 2;
-    align-self: start;
-    margin-top: 0;
-    padding-top: 24px;
-    padding-left: clamp(28px, 2vw, 44px);
-    border-left: 1px solid var(--border);
-  }
-
-  .home-hero > .home-pin,
-  .home-hero > .home-engines {
-    grid-column: 1 / -1;
+    justify-content: center;
   }
 }
 

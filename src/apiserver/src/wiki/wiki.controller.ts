@@ -61,6 +61,8 @@ export class WikiController {
    * by default. `space` is the space in scope and is checked as the owner's own before it is used —
    * another account's space is the same 404 every other route here answers with; leave it out and
    * the search spans every space this owner has.
+   *
+   * `include=docs` asks for the documents too, answered as `docs` beside `hits`; the filters are the entries' own.
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('search')
@@ -80,7 +82,8 @@ export class WikiController {
     @Query('includeChallenged') includeChallenged?: string,
   ) {
     if (space) await this.wiki.requireSpace(user.ownerId, space);
-    return this.retrieval.search({
+    const included = listParam(include);
+    const entries = this.retrieval.search({
       ownerId: user.ownerId,
       spaceId: space ?? null,
       q,
@@ -92,9 +95,12 @@ export class WikiController {
       paths: listParam(paths),
       limit: limit === undefined ? undefined : Number(limit),
       semantic: flagParam(semantic),
-      include: listParam(include),
+      include: included,
       includeChallenged: flagParam(includeChallenged),
     });
+    if (!included?.includes('docs')) return entries;
+    const [found, docs] = await Promise.all([entries, this.retrieval.searchDocs(user.ownerId, space ?? null, q)]);
+    return { ...found, docs };
   }
 
   /** The owner's spaces, each with the pending count the sidebar shows. */

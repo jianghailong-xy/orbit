@@ -305,6 +305,7 @@ export const WIKI_LIMITS = {
   /** A pending op expires after this many days. */
   pendingExpiryDays: 14,
   searchLimitMax: 10,
+  docSearchMax: 20,
   getIdsMax: 10,
 } as const;
 
@@ -1312,6 +1313,27 @@ export interface WikiSearchRowAdditions {
 }
 
 export type WikiSearchRow = WikiSearchHit & WikiSearchRowAdditions;
+
+/** A written section of a document that answers a search (contract `docs.reads.search`). Its page is
+ *  `/wiki/<spaceSlug>/d/<docSlug>#sec-<sectionKey>`. */
+export interface WikiDocSearchHit {
+  spaceSlug: string;
+  docSlug: string;
+  docTitle: string;
+  sectionKey: string;
+  sectionTitle: string;
+  /** The sentence that says the most of the query, cut around the match; null when only titles matched. */
+  snippet: string | null;
+}
+
+/** What `GET /wiki/search?include=docs` adds beside `hits`. */
+export interface WikiDocSearch {
+  /** False when the documents were not looked at: a path, or a query too short for them. */
+  searched: boolean;
+  /** Every section that matched, of which `hits` carries the first `limits.docSearchMax`. */
+  total: number;
+  hits: WikiDocSearchHit[];
+}
 
 /** One row of Wiki settings' Workspaces card, or of what `Add workspace…` offers (contract `space.workspaces`). */
 export interface WikiSpaceWorkspaceRow {
