@@ -911,7 +911,7 @@ services:
     container_name: orbit-loki
     restart: unless-stopped
     logging: *logging
-    mem_limit: 512m
+    mem_limit: 1g
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

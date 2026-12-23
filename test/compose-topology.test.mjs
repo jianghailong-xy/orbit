@@ -1484,7 +1484,7 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
     `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_LOKI_IMAGE:-${LOKI_IMAGE}}`,
     '    container_name: orbit-loki',
     '    restart: unless-stopped',
-    '    mem_limit: 512m',
+    '    mem_limit: 1g',
     '    read_only: true',
     '    cap_drop: [ALL]',
     '    security_opt: ["no-new-privileges:true"]',
