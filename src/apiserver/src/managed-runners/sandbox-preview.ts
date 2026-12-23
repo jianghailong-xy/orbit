@@ -1,0 +1,457 @@
+import { BadRequestException, ConflictException, ForbiddenException, type Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { PERSONAL_SETTINGS, settingLink } from '@orbit/shared';
+import type { ManagedSandbox, ManagedSandboxRoute, PrismaClient } from '@prisma/client';
+
+import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
+import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
+import { SANDBOX_APP_LABEL_VALUE, SANDBOX_DEPLOYMENT_LABEL, SANDBOX_ID_LABEL, SANDBOX_INIT, SANDBOX_POD_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
+import { MOUNT_DIRECT_PORT, writeMountPeerPolicy } from './sandbox-mount-direct';
+
+/**
+ * Sandbox preview routes (docs/cloud-services-design.md §2.3, §3.3, §4.1): an HTTPS host for one port of a Linux
+ * sandbox. The apiserver only records the route and opens the path to it; the bytes go from `orbit-preview-edge` to the
+ * run Pod's supervisor, never through here.
+ *
+ *   - A route is a `managed_sandbox_route` row: made by expose, kept while its sandbox is kept, gone with it. It serves
+ *     only while the sandbox is RUNNING.
+ *   - Opening it on a running sandbox takes three steps, in this order: `ctl expose <port> --edge-key <the edge's key>`
+ *     over `pods/exec`, which lets the port through the supervisor's forwarder on TCP 7421 and answers with this run's
+ *     public key; the NetworkPolicy `expose-<sandbox id>`, which lets the edge's Pods, and nothing else, reach 7421 of
+ *     that run Pod; and the key on the row, with the run it is of. A route whose key is not of the present run is not
+ *     open (`previewIsLive`), so a key left from before a stop opens nothing.
+ *   - The policy is owned by the run Pod and goes with it. A wake makes a new Pod with a new key, so `restore` takes the
+ *     three steps again; the sweep retries what failed, closes ports no live route names and deletes policies no live
+ *     route backs (`reconcile`, `settle`).
+ *   - `sandbox-egress` is never written or read. The admission webhook admits the manager this one policy, exactly as
+ *     buildExposePolicy makes it from a live route (`decideExposePolicyAdmission`, managed-runner-admission.ts).
+ *   - Nothing here writes `visibility: PUBLIC`: a request for it sets `pendingPublicApproval`, and the owner's card
+ *     (§3.2) decides.
+ */
+
+/** The supervisor's preview forwarder in the run Pod (src/sandbox-init/ingress.go). */
+export const PREVIEW_INGRESS_PORT = 7421;
+export const PREVIEW_PORT_MIN = 1024;
+export const PREVIEW_PORT_MAX = 65535;
+/** The labels of the edge's Pods (deploy/managed-runner/preview/deployment.template.json). */
+export const PREVIEW_EDGE_LABELS = { 'app.kubernetes.io/name': 'orbit-preview-edge', 'orbit.dev/preview-edge': 'true' } as const;
+const EXPOSE_PREFIX = 'expose-';
+
+export const SANDBOX_PREVIEWS_OFF = 'SANDBOX_PREVIEWS_OFF';
+export const PREVIEW_PORT_INVALID = 'PREVIEW_PORT_INVALID';
+export const PREVIEW_PUBLIC_OFF = 'PREVIEW_PUBLIC_OFF';
+export const PREVIEW_BASE_IMAGE_TOO_OLD = 'PREVIEW_BASE_IMAGE_TOO_OLD';
+/** An administrator revoked the route: neither expose nor unexpose brings it back. */
+export const PREVIEW_REVOKED = 'PREVIEW_REVOKED';
+export const PREVIEW_NOT_FOUND = 'PREVIEW_NOT_FOUND';
+/** The running sandbox could not be opened to the edge; nothing was kept of a new route. */
+export const PREVIEW_EXPOSE_FAILED = 'PREVIEW_EXPOSE_FAILED';
+
+/** How long `ctl expose` and `ctl unexpose` may take. */
+const CTL_TIMEOUT_MS = 15_000;
+
+// ---- the policy --------------------------------------------------------------------------------------------------
+
+export function exposePolicyName(sandboxId: string): string {
+  return `${EXPOSE_PREFIX}${sandboxId}`;
+}
+
+/** The sandbox an expose policy's name is for, or null for a name no expose policy has. */
+export function sandboxOfExposePolicy(name: string | undefined): string | null {
+  const match = /^expose-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(name ?? '');
+  return match ? match[1] : null;
+}
+
+/** What a sandbox's expose policy is made from. */
+export interface ExposePeer {
+  namespace: string;
+  deploymentId: string;
+  sandboxId: string;
+  runPodUid: string;
+  /** The namespace `orbit-preview-edge` runs in (the profile's `sandbox.preview.edgeNamespace`). */
+  edgeNamespace: string;
+}
+
+/** The sandbox's expose policy (§3.3): the run Pod's forwarder, open to the edge's Pods alone. */
+export function buildExposePolicy(peer: ExposePeer): NetworkPolicy {
+  return {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: {
+      name: exposePolicyName(peer.sandboxId),
+      namespace: peer.namespace,
+      labels: { 'app.kubernetes.io/name': SANDBOX_APP_LABEL_VALUE, [SANDBOX_DEPLOYMENT_LABEL]: peer.deploymentId, [SANDBOX_ID_LABEL]: peer.sandboxId },
+      ownerReferences: [{ apiVersion: 'v1', kind: 'Pod', name: sandboxRunPodName(peer.sandboxId), uid: peer.runPodUid }],
+    },
+    spec: {
+      podSelector: { matchLabels: { [SANDBOX_ID_LABEL]: peer.sandboxId, [SANDBOX_POD_LABEL]: 'run' } },
+      policyTypes: ['Ingress'],
+      ingress: [
+        {
+          from: [
+            {
+              namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': peer.edgeNamespace } },
+              podSelector: { matchLabels: { ...PREVIEW_EDGE_LABELS } },
+            },
+          ],
+          ports: [{ protocol: 'TCP', port: PREVIEW_INGRESS_PORT }],
+        },
+      ],
+    },
+  };
+}
+
+// ---- the route ---------------------------------------------------------------------------------------------------
+
+/** The account's own switch (Settings → Sandboxes, `previewsEnabled`): on unless its owner turned it off. */
+export function accountPreviewsEnabled(account: { preferences: unknown } | null): boolean {
+  const prefs = (account?.preferences ?? {}) as { previewsEnabled?: unknown };
+  return prefs.previewsEnabled !== false;
+}
+
+/**
+ * The route's hostname: one label under the preview domain, the same for a (sandbox, port) across stops and wakes. The
+ * sandbox's id is written in hex: DNS and browsers fold case, and the base62 public id does not survive that.
+ */
+export function previewHost(sandboxId: string, port: number, domain: string): string {
+  return `p-${port}-${sandboxId.replace(/-/g, '')}.${domain}`;
+}
+
+type RunOf = Pick<ManagedSandbox, 'state' | 'runStartedAt'>;
+
+/** Whether the route is open now: not revoked, its sandbox RUNNING, and its key the present run's. */
+export function previewIsLive(route: Pick<ManagedSandboxRoute, 'revokedAt' | 'peerPublicKey' | 'peerRunStartedAt'>, sandbox: RunOf): boolean {
+  return route.revokedAt === null && sandbox.state === 'RUNNING' && route.peerPublicKey !== null
+    && sandbox.runStartedAt !== null && route.peerRunStartedAt?.getTime() === sandbox.runStartedAt.getTime();
+}
+
+/** A preview as expose answers it and the sandbox lists show it. */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  /** LIVE: open now. STARTING: its sandbox is on its way, or its port is being opened. STOPPED: its sandbox is. */
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  publicUntil: string | null;
+  /** Public access was asked for, and the owner has not answered. */
+  pendingPublicApproval: boolean;
+}
+
+export function previewView(route: ManagedSandboxRoute, sandbox: RunOf): SandboxPreviewView {
+  const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
+  return {
+    id: route.id,
+    sandboxId: route.sandboxId,
+    url: `https://${route.host}`,
+    port: route.port,
+    visibility: route.visibility === 'PUBLIC' ? 'public' : 'owner',
+    state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : stopped ? 'STOPPED' : 'STARTING',
+    publicUntil: route.publicUntil?.toISOString() ?? null,
+    pendingPublicApproval: route.pendingPublicApproval,
+  };
+}
+
+/** What expose is asked, once the door has settled who asks and in what mode (sandbox-control.ts). */
+export interface ExposeRequest {
+  accountId: string;
+  sandboxId: string;
+  sessionId: string | null;
+  port: number;
+  /** Absent: a new route is the owner's, and one that exists keeps what it has. */
+  visibility?: 'owner' | 'public';
+}
+
+type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute'>;
+
+const WITH_ROUTES = { routes: true, account: { select: { preferences: true } } } as const;
+type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown } };
+
+export class SandboxPreviews {
+  /**
+   * The administrators' "Public previews" switch (§3.2), off by default. Until it exists (milestone P4c, which sets
+   * this) every request for public access is refused.
+   */
+  publicPreviews: () => Promise<boolean> = async () => false;
+
+  constructor(
+    private readonly prisma: Db,
+    private readonly kube: Pick<SandboxKubeClient, 'namespace' | 'pods' | 'networkPolicies' | 'exec'>,
+    private readonly deploymentId: string,
+    private readonly sandbox: ManagedRunnerSandboxProfile,
+    /** The deployment's preview switch (managed-runner-preview-gate.ts). */
+    private readonly enabled: boolean,
+    private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>,
+  ) {}
+
+  /** On in this deployment: the switch, and a profile that names the domain and the edge. */
+  get on(): boolean {
+    return this.enabled && this.sandbox.preview !== undefined;
+  }
+
+  // ---- the calls -------------------------------------------------------------------------------------------------
+
+  /** Exposes a port: the route's row, and, while the sandbox runs, the path to it. */
+  async expose(request: ExposeRequest): Promise<SandboxPreviewView> {
+    const preview = this.sandbox.preview;
+    if (!this.on || !preview) throw new NotFoundException({ code: SANDBOX_PREVIEWS_OFF, message: 'This Orbit server has no sandbox previews.' });
+    const found = await this.owned(request);
+    if (!accountPreviewsEnabled(found.account)) {
+      const row = PERSONAL_SETTINGS.previewsEnabled;
+      throw new ForbiddenException({
+        code: SANDBOX_PREVIEWS_OFF,
+        message: `Previews are turned off for this account in Settings (${row.title}). No port is exposed until the account's owner turns them on there; an agent cannot turn them on.`,
+        settings: [{ key: 'previewsEnabled', title: row.title, path: row.path, link: settingLink('previewsEnabled') }],
+      });
+    }
+    checkedPort(request.port);
+    if (request.visibility === 'public' && !(await this.publicPreviews())) {
+      throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server. Expose the port without public access: only the owner can open it.' });
+    }
+    const { row, route, created } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
+      // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
+      const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+      if (isSandboxUnkept(row)) throw gone(row);
+      const where = { sandboxId_port: { sandboxId: row.id, port: request.port } };
+      const existing = await tx.managedSandboxRoute.findUnique({ where });
+      if (existing?.revokedAt) throw new ForbiddenException({ code: PREVIEW_REVOKED, message: `The preview of port ${request.port} was revoked by an administrator of this Orbit server.` });
+      const host = previewHost(row.id, request.port, preview.domain);
+      if (!existing) {
+        const data = { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public' };
+        return { row, route: await tx.managedSandboxRoute.create({ data }), created: true };
+      }
+      const change = request.visibility === 'owner'
+        ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: false }
+        : request.visibility === 'public' && existing.visibility !== 'PUBLIC' ? { pendingPublicApproval: true } : {};
+      return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change } }), created: false };
+    });
+    if (row.state !== 'RUNNING') return previewView(route, row);
+    try {
+      return previewView(await this.open(row, route), row);
+    } catch (error) {
+      // A new route that could not be opened is not kept: the refusal is the whole answer.
+      if (created) await this.close({ ...row, routes: [route] }, route.port, { id: route.id });
+      throw error;
+    }
+  }
+
+  /** Takes a port's preview away: the row, the supervisor's port with every connection on it, and the last one's policy. */
+  async unexpose(request: { accountId: string; sandboxId: string; port: number }): Promise<{ sandboxId: string; port: number; unexposed: true }> {
+    const found = await this.owned(request);
+    checkedPort(request.port);
+    const route = found.routes.find((r) => r.port === request.port);
+    if (!route) throw new NotFoundException({ code: PREVIEW_NOT_FOUND, message: `Port ${request.port} of this sandbox has no preview.` });
+    // A revoked route stays, closed: were its row deleted, the next expose would undo the administrator's revoke.
+    await this.close(found, request.port, { id: route.id, revokedAt: null });
+    return { sandboxId: found.id, port: request.port, unexposed: true };
+  }
+
+  /** The previews of the sandboxes given, by sandbox, oldest first: what the lists show. */
+  async viewsOf(rows: ManagedSandbox[]): Promise<Map<string, SandboxPreviewView[]>> {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({ where: { sandboxId: { in: [...byId.keys()] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const views = new Map<string, SandboxPreviewView[]>();
+    for (const route of routes) views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), previewView(route, byId.get(route.sandboxId)!)]);
+    return views;
+  }
+
+  // ---- keeping the path to what the rows say ---------------------------------------------------------------------
+
+  /** The sandbox is RUNNING on a new Pod: its routes are opened there. Never throws; the sweep retries what failed. */
+  async restore(sandboxId: string): Promise<void> {
+    if (!this.on) return;
+    await this.reconcile(sandboxId, []);
+  }
+
+  /**
+   * One RUNNING sandbox against its supervisor's word (`ctl status`): `open` are the ports its forwarder lets through.
+   * A live route not open on this run is opened; a port no live route names is closed, with its connections. The rows
+   * are read here, after `open` was: a port an expose has just opened already has its row.
+   */
+  async reconcile(sandboxId: string, open: readonly number[]): Promise<void> {
+    if (!this.sandbox.preview) return;
+    try {
+      const row = await this.withRoutes(sandboxId);
+      if (row?.state !== 'RUNNING' || !row.podName) return;
+      const live = this.liveRoutes(row);
+      for (const port of open) {
+        if (live.some((route) => route.port === port)) continue;
+        if (await this.ctlUnexpose(row.podName, port)) this.log.log(`sandbox ${row.id}: port ${port} closed, no live preview names it`);
+      }
+      for (const route of live) {
+        if (previewIsLive(route, row) && open.includes(route.port)) continue;
+        try {
+          await this.open(row, route);
+        } catch (error) {
+          this.log.warn(`sandbox ${row.id}: the preview of port ${route.port} is not open, tried again next minute: ${(error as Error).message}`);
+        }
+      }
+    } catch (error) {
+      this.log.warn(`sandbox ${sandboxId}: its previews were not brought in line, tried again next minute: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The settle pass: every expose policy of this deployment against the live routes. One that no live route of a
+   * RUNNING sandbox backs is deleted, and one that is missing is written; and a route left on a sandbox that keeps
+   * nothing goes. The policies are listed before the rows are read: a policy is written only once its row is committed.
+   */
+  async settle(): Promise<void> {
+    if (!this.sandbox.preview) return;
+    await this.prisma.managedSandboxRoute.deleteMany({ where: { sandbox: { deploymentId: this.deploymentId, ...SANDBOX_UNKEPT_WHERE } } });
+    const policies = (await this.kube.networkPolicies.list({ labelSelector: `${SANDBOX_DEPLOYMENT_LABEL}=${this.deploymentId}` }))
+      .filter((policy) => sandboxOfExposePolicy(policy.metadata.name) !== null);
+    const rows = await this.prisma.managedSandbox.findMany({ where: { deploymentId: this.deploymentId, state: 'RUNNING', routes: { some: {} } }, include: WITH_ROUTES });
+    const backed = new Set(rows.filter((row) => this.liveRoutes(row).length > 0).map((row) => row.id));
+    const there = new Set(policies.map((policy) => sandboxOfExposePolicy(policy.metadata.name)!));
+    for (const id of new Set([...there, ...backed])) {
+      if (there.has(id) !== backed.has(id)) await this.syncPolicy(id);
+    }
+  }
+
+  /** The routes that may be open on the sandbox: both switches on, and not revoked. */
+  private liveRoutes(row: SandboxWithRoutes): ManagedSandboxRoute[] {
+    return this.on && accountPreviewsEnabled(row.account) ? row.routes.filter((route) => route.revokedAt === null) : [];
+  }
+
+  private async withRoutes(id: string): Promise<SandboxWithRoutes | null> {
+    return this.prisma.managedSandbox.findUnique({ where: { id, deploymentId: this.deploymentId }, include: WITH_ROUTES });
+  }
+
+  /** The account's own Linux sandbox. Another account's, or one deleted, is 404, as one that does not exist is. */
+  private async owned(request: { accountId: string; sandboxId: string }): Promise<SandboxWithRoutes> {
+    const row = await this.withRoutes(request.sandboxId);
+    if (!row || row.accountId !== request.accountId || row.state === 'PURGED') throw new NotFoundException('sandbox not found');
+    if (row.kind !== 'LINUX') throw new BadRequestException({ code: `SANDBOX_${row.kind}_ACTION_UNSUPPORTED`, operation: 'expose', message: 'Previews require a Linux sandbox.' });
+    return row;
+  }
+
+  /** The three steps on the run Pod (above), and the route as it is once open. */
+  private async open(row: ManagedSandbox, route: ManagedSandboxRoute): Promise<ManagedSandboxRoute> {
+    const pod = row.podName ?? sandboxRunPodName(row.id);
+    let key: string;
+    try {
+      key = await this.ctlExpose(pod, route.port);
+      await this.syncPolicy(row.id);
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+      throw new ServiceUnavailableException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} could not be exposed now: ${(error as Error).message}. Try again.` });
+    }
+    // Only on the run the key is of, and only while the route is still there: a stop, or an unexpose, came first otherwise.
+    const { count } = await this.prisma.managedSandboxRoute.updateMany({
+      where: { id: route.id, revokedAt: null, sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt } },
+      data: { peerPublicKey: key, peerRunStartedAt: row.runStartedAt },
+    });
+    if (count === 0) {
+      await this.ctlUnexpose(pod, route.port);
+      await this.syncPolicy(row.id);
+      throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} was not exposed: the sandbox stopped, or the preview was removed, meanwhile.` });
+    }
+    return { ...route, peerPublicKey: key, peerRunStartedAt: row.runStartedAt };
+  }
+
+  /** Deletes the route `where` names and closes its port. What the cluster does not take now the sweep repeats. */
+  private async close(row: ManagedSandbox & { routes: ManagedSandboxRoute[] }, port: number, where: { id: string; revokedAt?: null }): Promise<void> {
+    await this.prisma.managedSandboxRoute.deleteMany({ where });
+    if (row.state !== 'RUNNING' || !row.podName) return;
+    if (!(await this.ctlUnexpose(row.podName, port))) this.log.warn(`sandbox ${row.id}: port ${port} was not closed by its supervisor, tried again next minute`);
+    try {
+      await this.syncPolicy(row.id);
+    } catch (error) {
+      this.log.warn(`sandbox ${row.id}: its ${exposePolicyName(row.id)} was not brought in line, tried again next minute: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The sandbox's policy as its rows say now: written for its present run Pod while it is RUNNING with a live route,
+   * deleted otherwise. After a delete the rows are read once more, for an expose that committed its route meanwhile and
+   * found the policy still there.
+   */
+  private async syncPolicy(sandboxId: string): Promise<void> {
+    if (await this.writePolicy(sandboxId)) return;
+    const name = exposePolicyName(sandboxId);
+    const found = await this.kube.networkPolicies.get(name);
+    if (!found) return;
+    await this.kube.networkPolicies.delete(name, found.metadata.uid ? { uid: found.metadata.uid } : undefined);
+    this.log.log(`deleted ${name}: its sandbox has no live preview`);
+    await this.writePolicy(sandboxId);
+  }
+
+  /** Writes the policy when a live route backs it. False when none does. */
+  private async writePolicy(sandboxId: string): Promise<boolean> {
+    const row = await this.withRoutes(sandboxId);
+    if (row?.state !== 'RUNNING' || this.liveRoutes(row).length === 0) return false;
+    const pod = await this.kube.pods.get(sandboxRunPodName(sandboxId));
+    if (!pod?.metadata.uid) throw new Error('its run Pod is gone');
+    await writeMountPeerPolicy(this.kube, buildExposePolicy({
+      namespace: this.kube.namespace,
+      deploymentId: this.deploymentId,
+      sandboxId,
+      runPodUid: pod.metadata.uid,
+      edgeNamespace: this.sandbox.preview!.edgeNamespace,
+    }));
+    return true;
+  }
+
+  // ---- the supervisor --------------------------------------------------------------------------------------------
+
+  /** `ctl expose`: the port let through the forwarder, and this run's public key. */
+  private async ctlExpose(pod: string, port: number): Promise<string> {
+    const { exitCode, out, err } = await this.ctl(pod, ['expose', String(port), '--edge-key', this.sandbox.preview!.edgePublicKey]);
+    // Status 2 and not a word on stdout is a `ctl` without the subcommand (src/sandbox-init/ctl.go).
+    if (exitCode === 2 && out === '') {
+      throw new ConflictException({ code: PREVIEW_BASE_IMAGE_TOO_OLD, message: 'This sandbox runs an older base image without previews. Stop and wake it to expose a port.' });
+    }
+    if (exitCode !== 0) {
+      const said = err.trim().replace(/^orbit-sandbox-init: /, '').slice(0, 300) || `ctl expose exited ${exitCode}`;
+      throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `The sandbox did not expose port ${port}: ${said}.` });
+    }
+    const key = (JSON.parse(out) as { pubKey?: unknown }).pubKey;
+    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('its supervisor answered with no public key');
+    return key;
+  }
+
+  /** `ctl unexpose`: the port closed, with every connection on it. Whether the supervisor did. */
+  private async ctlUnexpose(pod: string, port: number): Promise<boolean> {
+    try {
+      return (await this.ctl(pod, ['unexpose', String(port)])).exitCode === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private async ctl(pod: string, args: string[]): Promise<{ exitCode: number; out: string; err: string }> {
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    const exec: KubeExec = await this.kube.exec(pod, {
+      command: [SANDBOX_INIT, 'ctl', ...args],
+      onStdout: (chunk) => out.push(chunk),
+      onStderr: (chunk) => err.push(chunk),
+    });
+    const timer = setTimeout(() => exec.close(), CTL_TIMEOUT_MS);
+    timer.unref?.();
+    try {
+      const { exitCode } = await exec.done;
+      return { exitCode, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** A port a preview may name. The supervisor's own two listeners are not among them: neither is the sandbox's app. */
+function checkedPort(port: number): void {
+  if (!Number.isInteger(port) || port < PREVIEW_PORT_MIN || port > PREVIEW_PORT_MAX) {
+    throw new BadRequestException({ code: PREVIEW_PORT_INVALID, message: `A preview exposes a port from ${PREVIEW_PORT_MIN} to ${PREVIEW_PORT_MAX}; ${String(port)} was asked for.` });
+  }
+  if (port === PREVIEW_INGRESS_PORT || port === MOUNT_DIRECT_PORT) {
+    throw new BadRequestException({ code: PREVIEW_PORT_INVALID, message: `Port ${port} is the sandbox supervisor's own. Run the app on another port.` });
+  }
+}
+
+/** A sandbox that was cancelled, or failed, before it first ran: it never runs, so nothing of it can be opened. */
+function gone(row: Pick<ManagedSandbox, 'state'>): Error {
+  if (row.state === 'PURGED') return new NotFoundException('sandbox not found');
+  return new ConflictException({ code: SANDBOX_NOT_WAKEABLE, message: `The sandbox is ${row.state} and never ran: create a new one.`, state: row.state });
+}

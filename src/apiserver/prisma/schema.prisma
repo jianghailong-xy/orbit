@@ -12420,7 +12420,9 @@ enum ManagedSandboxRouteVisibility {
 /// §4.1; migration 2379). The row lives while its sandbox is kept and serves traffic only while the
 /// sandbox is RUNNING; purging or deleting the sandbox cascades. `host` is the single-label
 /// hostname under PREVIEW_DOMAIN. `pendingPublicApproval` marks a runner-requested PUBLIC route
-/// waiting on the owner's card; `revokedAt` ends serving at once.
+/// waiting on the owner's card; `revokedAt` ends serving at once. `peerPublicKey` is the Ed25519 key
+/// (hex) the run Pod's supervisor answered `ctl expose` with, and `peerRunStartedAt` the
+/// `runStartedAt` of the run it is of: a key of an earlier run opens nothing (migration 2380).
 model ManagedSandboxRoute {
   id                    String                         @id @default(uuid(7)) @db.Uuid
   sandboxId             String                         @map("sandbox_id") @db.Uuid
@@ -12434,6 +12436,8 @@ model ManagedSandboxRoute {
   createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
   lastIngressAt         DateTime?                      @map("last_ingress_at") @db.Timestamptz(3)
   revokedAt             DateTime?                      @map("revoked_at") @db.Timestamptz(3)
+  peerPublicKey         String?                        @map("peer_public_key")
+  peerRunStartedAt      DateTime?                      @map("peer_run_started_at") @db.Timestamptz(3)
   createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
   authCodes             ManagedSandboxRouteAuthCode[]
 
