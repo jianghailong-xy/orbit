@@ -6,6 +6,7 @@ import { handoverMemberWork } from '../auth/work-people';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
+import { passedOn, recordForTeam } from '../accounts/team-audit';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { takeRunnersBack } from '../runners/added-runners.service';
@@ -115,7 +116,11 @@ export class AccountClosure {
       });
       await takeRunnersBack(tx, userId, userId, memberOf.map(({ accountId }) => accountId));
       const passed: Array<{ accountId: string; received: ReadonlyMap<string, number>; leaver: string }> = [];
-      for (const { accountId } of memberOf) passed.push({ accountId, received: await handoverMemberWork(tx, accountId, userId), leaver: held[0].name });
+      for (const { accountId } of memberOf) {
+        const received = await handoverMemberWork(tx, accountId, userId);
+        passed.push({ accountId, received, leaver: held[0].name });
+        await recordForTeam(tx, accountId, userId, 'team.left', { closed: true, passedOn: passedOn(received) });
+      }
       await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
       // The handover above keeps the tokens a team's running sessions spend on, as another member's.
       await tx.keyGatewayToken.deleteMany({ where: { userId } });

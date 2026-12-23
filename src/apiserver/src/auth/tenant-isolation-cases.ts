@@ -1919,6 +1919,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /account/audit-log query before':
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
   'POST /wiki/changesets/:id/revert body opId':
     'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
   'POST /projects body approvalId':

@@ -411,6 +411,10 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     ],
   },
   {
+    why: "the team's changes, for its admins: work is named by its title only while everybody in the team reads it (accounts/team-audit.ts, team-audit.pg.spec.ts)",
+    routes: ['GET /account/audit-log'],
+  },
+  {
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -61,6 +61,14 @@ export class AccountController {
   @Reads('ownerId')
   members(@CurrentUser() user: AuthUser) {
     return this.accounts.members(user.ownerId);
+  }
+
+  /** What changed in the team and who changed it, newest first, a page at a time (docs/team-design.md §8). */
+  @Get('audit-log')
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
+  auditLog(@CurrentUser() user: AuthUser, @Query('before', PublicIdPipe) before?: string) {
+    return this.accounts.auditLog(user.ownerId, before);
   }
 
   @Post('invites')

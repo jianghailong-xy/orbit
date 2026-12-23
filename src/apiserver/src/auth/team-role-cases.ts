@@ -15,6 +15,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   ADMIN: [
     'GET /owner-requests/account-settings',
     'POST /owner-requests/:id/apply-account-settings',
+    'GET /account/audit-log',
     'GET /account/move-requests',
     'GET /account/pools/:id/move-in',
     'POST /account/pools/:id/move-in',
