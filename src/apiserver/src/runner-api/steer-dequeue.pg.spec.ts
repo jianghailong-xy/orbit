@@ -108,6 +108,8 @@ before(async () => {
   // `sent_by_id` is the member who sent the turn, `requested_by_id` and `responsible_id` the session's people (migration
   // 2360): a message joins a starting turn only when it is of the one that turn answers (sessions/join-starting-turn.ts).
   // NULL on every case here.
+  // The runner's `owner_id` is compared with the session's: a runner takes its own account's work, and a team's only once
+  // it is added there (`added_runner`, runners/added-runner.ts). One account on every case here, so no row in it.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
   // read it in place of `status` (task T8), IN_FLIGHT on every case here. The lock reads the word through the
   // projector's SQL twin (session_legacy_status, migration 1671, from the migrated public schema), so the row carries
@@ -115,6 +117,7 @@ before(async () => {
   // `status`: since deploy D3 nothing here reads or writes it (task T14).
   await client.query(`
     DROP TABLE IF EXISTS steer_dequeue_test."runner";
+    DROP TABLE IF EXISTS steer_dequeue_test."added_runner";
     DROP TABLE IF EXISTS steer_dequeue_test."dispatch_pause";
     DROP TABLE IF EXISTS steer_dequeue_test."session_permission_mode_change";
     DROP TABLE IF EXISTS steer_dequeue_test."conversation_turn";
@@ -122,9 +125,16 @@ before(async () => {
     DROP TABLE IF EXISTS steer_dequeue_test."session";
     CREATE TABLE steer_dequeue_test."runner" (
       id uuid PRIMARY KEY,
+      owner_id uuid,
       claude_account_swap_status text,
       account_pauses jsonb,
       default_removed text[] NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE steer_dequeue_test."added_runner" (
+      runner_id uuid NOT NULL,
+      account_id uuid NOT NULL,
+      person_id uuid NOT NULL,
+      opened boolean NOT NULL
     );
     CREATE TABLE steer_dequeue_test."dispatch_pause" (
       id integer PRIMARY KEY,
@@ -203,6 +213,7 @@ before(async () => {
       created_at timestamptz NOT NULL DEFAULT now()
     );
   `);
+  await client.query(`INSERT INTO "runner"(id, owner_id) VALUES ($1::uuid, $2::uuid)`, [RUNNER_ID, OWNER_ID]);
 });
 
 after(async () => {
