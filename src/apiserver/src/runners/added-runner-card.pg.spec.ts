@@ -257,7 +257,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
 
   await t.test('(9) removing the member takes it back, and so does closing the account', async () => {
     assert.deepEqual(await added(), []);
-    assert.deepEqual((await recorded()).at(-1), { type: 'team.runner_taken_back', actorId: adam.userId, payload: { accountId: harbor, runnerId: laptop, personId: alice.userId } });
+    assert.deepEqual((await recorded()).at(-1), { type: 'team.runner_taken_back', actorId: adam.userId, payload: { accountId: harbor, runnerId: laptop, personId: alice.userId, name: 'laptop' } });
     await db.accountMember.update({ where: { accountId_userId: { accountId: viewed, userId: alice.userId } }, data: { role: 'MEMBER' } });
     ok(await put(alice, true, laptop, viewed), 'opened in the other team');
     ok(await api(alice, 'DELETE', '/api/users/me'), 'the account is closed');
