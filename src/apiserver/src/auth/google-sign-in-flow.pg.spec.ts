@@ -221,6 +221,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
     assert.equal(await attempt(identity(`$1, 'google', 'sub-2', 'x@y.z'`), [other]), 'ACCEPTED', 'the control');
     assert.equal(await attempt(identity(`$1, 'github', 'sub-2', 'x@y.z'`), [other]), '23514 user_identity_provider_chk');
     assert.equal(await attempt(identity(`$1, 'google', '', 'x@y.z'`), [other]), '23514 user_identity_subject_chk');
+    assert.equal(await attempt(identity(`$1, 'google', 'sub-2', NULL`), [other]), '23514 user_identity_email_chk');
     assert.equal(await attempt(identity(`$1, 'google', 'taken', 'x@y.z'`), [other]), '23505 user_identity_provider_subject_key', 'one Orbit account per Google account');
     assert.equal(await attempt(identity(`$1, 'google', 'sub-2', 'x@y.z'`), [user]), '23505 user_identity_user_id_provider_key', 'one Google account per Orbit account');
     assert.equal(await attempt(identity(`$1, 'google', 'sub-2', 'x@y.z'`), [randomUUID()]), '23503 user_identity_user_id_fkey');
@@ -282,7 +283,7 @@ test('Google sign-in on PostgreSQL: the 0391 tables, the flow end to end, a tick
       { conname: 'oauth_login_flow_provider_chk', contype: 'c', confdeltype: ' ' },
       { conname: 'oauth_login_flow_status_chk', contype: 'c', confdeltype: ' ' },
     ], 'a second run changes nothing');
-    assert.equal((await constraints('user_identity')).length, 4);
+    assert.equal((await constraints('user_identity')).length, 5);
     assert.deepEqual(await rows('SELECT * FROM user_identity'), []);
     assert.deepEqual(await flows(), []);
   });

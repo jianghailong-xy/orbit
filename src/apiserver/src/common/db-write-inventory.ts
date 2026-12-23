@@ -1474,6 +1474,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None inside. After commit, the exchange issues the session through AuthService.completeLogin.",
     answer: "A unique violation (P2002) is read again once by the exchange. Anything else — a second violation included — reaches the global boundary, a typed 503 for a transient conflict and a 500 otherwise, with nothing written; the ticket was spent at its first presentation, so the person signs in again.",
   },
+  {
+    at: 'auth/wechat-login.service.ts#resolve',
+    shape: 'TX_BARE',
+    locks: 'Insert a new user, an identity referencing that new row, and an activity. Only competing identity keys can block.',
+    identity: 'The AppID-scoped OpenID and, when supplied, the unique UnionID.',
+    isolation: '',
+    attempts: 1,
+    replay: 'A unique violation rolls back all inserts. The caller reads the winning identity once.',
+    effects: 'AuthService issues a session only after commit.',
+    answer: 'Conflicting identities return 409. Other errors reach the global boundary.',
+  },
   // Signing in with Apple (auth/apple-login.service.ts): a first sign-in links its account, as Google's does.
   {
     at: 'auth/apple-login.service.ts#link',
@@ -5277,6 +5288,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "feishu/feishu-setup-sessions.service.ts#purgeExpired", class: "MANY_ROWS", statements: 1, note: "Leader-gated periodic purge deleting expired feishu_setup_session rows more than one hour past their approval or poll deadline; touches no live rows and no foreign keys point to it." },
   // Sign-in providers (migration 0390, docs/google-sign-in-design.md §7.1).
   // Signing in with Google (migration 0391, docs/google-sign-in-design.md §4).
+  { at: "auth/wechat-login.service.ts#returning", class: "ONE_ROW_CAS", statements: 1, note: "Update one identity by primary key only while its previous subject and UnionID still match and its owner remains enabled." },
   { at: "auth/wechat.controller.ts#open", class: "MANY_ROWS", statements: 2, note: "Sweep expired flows, then independently insert one fresh state. A link takes a key-share lock on the signed-in user through its foreign key. A retry starts a new flow." },
   { at: "auth/wechat.controller.ts#authorize", class: "ONE_ROW_CAS", statements: 1, note: "Replace the unique live handoff digest with a new state and callback cookie digest. Only the winning request can redirect to WeChat." },
   { at: "auth/wechat.controller.ts#callback", class: "ONE_ROW_CAS", statements: 4, note: "Claim one pending state by digest and cookie before provider I/O. The winner deletes the row on expiry or failure, or updates the still-live row with one ticket. A replay cannot claim the spent state." },

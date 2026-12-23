@@ -11,7 +11,8 @@ import { DisabledAccounts } from './disabled-accounts';
 import { GoogleAuthController } from './google-auth.controller';
 import { GoogleLoginService } from './google-login.service';
 import { GoogleOAuthClient } from './google-oauth.client';
-import { WechatController } from './wechat.controller';
+import { WechatLoginService } from './wechat-login.service';
+import { WechatAccounts, WechatController } from './wechat.controller';
 import { AppleAuthController } from './apple-auth.controller';
 import { AppleLoginService } from './apple-login.service';
 import { AppleSignInClient } from './apple-sign-in';
@@ -70,6 +71,7 @@ import { SignInProvidersService } from './sign-in-providers.service';
     Impersonation,
     SignInProvidersService,
     GoogleLoginService,
+    { provide: WechatAccounts, useClass: WechatLoginService },
     // Google's endpoints over the global fetch; the specs hand GoogleLoginService a fake in its place.
     { provide: GoogleOAuthClient, useFactory: () => new GoogleOAuthClient() },
     // Sign in with Apple: Apple's keys and endpoints over the global fetch, and the sign-in itself.

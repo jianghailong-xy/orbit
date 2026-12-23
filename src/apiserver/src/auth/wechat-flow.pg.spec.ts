@@ -10,6 +10,12 @@ import { generateToken, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { UsersController } from '../users/users.controller';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+import { PatService } from './pat.service';
+import { SignInProvidersService } from './sign-in-providers.service';
+import { WechatLoginService } from './wechat-login.service';
 import { s256 } from './google-oauth.client';
 import { SignInHostModule } from './sign-in-host';
 import { WechatAccounts, WechatController, type WechatIdentity } from './wechat.controller';
@@ -33,24 +39,24 @@ test('WeChat website authorization over HTTP and PostgreSQL', { skip: !url }, as
     [owner, owner + '@example.invalid', 'Owner', 'x']);
   const jwt = new JwtService({ secret: randomUUID() });
   const completed: { identity: WechatIdentity; userId: string | null }[] = [];
-  const accounts: WechatAccounts = {
-    async complete(identity, userId) {
-      completed.push({ identity, userId });
-      return { ok: true };
-    },
-  };
   @Module({
     imports: [SignInHostModule],
-    controllers: [WechatController],
+    controllers: [WechatController, AuthController, UsersController],
     providers: [
+      AuthService, PatService,
+      { provide: SignInProvidersService, useValue: {} },
       { provide: PrismaService, useValue: db },
       { provide: JwtService, useValue: jwt },
-      { provide: WechatAccounts, useValue: accounts },
+      { provide: WechatAccounts, useClass: WechatLoginService },
     ],
   })
   class Harness {}
   const app = await NestFactory.create(Harness, { logger: false, abortOnError: false });
   t.after(() => app.close());
+  const probe = t.mock.method(app.get(WechatAccounts), 'complete', async (identity: WechatIdentity, userId: string | null) => {
+    completed.push({ identity, userId });
+    return { ok: true };
+  });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   await app.listen(0, '127.0.0.1');
@@ -59,25 +65,26 @@ test('WeChat website authorization over HTTP and PostgreSQL', { skip: !url }, as
   process.env = { ...env, PUBLIC_ORIGIN: 'https://orbitd.io', WECHAT_APP_ID: 'test-app', WECHAT_APP_SECRET: randomUUID() };
   t.after(() => { process.env = env; });
   const code = generateToken();
+  let profile: { openid: string; unionid?: string } = { openid: 'open', unionid: 'union' };
   const provider = t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
     const endpoint = new URL(input);
     const params = endpoint.searchParams;
     if (endpoint.origin + endpoint.pathname !== 'https://api.weixin.qq.com/sns/oauth2/access_token' ||
         options.redirect !== 'error' || params.get('secret') !== process.env.WECHAT_APP_SECRET ||
-        params.get('appid') !== 'test-app' || params.get('grant_type') !== 'authorization_code' ||
+        params.get('appid') !== process.env.WECHAT_APP_ID || params.get('grant_type') !== 'authorization_code' ||
         params.get('code') !== code) return Response.json({ errcode: 40029 });
-    return Response.json({ access_token: generateToken(), openid: 'open', unionid: 'union' });
+    return Response.json({ access_token: generateToken(), ...profile });
   });
 
   type Answer = { status: number; location: string; cookie: string; body: string };
   let visitor = 0;
-  function call(route: string, host: string, cookie = '', body?: object, user?: string): Promise<Answer> {
+  function call(route: string, host: string, cookie = '', body?: object, user?: string, accessToken?: string): Promise<Answer> {
     return new Promise((resolve, reject) => {
-      const req = request(base + prefix + route, {
+      const req = request(base + (route.startsWith('/') ? route : prefix + route), {
         method: body ? 'POST' : 'GET',
         headers: {
           host, cookie, 'content-type': 'application/json', 'x-real-ip': '192.0.2.' + ++visitor,
-          ...(user ? { authorization: 'Bearer ' + jwt.sign({ sub: user }) } : {}),
+          ...(user || accessToken ? { authorization: 'Bearer ' + (accessToken ?? jwt.sign({ sub: user })) } : {}),
         },
       }, res => {
         let text = '';
@@ -116,7 +123,7 @@ test('WeChat website authorization over HTTP and PostgreSQL', { skip: !url }, as
     assert.equal(qr.origin + qr.pathname, 'https://open.weixin.qq.com/connect/qrconnect');
     assert.equal(qr.searchParams.get('redirect_uri'), 'https://' + work + prefix + 'callback');
     assert.equal(qr.searchParams.get('scope'), 'snsapi_login');
-    assert.equal(qr.searchParams.get('appid'), 'test-app');
+    assert.equal(qr.searchParams.get('appid'), process.env.WECHAT_APP_ID);
     assert.ok(!qr.searchParams.has('secret') && !authorizationUrl.includes(codeVerifier));
     const state = qr.searchParams.get('state')!;
     const callback = (cookie = callbackCookie, query = '&code=' + code) => call('callback?state=' + state + query, work, cookie);
@@ -209,5 +216,98 @@ test('WeChat website authorization over HTTP and PostgreSQL', { skip: !url }, as
     await db.oAuthLoginFlow.update({ where: { ticketHash: sha256(ticket) }, data: { ticketExpiresAt: new Date(0) } });
     assert.equal((await g.redeem(ticket)).status, 400);
     assert.equal(completed.length, 3);
+  });
+
+  // Exercise the same HTTP paths with production account resolution after the
+  // ticket isolation probes above. Leave any pre-upgrade accounts intact.
+  probe.mock.restore();
+  await db.user.delete({ where: { id: owner } });
+  const existing = await db.user.count();
+  async function signIn(status = 201) {
+    const flow = await start();
+    const answer = await flow.redeem(ticketOf(await flow.callback()));
+    assert.equal(answer.status, status);
+    return JSON.parse(answer.body);
+  }
+
+  process.env.WECHAT_SIGNUP = 'open';
+  if (!existing) {
+    await t.test('WeChat cannot take the first administrator slot', async () => {
+      assert.match((await signIn(403)).message, /setup/);
+      assert.equal(await db.user.count(), 0);
+      await app.get(AuthService).bootstrap('admin@example.invalid', 'Owner', generateToken());
+    });
+  }
+  const baseline = await db.user.count();
+  const mail = await db.emailOutbox.count();
+  let id: string;
+  let refreshToken: string;
+  await t.test('closed signup rejects a new identity without creating an account', async () => {
+    process.env.WECHAT_SIGNUP = 'closed';
+    assert.match((await signIn(403)).message, /closed/);
+    assert.equal(await db.user.count(), baseline);
+  });
+  await t.test('two first sign-ins converge on one email-free member with no welcome mail', async () => {
+    process.env.WECHAT_SIGNUP = 'open';
+    const [first, second] = await Promise.all([signIn(), signIn()]);
+    id = first.user.id;
+    assert.equal(second.user.id, id);
+    assert.equal(first.user.email, '');
+    assert.equal(jwt.verify(first.accessToken).sub, id);
+    const user = await db.user.findUniqueOrThrow({ where: { id }, include: { identities: true } });
+    assert.equal(user.role, 'MEMBER');
+    assert.equal(user.email, null);
+    assert.equal(user.passwordHash, null);
+    assert.equal(user.identities.length, 1);
+    const [identity] = user.identities;
+    assert.equal(identity.subject, 'test-app:open');
+    assert.equal(identity.wechatUnionId, 'union');
+    assert.equal(identity.email, null);
+    assert.equal(await db.user.count(), baseline + 1);
+    assert.equal(await db.emailOutbox.count(), mail);
+    const me = JSON.parse((await call('/api/users/me', work, '', undefined, undefined, first.accessToken)).body);
+    assert.equal(me.email, '');
+    assert.deepEqual(me.signInMethods, { password: false, google: null, wechat: true });
+    const rotated = await call('/api/auth/refresh', work, '', { refreshToken: first.refreshToken });
+    assert.equal(rotated.status, 201);
+    const session = JSON.parse(rotated.body);
+    assert.deepEqual(session.user, first.user);
+    assert.equal(jwt.verify(session.accessToken).sub, id);
+    assert.ok(session.refreshToken && session.refreshToken !== first.refreshToken);
+    refreshToken = session.refreshToken;
+  });
+  await t.test('UnionID recognizes a returning account with signup closed, then OpenID suffices', async () => {
+    process.env.WECHAT_SIGNUP = 'closed';
+    profile = { openid: 'another', unionid: 'union' };
+    assert.equal((await signIn()).user.id, id);
+    profile = { openid: 'another' };
+    assert.equal((await signIn()).user.id, id);
+    profile.unionid = 'conflicting';
+    await signIn(409);
+  });
+  await t.test('without UnionID, OpenID is app-scoped and can acquire a UnionID later', async () => {
+    process.env.WECHAT_SIGNUP = 'open';
+    process.env.WECHAT_APP_ID = 'second-app';
+    profile = { openid: 'another' };
+    const other = (await signIn()).user.id;
+    assert.notEqual(other, id);
+    assert.equal((await signIn()).user.id, other);
+    profile.unionid = 'union';
+    await signIn(409);
+    profile.unionid = 'second-union';
+    assert.equal((await signIn()).user.id, other);
+    assert.equal((await db.userIdentity.findUniqueOrThrow({ where: { wechatUnionId: 'second-union' } })).userId, other);
+    assert.equal(await db.emailOutbox.count(), mail);
+    assert.equal(await db.user.count(), baseline + 2);
+  });
+  await t.test('disabled accounts cannot sign in or refresh, even with signup open', async () => {
+    await db.user.update({ where: { id }, data: { disabledAt: new Date() } });
+    process.env.WECHAT_APP_ID = 'test-app';
+    profile = { openid: 'another', unionid: 'union' };
+    assert.equal((await signIn(403)).code, 'ACCOUNT_DISABLED');
+    const denied = await call('/api/auth/refresh', work, '', { refreshToken });
+    assert.equal(denied.status, 403);
+    assert.equal(JSON.parse(denied.body).code, 'ACCOUNT_DISABLED');
+    assert.equal(await db.user.count(), baseline + 2);
   });
 });
