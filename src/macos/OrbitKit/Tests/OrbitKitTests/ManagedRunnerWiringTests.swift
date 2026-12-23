@@ -243,7 +243,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
         XCTAssertTrue(icon.contains("managed.asleep ? \"moon.zzz.fill\""))
         // Asleep still speaks before offline; the disk hold and (724736648f) the waiting clock follow.
-        XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : diskHeld ? QueuedDiskLow.title : waitingHint))"))
+        XCTAssertTrue(icon.contains(".accessibilityLabel(running ? \"Session running\" : managed?.label ?? (offline ? \"Runner offline\" : diskHeld ? QueuedDiskLow.title : waitingHint))"))
         // Board docs/mocks/workspace-machine-icon, B: a workspace on Orbit Cloud wears its cloud, every other the folder.
         XCTAssertTrue(icon.contains("Image(systemName: cloud ? \"cloud\" : \"folder\")"))
         XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId)"))
@@ -252,6 +252,15 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(picker.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status)"))
         XCTAssertTrue(picker.contains("if let managed, row.runnerOffline {"))
         XCTAssertTrue(picker.contains("Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)"))
+    }
+
+    func testMacWorkspaceRowMarksRunningOnTheIconAsTheWebDoes() throws {
+        // The web's `showRunningDot`: beside a needs-you count, under the offline and low-disk badges.
+        let agents = code(try source("Views/AgentsView.swift"))
+        let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
+        XCTAssertTrue(row.contains("let runningDot = running && !offlineNow && !diskHeld\n        let runningSpinner = false"))
+        XCTAssertTrue(row.contains("let runningSpinner = status == .running"), "the iPhone and iPad rows keep the spinner")
+        XCTAssertTrue(row.contains("running: runningDot"))
     }
 
     func testFolderBadgeSaysItsReasonOnHoverAndOnTap() throws {
