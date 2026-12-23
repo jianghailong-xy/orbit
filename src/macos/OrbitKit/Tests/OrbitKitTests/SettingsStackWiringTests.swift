@@ -240,7 +240,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                   from: "struct SettingsHomeView: View {", to: "private struct SettingsRowLabel: View {"))
         XCTAssertTrue(list.contains("ForEach(SettingsHome.Group.allCases, id: \\.self)"))
         XCTAssertTrue(list.contains("SettingsHome.rows(group)"))
-        XCTAssertTrue(list.contains("if let header = SettingsHome.header(group) { SettingsHeader(header) }"),
+        XCTAssertTrue(list.contains("else if let header = SettingsHome.header(group) { SettingsHeader(header) }"),
                       "a group without a header draws none")
         XCTAssertFalse(list.contains("versionLine"), "the web's Settings has no build line")
         let rows = try slice(list, from: "@ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {",
@@ -509,12 +509,13 @@ final class SettingsStackWiringTests: XCTestCase {
     }
 
     /// The photo is drawn wherever the account's avatar is: Settings' header on iOS, the sidebar's
-    /// account row on macOS, and macOS Settings — which also sets it, removes it, and renames.
+    /// account row, and macOS Settings — which also sets it, removes it, and renames.
     func testTheAccountsPhotoIsDrawnAndSetEverywhereItsAvatarIs() throws {
         let main = code(try appSource("Views/MainView.swift"))
-        let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        XCTAssertTrue(footer.contains("AccountAvatar(name: display)"))
-        XCTAssertFalse(footer.contains("AvatarMonogram("), "the footer draws the photo when there is one")
+        // The sidebar's account row, at its top (docs/mocks/team-accounts ②): a person's own account wears their photo.
+        let mark = code(try slice(try appSource("Views/AccountViews.swift"), from: "struct AccountMark: View {", to: "struct MemberMark: View {"))
+        XCTAssertTrue(mark.contains("AccountAvatar(name: account.name, diameter: size"))
+        XCTAssertFalse(mark.contains("AvatarMonogram("), "the row draws the photo when there is one")
         let avatar = try slice(main, from: "struct AccountAvatar: View {", to: "struct AvatarPhoto: View {")
         XCTAssertTrue(avatar.contains("if let photo = model.avatarImage {"))
 

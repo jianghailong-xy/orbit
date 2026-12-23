@@ -210,6 +210,11 @@ extension AppModel {
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
         if openEnrollLink(url) { return true }
+        if let token = TeamAccounts.inviteToken(url) {
+            teamInvite = TeamInviteLink(token: token)
+            return true
+        }
+        if openTeamPage(url) { return true }
         if let place = SettingsFromConversation.place(for: url) {
             openSettings(at: place)
             return true

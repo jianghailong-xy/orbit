@@ -125,11 +125,9 @@ public enum TeamAccounts {
         a.map(PublicID.storageKey) == b.map(PublicID.storageKey)
     }
 
-    /// The person a row's avatar is of: who is in charge, unless that is the reader, then who asked.
+    /// The person a row's avatar is of: who is in charge, else who asked for it.
     public static func rowPerson(_ standing: WorkStanding, reader: Reader) -> AccountMember? {
-        let id = reader.isYou(standing.responsibleId) || standing.responsibleId == nil
-            ? standing.requestedById : standing.responsibleId
-        return reader.members?.member(id ?? standing.responsibleId)
+        reader.members?.member(standing.responsibleId ?? standing.requestedById)
     }
 
     // MARK: a card on somebody else's work
@@ -216,7 +214,18 @@ public enum TeamAccounts {
         }
     }
 
-    // MARK: an invitation link
+    // MARK: links
+
+    /// A page of a team as the web writes it, `/a/<slug>/tasks/<id>`: the team, and the address inside it. A page of
+    /// the person's own account has no team in front.
+    public static func page(of url: URL) -> (slug: String, url: URL)? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              ["http", "https"].contains(parts.scheme?.lowercased()) else { return nil }
+        let path = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
+        guard path.count >= 2, path[0] == "a", let slug = String(path[1]).removingPercentEncoding else { return nil }
+        parts.percentEncodedPath = "/" + path.dropFirst(2).joined(separator: "/")
+        return parts.url.map { (slug, $0) }
+    }
 
     /// The token of `https://<server>/team-invite#<token>`, on any host: a self-hosted server sends its own.
     public static func inviteToken(_ url: URL) -> String? {
@@ -253,6 +262,13 @@ public enum TeamAccounts {
                 return nil
             }
         }
+    }
+
+    /// "expires in 6 days", "expires within a day", "expired".
+    public static func expiry(_ expiresAt: String?, now: Date) -> String {
+        guard let at = expiresAt.flatMap(RelativeTime.parse) else { return "invited" }
+        let days = Int((at.timeIntervalSince(now) / 86_400).rounded(.up))
+        return days <= 0 ? "expired" : days == 1 ? "expires within a day" : "expires in \(days) days"
     }
 
     /// The roles `role` may give or invite: only an Owner makes an Owner.

@@ -257,11 +257,14 @@ struct RootView: View {
         Group {
             if model.signedIn {
                 MainView()
+                    // Another account is another set of lists: every page and its reads start over in it.
+                    .id(model.accounts.actingID)
                     .sessionSearchSheet(model)
                     .wikiCreateHost(model)
                     .enrollSheet(model)
                     .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
                     .sessionRowModals(model)
+                    .accountSheets(model)
             } else {
                 LoginView()
             }

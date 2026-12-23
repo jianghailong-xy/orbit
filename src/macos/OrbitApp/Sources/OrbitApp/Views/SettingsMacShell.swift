@@ -81,7 +81,10 @@ struct SettingsMacSidebar: View {
                     // The web's sidebar from the identity row down (1100×720, pt down the window): the row 144–192, then
                     // each group 16 under the last, a 32 pt head and 36 pt rows: Personal 208, General 240.
                     profileRow
-                    group("Personal", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
+                    if let team = model.accounts.team {
+                        group(team.name, pages: [.teamMembers, .teamVisibility, .teamPushing])
+                    }
+                    group(model.accounts.team == nil ? "Personal" : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
                     group("Resources", pages: [.storage, .sandboxes].filter {
@@ -586,6 +589,9 @@ struct SettingsMacContent: View {
         case .routing: SettingsMacRoutingPage()
         case .thisMac: SettingsMacThisMacPage()
         case .machines: EmptyView()
+        case .teamMembers: TeamSettingsPage(page: .members)
+        case .teamVisibility: TeamSettingsPage(page: .visibility)
+        case .teamPushing: TeamSettingsPage(page: .pushing)
         }
     }
 

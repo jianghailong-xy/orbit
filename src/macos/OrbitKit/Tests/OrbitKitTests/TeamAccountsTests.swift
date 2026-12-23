@@ -238,12 +238,12 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertEqual(line(me, me, "Needs confirmation").waitsOnYou, "Needs confirmation")
     }
 
-    func testARowsAvatarIsTheOtherPersonsWhereThereIsOne() {
+    func testARowsAvatarIsThePersonInCharge() {
         let person = { (asked: String, inCharge: String) in
             TeamAccounts.rowPerson(WorkStanding(visibility: .team, requestedById: asked, responsibleId: inCharge),
                                    reader: self.reader)?.shownName
         }
-        XCTAssertEqual(person(mei, me), "Mei")
+        XCTAssertEqual(person(mei, me), "Hailong")
         XCTAssertEqual(person(me, mei), "Mei")
         XCTAssertEqual(person(me, me), "Hailong")
         XCTAssertEqual(person(me, team), "lee@acme.test")
@@ -275,6 +275,16 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertEqual(token("https://orbit.example/team-invite#abc-1"), "abc-1")
         XCTAssertNil(token("https://orbit.example/team-invite"))
         XCTAssertNil(token("https://orbit.example/sessions#abc"))
+    }
+
+    func testATeamsPageNamesTheTeamAndTheAddressInsideIt() {
+        let page = { (url: String) in TeamAccounts.page(of: URL(string: url)!) }
+        XCTAssertEqual(page("https://orbit.example/a/acme/tasks/x?tab=1#r")?.slug, "acme")
+        XCTAssertEqual(page("https://orbit.example/a/acme/tasks/x?tab=1#r")?.url.absoluteString,
+                       "https://orbit.example/tasks/x?tab=1#r")
+        XCTAssertEqual(page("https://orbit.example/a/acme")?.url.absoluteString, "https://orbit.example/")
+        XCTAssertNil(page("https://orbit.example/tasks/x"))
+        XCTAssertNil(page("orbit://session/x"))
     }
 
     func testAnAlertNamesItsAccountAndOpensThere() {

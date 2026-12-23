@@ -867,7 +867,11 @@ struct NavigationDrawer: View {
             // the top of the screen and fade under it instead of being cut at its lower edge (the
             // owner, 2026-11-12, board docs/mocks/ios-header-soft-edge/03-board.html).
             .safeAreaInset(edge: .top, spacing: 0) {
-                if !inSidebarColumn { drawerHeader }
+                if inSidebarColumn {
+                    AccountRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)
+                } else {
+                    drawerHeader
+                }
             }
             .overlay(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -900,6 +904,7 @@ struct NavigationDrawer: View {
                     .ignoresSafeArea()
             }
         }
+        .overlay(alignment: .top) { TeamColorLine().ignoresSafeArea(edges: .top) }
         .toolbar {
             if inSidebarColumn { columnBar }
         }
@@ -911,16 +916,19 @@ struct NavigationDrawer: View {
     /// colour that runs up behind the status bar and fades out just past the header, over the rows
     /// scrolled under it. The iPad column has none: its title rides the column's bar (`columnBar`).
     private var drawerHeader: some View {
-        HStack {
-            drawerTitle
-            Spacer()
+        HStack(spacing: 10) {
+            if model.accounts.current == nil {
+                drawerTitle.padding(.leading, DrawerMetrics.padH)
+                Spacer()
+            } else {
+                AccountRow(card: true)
+            }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, DrawerMetrics.textLeading)
-        .padding(.trailing, DrawerMetrics.hInset)
+        .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.top, 14)
         .padding(.bottom, 8)
         .background {

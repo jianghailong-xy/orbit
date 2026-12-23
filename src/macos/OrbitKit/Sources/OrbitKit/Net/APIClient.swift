@@ -73,9 +73,15 @@ public final class APIClient: @unchecked Sendable {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    public init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+    /// A client of the account the app is in now.
+    public convenience init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+        self.init(baseURL: baseURL, tokenStore: tokenStore, account: tokenStore.actingAccount(for: baseURL), session: session)
+    }
+
+    /// A client of one named account, or with nil of the person's own, whichever the app is in.
+    public init(baseURL: URL, tokenStore: TokenStore, account: String?, session: URLSession = .orbitREST) {
         self.baseURL = baseURL
-        self.account = tokenStore.actingAccount(for: baseURL)
+        self.account = account
         self.tokenStore = tokenStore
         self.session = session
         self.encoder = JSONEncoder()

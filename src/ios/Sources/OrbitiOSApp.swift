@@ -140,6 +140,8 @@ private struct RootView: View {
                     CompactShell().environment(\.horizontalSizeClass, .compact)
                 } else if hSize == .compact { CompactShell() } else { MainView() }
             }
+            // Another account is another set of lists: every page and its reads start over in it.
+            .id(model.accounts.actingID)
             // Register for "needs your reply" pushes once signed in (idempotent).
             .task { model.enablePush() }
             .sessionSearchSheet(model)
@@ -150,6 +152,7 @@ private struct RootView: View {
             .enrollSheet(model)
             .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
             .sessionRowModals(model)
+            .accountSheets(model)
         } else {
             LoginView()
         }

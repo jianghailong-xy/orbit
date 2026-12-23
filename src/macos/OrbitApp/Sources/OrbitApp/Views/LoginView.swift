@@ -197,13 +197,18 @@ struct LoginView: View {
     }
     #endif
 
+    /// An invitation waiting for the sign-in says what it is for (docs/mocks/team-accounts ㉔).
+    private var signInLine: String {
+        model.teamInvite == nil ? "Sign in to continue to Orbit" : TeamAccounts.InviteCopy.signIn
+    }
+
     @ViewBuilder private var header: some View {
         if compact {
             HStack(spacing: 12) {
                 logo(40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Welcome back").font(.title3.bold())
-                    Text("Sign in to continue to Orbit").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(signInLine).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -221,7 +226,7 @@ struct LoginView: View {
                     }
                     .padding(.bottom, 20)
                 Text("Welcome back").font(.largeTitle.bold())
-                Text("Sign in to continue to Orbit").foregroundStyle(.secondary).padding(.top, 6)
+                Text(signInLine).foregroundStyle(.secondary).padding(.top, 6)
             }
         }
     }

@@ -191,6 +191,9 @@ private struct SettingsPageView: View {
         case .providers:      RunnersListView(rowNavigation: .push, part: .providers)
         case .changePassword: ChangePasswordPage()
         case .modelRouting:   ModelRoutingPage()
+        case .teamMembers:    TeamSettingsPage(page: .members).navigationTitle(page.title)
+        case .teamVisibility: TeamSettingsPage(page: .visibility).navigationTitle(page.title)
+        case .teamPushing:    TeamSettingsPage(page: .pushing).navigationTitle(page.title)
         }
     }
 }
@@ -233,6 +236,7 @@ struct SettingsHomeView: View {
                     let shownRows = SettingsHome.rows(group).filter { row in
                         if row == .storage { return model.drive?.shown == true }
                         if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                        if group == .team { return model.accounts.team != nil }
                         return true
                     }
                     if !shownRows.isEmpty {
@@ -241,7 +245,9 @@ struct SettingsHomeView: View {
                                 self.row(row)
                             }
                         } header: {
-                            if let header = SettingsHome.header(group) { SettingsHeader(header) }
+                            if let team = model.accounts.team, group == .team || group == .personal {
+                                SettingsHeader(group == .team ? team.name : "You")
+                            } else if let header = SettingsHome.header(group) { SettingsHeader(header) }
                         }
                     }
                 }
@@ -423,7 +429,8 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
-        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
+        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github,
+             .teamMembers, .teamVisibility, .teamPushing:
             if let page = SettingsHome.page(row) {
                 SettingsLink(NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }

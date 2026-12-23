@@ -1746,7 +1746,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         if var reducer {
             reducer.reopenUnsettledOlderEdge()
             self.reducer = reducer
@@ -1789,7 +1790,8 @@ final class ConsoleModel {
         // Live SSE transport on both macOS and iOS — `URLSessionEventStream` is available on both
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
-        self.stream = URLSessionEventStream(baseURL: baseURL, token: { await tokenStore.tokenAsync(for: baseURL) })
+        self.stream = URLSessionEventStream(baseURL: baseURL, account: tokenStore.actingAccount(for: baseURL),
+                                            token: { await tokenStore.tokenAsync(for: baseURL) })
         self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.

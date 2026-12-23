@@ -1950,7 +1950,7 @@ private struct EvidenceDecisionFacts: View {
 /// The plain tool-call card's body (`ToolCallPreview`): one description line, the call in the
 /// transcript's own blocks — the `$` command, the diff — folded at 12 lines, and the settings that
 /// change the risk as chips under it. Web parity: `ToolCallBody`.
-private struct ToolCallBodyView: View {
+struct ToolCallBodyView: View {
     let preview: ToolCallPreview
     @State private var rawOpen = false
 

@@ -58,6 +58,7 @@ import AppKit
 // orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
 // orbitSchedule*   the Scheduled page and run column (macOS only)   —                     12–19 at the web's sizes (static)
 // orbitMachineBadge, orbitSignInNote  Settings badge, sign-in note  —                     12/12 (static)
+// orbitMark(side) the letter on an account's or a member's mark    0.47 of the mark's side, on both platforms
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -65,6 +66,9 @@ import AppKit
 // Bare `system(size:)` in views fails CI (client.yml `font-tokens`) — this file is the one
 // place fixed sizes may live.
 extension Font {
+    /// The letter on an account's or a person's mark, by the mark's side: the mark is a fixed size, so its letter is too.
+    static func orbitMark(_ side: CGFloat) -> Font { .system(size: side * 0.47, weight: .semibold) }
+
     #if os(iOS)
     static let orbitProse: Font = .callout
     static let orbitProseAside: Font = .subheadline
