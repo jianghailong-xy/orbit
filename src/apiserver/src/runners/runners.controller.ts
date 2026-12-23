@@ -350,26 +350,26 @@ export class RunnersController {
   // 09:00 tomorrow in the owner's zone. Owner-scoped like Update Runner Now, and recorded.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update/postpone')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   postponeSelfUpdate(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: RunnerSelfUpdatePostponeRequest,
   ) {
-    return this.runners.postponeSelfUpdate(user.ownerId, id, body);
+    return this.runners.postponeSelfUpdate(user.ownerId, id, body, user.actorId);
   }
 
   // Update Now: install the waiting release now, interrupting the turns in flight (they resume after
   // the restart). Owner-scoped like Update Runner Now, recorded, and only with interruptTurns: true.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update/now')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   updateSelfNow(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() body: RunnerSelfUpdateNowRequest,
   ) {
-    return this.runners.updateSelfNow(user.ownerId, id, body);
+    return this.runners.updateSelfNow(user.ownerId, id, body, user.actorId);
   }
 
   // Check again: have this machine check where its Claude connection to Anthropic comes out now

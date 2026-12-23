@@ -117,7 +117,11 @@ describe('single create approval', () => {
     const card = { ...create('orbit_project_create', { title: 'New' }), status: 'ALLOWED' as const, createdProject: { id: project, coordinatorSessionId: session } };
     const settled = (a: ApprovalInfo) => renderToStaticMarkup(<MemoryRouter><ApprovalPanel approval={a} onDecide={() => {}} /></MemoryRouter>);
     expect(settled(card)).toContain(`href="/sessions/${session}"`);
-    expect(settled(card)).toContain('Created · Open coordinator');
+    expect(settled(card)).toContain('Project created');
+    expect(settled(card)).toContain('· New');
+    expect(settled(card)).toContain('Open coordinator');
+    // The settled card is a quiet receipt, not the brand-tinted card that is still asking.
+    expect(settled(card)).toContain('class="approval-card evidence-decision-receipt"');
     expect(settled({ ...card, createdProject: { id: project, coordinatorSessionId: null } })).toContain(`href="/projects/${project}"`);
   });
 

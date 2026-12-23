@@ -10,6 +10,7 @@ import {
 import {
   hiddenWork, seenWhere, seesAll, viewerFrom, viewerKey, visibleSql, visibleWhere, type WorkReader, type WorkViewer,
 } from '../auth/work-visibility';
+import { askerInSession } from '../auth/work-people';
 import { lockOwnerTaskGraph } from '../common/lock-order';
 import { heldFilter, releaseWasFailureFilter } from '../common/session-release';
 import { SingleFlight } from '../common/single-flight';
@@ -454,6 +455,9 @@ export class TaskListsService {
         WHERE id = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
         FOR UPDATE`;
       if (locked.length === 0) throw new NotFoundException('task list not found');
+      // Who made this change: the author, or the person whose session an agent made it in.
+      const person = recordAs
+        && ((recordAs.author?.type === CreatorType.USER ? recordAs.author.id : await askerInSession(tx, recordAs.authorSessionId)) ?? ownerId);
       if (recordAs) {
         // A list edited for the first time has no history, so its pre-change state is recorded
         // as v1 before the new one lands. That is what makes "restore" reach back past the
@@ -479,7 +483,7 @@ export class TaskListsService {
               ...before,
               note: 'Recorded automatically as the state before the first tracked change',
               authorType: CreatorType.USER,
-              authorId: recordAs.author?.type === CreatorType.USER ? recordAs.author.id : ownerId,
+              authorId: person!,
             },
           });
         }
@@ -564,7 +568,7 @@ export class TaskListsService {
             verifyOnDone: list.verifyOnDone,
             note: recordAs.note ?? null,
             authorType: recordAs.author?.type ?? CreatorType.USER,
-            authorId: recordAs.author?.id ?? ownerId,
+            authorId: recordAs.author?.id ?? person!,
             authorSessionId: recordAs.authorSessionId ?? null,
           },
         });

@@ -1305,6 +1305,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdateNowRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdateNowResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1326,7 +1327,7 @@ export class RunnersService {
     const requestedAt = new Date();
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_NOW_ACTIVITY,
         payload: {
           runnerId: id,
@@ -1359,6 +1360,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdatePostponeRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdatePostponeResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1377,7 +1379,7 @@ export class RunnersService {
     const { until, capped } = postponeUntil(now, body);
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_POSTPONED_ACTIVITY,
         payload: {
           runnerId: id,

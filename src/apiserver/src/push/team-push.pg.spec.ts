@@ -13,6 +13,8 @@
  *   (5) an answer, and leaving the team, lower the badge to what waits on that person elsewhere;
  *   (6) a card about what the team shares rings every admin and not the one who asks: an admin who does not see the
  *       conversation is told what is asked and by whom, with nothing that leads there, and its switches are not theirs.
+ *   (7) when a member leaves, or closes their account, each person their work passed to is told once how much, and
+ *       nobody else is; no title is in it, and a leave that rolled back tells nobody.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/push/team-push.pg.spec.ts
  */
@@ -24,9 +26,11 @@ import type { ConfigService } from '@nestjs/config';
 import { type AccountRole, Prisma, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
+import { AccountsService } from '../accounts/accounts.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { AccountClosure } from '../users/account-closure';
 import { PushService } from './push.service';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -214,5 +218,53 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
       for (const { payload } of sent) assert.deepEqual([payload.aps.alert, payload.sessionID], [{ ...words, subtitle: TEAM }, undefined]);
     }
     assert.deepEqual(await rang(await prompt(privately)), [], 'what its own person answers is as silent as they made it');
+  });
+
+  await t.test('(7) work that passes on when a member goes rings each person who receives some, once', async () => {
+    // The word goes out after the leave has answered, so it is waited for here.
+    const told: Array<Promise<void>> = [];
+    const word = {
+      scheduleBadgeSync: () => undefined,
+      notifyWorkPassedOn: (input: Parameters<PushService['notifyWorkPassedOn']>[0]) => { const telling = push.notifyWorkPassedOn(input); told.push(telling); return telling; },
+    } as unknown as PushService;
+    const memberships = { changed: () => undefined } as never;
+    const accounts = new AccountsService(db as unknown as PrismaService, word, memberships, { publishForUser: () => undefined } as never);
+    const heard = async (act: () => Promise<unknown>) => {
+      const rung = await rang(async () => { await act(); await Promise.all(told.splice(0)); });
+      return rung.map(([to], at) => [to, sent[at]!.payload.aps.alert]).sort();
+    };
+    const SECRET = 'Buy the competitor';
+    const task = (requestedById: string, responsibleId: string, projectId?: string) => db.task.create({ data: {
+      ownerId: teamId, title: SECRET, creatorType: 'USER', creatorId: requestedById, requestedById, responsibleId, projectId, completionCriterion: 'EVIDENCE_JUDGMENT',
+    } });
+    const passed = (body: string) => ({ title: 'Work passed to you', body, subtitle: TEAM });
+
+    const lee = await member('lee', 'MEMBER');
+    const { id: projectId } = await db.project.create({ data: { ownerId: teamId, title: SECRET, requestedById: lee, responsibleId: lee } });
+    for (let i = 0; i < 3; i += 1) await task(lee, lee, projectId);
+    const alone = await task(lee, lee);
+    await task(mina, lee);
+
+    const failing = new AccountsService(
+      db.$extends({ query: { activity: { create: async () => { throw new Error('the record failed'); } } } }) as unknown as PrismaService, word, memberships,
+      { publishForUser: () => undefined } as never,
+    );
+    assert.deepEqual(await heard(() => assert.rejects(failing.leave(teamId, lee), /the record failed/)), [], 'a leave that rolled back');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: alone.id } })).responsibleId, lee);
+
+    assert.deepEqual(await heard(() => accounts.leave(teamId, lee)), [
+      ['mina', passed(`lee left ${TEAM}. 1 piece of their work passed to you.`)],
+      ['olive', passed(`lee left ${TEAM}. 2 pieces of their work passed to you.`)],
+    ], 'not the admin, not the viewer, and not who left');
+    assert.ok(!JSON.stringify(sent).includes(SECRET), 'nothing private is named');
+
+    const kim = await member('kim', 'MEMBER');
+    assert.deepEqual(await heard(() => accounts.removeMember(teamId, olive, kim)), [], 'with no work to pass on, nobody');
+
+    const noor = await member('noor', 'MEMBER');
+    await task(noor, noor);
+    assert.deepEqual(await heard(() => new AccountClosure(db as unknown as PrismaService, undefined, undefined, word).close(noor)), [
+      ['olive', passed(`noor left ${TEAM}. 1 piece of their work passed to you.`)],
+    ], 'closing an account, by the name they had');
   });
 });

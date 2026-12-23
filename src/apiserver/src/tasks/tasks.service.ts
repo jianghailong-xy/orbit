@@ -4806,7 +4806,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               { id: created.id, projectId: created.projectId }, new Date(),
             );
           }
-          await this.recordTasksCreated(tx, creator?.id ?? ownerId, credential, [created.id]);
+          await this.recordTasksCreated(tx, creator?.id ?? origin?.requestedById ?? ownerId, credential, [created.id]);
           return created;
         },
         this.transientWriteRetry('tasks.create'),
@@ -6059,7 +6059,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         rows.push(item.ref === undefined ? task : { ...task, ref: item.ref });
       }
       await this.handoffs.spendAll(tx, handoffSpends, now);
-      await this.recordTasksCreated(tx, creator?.id ?? ownerId, credential, insertedIds);
+      await this.recordTasksCreated(tx, creator?.id ?? origin?.requestedById ?? ownerId, credential, insertedIds);
       return rows;
     }, this.transientWriteRetry('tasks.createMany')).catch(async (e) => {
       // §13.1 AG6's activation guard, FIRST and for the same reason `create` puts it first: 0132
