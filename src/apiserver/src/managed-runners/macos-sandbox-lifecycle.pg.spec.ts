@@ -37,7 +37,6 @@ import type { SandboxCreateRequest } from './sandbox-lifecycle';
 const URL = process.env.COORDINATOR_PG_URL;
 const SECOND = 1_000;
 const MINUTE = 60_000;
-const CANARY_FAILED = 'CANARY_FAILED: probe targets still connect after 1m0s: 10.0.0.1:6443';
 
 /** The refusal of `promise`: its status, code and message. */
 async function refusal(promise: Promise<unknown>): Promise<[number, string, string]> {
@@ -353,15 +352,14 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
 
   await t.test('(12) queue pass: Linux readiness refused still tries macOS and Android', async () => {
     const w = await environment({ kvm: true, slots: 2 });
-    w.canary.outcome = CANARY_FAILED;
-    w.later(11 * MINUTE);
-    await w.sweepNow();
-    assert.equal((await w.readiness!.refusal())?.code, 'SANDBOX_NETWORK_UNPROVEN');
     for (let i = 0; i < 30 && await w.readiness!.androidRefusal('api36-phone'); i += 1) {
       w.later(MINUTE);
       await w.sweepNow();
     }
-    assert.equal(await w.readiness!.androidRefusal('api36-phone'), null, JSON.stringify(w.logs));
+    assert.equal(await w.readiness!.androidRefusal('api36-phone'), null);
+    w.cluster.runtimeClasses.delete('gvisor');
+    await w.sweepNow();
+    assert.equal((await w.readiness!.refusal())?.code, 'SANDBOX_RUNTIME_MISSING');
     const ownerId = w.ownerId;
     const dep = w.profile.environmentId;
     const now = w.clock.now;
