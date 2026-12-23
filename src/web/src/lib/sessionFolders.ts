@@ -274,8 +274,11 @@ export const moveTargetFooter = (target: SessionMoveTarget): string => {
     sentences.push(`Same runner${runner}. The conversation carries over as it is.`);
   } else if (target.conversation === 'rebuilt') {
     sentences.push(
-      `Another runner${runner}. The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent.`,
+      `Another runner${runner}. The conversation is rebuilt from Orbit’s record, its earlier parts summarized if it is long.`,
     );
+  } else if (target.conversation === 'handedOver') {
+    if (target.runnerName) sentences.push(`It runs on ${target.runnerName}.`);
+    sentences.push('The agent starts a new conversation with Orbit’s record of this one.');
   } else if (target.runnerName) {
     sentences.push(`It runs on ${target.runnerName}.`);
   }
@@ -289,8 +292,15 @@ export const moveTargetFooter = (target: SessionMoveTarget): string => {
 export const moveConfirmTitle = (target: SessionMoveTarget, answer?: SessionMoveTargets): string =>
   answer?.coordinates ? `Move the coordinator to ${target.name}?` : `Move to ${target.name}?`;
 
-/** The confirmation's paragraphs (§5.3): the conversation goes, the agent's memory of it is
- *  summarized when another runner rebuilds it, the changes stay on their branch in the old
+/** What the agent keeps when another runner rebuilds Claude's own conversation (§5.3), word for word on iOS and Android. */
+export const MOVE_REBUILT =
+  'The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized.';
+/** What the agent keeps when its engine starts a new conversation led by Orbit's handoff (§5.3), likewise. */
+export const MOVE_HANDED_OVER =
+  'The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized.';
+
+/** The confirmation's paragraphs (§5.3): the conversation goes, what the agent keeps of it when it is
+ *  rebuilt or handed over, the changes stay on their branch in the old
  *  workspace — with how many aren't merged yet when some aren't — and, for a project's coordinator that is still
  *  held, where Orbit's updates wait once the move has let it go. The server releasing a held session before it
  *  moves it (SessionsService.releaseForMove) is not something the person is asked about. */
@@ -301,7 +311,9 @@ export const moveConfirmParagraphs = (
 ): string[] => {
   const paragraphs = [`The conversation moves with it. Your next message continues it in ${target.name}.`];
   if (target.conversation === 'rebuilt') {
-    paragraphs.push('Earlier parts of the conversation are summarized for the agent.');
+    paragraphs.push(MOVE_REBUILT);
+  } else if (target.conversation === 'handedOver') {
+    paragraphs.push(MOVE_HANDED_OVER);
   }
   // A project's coordinator takes its project along (the server writes both in one transaction).
   if (answer.coordinates) {

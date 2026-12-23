@@ -5,13 +5,16 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1537,5 +1540,178 @@ func TestOpenCodeLoopbackProxyEnv(t *testing.T) {
 				t.Fatal("caller environment was mutated")
 			}
 		})
+	}
+}
+
+// openCodeSeededRun is what a claim that seeds from Orbit's record did with messages sent one after another.
+type openCodeSeededRun struct {
+	job         *ClaimedSession
+	events      []emittedEvent
+	completions []TurnCompleteRequest
+}
+
+func (r openCodeSeededRun) handoffs() (ids []string) {
+	for _, e := range r.events {
+		if e.typ == evSystem && e.payload["subtype"] == sessionHandoffSubtype {
+			ids = append(ids, asString(e.payload["sessionId"]))
+		}
+	}
+	return ids
+}
+
+func (r openCodeSeededRun) userTexts() (texts []string) {
+	for _, e := range r.events {
+		if e.typ == evUser {
+			texts = append(texts, asString(e.payload["text"]))
+		}
+	}
+	return texts
+}
+
+const openCodeSeededFact = "Amber Plover 4417"
+
+func runOpenCodeSeeded(t *testing.T, env map[string]string, messages ...string) openCodeSeededRun {
+	t.Helper()
+	inbox := make(chan RunInboxResponse, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runner/sessions/moved/inbox":
+			select {
+			case resp := <-inbox:
+				_ = json.NewEncoder(w).Encode(resp)
+			case <-r.Context().Done():
+			}
+		case "/api/runner/sessions/moved/events":
+			_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: []StoredEvent{
+				{Seq: 1, Type: evUser, Payload: map[string]interface{}{"text": "Remember " + openCodeSeededFact}},
+				{Seq: 2, Type: evAssistant, Payload: map[string]interface{}{"text": "Noted."}},
+				{Seq: 3, Type: evUser, Payload: map[string]interface{}{"text": "Outside the handoff"}},
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	run := openCodeSeededRun{job: &ClaimedSession{
+		SessionID: "moved", Title: "Moved", RuntimeSessionID: "ses_old", MaxSeq: 2,
+		SeedFromRecord: &SessionHandoffSeed{Workspace: "old-ws", Branch: "orbit/old"},
+		Agent:          AgentExecConfig{PermissionMode: "dontAsk", Env: env},
+	}}
+	var mu sync.Mutex
+	emit := func(typ string, payload map[string]interface{}) {
+		mu.Lock()
+		defer mu.Unlock()
+		run.events = append(run.events, emittedEvent{typ: typ, payload: payload})
+	}
+	next := func() {
+		if n := len(run.completions); n < len(messages) {
+			inbox <- RunInboxResponse{TurnID: fmt.Sprintf("t%d", n+1), Kind: "message", Content: messages[n]}
+		} else {
+			inbox <- RunInboxResponse{TurnID: "end", Kind: "end"}
+		}
+	}
+	next()
+	status, ended, _ := runOpenCodeSessionProcess(
+		ctx, shutdownCtx, NewTransport(srv.URL, "token"), run.job, "", t.TempDir(), t.TempDir(),
+		emit, func(string, string, map[string]interface{}) {}, func(string) {}, false, nil,
+		func(req TurnCompleteRequest, _ ...context.Context) error {
+			run.completions = append(run.completions, req)
+			next()
+			return nil
+		},
+		func(context.Context) bool { return true }, func(error) {},
+	)
+	if status != stSucceeded || !ended || len(run.completions) != len(messages) {
+		t.Fatalf("session ended (%q, %v) after %d of %d turns", status, ended, len(run.completions), len(messages))
+	}
+	if got := run.userTexts(); !slices.Equal(got, messages) {
+		t.Fatalf("user events = %q, want the person's words alone %q", got, messages)
+	}
+	return run
+}
+
+// A moved session's claim starts a new OpenCode conversation whatever id it names, and only the first prompt of that
+// conversation carries the record of the old one.
+func TestOpenCodeSeededMove(t *testing.T) {
+	binDir, stateDir := t.TempDir(), t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run := runOpenCodeSeeded(t, map[string]string{"FAKE_STATE_DIR": stateDir}, "What was the code?", "Thanks")
+
+	runs := readFakeRunRecords(t, stateDir)
+	if len(runs) != 2 {
+		t.Fatalf("opencode runs = %d, want 2", len(runs))
+	}
+	first := runs[0]
+	if first.Session != "" || !hasArgValue(first.Args, "--title", "Moved") {
+		t.Fatalf("seeded claim did not start a new conversation: %v", first.Args)
+	}
+	for _, want := range []string{openCodeSeededFact, `"old-ws"`, "orbit/old", "<moved-session-record>"} {
+		if !strings.Contains(first.Prompt, want) {
+			t.Errorf("first prompt lacks %q:\n%s", want, first.Prompt)
+		}
+	}
+	if strings.Contains(first.Prompt, "Outside the handoff") || !strings.HasSuffix(first.Prompt, "\n\nWhat was the code?") {
+		t.Errorf("first prompt is not the record up to the claim, then the message:\n%s", first.Prompt)
+	}
+	opened := run.completions[0].RuntimeSessionID
+	if opened == "" || opened == "ses_old" || runs[1].Session != opened || runs[1].Prompt != "Thanks" {
+		t.Errorf("second turn = session %q prompt %q, want %q continued with the message alone", runs[1].Session, runs[1].Prompt, opened)
+	}
+	if got := run.handoffs(); !slices.Equal(got, []string{opened}) || run.job.SeedFromRecord != nil {
+		t.Errorf("handoffs = %v, seed = %+v, want one for %q and the seed spent", got, run.job.SeedFromRecord, opened)
+	}
+}
+
+// A first prompt OpenCode refused before working on it leaves the handoff to the next message, in another new
+// conversation. One whose model step began is in the conversation, so that conversation is kept even when it failed.
+func TestOpenCodeSeededMoveAfterAFailedPrompt(t *testing.T) {
+	dir := t.TempDir()
+	writeFakeBin(t, dir, providerOpenCode, `if [ "$1" = --version ]; then echo 1.19.6; exit 0; fi
+printf x >> "$CAPTURE/count"
+n=$(wc -c < "$CAPTURE/count" | tr -d ' ')
+printf '%s\n' "$@" > "$CAPTURE/args.$n"
+cat > "$CAPTURE/stdin.$n"
+step="{\"type\":\"step_start\",\"sessionID\":\"ses_$n\",\"part\":{}}"
+fail="{\"type\":\"error\",\"sessionID\":\"ses_$n\",\"error\":{\"name\":\"APIError\",\"data\":{\"message\":\"boom\"}}}"
+case $n in
+1) echo "$fail"; exit 1 ;;
+2) echo "$step"; echo "$fail"; exit 1 ;;
+*) echo "{\"type\":\"text\",\"sessionID\":\"ses_2\",\"part\":{\"text\":\"done\"}}" ;;
+esac`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run := runOpenCodeSeeded(t, map[string]string{"CAPTURE": dir}, "one", "two", "three")
+
+	for i, want := range []struct {
+		status  string
+		seeded  bool
+		session string // the conversation the turn resumed; none when it started a new one
+		after   string // the one it left the session on
+	}{
+		{stFailed, true, "", ""},
+		{stFailed, true, "", "ses_2"},
+		{stSucceeded, false, "ses_2", "ses_2"},
+	} {
+		args, _ := os.ReadFile(fmt.Sprintf("%s/args.%d", dir, i+1))
+		stdin, _ := os.ReadFile(fmt.Sprintf("%s/stdin.%d", dir, i+1))
+		done := run.completions[i]
+		if done.Status != want.status || done.RuntimeSessionID != want.after {
+			t.Errorf("turn %d completed (%q, %q), want (%q, %q)", i+1, done.Status, done.RuntimeSessionID, want.status, want.after)
+		}
+		if got := strings.Contains(string(stdin), openCodeSeededFact); got != want.seeded {
+			t.Errorf("turn %d carried the record = %v, want %v", i+1, got, want.seeded)
+		}
+		lines := strings.Split(string(args), "\n")
+		if want.session == "" && hasOption(lines, "--session") || want.session != "" && !hasArgValue(lines, "--session", want.session) {
+			t.Errorf("turn %d args = %q, want session %q", i+1, lines, want.session)
+		}
+	}
+	if got := run.handoffs(); !slices.Equal(got, []string{"ses_2"}) {
+		t.Errorf("handoffs = %v, want one for ses_2", got)
 	}
 }

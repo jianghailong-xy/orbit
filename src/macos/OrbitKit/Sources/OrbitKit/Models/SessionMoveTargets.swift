@@ -33,8 +33,10 @@ public struct SessionMoveFolder: Codable, Equatable, Hashable, Sendable, Identif
 public enum SessionMoveConversation: String, Codable, Sendable {
     /// The same runner carries it over to the new directory as it is.
     case continues
-    /// Another runner rebuilds it from Orbit's record, the earlier part summarized.
+    /// Another runner rebuilds Claude's own conversation from Orbit's record, the earlier part summarized when it is long.
     case rebuilt
+    /// The engine starts a new conversation, on either runner, and its first message carries Orbit's record.
+    case handedOver
 }
 
 /// Another of the owner's workspaces, as a place to move a session to (§5.2).
