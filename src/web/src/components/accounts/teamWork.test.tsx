@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { acme, button, clear, drawIn, ME, MEI, OWN, PEOPLE, press, settle, text } from '../../test/teamAccount';
+
+vi.mock('../../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api')>()),
+  api: vi.fn(),
+  tokenUserId: () => ME,
+}));
+const { api, ApiError } = await import('../../api');
+const { CardActionButton, CardActions } = await import('../CardAction');
+const { useListScope } = await import('../../lib/listScope');
+const { AnsweredBy, WhereLine, WorkAccessMenu } = await import('./WorkInCharge');
+const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
+const { AccountSwitcher } = await import('./AccountSwitcher');
+const { PushAsMeCard } = await import('./PushAsMe');
+
+const mei = { userId: MEI, admins: false, you: false };
+const work = { kind: 'task' as const, id: 't1', title: 'Billing page', visibility: 'TEAM' as const, requestedById: MEI, responsibleId: MEI };
+const written = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method);
+let ask = true;
+let refuse: Error | null = null;
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+  ask = true;
+  refuse = null;
+  vi.mocked(api).mockReset().mockImplementation((async (path: string, options?: { method?: string }) => {
+    if (options?.method) {
+      if (refuse) throw refuse;
+      if (path === '/account/push-as-me') ask = false;
+      return {};
+    }
+    if (path === '/account/members') return { members: PEOPLE, invites: [] };
+    if (path === '/account/push-as-me') return { answer: null, answeredAt: null, ask };
+    if (path === '/users/me') return { id: ME, name: 'Hailong', email: 'hailong@acme.test' };
+    throw new Error(`unexpected ${path}`);
+  }) as never);
+});
+afterEach(async () => {
+  await clear();
+  vi.unstubAllGlobals();
+});
+
+describe('the where-line on a card that creates work', () => {
+  const line = () => document.querySelector('.card-where')?.textContent;
+
+  it("says a team's account, who sees it, who it answers to and whose runner it uses", async () => {
+    await drawIn(acme(), [OWN, acme()], <WhereLine visibility="PRIVATE" decider={{ userId: ME, admins: false, you: true }} />);
+    expect(line()).toBe("AAcmeOnly you see it · answers to you · runs on Acme's runner");
+    expect(document.querySelector('.card-where .work-lock')).not.toBeNull();
+    await clear();
+    await drawIn(acme(), [OWN, acme()], <WhereLine visibility="TEAM" decider={mei} />);
+    expect(line()).toBe("AAcmeEveryone in Acme sees it · answers to Mei · runs on Acme's runner");
+  });
+
+  it('says Personal in the own account of somebody who is in a team too', async () => {
+    await drawIn(OWN, [OWN, acme()], <WhereLine />);
+    expect(line()).toBe('HPersonalOnly you see it · answers to you · runs on your runner');
+  });
+
+  it('is not there for somebody in no team', async () => {
+    await drawIn(OWN, [OWN], <WhereLine />);
+    expect(line()).toBeUndefined();
+  });
+});
+
+describe('a card that waits for somebody else', () => {
+  const card = (decider: typeof mei | { userId: string | null; admins: boolean; you: boolean } | undefined) => (
+    <AnsweredBy decider={decider} work={work}>
+      <CardActions><CardActionButton tone="primary" onClick={() => undefined}>Approve</CardActionButton></CardActions>
+    </AnsweredBy>
+  );
+  const off = () => button('Approve')!.matches(':disabled');
+
+  it('has its buttons off and says whose answer it waits for, for a member', async () => {
+    await drawIn(acme(), [OWN, acme()], card(mei));
+    expect(off()).toBe(true);
+    expect(text()).toContain('Answers to Mei. Only the person in charge decides.');
+    expect(button('Put someone else in charge…')).toBeUndefined();
+  });
+
+  it('has them off for an admin too, who puts somebody else in charge instead', async () => {
+    await drawIn(acme('ADMIN'), [OWN, acme('ADMIN')], card(mei));
+    expect(off()).toBe(true);
+    await press(button('Put someone else in charge…'));
+    expect(text()).toContain('"Billing page" answers to Mei now.');
+    await press(document.querySelector('#in-charge') ?? undefined);
+    const choices = [...document.querySelectorAll('[role="option"]')];
+    // Not whoever it is now, nor a viewer, who can be in charge of nothing.
+    expect(choices.map((each) => each.textContent)).toEqual(['Hailong (you)']);
+    await press(choices[0]);
+    await press(button('Put in charge'));
+    expect(written()).toEqual([['/account/work/task/t1/responsible', { method: 'PATCH', body: { userId: ME } }]]);
+  });
+
+  it('says why a hand-over was refused, and stays open', async () => {
+    refuse = new ApiError('part of a project', 409, 'WORK_PART_OF_OTHER_WORK');
+    await drawIn(acme('ADMIN'), [OWN, acme('ADMIN')], card(mei));
+    await press(button('Put someone else in charge…'));
+    await press(document.querySelector('#in-charge') ?? undefined);
+    await press(document.querySelector('[role="option"]') ?? undefined);
+    await press(button('Put in charge'));
+    expect(text()).toContain('This belongs to a task or project. Change it there.');
+  });
+
+  it('waits for an admin, or for nobody any more', async () => {
+    await drawIn(acme(), [OWN, acme()], card({ userId: null, admins: true, you: false }));
+    expect(text()).toContain('Answers to an admin.');
+    await clear();
+    await drawIn(acme(), [OWN, acme()], card({ userId: null, admins: false, you: false }));
+    expect(text()).toContain('Nobody is in charge of this any more.');
+  });
+
+  it("is the reader's to answer when it is theirs, and always in a personal account", async () => {
+    await drawIn(acme(), [OWN, acme()], card({ userId: ME, admins: false, you: true }));
+    expect(off()).toBe(false);
+    await clear();
+    await drawIn(OWN, [OWN], card(undefined));
+    expect(off()).toBe(false);
+    expect(text()).toBe('Approve');
+  });
+});
+
+describe('who sees a piece of work', () => {
+  const mine = { visibility: 'PRIVATE' as const, requestedById: ME, responsibleId: ME };
+
+  it('puts a lock on what only this person sees, and says who is in charge of what is shared', async () => {
+    await drawIn(acme(), [OWN, acme()], (
+      <>
+        <p id="private"><WorkLine work={mine} scope="mine" /></p>
+        <p id="asked"><WorkLine work={{ ...mine, requestedById: MEI }} scope="mine" /></p>
+        <p id="team"><WorkLine work={work} scope="team" /></p>
+        <p id="mark"><WorkMark work={mine} /></p>
+      </>
+    ));
+    const at = (id: string) => document.getElementById(id)!;
+    expect(at('private').textContent).toBe('Only you');
+    expect(at('private').querySelector('.work-lock')).not.toBeNull();
+    expect(at('asked').textContent).toBe('Only you and Mei');
+    expect(at('team').textContent).toBe('In charge: Mei');
+    expect(at('team').querySelector('.work-lock')).toBeNull();
+    expect(at('mark').querySelector('[aria-label="Only you"] .work-lock')).not.toBeNull();
+  });
+
+  it('says nothing in a personal account', async () => {
+    await drawIn(OWN, [OWN, acme()], <><WorkLine work={{}} scope="mine" /><WorkMark work={{}} /><WorkAccessMenu work={{ ...work, visibility: undefined }} /></>);
+    expect(text()).toBe('');
+  });
+
+  it('shares after saying what is shared and with how many, and takes it back the same way', async () => {
+    await drawIn(acme(), [OWN, acme()], <WorkAccessMenu work={{ ...work, ...mine }} />);
+    await press(button('Who sees this, and who is in charge'));
+    const items = () => [...document.querySelectorAll('[role="menuitem"]')];
+    expect(items().map((each) => each.textContent)).toEqual(['Share with Acme…', 'Put someone else in charge…']);
+    await press(items()[0]);
+    expect(text()).toContain('This task, “Billing page”');
+    expect(text()).toContain('3 members will see its sessions and comments');
+    expect(written()).toEqual([]);
+    await press(button('Share'));
+    expect(written()).toEqual([['/account/work/task/t1/visibility', { method: 'PATCH', body: { visibility: 'TEAM' } }]]);
+  });
+
+  it("offers a member nothing on somebody else's work, and an admin only the hand-over", async () => {
+    await drawIn(acme(), [OWN, acme()], <WorkAccessMenu work={work} />);
+    expect(button('Who sees this, and who is in charge')).toBeUndefined();
+    await clear();
+    await drawIn(acme('ADMIN'), [OWN, acme('ADMIN')], <WorkAccessMenu work={work} />);
+    await press(button('Who sees this, and who is in charge'));
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((each) => each.textContent)).toEqual(['Put someone else in charge…']);
+  });
+});
+
+describe('Mine | Team', () => {
+  function List() {
+    const [scope, setScope] = useListScope('tasks');
+    return <><MineTeam scope={scope} onChange={setScope} mine={2} team={7} /><p data-scope>{scope}</p></>;
+  }
+  const scope = () => document.querySelector('[data-scope]')?.textContent;
+
+  it('opens on Mine and shows Team when it is pressed', async () => {
+    await drawIn(acme(), [OWN, acme()], <List />);
+    expect(scope()).toBe('mine');
+    expect([...document.querySelectorAll('[role="radio"]')].map((each) => each.closest('label')?.textContent ?? each.textContent)).toEqual(['Mine2', 'Team7']);
+    await press([...document.querySelectorAll('[role="radio"]')][1]);
+    expect(scope()).toBe('team');
+  });
+
+  it('is not there in a personal account, whose list is one person’s', async () => {
+    await drawIn(OWN, [OWN, acme()], <List />);
+    expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(scope()).toBe('mine');
+  });
+});
+
+describe('pushing to GitHub under my name', () => {
+  it('is asked once, in the team it is about, and goes when it is answered', async () => {
+    await drawIn(acme(), [OWN, acme()], <PushAsMeCard />);
+    expect(text()).toContain('Let Acme push to GitHub under your name?');
+    await press(button('Don’t allow'));
+    await settle();
+    expect(written()).toEqual([['/account/push-as-me', { method: 'PUT', body: { answer: 'REFUSED' } }]]);
+    expect(text()).toBe('');
+  });
+
+  it('is not asked of a viewer, nor in a personal account', async () => {
+    await drawIn(acme('VIEWER'), [OWN, acme('VIEWER')], <PushAsMeCard />);
+    expect(text()).toBe('');
+    await clear();
+    await drawIn(OWN, [OWN, acme()], <PushAsMeCard />);
+    expect(text()).toBe('');
+    expect(vi.mocked(api)).not.toHaveBeenCalledWith('/account/push-as-me');
+  });
+});
+
+describe('the account row', () => {
+  it('keeps a viewer out of managing a team, and marks what waits in another account', async () => {
+    await drawIn(acme('VIEWER'), [{ ...OWN, waitingCount: 1 }, acme('VIEWER')], <AccountSwitcher />);
+    const row = document.querySelector<HTMLButtonElement>('.account-row')!;
+    expect(row.getAttribute('aria-label')).toBe('Account: Acme, team. Something is waiting on you in another account');
+    await press(row);
+    expect(text()).not.toContain('Manage Acme');
+  });
+});
