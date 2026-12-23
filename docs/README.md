@@ -137,9 +137,10 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
 - [Session Project-event trigger scope](session-event-trigger-scope.md) — why migration 0133 declares the
   Session event source over `status`/`deleted_at`/`merge_status` only, what that removes from a
   telemetry write's lock set, and how to upgrade, roll back and tell a missing signal from an absent one.
-- [Task dependency revision](task-dependency-revision.md) — why migration 0132 replaces the dispatch
-  boundary's `task.updated_at` touch with a per-Task revision row, what that takes out of an edge write's
-  lock set, and how the deferred commit-boundary check keeps a mixed-version rollout safe.
+- [Task dependency revision](task-dependency-revision.md) — HISTORY: why migration 0132 replaced the
+  dispatch boundary's `task.updated_at` touch with a per-Task revision row, what that took out of an edge
+  write's lock set, and the deferred commit-boundary check that still holds. Migration 2341 dropped the
+  revision, which nothing had read since the dispatch decision was deleted.
 - [Task completion criteria](task-completion-criteria.md) — the three peer completion facts and the exact
   cwd, environment, timeout, and PostgreSQL contract for executable acceptance.
 - [HUMAN_ONLY authority and credential trust](human-only-authority.md) — why the project-level

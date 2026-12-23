@@ -125,13 +125,13 @@ async function main(): Promise<void> {
         'the survivor was not holding the FOR UPDATE row-share lock on session',
       );
       // What the victim already holds when it blocks. `user` RowShareLock is
-      // TasksService.lockDependencyGraph; the project_event write lock is the outbox trigger
-      // that fired on the task insert — i.e. the victim really does have rows to lose.
+      // TasksService.lockDependencyGraph; the task and task_dependency write locks are A3 and A4
+      // — i.e. the victim really does have rows to lose.
       const victimHeld = locksOf(create.locks, 'task-create', true).map(
         (l) => `${l.relation ?? l.locktype}/${l.mode}`,
       );
       for (const held of ['\"user\"/RowShareLock', 'task/RowExclusiveLock',
-                          'task_dependency/RowExclusiveLock', 'project_event/RowExclusiveLock']) {
+                          'task_dependency/RowExclusiveLock']) {
         assert.ok(victimHeld.includes(held), `victim was not holding ${held}: ${victimHeld.join(', ')}`);
       }
 
@@ -144,12 +144,11 @@ async function main(): Promise<void> {
       assert.equal(survivor.runEvents, 1);
       assert.equal(survivor.telemetryLastTurnAt, ids.survivorTurnAt.toISOString());
 
-      // 4. The victim rolled back whole — no partial Task, dependency or project_event.
+      // 4. The victim rolled back whole — no partial Task or dependency.
       const rollback = await inspectVictimRollback(admin, ids);
       assert.deepEqual(rollback, {
         tasks: 0,
         dependencies: 0,
-        projectEvents: 0,
         prerequisiteTouched: false,
       });
 

@@ -72,6 +72,7 @@ const RESERVATION_HOLD = '10 minutes';
  *     holds none), and those reserved for a session still being made (for RESERVATION_HOLD);
  *   - a day: the rows made since midnight UTC whose session exists or is still being made.
  *
+ * A session counts once, by its first row: the bot's own messages in its chat have rows too (feishu-bot-message.ts).
  * One person's rows are checked first, then everyone's. Direct messages and groups count together. A reservation of
  * this very request (the same event handled again) passes as it is and counts once.
  */
@@ -96,7 +97,7 @@ export async function reserveOpenSlot(
   if (mine) return { ok: true };
   const [held] = await tx.$queryRaw<Array<{ perRun: number; perDay: number; allRun: number; allDay: number }>>`
     WITH counted AS (
-      SELECT t."open_access_open_id" = ${openId} AS "theirs",
+      SELECT DISTINCT ON (t."session_id") t."open_access_open_id" = ${openId} AS "theirs",
              ((s."id" IS NULL AND t."created_at" > now() - ${RESERVATION_HOLD}::interval)
                OR (${sessionTurnStateSql('s')} IN ('QUEUED', 'IN_FLIGHT') AND s."deleted_at" IS NULL)) AS "running",
              (t."created_at" >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
@@ -104,6 +105,7 @@ export async function reserveOpenSlot(
       FROM "feishu_thread" t
       LEFT JOIN "session" s ON s."id" = t."session_id" AND s."owner_id" = t."owner_id"
       WHERE t."app_id" = ${appId} AND t."owner_id" = ${ownerId}::uuid AND t."open_access_open_id" IS NOT NULL
+      ORDER BY t."session_id", t."created_at", t."id"
     )
     SELECT count(*) FILTER (WHERE "theirs" AND "running")::int AS "perRun",
            count(*) FILTER (WHERE "theirs" AND "today")::int AS "perDay",

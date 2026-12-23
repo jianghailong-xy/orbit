@@ -1468,6 +1468,7 @@
   "feishuScopeSendAsBot": "以应用身份发送消息",
   "feishuScopeP2pMsg": "读取用户发给机器人的私聊消息",
   "feishuScopeGroupAtMsg": "读取群聊中 @机器人的消息",
+  "feishuScopeMessageRead": "下载用户发送给机器人的图片和文件",
   "feishuScopeChatRead": "读取群组信息",
   "feishuScopeUserBase": "读取用户基本信息以显示姓名",
   "feishuScopeAppSelfManage": "在机器人回复前检查用户是否在应用可用范围内",

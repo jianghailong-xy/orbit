@@ -1468,6 +1468,7 @@
   "feishuScopeSendAsBot": "Send messages as the app",
   "feishuScopeP2pMsg": "Read the direct messages people send the bot",
   "feishuScopeGroupAtMsg": "Read group messages that @mention the bot",
+  "feishuScopeMessageRead": "Download the images and files people send the bot",
   "feishuScopeChatRead": "Read group information",
   "feishuScopeUserBase": "Read people's basic information, to show their names",
   "feishuScopeAppSelfManage": "Check that a person is in the app's availability before the bot answers them",

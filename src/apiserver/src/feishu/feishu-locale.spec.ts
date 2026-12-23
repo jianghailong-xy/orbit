@@ -129,7 +129,7 @@ test('Feishu direct, connect-group, reply cards, and non-card replies localize c
   const dmReply = renderSessionReply('Hello', 'https://orbit.example/s/1', false, 'zh-Hans');
   assert.ok(JSON.stringify(dmReply).includes('在 Orbit 中打开'));
 
-  assert.equal(feishuDirectReplies('zh-Hans').nonText, '目前仅支持文本消息。');
+  assert.equal(feishuDirectReplies('zh-Hans').nonText, '暂不支持此类消息。请发送文本、图片、文件、音频或视频。');
   assert.equal(feishuOwnerReplies('zh-Hans').connected, '你已绑定为此 Orbit 机器人的所有者。');
   assert.equal(feishuCardReplies('zh-Hans').allowed, '已允许。');
   assert.equal(startedByLine(null, 'direct-message', 'zh-Hans'), '由 一位飞书用户 在私聊中发起');

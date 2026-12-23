@@ -7,6 +7,8 @@ summary: 用你自己的飞书或 Lark 应用作为 Orbit 的机器人，用于�
 
 你的提醒，例如审批和已完成的会话，会通过机器人的私信送达。在你已连接的群里，@机器人 给它派工作。
 
+除了文字，你还可以给机器人发图片、文件、语音和视频，每个不超过 25 MB。在群里，请把图片和 @机器人 放在同一条消息里。
+
 ## 开始之前
 
 飞书机器人默认开启。如果 [Settings → Feishu](orbit:/settings/integrations/feishu) 显示 "An administrator has turned off Feishu bots on this Orbit server."，请让管理员打开 **Admin → Integrations → Allow accounts to connect Feishu bots**。
@@ -28,6 +30,10 @@ summary: 用你自己的飞书或 Lark 应用作为 Orbit 的机器人，用于�
 ## 群
 
 把机器人加入群。它会回复一张卡片；打开卡片即可在 Orbit 中连接该群。已连接的群列在 **Groups** 下。
+
+## 如果机器人说它无权下载文件
+
+在机器人支持图片和文件之前设置的应用缺少一项权限。在开发者控制台添加 `im:message:readonly` 并发布新版本，然后重新发送文件。
 
 ## 移除
 

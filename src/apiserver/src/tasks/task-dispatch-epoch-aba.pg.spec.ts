@@ -40,7 +40,8 @@ import { completeHumanTaskForPgTest } from './task-completion-test-helper';
  *     it hands back the FIRST run's Session and still never runs.
  *   * A prerequisite going DONE -> reopened -> DONE, or the task itself going DONE -> reopened, is a
  *     legitimate second READY transition under an UNCHANGED edge set — which is precisely what
- *     0132's revision cannot see.
+ *     0132's edge revision could not see (HISTORY: 2341 dropped that revision; the tests below
+ *     read the unchanged edge set itself).
  *
  * So the name carries `task_dispatch_epoch` (0137, advanced in one canonical batch since 0154): a
  * counter that only goes up, advanced once per statement that creates a moment at which an
@@ -168,12 +169,17 @@ async function epochOf(db: PrismaClient, taskId: string): Promise<bigint> {
   return row.epoch;
 }
 
-/** 0132's prerequisite revision, read so a test can prove what it CANNOT see. */
-async function revisionOf(db: PrismaClient, taskId: string): Promise<bigint> {
-  const [row] = await db.$queryRaw<Array<{ revision: bigint }>>`
-    SELECT "revision" FROM "task_dependency_revision" WHERE "task_id" = ${taskId}::uuid`;
-  assert.ok(row, `task ${taskId} has no dependency revision row`);
-  return row.revision;
+/**
+ * The task's edge set as stored, row versions included: what a name keyed on the edge set (H2F's
+ * `dep:<task>:<edge_revision>`) could see. Equal before and after means not one edge was added,
+ * moved, removed or rewritten.
+ */
+async function edgeSetOf(db: PrismaClient, taskId: string): Promise<string> {
+  const rows = await db.$queryRaw<Array<{ id: string; prerequisite: string; version: string }>>`
+    SELECT "id"::text AS "id", "depends_on_task_id"::text AS "prerequisite", xmin::text AS "version"
+      FROM "task_dependency" WHERE "task_id" = ${taskId}::uuid ORDER BY "id"`;
+  assert.ok(rows.length > 0, `task ${taskId} has no dependency edge`);
+  return JSON.stringify(rows);
 }
 
 interface ReceiptRow {
@@ -389,7 +395,7 @@ test('a prerequisite DONE -> reopen -> DONE is two READY moments under one uncha
       await s.db.taskDependency.create({
         data: { taskId: ids.taskId, dependsOnTaskId: prerequisite },
       });
-      const edgeRevision = await revisionOf(s.db, ids.taskId);
+      const edges = await edgeSetOf(s.db, ids.taskId);
 
       await setStatus(s.db, prerequisite, TaskStatus.DONE);
       const firstReady = await epochOf(s.db, ids.taskId);
@@ -409,14 +415,14 @@ test('a prerequisite DONE -> reopen -> DONE is two READY moments under one uncha
       await setStatus(s.db, prerequisite, TaskStatus.DONE);
       const secondReady = await epochOf(s.db, ids.taskId);
 
-      // WHAT 0132 CANNOT SEE, stated as the assertion the whole re-keying rests on: not one edge
-      // was added, moved or removed, so the revision is exactly where it was — and the second READY
-      // transition is every bit as legitimate as the first.
-      assert.equal(await revisionOf(s.db, ids.taskId), edgeRevision,
-        'the edge set is unchanged, which is why the revision could not name this moment');
+      // WHAT AN EDGE-KEYED NAME CANNOT SEE, stated as the assertion the whole re-keying rests on:
+      // not one edge was added, moved or removed, so the edge set is exactly where it was — and the
+      // second READY transition is every bit as legitimate as the first.
+      assert.equal(await edgeSetOf(s.db, ids.taskId), edges,
+        'the edge set is unchanged, which is why a name keyed on it could not name this moment');
       assert.ok(secondReady > firstReady, `${secondReady} > ${firstReady}`);
       assert.notEqual(
-        TASK_RUN_TRIGGER.dependency(ids.taskId, edgeRevision),
+        TASK_RUN_TRIGGER.dependency(ids.taskId, firstReady),
         TASK_RUN_TRIGGER.dependency(ids.taskId, secondReady),
       );
 
@@ -451,7 +457,7 @@ test('the task itself DONE -> reopen is a new moment, under the same unchanged e
       await s.db.taskDependency.create({
         data: { taskId: ids.taskId, dependsOnTaskId: prerequisite },
       });
-      const edgeRevision = await revisionOf(s.db, ids.taskId);
+      const edges = await edgeSetOf(s.db, ids.taskId);
       const ready = await epochOf(s.db, ids.taskId);
 
       const first = await s.tasks.execute(
@@ -467,7 +473,7 @@ test('the task itself DONE -> reopen is a new moment, under the same unchanged e
       await setStatus(s.db, ids.taskId, TaskStatus.OPEN);
       const reopened = await epochOf(s.db, ids.taskId);
 
-      assert.equal(await revisionOf(s.db, ids.taskId), edgeRevision);
+      assert.equal(await edgeSetOf(s.db, ids.taskId), edges);
       assert.ok(reopened > ready, `${reopened} > ${ready}`);
 
       const second = await s.tasks.execute(

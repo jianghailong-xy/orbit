@@ -240,7 +240,7 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
 
   /**
    * What the bot sent to the open platform because of one event, comparable across events: the messaging and contact
-   * requests in order, each with the event's own message id and the de-duplication key left out, and a card's ticket
+   * requests in order, each with the event's own message id and event id and the de-duplication key left out, and a card's ticket
    * link (one per event, §8.1) reduced to its shape.
    */
   const sentSince = (before: number, messageId: string): Json[] =>
@@ -248,7 +248,8 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
       const body = { ...((r.body as Json | null) ?? {}) };
       delete body.uuid;
       if (typeof body.content === 'string') {
-        body.content = JSON.parse(body.content.replace(/ticket=[^"&\\]+/g, 'ticket=<ticket>'));
+        // The workspace picker's buttons name the event they answer (`om_<event id>` is its message, `push`).
+        body.content = JSON.parse(body.content.replace(/ticket=[^"&\\]+/g, 'ticket=<ticket>').split(`"${messageId.slice('om_'.length)}"`).join('"<event>"'));
       }
       return { method: r.method, path: r.path.split(messageId).join('<message>'), body };
     });
@@ -389,6 +390,16 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
     assert.deepEqual(named.answer, { toast: { type: 'error', content: 'That workspace is no longer in Orbit. Send a new message to choose another.' } });
     await sameAsNothing(named, nothing, bBefore);
     assert.equal((await db.feishuApp.findUniqueOrThrow({ where: { appId: APP_A.appId } })).defaultWorkspaceId, null);
+
+    // A's own workspace, but the message named is one B's app received: it is not put back in B's inbox.
+    const bEvent = await db.feishuInboundEvent.create({
+      data: { appId: APP_B.appId, eventId: `ev-b-kept-${RUN}`, eventType: 'im.message.receive_v1', payload: {}, receivedBy: 'spec', processedAt: new Date(), attempts: 1 },
+    });
+    const crossed = await click(APP_A, A_OWNER, `om_picker_${RUN}`, { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: A.workspaceId, eventId: bEvent.eventId });
+    assert.ok(JSON.stringify(crossed.answer).includes('Send your message again'), 'answered as a message no longer kept');
+    assert.deepEqual(await db.feishuInboundEvent.findUniqueOrThrow({ where: { id: bEvent.id } }), bEvent, "B's event is as it was");
+    await db.feishuInboundEvent.delete({ where: { id: bEvent.id } });
+    await db.feishuApp.update({ where: { appId: APP_A.appId }, data: { defaultWorkspaceId: null } });
   });
 
   await t.test('[isolation:settings-default-workspace] the settings page refuses B\'s workspace as A\'s default, as an unknown one', async () => {

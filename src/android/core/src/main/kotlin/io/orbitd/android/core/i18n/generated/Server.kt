@@ -347,6 +347,7 @@ object Server {
     const val feishuPickerBody = "server.feishuPickerBody"
     const val feishuPickerChosenTitle = "server.feishuPickerChosenTitle"
     const val feishuPickerChosenBody = "server.feishuPickerChosenBody"
+    const val feishuPickerStartingBody = "server.feishuPickerStartingBody"
     const val feishuStatusEmptyTitle = "server.feishuStatusEmptyTitle"
     const val feishuStatusEmptyBody = "server.feishuStatusEmptyBody"
     const val feishuStatusWaitingTitle = "server.feishuStatusWaitingTitle"
@@ -806,6 +807,7 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuPickerBody"] = listOf(Node.Text("New messages here start a session in your default workspace. Choose one, then send your message again."))
     m["server.feishuPickerChosenTitle"] = listOf(Node.Text("Default workspace set"))
     m["server.feishuPickerChosenBody"] = listOf(Node.Text("New messages here start a session in "), Node.Arg("name"), Node.Text(". Send your message again to start one."))
+    m["server.feishuPickerStartingBody"] = listOf(Node.Text("New messages here start a session in "), Node.Arg("name"), Node.Text(". Starting one for your message now."))
     m["server.feishuStatusEmptyTitle"] = listOf(Node.Text("Nothing is waiting on you"))
     m["server.feishuStatusEmptyBody"] = listOf(Node.Text("Nothing in Orbit is waiting on you right now."))
     m["server.feishuStatusWaitingTitle"] = listOf(Node.Text("Waiting on you · "), Node.Arg("count"))
@@ -843,8 +845,8 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOwnerStranger"] = listOf(Node.Text("This bot only takes direct messages from its owner."))
     m["server.feishuOwnerNoOwner"] = listOf(Node.Text("This bot isn't set up yet."))
     m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("Only the owner of this bot can answer this card."))
-    m["server.feishuDirectNonText"] = listOf(Node.Text("Only text messages are supported for now."))
-    m["server.feishuDirectHelp"] = listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message."))
+    m["server.feishuDirectNonText"] = listOf(Node.Text("This kind of message isn't supported. Send text, images, files, audio or video."))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message."))
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply."))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again."))
     m["server.feishuDirectStarted"] = listOf(Node.Text("Started · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace"))
@@ -862,10 +864,10 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes.")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC.")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
-    m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
 }
 
 private fun putServerEn4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("Only the owner of this bot can connect this group."))
     m["server.feishuGroupExternal"] = listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations."))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission."))
@@ -915,7 +917,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskNoModel"] = listOf(Node.Text("No model was used."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(447) {
+internal val serverEn: Map<String, List<Node>> = buildMap(448) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1276,6 +1278,7 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuPickerBody"] = listOf(Node.Text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。"))
     m["server.feishuPickerChosenTitle"] = listOf(Node.Text("已设置默认工作区"))
     m["server.feishuPickerChosenBody"] = listOf(Node.Text("在此发送新消息将在 "), Node.Arg("name"), Node.Text(" 中开启会话。重新发送消息即可开始。"))
+    m["server.feishuPickerStartingBody"] = listOf(Node.Text("在此发送新消息将在 "), Node.Arg("name"), Node.Text(" 中开启会话。正在为你的消息开启会话。"))
     m["server.feishuStatusEmptyTitle"] = listOf(Node.Text("暂无待办事项"))
     m["server.feishuStatusEmptyBody"] = listOf(Node.Text("Orbit 中目前没有等待你处理的事项。"))
     m["server.feishuStatusWaitingTitle"] = listOf(Node.Text("等待你处理 · "), Node.Arg("count"))
@@ -1313,8 +1316,8 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOwnerStranger"] = listOf(Node.Text("此机器人仅接收所有者的私聊消息。"))
     m["server.feishuOwnerNoOwner"] = listOf(Node.Text("此机器人尚未完成设置。"))
     m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("只有此机器人的所有者才能操作此卡片。"))
-    m["server.feishuDirectNonText"] = listOf(Node.Text("目前仅支持文本消息。"))
-    m["server.feishuDirectHelp"] = listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。"))
+    m["server.feishuDirectNonText"] = listOf(Node.Text("暂不支持此类消息。请发送文本、图片、文件、音频或视频。"))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。"))
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。"))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。"))
     m["server.feishuDirectStarted"] = listOf(Node.Text("已启动 · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace"))
@@ -1332,10 +1335,10 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
-    m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
 }
 
 private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("只有此机器人的所有者才能连接此群聊。"))
     m["server.feishuGroupExternal"] = listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。"))
@@ -1385,7 +1388,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskNoModel"] = listOf(Node.Text("未使用任何模型。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(447) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(448) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

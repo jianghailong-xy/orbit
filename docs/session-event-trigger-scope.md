@@ -1,5 +1,9 @@
 # Narrowing the Session Project-event trigger (migration 0133)
 
+> **HISTORY, until 0164.** `0164_drop_project_event_outbox` dropped both triggers, their function and
+> `project_event`. What follows records 0133 as it was; none of its commands or queries apply to a database
+> past 0164.
+
 `project_session_event_source` turns a Session's lifecycle into a `project_event` signal. Since
 migration 0117 it has been installed as `AFTER INSERT OR UPDATE OR DELETE ON "session"`, so every
 UPDATE of a `session` row ran it — and the first thing it did, before looking at a single column,
@@ -59,6 +63,9 @@ planner and the lock manager can both see. `project_event_notify_pending` (0116)
 same way for the same reason.
 
 ## Verifying it
+
+Until 0164 it was verified with the following. The `session-scope` target and the spec named below have since
+been removed.
 
 ```
 scripts/deadlock-barrier.sh session-scope     # this migration's regression alone

@@ -70,6 +70,10 @@ export const FEISHU_INFRASTRUCTURE = [
   'FeishuDirectService',
   'FeishuGroupService',
   'FeishuCardActions',
+  // A message's files, kept as attachments of the app's account (feishu-attachments.ts): the input of the create or
+  // createTurn the message becomes, never an action of their own.
+  'FeishuAttachments',
+  'FilesService',
   // The alert cards' own machinery (push/feishu-transport.ts): a click draws the card it was made on (§7.4).
   'FeishuTransport',
   'ControlPlaneLeader',
@@ -114,7 +118,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn'],
-    scope: 'root_id / parent_id: a feishu_thread or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
+    scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
   },
   {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],
@@ -126,7 +130,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-workspace-pick', route: 'CARD_ACTION', handler: 'feishu-direct.service.ts#handleCardAction', calls: [],
-    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone.',
+    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId, put back in the inbox and routed afresh.',
   },
   {
     key: 'card-approval', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',
