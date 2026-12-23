@@ -115,6 +115,7 @@ TestAStopKillsARunningShellCommand | shells/process | Unix-only file: Stop of a 
 TestAStopLeavesAnAcceptanceCommandToFinish | shells/process | Unix-only file: an acceptance command written in POSIX shell (touch, sleep), on the Stop harness with its Claude and Codex fakes [shell_turn_stop_test.go]
 TestAStopOverTheRunnerLinkKillsARunningShellCommand | shells/process | Unix-only file: Stop over the runner link of a `!` command, a POSIX shell and its child checked with kill(pid, 0) [shell_turn_stop_test.go]
 TestAStoredThinkingBlockSaysHowLongItTook | engines | Unix-only file: thinking clock through the scripted fake engine [thinking_clock_session_test.go]
+TestAnAcceptanceCommandPrintingMoreThanTheLinkCarriesIsSettled | shells/process | Unix-only file: an acceptance command written in POSIX shell (head, tr, /dev/zero) [turn_complete_shell_output_unix_test.go]
 TestAnEndedChatSessionDropsItsEmptyBranch | engines | Unix-only file: session through the scripted engine and the runner-stop control plane [chat_branch_session_test.go]
 TestAnIdleAntigravitySessionSwitchedAwayReleasesItsAccount | engines | Linux-only file: Antigravity account slots with the recorded Linux agy probe [antigravity_account_slot_linux_test.go]
 TestAnMCPConsentFromANewCodexProcessIsANewCard | engines | Unix-only file: Codex MCP consent with a shell fake and /dev/null [codex_mcp_consent_test.go]
