@@ -67,8 +67,9 @@ class ProjectsBriefDeviceTest {
     @Volatile private var acceptRefused = true
     @Volatile private var accepted = false
     private fun severalItems(): String {
+        var waiting = 3.0 // the first of them the longest, so the Brief leads with question 1
         fun item(id: String, kind: String, title: String, reason: String = "DEFAULT", actions: String = "\"REVIEW\"", extra: String = "") =
-            """{"itemId":"$id","kind":"$kind","title":"$title","detailLine":"","assignee":"OWNER","assigneeReason":"$reason","waitingSince":"${ago(2.0)}",
+            """{"itemId":"$id","kind":"$kind","title":"$title","detailLine":"","assignee":"OWNER","assigneeReason":"$reason","waitingSince":"${ago(waiting.also { waiting -= 0.1 })}",
                 "actions":[$actions]$extra}"""
         return (listOfNotNull(
             *(1..4).map { item("q$it", "COORDINATOR_QUESTION", "Sample question $it", actions = "\"ANSWER\"",
