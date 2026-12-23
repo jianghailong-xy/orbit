@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
+import { CALLER_SESSION_HEADER, sessionHosted } from '../auth/agent-viewer';
 import { accountDisabled } from '../auth/disabled-accounts';
 import { sha256 } from '../common/crypto.util';
 import { MACHINE_PROTOCOL } from '../common/machine-protocol';
@@ -21,6 +23,7 @@ import {
 } from '../drive/drive-mount-credential';
 import { authorizeManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { PrismaService } from '../prisma/prisma.service';
+import { RUNNER_NOT_ADDED } from '../runners/added-runner';
 import {
   assertAfterSeqStored,
   parseRunnerLinkGatewayId,
@@ -50,6 +53,31 @@ export const RUNNER_OWNER_STATE = { owner: { select: { user: { select: { disable
 export function admitRunner({ owner, ...runner }: Runner & { owner: { user: { disabledAt: Date | null } | null } }): Runner {
   if (owner.user?.disabledAt) throw accountDisabled();
   return runner;
+}
+
+/**
+ * The runner as an agent's call acts on it (docs/team-design.md §6.1): in the account of the session it is made from. On a
+ * member's own runner that is the team the session is of, never the member's own account, which this runner is also of.
+ * What was running there when the runner was taken back finishes with its tools, unless its person has left the team. The
+ * daemon's protocol acts in no account: it is about the rows it names.
+ */
+export async function actingRunner(prisma: PrismaService, runner: Runner, context: ExecutionContext): Promise<Runner> {
+  const { headers } = context.switchToHttp().getRequest<{ headers: Record<string, unknown> }>();
+  const hosted = sessionHosted(runner.id, headers['x-orbit-session-id'] ?? headers[CALLER_SESSION_HEADER]);
+  if (!hosted || Reflect.getMetadata(MACHINE_PROTOCOL, context.getClass()) === true) return runner;
+  const session = await prisma.session.findFirst({ where: hosted, select: { ownerId: true, turnState: true } });
+  if (!session || session.ownerId === runner.ownerId) return runner;
+  const person = await prisma.accountMember.findFirst({
+    where: { accountId: session.ownerId, userId: runner.ownerId, removedAt: null },
+    select: { addedRunners: { where: { runnerId: runner.id }, select: { runnerId: true } } },
+  });
+  if (!person || (person.addedRunners.length === 0 && session.turnState !== 'IN_FLIGHT')) {
+    throw new ForbiddenException({
+      code: RUNNER_NOT_ADDED,
+      message: "This runner is not added to the session's team any more, so nothing on it reads or changes the team's work.",
+    });
+  }
+  return { ...runner, ownerId: session.ownerId };
 }
 
 /** The metadata AdmitsLinkCallItself sets. */
@@ -136,7 +164,7 @@ export class RunnerAuthGuard implements CanActivate {
     // (managed-runner-instance.ts); a self-managed runner is not asked.
     const admitted = admitRunner(runner);
     req.managedRunnerInstance = await authorizeManagedRunnerInstance(this.prisma, admitted.id, req.headers);
-    req.runner = admitted;
+    req.runner = await actingRunner(this.prisma, admitted, context);
     return true;
   }
 

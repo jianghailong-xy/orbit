@@ -57,6 +57,9 @@ function stubPrisma(options: { updated: number; after: Record<string, unknown> }
     runner: { findFirst: async () => ({ ...RUNNER, owner: { user: { disabledAt: null } } }) },
     managedRunner: { findUnique: async () => null },
     session: {
+      findUnique: async ({ where }: { where: { id: string } }) => ({
+        id: where.id, ownerId: RUNNER.ownerId, assignedRunnerId: where.id === SESSION ? RUNNER.id : 'another-runner',
+      }),
       findFirst: async ({ where }: { where: Record<string, unknown> }) =>
         where.id === SESSION && where.assignedRunnerId === RUNNER.id
           ? { sourceState: 'SELECTED', sourceBaseSha: null }

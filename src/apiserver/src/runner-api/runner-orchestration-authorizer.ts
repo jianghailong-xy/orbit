@@ -77,12 +77,12 @@ export class RunnerOrchestrationAuthorizer {
     );
   }
 
-  /** Reissue only while the authenticated runner still owns an eligible live session. */
+  /** Reissue only while the authenticated runner still runs an eligible live session. */
   async reissue(
     runner: Pick<Runner, 'id' | 'ownerId'>,
     sessionId: string,
   ): Promise<string> {
-    await this.assertLiveOrchestrationSession(runner, sessionId);
+    await this.assertLiveOrchestrationSession({ id: runner.id }, sessionId);
     return this.issue(runner.id, sessionId);
   }
 
@@ -131,7 +131,7 @@ export class RunnerOrchestrationAuthorizer {
   }
 
   private async assertLiveOrchestrationSession(
-    runner: Pick<Runner, 'id' | 'ownerId'>,
+    runner: { id: string; ownerId?: string },
     sessionId: string,
   ): Promise<string> {
     const session = await this.prisma.session.findFirst({

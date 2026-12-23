@@ -79,6 +79,8 @@ const prisma: Record<string, unknown> = {
   managedRunner: { findUnique: async () => null },
   session: {
     findFirst: async ({ where, select, include }: { where: Record<string, unknown>; select?: Record<string, unknown>; include?: unknown }) => {
+      // The guard's read of the account the caller acts in.
+      if (select?.turnState) return { ownerId: RUNNER.ownerId, turnState: 'IN_FLIGHT' };
       // The authorizer's live-caller read.
       if (where.assignedRunnerId) return world.callerLive ? { id: where.id, owner: { user: { preferences: prefs() } } } : null;
       // The engine-row guard in front of a merge.

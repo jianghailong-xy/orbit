@@ -8,7 +8,7 @@ import {
 import { sha256 } from '../common/crypto.util';
 import { authorizeManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { PrismaService } from '../prisma/prisma.service';
-import { RUNNER_OWNER_STATE, admitRunner } from './runner-auth.guard';
+import { RUNNER_OWNER_STATE, actingRunner, admitRunner } from './runner-auth.guard';
 import { ServiceTokenAuthorizer, ServiceTokenGrant } from './service-token.authorizer';
 
 /**
@@ -42,7 +42,7 @@ export class RunnerSessionAuthGuard implements CanActivate {
       // runner's machine credential is bound to its authorized instance.
       const admitted = admitRunner(runner);
       req.managedRunnerInstance = await authorizeManagedRunnerInstance(this.prisma, admitted.id, req.headers);
-      req.runner = admitted;
+      req.runner = await actingRunner(this.prisma, admitted, context);
       return true;
     }
 
