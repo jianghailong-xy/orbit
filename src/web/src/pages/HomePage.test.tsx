@@ -161,6 +161,64 @@ describe('HomePage hero interactive demo', () => {
     expect(container.textContent).toContain('Confirmed done');
   });
 
+  describe('work from anywhere', () => {
+    const device = (name: 'desktop' | 'handset') => container.querySelector<HTMLElement>(`#anywhere .home-${name}`)!;
+    const press = (name: 'desktop' | 'handset', label: string) => {
+      const button = [...device(name).querySelectorAll('button')].find((b) => b.textContent === label);
+      expect(button, `${label} on ${name}`).toBeTruthy();
+      act(() => button!.click());
+    };
+
+    it('settles a merge from the phone on the computer too, delivers the queued message, and resets', () => {
+      renderHome();
+      press('handset', 'Merge to main');
+
+      for (const name of ['desktop', 'handset'] as const) {
+        expect(device(name).querySelector('.home-card--done')?.textContent).toContain('Landed');
+        expect(device(name).querySelector('.home-demo-entry')?.textContent).toContain('cap webhook retry backoff');
+      }
+      expect(device('desktop').textContent).toContain('All clear');
+      expect(device('handset').textContent).not.toContain('Queued for next turn');
+
+      press('desktop', 'Reset');
+      for (const name of ['desktop', 'handset'] as const) {
+        expect(device(name).textContent).toContain('Ready to land');
+        expect(device(name).querySelector('.home-demo-entry')).toBeNull();
+      }
+      expect(device('handset').textContent).toContain('Queued for next turn');
+    });
+
+    it('opens the diff only on the device that asked for it', () => {
+      renderHome();
+      press('handset', 'Inspect diff');
+      expect(device('handset').querySelector('.home-mdiff')).not.toBeNull();
+      expect(device('desktop').querySelector('.home-mdiff')).toBeNull();
+      press('handset', 'Hide diff');
+      expect(device('handset').querySelector('.home-mdiff')).toBeNull();
+    });
+
+    it('steers the queued message once, and a later merge does not deliver it again', () => {
+      renderHome();
+      press('handset', 'Steer');
+      expect(device('handset').textContent).not.toContain('Queued for next turn');
+      expect(device('desktop').textContent).toContain('Steered into the running turn');
+      press('desktop', 'Merge to main');
+      expect(device('handset').querySelectorAll('.home-demo-entry')).toHaveLength(1);
+    });
+
+    it('shows a message sent from the phone on both screens', () => {
+      renderHome();
+      const input = device('handset').querySelector<HTMLInputElement>('input')!;
+      act(() => setInputValue(input, 'Hold the docs task'));
+      act(() => {
+        input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(input.value).toBe('');
+      expect(device('handset').textContent).toContain('Hold the docs task');
+      expect(device('desktop').textContent).toContain('Hold the docs task');
+    });
+  });
+
   it('prerenders static homepage markup cleanly for SSR', () => {
     const { bodyHtml } = renderHomeDocument('0.1.0-test');
     expect(bodyHtml).toContain('role="radiogroup"');
