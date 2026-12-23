@@ -9,6 +9,7 @@ import {
   WIKI_DEFAULT_SPACE_SETTINGS,
   WIKI_KINDS,
   WIKI_LIMITS,
+  WIKI_PRIVATE_SOURCE_NOTICE,
   WIKI_MACHINE_TRUST,
   WIKI_MAINTAIN_JOB,
   WIKI_REJECT_REASONS,
@@ -76,7 +77,7 @@ import {
 } from '@orbit/shared';
 import { refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import { seenAmong } from '../auth/work-places';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { privateSessions, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
@@ -1527,6 +1528,13 @@ export class WikiService {
     if (!(await requestWikiSpacePurge(this.prisma, ownerId, spaceId))) throw new NotFoundException('no such wiki in Trash');
     this.realtime?.publishWikiChanged(ownerId, spaceId);
     return { spaceId };
+  }
+
+  /** What the answer to a session's proposal adds: that an entry it makes leaves the session for the whole team
+   *  (docs/team-design.md §6.3). Nothing in a personal account, or from a session the team already sees. */
+  async proposalNotice(ownerId: string, sessionId: string | null | undefined): Promise<{ notice?: string }> {
+    const hidden = await privateSessions(this.prisma, ownerId, sessionId ? [sessionId] : []);
+    return hidden.size > 0 ? { notice: WIKI_PRIVATE_SOURCE_NOTICE } : {};
   }
 
   /** The owner's wikis in Trash, the newest move first (contract `space.trash.list`). */
@@ -6958,7 +6966,11 @@ export class WikiService {
       ? []
       : await this.prisma.wikiEntry.findMany({ where: { ownerId, id: { in: named } }, select: { id: true, title: true } });
     const titles = new Map(entries.map((entry) => [entry.id, entry.title]));
-    return rows.map((row) => changesetView(row, titles));
+    const hidden = await privateSessions(this.prisma, ownerId, rows.flatMap((row) => (row.sessionId ? [row.sessionId] : [])));
+    return rows.map((row) => ({
+      ...changesetView(row, titles),
+      ...(row.sessionId && hidden.has(row.sessionId) ? { notice: WIKI_PRIVATE_SOURCE_NOTICE } : {}),
+    }));
   }
 
   // ── The three reads the pages ask for (contract `agentSurface.doors.user.routes`) ─────────────

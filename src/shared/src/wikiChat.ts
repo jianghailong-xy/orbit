@@ -803,6 +803,8 @@ export interface WikiChatProposeAnswer {
   ops: WikiChatDraftOpOutcome[];
   similar: WikiSimilar[];
   rewrites: WikiChatDraftSectionView[];
+  /** WIKI_PRIVATE_SOURCE_NOTICE, when the chat is private in a team. */
+  notice?: string;
 }
 
 /** What wiki_draft answers (contract `agentSurface.chat.draft.returns`). */

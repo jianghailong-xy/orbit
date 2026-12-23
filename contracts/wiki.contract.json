@@ -3128,7 +3128,7 @@
         "readOnly": false,
         "destructive": false,
         "params": { "ops": "required: ops", "rationale": "required", "idempotencyKey": "required", "dryRun": "optional", "replaces": "optional, in a wiki chat alone: the id of an open card of the chat that the new one replaces (chat.drafts.replace)" },
-        "returns": "per op: pending (with waitsFor verification when an automatic space's verification, not the owner, decides it), applied, conflict (current revision and diff) or refused (reasons); similar[] beside an add or supersede. In a wiki chat: { status: draft, draftId, ops, similar[], rewrites } (chat.propose)"
+        "returns": "per op: pending (with waitsFor verification when an automatic space's verification, not the owner, decides it), applied, conflict (current revision and diff) or refused (reasons); similar[] beside an add or supersede. In a wiki chat: { status: draft, draftId, ops, similar[], rewrites } (chat.propose). From a session that is private in a team, either also carries notice: what it proposes is visible to everyone in the team once accepted, and Review's changeset carries the same notice"
       },
       "wiki_note": {
         "readOnly": false,

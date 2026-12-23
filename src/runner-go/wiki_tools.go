@@ -434,6 +434,8 @@ type wikiProposeAnswer struct {
 	DraftID  string                   `json:"draftId,omitempty"`
 	Similar  []map[string]interface{} `json:"similar,omitempty"`
 	Rewrites []map[string]interface{} `json:"rewrites,omitempty"`
+	// Notice is the server's own sentence, for a session private in a team: who reads the entry once it is accepted.
+	Notice string `json:"notice,omitempty"`
 }
 
 // wikiReadQueryArgs is one wiki_read as the runner door takes it.
@@ -791,6 +793,11 @@ func describeWikiGet(answer wikiGetAnswer) string {
 // describeWikiPropose says what happened to the batch in the terms that decide what the agent is
 // allowed to say about it: what is pending is not knowledge, and what was applied is live.
 func describeWikiPropose(answer wikiProposeAnswer, names []string, dryRun bool) string {
+	if answer.Notice != "" {
+		notice := answer.Notice
+		answer.Notice = ""
+		return describeWikiPropose(answer, names, dryRun) + notice + " Tell the user so.\n"
+	}
 	if answer.Status == "draft" {
 		return describeWikiChatPropose(answer, names, dryRun)
 	}

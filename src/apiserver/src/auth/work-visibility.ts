@@ -336,6 +336,15 @@ export async function workAmong(db: RawDb, viewer: WorkViewer, ids: readonly str
   return new Map(rows.map(({ id, ...row }) => [id, row]));
 }
 
+/** Of these sessions of a team's, the private ones: what one of them writes into something shared, everybody then reads. None in a personal account. */
+export async function privateSessions(db: RawDb, ownerId: string, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT wv.id FROM session wv WHERE wv.id = ANY(${[...new Set(ids)]}::uuid[]) AND wv.owner_id = ${ownerId}::uuid
+      AND NOT ${everybodySeesSql('session', 'wv')}`;
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Of `ids`, the account's work this viewer does not see. */
 export async function hiddenWork(db: RawDb, reader: WorkReader, ids: Iterable<string>): Promise<Set<string>> {
   const viewer = viewerFrom(reader);
