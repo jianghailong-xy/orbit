@@ -12213,10 +12213,10 @@ export class SessionsService {
     assertEngineSessionRow(session);
     if (actorId !== ownerId) {
       const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId: id }, select: ASKED_CARD });
-      if (!card) throw new NotFoundException('approval not found');
-      await assertAnswersCard(this.prisma, ownerId, actorId, card);
+      // One that is not this session's may be a created session's: below, where who answers it is asked there.
+      if (card) await assertAnswersCard(this.prisma, ownerId, actorId, card);
       // The rule is kept on the workspace, where it answers for everybody who works in it.
-      if (dto.rememberRules?.length) await assertAdmin(this.prisma, ownerId, actorId, '"Always allow" applies to the whole team, so only an admin can choose it. Allow this once instead.');
+      if (card && dto.rememberRules?.length) await assertAdmin(this.prisma, ownerId, actorId, '"Always allow" applies to the whole team, so only an admin can choose it. Allow this once instead.');
     }
     if (dto.behavior !== 'allow' && dto.behavior !== 'deny') {
       throw new BadRequestException('behavior must be "allow" or "deny"');
@@ -12273,8 +12273,9 @@ export class SessionsService {
         where: { id: approvalId, ...this.ofCreatedSession(ownerId, id, credential) },
         select: { sessionId: true, status: true },
       });
-      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential);
+      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential, actorId);
       if (child) throw new ConflictException('That session is no longer waiting for this answer.');
+      throw new NotFoundException('approval not found');
     }
     // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
     // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
