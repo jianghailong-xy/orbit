@@ -123,7 +123,7 @@ to name which one it reads.
 
 The membership check runs on every request, so it reads a cached set per person that is dropped when a membership
 changes, the way `DisabledAccounts` works today. Removing a member takes effect on their next request and closes
-their open streams (§8.2). PostgreSQL announces the change (migration 2343), so every apiserver drops the set at the
+their open streams (§8.2). PostgreSQL announces the change (migration 2357), so every apiserver drops the set at the
 commit, whoever made it, and none is held while a server cannot hear the announcement (`auth/account-memberships.ts`).
 
 A request that names an account its person is not in, or one that does not exist, is a 404 with the code

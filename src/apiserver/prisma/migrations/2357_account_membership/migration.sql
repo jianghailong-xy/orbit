@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
--- 2343: a membership change is announced, and a token names the person it was issued to (docs/team-design.md §3.1).
+-- 2357: a membership change is announced, and a token names the person it was issued to (docs/team-design.md §3.1).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -31,7 +31,9 @@
 --
 -- NUMBERING
 -- ---------
--- 2343: on 2026-12-22 the highest number on any branch or local worktree was 2342.
+-- 2357: written as 2343_account_membership. Main took 2343 (2343_merge_receipt_checkpoint_clear), and this file was not on
+-- main yet, so this one moved, on 2026-12-23, to a number no branch or local worktree had. Nothing in 2344 to 2356 uses what
+-- it makes, so it runs after them.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
 DO $$

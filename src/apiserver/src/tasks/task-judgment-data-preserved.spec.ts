@@ -4086,10 +4086,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2342_account',
-      // 2343 puts three triggers on `account_member` that only announce a change (pg_notify), and one nullable column with
-      // its foreign key and index on `personal_access_token` and on `pat_device_login`. No row is written, and no `task`,
-      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2343_account_membership',
       // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
       // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
       // and no `task`, ledger table, preserved relation or DONE fence is named.
@@ -4115,6 +4111,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
       // a judgment, a verification or an acceptance object, and it adds no trigger.
       '2356_account_invite',
+      // 2357 (written as 2343, which main took first) puts three triggers on `account_member` that only announce a change
+      // (pg_notify), and one nullable column with its foreign key and index on `personal_access_token` and on
+      // `pat_device_login`. No row is written, and no `task`, `session`, ledger table or preserved trigger/function is
+      // named, so it is not another writer of the DONE fence.
+      '2357_account_membership',
       // 2360 adds three columns to `session`, `task`, `project` and `schedule` (two nullable, one with a constant default)
       // and one to `conversation_turn`, each person's a key to `user`, and a BEFORE INSERT trigger on the four that fills
       // the two people. 2361 fills them on the rows there were, writing those two columns of `task` and nothing else of

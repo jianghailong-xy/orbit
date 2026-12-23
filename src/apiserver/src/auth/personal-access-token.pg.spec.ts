@@ -209,7 +209,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
         'revoked_at timestamptz NULL',
         'revoked_reason text NULL',
         'created_at timestamptz NOT NULL',
-        // The person it was issued to, in a team's account or their own (migration 2343).
+        // The person it was issued to, in a team's account or their own (migration 2357).
         'created_by_id uuid NULL',
       ],
     );

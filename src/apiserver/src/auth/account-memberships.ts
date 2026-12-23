@@ -4,7 +4,7 @@ import type { AuthUser } from '../common/current-user.decorator';
 import type { AccountRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Where PostgreSQL announces the id of a person whose memberships changed (migration 2343), at the change's commit. */
+/** Where PostgreSQL announces the id of a person whose memberships changed (migration 2357), at the change's commit. */
 export const ACCOUNT_MEMBER_CHANNEL = 'orbit_account_member';
 
 /**

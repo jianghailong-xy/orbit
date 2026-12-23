@@ -1352,12 +1352,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'accounts/accounts.service.ts#create',
     shape: 'TX_RETRIED',
-    locks: "Inserts only, nothing locked first: one `account` row of kind TEAM under its unique slug, one account_member row whose foreign keys take FOR KEY SHARE on that new row and on the caller's `user` row, and one `activity` INSERT, which has no foreign key and no trigger. account_member's trigger (2343) only announces the change.",
+    locks: "Inserts only, nothing locked first: one `account` row of kind TEAM under its unique slug, one account_member row whose foreign keys take FOR KEY SHARE on that new row and on the caller's `user` row, and one `activity` INSERT, which has no foreign key and no trigger. account_member's trigger (2357) only announces the change.",
     identity: "The team's id, minted before the closure for each slug tried.",
     isolation: '',
     attempts: 4,
     replay: "A re-run inserts the same id once. A slug another account has is a unique violation outside the retry, and the next slug, with a random end, is tried under a new id.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2343), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1401,7 +1401,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt reads the invitation and the members again under the locks. The caller's own accept that committed before is found accepted by them, and answered as it was with nothing written.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2343), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1412,7 +1412,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. A member who has the role already is answered with nothing written.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2343), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1489,7 +1489,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Somebody removed already is the 404.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2343), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   {
@@ -1500,7 +1500,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Every attempt takes the locks again and decides on the members it reads under them; a rolled-back attempt wrote nothing. Two owners leaving at once are one after the other under the account row, and the second is the last and refused.",
-    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2343), sent at commit.",
+    effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
   // A session guest's invitation (docs/session-guests-design.md §7) and its one email (migration 0618, D7 = A).
@@ -5906,9 +5906,9 @@ export interface TriggerWriteSource {
  * purpose and their functions' current code.
  */
 export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
-  {"table":"account_member","trigger":"account_member_changed_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"2343_account_membership","level":"ROW","when":"OLD.\"account_id\" <> OLD.\"user_id\"","function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
-  {"table":"account_member","trigger":"account_member_changed_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"2343_account_membership","level":"ROW","when":"NEW.\"account_id\" <> NEW.\"user_id\"","function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
-  {"table":"account_member","trigger":"account_member_changed_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"2343_account_membership","level":"ROW","when":null,"function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
+  {"table":"account_member","trigger":"account_member_changed_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"2357_account_membership","level":"ROW","when":"OLD.\"account_id\" <> OLD.\"user_id\"","function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
+  {"table":"account_member","trigger":"account_member_changed_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"2357_account_membership","level":"ROW","when":"NEW.\"account_id\" <> NEW.\"user_id\"","function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
+  {"table":"account_member","trigger":"account_member_changed_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"2357_account_membership","level":"ROW","when":null,"function":"account_member_changed","takes":[],"notifies":["orbit_account_member"],"advisoryLocks":[]},
   {"table":"approval","trigger":"approval_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","level":"STATEMENT","when":null,"function":"open_list_bump_via_session","takes":["open_list_epoch LOCK","open_list_epoch WRITE"],"notifies":[],"advisoryLocks":[]},
   {"table":"approval","trigger":"approval_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","level":"STATEMENT","when":null,"function":"open_list_bump_via_session","takes":["open_list_epoch LOCK","open_list_epoch WRITE"],"notifies":[],"advisoryLocks":[]},
   {"table":"approval","trigger":"approval_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","level":"STATEMENT","when":null,"function":"open_list_bump_via_session","takes":["open_list_epoch LOCK","open_list_epoch WRITE"],"notifies":[],"advisoryLocks":[]},
