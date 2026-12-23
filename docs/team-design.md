@@ -274,7 +274,7 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
 - The existing shared pool becomes a team pool: its people are the team's members, and pool ADMIN follows team
   ADMIN. Existing shared pools keep their own people lists until the owner migrates them (§9, phase 4).
 - A team pool is a `provider_pool` whose owner is the team. Its people rows are kept equal to the live members by
-  database triggers (migration 2400), so no route edits them: joining, leaving and changing role are the team's doors.
+  database triggers (migration 2401), so no route edits them: joining, leaving and changing role are the team's doors.
   Every member may use the pool, add their own key and sign in their own ChatGPT account; the pool itself, and who
   is paused in it, are the ADMINs'.
 - Migrating is `GET /account/pools/:id/move-in`, the card, and `POST` to the same path with the card's `confirm`,
@@ -285,6 +285,9 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
 - A key that belongs to a team is write only: the route that shows a person their own key refuses it for everyone.
 - A key's gateway tokens, a pool's share caps and the record of who used it name a person: the one responsible for
   the session. When that person leaves, the running session goes on as its new responsible person.
+- What a person leaves in a team's pool: their own keys, with each key's record, and their ChatGPT sign-ins go when
+  their membership ends. What they spent on other members' keys stays, and still counts toward those keys' share caps.
+  Once their account is erased, their id on it names nobody.
 
 ### 6.3 Secrets, wiki, Files, memory
 

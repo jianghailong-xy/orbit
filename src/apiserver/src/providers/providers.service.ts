@@ -1027,7 +1027,7 @@ export class ProvidersService {
    *  refused rather than quietly emptied of them. It starts with its owner among its people, as its ADMIN
    *  (migration 0358): the row the pool page's doors find them by when they add people and API keys to it
    *  (SharedPoolsService). One made in a team is the team's pool, a shared one, whose people are the team's
-   *  members (docs/team-design.md §6.2, migration 2400). */
+   *  members (docs/team-design.md §6.2, migration 2401). */
   async createPool(ownerId: string, dto: CreateProviderPoolDto, actorId = ownerId) {
     const providerIds = [...new Set(dto.providerIds ?? [])];
     const engine = dto.engine ?? AgentProvider.CLAUDE;

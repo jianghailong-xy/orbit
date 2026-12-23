@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
--- 2400: a team pool's people are the team's members (docs/team-design.md §6.2).
+-- 2401: a team pool's people are the team's members (docs/team-design.md §6.2).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -12,7 +12,11 @@
 --                    a Codex pool made in a team, or moved into one, has the team's members as its people from that
 --                    statement on. It takes the team's account row FOR SHARE, which waits for a member change that holds
 --                    it (accounts.service.ts lockTeam), so neither can miss the other.
--- In the database, so that no path that changes a membership can forget a pool, as 2357.
+--   user_pool_usage_delete
+--                    in place of pool_usage_user_id_fkey, whose cascade took what an erased person had spent, on keys that
+--                    are not theirs, out of the record of the pool and out of the key's share cap. A personal account's
+--                    pool still loses it; a team's keeps the row. Its user_id then names nobody, as approval.decided_by_id.
+-- In the database, so that no path that changes a membership or deletes a person can forget a pool, as 2357.
 --
 -- WHAT IT WRITES
 -- --------------
@@ -21,32 +25,37 @@
 --
 -- ROLLBACK
 -- --------
--- The code of the release before runs on this schema. It reads a team's pool as any shared pool, by its people.
+-- The code of the release before runs on this schema. It reads a team's pool as any shared pool, by its people, and
+-- writes pool_usage for people it has just read from "user", as before.
 --
 -- LOCKS
 -- -----
--- "account_member", then "provider_pool": SHARE ROW EXCLUSIVE, what CREATE TRIGGER takes, asked for 2 s at a time, 1 s
--- apart, up to 45 tries (as 2357). Reads go through. The UPDATE writes the pools of teams alone.
+-- "user" (rank 10, common/lock-order.ts), then "pool_usage", ACCESS EXCLUSIVE, what dropping a foreign key takes on both
+-- its tables; "account_member" and "provider_pool", SHARE ROW EXCLUSIVE, what CREATE TRIGGER takes. Asked for 100 ms at
+-- a time, all given back when one is not free, 1 s apart, up to 100 tries (as 2360), so no request queues behind them.
+-- After that come catalog changes and an UPDATE of the pools of teams alone.
 -- prisma migrate deploy sends the file whole, as one transaction. Nothing in it COMMITs.
 --
 -- NUMBERING
 -- ---------
--- 2400: on 2026-12-23 the highest number on any branch or local worktree was 2392.
+-- 2401: 2400 is 2400_purge_leaves_team_work, and 2410, 2411 and 2412 were taken on 2026-12-23.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
 DO $$
 DECLARE
   tries integer := 0;
 BEGIN
-  PERFORM set_config('lock_timeout', '2s', true);
+  PERFORM set_config('lock_timeout', '100ms', true);
   LOOP
     BEGIN
+      LOCK TABLE "user" IN ACCESS EXCLUSIVE MODE;
       LOCK TABLE "account_member", "provider_pool" IN SHARE ROW EXCLUSIVE MODE;
+      LOCK TABLE "pool_usage" IN ACCESS EXCLUSIVE MODE;
       EXIT;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
-      IF tries >= 45 THEN
-        RAISE EXCEPTION '2400: account_member and provider_pool were not free in 45 tries. Nothing was changed. Once what holds them has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2400_team_pool_people) and deploy again.'
+      IF tries >= 100 THEN
+        RAISE EXCEPTION '2401: a table was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2401_team_pool_people) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);
@@ -109,6 +118,20 @@ CREATE TRIGGER "provider_pool_team_people_insert" AFTER INSERT ON "provider_pool
   FOR EACH ROW WHEN (NEW."engine" = 'codex') EXECUTE FUNCTION "provider_pool_team_people"();
 CREATE TRIGGER "provider_pool_team_people_update" AFTER UPDATE OF "owner_id" ON "provider_pool"
   FOR EACH ROW WHEN (NEW."engine" = 'codex') EXECUTE FUNCTION "provider_pool_team_people"();
+
+ALTER TABLE "pool_usage" DROP CONSTRAINT "pool_usage_user_id_fkey";
+
+CREATE FUNCTION "user_pool_usage"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM "pool_usage" spent USING "provider_pool" pool, "account" pool_owner
+   WHERE spent."user_id" = OLD."id" AND pool."id" = spent."pool_id"
+     AND pool_owner."id" = pool."owner_id" AND pool_owner."kind" <> 'TEAM';
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER "user_pool_usage_delete" AFTER DELETE ON "user"
+  FOR EACH ROW EXECUTE FUNCTION "user_pool_usage"();
 
 -- The owner named again is what makes the trigger above put the members in.
 UPDATE "provider_pool" pool SET "shared" = TRUE, "owner_id" = pool."owner_id"

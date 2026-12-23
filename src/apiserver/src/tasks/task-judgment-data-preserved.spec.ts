@@ -4149,9 +4149,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
       // written, no trigger is added, and no `task` or ledger table is touched.
       '2391_member_push_as_me_answer',
-      // 2400 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
-      // `provider_pool`. It writes `provider_pool` and `provider_pool_person` rows only; no `task` or ledger table is touched.
-      '2400_team_pool_people'],
+      // 2401 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
+      // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
+      // `provider_pool_person` rows only; no `task` or ledger table is touched.
+      '2401_team_pool_people'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

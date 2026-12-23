@@ -321,7 +321,7 @@ export class PoolGatewayService {
    * used; ACCOUNT_DISABLED when it may but for its person's account, which an administrator disabled
    * (docs/google-sign-in-design.md §5.5); null for every other way it may not. The pool is a Codex pool the
    * person is one of the people of — the token's own key says so — whether a shared one, one of somebody's
-   * own (migration 0358) or a team's (2400).
+   * own (migration 0358) or a team's (2401).
    */
   async caller(token: string | undefined): Promise<GatewayCaller | typeof ACCOUNT_DISABLED | null> {
     if (!token || !token.startsWith('orbit-gw-')) return null;

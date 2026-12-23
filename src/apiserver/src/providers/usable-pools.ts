@@ -4,7 +4,7 @@ import { AgentProvider } from '@orbit/shared';
 /**
  * Which pools an account's work may run on, written once for every reader. A pool runs the account it is in, and a
  * Codex pool in somebody's personal account also runs the people its owner added (migrations 0321, 0358). A pool in a
- * team (docs/team-design.md §6.2, migration 2400) runs that team's work alone: its members are its people, and none of
+ * team (docs/team-design.md §6.2, migration 2401) runs that team's work alone: its members are its people, and none of
  * them reaches it from a personal account, whose work the team neither sees nor pays for.
  */
 

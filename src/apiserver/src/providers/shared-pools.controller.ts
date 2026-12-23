@@ -21,7 +21,7 @@ import { TeamRole } from '../auth/team-role';
  * which the owner of a Codex pool of their own (the one their ChatGPT accounts are in) adds people and API
  * keys to it. Scoped by who is IN a pool rather than by who owns it — a pool the caller is not in answers
  * 404 from every route here, the same as one that does not exist — and what each person may do there is
- * SharedPoolsService's table. Acting in a team, they reach that team's pools and no other (migration 2400). No body any route here answers with carries a key: a key goes in through
+ * SharedPoolsService's table. Acting in a team, they reach that team's pools and no other (migration 2401). No body any route here answers with carries a key: a key goes in through
  * POST keys and PUT keys/:keyId/secret and never comes back out, `sk-…` and its last four characters being
  * all anyone is shown.
  */

@@ -10,6 +10,8 @@
  *  (5) They stay the members, whoever joins, changes role or leaves, and nobody edits them on the pool.
  *  (6) A member's team session runs on the pool as that member; their personal ones do not. When they leave, what they
  *      were in charge of goes on as the person it was handed to.
+ *  (7) A member who closes their account takes their own key, sign-in and tokens out of the team's pool then. What they
+ *      spent on another's key is the team's record, and stays when they are erased; in a personal account's pool it goes.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/providers/team-pools.pg.spec.ts
  *
@@ -38,6 +40,9 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { PROVIDER_UNAVAILABLE_ERROR } from '../runner-api/runner-provider-support';
+import { FilesService } from '../files/files.service';
+import { AccountClosure } from '../users/account-closure';
+import { AccountPurge } from '../users/account-purge';
 import { AnthropicGatewayService } from './anthropic-gateway.service';
 import { ANTHROPIC_GATEWAY_FLAG } from './key-gateway';
 import { ProviderPlanUsageService } from './plan-usage.service';
@@ -45,6 +50,7 @@ import { PoolGatewayService } from './pool-gateway.service';
 import { PoolUsageLedger } from './pool-usage-ledger';
 import { encryptSecret } from './provider-crypto';
 import { TEAM_KEY_WRITE_ONLY } from './providers.service';
+import { sharedPoolKeyCandidates } from './shared-pool';
 import { TEAM_POOL_PEOPLE } from './shared-pools.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -319,5 +325,46 @@ test("a team's providers, secrets and pools", { skip: !URL, concurrency: 1, time
     assert.notEqual(after.userId, member.userId);
     // And the pool nobody moved is as it was.
     assert.deepEqual(await peopleOf(kept.id), keptPeople);
+  });
+
+  await t.test('a member who closes their account leaves the team its record of what they spent, and nothing of theirs', async () => {
+    const [teamKey, keptKey] = [
+      await db.poolApiKey.findFirstOrThrow({ where: { poolId: pool.id, contributorId: admin.userId } }),
+      idOf(await send(admin, 'POST', `/providers/shared-pools/${kept.id}/keys`, { label: "admin's", apiKey: `sk-proj-${hex()}` }), 'a key'),
+    ];
+    const own = idOf(await send(inTeam(late), 'POST', `/providers/shared-pools/${pool.id}/keys`, { label: "late's", apiKey: `sk-proj-${hex()}` }), 'a key');
+    await db.poolCodexLogin.create({ data: {
+      poolId: pool.id, userId: late.userId, accountId: `acct-late-${RUN}`, email: late.email, plan: 'plus', state: 'ACTIVE',
+      accessTokenEnc: encryptSecret('access'), refreshTokenEnc: encryptSecret('refresh'), expiresAt: new Date(Date.now() + 3_600_000),
+    } });
+    const { env } = await run(teamPlace, late, pool.slug, 'codex');
+    assert.ok(await poolGateway.caller(env?.OPENAI_API_KEY));
+    for (const [poolId, keyId, costMicros] of [[pool.id, teamKey.id, 11], [pool.id, own, 13], [kept.id, keptKey, 17]] as const) {
+      ledger.record({ poolId, keyId, userId: late.userId, inputTokens: 1, outputTokens: 1, costMicros, at: new Date() });
+    }
+    await ledger.flush();
+    const spent = async () => (await db.poolUsage.findMany({ where: { userId: late.userId }, orderBy: { costMicros: 'asc' } }))
+      .map((row) => [row.poolId, row.keyId, Number(row.costMicros)]);
+    const othersOnTeamKey = async () => (await sharedPoolKeyCandidates(prisma, pool.id, new Date())).find(({ id }) => id === teamKey.id)?.othersCostMicros;
+    assert.equal((await spent()).length, 3);
+    assert.equal(await othersOnTeamKey(), 11);
+
+    await new AccountClosure(prisma).close(late.userId);
+    assert.deepEqual(await peopleOf(pool.id), await membersNow());
+    const theirs = { userId: late.userId, poolId: pool.id };
+    assert.deepEqual([
+      await db.providerPoolPerson.count({ where: theirs }), await db.poolCodexLogin.count({ where: theirs }), await db.poolGatewayToken.count({ where: theirs }),
+      await db.keyGatewayToken.count({ where: { userId: late.userId } }), await db.poolApiKey.count({ where: { id: own } }),
+    ], [0, 0, 0, 0, 0]);
+    // Their own key's record went with the key.
+    assert.deepEqual(await spent(), [[pool.id, teamKey.id, 11], [kept.id, keptKey, 17]]);
+
+    await sql.query(`UPDATE "user" SET closed_at = closed_at - interval '8 days' WHERE id = $1`, [late.userId]);
+    assert.ok(await new AccountPurge(prisma, new FilesService(prisma, { dir: filesDir, storage: 'local' })).purge(late.userId), 'the account is erased');
+    assert.equal(await db.user.count({ where: { id: late.userId } }), 0);
+    assert.deepEqual(await spent(), [[pool.id, teamKey.id, 11]]);
+    assert.equal(await othersOnTeamKey(), 11, "the key's share cap still counts it");
+    const { text } = ok(await send(inTeam(admin), 'GET', `/providers/shared-pools/${pool.id}`), 'the pool');
+    assert.ok(!text.includes(late.email) && !text.includes('Tenant late'));
   });
 });

@@ -159,7 +159,7 @@ function poolView(
     label: pool.label,
     engine: pool.engine,
     shared: pool.shared,
-    // A team's pool: its people are the team's members, added and removed there (migration 2400).
+    // A team's pool: its people are the team's members, added and removed there (migration 2401).
     team: pool.owner.kind === 'TEAM',
     membersCanAdd: pool.membersCanAdd,
     ownKeyFirst: pool.ownKeyFirst,
@@ -277,7 +277,7 @@ function assertOwnPeople(pool: { owner: { kind: string } }): void {
  * in the pool — so the read above hands them the accounts as they are (login rows), and no route here
  * offers to change one.
  *
- * A team's pool (docs/team-design.md §6.2, migration 2400) is a shared pool whose owner is the team. Its people are the
+ * A team's pool (docs/team-design.md §6.2, migration 2401) is a shared pool whose owner is the team. Its people are the
  * team's members and its admins the team's, kept so by the database, so the doors that change them are closed here
  * (TEAM_POOL_PEOPLE). It is reached only by somebody acting in that team: `accountId` below is the account a request
  * acts in, and a pool of another account is not found from it.
@@ -313,7 +313,7 @@ export class SharedPoolsService {
   }
 
   /** A new shared pool on Codex, with the caller as its creator and first admin; in a team, the team's, with its
-   *  members as the pool's people from the insert on (migration 2400). */
+   *  members as the pool's people from the insert on (migration 2401). */
   async create(userId: string, dto: CreateSharedPoolDto, accountId = userId) {
     const pool = await this.providers.withFreeSlug(slugBase(dto.label), (slug) =>
       this.prisma.providerPool.create({

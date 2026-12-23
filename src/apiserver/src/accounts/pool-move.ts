@@ -4,7 +4,7 @@ import { sha256 } from '../common/crypto.util';
 
 /**
  * A shared pool's move into a team (docs/team-design.md §6.2, §9 phase 4). Its people stop being a list its owner keeps
- * and become the team's members, by the triggers of migration 2400. That takes the pool from everybody outside the
+ * and become the team's members, by the triggers of migration 2401. That takes the pool from everybody outside the
  * team and gives their colleagues' keys to all of it, so the owner reads what changes first and confirms that very
  * reading: a member or a key that came or went since is a new card.
  */

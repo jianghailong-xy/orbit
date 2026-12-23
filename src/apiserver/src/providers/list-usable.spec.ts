@@ -121,7 +121,7 @@ test("the caller's own account pools are listed by name, on Claude, and only the
 
   // Their own account pools, and the Codex pools they are one of the people of — a shared pool
   // (migration 0321), or somebody else's own pool its owner added them to (migration 0358) — nobody else's, and
-  // no team's: a team's pool runs the team's work alone (migration 2400).
+  // no team's: a team's pool runs the team's work alone (migration 2401).
   assert.deepEqual(captured.poolWhere, {
     OR: [{ ownerId: 'user-1', shared: false }, {
       engine: 'codex',
