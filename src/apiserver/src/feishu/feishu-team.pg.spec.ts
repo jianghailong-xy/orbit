@@ -14,8 +14,11 @@
  *   (4) the default workspace chosen in Feishu is the member's own, and the app's stays the admins';
  *   (5) a session a member starts is asked for by them and answers to them, and their reply is theirs; another member's
  *       private session is not there for them, in a reply, a click or `status`, and is once it is shared;
+ *  (5b) the message held while a member chooses a default workspace starts as theirs, with its file, and only on their own
+ *       click; a file they reply with and a thread they start on the bot's own message are turns of theirs; a thread does
+ *       not go on with a session they no longer see;
  *   (6) `connect` in a group is an ADMIN's, and its ticket works only for the admin who asked; the group takes requests
- *       from the members its list names;
+ *       from the members its list names, a file with one and a reply in its topic being theirs;
  *   (7) someone removed from the team, or made a VIEWER, is nobody from their next message on, and their code is dead;
  *   (8) disconnecting, from Settings or from Feishu, disconnects one member and leaves the others;
  *   (9) the bot cannot be opened to people outside the team.
@@ -24,6 +27,9 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -54,6 +60,8 @@ const UNMAPPED_CARD = "Your Feishu account isn't connected to this bot, so this 
 const CONNECTED = "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** A message of another kind than text. */
+type Sent = { type: string; content: Json };
 
 async function until<T>(what: string, probe: () => Promise<T> | T, ms = 30_000): Promise<NonNullable<T>> {
   const deadline = Date.now() + ms;
@@ -74,10 +82,12 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
   await sql.connect();
   const db: PrismaClient = prismaClientFor(url);
   const fake = new FakeOpenPlatform();
+  const filesDir = await mkdtemp(path.join(tmpdir(), 'feishu-team-'));
   let server: Apiserver | undefined;
   t.after(async () => {
     await server?.stop();
     await fake.stop();
+    await rm(filesDir, { recursive: true, force: true });
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
@@ -117,7 +127,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
   const main = await workspace(`main ${RUN}`);
   const docs = await workspace(`docs ${RUN}`);
 
-  server = await startApiserver(url, JWT_SECRET, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl });
+  server = await startApiserver(url, JWT_SECRET, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, ORBIT_DRIVE_DIR: filesDir });
   const connection: FakeConnection = await until('the app connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
     throw new Error(`${(error as Error).message}; the apiserver said:\n${server!.output().slice(-4000)}`);
   });
@@ -143,26 +153,30 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     return ack.data as Json;
   };
   const p2p = (openId: string) => `oc_p2p_${openId}`;
-  /** One text message; answers with the texts and cards the bot replied to it. */
-  const say = async (openId: string, text: string, where: { group?: boolean; root?: string } = {}) => {
+  /** One message, text unless its kind is given; answers with the texts and cards the bot replied to it. */
+  const say = async (openId: string, text: string | Sent, where: { group?: boolean; root?: string } = {}) => {
     const messageId = await tell(openId, text, where);
-    await until(`a reply to "${text}"`, () => repliesTo(messageId).length > 0);
+    await until(`a reply to "${JSON.stringify(text)}"`, () => repliesTo(messageId).length > 0);
     return { messageId, replies: repliesTo(messageId) };
   };
-  const tell = async (openId: string, text: string, { group = false, root }: { group?: boolean; root?: string } = {}) => {
+  const tell = async (openId: string, text: string | Sent, { group = false, root }: { group?: boolean; root?: string } = {}) => {
     const messageId = `om_${RUN}_${++seq}`;
     await push('im.message.receive_v1', {
       sender: { sender_id: { open_id: openId }, sender_type: 'user' },
       message: {
-        message_id: messageId, chat_id: group ? GROUP : p2p(openId), chat_type: group ? 'group' : 'p2p', message_type: 'text',
+        message_id: messageId, chat_id: group ? GROUP : p2p(openId), chat_type: group ? 'group' : 'p2p',
+        message_type: typeof text === 'string' ? 'text' : text.type,
         ...(root ? { root_id: root, parent_id: root } : {}),
-        content: JSON.stringify({ text: group ? `@_user_1 ${text}` : text }),
+        content: JSON.stringify(typeof text !== 'string' ? text.content : { text: group ? `@_user_1 ${text}` : text }),
       },
     }, 'say');
     return messageId;
   };
   const repliesTo = (messageId: string) => fake.messages.filter((m) => m.path === `/open-apis/im/v1/messages/${messageId}/reply`)
     .map((m) => JSON.parse((m.body as { content: string }).content) as Json);
+  /** The id Feishu gave the bot's own message starting with `words`, sent in answer to `messageId`. */
+  const botMessage = (messageId: string, words: string) => fake.requestsTo(`/open-apis/im/v1/messages/${messageId}/reply`)
+    .find((m) => JSON.parse((m.body as { content: string }).content).text?.startsWith(words))!.answeredWith!;
   const textOf = (said: { replies: Json[] }) => said.replies.map((r) => r.text);
   const click = (openId: string, messageId: string, value: Json) => push('card.action.trigger', {
     operator: { open_id: openId }, token: fake.cardToken(), action: { tag: 'button', value },
@@ -293,6 +307,58 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual((await messagesIn(theirs.sessionId)).at(-1), ['And the import one', mina.id]);
   });
 
+  /** The files of a session, each with the account it is kept under and who sent the turn it goes with. */
+  const filesIn = async (sessionId: string) => (await db.attachment.findMany({ where: { sessionId }, include: { turn: true }, orderBy: { createdAt: 'asc' } }))
+    .map((file) => [file.fileName, file.ownerId, file.turn?.sentById]);
+  const lastTurnOf = async (sessionId: string) => {
+    const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, content: { not: null } }, orderBy: { seq: 'desc' } });
+    return [turn.content, turn.sentById];
+  };
+
+  await t.test('(5b) a held message, a file and a thread on the bot\'s own message are the member\'s who sent them', async () => {
+    fake.resources.set('file_log', { type: 'file', bytes: Buffer.from('boom'), contentType: 'text/plain' });
+    const file = (name: string): Sent => ({ type: 'file', content: { file_key: 'file_log', file_name: name } });
+    const held = await say(max.openId, file('crash.log'));
+    const choice = (held.replies[0]!.body.elements as Json[]).filter((e) => e.tag === 'button')
+      .map((e) => e.behaviors[0].value as Json).find((value) => value.workspaceId === docs.id)!;
+    const sessionsOfMax = () => db.session.findMany({ where: { ownerId: teamId, workspaceId: docs.id, requestedById: max.id } });
+
+    // Forwarded to Mina, the card chooses for her, and Max's message is not hers to start.
+    const kept = () => db.feishuInboundEvent.findFirstOrThrow({ where: { appId: X.appId, eventId: choice.eventId } });
+    const before = await kept();
+    assert.match(JSON.stringify(await click(mina.openId, 'om_forwarded', choice)), /Send your message again/);
+    assert.deepEqual(await kept(), before);
+    assert.equal((await db.feishuMember.findFirstOrThrow({ where: { userId: max.id } })).defaultWorkspaceId, null);
+
+    assert.match(JSON.stringify(await click(max.openId, 'om_picker', choice)), /Starting one for your message now/);
+    await until('the held message started', () => repliesTo(held.messageId).some((said) => said.text?.startsWith('Started · ')));
+    const [session, ...more] = await sessionsOfMax();
+    assert.equal(more.length, 0);
+    assert.deepEqual([session!.creatorId, session!.responsibleId, session!.visibility], [max.id, max.id, 'PRIVATE']);
+    assert.deepEqual(await lastTurnOf(session!.id), ['', max.id]);
+    assert.deepEqual(await filesIn(session!.id), [['crash.log', teamId, max.id]]);
+
+    assert.deepEqual(repliesTo(await tell(max.openId, file('second.log'), { root: held.messageId })), []);
+    assert.deepEqual(await filesIn(session!.id), [['crash.log', teamId, max.id], ['second.log', teamId, max.id]]);
+
+    const receipt = botMessage(held.messageId, 'Started · ');
+    const inThread = async (text: string | Sent) => repliesTo(await tell(max.openId, text, { root: receipt })).map((said) => said.text);
+    assert.deepEqual(await inThread('In a thread now'), []);
+    assert.deepEqual(await lastTurnOf(session!.id), ['In a thread now', max.id]);
+
+    // Mina's alone from here on: the thread is still in Max's chat, and leads nowhere.
+    await db.session.update({ where: { id: session!.id }, data: { requestedById: mina.id, responsibleId: mina.id } });
+    assert.match((await inThread('Are you there?'))[0], /^This message isn't linked to an Orbit session/);
+    assert.match((await inThread(file('third.log')))[0], /^This message isn't linked to an Orbit session/);
+    assert.deepEqual(await lastTurnOf(session!.id), ['In a thread now', max.id]);
+    assert.equal(await db.attachment.count({ where: { ownerId: teamId, fileName: 'third.log' } }), 0, 'and no file is kept');
+
+    // Shared, it goes on, and what Max says in Mina's session is Max's.
+    await db.session.update({ where: { id: session!.id }, data: { visibility: 'TEAM' } });
+    assert.deepEqual(await inThread('And now?'), []);
+    assert.deepEqual(await lastTurnOf(session!.id), ['And now?', max.id]);
+  });
+
   await t.test('(6) a group is an ADMIN\'s to connect, and takes requests from the members its list names', async () => {
     assert.deepEqual(textOf(await say(mina.openId, 'connect', { group: true })), ['Only an admin of the team this bot belongs to can connect this group.']);
     assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId } }), 0);
@@ -311,6 +377,18 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     const refused = await say(mina.openId, 'Fix it', { group: true });
     assert.match(textOf(refused)[0], /^This group's connection doesn't take requests from you/);
     assert.match(textOf(await say(adam.openId, 'Fix it', { group: true }))[0], /^This group's connection doesn't take requests from you/, 'nobody is above the list');
+
+    fake.resources.set('img_shot', { type: 'image', bytes: Buffer.from('shot'), contentType: 'image/png' });
+    const post = (words: string): Sent => ({ type: 'post', content: { title: '', content: [[{ tag: 'text', text: words }], [{ tag: 'img', image_key: 'img_shot' }]] } });
+    const asks = await say(max.openId, post('It looks like this'), { group: true });
+    assert.match(textOf(asks)[0], /^Started · /);
+    const theirs = await db.session.findFirstOrThrow({ where: { ownerId: teamId, workspaceId: main.id, openedBy: 'FEISHU' } });
+    assert.deepEqual([theirs.requestedById, theirs.responsibleId], [max.id, max.id]);
+    assert.deepEqual(repliesTo(await tell(max.openId, post('And this'), { group: true, root: asks.messageId })), []);
+    assert.deepEqual(await filesIn(theirs.id), [['image.png', teamId, max.id], ['image.png', teamId, max.id]]);
+    await db.session.update({ where: { id: theirs.id }, data: { requestedById: mina.id, responsibleId: mina.id, visibility: 'PRIVATE' } });
+    assert.match(textOf(await say(max.openId, 'Still there?', { group: true, root: asks.messageId }))[0], /^This topic isn't linked to a session/);
+    assert.deepEqual(await lastTurnOf(theirs.id), ['And this', max.id]);
   });
 
   await t.test('(7) someone who left the team or became a VIEWER is nobody from their next message on', async () => {
