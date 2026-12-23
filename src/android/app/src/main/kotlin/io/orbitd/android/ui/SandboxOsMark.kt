@@ -14,6 +14,7 @@ internal fun sandboxOsIcon(kind: String?): Int = when (SandboxOs.of(kind)) {
     SandboxOs.LINUX -> R.drawable.ic_os_linux
     SandboxOs.WINDOWS -> R.drawable.ic_os_windows
     SandboxOs.ANDROID -> R.drawable.ic_os_android
+    SandboxOs.MACOS -> R.drawable.ic_os_apple
     null -> R.drawable.ic_cloud
 }
 
