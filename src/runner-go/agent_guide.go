@@ -374,7 +374,7 @@ var guideTopics = []guideTopic{
 		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
-			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows)."},
+			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows, /Users/orbit/work on macOS)."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
 			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
@@ -385,6 +385,8 @@ var guideTopics = []guideTopic{
 		},
 		Rules: append([]string{
 			"For Android, build the app and test APKs on the runner or in a Linux sandbox and copy them to the runner. Create with kind android and profile api36-phone or api36-tablet. When RUNNING, start orbit sandbox adb ID with bg_run on the runner. Use the printed serial with adb -s SERIAL install -r -t APP.apk, reverse tcp:8080 tcp:8080, shell am instrument -w PACKAGE/RUNNER, or exec-out screencap -p. Capture a PNG with orbit sandbox screenshot ID --out PATH. orbit sandbox reset ID restores the clean device. Reconnect and reinstall after reset. Stopping Android discards the device.",
+			sandboxWindowsAdvice,
+			sandboxMacosAdvice,
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,
