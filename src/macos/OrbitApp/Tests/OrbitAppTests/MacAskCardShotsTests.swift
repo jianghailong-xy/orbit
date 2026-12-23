@@ -55,6 +55,162 @@ final class MacAskCardShotsTests: XCTestCase {
         }
     }
 
+    // MARK: settings changes
+
+    func testSettingsChanges() throws {
+        let model = OwnerRequestsModel(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
+        func request(_ id: String, _ state: String) throws -> OwnerRequest {
+            try JSONDecoder().decode(OwnerRequest.self, from: Data("""
+            {"id":"\(id)","kind":"SETTINGS_CHANGE","state":"\(state)","title":"Change 3 settings?",
+             "why":"You asked to read replies in Chinese.","blocksTaskIds":[],"askedBySessionId":"S1",
+             "createdAt":"\(Self.ago(120))","payload":{"changes":[
+               {"key":"translationEnabled","from":false,"to":true,"tier":1},
+               {"key":"translationLanguage","from":"en","to":"zh-Hans","tier":1},
+               {"key":"defaultPermissionMode","from":"default","to":"plan","tier":2}]}}
+            """.utf8))
+        }
+        let s1 = try request("s1", "PENDING")
+        let s2 = try request("s2", "DONE")
+        let s3 = try request("s3", "DECLINED")
+        let cards = VStack(spacing: 14) {
+            SettingsChangeCardView(model: model, request: s1)
+            SettingsChangeCardView(model: model, request: s2)
+            SettingsChangeCardView(model: model, request: s3)
+        }
+        for dark in [false, true] { try shoot("settings-change-\(dark ? "dark" : "light")", cards, dark: dark) }
+    }
+
+    // MARK: exceptions
+
+    /// Each exception card as the coordinator's conversation draws it, off the read that publishes the item.
+    func testExceptions() throws {
+        let check = IntegrationCheckResult(name: "tests", command: "npm test", exitCode: 1, durationMs: 84_000,
+                                           outputTail: "FAIL src/login.test.ts\n  expected 302, got 200\nTests: 1 failed, 214 passed")
+        let task = OpenItemFacts.Task(id: "01a03f58-40bd-76ac-85c1-d9c6b29f8ca9", title: "Fix the login redirect")
+        let checkFacts = OpenItemFacts(task: task, targetRef: "refs/heads/project/launch", targetSha: "9f8b79ae0797",
+                                       nothingLanded: true, check: check, branchUnchanged: true)
+        let conflictFacts = OpenItemFacts(task: task, targetRef: "refs/heads/project/launch", targetSha: "9f8b79ae0797",
+                                          files: ["src/login.ts", "src/session.ts"], nothingLanded: true)
+        func row(_ id: String, _ kind: ProjectOpenItemKind, _ title: String, facts: OpenItemFacts? = nil,
+                 reason: ProjectOpenItemAssigneeReason = .chainLimit, episode: String? = nil,
+                 actions: [ProjectOpenItemAction], required: String, primary: ProjectOpenItemAction? = nil,
+                 handledBy: [OpenItemFixTask]? = nil, handling: OpenItemHandling? = nil,
+                 chat: ProjectOpenItemRow.Chat? = .init(sessionId: "S1"), outcome: OpenItemOutcome? = nil) -> ProjectOpenItemRow {
+            ProjectOpenItemRow(itemId: id, kind: kind, title: title, waitingSince: Self.ago(10_800),
+                               assigneeReason: reason, escalatedAt: reason == .escalated ? Self.ago(3_600) : nil,
+                               taskId: task.id, sessionId: "489fc485-949c-533a-9b56-7712a68762ef",
+                               fuseEpisodeId: episode, integrationJobId: "job-1", actions: actions,
+                               requiredAction: required, primaryAction: primary, handledBy: handledBy,
+                               facts: facts, handling: handling, chat: chat, outcome: outcome)
+        }
+        let doors: [ProjectOpenItemAction] = [.retry, .askCoordinatorAgain, .openTaskSession, .cancelTask]
+        let failed = "Task check failed: Fix the login redirect", conflict = "Merge conflict: Fix the login redirect"
+        let open: [(name: String, row: ProjectOpenItemRow)] = [
+            ("conflict", row("i1", .integrationConflict, conflict, facts: conflictFacts, actions: doors,
+                             required: "Resolve the conflict in the task’s branch, then run the landing again.", primary: .retry)),
+            ("check-failed", row("i2", .integrationCheckFailed, failed, facts: checkFacts, actions: doors,
+                                 required: "Fix what the check found, then run it again.", primary: .retry)),
+            ("who-fixes", row("i3", .integrationCheckFailed, failed, facts: checkFacts, reason: .escalated, actions: doors,
+                              required: "Fix what the check found, then run it again.", primary: .askCoordinatorAgain)),
+            ("handling", row("i4", .integrationCheckFailed, failed, facts: checkFacts,
+                             actions: [.openTaskSession, .cancelTask], required: "Wait for the rerun.",
+                             handling: OpenItemHandling(reason: "The runner was out of disk.", startedAt: Self.ago(240),
+                                                        jobKind: "LAND_TASK", generation: 3, state: "RUNNING"))),
+            ("fixing", row("i5", .taskFailed, "Task failed: Fix the login redirect",
+                           facts: OpenItemFacts(task: task, failure: .init(how: "EXIT_CODE", exitCode: 1, attempt: 2, limit: 3)),
+                           actions: doors, required: "Wait for the repair, or take it over.",
+                           handledBy: [OpenItemFixTask(taskId: "01a03f58-40bd-76ac-85c1-d9c6b29f8caa",
+                                                       title: "Repair the login redirect", state: "RUNNING")])),
+            ("no-chat", row("i6", .integrationConflict, conflict, facts: conflictFacts, actions: [.openTaskSession, .cancelTask],
+                            required: "Resolve the conflict in the task’s branch.",
+                            chat: .init(refusal: "NO_COORDINATOR"))),
+        ]
+        let pause = row("i7", .fusePaused, "The coordinator paused itself", reason: .defaultReason, episode: "e1",
+                        actions: [.resume], required: "Read what it did, then resume it.", primary: .resume)
+        let settled = [
+            row("i8", .integrationCheckFailed, failed, facts: checkFacts, actions: [], required: "Fix what the check found, then run it again.",
+                outcome: OpenItemOutcome(resolution: "RESOLVED", resolvedAt: Self.ago(600), note: "The rerun passed.")),
+            row("i9", .integrationConflict, conflict, facts: conflictFacts, actions: [], required: "Resolve the conflict in the task’s branch.",
+                chat: .init(refusal: "SUPERSEDED"),
+                outcome: OpenItemOutcome(resolution: "RETRIED", resolvedAt: Self.ago(900), supersededByItemId: "i1")),
+        ]
+        let console = console()
+        console.seedOpenItemsForTesting(ProjectOpenItemsView(needsYou: open.map(\.row) + [pause], settled: settled),
+                                        projectID: "p1", title: "Launch")
+        func card(_ kind: DeliveredDecisionCard.Kind) -> some View {
+            DeliveredDecisionCardView(console: console, card: DeliveredDecisionCard(kind: kind))
+        }
+        for dark in [false, true] {
+            let tone = dark ? "dark" : "light"
+            for item in open {
+                try shoot("exception-\(item.name)-\(tone)", card(.escalatedItem(itemID: item.row.itemId)), dark: dark)
+            }
+            try shoot("exception-pause-\(tone)", card(.fusePause(itemID: "i7")), dark: dark)
+            try shoot("exception-handled-\(tone)", card(.escalatedItem(itemID: "i8")), dark: dark)
+            try shoot("exception-superseded-\(tone)", card(.escalatedItem(itemID: "i9")), dark: dark)
+        }
+    }
+
+    // MARK: the merge review
+
+    /// The review window over the window it opens on, in each state it has presses for.
+    func testMergeReviews() throws {
+        let tasks = [PromotionTask(taskId: "t1", title: "Fix the login redirect"), PromotionTask(taskId: "t2", title: "Keep the session")]
+        func view(_ id: String, _ state: PromotionState, checks: [IntegrationCheckResult] = [], conflicts: [String] = [],
+                  execution: ProjectPromotionView.Execution? = nil) -> ProjectPromotionView {
+            ProjectPromotionView(promotionId: id, state: state, sourceRef: "refs/heads/project/launch", sourceSha: "9f8b79ae0797",
+                                 upstreamRef: "refs/heads/main", commitsAhead: 7, filesChanged: 12, taskIds: tasks.map(\.taskId),
+                                 tasks: tasks, checks: checks, conflicts: conflicts, askedAt: Self.ago(7_200),
+                                 decidedAt: state == .blocked ? Self.ago(3_600) : nil, execution: execution,
+                                 landsTreeSha: "5c323c8aaaaa", upstreamShaChecked: "1caf45abbbbb")
+        }
+        func holder(_ id: String, _ assignee: ProjectOpenItemAssignee) -> ProjectOpenItemRow {
+            ProjectOpenItemRow(itemId: "i-\(id)", kind: .integrationConflict, title: "Merge conflict", waitingSince: Self.ago(3_600),
+                               assignee: assignee, assigneeReason: .escalated, promotionId: id)
+        }
+        let passed = [IntegrationCheckResult(name: "tests", command: "npm test", durationMs: 252_000)]
+        let files = ["src/login.ts", "src/session.ts"]
+        let source = MergeSource(
+            views: [view("asking", .ready, checks: passed),
+                    view("merging", .confirmed, checks: passed, execution: .init(state: "RUNNING", phase: "CHECK", startedAt: Self.ago(60))),
+                    view("blocked", .blocked, conflicts: files), view("blocked-yours", .blocked, conflicts: files)],
+            items: ProjectOpenItemsView(needsYou: [holder("blocked-yours", .owner)],
+                                        withCoordinator: [holder("blocked", .coordinator)]))
+        for dark in [false, true] {
+            for id in ["asking", "merging", "blocked", "blocked-yours"] {
+                let review = PromotionReviewSheet(source: source, promotionID: id, askReason: PromotionCards.askReason("main"),
+                                                  onLetAgentPush: {}, onChat: { _, _ in },
+                                                  onSeeException: id == "blocked-yours" ? { _ in } : nil,
+                                                  onOpenCoordinator: id == "blocked" ? {} : nil)
+                try shootSheet("merge-review-\(id)-\(dark ? "dark" : "light")", review, dark: dark)
+            }
+        }
+    }
+
+    /// Presents `sheet` as the app does and draws the window it opens in.
+    private func shootSheet<V: View>(_ name: String, _ sheet: V, dark: Bool) throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.regular)
+        let host = NSHostingView(rootView: Color.clear.frame(width: 900, height: 760)
+            .sheet(isPresented: .constant(true)) { sheet.environment(\.controlActiveState, .key) })
+        host.frame = NSRect(x: 0, y: 0, width: 900, height: 760)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.contentView = nil; window.orderOut(nil) }
+        for _ in 0..<40 where window.attachedSheet == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        let shown = try XCTUnwrap(window.attachedSheet, "\(name): the review never opened")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        try write(name, XCTUnwrap(shown.contentView?.superview ?? shown.contentView))
+        window.endSheet(shown)
+    }
+
+    private static func ago(_ seconds: TimeInterval) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(-seconds))
+    }
+
     /// What a session asks the owner to do: waiting, put off, answered.
     private func requests() -> some View {
         let model = OwnerRequestsModel(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
@@ -123,8 +279,13 @@ final class MacAskCardShotsTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         host.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(host.bounds.height, 80, name)
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try write(name, host)
+    }
+
+    private func write(_ name: String, _ view: NSView) throws {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         guard let output = ProcessInfo.processInfo.environment["MAC_ASK_CARD_SHOTS_DIR"] else { return }
         let directory = URL(fileURLWithPath: output, isDirectory: true)
@@ -172,5 +333,25 @@ final class MacAskCardShotsTests: XCTestCase {
         ("bash", "Bash", #"{"command":"git add -A && git commit -m wip","description":"Commit the work so far"}"#),
         ("plan", "ExitPlanMode", ##"{"plan":"# Plan\n\n1. Read the callback\n2. Fix the redirect\n3. Add a test"}"##),
     ]
+}
+
+/// A project's merge as its review reads it, with no server behind it.
+@MainActor
+private final class MergeSource: PromotionReviewSource {
+    let views: [ProjectPromotionView]
+    let promotionOpenItems: ProjectOpenItemsView?
+    let promotionLandings: [ProjectLandTask] = []
+    let criteriaMet: (met: Int, total: Int)? = (3, 5)
+
+    init(views: [ProjectPromotionView], items: ProjectOpenItemsView) {
+        self.views = views
+        promotionOpenItems = items
+    }
+
+    func promotionStanding(_ promotionID: String) -> ProjectPromotionView? { views.first { $0.promotionId == promotionID } }
+    func refreshPromotion() async {}
+    func confirmMergeToMain(_ view: ProjectPromotionView) async -> String? { nil }
+    func declineMergeToMain(_ view: ProjectPromotionView) async -> String? { nil }
+    func cancelMergeToMain(_ view: ProjectPromotionView) async -> String? { nil }
 }
 #endif

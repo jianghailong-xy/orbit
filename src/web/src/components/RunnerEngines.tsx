@@ -595,7 +595,7 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
   /** Remove changes only Orbit's own record (Default's): nothing goes to the machine, so it stays
    *  enabled with the runner offline. */
   removesInOrbit?: boolean;
-  pause?: { name: string; until?: string | null; endpoint: string };
+  pause?: { name: string; until?: string | null; endpoint: string; windows: PlanUsageDisplayRow[] };
   moreRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useLocale();
@@ -1137,7 +1137,7 @@ function EngineRow({
             // sign-in at all.
             pause={single && ((kind === 'in' && !envKey) || accountIsPaused(single.pausedUntil, now)) ? {
               name: accountNameOf(single, t), until: single.pausedUntil,
-              endpoint: `/runners/${runner.id}/accounts/${engine}/${single.id}/pause`,
+              endpoint: `/runners/${runner.id}/accounts/${engine}/${single.id}/pause`, windows: quota.windows,
             } : undefined}
           />
           </span>
@@ -1608,7 +1608,7 @@ function AccountRow({
       onRemove={removable ? () => setConfirmingRemove(true) : undefined}
       pause={(kind === 'in' && !envKey) || accountIsPaused(account.pausedUntil, now) ? {
         name: accountNameOf(account, t), until: account.pausedUntil,
-        endpoint: `/runners/${runner.id}/accounts/${engine}/${account.id}/pause`,
+        endpoint: `/runners/${runner.id}/accounts/${engine}/${account.id}/pause`, windows: quota.windows,
       } : undefined}
     />
   );

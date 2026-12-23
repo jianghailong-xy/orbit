@@ -387,11 +387,6 @@ class RunnerPageTest {
         assertEquals("~/src/app", RunnerPage.tildePath("/home/dev/src/app"))
         assertEquals("/srv/app", RunnerPage.tildePath("/srv/app"))
         assertEquals("https://one.example:8443", RunnerPage.origin("https://one.example:8443/orbit/"))
-        assertEquals(120, RunnerPage.pauseMinutes("2"))
-        assertEquals(90, RunnerPage.pauseMinutes("1.5"))
-        assertNull(RunnerPage.pauseMinutes("0.001"))
-        assertNull(RunnerPage.pauseMinutes("169"))
-        assertNull(RunnerPage.pauseMinutes("0"))
         val accounts = listOf(buildJsonObject { put("id", "default"); put("auth", "yes") },
             buildJsonObject { put("id", "1fda3f43"); put("auth", "no"); put("name", "Work") })
         assertEquals("Account 3", RunnerPage.defaultAccountName(accounts))
@@ -690,5 +685,24 @@ class RunnerPageTest {
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("engineUpdateFailed", null)))?.fixing)
         assertEquals("another warning's agent is not this one's", AgentFixView(null, true, RunnerCopy.agentFixStarts("orbit-dev", "Claude Code")),
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("installFailed", "codex"))))
+    }
+
+    @Test fun aPauseWaitsForTheWeeklyResetItCanReach() {
+        val now = 1_790_000_000_000L
+        val hour = 3_600_000L
+        fun row(label: String, hours: Long?) = UsageRow(label, label, null, buildJsonObject {
+            put("utilization", 50); hours?.let { put("resetsAt", java.time.Instant.ofEpochMilli(now + it * hour).toString()) }
+        })
+        // The weekly one, although the 5-hour window resets later; of two weekly ones, the last.
+        assertEquals("Weekly · all models", RunnerPage.pauseReset(listOf(row("5-hour limit", 4), row("Weekly · all models", 2)), now)?.label)
+        assertEquals("Weekly · Opus", RunnerPage.pauseReset(listOf(row("Weekly · all models", 40), row("Weekly · Opus", 50)), now)?.label)
+        // Without a weekly one a pause can wait for, whichever it can: a month is out of its reach.
+        assertEquals("5h limit", RunnerPage.pauseReset(listOf(row("5h limit", 4), row("Monthly limit", 400)), now)?.label)
+        assertNull(RunnerPage.pauseReset(listOf(row("Weekly limit", -1), row("Monthly limit", 169), row("5h limit", null)), now))
+        assertEquals(60, RunnerPage.pauseMinutesUntil(now + hour, now))
+        assertEquals(61, RunnerPage.pauseMinutesUntil(now + hour + 1, now))
+        assertEquals(10_080, RunnerPage.pauseMinutesUntil(now + 168 * hour, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now + 168 * hour + 1, now))
     }
 }

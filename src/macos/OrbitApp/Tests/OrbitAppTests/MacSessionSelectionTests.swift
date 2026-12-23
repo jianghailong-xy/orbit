@@ -150,8 +150,9 @@ final class MacSessionSelectionTests: XCTestCase {
         let scaleX = CGFloat(rep.pixelsWide) / max(host.bounds.width, 1)
         let scaleY = CGFloat(rep.pixelsHigh) / max(host.bounds.height, 1)
         let yFromTop = host.isFlipped ? pointInHost.y : (host.bounds.height - pointInHost.y)
-        let px = max(0, min(rep.pixelsWide - 1, Int((pointInHost.x * scaleX).rounded())))
-        let py = max(0, min(rep.pixelsHigh - 1, Int((yFromTop * scaleY).rounded())))
+        // The pixel the point is in. Rounding to the nearest takes a point just above a row's edge into that row on a 1x display.
+        let px = max(0, min(rep.pixelsWide - 1, Int((pointInHost.x * scaleX).rounded(.down))))
+        let py = max(0, min(rep.pixelsHigh - 1, Int((yFromTop * scaleY).rounded(.down))))
         let color = try XCTUnwrap(rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB))
         return (
             r: Int((color.redComponent * 255).rounded()),

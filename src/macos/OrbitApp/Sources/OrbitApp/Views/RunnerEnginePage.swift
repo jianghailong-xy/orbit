@@ -143,7 +143,8 @@ private struct RunnerEngineContent: View {
             Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         .sheet(item: $pausing) { line in
-            AccountPauseSheet(name: line.name, scope: pauseScope) { minutes in
+            AccountPauseSheet(name: line.name, scope: pauseScope,
+                              windows: RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: Date())) { minutes in
                 await pause(line, minutes: minutes)
             }
         }
@@ -560,7 +561,7 @@ private struct RunnerEngineContent: View {
                 RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,
                                  onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })
             } else if Self.pressesOnRow && canPause && (line.auth == "yes" || AccountPause.isPaused(line.pausedUntil, now: now)) {
-                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: pauseScope,
+                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: pauseScope, windows: windows,
                                      signedInAction: regionBlocked ? nil : { signingIn = line.id },
                                      signInDisabled: offline || removal?.pending == true) { minutes in
                     await runners.pauseAccount(runner.id, engine: login, account: line.id, durationMinutes: minutes)

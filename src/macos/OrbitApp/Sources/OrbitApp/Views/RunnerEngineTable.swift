@@ -211,7 +211,8 @@ struct RunnerEngineTableRow: View {
             Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         .sheet(item: $pausing) { line in
-            AccountPauseSheet(name: line.name, scope: l10n.t(OrbitL10n.Projects.runnerAccountPauseScope)) { minutes in
+            AccountPauseSheet(name: line.name, scope: l10n.t(OrbitL10n.Projects.runnerAccountPauseScope),
+                              windows: RunnerPageFormat.accountWindows(runner, engine: eff.engine, account: line.id, now: Date())) { minutes in
                 await pause(line, minutes: minutes)
             }
         }

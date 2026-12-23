@@ -1,12 +1,18 @@
 package io.orbitd.android.management
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,7 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +43,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
@@ -132,7 +141,7 @@ internal fun abbreviatedDateTime(ms: Long, zone: ZoneId = ZoneId.systemDefault()
  * shown to everyone; the buttons only to whoever can manage the account. The owner refreshes after writes.
  */
 @Composable
-internal fun AccountPauseControls(name: String, pausedUntil: String?, scope: String, canManage: Boolean = true,
+internal fun AccountPauseControls(name: String, pausedUntil: String?, scope: String, windows: List<UsageRow> = emptyList(), canManage: Boolean = true,
                                   signInAgain: (() -> Unit)? = null, signInDisabled: Boolean = false,
                                   save: suspend (Int?) -> String?) {
     val l10n = LocalOrbitL10n.current
@@ -164,7 +173,7 @@ internal fun AccountPauseControls(name: String, pausedUntil: String?, scope: Str
         }
         failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
     }
-    if (choosing) AccountPauseDialog(name, scope, onDismiss = { choosing = false }, save = save)
+    if (choosing) AccountPauseDialog(name, scope, windows, onDismiss = { choosing = false }, save = save)
 }
 
 /** AccountPauseLine: an account's pause as a line of its row — Paused, and until when — a state, not a control; nothing once
@@ -183,48 +192,87 @@ internal fun AccountPauseLine(pausedUntil: String?) {
     }
 }
 
+private sealed interface PauseChoice {
+    data object Reset : PauseChoice
+    data class Preset(val minutes: Int) : PauseChoice
+    data object Custom : PauseChoice
+}
+
+/** AccountPauseSheet: how long to pause an account for — until its quota resets where that is known ([windows]), a preset, or a
+ * time of the reader's own. */
 @Composable
-internal fun AccountPauseDialog(name: String, scope: String, onDismiss: () -> Unit, save: suspend (Int?) -> String?) {
+internal fun AccountPauseDialog(name: String, scope: String, windows: List<UsageRow>, onDismiss: () -> Unit, save: suspend (Int?) -> String?) {
     val l10n = LocalOrbitL10n.current
-    var hours by remember { mutableIntStateOf(2) }
-    var custom by remember { mutableStateOf(false) }
-    var customHours by remember { mutableStateOf("2") }
+    val context = LocalContext.current
+    val zone = ZoneId.systemDefault()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    // When the quota resets, as the dialog opened: a reading that lands meanwhile moves no choice.
+    val reset = remember { RunnerPage.pauseReset(windows, now) }
+    var choice by remember { mutableStateOf(if (reset != null) PauseChoice.Reset else PauseChoice.Preset(8 * 60)) }
+    var customUntil by remember { mutableLongStateOf(now + 24 * 60 * 60_000L) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val coroutines = rememberCoroutineScope()
-    val minutes = if (custom) RunnerPage.pauseMinutes(customHours) else hours * 60
-    val title = if (custom) l10n.t(Projects.runnerPauseConfirm) else l10n.t(Projects.runnerPauseForHours, mapOf("count" to hours))
+    fun minutesAt(at: Long): Int? = when (val picked = choice) {
+        PauseChoice.Reset -> reset?.let { RunnerPage.pauseMinutesUntil(it.at, at) }
+        is PauseChoice.Preset -> picked.minutes
+        PauseChoice.Custom -> RunnerPage.pauseMinutesUntil(customUntil, at)
+    }
+    fun whenAt(at: Long) = RunnerPage.resetsWhen(Instant.ofEpochMilli(at).toString(), now, l10n = l10n).orEmpty()
+    val minutes = minutesAt(now)
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(l10n.t(Projects.runnerPauseConfirm)) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             Text(scope, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             Text(l10n.t(Projects.runnerPauseFor), style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow {
-                listOf(1, 2, 4, 8).forEachIndexed { index, value ->
-                    SegmentedButton(selected = !custom && hours == value, onClick = { hours = value; custom = false },
-                        shape = SegmentedButtonDefaults.itemShape(index, 4), enabled = !saving) { Text(l10n.t(Projects.runnerPauseHoursShort, mapOf("hours" to value))) }
+            Column(Modifier.selectableGroup()) {
+                reset?.let { PauseChoiceRow(l10n.t(Projects.runnerPauseUntilReset), "${it.label} · ${whenAt(it.at)}", choice == PauseChoice.Reset, !saving) { choice = PauseChoice.Reset } }
+                RunnerPage.pausePresets(l10n).forEach { (length, title) ->
+                    PauseChoiceRow(title, null, choice == PauseChoice.Preset(length), !saving) { choice = PauseChoice.Preset(length) }
                 }
+                PauseChoiceRow(l10n.t(Settings.accessTokensPresetCustom), null, choice == PauseChoice.Custom, !saving) { choice = PauseChoice.Custom }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(l10n.t(Projects.runnerPauseCustom), Modifier.weight(1f))
-                Switch(checked = custom, onCheckedChange = { custom = it }, enabled = !saving)
+            if (choice == PauseChoice.Custom) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val at = Instant.ofEpochMilli(customUntil).atZone(zone)
+                Text(l10n.t(Projects.runnerPauseResumeAt), Modifier.weight(1f))
+                OutlinedButton(enabled = !saving, onClick = {
+                    DatePickerDialog(context, { _, y, m, d -> customUntil = at.withYear(y).withDayOfYear(LocalDate.of(y, m + 1, d).dayOfYear).toInstant().toEpochMilli() },
+                        at.year, at.monthValue - 1, at.dayOfMonth).apply {
+                        datePicker.minDate = now
+                        datePicker.maxDate = now + RunnerPage.PAUSE_MAX_MINUTES * 60_000L
+                    }.show()
+                }) { Text(l10n.t(Projects.runnerPauseDate)) }
+                OutlinedButton(enabled = !saving, onClick = {
+                    TimePickerDialog(context, { _, h, min -> customUntil = at.withHour(h).withMinute(min).withSecond(0).toInstant().toEpochMilli() },
+                        at.hour, at.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+                }) { Text(l10n.t(Projects.runnerPauseTime)) }
             }
-            if (custom) {
-                OutlinedTextField(customHours, { customHours = it }, label = { Text(l10n.t(Projects.runnerPauseHours)) }, singleLine = true, enabled = !saving,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
-                Text(l10n.t(Projects.runnerPauseRange), style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-            }
-            minutes?.let { Text(l10n.t(Projects.runnerPauseResumesAtTime,
-                mapOf("time" to abbreviatedDateTime(System.currentTimeMillis() + it * 60_000L, l10n = l10n))),
-                style = MaterialTheme.typography.bodySmall) }
+            if (minutes != null) Text(l10n.t(Projects.runnerPauseResumesAtPlain, mapOf("time" to whenAt(now + minutes * 60_000L))), style = MaterialTheme.typography.bodySmall)
+            else Text(l10n.t(Projects.runnerPauseWithin7Days), style = MaterialTheme.typography.bodySmall, color = Ink.red)
             Text(l10n.t(Projects.runnerPauseSkips), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
         }
     }, confirmButton = {
         Button(enabled = minutes != null && !saving, onClick = {
-            val chosen = minutes ?: return@Button
+            // Read again at the press: a reset or a chosen time is a moment, not a length.
+            now = System.currentTimeMillis()
+            val chosen = minutesAt(now) ?: return@Button
             saving = true; failure = null
             coroutines.launch { failure = save(chosen); saving = false; if (failure == null) onDismiss() }
-        }) { Text(if (saving) l10n.t(Sessions.listSaving) else title) }
+        }) { Text(if (saving) l10n.t(Sessions.listSaving) else l10n.t(Projects.runnerPauseAction)) }
     }, dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(l10n.t(Common.cancel)) } })
+}
+
+/** One length a pause can take, its whole row the press. */
+@Composable
+private fun PauseChoiceRow(title: String, detail: String?, selected: Boolean, enabled: Boolean, pick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled, Role.RadioButton, onClick = pick),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, onClick = null, enabled = enabled)
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
+        }
+    }
 }

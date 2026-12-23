@@ -266,7 +266,7 @@ struct CodexPoolPageView: View {
     private func pauseControls(_ member: PoolMember, canManage: Bool) -> some View {
         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
                              scope: page.people ? l10n.t(OrbitL10n.Projects.runnerPoolPauseScopeShared) : l10n.t(OrbitL10n.Projects.runnerPoolPauseScope),
-                             canManage: canManage && pause != nil) { minutes in
+                             windows: member.planUsage?.rows ?? [], canManage: canManage && pause != nil) { minutes in
             await pause?(member, minutes)
         }
     }
@@ -1659,7 +1659,8 @@ struct AccountPoolPageView: View {
                         health.row(AccountHealth.block(health.blocks, providerID: member.id), now: now)
                             .padding(.leading, 40)
                         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
-                                             scope: l10n.t(OrbitL10n.Projects.runnerPoolPauseScope), canManage: pause != nil) { minutes in
+                                             scope: l10n.t(OrbitL10n.Projects.runnerPoolPauseScope), windows: member.planUsage?.rows ?? [],
+                                             canManage: pause != nil) { minutes in
                             await pause?(member, minutes)
                         }
                         .padding(.leading, 40)

@@ -13,6 +13,8 @@ struct AccountPauseControls: View {
     let name: String
     let pausedUntil: String?
     let scope: String
+    /// The account's quota windows, whose reset a pause can wait for.
+    var windows: [PlanUsageRow] = []
     var canManage = true
     var signedInAction: (() -> Void)? = nil
     var signInDisabled = false
@@ -33,7 +35,7 @@ struct AccountPauseControls: View {
             }
         }
         .sheet(isPresented: $choosing) {
-            AccountPauseSheet(name: name, scope: scope, save: save)
+            AccountPauseSheet(name: name, scope: scope, windows: windows, save: save)
         }
     }
 
@@ -113,76 +115,39 @@ struct AccountPauseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
     let scope: String
+    /// When the account's quota resets, as the sheet opened; nil offers no such choice.
+    let reset: AccountPause.Reset?
     let save: (Int?) async -> String?
 
-    init(name: String, scope: String, save: @escaping (Int?) async -> String?) {
+    init(name: String, scope: String, windows: [PlanUsageRow], save: @escaping (Int?) async -> String?) {
         self.name = name
         self.scope = scope
         self.save = save
+        let reset = AccountPause.reset(windows)
+        self.reset = reset
+        _choice = State(initialValue: reset == nil ? .preset(minutes: 8 * 60) : .reset)
     }
 
-    @State private var hours = 2
-    @State private var custom = false
-    @State private var customHours = "2"
+    @State private var choice: AccountPause.Choice
+    @State private var customUntil = Date().addingTimeInterval(24 * 3600)
     @State private var saving = false
     @State private var failure: String?
 
-    private var minutes: Int? { custom ? AccountPause.minutes(hours: customHours) : hours * 60 }
-    private var confirmTitle: String {
-        custom ? l10n.t(OrbitL10n.Projects.runnerPauseConfirm) : l10n.t(OrbitL10n.Projects.runnerPauseForHours, ["count": .number(hours)])
+    private func minutes(now: Date) -> Int? {
+        switch choice {
+        case .reset: return reset.flatMap { AccountPause.minutes(until: $0.at, now: now) }
+        case .preset(let minutes): return minutes
+        case .custom: return AccountPause.minutes(until: customUntil, now: now)
+        }
+    }
+
+    private func when(_ date: Date, now: Date) -> String {
+        RunnerPageFormat.resetsWhen(ISO8601DateFormatter().string(from: date), now: now, l10n: l10n) ?? ""
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(name).font(.headline)
-                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
-                }
-                Section(l10n.t(OrbitL10n.Projects.runnerPauseFor)) {
-                    Picker(l10n.t(OrbitL10n.Projects.runnerPauseDuration), selection: $hours) {
-                        ForEach([1, 2, 4, 8], id: \.self) { Text(l10n.t(OrbitL10n.Projects.runnerPauseHoursShort, ["hours": .number($0)])).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: hours) { _, _ in custom = false }
-                    Toggle(l10n.t(OrbitL10n.Projects.runnerPauseCustom), isOn: $custom)
-                    if custom {
-                        TextField(l10n.t(OrbitL10n.Projects.runnerPauseHours), text: $customHours)
-                            #if os(iOS)
-                            .keyboardType(.decimalPad)
-                            #endif
-                        Text(l10n.t(OrbitL10n.Projects.runnerPauseRange)).font(.orbitMeta).foregroundStyle(.secondary)
-                    }
-                }
-                Section {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        if let minutes {
-                            let resumes = context.date.addingTimeInterval(Double(minutes) * 60)
-                            Label(l10n.t(OrbitL10n.Projects.runnerPauseResumesAtTime, ["time": .text(pauseTime(resumes, l10n))]),
-                                  systemImage: "clock")
-                                .font(.orbitListSubtitle)
-                        }
-                    }
-                    Text(l10n.t(OrbitL10n.Projects.runnerPauseSkips))
-                        .font(.orbitListSubtitle).foregroundStyle(.secondary)
-                    if let failure {
-                        Text(failure).font(.orbitLabel).foregroundStyle(Color.red)
-                    }
-                    Button(saving ? l10n.t(OrbitL10n.Sessions.listSaving) : confirmTitle) {
-                        guard let minutes else { return }
-                        saving = true
-                        failure = nil
-                        Task {
-                            failure = await save(minutes)
-                            saving = false
-                            if failure == nil { dismiss() }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .disabled(minutes == nil || saving)
-                }
-            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in form(now: context.date) }
             .formStyle(.grouped)
             .navigationTitle(l10n.t(OrbitL10n.Projects.runnerPauseConfirm))
             #if os(iOS)
@@ -192,13 +157,77 @@ struct AccountPauseSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }.disabled(saving)
                 }
+                // In the bar, not the form, whose last row can be below the fold.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? l10n.t(OrbitL10n.Sessions.listSaving) : l10n.t(OrbitL10n.Projects.runnerPauseAction), action: pause)
+                        .disabled(minutes(now: Date()) == nil || saving)
+                }
             }
+            .alert(l10n.t(OrbitL10n.Projects.runnerPauseCouldntTitle), isPresented: failed, presenting: failure) { _ in
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
+            } message: { Text($0) }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 440)
+        .frame(minWidth: 440, minHeight: 480)
         #endif
-        .presentationDetents([.medium, .large])
+        // Full height: at half height the last choices and the time it resumes are below the fold.
+        .presentationDetents([.large])
+    }
+
+    private func form(now: Date) -> some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Picker(l10n.t(OrbitL10n.Projects.runnerPauseFor), selection: $choice) {
+                    if let reset {
+                        Text("\(l10n.t(OrbitL10n.Projects.runnerPauseUntilReset))\n\(Text("\(reset.label) · \(when(reset.at, now: now))").font(.orbitMeta).foregroundStyle(.secondary))")
+                            .tag(AccountPause.Choice.reset)
+                    }
+                    ForEach(AccountPause.presets(l10n), id: \.minutes) { preset in
+                        Text(preset.title).tag(AccountPause.Choice.preset(minutes: preset.minutes))
+                    }
+                    Text(l10n.t(OrbitL10n.Settings.accessTokensPresetCustom)).tag(AccountPause.Choice.custom)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                if choice == .custom {
+                    DatePicker(l10n.t(OrbitL10n.Projects.runnerPauseResumeAt), selection: $customUntil,
+                               in: now...now.addingTimeInterval(Double(AccountPause.maxMinutes) * 60))
+                }
+            } header: {
+                Text(l10n.t(OrbitL10n.Projects.runnerPauseFor))
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let minutes = minutes(now: now) {
+                        Text(l10n.t(OrbitL10n.Projects.runnerPauseResumesAtPlain, ["time": .text(when(now.addingTimeInterval(Double(minutes) * 60), now: now))]))
+                    } else {
+                        Text(l10n.t(OrbitL10n.Projects.runnerPauseWithin7Days)).foregroundStyle(Color.red)
+                    }
+                    Text(l10n.t(OrbitL10n.Projects.runnerPauseSkips))
+                }
+            }
+        }
+    }
+
+    private var failed: Binding<Bool> {
+        Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+    }
+
+    private func pause() {
+        guard let minutes = minutes(now: Date()) else { return }
+        saving = true
+        failure = nil
+        Task {
+            failure = await save(minutes)
+            saving = false
+            if failure == nil { dismiss() }
+        }
     }
 }

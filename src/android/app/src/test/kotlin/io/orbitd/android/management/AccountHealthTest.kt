@@ -80,8 +80,8 @@ class AccountHealthTest {
         compose.setContent { androidx.compose.runtime.CompositionLocalProvider(io.orbitd.android.i18n.LocalOrbitL10n provides zh) {
             OrbitTheme { AccountPauseControls("Work", null, "") { null } } } }
         compose.onNodeWithText(zh.t(Settings.accountCopyPause)).performClick()
-        listOf(zh.t(Projects.runnerPauseFor), zh.t(Projects.runnerPauseCustom), zh.t(Projects.runnerPauseHoursShort, mapOf("hours" to 2)),
-            zh.t(Projects.runnerPauseForHours, mapOf("count" to 2)), zh.t(Projects.runnerPauseSkips), zh.t(Common.cancel)).forEach { compose.onNodeWithText(it).assertExists() }
+        listOf(zh.t(Projects.runnerPauseFor), zh.t(Settings.accessTokensPresetCustom), zh.t(Projects.runnerPausePreset8h),
+            zh.t(Projects.runnerPauseAction), zh.t(Projects.runnerPauseSkips), zh.t(Common.cancel)).forEach { compose.onNodeWithText(it).assertExists() }
     }
 
     @Test fun onlyTheWholeAccountBlockOfThatSignInIsTheRows() {
