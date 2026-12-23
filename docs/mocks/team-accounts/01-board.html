@@ -681,5 +681,155 @@
   </div>
 </section>
 
+<!-- ================= BOARD 7: a member's own runner in a team ================= -->
+<section class="board" id="b7">
+  <h2>A member's own runner, added to a team</h2>
+  <p class="lead"><code>docs/team-design.md</code> §6.1. A team has its own runners. A member's laptop does team work only after its person adds it,
+    behind a card, and then only the work they asked for. A second switch on the same card opens it to the rest of the team. Every sentence in the
+    card and in the notice comes from the server, so the three clients say the same.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㉓ The runner's page: a row for each team you are in</span>
+      <div class="win" style="height:410px">
+        <div class="side" style="width:150px;flex-basis:150px">
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Runners</div>
+          <div class="nav"><div class="it on">hailong-mbp</div><div class="it">build-box</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr"><span style="white-space:nowrap">hailong-mbp</span> <span class="vis" style="background:#e5f6ea;color:#1a7f3c">Online</span></div>
+          <div class="body" style="padding-top:10px">
+            <div class="grp" style="padding:2px 0 6px">Workspaces on this machine</div>
+            <div class="tr"><span class="tt">orbit<span>~/src/orbit</span></span><span class="st">›</span></div>
+            <div class="grp" style="padding:16px 0 6px">Teams</div>
+            <div class="tr"><span class="tt">Acme<span>Not added. None of its work runs here.</span></span><span class="btn">Add…</span></div>
+            <div class="tr"><span class="tt">Lab<span>Takes only the work you ask for</span></span><span class="btn">Change…</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:144px;top:178px">25</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">㉔ The card</span>
+      <div class="win" style="height:410px;background:#f0f1f4">
+        <div class="body" style="padding:22px 20px">
+          <div class="card" style="box-shadow:0 10px 30px rgba(20,30,50,.16)">
+            <div class="t" style="font-size:15px">Add to Acme</div>
+            <div class="ln" style="margin-bottom:8px;color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</div>
+            <div class="ln" style="margin-bottom:10px">The runner takes only the work you ask for.</div>
+            <div class="opt" style="align-items:flex-start"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+              <i style="flex:0 0 32px;height:18px;border-radius:9px;background:#d0d3d9;margin-top:2px;position:relative"><i style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff"></i></i></div>
+            <div class="ln" style="margin:8px 0 12px">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</div>
+            <div class="btns"><span class="btn">Cancel</span><span class="btn p">Add</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:6px;top:98px">26</span>
+      <span class="mk" style="left:6px;top:196px">27</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">㉕ Open to the team: the page says what that means</span>
+      <div class="win" style="height:410px">
+        <div class="main">
+          <div class="hdr">hailong-mbp <span class="vis" style="background:#e5f6ea;color:#1a7f3c">Online · 3 of 4 running</span></div>
+          <div class="body" style="padding-top:12px">
+            <div class="where pv" style="align-items:flex-start;margin-top:0"><span>This runner is open to Acme, so other members' agents also run on this machine, as the same machine account. A private session leaves its worktree and the engine's memory here: an agent of another member can read them, and can act on that session. Orbit does not keep them apart on one machine. Run work that must stay private on a runner only you use.</span></div>
+            <div class="grp" style="padding:14px 0 6px">Teams</div>
+            <div class="tr"><span class="tt">Acme<span>Open to the whole team</span></span><span class="btn">Change…</span></div>
+            <div class="tr"><span class="tt">Lab<span>Takes only the work you ask for</span></span><span class="btn">Change…</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:96px">28</span>
+    </div>
+  </div>
+
+  <div class="row ph4" style="gap:12px;margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉖ iPhone: the runner's page</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="ph-body">
+          <div class="where pv" style="font-size:14px;margin-top:0">This runner is open to Lab, so other members' agents also run on this machine, as the same machine account. A private session leaves its worktree and the engine's memory here: an agent of another member can read them, and can act on that session. Orbit does not keep them apart on one machine. Run work that must stay private on a runner only you use.</div>
+          <div class="grp" style="padding:16px 2px 6px;font-size:12.5px">Teams</div>
+          <div class="tr"><span class="tt">Acme<span>Not added. None of its work runs here.</span></span><span class="st">›</span></div>
+          <div class="tr"><span class="tt">Lab<span>Open to the whole team</span></span><span class="st">›</span></div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:296px">29</span>
+    </div>
+    <div class="col">
+      <span class="tag new">㉗ Tap a team: the card</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Add to Acme</h3>
+          <p class="note" style="color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</p>
+          <p class="note">The runner takes only the work you ask for.</p>
+          <div class="opt" style="margin:0 6px 12px"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+            <i style="flex:0 0 46px;height:28px;border-radius:14px;background:#d0d3d9;position:relative"><i style="position:absolute;left:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff"></i></i></div>
+          <p class="note">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</p>
+          <span class="wide">Add</span>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉘ The same card later: Take back</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">hailong-mbp</span><span style="width:22px"></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Lab</h3>
+          <p class="note" style="color:var(--ink)">The team's agents will run on this machine with the files and logins of the account its runner uses.</p>
+          <div class="opt on" style="margin:0 6px 12px"><div style="flex:1"><b>Open it to the rest of the team</b><span>It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team sessions that run here.</span></div>
+            <i style="flex:0 0 46px;height:28px;border-radius:14px;background:#1a7f3c;position:relative"><i style="position:absolute;right:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff"></i></i></div>
+          <p class="note">You can take the runner back at any time. No new team work starts here then, and what is already running finishes.</p>
+          <span class="wide">Save</span>
+          <p style="text-align:center;color:var(--red);font-weight:600;margin:16px 0 0">Take back</p>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:566px">30</span>
+    </div>
+    <div class="col" style="flex:1 1 0">
+      <span class="tag new">㉙ The team's side: runners members added</span>
+      <div class="win" style="height:300px">
+        <div class="side team" style="width:120px;flex-basis:120px">
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it">Members</div><div class="it on">Runners</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Runners</div>
+          <div class="body" style="padding:8px 14px">
+            <div class="tr"><span class="tt">acme-build<span>The team's</span></span></div>
+            <div class="grp" style="padding:14px 0 4px">Added by members</div>
+            <div class="tr"><span class="tt">hailong-mbp<span>Takes only Hailong's work</span></span></div>
+            <div class="tr"><span class="tt">mei-desktop<span>Mei's · open to the whole team</span></span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:186px">31</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>25</i><span><b>Teams</b> is on the page of a runner in your personal account, and lists only teams you are in. Someone in no team never sees it, and neither does a Cloud Machine's page, which cannot be added.</span></li>
+    <li><i>26</i><span><b>The card says it first:</b> the team's agents run with this machine account's files and logins. Nothing of the team's runs here before "Add".</span></li>
+    <li><i>27</i><span><b>The second switch</b> is off. Opening the runner is its own decision, and the hint says what it gives the other members, your own team sessions on this machine included.</span></li>
+    <li><i>28</i><span><b>The notice</b> stands under the title of every runner that other members' agents also run on: a team's own, and yours while it is open.</span></li>
+    <li><i>29</i><span>A row names what the runner does for that team. Tapping it opens the card.</span></li>
+    <li><i>30</i><span><b>Take back</b> is on the same card, at any time and whatever your role in the team is now. "Add…" puts the runner back.</span></li>
+    <li><i>31</i><span>The team sees which runners members added, whose they are and whether they are open. Nobody but its person changes that, Admins included. This list comes with the clients that can act in a team (Phase 3).</span></li>
+  </ul>
+</section>
+
 </body>
 </html>

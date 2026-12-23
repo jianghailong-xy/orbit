@@ -243,7 +243,25 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   person can take the runner back at any time, and it leaves the team when they do. An added
   personal runner takes only the work its own person requested (owner's decision, §10 Q12), and a second switch on
   the same card opens it to the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
-  everyone.
+  everyone. The card and the runner's page are board 7 of `docs/mocks/team-accounts/`. In detail (`runners/added-runner.ts`
+  is the one place every door that sends work to a machine asks):
+  - **What it takes.** Not added: none of the team's work. Added: a session its person asked for, while they also answer
+    for it and no message of somebody else's waits in it. Opened: any member's. Work that nobody asked for, such as the
+    wiki's own upkeep, goes to it only once it is open. The same rule holds for a session's later turns, its merges, its
+    commits and its files, so a session that is handed over, or that another member writes in, waits there and says why.
+  - **Who decides.** Only its person, for each team on its own, whatever account they act in:
+    `GET /runners/:id/teams`, `PUT /runners/:id/teams/:teamId` with `{ opened }`, and `DELETE` of the same. No ADMIN,
+    agent or access token does it for them. Adding and opening need MEMBER; closing and taking back need no role. Each
+    is an Activity row. The team reads which runners were added at `GET /runners/added`.
+  - **Taking it back**, by the button, or because its person leaves the team, is removed or closes their account: no new
+    team work starts there. A turn that is running finishes, with its Orbit tools while its person is still a member. A
+    merge or commit the runner had not picked up ends and says so, the team's secrets on the machine are revoked, and
+    its places in the team's agents go. A session keeps the runner its files are on and waits there with the reason.
+  - **Which agents use it.** Its person puts it into a team agent as one more machine, changes that and takes it out
+    (`/workspaces/:id/machines`). An ADMIN does the same with one that is open, and may take out any. The agent itself is
+    made on one of the team's own runners. This needs several machines per agent to be switched on
+    (docs/workspace-machines-design.md, Gate G3).
+  - **A personal Cloud Machine cannot be added** (409 `RUNNER_IS_CLOUD_MACHINE`): see the point on Cloud Machines below.
 - Managed runners are made for the account that asks, so a team's managed runner is the team's.
 - **Cloud Machines come one per seat** (§2.1) **and belong to the team** (owner's decision, §10 Q7). Each is a team
   runner, owned by the team account and assigned to one member. That member's sessions start there by default, an
@@ -251,7 +269,14 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
   account and is not changed by joining a team.
 - A team runner is shared capacity, so the queue takes turns between requesters when it is full. One member's batch
-  of forty tasks must not hold every slot until it ends.
+  of forty tasks must not hold every slot until it ends. The next free slot goes to whoever has the fewest turns running
+  there, and between two with as many, to whoever was served longest ago; each member's own work keeps its order. A
+  message somebody is waiting on still goes before background work. On a member's opened runner, its person's own
+  account counts as having nothing running, so their personal work goes first on a tie.
+- **The runner's page says what sharing a machine means** wherever other members' agents run on it: a team's runner, and a
+  personal one that is open. A private session leaves its worktree and the engine's memory there, and any agent on that
+  machine can read them and act on that session (§7.3). The words come from the server (`sharedNotice` on the runner), and
+  the card's second switch says the same of its person's own team sessions.
 
 ### 6.2 Providers, pools and engine logins
 
@@ -356,8 +381,10 @@ Private is about who can read the work in Orbit. The team's shared things stay s
   totals, private work included, as amounts with no titles and no content.
 - **Runners.** A private session on a team runner leaves its worktree and the engine's memory on a machine that
   other members' agents also run on. Orbit shows no member a private session, but it cannot stop an agent on the
-  same machine account from reading the disk. The runner's page says so, and a member who needs more runs private
-  work on their assigned Cloud Machine or their own runner (§6.1).
+  same machine account from reading the disk. Nor can it stop such an agent from acting on that session: an agent's
+  calls name the session they come from, and Orbit checks that the machine runs that session, not which agent asked.
+  The runner's page says both, and a member who needs more runs private work on their assigned Cloud Machine or their
+  own runner (§6.1).
 - **Wiki, Files, secrets, providers.** These belong to the team and have no private part. An entry a private
   session proposes to the team wiki is visible to the team once it is accepted, and the proposal says so.
 - **Decisions about the team's resources.** A widening card filed from private work goes to the ADMINs like any
@@ -452,7 +479,8 @@ A member is one person in several accounts. These surfaces are per person and ha
   `POST /owner-requests/:id/apply-account-settings`.
 - **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
   is used only to attribute their landings: Push as me pushes with the connection of the member the landing answers
-  to, and opens a pull request when that member has none.
+  to, and opens a pull request when that member has none. It also opens one when the landing runs on another member's
+  own runner (§6.1): a member's connection is handed to the team's runners and to their own, never to somebody else's.
   Each member is asked once per team before that (owner's decision, 2026-12-22): until they allow it, or once they refuse
   or withdraw it, their landings open pull requests too, and none waits for the answer. The answer is the member's own,
   kept on their membership with its time: no ADMIN, OWNER, agent or access token can give it for them. They read it at
