@@ -282,6 +282,7 @@ import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
   normaliseTaskCriterionOverrideReason,
 } from '../tasks/task-criterion-shape-advice';
+import { NO_ONE, recordForTeam } from '../accounts/team-audit';
 
 /**
  * "This project's coordinator belongs in a workspace that will not have it."
@@ -3373,7 +3374,11 @@ export class ProjectsService {
     await this.assertOwned(ownerId, id);
     const written = await withTransactionRetry(
       this.prisma,
-      (tx) => configureProjectIntegration(tx, { ownerId, projectId: id, settings }),
+      async (tx) => {
+        const view = await configureProjectIntegration(tx, { ownerId, projectId: id, settings });
+        await recordForTeam(tx, ownerId, actorId, 'team.landing_rules_changed', { projectId: id });
+        return view;
+      },
       loggedRetry(this.logger, 'projects.configureIntegration'),
     );
     // The same shape the GET answers, composed after the write rather than inside it: what the
@@ -4184,6 +4189,8 @@ export class ProjectsService {
             projectId: id,
             settings: dto.integration,
           });
+          // The runner's door names nobody (runner-projects.controller.ts), whose account a team's is.
+          await recordForTeam(tx, ownerId, actorId === ownerId ? NO_ONE : actorId, 'team.landing_rules_changed', { projectId: id });
         }
 
         // Definitions change under the already-held project lock. Nothing derives from them any

@@ -253,7 +253,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.cancel(user.ownerId, id);
+    await this.secrets.cancel(user.ownerId, id, user.actorId);
     return this.requests.get(user.ownerId, id, user.actorId);
   }
 
@@ -269,7 +269,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.revoke(user.ownerId, id);
+    await this.secrets.revoke(user.ownerId, id, user.actorId);
     return this.requests.get(user.ownerId, id, user.actorId);
   }
 }

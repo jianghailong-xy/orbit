@@ -25,6 +25,7 @@ import { assertInCharge } from '../auth/work-decisions';
 import type { PrismaService } from '../prisma/prisma.service';
 import { regateWaitingCandidatesInTx, type RegateResult } from './landing-owner-reach';
 import { DEFAULT_UPSTREAM_REF } from './project-integration-line';
+import { recordForTeam } from '../accounts/team-audit';
 
 /**
  * ProjectLandingPolicy (docs/design/agent-first-landing.md §9.3, §10.1, §10.3, §12 Phase 1):
@@ -378,6 +379,7 @@ export async function sealProjectLandingPolicyOnStart(
       },
       select: { id: true },
     });
+    await recordForTeam(tx, input.ownerId, input.actorId, 'team.landing_rules_changed', { projectId: input.projectId });
     return regateWaitingCandidatesInTx(tx, { ownerId: input.ownerId, projectId: input.projectId, now: input.at });
   }
 
@@ -395,6 +397,7 @@ export async function sealProjectLandingPolicyOnStart(
     },
     select: { id: true },
   });
+  await recordForTeam(tx, input.ownerId, input.actorId, 'team.landing_rules_changed', { projectId: input.projectId });
   return null;
 }
 
@@ -495,6 +498,7 @@ export async function updateProjectLandingPolicy(
           },
         });
 
+    await recordForTeam(tx, ownerId, actorId, 'team.landing_rules_changed', { projectId });
     const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
 
     const withdrawn = await settlePendingLandingPolicyChanges(tx, ownerId, projectId, {

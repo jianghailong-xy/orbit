@@ -402,7 +402,7 @@ import {
 } from './abandoned-approvals';
 import { assertAdmin, assertInCharge, decidersFor } from '../auth/work-decisions';
 import { answeredBy } from '../owner-requests/request-deciders';
-import { ASKED_CARD, askersOf, assertAnswersCard, cardDeciders } from './card-deciders';
+import { RESOURCE_CARDS, ASKED_CARD, askersOf, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
@@ -551,6 +551,7 @@ import {
   withRunnerPresence,
 } from '../runners/runner-presence';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from '../projects/pull-request-landing';
+import { cardSubject, recordForTeam } from '../accounts/team-audit';
 
 /** A POST /sessions request's own key (CreateSessionDto.clientRequestId): a UUID fits, as does any opaque token like it. */
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,100}$/;
@@ -12391,6 +12392,22 @@ export class SessionsService {
       // The approval itself, written with the yes that landed and by no other (agy-hook-trust.ts).
       if (trustCard && status === 'ALLOWED' && landed.count > 0) {
         await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
+      }
+      if (status === 'ALLOWED' && landed.count > 0) {
+        const by = { actorId, credential };
+        if (RESOURCE_CARDS.has(answering.toolName)) {
+          await recordForTeam(db, ownerId, by, 'team.card_allowed', {
+            card: answering.toolName, cardId: approvalId, name: cardSubject(answering.input),
+          });
+        }
+        // The rules apply to everybody's sessions in the agent. A rule can quote a command of a private one, so the log
+        // names the tools only.
+        if (rememberRules?.length && session.workspaceId) {
+          await recordForTeam(db, ownerId, by, 'team.card_allowed', async () => ({
+            card: 'ALWAYS_ALLOW', cardId: approvalId, keys: [...new Set(rememberRules.map((rule) => rule.toolName))],
+            name: (await db.workspace.findUnique({ where: { id: session.workspaceId! }, select: { name: true } }))?.name,
+          }));
+        }
       }
       if (feishu && landed.count > 0) {
         await db.activity.create({

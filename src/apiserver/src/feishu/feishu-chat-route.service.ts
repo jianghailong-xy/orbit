@@ -26,6 +26,8 @@ import { feishuOpenIdOf } from './feishu-member';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import { roleCovers } from '../auth/team-role';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
+import { recordForTeam } from '../accounts/team-audit';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 /**
  * What the bot answers in a group (§8.1). English, as every word the bot sends (CLAUDE.md §5); and, since everyone in
@@ -338,7 +340,7 @@ export class FeishuChatRouteService {
    * expired, another account's, or issued to an open_id that is no longer the app's owner — in a team, not the caller's.
    */
   async confirm(ownerId: string, dto: FeishuChatConfirm, userId = ownerId): Promise<FeishuChatRoute> {
-    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
+    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } });
     if (!workspace) throw new NotFoundException('No such workspace.');
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { appId: true, ownerOpenId: true } });
     const ticketHash = hashChatTicket(dto.ticket);
@@ -351,24 +353,30 @@ export class FeishuChatRouteService {
     const target = live ? await this.prisma.feishuChatRoute.findFirst({ where: live, select: { id: true } }) : null;
     // The UPDATE is the claim: of two confirms with one ticket, one matches and the other is answered as a used ticket.
     const confirmed = target && live
-      ? await this.prisma.feishuChatRoute.updateMany({
-        where: { id: target.id, ...live },
-        data: {
-          workspaceId: workspace.id,
-          permissionMode: dto.permissionMode,
-          allowedOpenIds: [...new Set(dto.allowedOpenIds)],
-          maxConcurrentSessions: dto.maxConcurrentSessions,
-          sessionsPerDay: dto.sessionsPerDay,
-          enabled: true,
-          disabledReason: null,
-          confirmedAt: new Date(),
-          // A group that used the app's settings has its own from now on (§14.2).
-          source: 'CONNECT',
-          ticketHash: null,
-          ticketOpenId: null,
-          ticketExpiresAt: null,
-        },
-      })
+      ? await withTransactionRetry(this.prisma, async (tx) => {
+        const claimed = await tx.feishuChatRoute.updateMany({
+          where: { id: target.id, ...live },
+          data: {
+            workspaceId: workspace.id,
+            permissionMode: dto.permissionMode,
+            allowedOpenIds: [...new Set(dto.allowedOpenIds)],
+            maxConcurrentSessions: dto.maxConcurrentSessions,
+            sessionsPerDay: dto.sessionsPerDay,
+            enabled: true,
+            disabledReason: null,
+            confirmedAt: new Date(),
+            // A group that used the app's settings has its own from now on (§14.2).
+            source: 'CONNECT',
+            ticketHash: null,
+            ticketOpenId: null,
+            ticketExpiresAt: null,
+          },
+        });
+        if (claimed.count > 0) {
+          await recordForTeam(tx, ownerId, userId, 'team.card_allowed', { card: 'FEISHU_CHAT', cardId: target.id, name: workspace.name });
+        }
+        return claimed;
+      }, loggedRetry(this.logger, 'feishuChatRoute.confirm'))
       : { count: 0 };
     if (!target || confirmed.count === 0) {
       throw new ConflictException({ code: FEISHU_CHAT_TICKET_INVALID, message: FEISHU_CHAT_TICKET_INVALID_MESSAGE });

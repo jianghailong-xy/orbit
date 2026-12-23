@@ -27,6 +27,8 @@ import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
 import { AgentViewer } from '../auth/agent-viewer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import type { WorkReader } from '../auth/work-visibility';
+import { personBehindAgent } from '../accounts/team-audit';
+import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME } from '../sessions/workspace-write-card-values';
 
 // The exact create contract shared by the runner HTTP route, MCP agent_create and
 // `orbit agent create`. Keep this as one literal: runner-go's parity test reads it and compares all
@@ -180,7 +182,8 @@ export class RunnerAgentsController {
       if (needsGit) throw needsGit;
       await requireWorkspaceWriteApproval(this.prisma, scope, id, sanitized);
     }
-    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto, { legacyRunnerDoor: true });
+    const workspace = await this.workspaces.update(runner.ownerId, id, sanitized as UpdateWorkspaceDto, { legacyRunnerDoor: true }, undefined,
+      () => personBehindAgent(this.prisma, runner, scope, WORKSPACE_UPDATE_APPROVAL_TOOL_NAME));
     // Name/model/runner changes are rendered through Task.assignee, so existing rows may move.
     this.realtime.publishWorkspaceChanged(scope, id, true);
     return this.toOrchestrationView(workspace);

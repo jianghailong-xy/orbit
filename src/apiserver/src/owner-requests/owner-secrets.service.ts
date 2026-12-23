@@ -39,6 +39,7 @@ import {
   savedSecretAad,
   sealOwnerSecret,
 } from './owner-secret-crypto';
+import { recordForTeam } from '../accounts/team-audit';
 
 /**
  * Owner-entered secrets delivered to one runner (design docs/design/owner-request-secrets.md, migration 0506).
@@ -219,6 +220,19 @@ export function ownerSecretValueError(value: unknown): string | undefined {
   if (bytes > OWNER_SECRET_MAX_BYTES) return `the key may be at most ${OWNER_SECRET_MAX_BYTES} bytes`;
   if (value.includes('\0')) return 'the key may not contain a NUL byte';
   return undefined;
+}
+
+const REVOKED_GRANT = { runnerId: true, runnerName: true, name: true } as const satisfies Prisma.OwnerRequestSecretSelect;
+
+/** One row for the keys taken back together: they were given on one card. */
+async function recordRevoked(
+  tx: Prisma.TransactionClient, ownerId: string, actorId: string, requestId: string,
+  grants: ReadonlyArray<{ runnerName: string | null; name: string | null }>,
+): Promise<void> {
+  if (grants.length === 0) return;
+  await recordForTeam(tx, ownerId, actorId, 'team.secret_revoked', {
+    cardId: requestId, runner: grants[0].runnerName, keys: grants.map((grant) => grant.name ?? 'a file'),
+  });
 }
 
 @Injectable()
@@ -411,8 +425,11 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
-        if (saveAs) await this.saveInTx(tx, ownerId, saveAs, value);
+        if (saveAs) await this.saveInTx(tx, ownerId, saveAs, value, actorId);
       }
+      await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', {
+        card: 'SECRET', cardId: requestId, name: runner?.name, keys: keys.map((key) => key.envVar ?? 'a file'),
+      });
       runnerId = spec.runnerId;
     }, loggedRetry(this.logger, 'ownerSecrets.submit'));
     this.realtime?.markRunnerChanged(runnerId);
@@ -449,26 +466,30 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The owner takes back a key that has not been delivered yet: the ciphertext goes, the card returns to its input. */
-  async cancel(ownerId: string, requestId: string): Promise<void> {
+  async cancel(ownerId: string, requestId: string, actorId = ownerId): Promise<void> {
     // Fetched but not acknowledged: the runner may hold a copy, so REMOVING until it confirms (§2); else REMOVED.
-    const fetched = await this.prisma.ownerRequestSecret.updateManyAndReturn({
-      where: { requestId, ownerId, state: 'PENDING_DELIVERY', fetchedAt: { not: null } },
-      data: { state: 'REMOVING', endReason: 'REVOKED', valueEnc: null },
-      select: { runnerId: true },
-    });
-    const unfetched = await this.prisma.ownerRequestSecret.updateManyAndReturn({
-      where: { requestId, ownerId, state: 'PENDING_DELIVERY', fetchedAt: null },
-      data: { state: 'REMOVED', endReason: 'REVOKED', valueEnc: null, removedAt: new Date() },
-      select: { runnerId: true },
-    });
-    const ended = [...fetched, ...unfetched];
+    const ended = await withTransactionRetry(this.prisma, async (tx) => {
+      const fetched = await tx.ownerRequestSecret.updateManyAndReturn({
+        where: { requestId, ownerId, state: 'PENDING_DELIVERY', fetchedAt: { not: null } },
+        data: { state: 'REMOVING', endReason: 'REVOKED', valueEnc: null },
+        select: REVOKED_GRANT,
+      });
+      const unfetched = await tx.ownerRequestSecret.updateManyAndReturn({
+        where: { requestId, ownerId, state: 'PENDING_DELIVERY', fetchedAt: null },
+        data: { state: 'REMOVED', endReason: 'REVOKED', valueEnc: null, removedAt: new Date() },
+        select: REVOKED_GRANT,
+      });
+      const grants = [...fetched, ...unfetched];
+      await recordRevoked(tx, ownerId, actorId, requestId, grants);
+      return grants;
+    }, loggedRetry(this.logger, 'ownerSecrets.cancel'));
     if (ended.length === 0) await this.requireRequest(ownerId, requestId, 'no key is waiting for delivery on this request');
     // A runner that fetched it before the cancel is told by its next reconcile, and by a 404 on its ack.
     if (ended[0]?.runnerId) this.realtime?.markRunnerChanged(ended[0].runnerId);
   }
 
   /** The owner's Revoke on a delivered key (§6.1): REMOVING at once, the runner removes it on its next heartbeat. */
-  async revoke(ownerId: string, requestId: string): Promise<void> {
+  async revoke(ownerId: string, requestId: string, actorId = ownerId): Promise<void> {
     // Every key of the request together: they were delivered together and are removed together.
     const grants = await this.prisma.ownerRequestSecret.findMany({
       where: { requestId, ownerId },
@@ -476,12 +497,17 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     });
     const grant = grants[0];
     if (!grant) await this.requireRequest(ownerId, requestId, 'no key was delivered on this request');
-    if (grants.some((g) => g.state === 'PENDING_DELIVERY')) return this.cancel(ownerId, requestId);
-    const ended = await this.prisma.ownerRequestSecret.updateMany({
-      where: { requestId, ownerId, state: 'ACTIVE' },
-      data: { state: 'REMOVING', endReason: 'REVOKED', valueEnc: null },
-    });
-    if (ended.count === 0) throw new ConflictException('this key is already being removed or was removed');
+    if (grants.some((g) => g.state === 'PENDING_DELIVERY')) return this.cancel(ownerId, requestId, actorId);
+    const ended = await withTransactionRetry(this.prisma, async (tx) => {
+      const taken = await tx.ownerRequestSecret.updateManyAndReturn({
+        where: { requestId, ownerId, state: 'ACTIVE' },
+        data: { state: 'REMOVING', endReason: 'REVOKED', valueEnc: null },
+        select: REVOKED_GRANT,
+      });
+      await recordRevoked(tx, ownerId, actorId, requestId, taken);
+      return taken;
+    }, loggedRetry(this.logger, 'ownerSecrets.revoke'));
+    if (ended.length === 0) throw new ConflictException('this key is already being removed or was removed');
     if (grant?.runnerId) this.realtime?.markRunnerChanged(grant.runnerId);
   }
 
@@ -567,7 +593,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The owner's Add on the Secrets page: a saved secret made without a card. A label already taken is 409. */
-  async createSaved(ownerId: string, label: unknown, value: unknown) {
+  async createSaved(ownerId: string, label: unknown, value: unknown, actorId = ownerId) {
     const invalid = ownerSecretValueError(value);
     if (invalid) throw new BadRequestException(invalid);
     const trimmed = typeof label === 'string' ? label.trim() : '';
@@ -577,10 +603,14 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     }
     const [{ id }] = await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT gen_random_uuid()::text AS id`;
     try {
-      return await this.prisma.accountSecret.create({
-        data: { id, ownerId, label: trimmed, valueEnc: sealOwnerSecret(value as string, savedSecretAad(id, ownerId)) },
-        select: { id: true, label: true, createdAt: true, updatedAt: true, lastUsedAt: true },
-      });
+      return await withTransactionRetry(this.prisma, async (tx) => {
+        const saved = await tx.accountSecret.create({
+          data: { id, ownerId, label: trimmed, valueEnc: sealOwnerSecret(value as string, savedSecretAad(id, ownerId)) },
+          select: { id: true, label: true, createdAt: true, updatedAt: true, lastUsedAt: true },
+        });
+        await recordForTeam(tx, ownerId, actorId, 'team.secret_saved', { secretId: id, name: trimmed });
+        return saved;
+      }, loggedRetry(this.logger, 'ownerSecrets.createSaved'));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw new ConflictException({ code: 'SAVED_SECRET_LABEL_TAKEN', message: 'a saved secret with this label already exists' });
@@ -589,17 +619,21 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async replaceSaved(ownerId: string, id: string, value: unknown): Promise<void> {
+  async replaceSaved(ownerId: string, id: string, value: unknown, actorId = ownerId): Promise<void> {
     const invalid = ownerSecretValueError(value);
     if (invalid) throw new BadRequestException(invalid);
     if (!ownerSecretStoreAvailable()) {
       throw new ConflictException({ code: SECRET_STORE_UNAVAILABLE, message: 'this Orbit server cannot keep a secret' });
     }
-    const written = await this.prisma.accountSecret.updateMany({
-      where: { id, ownerId },
-      data: { valueEnc: sealOwnerSecret(value as string, savedSecretAad(id, ownerId)) },
-    });
-    if (written.count === 0) throw new NotFoundException('saved secret not found');
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const [written] = await tx.accountSecret.updateManyAndReturn({
+        where: { id, ownerId },
+        data: { valueEnc: sealOwnerSecret(value as string, savedSecretAad(id, ownerId)) },
+        select: { label: true },
+      });
+      if (!written) throw new NotFoundException('saved secret not found');
+      await recordForTeam(tx, ownerId, actorId, 'team.secret_replaced', { secretId: id, name: written.label });
+    }, loggedRetry(this.logger, 'ownerSecrets.replaceSaved'));
   }
 
   /**
@@ -608,7 +642,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * on its way out). The grants are read under the saved secret's row lock, which "Use saved" also takes, so none made
    * from it is missed and none is made from it after.
    */
-  async deleteSaved(ownerId: string, id: string, revokeCopies = false): Promise<void> {
+  async deleteSaved(ownerId: string, id: string, revokeCopies = false, actorId = ownerId): Promise<void> {
     const live = await withTransactionRetry(this.prisma, async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id"::text AS id FROM "account_secret" WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid FOR UPDATE`;
@@ -619,12 +653,13 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           select: { requestId: true },
         })
         : [];
-      await tx.accountSecret.delete({ where: { id } });
+      const { label } = await tx.accountSecret.delete({ where: { id }, select: { label: true } });
+      await recordForTeam(tx, ownerId, actorId, 'team.secret_deleted', { secretId: id, name: label });
       return grants;
     }, loggedRetry(this.logger, 'ownerSecrets.deleteSaved'));
     for (const grant of live) {
       try {
-        await this.revoke(ownerId, grant.requestId);
+        await this.revoke(ownerId, grant.requestId, actorId);
       } catch (e) {
         // Ended by something else since it was read: nothing left to revoke.
         if (!(e instanceof ConflictException)) throw e;
@@ -632,7 +667,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async saveInTx(tx: Prisma.TransactionClient, ownerId: string, label: string, value: string): Promise<void> {
+  private async saveInTx(tx: Prisma.TransactionClient, ownerId: string, label: string, value: string, actorId: string): Promise<void> {
     const existing = await tx.accountSecret.findUnique({
       where: { ownerId_label: { ownerId, label } },
       select: { id: true },
@@ -642,12 +677,14 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
         where: { id: existing.id },
         data: { valueEnc: sealOwnerSecret(value, savedSecretAad(existing.id, ownerId)) },
       });
+      await recordForTeam(tx, ownerId, actorId, 'team.secret_replaced', { secretId: existing.id, name: label });
       return;
     }
     const [{ id }] = await tx.$queryRaw<Array<{ id: string }>>`SELECT gen_random_uuid()::text AS id`;
     await tx.accountSecret.create({
       data: { id, ownerId, label, valueEnc: sealOwnerSecret(value, savedSecretAad(id, ownerId)) },
     });
+    await recordForTeam(tx, ownerId, actorId, 'team.secret_saved', { secretId: id, name: label });
   }
 
   // ─── The asking session ─────────────────────────────────────────────────────────────────────
@@ -1007,10 +1044,10 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The Secrets page's Revoke on one copy: its card's own `revoke`, which cancels a copy not delivered yet. */
-  async revokeGrant(ownerId: string, grantId: string): Promise<void> {
+  async revokeGrant(ownerId: string, grantId: string, actorId = ownerId): Promise<void> {
     const grant = await this.prisma.ownerRequestSecret.findFirst({ where: { id: grantId, ownerId }, select: { requestId: true } });
     if (!grant) throw new NotFoundException('secret grant not found');
-    await this.revoke(ownerId, grant.requestId);
+    await this.revoke(ownerId, grant.requestId, actorId);
   }
 }
 

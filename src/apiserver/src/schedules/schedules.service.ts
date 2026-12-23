@@ -97,6 +97,7 @@ import {
   type ScheduleAlert,
   type ScheduleNotifier,
 } from './schedule-attention';
+import { recordForTeam } from '../accounts/team-audit';
 
 /** At most this many schedules that are not ENDED per account (§3). */
 export const SCHEDULE_LIMIT = 50;
@@ -835,6 +836,14 @@ export class SchedulesService {
           });
           return { outcome: 'ALLOWED' as const, request: allowed, schedule: result.schedule };
         })();
+        // Landing is what a scheduled task may do to the team's branches, which is why an admin answers it (schedule-card-deciders.ts).
+        const asked = request.envelopeAsked as unknown as Envelope;
+        if (decided.outcome === 'ALLOWED' && asked.accessLevel === 'LAND') {
+          await recordForTeam(tx, actor.ownerId, decidedBy, 'team.card_allowed', async () => ({
+            card: 'SCHEDULE_LAND', cardId: requestId, scheduleId: decided.schedule?.id,
+            name: (await tx.workspace.findUnique({ where: { id: asked.workspaceId }, select: { name: true } }))?.name,
+          }));
+        }
         if (request.scheduleId) {
           // The card a run asked for in Waiting on you is answered by this press: DONE when it was allowed or
           // declined, WITHDRAWN when the press found it stale and superseded it without applying anything.

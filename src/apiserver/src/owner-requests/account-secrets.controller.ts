@@ -48,30 +48,30 @@ export class AccountSecretsController {
   /** Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled. */
   @Post('grants/:id/revoke')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async revokeGrant(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.revokeGrant(user.ownerId, id);
+    await this.secrets.revokeGrant(user.ownerId, id, user.actorId);
   }
 
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateAccountSecretDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    return this.secrets.createSaved(user.ownerId, dto.label, dto.value);
+    return this.secrets.createSaved(user.ownerId, dto.label, dto.value, user.actorId);
   }
 
   @Put(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async replace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -79,12 +79,12 @@ export class AccountSecretsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.replaceSaved(user.ownerId, id, dto.value);
+    await this.secrets.replaceSaved(user.ownerId, id, dto.value, user.actorId);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -93,6 +93,6 @@ export class AccountSecretsController {
     @Query('revokeCopies') revokeCopies?: string,
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.deleteSaved(user.ownerId, id, revokeCopies === 'true');
+    await this.secrets.deleteSaved(user.ownerId, id, revokeCopies === 'true', user.actorId);
   }
 }

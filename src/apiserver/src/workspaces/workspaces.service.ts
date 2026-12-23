@@ -43,6 +43,7 @@ import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
 import { githubConnected } from '../github/landing-person';
 import { GithubInstallationGrants, installationReviewUrl, pullRequestPermissionsPending } from '../github/github-installation-grants';
+import { type By, recordForTeam } from '../accounts/team-audit';
 
 type PlacementWorkspace = AccountWorkspace & {
   id: string;
@@ -542,7 +543,7 @@ export class WorkspacesService {
     return this.get(ownerId, id, VISIBLE_WORKSPACE);
   }
 
-  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }, personId = ownerId) {
+  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }, personId = ownerId, by: By = personId) {
     const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
@@ -592,6 +593,9 @@ export class WorkspacesService {
     }
     // A change of runner, directory or git-init moves the mirror machine row with it (§3.3), in the same transaction.
     const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      if (dto.landingMode !== undefined && dto.landingMode !== current.landingMode) {
+        await recordForTeam(tx, ownerId, by, 'team.landing_rules_changed', { workspaceId: id, name: dto.name ?? current.name });
+      }
       if (options?.legacyRunnerDoor && current.source === 'GITHUB' && (dto.runnerId !== undefined || dto.workDir !== undefined)) {
         const locked = await tx.$queryRaw<{ id: string }[]>`SELECT w.id FROM workspace w
           WHERE w.id = ${id}::uuid AND w.owner_id = ${ownerId}::uuid AND ${visibleWorkspaceSql('w')} FOR UPDATE`;
