@@ -979,8 +979,9 @@ function RunPane({ schedule, run, onSchedule }: {
   const underWay = run.state === 'QUEUED' || run.state === 'RUNNING' || run.state === 'AWAITING_APPROVAL';
   const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding });
   const minutes = (from: string, to: number) => Math.max(0, Math.round((to - Date.parse(from)) / 60_000));
+  // Whole minutes gone by, as the timeline's row counts them.
   const state = run.state === 'RUNNING' && run.startedAt
-    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: minutes(run.startedAt, now.getTime()) }))
+    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: Math.max(0, Math.floor((now.getTime() - Date.parse(run.startedAt)) / 60_000)) }))
     : view.tag?.text ?? C.runStates[run.state];
   const took = !underWay && run.startedAt && run.endedAt
     ? scheduleFill(C.runPane.took, { minutes: minutes(run.startedAt, Date.parse(run.endedAt)) })

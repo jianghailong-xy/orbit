@@ -170,7 +170,7 @@ function SearchResults({ query }: { query: string }) {
           ✦
         </span>
         <span className="help-art-text">
-          <span className="help-art-title">Ask the guide “{query}”</span>
+          <span className="help-art-title">Ask the assistant “{query}”</span>
           <span className="help-art-summary">It reads the articles and your account, and answers.</span>
         </span>
       </button>}

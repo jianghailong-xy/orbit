@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BootGate, useReportChatOnScreen } from './BootGate';
 import * as apiModule from '../api';
 import { routeId } from '../lib/idCodec';
+import { writeOpenFolders } from '../lib/sessionFolderPreview';
 
 /**
  * A reload on /sessions/<id> used to lift the splash once the lists had loaded, before the chat had
@@ -18,6 +19,9 @@ const h = vi.hoisted(() => ({
   n: 0, sessionId: '', workspaceId: '', show: () => {},
   // Where the session is filed, as its detail says (`folderId`, `runSource`).
   filed: {} as { folderId?: string | null; runSource?: string | null },
+  // The workspace's folders, and whether it is a GitHub workspace.
+  folders: [] as Array<{ id: string; workspaceId: string; name: string }>,
+  github: false,
   // The session-list reads the splash made, and a hold on the one whose path has `held` in it.
   listReads: [] as string[],
   held: null as string | null,
@@ -42,11 +46,12 @@ vi.mock('../api', async (importOriginal) => ({
   getSessionEventPage: vi.fn(async () => ({ events: [], hasMore: false })),
   api: vi.fn(async (path: string) => {
     if (path === '/workspaces') {
-      const answer = [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
+      const answer = [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit', ...(h.github ? { source: 'GITHUB' } : {}) }];
       if (h.held === path) return new Promise((done) => { h.release = () => done(answer); });
       return answer;
     }
     if (path === '/runners') return [{ id: 'R1', name: 'runner' }];
+    if (path === '/session-folders') return h.folders;
     if (path === '/users/me') return { id: 'U1', email: 'owner@example.com' };
     // The left drawer's reads (TasksSidePanel), held like a list read when the test names one.
     if (path === '/wiki/spaces' || path === '/sessions/counts') {
@@ -116,6 +121,8 @@ beforeEach(() => {
   h.sessionId = `S${h.n}`;
   h.workspaceId = routeId('W1') ?? 'W1';
   h.filed = {};
+  h.folders = [];
+  h.github = false;
   h.listReads = [];
   h.held = null;
   h.pageReads = null;
@@ -209,6 +216,30 @@ describe('BootGate on a session reload', () => {
   it('warms the workspace\'s own list for a session in no folder', async () => {
     await boot(`/sessions/${h.sessionId}`);
     expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&limit=40`]);
+  });
+
+  it('starts the rows of the folders open in place beside the list, not once the console has mounted', async () => {
+    const [open, shut, gone] = ['3570Fq1KjD23YPzNo1dbN', '3570Fq1KjD23YPzNo1dbP', '3570Fq1KjD23YPzNo1dbQ'];
+    h.folders = [open, shut].map((id) => ({ id, workspaceId: h.workspaceId, name: id }));
+    writeOpenFolders(h.workspaceId, new Set([open, gone]));
+    h.held = 'view=open&limit=40';
+    try {
+      await boot(`/sessions/${h.sessionId}`, { mounts: false });
+      await advance(1000);
+      expect(app(), 'mounted before the list was read').toBeNull();
+      expect([...h.listReads].sort()).toEqual([
+        `/sessions/listing?workspaceId=${h.workspaceId}&view=open&folderId=${open}&limit=40`,
+        `/sessions/listing?workspaceId=${h.workspaceId}&view=open&limit=40`,
+      ]);
+    } finally {
+      writeOpenFolders(h.workspaceId, new Set());
+    }
+  });
+
+  it('warms a GitHub workspace\'s list under the key the console reads, which names no machine', async () => {
+    h.github = true;
+    await boot(`/sessions/${h.sessionId}`);
+    expect(h.listReads).toEqual([`/sessions?workspaceId=${h.workspaceId}&view=open&limit=40`]);
   });
 
   // The left drawer reads its Workspaces group, its Wiki group and each workspace's counts as it mounts. On a session

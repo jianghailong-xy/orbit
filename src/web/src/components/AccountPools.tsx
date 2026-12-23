@@ -9,7 +9,7 @@ import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } fr
 import { isLoginPool, loginLine, type CodexLogin } from '../lib/codexLogin';
 import { foldFromAnywhere } from '../lib/foldHead';
 import { encodeId, routeId } from '../lib/idCodec';
-import { planUsageRows } from '../lib/planUsage';
+import { currentPlanUsageRows } from '../lib/planUsage';
 import {
   availableCount,
   formatResetTime,
@@ -477,7 +477,7 @@ function LoginRow({
   const login = member.login!;
   const now = usePauseClock(member.pausedUntil);
   const status = memberStatus({ ...member, pausedUntil: null }, now);
-  const windows = login.usage ? planUsageRows(login.usage) : [];
+  const windows = login.usage ? currentPlanUsageRows(login.usage) : [];
   const signedOut = member.state === 'SIGNED_OUT';
   const { onSignIn, onSignOut, canSignInAgain, canSignOut } = actions;
   const signInAgain = signedOut && onSignIn && (canSignInAgain?.(login) ?? true);

@@ -742,6 +742,12 @@ public final class APIClient: @unchecked Sendable {
                               body: MoveSessionRequest(folderId: folderID, workspaceId: workspaceID))
     }
 
+    /// Switch machines within the session's workspace, keeping its folder.
+    public func moveSession(_ id: String, toMachine machineID: String) async throws {
+        struct Request: Encodable { let machineId: String }
+        _ = try await postRaw("sessions/\(id)/move", body: Request(machineId: machineID))
+    }
+
     // MARK: public links — one per session, task or project (docs/share-links-design.md §5)
 
     /// The root's link that has not ended (nil when it has none), with how much each of its layers
@@ -2074,9 +2080,10 @@ public final class APIClient: @unchecked Sendable {
     public func wikiEntry(_ id: String) async throws -> WikiEntryDetail {
         try await get("wiki/entries/\(id)", query: [URLQueryItem(name: "include", value: "sources,history,exposure")])
     }
-    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched.
+    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched, and the sections of
+    /// its documents.
     public func wikiSearch(_ query: String, spaceID: String?) async throws -> WikiSearchResponse {
-        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics")]
+        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics,docs")]
         if let spaceID { items.append(URLQueryItem(name: "space", value: spaceID)) }
         return try await getCancellable("wiki/search", query: items)
     }

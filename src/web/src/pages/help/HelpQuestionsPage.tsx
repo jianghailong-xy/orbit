@@ -54,11 +54,11 @@ export function HelpQuestionsPage() {
       <div className="help-questions-head">
         <div>
           <h1 className="help-title">Your questions</h1>
-          <p className="help-sub">Every conversation you started with the guide.</p>
+          <p className="help-sub">Every conversation you started with the assistant.</p>
         </div>
         {guideAvailable && (
           <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
-            ✦ Ask the guide
+            ✦ Ask the assistant
           </button>
         )}
       </div>
@@ -66,7 +66,7 @@ export function HelpQuestionsPage() {
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
         <p className="help-sub">
-          You haven't asked the guide anything yet.{guideAvailable && ' Press Ask the guide, or ✦ beside your avatar in Orbit.'}
+          You haven't asked the assistant anything yet.{guideAvailable && ' Press Ask the assistant, or ✦ beside your avatar in Orbit.'}
         </p>
       ) : (
         <div className="help-questions-list">

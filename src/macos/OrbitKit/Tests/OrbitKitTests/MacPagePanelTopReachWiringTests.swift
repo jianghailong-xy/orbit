@@ -164,7 +164,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                           && listHeader.contains("macFolderHead(folder, leadingPadding: OrbitTokens.Space.sessionColGutter)")
                           && listHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
                       "the sessions and folder heads are macListHeader's band inside the list panel")
-        XCTAssertTrue(agents.contains(".safeAreaInset(edge: .top, spacing: -7) { macListHeader }"))
+        XCTAssertTrue(agents.contains(".safeAreaInset(edge: .top, spacing: -7) { macListHeader(holding: folderListing.folders) }"))
         let folderHead = try slice(agents, from: "private func macFolderHead(", to: "/// The web's view menu")
         XCTAssertTrue(folderHead.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
                           && folderHead.contains("Text(folderTitle)") && folderHead.contains("Text(agent.name)"))
