@@ -2279,7 +2279,7 @@ P11（2026-10-19）起这条 runner 门路由没有了：写入是 `WikiDocs.wri
     撤下的句子不参与也不显示；tainted、unsourced 的照样参与，因为 owner 在页面上读得到它们。排序：每个词都在篇标题里（只提这一篇最好的一节，
     其余的节按自己写了什么排，一个词都没有的不出现）→ 都在节标题里 → 一句里有原样的查询 → 一句里有每个词 → 分散在几句里；同级按 plan 的顺序。
     最多 `limits.docSearchMax`（20）节，`total` 是全部命中数；`snippet` 是含词最多的那一句，围着命中处截断，只有标题命中时为 null。
-    路径，以及不足 3 个字符又不是两个 CJK 字符的查询，不查文档，`searched: false`。
+    `words` 是实际匹配的词（小写），供客户端高亮。路径，以及不足 3 个字符又不是两个 CJK 字符的查询，不查文档，`searched: false`。
 - **链接数据**（`docs.links`）：
   - turn、event、tool_call 的脚注带**记录 id（`recordId`）和它所在的会话 id（`sessionId`）**——`wiki_source` 只存记录 id，客户端拼深链
     要两个一起：web 用 `sessionRecordHref(sessionId, recordId)`，iOS 用 `SessionRecordLink.url(session:record:)`，服务端的读取是

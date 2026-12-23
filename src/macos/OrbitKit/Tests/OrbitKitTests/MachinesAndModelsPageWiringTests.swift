@@ -538,7 +538,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testTheEnginePageSignsInEachAccount() throws {
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         for piece in ["RunnerPageFormat.accountLines(health, usage:",
-                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)",
+                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: now)",
                       "RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,",
                       "onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })",
                       "Button(\"Add Account\")",
@@ -708,7 +708,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(swipe.contains("perform: { pausing = line }"), "Pause opens the Pause Account sheet")
         XCTAssertTrue(swipe.contains("perform: { resume(line) }"), "Resume resumes at once")
         XCTAssertFalse(swipe.contains("Sign In Again"), "a swipe performs; signing in again opens a card")
-        XCTAssertTrue(page.contains("AccountPauseSheet(name: line.name, scope: Self.pauseScope) { minutes in"))
+        XCTAssertTrue(page.contains("AccountPauseSheet(name: line.name, scope: Self.pauseScope,"))
+        let sheet = try slice(code(try appSource("Views/AccountPauseControls.swift")),
+                              from: "struct AccountPauseSheet: View", to: "private func pause()")
+        try assertInOrder(sheet, [".toolbar {", "ToolbarItem(placement: .confirmationAction)", "action: pause"],
+                          "the sheet's Pause is in its bar, always in reach")
 
         let actions = try slice(page, from: "private func withActions<", to: "private func systemSwipeActions<")
         XCTAssertTrue(actions.contains("if #available(iOS 26.0, *), horizontalSizeClass == .compact, !trailing.isEmpty {"))

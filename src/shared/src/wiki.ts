@@ -1327,6 +1327,8 @@ export interface WikiDocSearch {
   searched: boolean;
   /** Every section that matched, of which `hits` carries the first `limits.docSearchMax`. */
   total: number;
+  /** The words matched on, in lower case: a client that cannot split a Chinese query itself marks these. */
+  words: string[];
   hits: WikiDocSearchHit[];
 }
 

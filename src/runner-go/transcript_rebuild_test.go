@@ -753,7 +753,8 @@ func TestRebuiltTranscriptTellsAMovedSessionToReReadFiles(t *testing.T) {
 				t.Fatal("expected a summarized rebuild")
 			}
 			for _, want := range []string{
-				"the working directory of this session has changed. It is now " + execDir,
+				// As the transcript, which is JSON, spells the path: a Windows one has its backslashes escaped.
+				"the working directory of this session has changed. It is now " + strings.Trim(quoteJSON(execDir), `"`),
 				"on branch orbit/rename-the-widget in the previous workspace",
 				"re-read files before relying on their contents",
 			} {

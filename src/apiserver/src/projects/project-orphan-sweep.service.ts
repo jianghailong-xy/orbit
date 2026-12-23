@@ -18,6 +18,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
+import { LINE_SYNC_DEDUPE_PREFIX, firstHeldTaskId } from './line-sync-hold';
 import { conversationIsOver, openItemsBeingRedone, openItemsNoLongerOwed } from './project-open-item';
 
 /**
@@ -272,19 +273,25 @@ export class ProjectOrphanSweepService {
     let fallbackExceptionTaskId: string | null = null;
     if (waitingEvidence.length === 0 && waitingExceptions.length === 0) {
       // Also catch coordinator exception items on DONE tasks (e.g. DELIVERY_REVIEW,
-      // LANDING_UNOBSERVED), which `readPendingWithEvidence` skips because its task population is
+      // LANDING_UNOBSERVED) and the line-sync item, which `readPendingWithEvidence` skips because its task population is
       // unfinished tasks only.
       const candidates = await this.prisma.projectOpenItem.findMany({
-        where: { projectId, ownerId, state: 'OPEN', assignee: 'COORDINATOR', taskId: { not: null } },
-        select: { id: true, taskId: true },
+        where: {
+          projectId, ownerId, state: 'OPEN', assignee: 'COORDINATOR',
+          OR: [{ taskId: { not: null } }, { dedupeKey: { startsWith: LINE_SYNC_DEDUPE_PREFIX } }],
+        },
+        select: { id: true, taskId: true, payload: true },
         orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }],
       });
       if (candidates.length === 0) return null;
       const gone = await openItemsNoLongerOwed(this.prisma, candidates.map((item) => item.id));
       const redone = await openItemsBeingRedone(this.prisma, candidates.map((item) => item.id));
-      const owed = candidates.find((item) => !gone.has(item.id) && !redone.has(item.id) && item.taskId);
-      if (!owed?.taskId) return null;
-      fallbackExceptionTaskId = owed.taskId;
+      // A line-sync item is about the project branch and names no task: the first landing it holds stands for it.
+      fallbackExceptionTaskId = candidates
+        .filter((item) => !gone.has(item.id) && !redone.has(item.id))
+        .map((item) => item.taskId ?? firstHeldTaskId(item.payload))
+        .find((taskId) => taskId !== null) ?? null;
+      if (!fallbackExceptionTaskId) return null;
     }
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },

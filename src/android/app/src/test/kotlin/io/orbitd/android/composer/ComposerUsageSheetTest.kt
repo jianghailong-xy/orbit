@@ -97,6 +97,9 @@ class ComposerUsageSheetTest : ComposerShellTest() {
         org.junit.Assert.assertEquals(listOf("Gemini", "Third-party (3P)", "gemini-argon-wtu"), agyGroups.map { it.header })
         org.junit.Assert.assertEquals(listOf(listOf("Weekly", "5-hour"), listOf("Weekly", "5-hour"), listOf("Weekly")),
             agyGroups.map { g -> g.rows.map { it.label } })
+        // The engine page's list: the same names, once a group.
+        org.junit.Assert.assertEquals(listOf("Gemini", null, "Third-party (3P)", null, "gemini-argon-wtu"),
+            headedUsageRows(io.orbitd.android.management.usageRows(antigravity), "antigravity").map { it.groupLabel })
 
         val codex = ComposerShell.obj("""{"provider":"codex","rateLimits":[
             {"limitId":"codex","primary":{"utilization":23,"windowDurationMins":300},"secondary":{"utilization":64,"windowDurationMins":10080}},
