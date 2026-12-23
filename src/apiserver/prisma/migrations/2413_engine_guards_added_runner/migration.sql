@@ -6,8 +6,8 @@
 -- ---------------
 -- Four functions, each replaced with its live body without one line:
 --
---   guard_cursor_runner_acquisition  (1711; trigger session_cursor_runner_acquisition_guard)
---   guard_dsh_runner_acquisition     (1711; trigger session_dsh_runner_acquisition_guard)
+--   guard_cursor_runner_acquisition  (1641; trigger session_cursor_runner_acquisition_guard)
+--   guard_dsh_runner_acquisition     (1641; trigger session_dsh_runner_acquisition_guard)
 --   guard_grok_runner_acquisition    (2227; trigger session_grok_runner_acquisition_guard)
 --   guard_pi_runner_acquisition      (2309; trigger session_pi_runner_acquisition_guard)
 --     was  WHERE r."id" = NEW."assigned_runner_id" AND r."owner_id" = NEW."owner_id" AND ...
