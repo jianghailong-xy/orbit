@@ -80,7 +80,7 @@ import {
   type StreamedEvent,
 } from './session-stream';
 import { Reads } from '../auth/owner-actor-reads.decorator';
-import { listViewerOf, viewerOf } from '../auth/work-visibility';
+import { chosenVisibility, listViewerOf, viewerOf } from '../auth/work-visibility';
 import { HiddenWork } from '../auth/work-visibility.interceptor';
 import { TeamRole } from '../auth/team-role';
 
@@ -143,6 +143,8 @@ export class SessionsController {
     @Headers('x-orbit-client') client?: string,
     @Headers('x-orbit-device') device?: string,
   ) {
+    const actingSessionId = actingSession(request.headers);
+    const visibility = chosenVisibility(dto.visibility, user.ownerId, user.actorId);
     // `agentId` is the pre-rename name every shipped client still sends.
     return this.sessions.create(
       user.ownerId,
@@ -152,10 +154,11 @@ export class SessionsController {
       // first in the runner's queue, and over a full runner's limit, as Run now would (run-now.ts).
       {
         requestedById: user.actorId,
+        ...(visibility && !dto.taskId && actingSessionId === null ? { visibility } : {}),
         credential: user.credential,
         translate: true,
         ownerSent: true,
-        openingSenderClient: personSenderClient(user.credential, actingSession(request.headers), client, device),
+        openingSenderClient: personSenderClient(user.credential, actingSessionId, client, device),
       },
     );
   }

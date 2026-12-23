@@ -371,8 +371,8 @@ test('a team: made, its people invited by email, and each role held to what it m
     const workspaceId = await workspace(teamId, runnerId, 'visibility-workspace');
     const personalDefault = (visibility: 'PRIVATE' | 'TEAM') =>
       api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility });
-    const createSession = async (title: string) =>
-      idOf(await api(member, 'POST', '/api/sessions', { title, prompt: title, workspaceId, engine: 'codex', provider: 'codex' }), 'new session');
+    const createSession = async (title: string, visibility?: string) =>
+      idOf(await api(member, 'POST', '/api/sessions', { title, prompt: title, workspaceId, engine: 'codex', provider: 'codex', visibility }), 'new session');
     const createSchedule = async (title: string) => {
       const result = await new SchedulesService(db as unknown as PrismaService).create({ kind: 'OWNER', ownerId: teamId, actorId: member.userId }, {
         workspaceId, title, intent: title, prompt: title, rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
@@ -386,6 +386,14 @@ test('a team: made, its people invited by email, and each role held to what it m
     ok(await personalDefault('TEAM'), 'change default');
     const sharedSession = await createSession('Shared member session');
     const sharedSchedule = await createSchedule('Shared member schedule');
+    // What the composer chose holds over the default, from the session's first moment.
+    const chosen = async (id: string) => (await db.session.findUniqueOrThrow({ where: { id } })).visibility;
+    assert.equal(await chosen(await createSession('Chosen private', 'PRIVATE')), 'PRIVATE');
+    ok(await personalDefault('PRIVATE'), 'default back to private');
+    assert.equal(await chosen(await createSession('Chosen shared', 'TEAM')), 'TEAM');
+    const wrong = await api(member, 'POST', '/api/sessions', { prompt: 'x', workspaceId, visibility: 'EVERYONE' });
+    assert.equal(wrong.status, 400);
+    ok(await personalDefault('TEAM'), 'default to the team again');
     for (const [id, visibility] of [[privateSession, 'PRIVATE'], [sharedSession, 'TEAM']] as const) {
       assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).visibility, visibility);
     }

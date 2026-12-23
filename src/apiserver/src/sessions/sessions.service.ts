@@ -1392,7 +1392,8 @@ export class SessionsService {
        * session that names nobody is refused by the database.
        */
       requestedById?: string;
-      /** Who may see it (docs/team-design.md §7.1). PRIVATE unless Orbit opens it for the whole team. Never a caller's word. */
+      /** Who may see it (docs/team-design.md §7.1): TEAM where Orbit opens it for the whole team, or what its person chose as
+       *  they started it. Absent, their default (auth/work-visibility.ts newWorkVisibility). Never an agent's word. */
       visibility?: WorkVisibility;
       source?: string;
       batch?: { id: string; maxConcurrent: number };
@@ -12060,7 +12061,7 @@ export class SessionsService {
       return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
     });
     if (status === 'PENDING' && (!toolName || toolName === AGY_HOOKS_TRUST_TOOL_NAME)) {
-      cards.push(...await this.childTrustCards(ownerId, id, credential));
+      cards.push(...await this.childTrustCards(ownerId, id, readerId, credential));
     }
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
@@ -12101,18 +12102,26 @@ export class SessionsService {
    * The hooks trust cards still asked by the sessions this one created (agy-refusal-notice.ts): their owner may never
    * open those, so they can be answered here, where `decideApproval` takes them to the session that asked.
    */
-  private async childTrustCards(ownerId: string, parentSessionId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+  private async childTrustCards(ownerId: string, parentSessionId: string, readerId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
     const asked = await this.prisma.approval.findMany({
       where: { status: 'PENDING', ...this.ofCreatedSession(ownerId, parentSessionId, credential) },
       include: { session: { select: { id: true, title: true, ...TURN_STATE_SELECT, engineTurnActive: true, runningBgShells: true } } },
       orderBy: { createdAt: 'asc' },
     });
-    const cards: ApprovalInfo[] = [];
-    for (const { session, ...card } of asked) {
-      if ((await this.stillBeingAsked(session, [card])).length === 0) continue;
-      cards.push({ ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' } });
+    const shown: typeof asked = [];
+    for (const card of asked) {
+      if ((await this.stillBeingAsked(card.session, [card])).length > 0) shown.push(card);
     }
-    return cards;
+    // In a team, whose answer each waits for, as the session that asked lists it (listApprovals).
+    const deciders = await decidersFor(this.prisma, ownerId, readerId,
+      readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown));
+    return shown.map(({ session, ...card }) => {
+      const decider = deciders.get(card.id);
+      return {
+        ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' },
+        ...(decider ? { decider } : {}),
+      };
+    });
   }
 
   /** The hooks trust cards of the sessions `parentSessionId` created, inside the workspaces a token is confined to. */
