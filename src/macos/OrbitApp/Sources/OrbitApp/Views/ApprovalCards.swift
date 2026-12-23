@@ -7253,6 +7253,8 @@ protocol PromotionReviewSource: AnyObject {
     /// row is then absent rather than wrong.
     var promotionLandings: [ProjectLandTask] { get }
     var criteriaMet: (met: Int, total: Int)? { get }
+    /// The project's open blockers: the Mac's review names the ones its tasks bring in.
+    var promotionBlockers: [ProjectBlocker] { get }
     func refreshPromotion() async
     func confirmMergeToMain(_ view: ProjectPromotionView) async -> String?
     func declineMergeToMain(_ view: ProjectPromotionView) async -> String?
@@ -7261,6 +7263,7 @@ protocol PromotionReviewSource: AnyObject {
 
 extension ConsoleModel: PromotionReviewSource {
     var promotionOpenItems: ProjectOpenItemsView? { openItems }
+    var promotionBlockers: [ProjectBlocker] { projectBlockers }
 
     func refreshPromotion() async {
         await refreshRulerQuestions(force: true)
@@ -7347,6 +7350,55 @@ struct PromotionReviewSheet: View {
         PromotionCards.holder(of: promotionID, in: source.promotionOpenItems)
     }
 
+    #if os(macOS)
+    /// Web's review dialog: the question as its title, the rows, then the answers under a rule.
+    var body: some View {
+        let view = self.view
+        let stage = view.flatMap(PromotionCards.stage)
+        MacReviewWindow(title: view.map(PromotionCards.title) ?? PromotionCards.supersededTitle) {
+            if let view, stage != nil {
+                MacPromotionRows(rows: PromotionReviewRows.rows(
+                    view, item: held, landings: source.promotionLandings,
+                    criteriaMet: source.criteriaMet, blockers: source.promotionBlockers))
+            } else {
+                Text(PromotionCards.superseded).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+            }
+        } foot: {
+            if let view, let stage, stage != .merged {
+                if stage == .askingYou, let askReason { reasonBox(askReason) }
+                if let actionError {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(PromotionCards.shortRef(view.sourceRef)) was not merged").fontWeight(.semibold)
+                        Text(actionError)
+                    }
+                    .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.bottom, 10)
+                }
+                Rectangle().fill(OrbitTokens.Palette.warningBorder).frame(height: 1)
+                VStack(alignment: .leading, spacing: 8) { actions(view) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+            }
+        }
+        .task { await source.refreshPromotion() }
+    }
+
+    /// Why a merge into main asks, and the way to stop it asking.
+    private func reasonBox(_ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(reason).foregroundStyle(OrbitTokens.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let onLetAgentPush {
+                Button(PromotionCards.letAgentPushInstead) { leave(onLetAgentPush) }
+                    .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
+            }
+        }
+        .font(.orbitNote)
+        .padding(.horizontal, 24).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #else
     var body: some View {
         let view = self.view
         NavigationStack {
@@ -7392,9 +7444,7 @@ struct PromotionReviewSheet: View {
                 }
             }
             .navigationTitle(view.map(PromotionCards.previewTitle) ?? PromotionCards.supersededTitle)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
@@ -7403,13 +7453,8 @@ struct PromotionReviewSheet: View {
             }
         }
         .task { await source.refreshPromotion() }
-        #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        #else
-        // Wide enough for a blocked candidate's three presses, and only as tall as the state needs.
-        .frame(minWidth: 600, minHeight: PromotionCards.stage(view) == .askingYou ? 560 : 320)
-        #endif
     }
 
     /// A: what is being merged, what was run on it, and what will land.
@@ -7436,24 +7481,9 @@ struct PromotionReviewSheet: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            #if os(macOS)
-            if let askReason {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(askReason).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let onLetAgentPush {
-                        Button(PromotionCards.letAgentPushInstead) { leave(onLetAgentPush) }
-                            .buttonStyle(.plain).font(.orbitNote.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Palette.brand)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8))
-            }
-            #endif
         }
     }
+    #endif
 
     #if os(macOS)
     /// Closes the review before what a press opens is brought into view.
@@ -7486,9 +7516,11 @@ struct PromotionReviewSheet: View {
             }
             // Only an item that is the owner's has a card in the conversation to go to.
             if let onSeeException, let held, held.assignee == .owner {
-                Button(PromotionCards.seeTheException) { leave { onSeeException(held) } }.requestLink()
+                Button(PromotionCards.seeTheException) { leave { onSeeException(held) } }
+                    .buttonStyle(.plain).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.brand)
             } else if let onOpenCoordinator {
-                Button(PromotionCards.openCoordinator) { leave(onOpenCoordinator) }.requestLink()
+                Button(PromotionCards.openCoordinator) { leave(onOpenCoordinator) }
+                    .buttonStyle(.plain).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.brand)
             }
             Spacer(minLength: 0)
         }
@@ -7499,6 +7531,7 @@ struct PromotionReviewSheet: View {
     }
     #endif
 
+    #if os(iOS)
     /// B: it is landing, and the reader may walk away.
     private func merging(_ view: ProjectPromotionView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -7534,6 +7567,7 @@ struct PromotionReviewSheet: View {
             }
         }
     }
+    #endif
 
     /// The presses, per state: confirm and decline while it is yours, cancel while it is landing,
     /// and nothing at all once it has.
@@ -7569,6 +7603,12 @@ struct PromotionReviewSheet: View {
                 }
                 .cardAction(.secondary)
                 .disabled(acting)
+                #if os(macOS)
+                Spacer(minLength: 8)
+                if let asked = PromotionCards.askedLine(view) {
+                    Text(asked).font(.orbitCardFoot).foregroundStyle(OrbitTokens.Palette.text3)
+                }
+                #endif
             }
         case .blocked:
             // The press reads rather than acts: who has the branch and how long they have had it,
@@ -7662,6 +7702,13 @@ struct PromotionReceiptSheet: View {
     @Environment(\.dismiss) private var dismiss
     let promotion: ProjectPromotionView
 
+    #if os(macOS)
+    var body: some View {
+        MacReviewWindow(title: PromotionCards.title(promotion)) {
+            MacPromotionRows(rows: PromotionReviewRows.rows(promotion))
+        } foot: {}
+    }
+    #else
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -7688,9 +7735,7 @@ struct PromotionReceiptSheet: View {
                 .textSelection(.enabled)
             }
             .navigationTitle(PromotionCards.title(promotion))
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
@@ -7698,13 +7743,14 @@ struct PromotionReceiptSheet: View {
                 }
             }
         }
-        #if os(iOS)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        #else
-        .frame(minWidth: 480, minHeight: 420)
-        #endif
     }
+    #endif
+}
+
+private extension Text {
+    func followed(by more: Text?) -> Text { more.map { self + $0 } ?? self }
 }
 
 /// The row that names what a merge carries: the count, then each task by its title — the server's
@@ -7746,11 +7792,6 @@ private struct CardRow: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
             Text(value)
                 .font(.orbitProse)
-    #endif
-}
-
-private extension Text {
-    func followed(by more: Text?) -> Text { more.map { self + $0 } ?? self }
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
