@@ -252,7 +252,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import {
   askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
-import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, workAmong, type WorkReader, type WorkSeen, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
@@ -5089,6 +5089,7 @@ export class SessionsService {
     // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
     // and tasks' rows, which the row's own version cannot see.
     const createdTasks = await readCreatedTasksActive(this.prisma, viewer, rows.map((row) => row.id));
+    const standing = await this.standingOf(viewer, rows);
     const nowMs = Date.now();
     return { questions: shortHash(account.questions ?? null), rows: rows.map((row) => {
       let unknown = false;
@@ -5109,6 +5110,8 @@ export class SessionsService {
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
         watching.has(row.id), shared.has(row.id), guests.has(row.id),
         createdTasks.get(row.id) ?? null,
+        // A task's or a project's visibility is its sessions' too, and is not in their own rows.
+        standing.get(row.id)?.details ?? null,
       ]);
       return {
         id: row.id,
@@ -6027,6 +6030,9 @@ export class SessionsService {
     const createdTasks = await readCreatedTasksActive(this.prisma, reader, rows.map((r) => r.id));
     // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
     const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
+    // In a team, who sees each and who is in charge. The door writes the same on every answer, which is after a
+    // `since=` read has compared its rows: read here too, so that sharing one is a change of its row.
+    const standing = await this.standingOf(viewerFrom(reader), rows);
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
     return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
@@ -6043,8 +6049,13 @@ export class SessionsService {
         sandboxQueued: sandboxQueued.has(s.id),
         runnerUnreachable: away !== null,
         runnerAway: away,
+        ...standing.get(s.id)?.details,
       };
     });
+  }
+
+  private async standingOf(viewer: WorkViewer, rows: readonly { id: string }[]) {
+    return seesAll(viewer) ? new Map<string, WorkSeen>() : workAmong(this.prisma, viewer, rows.map((row) => row.id), true);
   }
 
   /**
