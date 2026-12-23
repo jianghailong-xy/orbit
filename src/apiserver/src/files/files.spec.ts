@@ -729,8 +729,10 @@ const cases = {
     stream.read(1);
   },
   async 'being written'() {
-    writeHashedTempFile(new PassThrough(), FILES_DIR).catch(() => undefined);
-    await sleep(100);
+    // Told the path once the file is open, however long a busy host takes to open it.
+    await new Promise((opened) => {
+      writeHashedTempFile(new PassThrough(), FILES_DIR, opened).catch(() => undefined);
+    });
   },
   // Its descriptor's number goes to the next file opened, whose descriptor stays that file's.
   async 'read to the end'() {
