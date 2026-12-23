@@ -756,6 +756,8 @@ export class MergeReceiptService {
        * Null for an operation queued before the door recorded it, which O-R3 does not judge.
        */
       requestedBy?: 'USER' | 'AGENT' | null;
+      /** The person, where that is USER. */
+      requestedById?: string | null;
       /** The session's Merge landed through a pull request GitHub merged (docs/design/protected-branch-landing.md
        *  §4.6): the server recorded it from GitHub's answer, and the receipt names the pull request. */
       pullRequest?: MergeReceiptPullRequest;
@@ -811,6 +813,7 @@ export class MergeReceiptService {
             ...(args.message ? { message: args.message } : {}),
             ...(args.operationId ? { operationId: args.operationId } : {}),
             ...(args.requestedBy ? { requestedBy: args.requestedBy } : {}),
+            ...(args.requestedById ? { requestedById: args.requestedById } : {}),
           } as Prisma.InputJsonValue,
           idempotencyKey,
           checkpointId: args.checkpointId ?? null,

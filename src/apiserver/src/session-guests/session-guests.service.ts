@@ -17,6 +17,7 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import type { FileUpload } from '../files/file-upload-storage';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isReleased } from '../common/session-release';
+import { assertInCharge } from '../auth/work-decisions';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
@@ -219,17 +220,18 @@ export class SessionGuestsService {
    * email nobody uses — or a disabled account's, which reads the same — is refused and nothing is written. Inviting
    * someone already invited changes nothing. A new invitation queues one email to the person (email/email-outbox.ts
    * enqueueSessionInvite), in the same transaction; a person this session already emailed, removed and invited again
-   * included, gets none.
+   * included, gets none. In a team, who may reply is for the one the session answers to, as is taking them out.
    */
-  async invite(ownerId: string, sessionId: string, email: unknown) {
+  async invite(ownerId: string, sessionId: string, email: unknown, actorId = ownerId) {
     if (typeof email !== 'string' || email.trim() === '') throw new BadRequestException('email is required');
     await this.ownedSession(ownerId, sessionId, { live: true, write: true });
+    await assertInCharge(this.prisma, ownerId, actorId, { sessionId });
     const person = await this.prisma.user.findFirst({
       where: { email: { equals: email.trim(), mode: 'insensitive' }, disabledAt: null },
       select: { id: true, email: true },
     });
     if (!person) throw new NotFoundException(GUEST_NO_ACCOUNT);
-    if (person.id === ownerId) throw new BadRequestException(GUEST_NOT_YOURSELF);
+    if (person.id === actorId) throw new BadRequestException(GUEST_NOT_YOURSELF);
     await withTransactionRetry(this.prisma, async (tx) => {
       const added = await tx.$executeRaw`
         INSERT INTO "session_guest" ("id", "session_id", "owner_id", "user_id")
@@ -244,8 +246,9 @@ export class SessionGuestsService {
    * Take a guest out: their door answers 404 from now on, and every message of theirs still queued, undelivered, is
    * withdrawn with it (§6 rule 6), in the one transaction.
    */
-  async remove(ownerId: string, sessionId: string, userId: string) {
+  async remove(ownerId: string, sessionId: string, userId: string, actorId = ownerId) {
     await this.ownedSession(ownerId, sessionId, { live: false, write: true });
+    await assertInCharge(this.prisma, ownerId, actorId, { sessionId });
     const ended = await this.endInvitation(sessionId, userId, 'REMOVED');
     if (!ended) throw new NotFoundException('guest not found');
     return this.list(ownerId, sessionId);

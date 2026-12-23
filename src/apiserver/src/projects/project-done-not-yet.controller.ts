@@ -29,7 +29,7 @@ export class ProjectDoneNotYetController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done-requests/:itemId/decline')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -37,7 +37,7 @@ export class ProjectDoneNotYetController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineDoneRequestDto,
   ) {
-    return this.openItems.declineDoneRequest(user.ownerId, id, itemId, dto, actingSessionId);
+    return this.openItems.declineDoneRequest(user.ownerId, id, itemId, dto, actingSessionId, user.actorId);
   }
 
   /**
@@ -46,14 +46,14 @@ export class ProjectDoneNotYetController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done/decline')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   declineProjectDone(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineProjectDoneDto,
   ) {
-    return this.openItems.declineProjectDone(user.ownerId, id, dto, actingSessionId);
+    return this.openItems.declineProjectDone(user.ownerId, id, dto, actingSessionId, user.actorId);
   }
 }
 

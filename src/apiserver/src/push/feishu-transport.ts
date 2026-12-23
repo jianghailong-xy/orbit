@@ -1,4 +1,5 @@
 import { visibleQuestions } from '../sessions/run-question';
+import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
@@ -134,6 +135,13 @@ interface OpenCard {
   alert: FeishuAlert | null;
 }
 
+/** Of these approvals, those a card to this target carries: in a team, the ones its member answers. */
+async function answeredHere<Row extends { id: string }>(prisma: PrismaService, { ownerId, personId }: FeishuTarget, approvals: Row[]): Promise<Row[]> {
+  if (!personId) return approvals;
+  const answered = await answeredBy(prisma, { ownerId, people: [personId] }, approvals.map(({ id }) => id));
+  return approvals.filter(({ id }) => answered.has(id));
+}
+
 /** The deployment's own address, as the other links it hands out are built (sign-in-providers.service.ts). */
 function publicOrigin(): string {
   return (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
@@ -257,9 +265,10 @@ export class FeishuTransport {
    * approval card whose first approval opens this approval's stretch — the latest approval at or before it that no
    * earlier approval was pending at — or, for an approval that committed after a later one claimed the alert, the card
    * of the stretch that rang last, when that stretch began after this approval was asked. No card yet: the call that
-   * claimed the stretch has not inserted it, and draws this approval when it does.
+   * claimed the stretch has not inserted it, and draws this approval when it does. `elsewhere` are the session's
+   * approvals another member answers, which are no part of this one's stretch.
    */
-  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string): Promise<void> {
+  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string, elsewhere: readonly string[] = []): Promise<void> {
     try {
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         UPDATE "feishu_message" AS m SET "revision" = m."revision" + 1, "updated_at" = now()
@@ -273,9 +282,11 @@ export class FeishuTransport {
               AND ((y."created_at", y."id") = (
                      SELECT o."created_at", o."id" FROM "approval" AS o
                       WHERE o."session_id" = b."session_id" AND (o."created_at", o."id") <= (b."created_at", b."id")
+                        AND NOT (o."id" = ANY(${[...elsewhere]}::uuid[]))
                         AND NOT EXISTS (
                           SELECT 1 FROM "approval" AS p
                            WHERE p."session_id" = o."session_id" AND (p."created_at", p."id") < (o."created_at", o."id")
+                             AND NOT (p."id" = ANY(${[...elsewhere]}::uuid[]))
                              AND (p."status" = 'PENDING' OR p."decided_at" > o."created_at"))
                       ORDER BY o."created_at" DESC, o."id" DESC LIMIT 1)
                 OR (y."created_at" = s."alerted_approval_at" AND (y."created_at", y."id") > (b."created_at", b."id")))
@@ -288,7 +299,10 @@ export class FeishuTransport {
     }
   }
 
-  /** A stretch's approval card: the session's title and every approval of it still pending, each with its buttons. */
+  /**
+   * A stretch's approval card: the session's title and every approval of it still pending, each with its buttons; in a
+   * team, those this member answers.
+   */
   approvalCard(target: FeishuTarget, sessionId: string, firstApprovalId: string | null, coordinatorFallback = false): FeishuCardSpec {
     return {
       collapseKey: `approval-${firstApprovalId ?? ''}`,
@@ -306,7 +320,7 @@ export class FeishuTransport {
           }),
           feishuStartedBy(this.prisma, target, sessionId),
         ]);
-        const visible = await visibleQuestions(this.prisma, approvals);
+        const visible = await visibleQuestions(this.prisma, await answeredHere(this.prisma, target, approvals));
         if (!session || visible.length === 0) return null;
         return { kind: 'approval', sessionTitle: `${coordinatorFallback || visible.some(a => a.coordinatorFallback) ? 'Not reviewed by the coordinator · ' : ''}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
       },

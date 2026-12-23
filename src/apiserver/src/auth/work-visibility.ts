@@ -52,6 +52,9 @@ export function listViewerOf(user: Pick<AuthUser, 'ownerId' | 'actorId' | 'role'
   return scope === 'team' ? { ownerId: user.ownerId, people: [NOBODY], listMine: mine } : mine;
 }
 
+/** The member who reads, whichever list it is: the Team list is read as nobody in particular. */
+export const readerOf = (viewer: WorkViewer): string => (viewer.listMine ?? viewer).people[0];
+
 export async function newWorkVisibility(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   ownerId: string,

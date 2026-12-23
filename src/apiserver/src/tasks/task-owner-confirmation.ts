@@ -81,6 +81,8 @@ export interface OwnerConfirmationPrincipal {
   door: 'USER' | 'RUNNER';
   /** The account the credential authenticates. */
   userId: string;
+  /** The person it is, who in a team is not the account. */
+  actorId?: string;
   /** The `x-orbit-session-id` the request carried, when it carried one. */
   actingSessionId?: string | null;
 }

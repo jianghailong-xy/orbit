@@ -42,6 +42,7 @@ import {
 } from '@orbit/shared';
 import { countLiveApprovals } from '../sessions/abandoned-approvals';
 import { refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
+import { assertInCharge } from '../auth/work-decisions';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isSessionGenerating } from '../common/session-generating';
 import { codedRefusal } from '../common/refusal-recovery';
@@ -2029,11 +2030,13 @@ export class ProjectsService {
     intentId: string,
     dto: DecideCriteriaChangeDto,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<CriteriaDecisionResult> {
     // (1) THE CREDENTIAL. In the service and not at a controller, so the runner door, the user
     // door and a direct call all meet it — `coordinator-authority.ts` §2.
     const refusal = refuseSessionAuthoredCriteriaDecision(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
 
     // (2) THE KEY, as a shape. Restated here rather than left to the DTO's validators for the
     // reason above: a direct caller has no pipe in front of it, and "the token was missing" has
@@ -2228,7 +2231,7 @@ export class ProjectsService {
               ...(await ProjectAcceptanceService.confirmationWords(tx, projectId, resultingCriteria)),
               projectId,
               ownerId,
-              confirmedById: ownerId,
+              confirmedById: actorId,
               criteriaDigest: resulting.digest,
               criteriaMaterial: resulting.material as unknown as Prisma.InputJsonValue,
             },
@@ -2242,9 +2245,9 @@ export class ProjectsService {
           projectId,
           ownerId,
           decision,
-          // The credentialed actor. Same row as `ownerId` on the owner door, stored separately
-          // because it records WHO answered rather than whose project it is.
-          decidedById: ownerId,
+          // The credentialed actor. In a personal account the same row as `ownerId`, stored
+          // separately because it records WHO answered rather than whose project it is.
+          decidedById: actorId,
           baseSeal: currentSeal,
           resultingSeal,
           note,
@@ -3350,6 +3353,7 @@ export class ProjectsService {
     id: string,
     settings: IntegrationSettings,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectIntegrationView> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -3360,6 +3364,7 @@ export class ProjectsService {
           + 'the Orbit web app, the user API or `orbit project update` at their own terminal',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     await this.assertOwned(ownerId, id);
     const written = await withTransactionRetry(
       this.prisma,
@@ -3386,6 +3391,7 @@ export class ProjectsService {
     id: string,
     dto: unknown,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectLandingPolicyDto> {
     const { policy, withdrawnRequestAskers, regated } = await updateProjectLandingPolicy(
       this.prisma,
@@ -3394,6 +3400,7 @@ export class ProjectsService {
       dto,
       actingSessionId,
       this.logger,
+      actorId,
     );
     await settleRegatedLandings(this.prisma, regated);
     for (const runnerId of regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
@@ -3409,14 +3416,16 @@ export class ProjectsService {
    * door, or an agent at the runner door once the owner has said yes to its card (`BlockerResolver`
    * is where the difference is recorded).
    */
-  resolveBlocker(
+  async resolveBlocker(
     ownerId: string,
     projectId: string,
     blockerId: string,
     reason: unknown,
     resolvedBy?: BlockerResolver,
+    actorId = ownerId,
   ) {
-    return resolveProjectBlocker(this.prisma, { ownerId, projectId, blockerId, reason, resolvedBy });
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    return resolveProjectBlocker(this.prisma, { ownerId, projectId, blockerId, reason, resolvedBy, actorId });
   }
 
   /**
@@ -4041,13 +4050,17 @@ export class ProjectsService {
    * whole: the line is still the owner's alone, while the merge check is written when a card the
    * owner has answered covers exactly this change (`assertIntegrationIsWrittenByItsOwner`). A token
    * stays refused the whole object, card or no card — it is not a session, so there is nothing for
-   * a card to be bound to — which is the one asymmetry here. */
+   * a card to be bound to — which is the one asymmetry here.
+   *
+   * In a team the fields a token is refused are the person's the project answers to, and every other
+   * field is any member's (`actorId`, docs/team-design.md §5). */
   async update(
     ownerId: string,
     id: string,
     dto: UpdateProjectDto,
     actingSessionId?: string,
     credential?: AuthCredential,
+    actorId = ownerId,
   ) {
     const current = await this.prisma.project.findFirst({
       where: { id, ownerId },
@@ -4063,12 +4076,16 @@ export class ProjectsService {
     }
     ProjectsService.assertStatusIsNotWrittenFromASession(dto, actingSessionId);
     this.assertIntegrationIsWrittenByItsOwner(dto, actingSessionId);
-    refuseOwnerFieldsToToken(credential, {
+    const ownerFields = {
       status: dto.status,
       integration: dto.integration,
       acceptanceCriteriaItems: dto.acceptanceCriteriaItems,
       ...ProjectsService.governanceFields(dto),
-    });
+    };
+    refuseOwnerFieldsToToken(credential, ownerFields);
+    if (Object.values(ownerFields).some((value) => value !== undefined)) {
+      await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
+    }
     // An Automatic off is refused here, before anything is locked or written. An on is accepted and
     // is not a write: no column, no `configRevision` bump, no pause lifted, nobody told
     // (`project-always-automatic.ts`).
@@ -4092,6 +4109,7 @@ export class ProjectsService {
       ...(dto.status !== undefined && dto.status !== SharedProjectStatus.DONE
         ? NO_DONE_RECORD
         : {}),
+      ...(dto.status === SharedProjectStatus.DONE ? { doneById: actorId } : {}),
       ...(dto.goal !== undefined ? { goal: ProjectsService.blankToNull(dto.goal) } : {}),
       ...(dto.instructions !== undefined
         ? { instructions: ProjectsService.blankToNull(dto.instructions) }
@@ -4203,7 +4221,7 @@ export class ProjectsService {
         // project that is already open.
         const reopenRequests = dto.status === SharedProjectStatus.OPEN && locked.status !== SharedProjectStatus.OPEN
           ? await settlePendingProjectReopens(tx, ownerId, id, 'DONE', {
-            resolvedByUserId: credential?.kind === 'LOGIN' ? ownerId : null,
+            resolvedByUserId: credential?.kind === 'LOGIN' ? actorId : null,
             resolutionNote: PROJECT_REOPEN_NOTES.reopenedFromPage,
           }, new Date())
           : [];
@@ -4327,8 +4345,9 @@ export class ProjectsService {
    * orphan sweep wrote over an ended coordinator, becomes the owner's, which neither that switch nor
    * the coordinator coming back can then lift.
    */
-  async pause(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
+  async pause(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const written = await withTransactionRetry(
       this.prisma,
       (tx) => ProjectsService.writePause(tx, ownerId, id, 'PAUSE'),
@@ -4347,8 +4366,9 @@ export class ProjectsService {
    * next pass — the sweep within the minute, a prerequisite finishing at once — and start what is
    * ready then.
    */
-  async resume(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
+  async resume(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const written = await withTransactionRetry(
       this.prisma,
       (tx) => ProjectsService.writePause(tx, ownerId, id, 'RESUME'),
@@ -4415,6 +4435,9 @@ export class ProjectsService {
         message: 'the criterion is already in this project; choose another one or create a new one',
       });
     }
+    // What each of the two is judged by changes, so both answer to the person moving it.
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    if (targetId) await assertInCharge(this.prisma, ownerId, actorId, { projectId: targetId });
 
     const moved = await withTransactionRetry(this.prisma, async (tx) => {
       await lockOwnerTaskGraph(tx, ownerId);
@@ -4530,7 +4553,7 @@ export class ProjectsService {
    *
    * The owner's press: a request carrying an acting session is refused 403 before anything is read.
    */
-  async completeSessions(ownerId: string, id: string, actingSessionId?: string): Promise<{ completed: number }> {
+  async completeSessions(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<{ completed: number }> {
     const session = actingSessionId?.trim();
     if (session) {
       throw new ForbiddenException({
@@ -4541,6 +4564,7 @@ export class ProjectsService {
           + 'Orbit app with their own sign-in.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     return this.sessions.completeProjectSessions(ownerId, id);
   }
 
@@ -5566,9 +5590,11 @@ export class ProjectsService {
    * read rather than opened, and the two refusals `sessions.create` would give for it.
    *
    * Nothing to check, and nothing refused here, for a project that is not there or already started
-   * (the start's own 404 and 409 say so), or that already has a coordinator.
+   * (the start's own 404 and 409 say so), or that already has a coordinator. In a team, whoever may
+   * not start it is told that first.
    */
-  async assertStartCanOpenCoordinator(ownerId: string, id: string): Promise<void> {
+  async assertStartCanOpenCoordinator(ownerId: string, id: string, actorId = ownerId): Promise<void> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
       select: { startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },

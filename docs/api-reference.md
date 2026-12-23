@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 658 |
+| `user` | 661 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1051** |
+| **Total** | **1054** |
 
 ## Public routes
 
@@ -166,6 +166,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/account-secrets/:id` | body `ReplaceAccountSecretDto`; path `id` | `AccountSecretsController.replace` |
 | `GET` | `/api/account-secrets/grants` | query `removed` | `AccountSecretsController.grants` |
 | `POST` | `/api/account-secrets/grants/:id/revoke` | path `id` | `AccountSecretsController.revokeGrant` |
+| `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
+| `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `POST` | `/api/account/leave` | — | `AccountController.leave` |
@@ -179,6 +181,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |
 | `PUT` | `/api/account/push-as-me` | body `PushAsMeAnswerDto` | `AccountController.answerPushAsMe` |
 | `GET` | `/api/account/visibility-default` | — | `AccountController.visibilityDefault` |
+| `PATCH` | `/api/account/work/:kind/:id/responsible` | body `HandOverDto`; path `id`, `kind` | `AccountController.handOver` |
 | `PATCH` | `/api/account/work/:kind/:id/visibility` | body `WorkVisibilityDto`; path `id`, `kind` | `AccountController.setWorkVisibility` |
 | `POST` | `/api/account/work/task/:id/move-in` | path `id` | `AccountController.moveTaskIn` |
 | `POST` | `/api/account/work/task/:id/move-out` | path `id` | `AccountController.requestTaskMoveOut` |

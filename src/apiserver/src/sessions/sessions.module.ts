@@ -11,6 +11,7 @@ import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 import { ViewerStreamCaps } from './viewer-stream-caps';
 import { ViewerStreamService } from './viewer-stream.service';
+import { WaitingApprovalsController } from './waiting-approvals.controller';
 
 @Module({
   // AutoRetryService announces the failure it just gave up retrying through RealtimeService,
@@ -38,7 +39,7 @@ import { ViewerStreamService } from './viewer-stream.service';
     // (docs/github-workspace-design.md §5.3). GithubModule imports nothing of this one.
     GithubModule,
   ],
-  controllers: [SessionsController, SessionRequestsController],
+  controllers: [SessionsController, SessionRequestsController, WaitingApprovalsController],
   // AutoRetryService lives here rather than beside the reaper so it can depend on
   // SessionsService directly — re-sending a message is exactly resume(), and reimplementing
   // that (capability checks, the row lock, inbox fencing) is how the two would drift.

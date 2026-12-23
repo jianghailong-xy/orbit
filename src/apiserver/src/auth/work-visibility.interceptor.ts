@@ -14,6 +14,7 @@ import { Reflector } from '@nestjs/core';
 import { catchError, from, type Observable, switchMap, takeUntil, throwError } from 'rxjs';
 import type { AuthUser } from '../common/current-user.decorator';
 import { MACHINE_PROTOCOL } from '../common/machine-protocol';
+import { answeredBy } from '../owner-requests/request-deciders';
 import { PrismaService } from '../prisma/prisma.service';
 import { AgentViewers, CALLER_SESSION_HEADER } from './agent-viewer';
 import { workOver } from './work-places';
@@ -26,9 +27,9 @@ import { WorkVisibilityWatch } from './work-visibility-watch';
  * route added tomorrow is behind it without saying so. It does nothing for a person in their own account.
  *
  * A request that names a piece of work its person does not see, or a row under one (work-places.ts), wherever in its
- * path, query or body it names it, is answered 404 before its handler runs. A stream of a piece of work ends once its
- * reader no longer sees it. And because work a person sees may link to work they do not, an answer has every such link
- * taken out of it.
+ * path, query or body it names it, is answered 404 before its handler runs, unless the row is a card they answer. A stream
+ * of a piece of work ends once its reader no longer sees it. And because work a person sees may link to work they do not,
+ * an answer has every such link taken out of it.
  *
  * A list, a search or a count names nothing, so it is each route's own to narrow, with `visibleSql` or `visibleWhere`:
  * taking rows out of an answer already made leaves its totals and its pages wrong.
@@ -113,9 +114,19 @@ export class WorkVisibilityInterceptor implements NestInterceptor {
       ...idsIn(req.params), ...idsIn(req.query, { lists: true }), ...idsIn(req.body, { whole: true }), ...idsIn(req.headers['x-orbit-session-id']),
     ]);
     const work = await workAmong(this.prisma, viewer, [...ids]);
-    const over = await workOver(this.prisma, viewer.ownerId, [...ids].filter((id) => !work.has(id)));
-    const above = await workAmong(this.prisma, viewer, over);
-    const underHidden = over.some((id) => !above.get(id)?.visible);
+    const under = [...ids].filter((id) => !work.has(id));
+    let over = await workOver(this.prisma, viewer.ownerId, under);
+    let above = await workAmong(this.prisma, viewer, over);
+    const anyHidden = () => over.some((id) => !above.get(id)?.visible);
+    if (anyHidden() && req.user) {
+      // Whoever answers a card sees it, whatever work it was asked in.
+      const theirs = await answeredBy(this.prisma, viewer, under);
+      if (theirs.size > 0) {
+        over = await workOver(this.prisma, viewer.ownerId, under.filter((id) => !theirs.has(id)));
+        above = await workAmong(this.prisma, viewer, over);
+      }
+    }
+    const underHidden = anyHidden();
     const hidden = new Set([...work].filter(([, { visible }]) => !visible).map(([id]) => id));
     if (hidden.size === 0 && !underHidden) return [...work.keys(), ...over];
     if (!leaveOut || underHidden) {

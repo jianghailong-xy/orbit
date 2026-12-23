@@ -112,13 +112,13 @@ export class WikiController {
   /** A space the owner creates outright: a codebase, or a wiki with no repository behind it. */
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Post('spaces')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   createSpace(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateWikiSpaceDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.wiki.createSpace(user.ownerId, dto, actingSession(request.headers), user.credential);
+    return this.wiki.createSpace(user.ownerId, dto, actingSession(request.headers), user.credential, user.actorId);
   }
 
   /**

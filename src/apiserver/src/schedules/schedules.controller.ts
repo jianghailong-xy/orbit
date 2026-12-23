@@ -239,9 +239,9 @@ export class SchedulesController {
 
   @Get('schedules/:id')
   @PatScope('sessions:read', READ)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.reads.get(user.ownerId, id);
+    return this.reads.get(user.ownerId, id, user.actorId);
   }
 
   @Get('schedules/:id/runs')
@@ -333,9 +333,9 @@ export class SchedulesController {
 
   @Get('schedule-requests/:id')
   @PatScope('sessions:read', READ)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   request(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.reads.request(user.ownerId, id);
+    return this.reads.request(user.ownerId, id, user.actorId);
   }
 
   /** Create on a create card, Allow on an envelope card. The owner's own press: no token, no session. */
@@ -373,7 +373,7 @@ export class SchedulesController {
       timezone: dto.timezone ?? null,
       dropSuggestedEnd: dto.dropSuggestedEnd === true,
     });
-    const answer = await this.reads.decisionAnswer(user.ownerId, result);
+    const answer = await this.reads.decisionAnswer(user.ownerId, result, user.actorId);
     if (result.outcome === 'STALE') {
       throw new ConflictException({
         code: 'SCHEDULE_REQUEST_STALE',

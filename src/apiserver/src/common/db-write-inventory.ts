@@ -1514,6 +1514,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "After commit, AccountMemberships.changed for the person, on this process; the others hear the trigger's announcement (2357), sent at commit.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
   },
+  {
+    at: 'accounts/accounts.service.ts#handOver',
+    shape: 'TX_RETRIED',
+    locks: "The team's locks (#lockMembers), under which every change of who is in charge of its work is made, then a plain read of the work named, then accounts/work-handover.ts#putInCharge: one UPDATE of `session` (30: the session itself, or those that follow the work), one of the project (40), task (50) or schedule itself by id, and for a project one of its tasks (50), each of responsible_id and handed_over_to_owners alone, whose foreign key takes FOR KEY SHARE on the new person's `user` row and whose triggers announce the change (2362) and bump the team's open-list epoch (a counter row taken SKIP LOCKED, or a new one), waiting for nothing; then one `activity` INSERT, which has no foreign key and no trigger. A session dispatched or a task dispatched meanwhile holds its row first and is waited for, in rank order.",
+    identity: "The work, and the member put in charge of it.",
+    isolation: '',
+    attempts: 4,
+    replay: "Every attempt takes the locks again and decides on the members and the person in charge it reads under them; a rolled-back attempt wrote nothing. A member in charge of it already is answered with nothing written.",
+    effects: "After commit, the team's badges are counted again (PushService.scheduleBadgeSync).",
+    answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person asks again.",
+  },
   // A session guest's invitation (docs/session-guests-design.md §7) and its one email (migration 0618, D7 = A).
   {
     at: 'session-guests/session-guests.service.ts#invite',
@@ -4660,9 +4671,10 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'accounts/accounts.service.ts#lockMembers', under: "every accounts.service unit but create: the `user` rows it names FOR KEY SHARE, sorted (10), then the team's `account` row FOR NO KEY UPDATE (12), before any write" },
   { at: 'accounts/accounts.service.ts#portableTask', under: "moveTaskIn, requestTaskMoveOut and decideTaskMoveOut: locks the source task FOR UPDATE, then reads its relations and refuses a nonportable task." },
   { at: 'accounts/accounts.service.ts#moveTask', under: "moveTaskIn and decideTaskMoveOut: under the source task's lock the owner and people change together, then the source account is notified at commit." },
-  { at: 'auth/work-people.ts#handoverMemberWork', under: "accounts.removeMember, accounts.leave and accountClosure.close: under the team's account lock, identifies a remaining owner, then updates session, task, project and schedule responsibility for the departing member. The visibility notifications go out at commit." },
+  { at: 'auth/work-people.ts#handoverMemberWork', under: "accounts.removeMember, accounts.leave and accountClosure.close: under the team's account lock, identifies a remaining owner, then updates session, project, task and schedule responsibility for the departing member, each table twice: what another live member asked for goes back to them, the rest to that owner. The visibility notifications go out at commit." },
   { at: 'accounts/accounts.service.ts#end', under: 'accounts.removeMember and .leave: hand over work and UPDATE one account_member by its key, under the account row they hold' },
   { at: 'accounts/accounts.service.ts#record', under: 'every accounts.service unit: one `activity` INSERT, last' },
+  { at: 'accounts/work-handover.ts#putInCharge', under: "accounts.handOver: UPDATEs of responsible_id and handed_over_to_owners alone, on `session` (30), then the project (40), task (50) or schedule itself, then a project's tasks (50), under the `account` row it holds" },
   { at: 'email/email-outbox.ts#enqueueAccountInvite', under: 'accounts/accounts.service.ts#invite: a plain read of email_settings, then one email_outbox INSERT, whose foreign key names the invitation just inserted' },
   // A session guest's invitation email row (migration 0618): a plain read of email_settings, then one INSERT into
   // email_outbox ... ON CONFLICT DO NOTHING under its unique NULLS NOT DISTINCT (kind, user_id, session_id, invite_id).

@@ -88,14 +88,14 @@ export class TaskCompletionEvidenceController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':revision/restart')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restart(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Param('revision') revision: string,
     @Body() dto: RunTaskDto,
   ) {
-    return this.evidence.restartFromEvidence(user.ownerId, taskId, revision, dto?.triggerId);
+    return this.evidence.restartFromEvidence(user.ownerId, taskId, revision, dto?.triggerId, user.actorId);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })

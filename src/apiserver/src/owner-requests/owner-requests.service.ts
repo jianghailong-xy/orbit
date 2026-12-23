@@ -14,12 +14,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { seenAmong } from '../auth/work-places';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { decidersFor } from '../auth/work-decisions';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { FILED_BY_A_SESSION, filedBySession } from './owner-request-origin';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { returnSessionsToOpen } from '../sessions/return-to-open';
+import { askersOf } from '../sessions/card-deciders';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { WikiRefusalError, WikiService, normalizeRepoUrl } from '../wiki/wiki.service';
@@ -54,6 +55,7 @@ import {
   REOPEN_OWNER_CHANNEL_ONLY,
   REOPEN_REQUEST_DECLINED,
   RunEventType,
+  type Decider,
   landingPolicyChangeTitle,
   projectReopenTitle,
   type ProjectReopenAskerView,
@@ -81,6 +83,7 @@ import {
 } from './project-reopen';
 import { runnerSettingsData } from '../runners/runner-settings';
 import { endUndeliveredGrants, enqueueResolutions } from './owner-request-endings';
+import { assertAnswersRequest, requestDeciders, seenOrAnswered } from './request-deciders';
 import { OwnerSecretsService, type OwnerSecretGrantView } from './owner-secrets.service';
 import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
 import { normalizeDefaultModels } from '../providers/engine-provider';
@@ -228,6 +231,10 @@ export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VI
   askedBySessionTitle?: string | null;
   /** PROJECT_REOPEN: every session that asked, oldest first, with its title ("Also asked by …"). */
   askers?: ProjectReopenAskerView[];
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
 };
 
 /** What browser_request_sign_in files (POST /runner/browser/sign-in-requests). */
@@ -829,6 +836,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -837,6 +845,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== PROJECT_REOPEN) throw new BadRequestException('only a PROJECT_REOPEN request reopens a project');
     const notPending = (state: string) => new ConflictException({
       code: OWNER_REQUEST_NOT_PENDING,
@@ -864,7 +873,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const settled = await settlePendingProjectReopens(tx, ownerId, projectId, 'DONE', {
-        resolvedByUserId: ownerId,
+        resolvedByUserId: actorId,
         resolvedClient: client,
         resolutionNote: alreadyOpen ? PROJECT_REOPEN_NOTES.alreadyReopened : null,
       }, now);
@@ -1021,6 +1030,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -1029,6 +1039,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== LANDING_POLICY_CHANGE) {
       throw new BadRequestException('only a LANDING_POLICY_CHANGE request applies a landing policy change');
     }
@@ -1071,7 +1082,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
                 : {}),
               policyRevision: { increment: 1 },
               confirmedAt: now,
-              confirmedByUserId: ownerId,
+              confirmedByUserId: actorId,
             },
             select: { policyRevision: true },
           })
@@ -1084,7 +1095,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
               hardGuardrails: (payload.proposedHardGuardrails ?? []) as unknown as Prisma.InputJsonValue,
               policyRevision: 1,
               confirmedAt: now,
-              confirmedByUserId: ownerId,
+              confirmedByUserId: actorId,
             },
             select: { policyRevision: true },
           });
@@ -1094,7 +1105,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         data: {
           state: 'DONE',
           resolvedAt: now,
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           resolvedClient: client,
           answer: { policyRevision: saved.policyRevision } as unknown as Prisma.InputJsonValue,
         },
@@ -1252,16 +1263,17 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** The owner's requests in one list (`open` unless named), newest first, of the sessions this reader sees. */
+  /** The owner's requests in one list (`open` unless named), newest first, of the sessions this reader sees and those they answer. */
   async list(reader: WorkReader, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
-    const { ownerId } = viewerFrom(reader);
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const key = filter ?? 'open';
     if (!(key in OWNER_REQUEST_LIST_FILTERS)) {
       throw new BadRequestException(`state is one of ${Object.keys(OWNER_REQUEST_LIST_FILTERS).join(', ')}`);
     }
     const state = OWNER_REQUEST_LIST_FILTERS[key];
     await this.settleMadeWikis(ownerId);
-    const seen = await seenAmong(this.prisma, reader, 'owner_request', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.asked_by_help_ask_id IS NULL
+    const seen = await seenOrAnswered(this.prisma, reader, 'owner_request', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.asked_by_help_ask_id IS NULL
       ${state ? Prisma.sql`AND c.state = ${state}` : Prisma.empty} ORDER BY c.created_at DESC, c.id DESC LIMIT ${LIST_LIMIT}`);
     const requests = (await this.prisma.ownerRequest.findMany({
       where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}), ...seen },
@@ -1271,7 +1283,17 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     })).filter(filedBySession);
     await this.translateUntranslated(ownerId, requests).catch((error: Error) =>
       this.logger.warn(`queueing request translations failed: ${error.message}`));
-    return { requests: await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests)) };
+    return { requests: await this.withDeciders(ownerId, readerOf(viewer), await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests))) };
+  }
+
+  /** In a team, each request with the member it was asked for, who answers it, and whether that is the reader. */
+  private async withDeciders(ownerId: string, readerId: string, requests: OwnerRequestView[]): Promise<OwnerRequestView[]> {
+    if (readerId === ownerId) return requests;
+    const [askers, deciders] = await Promise.all([
+      askersOf(this.prisma, ownerId, requests.map(({ id, askedBySessionId }) => ({ id, sessionId: askedBySessionId, turnId: null }))),
+      requestDeciders(this.prisma, ownerId, requests).then((decided) => decidersFor(this.prisma, ownerId, readerId, decided)),
+    ]);
+    return requests.map((request) => ({ ...request, requestedById: askers.get(request.id) ?? null, decider: deciders.get(request.id) }));
   }
 
   /** Account settings are resource decisions. Administrators receive only the change and its requester. */
@@ -1364,7 +1386,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async get(ownerId: string, id: string): Promise<OwnerRequestView> {
+  async get(ownerId: string, id: string, readerId = ownerId): Promise<OwnerRequestView> {
     // A card the guide filed is not found here: it is read and decided through its Ask (owner-request-origin.ts).
     const read = async () => {
       const row = await this.prisma.ownerRequest.findFirst({ where: { id, ownerId, ...FILED_BY_A_SESSION }, select: VIEW });
@@ -1375,7 +1397,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (request.kind === 'WIKI_CREATE' && request.state === 'PENDING' && (await this.settleMadeWikis(ownerId)).includes(id)) {
       request = (await read())!;
     }
-    const [view] = await this.withSessionTitles(ownerId, await this.withGrants(ownerId, [request]));
+    const [view] = await this.withDeciders(ownerId, readerId, await this.withSessionTitles(ownerId, await this.withGrants(ownerId, [request])));
     return view;
   }
 
@@ -1430,8 +1452,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     given: { option?: number; text?: string; sendAsWritten?: boolean },
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind === 'SECRET') {
       throw new BadRequestException('a SECRET request is done when the runner has the key: enter it with POST /owner-requests/:id/secret');
     }
@@ -1482,7 +1506,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       ? { ...(option !== undefined ? { option } : {}), ...(text ? { text } : {}), ...(translation ? { translation } : {}) }
       : null;
     return this.settle(ownerId, id, 'DONE', {
-      resolvedByUserId: ownerId,
+      resolvedByUserId: actorId,
       resolvedClient: client,
       answer: json(answer),
     }, stillWaiting
@@ -1506,6 +1530,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
     credential?: AuthCredential,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId) {
       throw new WikiRefusalError({
@@ -1516,6 +1541,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     if (!this.wiki) throw new Error('OwnerRequestsService.createWiki needs WikiService');
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== 'WIKI_CREATE') throw new BadRequestException('only a WIKI_CREATE request creates a wiki');
     if (request.state !== 'PENDING') {
       throw new ConflictException({
@@ -1539,10 +1565,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       },
       null,
       credential,
+      actorId,
     );
     try {
       return await this.settle(ownerId, id, 'DONE', {
-        resolvedByUserId: ownerId,
+        resolvedByUserId: actorId,
         resolvedClient: client,
         answer: json({ spaceId: space.id, name: space.title }),
       });
@@ -1578,6 +1605,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== SETTINGS_CHANGE) throw new BadRequestException('only a SETTINGS_CHANGE request applies settings');
     if (request.state !== 'PENDING') {
       throw new ConflictException({
@@ -1617,6 +1645,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     maxConcurrent: number,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView & { notice?: string }> {
     const { askedBySessionId, notice } = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
@@ -1671,7 +1700,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         data: {
           state: 'DONE',
           resolvedAt: now,
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           resolvedClient: client,
           answer: answer as unknown as Prisma.InputJsonValue,
         },
@@ -1721,10 +1750,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     client: OwnerRequestClient | null = null,
     sendAsWritten?: boolean,
     actingSessionId: string | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const note = reason?.trim();
     if (!note) throw new BadRequestException('reason is required: say why, so the session asking can act on it');
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind === LANDING_POLICY_CHANGE && actingSessionId !== null) {
       throw new ForbiddenException({
         code: LANDING_POLICY_OWNER_CHANNEL_ONLY,
@@ -1736,7 +1767,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     // the owner's own words in resolution_note, or the decline is refused whole (422 TRANSLATION_FAILED).
     const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, ownerId), sendAsWritten);
     return this.settle(ownerId, id, 'DECLINED', {
-      resolvedByUserId: ownerId,
+      resolvedByUserId: actorId,
       resolvedClient: client,
       resolutionNote: note,
       ...(translation ? { answer: json({ translation }) } : {}),

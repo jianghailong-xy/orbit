@@ -78,7 +78,7 @@ import {
   receiveIntegrationJobProgress,
 } from '../runner-api/integration-job-relay';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2, enqueueForDoneTask, queuePromotionJob } from '../projects/project-integration-job';
+import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2, enqueueForDoneTask } from '../projects/project-integration-job';
 import { readInFlightJobs, stopInFlightJob } from '../projects/project-integration-line';
 import { readLandingView } from '../projects/landing-view';
 import { ensureLandingSession } from '../projects/landing-session';
@@ -413,20 +413,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
       },
     });
     assert.ok(checked.answer.accepted, `the check was refused: ${JSON.stringify(checked.answer)}`);
-    if (person === ownerId) {
-      await promotions.confirm({ userId: ownerId }, projectId, queued.promotionId, WORK_TIP);
-    } else {
-      // What a confirmation writes, as the member's: `confirm` takes the project's own account for its person, and a team is none.
-      await prisma.$transaction(async (tx) => {
-        const promotion = await tx.projectPromotion.update({
-          where: { id: queued.promotionId }, data: { state: 'CONFIRMED', confirmedByUserId: person, confirmedAt: new Date() },
-        });
-        const landJobId = await queuePromotionJob(tx, {
-          kind: 'LAND_PROMOTION', promotion: promotion as never, canonicalRepoUrl: `https://github.com/${workspace.fullName}`, cause: 'DECISION',
-        });
-        await tx.projectPromotion.update({ where: { id: promotion.id }, data: { landJobId } });
-      });
-    }
+    await promotions.confirm({ userId: ownerId, actorId: person }, projectId, queued.promotionId, WORK_TIP);
     const landPromotion = await prisma.projectIntegrationJob.findFirstOrThrow({
       where: { promotionId: queued.promotionId, kind: 'LAND_PROMOTION' }, select: { id: true, landingId: true },
     });

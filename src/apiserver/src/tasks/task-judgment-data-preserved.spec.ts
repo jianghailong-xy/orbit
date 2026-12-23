@@ -4142,6 +4142,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2380_owner_account_help_ask_probe',
+      // 2390 adds nullable columns naming who decided, on `project` and three tables of a project's decisions, and
+      // replaces the CHECK on `task_owner_decision` that held its decider to the account. No `task`, evidence or
+      // preserved trigger/function is named, and no row is written.
+      '2390_decided_by_a_person',
       // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
       // written, no trigger is added, and no `task` or ledger table is touched.
       '2391_member_push_as_me_answer'],

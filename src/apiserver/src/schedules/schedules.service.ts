@@ -54,6 +54,7 @@ import { roleCovers, teamRoleRefusal } from '../auth/team-role';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, widerModeRefusal } from '../common/permission-mode';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { answerersOf } from '../push/work-recipient';
 import {
   ACCESS_LEVEL_MODE,
   judgeEnvelopeChange,
@@ -81,6 +82,7 @@ import { isBackgroundWakeTurn } from '../runner-api/background-job-wake';
 import { isSessionReplyTurn } from '../sessions/session-request';
 import { SCHEDULE_ACCESS_NOT_ENFORCEABLE, scheduleRunMode } from './schedule-access';
 import { scheduleRunsStarted, scheduleStartCheck } from './schedule-start-check';
+import { assertAnswersScheduleCard } from './schedule-card-deciders';
 import { workspaceNames } from './schedule-views';
 import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -697,6 +699,7 @@ export class SchedulesService {
           + 'signed in to Orbit with no acting session. Nothing was changed; the card is waiting for them.',
       });
     }
+    const decidedBy = actor.actorId ?? actor.ownerId;
     const answer = await withTransactionRetry(
       this.prisma,
       async (tx) => {
@@ -706,6 +709,7 @@ export class SchedulesService {
           FOR UPDATE`;
         if (rows.length === 0) throw refusal('NOT_FOUND', 'SCHEDULE_REQUEST_NOT_FOUND', 'No such schedule request.');
         const request = await tx.scheduleChangeRequest.findUniqueOrThrow({ where: { id: requestId } });
+        await assertAnswersScheduleCard(tx, actor.ownerId, decidedBy, request);
         if (request.state !== 'PENDING') {
           throw refusal('CONFLICT', 'SCHEDULE_REQUEST_DECIDED', `This request is already ${request.state}.`);
         }
@@ -714,7 +718,7 @@ export class SchedulesService {
           if (decision === 'DECLINE') {
             const declined = await tx.scheduleChangeRequest.update({
               where: { id: requestId },
-              data: { state: 'DECLINED', decidedAt: now, decidedByUserId: actor.ownerId },
+              data: { state: 'DECLINED', decidedAt: now, decidedByUserId: decidedBy },
             });
             return { outcome: 'DECLINED' as const, request: declined, schedule: null };
           }
@@ -753,6 +757,9 @@ export class SchedulesService {
               });
               return { outcome: 'STALE' as const, request: superseded, schedule: null, reason: 'WORKSPACE_GONE' as const };
             }
+            // Theirs whose conversation asked for it, also when an admin is who allowed it.
+            const person = decidedBy === actor.ownerId ? undefined
+              : (await answerersOf(tx, actor.ownerId, [{ sessionId: request.askedBySessionId }]))[0];
             const schedule = await this.insertSchedule(
               tx,
               actor.ownerId,
@@ -760,14 +767,14 @@ export class SchedulesService {
               request.askedBySessionId,
               'USER',
               request.askedBySessionId,
-              actor.actorId,
+              person ?? actor.actorId,
             );
             const allowed = await tx.scheduleChangeRequest.update({
               where: { id: requestId },
               data: {
                 state: 'ALLOWED',
                 decidedAt: now,
-                decidedByUserId: actor.ownerId,
+                decidedByUserId: decidedBy,
                 scheduleId: schedule.id,
                 resultRevision: 1,
                 // §8.5: the decided card keeps what Create made of the suggestion: the end it fixed, still marked
@@ -822,7 +829,7 @@ export class SchedulesService {
             data: {
               state: 'ALLOWED',
               decidedAt: now,
-              decidedByUserId: actor.ownerId,
+              decidedByUserId: decidedBy,
               resultRevision: result.outcome === 'APPLIED' ? result.revision : null,
             },
           });
@@ -836,7 +843,7 @@ export class SchedulesService {
             { scheduleId: request.scheduleId, kinds: ['SCHEDULE_WIDEN'], scheduleChangeRequestId: requestId },
             decided.outcome === 'STALE'
               ? { state: 'WITHDRAWN', note: 'The scheduled task changed since this was asked; nothing was applied.', now }
-              : { state: 'DONE', note: decided.outcome === 'ALLOWED' ? 'Allowed.' : 'Declined.', byUserId: actor.ownerId, now },
+              : { state: 'DONE', note: decided.outcome === 'ALLOWED' ? 'Allowed.' : 'Declined.', byUserId: decidedBy, now },
           );
         }
         return decided;

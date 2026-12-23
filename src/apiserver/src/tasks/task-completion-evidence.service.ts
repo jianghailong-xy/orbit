@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { PushService } from '../push/push.service';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { settleCitedFileExpiry } from '../files/file-retention';
 import { FilesService, type EvidenceFileList } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -819,12 +820,14 @@ export class TaskCompletionEvidenceService {
     taskId: string,
     actor: CompletionEvidenceActor,
     input: DecideCompletionEvidence,
-    /** Who is asking, as the app's door sees it. Read for one thing only: whether this is the account
+    /** Who is asking, as the app's door sees it. Read for two things: a person's decision is made by
+     *  the one the work answers to (`assertInCharge`), and whether this is the account
      *  owner in the app, which is who may decide the owner card of a task in no project that has no
      *  dispatching session from the run it is drawn in (`ownerDecidesInTheRun`). Absent on the
      *  runner's door, which is never the owner in the app. */
     principal?: OwnerConfirmationPrincipal,
   ) {
+    if (principal) await assertInCharge(this.prisma, ownerId, actor.id, { taskId });
     if (!UUID_RE.test(actor.id) || !Object.values(CreatorType).includes(actor.type)) {
       throw new BadRequestException('evidence actor is invalid');
     }
@@ -1173,8 +1176,9 @@ export class TaskCompletionEvidenceService {
    * refused 409 with nothing started. Then it is the owner's own Run (`TasksService.execute`), so a
    * repeat of one press (`triggerId`) is the same run, and every rule that press already has holds.
    */
-  async restartFromEvidence(ownerId: string, taskId: string, revision: string, triggerId?: string) {
+  async restartFromEvidence(ownerId: string, taskId: string, revision: string, triggerId?: string, actorId = ownerId) {
     if (!this.tasks) throw new Error('restartFromEvidence needs the tasks service');
+    await assertInCharge(this.prisma, ownerId, actorId, { taskId });
     const task = await this.prisma.task.findFirst({ where: { id: taskId, ownerId }, select: { id: true } });
     if (!task) throw new NotFoundException('task not found');
     const found = await unansweredUndecidableRevision(this.prisma, ownerId, taskId);

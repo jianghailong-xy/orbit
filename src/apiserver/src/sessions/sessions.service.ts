@@ -249,7 +249,7 @@ import {
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import {
-  askerInSession, askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+  askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
 import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
@@ -393,6 +393,9 @@ import {
   readByRunningSubagent,
   runningSubagentCards,
 } from './abandoned-approvals';
+import { assertAdmin, assertInCharge, decidersFor } from '../auth/work-decisions';
+import { answeredBy } from '../owner-requests/request-deciders';
+import { ASKED_CARD, askersOf, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
@@ -760,9 +763,19 @@ const CURRENT_WORK_UNAVAILABLE = 'CURRENT_WORK_UNAVAILABLE';
  *  the one card whose yes may also start what it creates (`ApprovalDecisionRequest.startAfterCreate`). */
 const TASK_CREATE_APPROVAL_TOOL = 'orbit_task_create';
 
+/**
+ * Whether a message by `sentById` may go into this running turn. In a team another member's waits behind it and runs as a
+ * turn of its own (docs/team-design.md §5.1): one turn with two senders would ask one of them about the other's words.
+ */
+const takesMessageBy = (live: { askerId?: string | null }, sentById: string | null | undefined): boolean =>
+  !sentById || !live.askerId || live.askerId === sentById;
+
+const ANOTHER_MEMBERS_TURN = "another member's turn is running, so this message waits for the next one";
+
 function currentWorkUnavailable(
   reason:
     | 'NO_CURRENT_WORK'
+    | 'ANOTHER_MEMBERS_TURN'
     | 'TARGET_LEASE_EXPIRED'
     | 'STEER_UNSUPPORTED'
     | 'SHELL_UNSUPPORTED',
@@ -8334,9 +8347,9 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     exactTurnId?: string,
-  ): Promise<{ id: string; seq: number } | null> {
-    const rows = await tx.$queryRaw<Array<{ id: string; seq: number }>>(Prisma.sql`
-      SELECT id, seq FROM "conversation_turn"
+  ): Promise<{ id: string; seq: number; askerId?: string | null } | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string; seq: number; askerId?: string | null }>>(Prisma.sql`
+      SELECT id, seq, ${askerSql(sessionId)} AS "askerId" FROM "conversation_turn"
        WHERE "session_id" = ${sessionId}::uuid
          AND kind = 'message'
          AND status = 'IN_FLIGHT'
@@ -8434,9 +8447,10 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     session: SessionEngineFacts & { assignedRunnerId: string | null },
+    sentById?: string | null,
   ): Promise<{ id: string } | null> {
     const live = await this.liveEngineTurn(tx, sessionId);
-    if (!live || !(await this.runtimeTakesSteer(tx, session))) return null;
+    if (!live || !takesMessageBy(live, sentById) || !(await this.runtimeTakesSteer(tx, session))) return null;
     return this.liveEngineTurn(tx, sessionId, live.id);
   }
 
@@ -8981,7 +8995,7 @@ export class SessionsService {
       // turn or waits behind it decides which queued turn it can join, and a placement changed after
       // joining could only be undone in a second transaction — the fallback this lock exists to avoid.
       const steerTarget = opts?.steerIfLive && intent === 'NEXT_TURN' && dto.kind !== 'shell'
-        ? await this.steerTargetIfLive(tx, id, session)
+        ? await this.steerTargetIfLive(tx, id, session, opts.sentById)
         : null;
       const joined = await opts?.coalesce?.(
         tx,
@@ -9082,6 +9096,7 @@ export class SessionsService {
             'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
           );
         }
+        if (!takesMessageBy(liveTarget, opts?.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
         if (!(await this.runtimeTakesSteer(tx, session))) {
           throw currentWorkUnavailable(
             'STEER_UNSUPPORTED',
@@ -9124,9 +9139,10 @@ export class SessionsService {
           // into the running turn would jump the queue (owner decision of 2026-11-14, which the
           // web composer kept on its own until clients stopped choosing). Behind a turn that is
           // starting, it is taken into that turn once it runs (joinStartingTurn).
+          const live = dto.kind === 'shell' ? null : await this.liveEngineTurn(tx, id);
           kind = dto.kind === 'shell'
             ? 'shell'
-            : (await this.liveEngineTurn(tx, id))
+            : live && takesMessageBy(live, opts?.sentById)
                 && !(await this.nextTurnWaiting(tx, id))
                 && (await this.runtimeTakesLegacySteer(tx, session))
               ? 'steer'
@@ -9466,7 +9482,7 @@ export class SessionsService {
       }
       const isOpening = SessionsService.isOpeningTurn(session, turn);
       const steerTarget = turn.sendIntent == null && !isOpening
-        ? await this.steerTargetIfLive(tx, sessionId, session)
+        ? await this.steerTargetIfLive(tx, sessionId, session, turn.sentById)
         : null;
       const updated = await tx.conversationTurn.update({
         where: { id: turn.id },
@@ -10569,6 +10585,7 @@ export class SessionsService {
           targetTurnId: true,
           clientTurnId: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       if (turn?.kind === 'steer' && turn.sendIntent === 'CURRENT_WORK') return turn;
@@ -10593,6 +10610,7 @@ export class SessionsService {
           'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
         );
       }
+      if (!takesMessageBy(live, turn.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
       if (!(await this.runtimeTakesSteer(tx, session))) {
         throw currentWorkUnavailable(
           'STEER_UNSUPPORTED',
@@ -10671,12 +10689,15 @@ export class SessionsService {
       previewId?: string;
       /** Who pressed (§10.6 O-R3): the owner's credential, or a session. Recorded with the operation. */
       requestedBy?: MergeRequester;
+      /** The person who pressed: the landing is theirs to decide, so in a team the one the session answers to. */
+      requestedById?: string;
       /** The session asked to merge ITSELF, which it can only do from inside one of its own turns: a
        *  turn that is running is waited out (`mergeAfterTurnAt`) rather than refused, see queueMerge. */
       selfRequest?: boolean;
     } = {},
   ) {
     await this.assertEngineSession(ownerId, id);
+    if (options.requestedById) await assertInCharge(this.prisma, ownerId, options.requestedById, { sessionId: id });
     if (options.recoveryAction && !['preview', 'apply', 'sync-local', 'confirm-landed'].includes(options.recoveryAction)) {
       throw new BadRequestException('invalid merge recovery action');
     }
@@ -10787,7 +10808,8 @@ export class SessionsService {
     id: string,
     target: string | null,
     options: {
-      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; selfRequest?: boolean;
+      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; requestedById?: string | null;
+      selfRequest?: boolean;
     },
     also: Pick<Prisma.SessionUncheckedUpdateInput, 'mergeRepairTurnEndedAt'> = {},
   ) {
@@ -10895,7 +10917,10 @@ export class SessionsService {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);
     }
     if (options.recoveryAction === 'confirm-landed') {
-      return { outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!) }, operationId: null, queuedOn: null };
+      return {
+        outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!, options.requestedById) },
+        operationId: null, queuedOn: null,
+      };
     }
 
     const operationId = randomUUID();
@@ -10911,6 +10936,7 @@ export class SessionsService {
         // §10.6 O-R3: who pressed, for the receipt the result writes. Null for an operation the server
         // queued itself (a check after a repair turn), which lands nothing.
         mergeRequestedBy: options.requestedBy ?? null,
+        mergeRequestedById: options.requestedById ?? null,
         mergeOperationId: operationId,
         // `[K6]` §7: which checkpoint THIS operation was authorised for, persisted with the
         // operation id it is part of. When the result comes back the server checks the reported
@@ -10946,6 +10972,7 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     session: { id: string; ownerId: string; taskId: string | null; branch: string | null },
     recovery: MergeRecovery,
+    confirmedById?: string | null,
   ) {
     const sourceSha = recovery.sourceSha!;
     const tip = /^[0-9a-f]{40}$/.test(recovery.remoteSha ?? '') ? recovery.remoteSha! : null;
@@ -10989,6 +11016,7 @@ export class SessionsService {
         recordedBy: 'USER',
         detail: {
           source: 'confirm-landed',
+          ...(confirmedById ? { requestedById: confirmedById } : {}),
           previewId: recovery.previewId,
           ...(recovery.checkedAt ? { checkedAt: recovery.checkedAt } : {}),
           // The origin commit that carries each of the session's: what keeps this row checkable later.
@@ -11112,7 +11140,7 @@ export class SessionsService {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergePullRequestId: true, mergeRequestedBy: true,
+          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true,
         },
       });
       if (session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== pullRequestId) return 'MOVED_ON' as const;
@@ -11124,7 +11152,7 @@ export class SessionsService {
         ? session.mergeRequestedBy as MergeRequester
         : undefined;
       try {
-        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy });
+        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy, requestedById: session.mergeRequestedById });
         queuedOn = queued.queuedOn;
         return queued.operationId ? 'QUEUED' as const : 'MOVED_ON' as const;
       } catch (error) {
@@ -11925,7 +11953,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, readerId = ownerId): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -11938,8 +11966,14 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
-      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const shown = await visibleQuestions(this.prisma, answerable);
+    // In a team, whose answer each waits for (card-deciders.ts): everybody else reads the card with its buttons off.
+    const deciders = await decidersFor(this.prisma, ownerId, readerId,
+      readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown.filter((a) => a.status === 'PENDING')));
+    const cards = shown.map((a) => {
+      const decider = deciders.get(a.id);
+      return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
+    });
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
     const projects = await this.prisma.project.findMany({
@@ -11948,6 +11982,31 @@ export class SessionsService {
     });
     const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
     return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
+  }
+
+  /**
+   * The approvals of the account that wait on this reader, in whatever conversation each was asked, with who asks
+   * (docs/team-design.md §7.3). The title of a conversation the reader does not see is taken out of the answer
+   * (auth/work-redaction.ts).
+   */
+  async approvalsWaitingOn(ownerId: string, readerId: string): Promise<ApprovalInfo[]> {
+    const pending = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', session: { ownerId, completedAt: null, archivedAt: null, deletedAt: null, cancelRequestedAt: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { ...ASKED_CARD, session: { select: { title: true } } },
+    });
+    const answered = readerId === ownerId ? null : await answeredBy(this.prisma, { ownerId, people: [readerId] }, pending.map(({ id }) => id));
+    const waiting = pending.filter(({ id }) => !answered || answered.has(id));
+    const [askers, ...listed] = await Promise.all([
+      askersOf(this.prisma, ownerId, waiting),
+      // What an answer could still reach, as each conversation lists it.
+      ...[...new Set(waiting.map(({ sessionId }) => sessionId))].map((id) => this.listApprovals(ownerId, id, 'PENDING', undefined, readerId)),
+    ]);
+    const cards = new Map(listed.flat().map((card) => [card.id, card]));
+    return waiting.flatMap(({ id, session }) => {
+      const card = cards.get(id);
+      return card ? [{ ...card, sessionTitle: session.title, requestedById: askers.get(id) ?? null }] : [];
+    });
   }
 
   /**
@@ -12019,7 +12078,7 @@ export class SessionsService {
     approvalId: string,
     dto: ApprovalDecisionRequest,
     credential?: AuthCredential,
-    /** Who a Feishu card's decision is by: in a team, the member its open_id maps to (docs/team-design.md §8.2). */
+    /** Who decides: the request's own person, and on a Feishu card the member its open_id maps to (docs/team-design.md §8.2). */
     actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
@@ -12036,6 +12095,13 @@ export class SessionsService {
     if (!session) throw new NotFoundException('session not found');
     // Answering a tool-permission card is an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
+    if (actorId !== ownerId) {
+      const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId: id }, select: ASKED_CARD });
+      if (!card) throw new NotFoundException('approval not found');
+      await assertAnswersCard(this.prisma, ownerId, actorId, card);
+      // The rule is kept on the workspace, where it answers for everybody who works in it.
+      if (dto.rememberRules?.length) await assertAdmin(this.prisma, ownerId, actorId, '"Always allow" applies to the whole team, so only an admin can choose it. Allow this once instead.');
+    }
     if (dto.behavior !== 'allow' && dto.behavior !== 'deny') {
       throw new BadRequestException('behavior must be "allow" or "deny"');
     }
@@ -12165,7 +12231,7 @@ export class SessionsService {
       // click on an already-answered approval must not widen anything.
       if (dto.behavior === 'allow' && session.workspaceId) {
         await this.rememberForWorkspace(
-          session.workspaceId, ownerId, approvalId, rememberRules, checkOnlyRules,
+          session.workspaceId, actorId, approvalId, rememberRules, checkOnlyRules,
         );
       }
       this.realtime.publish(id, {
@@ -12178,6 +12244,15 @@ export class SessionsService {
     return this.toApprovalInfo(a);
   }
 
+  /** `decideApproval` for a card named by itself: whoever answers it may not see the conversation it was asked in. */
+  async decideApprovalById(
+    ownerId: string, approvalId: string, dto: ApprovalDecisionRequest, credential?: AuthCredential, actorId = ownerId,
+  ): Promise<ApprovalInfo> {
+    const asked = await this.prisma.approval.findFirst({ where: { id: approvalId, session: { ownerId } }, select: { sessionId: true } });
+    if (!asked) throw new NotFoundException('approval not found');
+    return this.decideApproval(ownerId, asked.sessionId, approvalId, dto, credential, actorId);
+  }
+
   /** Persist "always allow" rules on the workspace this session belongs to, so its other and
    *  later sessions start with them (see WorkspacePermissionRule). Duplicates are skipped by
    *  the unique index, so re-approving something already granted is a no-op rather than a
@@ -12185,7 +12260,7 @@ export class SessionsService {
    *  the running session through the runner's read of it, as it always did. */
   private async rememberForWorkspace(
     workspaceId: string,
-    ownerId: string,
+    createdById: string,
     approvalId: string,
     rules: PermissionRule[] | undefined,
     fromScheduleRun = false,
@@ -12200,7 +12275,7 @@ export class SessionsService {
         workspaceId,
         toolName: rule.toolName,
         ruleContent: rule.ruleContent,
-        createdById: ownerId,
+        createdById,
         approvalId,
         ...(fromScheduleRun ? { fromScheduleRun: true } : {}),
       })),

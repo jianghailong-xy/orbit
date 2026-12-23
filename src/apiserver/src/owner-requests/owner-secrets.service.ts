@@ -276,7 +276,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * `keys`, one entry per key it asks for, and makes one grant per key in the same transaction: all of them or, on any
    * refusal, none.
    */
-  async submit(ownerId: string, requestId: string, given: SecretSubmission): Promise<void> {
+  async submit(ownerId: string, requestId: string, given: SecretSubmission, actorId = ownerId): Promise<void> {
     if (!ownerSecretStoreAvailable()) {
       throw new ConflictException({ code: SECRET_STORE_UNAVAILABLE, message: 'this Orbit server cannot keep a secret' });
     }
@@ -384,6 +384,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
             state: 'PENDING_DELIVERY',
             expiresAt,
             savedSecretId: savedSecretId ?? null,
+            enteredById: actorId,
             runnerName: runner?.name ?? null,
           },
           select: { id: true },
@@ -726,8 +727,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     message: string | undefined,
   ): Promise<{ state: string }> {
     const result = await withTransactionRetry(this.prisma, async (tx) => {
-      const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string }>>`
-        SELECT g."request_id"::text AS request_id, g."state" FROM "owner_request_secret" g
+      const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string; entered_by_id: string | null }>>`
+        SELECT g."request_id"::text AS request_id, g."state", g."entered_by_id" FROM "owner_request_secret" g
          WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid AND g."owner_id" = ${runner.ownerId}::uuid`;
       if (!grant || grant.state === 'REMOVING' || grant.state === 'REMOVED') return null;
       if (grant.state === 'ACTIVE' && outcome === 'DELIVERED') return { state: 'ACTIVE', resolved: false };
@@ -782,7 +783,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       });
       const done = await tx.ownerRequest.updateMany({
         where: { id: grant.request_id, state: 'PENDING' },
-        data: { state: 'DONE', resolvedAt: now, resolvedByUserId: runner.ownerId },
+        data: { state: 'DONE', resolvedAt: now, resolvedByUserId: grant.entered_by_id ?? runner.ownerId },
       });
       if (done.count === 1) await enqueueResolutions(tx, [grant.request_id]);
       // The keys that waited are acknowledged again on the runner's next full reconcile: bring it forward.

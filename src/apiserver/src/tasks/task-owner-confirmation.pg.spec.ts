@@ -290,7 +290,7 @@ suite('OWNER_CONFIRMED: the owner settles it, no session can, and a send-back go
         requestId: string | null,
         value: 'CONFIRM' | 'SEND_BACK',
         secondsAgo: number,
-        over: { note?: string | null; byType?: string; byId?: string } = {},
+        over: { note?: string | null; byType?: string } = {},
       ) => sql.query(
         `INSERT INTO "task_owner_decision"
            ("id", "task_id", "owner_id", "request_id", "decision", "note", "decided_at",
@@ -298,14 +298,13 @@ suite('OWNER_CONFIRMED: the owner settles it, no session can, and a send-back go
          VALUES ($1, $2, $3, $4, $5::"task_owner_decision_value", $6,
                  now() - make_interval(secs => $7), $8::"creator_type", $9)`,
         [randomUUID(), scratchId, ownerId, requestId, value, over.note ?? null, secondsAgo,
-          over.byType ?? 'USER', over.byId ?? ownerId],
+          over.byType ?? 'USER', ownerId],
       );
 
       await assert.rejects(done(), /TASK_DONE_CANONICAL_FACT_REQUIRED/u, 'no decision at all');
-      // Only the owner, and a send-back only with a reason and a report it answers.
+      // Only a person, and a send-back only with a reason and a report it answers.
       const first = await request();
-      await assert.rejects(decision(first, 'CONFIRM', 3, { byType: 'AGENT' }), /task_owner_decision_by_owner/u);
-      await assert.rejects(decision(first, 'CONFIRM', 3, { byId: randomUUID() }), /task_owner_decision_by_owner/u);
+      await assert.rejects(decision(first, 'CONFIRM', 3, { byType: 'AGENT' }), /task_owner_decision_by_a_person/u);
       await assert.rejects(decision(first, 'SEND_BACK', 3), /task_owner_decision_send_back_shape/u);
       await assert.rejects(decision(null, 'SEND_BACK', 3, { note: REASON }), /task_owner_decision_send_back_shape/u);
       await assert.rejects(decision(first, 'CONFIRM', 3, { note: '   ' }), /task_owner_decision_note_nonblank/u);

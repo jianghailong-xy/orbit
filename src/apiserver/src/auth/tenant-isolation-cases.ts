@@ -34,21 +34,13 @@ export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEn
     'DELETE /providers/pools/:id/codex-login/account'].map((route) => [route,
     "a ChatGPT login is a person's, so the route asks for the caller among the pool's people, and a team's pool has none of "
       + "its members there until team pools exist (docs/team-design.md §6.2, §9 phase 4; providers/codex-login.service.ts, poolOf)"]),
-  ...['GET /integrations/feishu/setup-sessions/:userCode', 'POST /integrations/feishu/setup-sessions/:userCode/approve',
-    'POST /integrations/feishu/setup-sessions/:userCode/deny'].map((route) => [route,
-    "a setup code keeps the person who decided it, and the route looks for the account there until a decision made in a team "
-      + "names its person (docs/team-design.md §5, §9 phase 3; feishu/feishu-setup-sessions.service.ts, findByCode)"]),
 ]);
 
 /**
  * Routes that still fail for a member acting in a team, and why. The pg spec holds each to its 500, so the change that
  * mends one takes it out of here.
  */
-export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {
-  'POST /projects/:projectId/promotions/:promotionId/confirm':
-    "a promotion keeps the person who confirmed it, and the route writes the account there, which in a team is nobody, until "
-      + "a decision made in a team names its person (docs/team-design.md §5, §9 phase 3; projects/project-promotion.service.ts, confirm)",
-};
+export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {};
 
 /**
  * The streams behind JwtAuthGuard that carry an account's events. Each ends when its reader's membership of the account
@@ -58,7 +50,10 @@ export const ACCOUNT_STREAMS: readonly string[] = ['GET /events', 'GET /sessions
 
 /** One account's objects, as a case names them. Each is that account's own, made for the census. */
 export interface Tenant {
+  /** The account: a person's own by their id, or a team. */
   userId: string;
+  /** Whose the set is: in a team, the member who made it and is in charge of its work. */
+  personId: string;
   runnerId: string;
   /** Accounts on the runner (its `engines` snapshot), as the account routes address them. */
   runnerAccount: { engine: string; account: string };
@@ -705,6 +700,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
   'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
   'DELETE /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId } }) },
+  // To the one in charge of it already, which changes nothing a later case asks for.
+  'PATCH /account/work/:kind/:id/responsible': {
+    request: (of) => ({ params: { kind: 'task', id: of.taskId }, body: { userId: of.personId } }),
+  },
 
   // ── runners ──────────────────────────────────────────────────────────────────────────────────
   'GET /runners/device/:userCode': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },
@@ -877,6 +876,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /sessions/:id/move-targets': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/move': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { workspaceId: mine.workspaceId } }) },
   'PUT /sessions/:id/tags': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { tagIds: [mine.tagId] } }) },
+  // A card answered by its own id (sessions/waiting-approvals.controller.ts): another account's is not B's to answer.
+  'POST /account/approvals/:approvalId/decision': {
+    request: (of) => ({ params: { approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
+  },
   'GET /sessions/:id/approvals': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/approvals/:approvalId/decision': {
     request: (of) => ({ params: { id: of.sessionId, approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
@@ -1102,15 +1105,15 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
-  'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1290).',
+  'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:331)',
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:340)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:362)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:362)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:335)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:344)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:366)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:366)',
 
-  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:257)',
-  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:303)',
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:261)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:307)',
 
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':
@@ -1288,7 +1291,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/create-wiki':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:306); the wiki is made under the caller\'s account through wiki.createSpace from that row\'s repository and workspace, never from the body, and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:521)',
   'POST /owner-requests/:id/apply-settings':
-    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
+    'read by (id, the caller\'s account) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:1607), and taken only from the one it waits for (owner-requests/owner-requests.service.ts:1608); the preferences read FOR NO KEY UPDATE and written are that person\'s own or that account\'s, never one the body names (owner-requests/settings-apply.ts:52, owner-requests/settings-apply.ts:71), and the card is settled by a compare-and-set on (id, the account, PENDING) (owner-requests/owner-requests.service.ts:1842)',
   'POST /owner-requests/:id/git-identity':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':
@@ -1592,6 +1595,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // session, and no conversation is opened.
   'POST /schedules/:id/change body attachmentIds[]': {
     request: (of, mine) => ({ params: { id: mine.scheduleId }, body: { text: 'from the census', attachmentIds: [of.attachmentId] } }),
+  },
+
+  // B's task put in A's charge: nobody of that id is in B's account.
+  'PATCH /account/work/:kind/:id/responsible body userId': {
+    request: (of, mine) => ({ params: { kind: 'task', id: mine.taskId }, body: { userId: of.personId } }),
   },
 
   // ── providers, phones, runners ───────────────────────────────────────────────────────────────

@@ -445,7 +445,7 @@ test('S3 Done ends an ALREADY_LANDED merge recovery, and a landing from elsewher
       assert.equal(receipt.targetShaAfter, REMOTE, `${label}: and nothing moved it`);
       assert.deepEqual(receipt.conflicts, []);
       assert.deepEqual(receipt.detail, {
-        source: 'confirm-landed', previewId, checkedAt: sent.checkedAt,
+        source: 'confirm-landed', previewId, checkedAt: sent.checkedAt, requestedById: w.ownerId,
         landedCommits: sent.landedCommits!.map(({ sha, sourceSha }) => ({ sha, sourceSha })),
       });
 

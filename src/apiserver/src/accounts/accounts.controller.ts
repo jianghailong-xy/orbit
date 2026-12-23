@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -154,6 +154,14 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   removeMember(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string) {
     return this.accounts.removeMember(user.ownerId, user.actorId, userId);
+  }
+
+  /** Another member in charge of a session, a task, a project or a schedule: by the one in charge of it, or an ADMIN where it is shared. */
+  @Patch('work/:kind/:id/responsible')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  handOver(@CurrentUser() user: AuthUser, @Param('kind') kind: WorkKind, @Param('id', PublicIdPipe) id: string, @Body() dto: HandOverDto) {
+    return this.accounts.handOver(user.ownerId, user.actorId, kind, id, dto.userId);
   }
 
   /** Any member leaves, whatever their role; the last OWNER cannot. */

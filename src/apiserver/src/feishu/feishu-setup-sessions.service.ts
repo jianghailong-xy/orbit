@@ -166,10 +166,10 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
     if (row.status === 'DENIED') return { status: 'DENIED' };
     if (row.status === 'EXPIRED' || row.pollExpiresAt <= now) return { status: 'EXPIRED' };
 
-    // APPROVED and within pollExpiresAt: read ONLY the app row matching (decidedById, appId).
+    // APPROVED and within pollExpiresAt: read ONLY the app row matching (the account it was approved in, appId).
     if (!row.decidedById) return { status: 'EXPIRED' };
     const app = await this.prisma.feishuApp.findFirst({
-      where: { ownerId: row.decidedById, appId: row.appId },
+      where: { ownerId: row.accountId ?? row.decidedById, appId: row.appId },
       select: {
         platform: true,
         appId: true,
@@ -198,13 +198,13 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
   }
 
   /** `GET /integrations/feishu/setup-sessions/:userCode`: signed-in owner preview before approval. */
-  async lookup(userId: string, rawCode: string, browserIp: string | null): Promise<FeishuSetupLookupResponse> {
-    this.throttle(this.lookupBuckets, userId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup code lookups; wait a few minutes.');
-    const row = await this.findByCode(userId, rawCode);
+  async lookup(ownerId: string, rawCode: string, browserIp: string | null, actorId = ownerId): Promise<FeishuSetupLookupResponse> {
+    this.throttle(this.lookupBuckets, actorId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup code lookups; wait a few minutes.');
+    const row = await this.findByCode(ownerId, rawCode);
     const status = effectiveStatus(row);
 
     const existing = await this.prisma.feishuApp.findUnique({
-      where: { ownerId: userId },
+      where: { ownerId },
       select: { platform: true, appId: true, botName: true, _count: { select: { chatRoutes: true } } },
     });
 
@@ -234,9 +234,9 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
    * all run through the one authoritative path. If credentials are rejected, the setup session stays `PENDING`
    * so the owner can correct a mistyped App Secret without restarting.
    */
-  async approve(userId: string, rawCode: string, input: FeishuSetupApproveRequest): Promise<FeishuIntegration> {
-    this.throttle(this.lookupBuckets, userId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup approval attempts; wait a few minutes.');
-    const row = await this.findByCode(userId, rawCode);
+  async approve(ownerId: string, rawCode: string, input: FeishuSetupApproveRequest, actorId = ownerId): Promise<FeishuIntegration> {
+    this.throttle(this.lookupBuckets, actorId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup approval attempts; wait a few minutes.');
+    const row = await this.findByCode(ownerId, rawCode);
     const now = new Date();
     if (row.status === 'DENIED') throw new ConflictException('This setup request was declined.');
     if (row.status === 'APPROVED') throw new ConflictException('This setup request was already approved.');
@@ -245,7 +245,7 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
     }
 
     const existing = await this.prisma.feishuApp.findUnique({
-      where: { ownerId: userId },
+      where: { ownerId },
       select: { platform: true, appId: true, botName: true, _count: { select: { chatRoutes: true } } },
     });
     const isReplacingDifferentApp = Boolean(existing && (existing.platform !== row.platform || existing.appId !== row.appId));
@@ -256,30 +256,30 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
       });
     }
 
-    const integration = await this.apps.connect(userId, {
+    const integration = await this.apps.connect(ownerId, {
       platform: row.platform as FeishuPlatform,
       appId: row.appId,
       appSecret: input.appSecret,
-    });
+    }, actorId);
 
     const decided = await this.prisma.feishuSetupSession.updateMany({
       where: { id: row.id, status: 'PENDING', approvalExpiresAt: { gt: now } },
-      data: { status: 'APPROVED', decidedById: userId, decidedAt: new Date() },
+      data: { status: 'APPROVED', decidedById: actorId, accountId: ownerId, decidedAt: new Date() },
     });
     if (decided.count === 0) {
       throw new ConflictException('This setup request was already decided or expired.');
     }
 
     this.links.wake();
-    this.logger.log(`account ${userId} approved Feishu setup session for ${row.appId} (${row.platform})`);
+    this.logger.log(`account ${ownerId} approved Feishu setup session for ${row.appId} (${row.platform})`);
     return integration;
   }
 
   /** `POST /integrations/feishu/setup-sessions/:userCode/deny`: owner declines the staged setup. */
-  async deny(userId: string, rawCode: string): Promise<{ status: 'DENIED' }> {
-    this.throttle(this.lookupBuckets, userId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup attempts; wait a few minutes.');
-    const row = await this.findByCode(userId, rawCode);
-    if (row.status === 'DENIED' && row.decidedById === userId) return { status: 'DENIED' };
+  async deny(ownerId: string, rawCode: string, actorId = ownerId): Promise<{ status: 'DENIED' }> {
+    this.throttle(this.lookupBuckets, actorId, LOOKUP_WINDOW_MS, LOOKUP_MAX_PER_USER, 'Too many setup attempts; wait a few minutes.');
+    const row = await this.findByCode(ownerId, rawCode);
+    if (row.status === 'DENIED') return { status: 'DENIED' };
     if (row.status === 'APPROVED') throw new ConflictException('This setup request was already approved.');
     const now = new Date();
     if (row.status !== 'PENDING' || row.approvalExpiresAt <= now) {
@@ -287,7 +287,7 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
     }
     await this.prisma.feishuSetupSession.updateMany({
       where: { id: row.id, status: 'PENDING' },
-      data: { status: 'DENIED', decidedById: userId, decidedAt: now },
+      data: { status: 'DENIED', decidedById: actorId, accountId: ownerId, decidedAt: now },
     });
     return { status: 'DENIED' };
   }
@@ -306,13 +306,13 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
     return count;
   }
 
-  private async findByCode(userId: string, rawCode: string) {
+  private async findByCode(ownerId: string, rawCode: string) {
     const userCode = normalizeFeishuSetupCode(rawCode);
     if (!userCode) throw new NotFoundException('Setup code not found.');
     const row = await this.prisma.feishuSetupSession.findUnique({ where: { userCode } });
     if (!row) throw new NotFoundException('Setup code not found.');
-    // Once another user decided a code, hide it from everyone else so one user cannot read another's decision.
-    if (row.decidedById && row.decidedById !== userId) throw new NotFoundException('Setup code not found.');
+    // Once a code is decided, only the account it was decided in reads it (before 2390, its person's own).
+    if (row.decidedById && (row.accountId ?? row.decidedById) !== ownerId) throw new NotFoundException('Setup code not found.');
     return row;
   }
 

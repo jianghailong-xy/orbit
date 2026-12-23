@@ -33,6 +33,7 @@ import {
   createNextCandidateGenerationAfterStageInTx,
 } from '../projects/landing-fix-handoff';
 import { canPushAsMe } from '../github/landing-person';
+import { assertInCharge } from '../auth/work-decisions';
 import { baselineHoldSql } from '../projects/baseline-hold';
 import { lineSyncDedupeKey, lineSyncHoldSql } from '../projects/line-sync-hold';
 import {
@@ -1653,6 +1654,8 @@ export interface IntegrationJobPlatformEnd {
   by: 'owner' | 'coordinator';
   /** The acting session the runner door names; checked against the project's coordinator pointer. */
   sessionId?: string;
+  /** Who pressed on the owner's door. */
+  userId?: string;
   /** The coordinator's explanation, kept on `error_detail`; the owner's door carries none. */
   reason?: string;
 }
@@ -3621,7 +3624,7 @@ export async function applyIntegrationJobResult(
     await resolveLeaseExpiredItems(tx, job.id, !platformEnd
       ? { resolvedBy: 'PLATFORM' }
       : platformEnd.by === 'owner'
-        ? { resolvedBy: 'USER', resolvedByUserId: job.ownerId }
+        ? { resolvedBy: 'USER', resolvedByUserId: platformEnd.userId ?? job.ownerId }
         : { resolvedBy: 'COORDINATOR', resolvedBySessionId: platformEnd.sessionId ?? null });
 
     // §2.6, the other half: the line answered about a branch this task's work did not end on, so the
@@ -4450,7 +4453,7 @@ async function appendResultEvents(
       actor: {
         type: by,
         sessionId: input.platformEnd.sessionId ?? null,
-        userId: by === 'OWNER' ? job.ownerId : null,
+        userId: by === 'OWNER' ? input.platformEnd.userId ?? job.ownerId : null,
       },
       reason: input.platformEnd.reason ?? null,
       data: {
@@ -4537,11 +4540,15 @@ export async function abandonIntegrationJob(
     by: 'owner' | 'coordinator';
     /** The coordinator's acting session, checked against the project's current one. */
     sessionId?: string;
+    /** Who pressed on the owner's door: in a team, only the project's person in charge may. */
+    userId?: string;
     /** The coordinator's explanation, kept on `error_detail`; the owner's door carries none. */
     reason?: string;
   },
   onRetry?: Parameters<typeof withTransactionRetry>[2],
 ): Promise<{ abandoned: AbandonedIntegrationJob; after: IntegrationResultAftermath | null }> {
+  const pressedBy = input.by === 'owner' ? input.userId ?? input.ownerId : null;
+  if (pressedBy) await assertInCharge(prisma, input.ownerId, pressedBy, { projectId: input.projectId });
   const applied = await applyIntegrationJobResult(prisma, {
     jobId: input.jobId,
     projectId: input.projectId,
@@ -4552,6 +4559,7 @@ export async function abandonIntegrationJob(
   }, onRetry, {
     by: input.by,
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(pressedBy ? { userId: pressedBy } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
   });
   // The row is terminal and immutable now (J4), so this read is a fact, not a race.

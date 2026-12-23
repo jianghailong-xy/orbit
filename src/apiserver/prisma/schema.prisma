@@ -1679,6 +1679,8 @@ model DeviceEnrollment {
   mintedAgents   Json?     @map("runners")
   // Who decided it and when: approved it, or (status DENIED) denied it.
   approvedById   String?   @map("approved_by_id") @db.Uuid
+  // The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId      String?   @map("account_id") @db.Uuid
   approvedAt     DateTime? @map("approved_at")
   expiresAt      DateTime  @map("expires_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -2946,6 +2948,8 @@ model Session {
   /// or one queued before the column existed. The merge result copies it into its receipt's
   /// `detail.requestedBy`.
   mergeRequestedBy     String?   @map("merge_requested_by")
+  /// The person who pressed, where that is USER (2390). No foreign key: it is history.
+  mergeRequestedById   String?   @map("merge_requested_by_id") @db.Uuid
   // Fresh for every queued attempt. Runner results must echo this UUID, so a
   // delayed result from an attempt cleared by Resume cannot complete a later one.
   mergeOperationId     String?   @map("merge_operation_id") @db.Uuid
@@ -4427,6 +4431,8 @@ model DriveChatChangeGroup {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   appliedAt  DateTime? @map("applied_at") @db.Timestamptz(3)
+  /// The person who pressed Apply. A history reference with no foreign key.
+  decidedById String?  @map("decided_by_id") @db.Uuid
   undoneAt   DateTime? @map("undone_at") @db.Timestamptz(3)
   changes    DriveChatChange[]
   heldChanges DriveChatHeldChange[]
@@ -4514,6 +4520,8 @@ model DriveChatQuestion {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   answeredAt    DateTime? @map("answered_at") @db.Timestamptz(3)
+  /// The person who answered it. A history reference with no foreign key.
+  decidedById   String?   @map("decided_by_id") @db.Uuid
 
   @@index([sessionId, createdAt], map: "drive_chat_question_session_idx")
   @@map("drive_chat_question")
@@ -4654,6 +4662,8 @@ model Project {
   /// writes, merge receipts and confirmations — only the criteria changing, or a task serving one
   /// being reopened, reopens it. Present exactly with `doneAt`.
   doneBy             String?   @map("done_by")
+  /// The person who recorded it done (2390). Null when Orbit derived it, and on one recorded before.
+  doneById           String?   @map("done_by_id") @db.Uuid
   doneAt             DateTime? @map("done_at") @db.Timestamptz(3)
   /// The seal of the criteria the DONE was recorded against.
   doneCriteriaDigest String?   @map("done_criteria_digest") @db.Char(64)
@@ -5402,6 +5412,8 @@ model ProjectLandingCandidate {
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
   /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The person who approved, declined or called it back (2390). Null when nobody was asked. History, with no foreign key.
+  decidedById        String?   @map("decided_by_id") @db.Uuid
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5583,6 +5595,8 @@ model ProjectPromotion {
   /// without putting a number on it.
   upstreamMovedBy   Int?      @map("upstream_moved_by")
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who declined it or called it back (2390). History, with no foreign key.
+  decidedById       String?   @map("decided_by_id") @db.Uuid
 
   mergedSha  String?   @map("merged_sha") @db.Char(40)
   mergedAt   DateTime? @map("merged_at") @db.Timestamptz(3)
@@ -5992,6 +6006,8 @@ model ProjectCriterionConfirmation {
   /// The criterion revision this row is about.
   revision     Int
   confirmerKind CriterionConfirmerKind               @map("confirmer_kind")
+  /// The person who confirmed it (2390). Null for the coordinator and an Agent check. History, with no foreign key.
+  decidedById  String?                               @map("decided_by_id") @db.Uuid
   outcome      CriterionConfirmationOutcome
   /// The coordinator conversation that confirmed, or the Agent check's run. Null for the owner.
   sessionId    String?                               @map("session_id") @db.Uuid
@@ -6010,6 +6026,8 @@ model ProjectCriterionConfirmation {
   settledAt    DateTime?                             @map("settled_at")
   withdrawnAt  DateTime?                             @map("withdrawn_at")
   withdrawnByKind CriterionConfirmerKind?            @map("withdrawn_by_kind")
+  /// The person who took it back (2390). Null when the coordinator did.
+  withdrawnById String?                              @map("withdrawn_by_id") @db.Uuid
 
   @@index([definitionId, createdAt], map: "project_criterion_confirmation_definition_idx")
   @@index([checkTaskId], map: "project_criterion_confirmation_check_task_idx")
@@ -9540,6 +9558,8 @@ model OwnerRequestSecret {
   /// Prisma does not model.
   savedSecretId String?        @map("saved_secret_id") @db.Uuid
   savedSecret   AccountSecret? @relation(fields: [savedSecretId], references: [id], onDelete: SetNull)
+  /// Who entered the value (migration 2390): the request's `resolvedByUserId` once the runner has it.
+  enteredById String?      @map("entered_by_id") @db.Uuid
   /// The runner's name when the grant was made, so a copy on a runner deleted since is still named.
   runnerName  String?      @map("runner_name")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -10766,6 +10786,8 @@ model WikiChatDraft {
   /// `applied` | `edited` | `discarded`, set with `decidedAt`.
   decision       String?
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who pressed it. A history reference with no foreign key.
+  decidedById    String?   @map("decided_by_id") @db.Uuid
   /// The changeset an entry card's Apply or Edit recorded. A history reference with no foreign key.
   changesetId    String?   @map("changeset_id") @db.Uuid
   /// `{ "<entry id>": "<trust>" }`: what each entry an amend of the card changed was trusted as before the press.
@@ -11361,6 +11383,8 @@ model FeishuSetupSession {
   /// Who approved or denied this setup session.
   decidedById       String?   @map("decided_by_id") @db.Uuid
   decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "feishu_setup_session_decided_by_id_fkey")
+  /// The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId         String?   @map("account_id") @db.Uuid
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
   /// Deadline to approve or deny (10 minutes after creation).
   approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)

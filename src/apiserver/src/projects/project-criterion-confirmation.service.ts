@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { CreatorType } from '@prisma/client';
+import { assertInCharge } from '../auth/work-decisions';
 import { askerInSession } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -82,6 +83,7 @@ export class ProjectCriterionConfirmationService {
     actor: CriterionConfirmationActor,
     dto: ConfirmCriterionDto,
   ): Promise<CriterionConfirmationResult> {
+    const decidedById = await this.personDeciding(ownerId, projectId, actor);
     const { definition, sessionId } = await this.admit(ownerId, projectId, definitionId, actor);
     if (dto.revision !== undefined && dto.revision !== definition.revision) {
       throw new ConflictException({
@@ -99,6 +101,7 @@ export class ProjectCriterionConfirmationService {
         definitionId,
         revision: definition.revision,
         confirmerKind: actor.kind,
+        decidedById,
         outcome: 'CONFIRMED',
         sessionId,
         note: dto.note?.trim() || null,
@@ -124,6 +127,7 @@ export class ProjectCriterionConfirmationService {
     definitionId: string,
     actor: CriterionConfirmationActor,
   ): Promise<CriterionConfirmationResult> {
+    const withdrawnById = await this.personDeciding(ownerId, projectId, actor);
     const { definition } = await this.admit(ownerId, projectId, definitionId, actor);
     const withdrawn = await this.prisma.projectCriterionConfirmation.updateMany({
       where: {
@@ -132,7 +136,7 @@ export class ProjectCriterionConfirmationService {
         outcome: 'CONFIRMED',
         withdrawnAt: null,
       },
-      data: { withdrawnAt: new Date(), withdrawnByKind: actor.kind },
+      data: { withdrawnAt: new Date(), withdrawnByKind: actor.kind, withdrawnById },
     });
     if (withdrawn.count === 0) {
       throw new ConflictException({
@@ -240,6 +244,14 @@ export class ProjectCriterionConfirmationService {
       ...(await this.answer(ownerId, attempt.projectId, attempt.definitionId)),
       outcome,
     };
+  }
+
+  /** The person whose decision this is, who must be the one the project answers to; null for its coordinator's. */
+  private async personDeciding(ownerId: string, projectId: string, actor: CriterionConfirmationActor): Promise<string | null> {
+    if (actor.kind !== 'OWNER') return null;
+    const personId = actor.userId ?? ownerId;
+    await assertInCharge(this.prisma, ownerId, personId, { projectId });
+    return personId;
   }
 
   /** The criterion, checked to be this project's and in CONFIRMATION mode, and the actor admitted. */

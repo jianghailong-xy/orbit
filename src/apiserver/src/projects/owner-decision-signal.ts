@@ -175,6 +175,8 @@ export interface OwnerDecisionSignal {
   requests?: Array<SessionOwnerRequest<Date>>;
   /** The waiting move groups, oldest first — only for `MOVE_REQUEST`. */
   moves?: Array<SessionTaskMoveGroup<Date>>;
+  /** The ids of the waiting cards — only for `SCHEDULE_CARD`. */
+  scheduleCards?: string[];
 }
 
 /**
@@ -583,20 +585,25 @@ export async function readOwnerItemSessionIds(
 }
 
 /**
- * The conversations an open owner request, a waiting task move or a waiting schedule card is counted
- * on, for `PushService.needsYouSessions`: like the four owner items, a question only the owner can
- * answer, drawn as a card in that conversation, and the same reads the rows are given.
+ * The open owner requests, waiting task moves and waiting schedule cards of the account, each on the
+ * conversation it is counted on, for `PushService.needsYouSessions`: like the four owner items, a
+ * question only one person can answer, drawn as a card in that conversation, and the same reads the
+ * rows are given. Each says who that is for: `cards` by their ids, a move by the project it moves into.
  */
-export async function readOwnerRequestSessionIds(
+export async function readOwnerRequestWaits(
   tx: Prisma.TransactionClient,
   ownerId: string,
-): Promise<string[]> {
-  const signals = [
-    ...(await readOwnerRequestSignals(tx, ownerId, undefined)),
-    ...(await readMoveRequestSignals(tx, ownerId, undefined)),
-    ...(await readScheduleCardSignals(tx, ownerId, undefined)),
+): Promise<Array<{ sessionId: string; cards?: string[]; projectId?: string }>> {
+  const [requests, moves, scheduleCards] = [
+    await readOwnerRequestSignals(tx, ownerId, undefined),
+    await readMoveRequestSignals(tx, ownerId, undefined),
+    await readScheduleCardSignals(tx, ownerId, undefined),
   ];
-  return [...new Set(signals.map((signal) => signal.sessionId))];
+  return [
+    ...requests.map((signal) => ({ sessionId: signal.sessionId, cards: signal.requests!.map((request) => request.ownerRequestId) })),
+    ...moves.flatMap((signal) => signal.moves!.map((move) => ({ sessionId: signal.sessionId, projectId: move.toProjectId ?? move.fromProjectId }))),
+    ...scheduleCards.map((signal) => ({ sessionId: signal.sessionId, cards: signal.scheduleCards })),
+  ];
 }
 
 /** The asking sessions among `candidates` in the Open scope: a badge points somewhere, and here
@@ -686,20 +693,21 @@ async function readScheduleCardSignals(
       askedBy: { not: 'RUN' },
       askedBySessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
     },
-    select: { askedBySessionId: true },
+    select: { id: true, askedBySessionId: true },
   });
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId!), sessionIds);
-  const bySession = new Map<string, number>();
+  const bySession = new Map<string, string[]>();
   for (const row of rows) {
     if (!open.has(row.askedBySessionId!)) continue;
-    bySession.set(row.askedBySessionId!, (bySession.get(row.askedBySessionId!) ?? 0) + 1);
+    bySession.set(row.askedBySessionId!, [...bySession.get(row.askedBySessionId!) ?? [], row.id]);
   }
-  return [...bySession].map(([sessionId, count]) => ({
+  return [...bySession].map(([sessionId, scheduleCards]) => ({
     sessionId,
     projectId: null,
-    count,
+    count: scheduleCards.length,
     kind: 'SCHEDULE_CARD' as const,
+    scheduleCards,
   }));
 }
 

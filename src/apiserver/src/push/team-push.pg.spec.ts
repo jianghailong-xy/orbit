@@ -10,7 +10,9 @@
  *       in or not; an owner request the one who answers for the conversation; a conversation's end whoever sent the last
  *       message; a matched watch the one its session answers to;
  *   (4) somebody who only looks on, or has left, is told nothing;
- *   (5) an answer, and leaving the team, lower the badge to what waits on that person elsewhere.
+ *   (5) an answer, and leaving the team, lower the badge to what waits on that person elsewhere;
+ *   (6) a card about what the team shares rings every admin and not the one who asks: an admin who does not see the
+ *       conversation is told what is asked and by whom, with nothing that leads there, and its switches are not theirs.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/push/team-push.pg.spec.ts
  */
@@ -48,7 +50,7 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string };
+  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string; sessionID?: string };
   const sent: Array<{ to: string; payload: Payload }> = [];
   const push = new PushService(db as unknown as PrismaService, CONFIG);
   Object.assign(push as object, {
@@ -102,9 +104,12 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
     } });
     return id;
   };
-  const ask = async (sessionId: string) =>
-    (await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'ls' }, toolUseId: `tu-${randomUUID()}` }, select: { id: true } })).id;
-  const prompt = async (sessionId: string) => { const id = await ask(sessionId); return () => push.notifyApprovalRequest(sessionId, id, 'Bash'); };
+  /** A card as a runner files it: on the turn the session is running. */
+  const ask = async (sessionId: string, toolName = 'Bash') => {
+    const { id: turnId } = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, status: 'IN_FLIGHT' }, select: { id: true } });
+    return (await db.approval.create({ data: { sessionId, turnId, toolName, input: { command: 'ls' }, toolUseId: `tu-${randomUUID()}` }, select: { id: true } })).id;
+  };
+  const prompt = async (sessionId: string, toolName = 'Bash') => { const id = await ask(sessionId, toolName); return () => push.notifyApprovalRequest(sessionId, id, toolName); };
   const answer = (sessionId: string) => db.approval.updateMany({ where: { sessionId }, data: { status: 'ALLOWED', decidedAt: new Date() } });
   const reconcile = () => (push as unknown as { reconcileBadge(ownerId: string): Promise<void> }).reconcileBadge(teamId);
 
@@ -185,5 +190,29 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
     await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data: { removedAt: new Date() } });
     assert.deepEqual(await rang(reconcile), [['mina', null, 1]], 'only what waits in their own account');
     assert.deepEqual(await rang(reconcile), [], 'once');
+  });
+
+  await t.test('(6) a card about what the team shares rings every admin, with who asks and nothing that leads to a conversation they do not see', async () => {
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data: { removedAt: null } });
+    await member('ada', 'ADMIN');
+    const privately = await session(team, mina, { notificationsMuted: true });
+    const { id: requestId } = await db.ownerRequest.create({ data: {
+      ownerId: teamId, askedBySessionId: privately, kind: 'SECRET', title: 'The deploy key', why: 'the deploy needs it',
+      secretSpec: { name: 'deploy key', runnerId: team.runnerId, envVar: 'DEPLOY_KEY' },
+    } });
+    const { id: cardId } = await db.scheduleChangeRequest.create({ data: {
+      ownerId: teamId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: privately, proposed: { title: 'Nightly release' },
+      envelopeAsked: { accessLevel: 'LAND' },
+    } });
+    const asks: Array<[() => Promise<unknown>, { title: string; body: string }]> = [
+      [await prompt(privately, 'orbit_provider_create'), { title: 'mina asks', body: 'Needs your reply · orbit_provider_create' }],
+      [() => push.notifyOwnerRequest(requestId), { title: 'Secret needed · mina', body: 'The deploy key' }],
+      [() => push.notifyScheduleCard(cardId), { title: 'Nightly release · mina', body: 'Create scheduled task?' }],
+    ];
+    for (const [ring, words] of asks) {
+      assert.deepEqual((await rang(ring)).map(([to, account]) => [to, account]).sort(), [['ada', TEAM], ['olive', TEAM]]);
+      for (const { payload } of sent) assert.deepEqual([payload.aps.alert, payload.sessionID], [{ ...words, subtitle: TEAM }, undefined]);
+    }
+    assert.deepEqual(await rang(await prompt(privately)), [], 'what its own person answers is as silent as they made it');
   });
 });

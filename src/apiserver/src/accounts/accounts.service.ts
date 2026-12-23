@@ -14,6 +14,7 @@ import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } fr
 import { AccountMemberships } from '../auth/account-memberships';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { roleCovers, teamRoleRefusal } from '../auth/team-role';
+import { notInCharge } from '../auth/work-decisions';
 import { sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { accountInviteLink } from '../email/account-invite-email.template';
@@ -26,6 +27,7 @@ import { PushService } from '../push/push.service';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
+import { putInCharge, workInCharge } from './work-handover';
 
 type Tx = Prisma.TransactionClient;
 
@@ -43,6 +45,8 @@ export const TEAM_INVITE_NOT_FOUND = 'TEAM_INVITE_NOT_FOUND';
 export const TEAM_INVITE_EXPIRED = 'TEAM_INVITE_EXPIRED';
 export const TEAM_INVITE_OTHER_EMAIL = 'TEAM_INVITE_OTHER_EMAIL';
 export const TEAM_INVITE_LIMIT = 'TEAM_INVITE_LIMIT';
+export const TEAM_VIEWER_NOT_IN_CHARGE = 'TEAM_VIEWER_NOT_IN_CHARGE';
+export const WORK_PART_OF_OTHER_WORK = 'WORK_PART_OF_OTHER_WORK';
 
 /** Whether a member with `role` may make, change or remove one with `other`: only an OWNER touches an OWNER (§4). */
 const manages = (role: AccountRole, other: AccountRole) => role === 'OWNER' || (role === 'ADMIN' && other !== 'OWNER');
@@ -428,6 +432,42 @@ export class AccountsService {
     return { accountId, left: true };
   }
 
+  /**
+   * Puts `userId` in charge of a piece of work (docs/team-design.md §5): the one in charge of it may, and an admin may
+   * where it is shared with the team. They then decide in their own name. Private work is its person's alone to hand on,
+   * also where an admin asked for it, unless it passed to the owners when its person left (§7.4): then any of them may.
+   * What is part of other work goes with that.
+   */
+  async handOver(accountId: string, actorId: string, kind: WorkKind, id: string, userId: string) {
+    if (!WORK_KINDS.includes(kind)) throw new BadRequestException(`kind is one of ${WORK_KINDS.join(', ')}`);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { members, role } = await this.lockTeam(tx, accountId, actorId, 'MEMBER', { personal: true });
+      const work = await workInCharge(tx, accountId, kind, id);
+      if (!work) throw new NotFoundException(`${kind} not found`);
+      if (work.follows) {
+        throw new ConflictException({
+          code: WORK_PART_OF_OTHER_WORK,
+          message: 'This is part of a project, a task, a schedule or another conversation. Put someone in charge of that instead',
+        });
+      }
+      if (work.personId !== actorId && !(work.shared && roleCovers(role, 'ADMIN')) && !(work.handedOver && role === 'OWNER')) {
+        throw notInCharge(work.personId, work.shared
+          ? 'Only the person in charge or an admin can put someone else in charge'
+          : 'This work is private, so only the person in charge can put someone else in charge');
+      }
+      const next = members.get(userId);
+      if (!next) throw memberNotFound();
+      if (!roleCovers(next, 'MEMBER')) {
+        throw new ConflictException({ code: TEAM_VIEWER_NOT_IN_CHARGE, message: 'A viewer decides nothing. Give them the member role first' });
+      }
+      if (work.personId === userId) return;
+      await putInCharge(tx, accountId, kind, id, work.personId, userId, next === 'OWNER');
+      await record(tx, actorId, 'team.work_handed_over', { accountId, kind, id, from: work.personId, to: userId });
+    }, loggedRetry(this.log, 'accounts.handOver'));
+    this.push.scheduleBadgeSync(accountId);
+    return { id, responsibleId: userId };
+  }
+
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
     assertAnOwnerStays(members, userId);
     await handoverMemberWork(tx, accountId, userId);
@@ -446,9 +486,7 @@ export class AccountsService {
     if (!role) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
     if (!roleCovers(role, needed)) throw teamRoleRefusal(role, needed);
     const target = options.member === undefined ? undefined : members.get(options.member);
-    if (options.member !== undefined && !target) {
-      throw new NotFoundException({ code: TEAM_MEMBER_NOT_FOUND, message: 'nobody with that id is in this team' });
-    }
+    if (options.member !== undefined && !target) throw memberNotFound();
     // A person's own account is the one whose id is theirs.
     if (accountId === actorId && !options.personal) {
       throw new ConflictException({ code: ACCOUNT_IS_PERSONAL, message: 'This is your personal account; switch to a team first' });
@@ -485,6 +523,9 @@ function assertAnOwnerStays(members: ReadonlyMap<string, AccountRole>, leaving: 
     message: 'This is the only owner of the team. Make another member an owner first: a team keeps at least one',
   });
 }
+
+const memberNotFound = () =>
+  new NotFoundException({ code: TEAM_MEMBER_NOT_FOUND, message: 'nobody with that id is in this team' });
 
 const inviteNotFound = () =>
   new NotFoundException({ code: TEAM_INVITE_NOT_FOUND, message: 'This invitation is no longer valid; ask for a new one' });

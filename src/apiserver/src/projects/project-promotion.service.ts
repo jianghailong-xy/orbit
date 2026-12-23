@@ -11,6 +11,7 @@ import { Prisma, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { IntegrationJobPhase, PromotionTask, UpstreamMovedCommitsEnriched } from '@orbit/shared';
 import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { PrismaService } from '../prisma/prisma.service';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { type MergeReceiptResult, resultLanded } from '../sessions/merge-receipt';
@@ -45,6 +46,7 @@ import {
   PROMOTION_OWNER_ONLY,
   ProjectPromotionView,
   PromotionBlockedReason,
+  PromotionPrincipal,
   PromotionRow,
   PromotionSourceKind,
   PromotionState,
@@ -360,23 +362,22 @@ export class ProjectPromotionService {
    * refusal rather than a merge of whatever is on the branch now.
    */
   async confirm(
-    principal: { userId: string; actingSessionId?: string | null },
+    principal: PromotionPrincipal,
     projectId: string,
     promotionId: string,
     expectedSourceSha?: string | null,
   ): Promise<ProjectPromotionView> {
     return this.decide(principal, projectId, promotionId,
-      (tx, row) => applyConfirm(tx, row, principal.userId, expectedSourceSha ?? null));
+      (tx, row, personId) => applyConfirm(tx, row, personId, expectedSourceSha ?? null));
   }
 
   /** The owner's "Not now" (M-T5, appendix A-Q6): the candidate ends and the branch is left alone. */
   async decline(
-    principal: { userId: string; actingSessionId?: string | null },
+    principal: PromotionPrincipal,
     projectId: string,
     promotionId: string,
   ): Promise<ProjectPromotionView> {
-    return this.decide(principal, projectId, promotionId,
-      (tx, row) => applyDecline(tx, row, principal.userId));
+    return this.decide(principal, projectId, promotionId, applyDecline);
   }
 
   /**
@@ -390,12 +391,11 @@ export class ProjectPromotionService {
    * ask cannot leave it holding the serial slot for ever.
    */
   async cancel(
-    principal: { userId: string; actingSessionId?: string | null },
+    principal: PromotionPrincipal,
     projectId: string,
     promotionId: string,
   ): Promise<ProjectPromotionView> {
-    return this.decide(principal, projectId, promotionId,
-      (tx, row) => applyCancel(tx, row, principal.userId));
+    return this.decide(principal, projectId, promotionId, applyCancel);
   }
 
   /**
@@ -409,14 +409,14 @@ export class ProjectPromotionService {
   }
 
   /**
-   * The shape every owner door has: refuse anyone who is not the account owner before a row is read,
-   * then do the decision under a retry, then answer with the row as it now stands.
+   * The shape every owner door has: refuse anyone who is not the one the project answers to before a
+   * row is read, then do the decision under a retry, then answer with the row as it now stands.
    */
   private async decide(
-    principal: { userId: string; actingSessionId?: string | null },
+    principal: PromotionPrincipal,
     projectId: string,
     promotionId: string,
-    act: (tx: Prisma.TransactionClient, row: NonNullable<Awaited<ReturnType<typeof readPromotion>>>) => Promise<void>,
+    act: (tx: Prisma.TransactionClient, row: NonNullable<Awaited<ReturnType<typeof readPromotion>>>, personId: string) => Promise<void>,
   ): Promise<ProjectPromotionView> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
@@ -425,11 +425,13 @@ export class ProjectPromotionService {
     if (!project) throw new NotFoundException('project not found');
     const refusal = promotionPrincipalRefusal(project.ownerId, principal);
     if (refusal) throw new ForbiddenException({ code: PROMOTION_OWNER_ONLY, message: refusal });
+    const personId = principal.actorId ?? principal.userId;
+    await assertInCharge(this.prisma, project.ownerId, personId, { projectId });
 
     await withTransactionRetry(this.prisma, async (tx) => {
       const row = await readPromotion(tx, projectId, promotionId);
       if (!row) throw new NotFoundException('promotion not found');
-      await act(tx, row);
+      await act(tx, row, personId);
     }, loggedRetry(this.logger, 'projectPromotion.decide'));
 
     // §2.9 LS3: a DECLINED or CANCELLED round is a settlement fact, committed above. Its subject
@@ -784,7 +786,7 @@ async function applyDecline(
   }
   const moved = await tx.projectPromotion.updateMany({
     where: { id: row.id, state: row.state },
-    data: { state: 'DECLINED' satisfies PromotionState, decidedAt: new Date() },
+    data: { state: 'DECLINED' satisfies PromotionState, decidedAt: new Date(), decidedById: userId },
   });
   if (moved.count === 0) {
     throw new ConflictException({ code: PROMOTION_NOT_READY, message: 'this promotion moved on' });
@@ -851,6 +853,8 @@ async function applyCancel(tx: Prisma.TransactionClient, row: PromotionRow, byUs
 
   if (stopped.outcome === 'STOP_REQUESTED') {
     // A live claim that is talking: it has been asked, and `cancelRequested` in its view says so.
+    // Who asked stays with the candidate, whichever way the runner's result settles it.
+    await tx.projectPromotion.updateMany({ where: { id: row.id, state: row.state }, data: { decidedById: byUserId } });
     return;
   }
   if (stopped.outcome === 'ENDED' && stopped.errorCode === 'PUSH_OUTCOME_UNKNOWN') {
@@ -865,7 +869,7 @@ async function applyCancel(tx: Prisma.TransactionClient, row: PromotionRow, byUs
   // to whatever wrote it, and the result transaction owns the promotion.
   const moved = await tx.projectPromotion.updateMany({
     where: { id: row.id, state: row.state },
-    data: { state: 'CANCELLED' satisfies PromotionState, decidedAt: now },
+    data: { state: 'CANCELLED' satisfies PromotionState, decidedAt: now, decidedById: byUserId },
   });
   if (moved.count > 0) await closePromotionItems(tx, row.projectId, row.id, 'RESOLVED');
 }
@@ -2208,6 +2212,7 @@ export async function requeuePromotionCheck(
       state: 'CHECKING' satisfies PromotionState,
       checkJobId: jobId,
       decidedAt: null,
+      decidedById: null,
       blockedReason: null,
       confirmedByUserId: null,
       confirmedAt: null,

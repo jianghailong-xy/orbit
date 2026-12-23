@@ -53,20 +53,20 @@ export class SessionGuestsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   invite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: InviteGuestBody) {
-    return this.guests.invite(user.ownerId, id, body?.email);
+    return this.guests.invite(user.ownerId, id, body?.email, user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete(':userId')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('userId', PublicIdPipe) userId: string,
   ) {
-    return this.guests.remove(user.ownerId, id, userId);
+    return this.guests.remove(user.ownerId, id, userId, user.actorId);
   }
 }
 

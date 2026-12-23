@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 import type { HttpException } from '@nestjs/common';
-import type { PrismaClient } from '@prisma/client';
+import type { AccountRole, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -49,14 +49,21 @@ export async function privateWorkTeam(t: TestContext, url: string | undefined) {
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  const [o, m] = [randomUUID(), randomUUID()];
-  for (const id of [o, m]) await db.user.create({ data: { id, email: `${id}@private-work.invalid`, name: id.slice(0, 4), passwordHash: 'x' } });
+  const user = async (id: string = randomUUID()): Promise<string> =>
+    (await db.user.create({ data: { id, email: `${id}@private-work.invalid`, name: id.slice(0, 4), passwordHash: 'x' } })).id;
+  const [o, m] = [await user(), await user()];
   const ownerId = randomUUID();
   await db.account.create({ data: {
     id: ownerId, kind: 'TEAM', name: 'Team', slug: `private-${ownerId.slice(0, 8)}`, plan: 'TEAM',
     members: { create: [o, m].map((userId) => ({ userId, role: 'MEMBER' as const })) },
   } });
   const { runnerId, workspaceId } = await teamMachine(db, ownerId);
+  /** One more member, for the specs of who may decide. */
+  const member = async (role: AccountRole): Promise<string> => {
+    const userId = await user();
+    await db.accountMember.create({ data: { accountId: ownerId, userId, role } });
+    return userId;
+  };
 
   /** What a row of a member's says of itself. */
   const by = (person: string, what: string) =>
@@ -88,5 +95,5 @@ export async function privateWorkTeam(t: TestContext, url: string | undefined) {
     return hidden;
   };
 
-  return { db, prisma: db as unknown as PrismaService, sql, o, m, ownerId, asM: { ownerId, people: [m] }, runnerId, workspaceId, by, session, task, project, share, askedTwice, saidTwice };
+  return { db, prisma: db as unknown as PrismaService, sql, o, m, ownerId, asM: { ownerId, people: [m] }, user, member, runnerId, workspaceId, by, session, task, project, share, askedTwice, saidTwice };
 }

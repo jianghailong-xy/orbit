@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 
 import { newestToolCallEventId } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { assertInCharge } from '../auth/work-decisions';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -325,6 +326,8 @@ export class ProjectFuseService {
       raiseLimits?: Partial<CoordinatorSpendLimits>;
       /** Present when a session made this request. A pause is not a session's to lift. */
       actingSessionId?: string;
+      /** The person resuming; the account itself when none is named. */
+      actorId?: string;
     } = {},
   ): Promise<FuseResumeResult> {
     if (options.actingSessionId?.trim()) {
@@ -336,6 +339,8 @@ export class ProjectFuseService {
           + 'Ask them to resume it from the Orbit app, where the pause is a card they can read.',
       });
     }
+    const actorId = options.actorId ?? ownerId;
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
 
     const resumed = await withTransactionRetry(this.prisma, async (tx) => {
       const [episode] = await tx.$queryRaw<Array<Episode & { resumedAt: Date | null }>>(Prisma.sql`
@@ -359,7 +364,7 @@ export class ProjectFuseService {
         where: { id: episodeId },
         data: {
           resumedAt: now,
-          resumedByUserId: ownerId,
+          resumedByUserId: actorId,
           raisedLimits: (options.raiseLimits ?? undefined) as Prisma.InputJsonValue | undefined,
         },
       });
@@ -370,7 +375,7 @@ export class ProjectFuseService {
           resolution: 'RESUMED',
           resolvedAt: now,
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
         },
       });
       if (options.raiseLimits && Object.keys(options.raiseLimits).length > 0) {

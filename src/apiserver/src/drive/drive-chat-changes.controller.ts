@@ -45,27 +45,27 @@ export class DriveChatChangesController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/groups/:groupId/undo')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   undo(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
     @Param('groupId', PublicIdPipe) groupId: string,
     @Req() request: Headers,
   ) {
-    return this.changes.undo(user.ownerId, sessionId, groupId, actingSession(request.headers));
+    return this.changes.undo(user.ownerId, sessionId, groupId, actingSession(request.headers), user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/groups/:groupId/apply')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   apply(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
     @Param('groupId', PublicIdPipe) groupId: string,
     @Req() request: Headers,
   ) {
-    return this.changes.apply(user.ownerId, sessionId, groupId, actingSession(request.headers));
+    return this.changes.apply(user.ownerId, sessionId, groupId, actingSession(request.headers), user.actorId);
   }
 
   @DRIVE_PAT()
@@ -78,7 +78,7 @@ export class DriveChatChangesController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/questions/:questionId')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   answer(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
@@ -86,6 +86,6 @@ export class DriveChatChangesController {
     @Body() dto: AnswerDriveChatQuestionDto,
     @Req() request: Headers,
   ) {
-    return this.changes.answer(user.ownerId, sessionId, questionId, dto.choice, actingSession(request.headers));
+    return this.changes.answer(user.ownerId, sessionId, questionId, dto.choice, actingSession(request.headers), user.actorId);
   }
 }

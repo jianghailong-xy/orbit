@@ -10,7 +10,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
-import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
+import { askerInSession, askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
 import { newWorkVisibility, hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
@@ -14733,9 +14733,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const comment = await this.prisma.taskComment.create({
       data: {
         taskId: id,
-        // Defaults to the human (user-facing API); the runner path passes the workspace.
+        // Defaults to the human (user-facing API); the runner path passes the workspace, or none, and then it is the
+        // person's the session it came from is working for.
         authorType: author?.type ?? CreatorType.USER,
-        authorId: author?.id ?? ownerId,
+        authorId: author?.id ?? (await askerInSession(this.prisma, run?.id)) ?? ownerId,
         body: dto.body,
         mentions: mentioned.map((a) => a.id),
         // §13.8. Version 1 is what makes 0131's trigger file the delivery ledger for this comment,

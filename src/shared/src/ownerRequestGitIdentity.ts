@@ -60,6 +60,8 @@ export interface GitIdentityPausedWrite {
   /** MERGE: the branch it was merging into, and who asked for it. */
   mergeTarget?: string | null;
   requestedBy?: 'USER' | 'AGENT' | null;
+  /** The person, where that is USER. */
+  requestedById?: string;
   pausedAt: string;
   resumed?: GitIdentityResumed;
 }

@@ -1,6 +1,7 @@
 import type { AccountRole, PushAsMeAnswer, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsPublicId } from '../common/public-id';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const ROLES: readonly AccountRole[] = ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'];
@@ -35,6 +36,12 @@ export class AcceptInviteDto {
 export class ChangeRoleDto {
   @IsIn(ROLES)
   role!: AccountRole;
+}
+
+export class HandOverDto {
+  /** The member in charge from now on. */
+  @IsPublicId()
+  userId!: string;
 }
 
 export class WorkVisibilityDto {

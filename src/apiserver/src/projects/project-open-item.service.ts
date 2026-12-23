@@ -54,6 +54,7 @@ import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { assertInCharge } from '../auth/work-decisions';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -2052,7 +2053,9 @@ export class ProjectOpenItemService {
     projectId: string,
     itemId: string,
     given: { option?: number; text?: string; sendAsWritten?: boolean },
+    actorId = ownerId,
   ): Promise<OpenItemAnswered> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId, kind: 'COORDINATOR_QUESTION' },
       select: { id: true, state: true, payload: true },
@@ -2087,14 +2090,14 @@ export class ProjectOpenItemService {
     let landing: LandingApprovalOutcome | undefined;
     if (binding) {
       landing = option === binding.approveOption && this.landingApprovalDoor
-        ? await this.landingApprovalDoor({ ownerId, projectId, binding })
+        ? await this.landingApprovalDoor({ ownerId, projectId, binding, actorId })
         : { outcome: 'NOT_APPROVED', candidateId: binding.candidateId };
     }
     const answer: OwnerAnswer = {
       ...(option !== undefined ? { option } : {}),
       ...(text ? { text } : {}),
       ...(translation ? { translation } : {}),
-      answeredByUserId: ownerId,
+      answeredByUserId: actorId,
       ...(landing ? { landing } : {}),
     };
     await withTransactionRetry(this.prisma, async tx => {
@@ -2105,7 +2108,7 @@ export class ProjectOpenItemService {
           resolution: 'ANSWERED',
           resolvedAt: new Date(),
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: answer as unknown as Prisma.InputJsonValue,
         },
       });
@@ -2164,12 +2167,14 @@ export class ProjectOpenItemService {
     itemId: string,
     given: ProjectDoneRequestDeclineBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectDoneRequestDeclined> {
     // Keep the same authority boundary as POST /projects/:id/done.  In particular, a runner JWT
     // carrying an acting session is not turned into an owner press merely because this route writes
     // an item rather than `project.status`.
     const refusal = refuseProjectStatusWrite('DONE', actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const note = normalizedDoneRequestDeclineNote(given);
     // Settings › Translation: the note reaches the coordinator in the agent language, or the press is refused whole
     // (422 TRANSLATION_FAILED) before anything is written.
@@ -2223,7 +2228,7 @@ export class ProjectOpenItemService {
           resolution: 'DECLINED',
           resolvedAt: at,
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
           resolutionNote: note,
         },
@@ -2261,6 +2266,7 @@ export class ProjectOpenItemService {
     projectId: string,
     given: ProjectDoneDeclineBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectDoneRequestDeclined> {
     if (given.requestId) {
       return this.declineDoneRequest(
@@ -2269,10 +2275,12 @@ export class ProjectOpenItemService {
         given.requestId,
         { note: given.note ?? '', sendAsWritten: given.sendAsWritten },
         actingSessionId,
+        actorId,
       );
     }
     const refusal = refuseProjectStatusWrite('DONE', actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const rawNote = typeof given.note === 'string' ? given.note.trim() : '';
     if (rawNote.length > MAX_DONE_REQUEST_DECLINE_NOTE) {
       throw new BadRequestException(`note must be at most ${MAX_DONE_REQUEST_DECLINE_NOTE} characters`);
@@ -2333,7 +2341,7 @@ export class ProjectOpenItemService {
             resolution: 'DECLINED',
             resolvedAt: at,
             resolvedBy: 'USER',
-            resolvedByUserId: ownerId,
+            resolvedByUserId: actorId,
             answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
             resolutionNote: note,
           },
@@ -2369,7 +2377,7 @@ export class ProjectOpenItemService {
           resolution: 'DECLINED',
           resolvedAt: at,
           resolvedBy: 'USER',
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
           resolutionNote: note,
         },
@@ -2415,7 +2423,9 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     itemId: string,
+    actorId = ownerId,
   ): Promise<OpenItemReturned> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId },
       select: {
@@ -2684,8 +2694,10 @@ export class ProjectOpenItemService {
     /** Who is pressing. Named rather than inferred from a nullable session id: an owner's press and
      *  a conversation's are authorized differently, and a door that reached the owner's branch by
      *  OMITTING the session would be one any machine credential could open as the owner. */
-    actor: { kind: 'OWNER' } | { kind: 'SESSION'; sessionId: string },
+    actor: { kind: 'OWNER'; userId?: string } | { kind: 'SESSION'; sessionId: string },
   ): Promise<OpenItemResolved> {
+    const pressedBy = actor.kind === 'OWNER' ? actor.userId ?? ownerId : null;
+    if (pressedBy) await assertInCharge(this.prisma, ownerId, pressedBy, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId },
       select: {
@@ -2736,7 +2748,7 @@ export class ProjectOpenItemService {
     let resolvedBySessionId: string | null = null;
     if (actor.kind === 'OWNER') {
       resolvedBy = 'USER';
-      resolvedByUserId = ownerId;
+      resolvedByUserId = pressedBy;
     } else {
       const sessionId = actor.sessionId?.trim();
       if (item.kind === 'COORDINATOR_QUESTION') {
@@ -2838,6 +2850,7 @@ export class ProjectOpenItemService {
     projectId: string,
     itemId: string,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<OpenItemAccepted> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -2848,6 +2861,7 @@ export class ProjectOpenItemService {
           + 'carries.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const item = await this.prisma.projectOpenItem.findFirst({
       where: { id: itemId, projectId, ownerId },
       select: { id: true, kind: true, state: true },
@@ -2870,7 +2884,7 @@ export class ProjectOpenItemService {
     const [accepted] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       UPDATE "project_open_item" item
          SET "state" = 'RESOLVED', "resolution" = 'ACCEPTED', "resolved_at" = now(),
-             "resolved_by" = 'USER', "resolved_by_user_id" = ${ownerId}::uuid, "updated_at" = now()
+             "resolved_by" = 'USER', "resolved_by_user_id" = ${actorId}::uuid, "updated_at" = now()
        WHERE item."id" = ${itemId}::uuid
          AND item."project_id" = ${projectId}::uuid AND item."owner_id" = ${ownerId}::uuid
          AND item."kind" = ${LANDED_WITHOUT_CONFIRMATION_KIND} AND item."state" = 'OPEN'
@@ -2904,8 +2918,10 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     given: { reason?: unknown } | undefined,
-    actor: { kind: 'OWNER' } | { kind: 'SESSION'; sessionId: string },
+    actor: { kind: 'OWNER'; userId?: string } | { kind: 'SESSION'; sessionId: string },
   ): Promise<IntegrationObserved> {
+    const askedBy = actor.kind === 'OWNER' ? actor.userId ?? ownerId : null;
+    if (askedBy) await assertInCharge(this.prisma, ownerId, askedBy, { projectId });
     const reason = observeReason(given);
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -2938,7 +2954,7 @@ export class ProjectOpenItemService {
       await markOpenItemsHandling(tx, handle, {
         jobId: queued.jobId,
         sessionId: asking,
-        userId: asking ? null : ownerId,
+        userId: askedBy,
         reason,
       });
       const job = await tx.projectIntegrationJob.findUniqueOrThrow({
@@ -3211,8 +3227,9 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<IntegrationRetried> {
-    return this.retryIntegration(ownerId, projectId, taskId, given, undefined, { userId: ownerId });
+    return this.retryIntegration(ownerId, projectId, taskId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3227,6 +3244,7 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     jobId: string,
+    actorId = ownerId,
   ): Promise<IntegrationRetriedView> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -3255,7 +3273,7 @@ export class ProjectOpenItemService {
         });
     }
     const retried = await this.retryIntegration(
-      ownerId, projectId, job.taskId, { reason: timedOutRetryReason(job) }, undefined, { userId: ownerId }, jobId,
+      ownerId, projectId, job.taskId, { reason: timedOutRetryReason(job) }, undefined, { userId: actorId }, jobId,
     );
     return {
       ...(await readProjectIntegrationView(this.prisma, projectId, projectIntegrationView(
@@ -3295,6 +3313,7 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     actingSessionId: string | undefined,
+    actorId = ownerId,
   ): Promise<TaskIntegrationStop> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -3305,6 +3324,7 @@ export class ProjectOpenItemService {
           + 'queues the generation the line should land.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     return withTransactionRetry(this.prisma, async (tx) => {
       const project = await tx.project.findFirst({
         where: { id: projectId, ownerId },
@@ -3359,7 +3379,7 @@ export class ProjectOpenItemService {
         jobId: landing.id,
         now: stoppedAt,
         cause: 'STOP',
-        actor: { type: 'OWNER', userId: ownerId },
+        actor: { type: 'OWNER', userId: actorId },
       });
       if (stopped.outcome === 'NONE') {
         throw new ConflictException({
@@ -3505,6 +3525,7 @@ export class ProjectOpenItemService {
         && isInFlightJobState(newestLanding.state)) {
         return this.skipInFlightLandingCheck(tx, {
           ownerId, projectId, taskId, taskStatus: locked.status, jobId: newestLanding.id, reason,
+          approvedByUserId: ownerRequester,
         });
       }
       const openItems = await tx.projectOpenItem.findMany({
@@ -3624,8 +3645,10 @@ export class ProjectOpenItemService {
     projectId: string,
     taskId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<IntegrationSkipChecked | InFlightLandingSkipped> {
-    return this.skipIntegrationMergeCheck(ownerId, projectId, taskId, given, undefined, { userId: ownerId });
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    return this.skipIntegrationMergeCheck(ownerId, projectId, taskId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3648,9 +3671,10 @@ export class ProjectOpenItemService {
     tx: Prisma.TransactionClient,
     input: {
       ownerId: string; projectId: string; taskId: string; taskStatus: string; jobId: string; reason: string;
+      approvedByUserId: string;
     },
   ): Promise<InFlightLandingSkipped> {
-    const { ownerId, projectId, taskId, reason } = input;
+    const { ownerId, projectId, taskId, reason, approvedByUserId } = input;
     if (input.taskStatus !== 'DONE') {
       throw new ConflictException({
         code: INTEGRATION_RETRY_NOT_APPLICABLE,
@@ -3676,15 +3700,15 @@ export class ProjectOpenItemService {
     const refusal = inFlightSkipRefusal(job);
     if (refusal) throw new ConflictException(refusal);
 
-    const skippedCheck = { reason, approvedByUserId: ownerId, approvalId: null };
+    const skippedCheck = { reason, approvedByUserId, approvalId: null };
     const stopped = await stopInFlightJob(tx, {
       projectId,
       jobId: job.id,
       now: new Date(),
       cause: SKIP_CHECK_STOP_CAUSE,
-      actor: { type: 'OWNER', userId: ownerId },
+      actor: { type: 'OWNER', userId: approvedByUserId },
       reason,
-      data: { skip: { reason, approvedByUserId: ownerId } },
+      data: { skip: { reason, approvedByUserId } },
     });
     if (stopped.outcome === 'NONE') {
       throw new ConflictException({
@@ -3858,8 +3882,9 @@ export class ProjectOpenItemService {
     projectId: string,
     promotionId: string,
     given: { reason?: string },
+    actorId = ownerId,
   ): Promise<PromotionCheckRetried> {
-    return this.retryPromotionCheck(ownerId, projectId, promotionId, given, undefined, { userId: ownerId });
+    return this.retryPromotionCheck(ownerId, projectId, promotionId, given, undefined, { userId: actorId });
   }
 
   /**
@@ -3882,6 +3907,7 @@ export class ProjectOpenItemService {
         state: true,
         resolution: true,
         resolvedAt: true,
+        resolvedByUserId: true,
         payload: true,
         answer: true,
         askedBySessionId: true,
@@ -3910,6 +3936,7 @@ export class ProjectOpenItemService {
         content,
         intent: 'NEXT_TURN',
       }, {
+        sentById: item.resolvedByUserId ?? undefined,
         participateSendTransaction: (tx) => this.acknowledgeAnswer(tx, {
           itemId: item.id,
           projectId: item.projectId,
@@ -3954,6 +3981,7 @@ export class ProjectOpenItemService {
         state: true,
         resolution: true,
         resolvedAt: true,
+        resolvedByUserId: true,
         payload: true,
         answer: true,
         project: { select: { coordinatorSessionId: true } },
@@ -3982,6 +4010,7 @@ export class ProjectOpenItemService {
         content,
         intent: 'NEXT_TURN',
       }, {
+        sentById: item.resolvedByUserId ?? undefined,
         participateSendTransaction: (tx) => this.acknowledgeDoneRequestDecline(tx, {
           itemId: item.id,
           projectId: item.projectId,

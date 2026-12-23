@@ -80,16 +80,16 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/approve')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   approveDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.runners.approveDeviceEnrollment(user.ownerId, userCode);
+    return this.runners.approveDeviceEnrollment(user.ownerId, userCode, user.actorId);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/deny')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   denyDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.runners.denyDeviceEnrollment(user.ownerId, userCode);
+    return this.runners.denyDeviceEnrollment(user.ownerId, userCode, user.actorId);
   }
 
   // One runner, the same shape as its entry in the list. After every static GET above, for the
