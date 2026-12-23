@@ -197,8 +197,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(authState) {
         if (authState != AuthState.Restoring) {
+            // Another account opens on its own page, not under the drawer it was picked in.
+            val changed = navigation.account != accountKey
             navigation = navigation.bindAccount(accountKey)
-            if (signedIn == null) drawer.close()
+            if (signedIn == null || changed) drawer.close()
         }
     }
     // An owner request's link (its push's action) names the request only: it waits here, through a sign-in, for the read that says
