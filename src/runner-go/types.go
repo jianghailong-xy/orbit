@@ -1282,15 +1282,17 @@ type AccountRemoveCommand struct {
 	// control planes use, which only ever meant Codex.
 	Engine string `json:"engine,omitempty"`
 	// "default", or the id of a slot this runner added. Default is never removable; it is only ever
-	// signed out (Action "sign-out").
+	// signed out (Action "sign-out"), as an added slot and Grok's one login ("default") can be.
 	Account string `json:"account"`
 	// What to do with the account: "remove" (also empty, from a control plane older than sign-out)
-	// takes an added slot off this machine; "sign-out" deletes Default's login credential and nothing
-	// else (signOutDefault, docs/default-sign-out-design.md). Only a runner that declares
-	// `<engine>-default-sign-out/v1` is handed a sign-out.
+	// takes an added slot off this machine; "sign-out" deletes the account's login credential and
+	// nothing else (signOutAccount, docs/default-sign-out-design.md). Only a runner that declares
+	// `<engine>-default-sign-out/v1` is handed one of Default, and one that declares
+	// `account-sign-out/v1` any other.
 	Action string `json:"action,omitempty"`
-	// With a sign-out: go ahead although sessions are running on Default, which the person confirmed
-	// after a refusal named them. They fail on their next turn.
+	// With a sign-out: go ahead although sessions are running on the account, which the person
+	// confirmed after a refusal named them, or because they left the team whose runner this is. They
+	// fail on their next turn.
 	Force bool `json:"force,omitempty"`
 	// Identifies this request (the server's codexAccountRemoveAt), so a report can be matched to the
 	// request it answers.
@@ -1311,7 +1313,7 @@ type AccountRemoveMove struct {
 // AccountRemoveResultRequest is the runner's word on a removal: "done" once the slot's
 // directory and record are gone, or "failed" with the machine's own reason — Default, a slot a live
 // session is in, or a directory that would not go away. A sign-out is answered the same way: "done"
-// once Default's credential is gone, "failed" with sessions on Default or a credential that stayed.
+// once the account's credential is gone, "failed" with sessions on it or a credential that stayed.
 type AccountRemoveResultRequest struct {
 	// The engine the removal was for; empty when it was answered on the codex-named route an older
 	// control plane reads.

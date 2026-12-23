@@ -1689,6 +1689,27 @@ func (p *sessionPool) requestEvictLocked(s *liveSession) context.CancelFunc {
 	return s.engineCancel
 }
 
+// retireEngines stops the idle engines of these sessions, and answers which of them still have one: it is on its
+// way out, or a turn is running in it, which runs to its end.
+func (p *sessionPool) retireEngines(ids []string) []string {
+	p.mu.Lock()
+	var cancels []context.CancelFunc
+	var resident []string
+	for _, id := range ids {
+		s := p.sessions[id]
+		if s == nil || !s.resident {
+			continue
+		}
+		resident = append(resident, id)
+		if cancel := p.requestEvictLocked(s); cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	p.mu.Unlock()
+	runCancels(cancels)
+	return resident
+}
+
 // evictWarmExcessLocked enforces "warm uses idle capacity" after an active
 // permit is acquired or maxConcurrent is lowered. A nil cancel is intentional:
 // the engine may only be reserved/starting; engineStarted observes
