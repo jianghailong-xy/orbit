@@ -889,7 +889,12 @@ import {
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
 import { useProjectIntegration } from '../lib/pollOwner';
-import { appUrl, inAccount, pagePath } from '../lib/accounts';
+import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { useListScope, type ListScope } from '../lib/listScope';
+import { isMe, useTeamPeople, waitsOnAnother, type Visibility } from '../lib/teamAccount';
+import { PageAccountChip } from './accounts/AccountMark';
+import { answersToMe, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import { AudiencePill, InCharge, Lock, MineTeam, useNewWorkVisibility } from './accounts/WorkVisibility';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
 // and tests that import them from here still can.
@@ -975,6 +980,8 @@ interface ComposerSendVars {
   freeTrial?: { model: string; consent: boolean };
   /** A new session on the engine a sign-in from the free-model card just made work, on that sign-in. */
   signedInEngine?: string;
+  /** A new session in a team: who sees it, as the composer said at the press. */
+  visibility?: Visibility;
 }
 
 /** Navigation state for opening a project's page from here: its "← Back" comes back to this
@@ -1915,6 +1922,12 @@ export function SessionTitleRow({
           <span className="session-merge-badge">⚠</span>
         </Tooltip>
       )}
+      {s.visibility === 'PRIVATE' && (
+        <Tooltip content="Only you" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="session-private" aria-label="Only you"><Lock /></span>
+        </Tooltip>
+      )}
+      {s.visibility === 'TEAM' && !isMe(s.responsibleId) && <InCharge work={s} size={16} />}
       <SessionRowIcons icons={icons} />
       <SessionCreatedTasksIcon active={s.createdTasksActive} />
       {/* The list row's `shared` (docs/share-links-design.md §8). The tip is hover only: on a touch screen
@@ -2267,7 +2280,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
+  const { nameOf } = useTeamPeople();
+  const ownLine = openable && (actionSession.pendingApprovals ?? 0) > 0 && waitsOnAnother(actionSession)
+    ? { text: `Waiting on ${nameOf(actionSession.responsibleId) ?? 'another member'}`, tone: 'preview' as const }
+    : sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
     ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
@@ -2725,7 +2741,7 @@ export function statusGlyphMotion(session: any, watching?: string | null): 'spin
 /** Whether a session counts toward a folder row's needs-you number: it waits on you, and not only to
  *  have its project started, which lights no tally anywhere (the rail's and the drawer's rule). */
 export const sessionNeedsYou = (session: any): boolean =>
-  (session.pendingApprovals ?? 0) > 0 && session.waitingKind !== 'START_REQUEST';
+  (session.pendingApprovals ?? 0) > 0 && session.waitingKind !== 'START_REQUEST' && !waitsOnAnother(session);
 
 /**
  * An open folder's rows under its row (board docs/mocks/session-folder-expand/03-web): the first page of the folder
@@ -2748,8 +2764,9 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
   onShown: (folderId: string, sessions: SessionListItem[] | null) => void;
   onShowAll: () => void;
 }) {
+  const [scope] = useListScope('sessions');
   const q = useInfiniteQuery({
-    ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
+    ...sessionListingQuery({ runnerId, workspaceId, view, folderId, scope }),
     refetchInterval: poll,
   });
   const rows = q.data ? entries(q.data.pages) : [];
@@ -4314,6 +4331,12 @@ export function WorkspaceView({
     ...openProjectsQuery(),
     enabled: !!openProjectId || membershipScope === projectScope,
   });
+  // A shared project's sessions are everybody's; a private one's, and every one in a personal account, the reader's
+  // own. The rail lists only the reader's projects, so one it does not know is another member's, shared.
+  const inTeam = useCurrentAccount()?.kind === 'TEAM';
+  const projectWhose = (projectId: string | null): ListScope =>
+    inTeam && projectId && projectsQ.data && projectsQ.data.find((p) => routeId(p.id) === routeId(projectId))?.visibility !== 'PRIVATE'
+      ? 'team' : 'mine';
   const projectsShown = listShowsProjects(effectiveView, listByTag) &&
     ((projectsQ.data?.length ?? 0) > 0 || membershipScope === projectScope);
   // A workspace's list that shows folders or projects, and a folder's page, read `GET /sessions/listing` a
@@ -4345,15 +4368,18 @@ export function WorkspaceView({
     if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
       .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
   };
+  // In a team, whose conversations the list shows.
+  const [whose, setWhose] = useListScope('sessions');
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
     view: effectiveView,
     tagId: tagFilter,
     limit: sessionLimit,
+    scope: whose,
   });
   const listingOpts = sessionListingQuery({
-    runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
+    runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId, scope: whose,
   });
   const sessionsKey = sessionsOpts.queryKey;
   // While the control-plane stream is connected it re-reads the list on every event that touches
@@ -4385,11 +4411,11 @@ export function WorkspaceView({
     refetchInterval: listProjectId ? false : (query) => listPollMs(controlLive, query),
     // Widening the window re-keys the query, so hold the rows already on screen while the
     // larger page loads instead of blanking the list. Only within one scope (every key part
-    // but the page size): another scope's rows must never stand in for this one's, even for
+    // but the page size, the sixth): another scope's rows must never stand in for this one's, even for
     // a frame.
     placeholderData: (prev, prevQuery) => {
       const k = prevQuery?.queryKey;
-      if (!k || sessionsKey.slice(0, -1).some((part, i) => k[i] !== part)) return undefined;
+      if (!k || k.length !== sessionsKey.length || sessionsKey.some((part, i) => i !== 5 && k[i] !== part)) return undefined;
       return prev;
     },
   });
@@ -4867,12 +4893,12 @@ export function WorkspaceView({
     projectIds: listingProjectIds,
   });
   const projectSessionsQ = useQuery({
-    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'open', priority: true }),
+    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'open', priority: true, scope: projectWhose(openProjectId) }),
     enabled: !!openProjectId,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
   const completedProjectSessionsQ = useQuery({
-    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'completed', priority: true }),
+    ...projectSessionsQuery({ projectId: openProjectId ?? '', view: 'completed', priority: true, scope: projectWhose(openProjectId) }),
     enabled: !!openProjectId,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
@@ -4897,12 +4923,12 @@ export function WorkspaceView({
   const titleBarOwnRead = !!titleBarProjectId && titleBarProjectId !== openProjectId;
   // Polled as the page polls its own two, so the button's spinner follows them while the page is shut.
   const titleBarOpenQ = useQuery({
-    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'open' }),
+    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'open', scope: projectWhose(titleBarProjectId) }),
     enabled: titleBarOwnRead,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
   const titleBarCompletedQ = useQuery({
-    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'completed' }),
+    ...projectSessionsQuery({ projectId: titleBarProjectId ?? '', view: 'completed', scope: projectWhose(titleBarProjectId) }),
     enabled: titleBarOwnRead,
     refetchInterval: (query) => listPollMs(controlLive, query),
   });
@@ -5144,7 +5170,7 @@ export function WorkspaceView({
   const openHere = !folderParam && selectedSession?.folderId && openFolders.ids.has(selectedSession.folderId)
     ? selectedSession.folderId : null;
   const openHereQ = useInfiniteQuery({
-    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere }),
+    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere, scope: whose }),
     enabled: !!openHere && !!scopeWorkspaceId,
   });
   useEffect(() => {
@@ -5476,6 +5502,18 @@ export function WorkspaceView({
     ...projectCoordinatorStatusQuery(coordinatorIntentProjectId ?? ''),
     enabled: !!coordinatorIntentProjectId,
   });
+  // Which account the session is or will be in, and in a team who will see a new one: this person's own setting until
+  // the composer's pill says otherwise. A project's next coordinator is seen by whoever sees the project.
+  const account = useCurrentAccount();
+  const severalAccounts = useSeveralAccounts();
+  const viewsOnly = account?.kind === 'TEAM' && !roleAtLeast(account.role, 'MEMBER');
+  const newWorkVisibility = useNewWorkVisibility();
+  const [pickedVisibility, setPickedVisibility] = useState<Visibility | null>(null);
+  useEffect(() => {
+    if (!composing) setPickedVisibility(null);
+  }, [composing]);
+  const draftVisibility =
+    composing && !machineDraft && !coordinatorIntentProjectId ? newWorkVisibility && (pickedVisibility ?? newWorkVisibility) : null;
   const outgoingCoordinatorId = coordinatorIntentProjectId ? coordinatorIntentStatus.data?.coordination.sessionId ?? null : null;
   const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
   // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.
@@ -7068,6 +7106,18 @@ export function WorkspaceView({
     }
     return cards;
   }, [approvals, transcriptEvents]);
+  // In a team, the piece of work this conversation goes by: the project it coordinates or its task is in, its task, or,
+  // for one opened for nothing else, itself. A run of a schedule goes by a schedule this row does not name.
+  const sessionWork = useMemo<WorkRef | null>(() => {
+    const s = selectedSession;
+    if (!s?.visibility) return null;
+    const { visibility, requestedById, responsibleId, handedOverToOwners } = s;
+    const access = { visibility, requestedById, responsibleId, handedOverToOwners };
+    const projectId = s.projectId ?? (s.taskId ? s.projectMembership?.projectId : null);
+    if (projectId) return { ...access, kind: 'project', id: projectId, title: s.projectTitle ?? s.projectMembership?.projectTitle ?? '' };
+    if (s.taskId) return { ...access, kind: 'task', id: s.taskId, title: s.taskTitle ?? s.title ?? '' };
+    return { ...access, kind: 'session', id: s.id, title: s.title ?? '' };
+  }, [selectedSession]);
   const answerableKey = [...answerableApprovalIds].join(',');
   const subagentWaiting = useMemo(() => {
     const waiting = new Map<string, string>();
@@ -7081,7 +7131,7 @@ export function WorkspaceView({
   }, [approvals, subagentCards, answerableKey]);
   // Questions submit only through their button, so they must not hold Enter against a later create.
   const activeApprovalId = approvals.find(
-    (a) => a.toolName !== 'AskUserQuestion' && answerableApprovalIds.has(a.id),
+    (a) => a.toolName !== 'AskUserQuestion' && answerableApprovalIds.has(a.id) && answersToMe(a),
   )?.id;
   // The same read the pinned strip and the evidence card are drawn from — the same query key, so
   // this shares their cached read and adds no request.
@@ -8404,6 +8454,7 @@ export function WorkspaceView({
             permissionMode: createPermissionMode,
             attachmentIds,
             ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
+            ...(vars.visibility ? { visibility: vars.visibility } : {}),
             ...vars.optimized,
             ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
           }, signal);
@@ -8455,6 +8506,7 @@ export function WorkspaceView({
           shell,
           // Composed on a folder's page: the session starts in that folder.
           ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
+          ...(vars.visibility ? { visibility: vars.visibility } : {}),
           ...vars.optimized,
           ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
         }, signal);
@@ -8919,7 +8971,7 @@ export function WorkspaceView({
     );
     if (!folderId) return null;
     const cached = qc.getQueryData(
-      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId, scope: whose }).queryKey,
     );
     if (cached?.pages.length) {
       const ordered = folderPreviewOrder(
@@ -10105,8 +10157,9 @@ export function WorkspaceView({
 
   // A machine's own page sends nothing: with no workspace it is the setup card's, which makes one, and
   // with one it is on its way to that workspace's page.
-  const sendFromComposer = (vars: ComposerSendVars): void => {
+  const sendFromComposer = (sent: ComposerSendVars): void => {
     if (machineDraft) return;
+    const vars = !selected && draftVisibility ? { ...sent, visibility: draftVisibility } : sent;
     // A message leaves the box now and waits as its own bubble (lib/pendingSend): in the transcript of
     // a session that exists, or — a new session's first message — on the new-session page, keyed so
     // its Retry opens no second session. A `!cmd` settles into a Bash card rather than a bubble, so
@@ -11675,7 +11728,7 @@ export function WorkspaceView({
     selected?.workspace?.name ??
     lockedWorkspace?.name;
   // While the outgoing coordinator writes its note and hands over, nothing more goes to it (board 02-2).
-  const composerDisabled = selectedTrashed || selectedMissing || handingOver;
+  const composerDisabled = selectedTrashed || selectedMissing || handingOver || viewsOnly;
   // Switching session leaves whatever history recall was in progress; reset the cursor
   // so the next Up starts fresh from the (per-session) history.
   useEffect(() => {
@@ -13438,7 +13491,8 @@ export function WorkspaceView({
   // A wide window's draft has no header (docs/mocks/new-session-top ②c): with no session there is no title,
   // Share or ⋯ to put in one, and where the session runs is said under the engine. A machine's own draft
   // keeps it (no hero there), as does a runner draining for its update, whose pill lives in the header.
-  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName);
+  // A person in several accounts keeps it too, for the chip that says which one the session starts in.
+  const draftHeaderless = composing && !isMobile && !machineDraft && !severalAccounts && !runnerUpdateIndicator(runner, runnerShownName);
   // The open session's settings, for the column beside the conversation or the sheet on a phone.
   const settingsProps = selected && !selectedTrashed && !composing
     ? {
@@ -13464,7 +13518,9 @@ export function WorkspaceView({
             : shownProviderValue,
       }
     : null;
-  const composerPlaceholder = selectedTrashed
+  const composerPlaceholder = viewsOnly
+    ? `You can view ${account?.name}'s work. Ask an admin to make you a member to work here.`
+    : selectedTrashed
     ? 'Restore this session to continue'
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.handingOver
@@ -13483,7 +13539,9 @@ export function WorkspaceView({
                 : 'Reply…'
               : machineDraft
                 ? composerPlaceholderFor(runnerShownName)
-                : 'Send this workspace a task…';
+                : severalAccounts && account
+                  ? `Ask an agent in ${account.kind === 'TEAM' ? account.name : 'Personal'}…`
+                  : 'Send this workspace a task…';
   // The engine's guess at the next message (lib/promptSuggestion): offered in an idle, empty
   // composer as a grey line where "Reply…" would be, taken with Tab (a double-tap on a touch
   // screen). Only the placeholders above that explain why the box cannot send outrank it — and
@@ -14044,6 +14102,9 @@ export function WorkspaceView({
         {openFolder && folderEdit?.id === openFolder.id && folderEdit.error && (
           <div className="session-folder-error">{folderEdit.error}</div>
         )}
+        {!listProjectId && inTeam && (
+          <div className="session-scope"><MineTeam scope={whose} onChange={setWhose} /></div>
+        )}
         {!listProjectId && <div className={`session-new ${composing ? 'active' : ''}`} onClick={goNew}>
           <PlusOutlined />
           <span>New session</span>
@@ -14176,7 +14237,7 @@ export function WorkspaceView({
                         {tagFilter
                           ? 'No sessions with this tag.'
                           : drawnAsOpen(view)
-                            ? 'No sessions yet.'
+                            ? whose === 'team' ? `Nobody has shared a session in ${account?.name} yet.` : 'No sessions yet.'
                             : view === 'completed'
                               ? 'No completed sessions.'
                               : 'Trash is empty.'}
@@ -14293,6 +14354,19 @@ export function WorkspaceView({
                       ? 'New session'
                       : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
                 </div>
+              )}
+              <PageAccountChip />
+              {!composing && !selectedTrashed && sessionWork && (
+                <WorkAccessMenu
+                  work={sessionWork}
+                  includes={
+                    sessionWork.kind === 'task'
+                      ? `This session and its task, “${sessionWork.title}”`
+                      : sessionWork.kind === 'project'
+                        ? `This session and its project, “${sessionWork.title}”`
+                        : undefined
+                  }
+                />
               )}
               {/* docs/mocks/session-header-project-link (C): a coordinator session is named after its project, so the
                   way to the project page is the Coordinator badge itself, not a second line repeating the title. */}
@@ -15080,6 +15154,10 @@ export function WorkspaceView({
                   onDecline={startDeclineReply}
                   rememberable={approvalRememberOffered(shownEngine)}
                   subagent={subagentCards.get(a.id)?.description ?? null}
+                  work={sessionWork}
+                  onHandedOver={() => {
+                    if (selectedId) void listApprovals(selectedId).then(setApprovals).catch(() => undefined);
+                  }}
                 />
                 </div>
               ))}
@@ -15243,6 +15321,13 @@ export function WorkspaceView({
                   note={providerSwitchNote}
                   projectIntent={projectIntent}
                   place={draftPlace}
+                  audience={
+                    draftVisibility && !viewsOnly
+                      ? draftVisibility === 'PRIVATE'
+                        ? 'A new session here is private to you until you share it.'
+                        : `Everyone in ${account?.name} will see this session.`
+                      : null
+                  }
                 />
               )}
               {localStatusCards.map((card) => (
@@ -15630,6 +15715,7 @@ export function WorkspaceView({
             setDraftPick(null);
             setDraftAccountPick(null);
           }} />}
+          audiencePicker={draftVisibility && !viewsOnly && <AudiencePill value={draftVisibility} onChange={setPickedVisibility} />}
           shellUnavailable={sameSessionSendBlocked || (!!selected && !live && !resumable)}
           workspaceReadOnly={workspaceReadOnly}
           shownWorkspaceId={shownWorkspaceId}
@@ -15841,6 +15927,8 @@ export interface SessionComposerProps {
   /** The `@` menu's workspaces, and a draft's workspace picker's. */
   workspacesForRunner: ReadonlyArray<{ id: string; name: string }>;
   machinePicker?: ReactNode;
+  /** A new session in a team: who will see it. */
+  audiencePicker?: ReactNode;
   /** Whether a leading `!` makes the draft a shell command. A wiki chat opens with the owner's words, so its first
    *  message is never one. */
   shellOffered?: boolean;
@@ -17289,6 +17377,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         </span>
         </Tooltip>
         {owner?.machinePicker}
+        {owner?.audiencePicker}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the

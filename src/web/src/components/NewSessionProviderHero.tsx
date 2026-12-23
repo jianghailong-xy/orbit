@@ -211,6 +211,7 @@ export function NewSessionProviderHero({
   machine,
   cantRun = false,
   place = null,
+  audience = null,
 }: {
   /** The engine the draft runs on, landing on the provider it will spend. */
   current: EngineChoice;
@@ -237,6 +238,8 @@ export function NewSessionProviderHero({
   projectIntent?: boolean;
   /** Where the session runs, said and picked under the engine; none before the workspace is known. */
   place?: NewSessionPlace | null;
+  /** In a team, who will see the session. */
+  audience?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const displayed = engines.some((engine) => engine.slug === current.slug) ? engines : [current, ...engines];
@@ -405,6 +408,7 @@ export function NewSessionProviderHero({
         </Popover>
       )}
       {place && <PlacePill place={place} />}
+      {audience && <p className="np-audience">{audience}</p>}
       {fixSummary ??
         fallbackSummary ??
         (projectIntent ? (

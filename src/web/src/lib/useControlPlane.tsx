@@ -83,7 +83,7 @@ export function useRefreshSessionLists(): () => void {
 /** An Open list query (`sessionsQuery`, view Open or the server's default, which is Open), or an Open listing
  *  (`sessionListingQuery`, keyed in the same places). */
 const isOpenList = (queryKey: readonly unknown[]): boolean =>
-  queryKey[0] === 'sessions' && queryKey.length === 6 && (queryKey[3] === 'open' || queryKey[3] === null);
+  queryKey[0] === 'sessions' && queryKey.length >= 6 && (queryKey[3] === 'open' || queryKey[3] === null);
 
 /** Every entity a control-plane event can move, as the query declarations name them. Used by the
  *  reconnect's sweep, which has to reach all of them at once. */
@@ -594,7 +594,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       // Whether a list other than a Scheduled runs folder holds the session (sessionReach's `scheduledRuns`).
       const listed = (id: string): boolean =>
         qc.getQueryCache().findAll().some(({ queryKey, state }) =>
-          ((queryKey[0] === 'sessions' && queryKey.length === 6) || queryKey[0] === 'project-sessions') &&
+          ((queryKey[0] === 'sessions' && queryKey.length >= 6) || queryKey[0] === 'project-sessions') &&
           heldIds(state.data).includes(id));
       const reached = (query: Query): boolean => {
         const declared = query.meta?.sessionReach as SessionReachDeclaration | undefined;

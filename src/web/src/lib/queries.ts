@@ -88,6 +88,7 @@ import {
   type TaskCounts,
 } from './taskPages';
 import { integrationInFlight, pollWhileInFlight, streamPoll, streamStaleTime } from './listBudget';
+import type { ListScope } from './listScope';
 import { readOpenList, type OpenListAnswer } from './openListDelta';
 import { shareListingData, type SessionListingPage } from './sessionListingData';
 import type { SessionReach, SessionReachDeclaration, TaskReachDeclaration } from './sessionReach';
@@ -389,12 +390,16 @@ const LEGACY_SESSION_VIEW: Record<SessionLifecycleView, 'active' | 'archived' | 
   trash: 'deleted',
 };
 
+/** A team's Team list beside its Mine list, whose key and address are what they are in an account with one person. */
+export const teamKey = (scope: ListScope): ['team'] | [] => (scope === 'team' ? ['team'] : []);
+
 async function fetchSessions(
   runnerId: string | null,
   workspaceId: string | null,
   view: SessionListView | null,
   tagId: string | null,
   limit: number | null,
+  scope: ListScope,
 ): Promise<SessionListItem[]> {
   const path = (requestedView: string | null, since?: string): string => {
     const qs = new URLSearchParams();
@@ -403,6 +408,7 @@ async function fetchSessions(
     if (requestedView) qs.set('view', requestedView);
     if (tagId) qs.set('tagId', tagId);
     if (limit) qs.set('limit', String(limit));
+    if (scope === 'team') qs.set('scope', scope);
     if (since !== undefined) qs.set('since', since);
     const suffix = qs.toString();
     return `/sessions${suffix ? `?${suffix}` : ''}`;
@@ -410,7 +416,7 @@ async function fetchSessions(
   // A whole Open list is read as a delta against the copy this scope last read (lib/openListDelta).
   // A page is not: the delta read answers the whole scope and has no page size.
   if (view === 'open' && !limit) {
-    return readOpenList(JSON.stringify([runnerId, workspaceId, tagId]), (since) =>
+    return readOpenList(JSON.stringify([runnerId, workspaceId, tagId, ...teamKey(scope)]), (since) =>
       api<OpenListAnswer<SessionListItem>>(path(view, since)));
   }
   const rows = await api<SessionListItem[]>(path(view));
@@ -433,6 +439,7 @@ export const sessionsQuery = (
     view?: SessionListView | null;
     tagId?: string | null;
     limit?: number | null;
+    scope?: ListScope;
   } = {},
 ) => {
   const runnerId = opts.runnerId ?? null;
@@ -442,14 +449,15 @@ export const sessionsQuery = (
   const view = opts.view ?? 'open';
   const tagId = opts.tagId ?? null;
   const limit = opts.limit ?? null;
+  const scope = opts.scope ?? 'mine';
   return queryOptions({
-    queryKey: ['sessions', runnerId, workspaceId, view, tagId, limit] as const,
+    queryKey: ['sessions', runnerId, workspaceId, view, tagId, limit, ...teamKey(scope)] as const,
     // A session's event reads this list again only when the session is in its workspace or in it (lib/sessionReach).
     meta: {
       entities: ['session', 'workspace', 'tag', 'folder', 'project'],
       sessionReach: { workspace: workspaceId } satisfies SessionReach,
     },
-    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit),
+    queryFn: () => fetchSessions(runnerId, workspaceId, view, tagId, limit, scope),
     // The stream marks a list stale the moment an event touches it, so while it is live what was
     // just read is still good to show: the console mounting on the list the splash read moments ago
     // (BootGate) reads it once, not twice (docs/list-freshness-design.md W5).
@@ -478,12 +486,14 @@ export const sessionListingQuery = (opts: {
   workspaceId: string | null;
   view: 'open' | 'completed' | 'all';
   folderId?: string | null;
+  scope?: ListScope;
 }) => {
   const runnerId = opts.runnerId ?? null;
   const workspaceId = opts.workspaceId ?? null;
   const folderId = opts.folderId ?? null;
+  const scope = opts.scope ?? 'mine';
   return infiniteQueryOptions({
-    queryKey: ['sessions', runnerId, workspaceId, opts.view, 'listing', folderId] as readonly unknown[],
+    queryKey: ['sessions', runnerId, workspaceId, opts.view, 'listing', folderId, ...teamKey(scope)] as readonly unknown[],
     meta: {
       entities: ['session', 'workspace', 'tag', 'folder', 'project'],
       sessionReach: { workspace: workspaceId } satisfies SessionReach,
@@ -492,6 +502,7 @@ export const sessionListingQuery = (opts: {
     queryFn: ({ pageParam }) => {
       const qs = new URLSearchParams({ workspaceId: workspaceId ?? '', view: opts.view });
       if (folderId) qs.set('folderId', folderId);
+      if (scope === 'team') qs.set('scope', scope);
       qs.set('limit', String(SESSION_PAGE_SIZE));
       if (pageParam) qs.set('after', pageParam);
       return api<SessionListingPage>(`/sessions/listing?${qs}`);
@@ -554,13 +565,16 @@ export const projectSessionsQuery = (opts: {
   includeLanding?: boolean;
   /** The project page (or its Landings window) is waiting on this read — see projectRead. */
   priority?: boolean;
+  /** In a team, `team` for a shared project's: its sessions are everybody's, not only the reader's own. */
+  scope?: ListScope;
 }) =>
   queryOptions({
-    queryKey: ['project-sessions', opts.projectId, opts.view, opts.includeLanding === true] as const,
+    queryKey: ['project-sessions', opts.projectId, opts.view, opts.includeLanding === true, ...teamKey(opts.scope ?? 'mine')] as const,
     meta: { entities: ['session', 'workspace', 'tag', 'folder', 'project'] },
     queryFn: () => {
       const qs = new URLSearchParams({ projectId: opts.projectId, view: opts.view });
       if (opts.includeLanding) qs.set('includeLanding', '1');
+      if (opts.scope === 'team') qs.set('scope', opts.scope);
       return projectRead(() => api<SessionListItem[]>(`/sessions?${qs}`), opts.priority === true);
     },
     staleTime: 15_000,

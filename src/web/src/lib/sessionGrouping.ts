@@ -4,6 +4,7 @@
 // themselves, except where the caller keeps the server's order (Completed, the landings window).
 
 import { drawnAsOpen, sessionPhaseOf } from './sessionState';
+import { waitsOnAnother, type WorkAccess } from './teamAccount';
 
 /** A tag as the session list payload carries it (server-ordered: system first, then position). */
 export interface SessionTagRef {
@@ -14,7 +15,7 @@ export interface SessionTagRef {
   position: number;
 }
 
-export interface GroupableSession {
+export interface GroupableSession extends WorkAccess {
   id: string;
   // Set while the session is pinned to the top of the Open list.
   pinnedAt?: string | null;
@@ -82,7 +83,7 @@ export const sessionElapsed = (iso: string, now: number = Date.now()): string =>
 
 /** Needs you: an approval, question or owner decision is waiting on this row. */
 export const sessionNeedsOwner = (s: GroupableSession): boolean =>
-  (s.pendingApprovals ?? 0) > 0 || s.needsYou === true;
+  ((s.pendingApprovals ?? 0) > 0 && !waitsOnAnother(s)) || s.needsYou === true;
 
 /** Working: running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or a failure the server is
  *  retrying. With the session facts, phase RUNNING (a turn or work outside one, such as a background job), PENDING, or

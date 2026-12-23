@@ -24741,6 +24741,11 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.np-audience {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
 .np-note {
   margin-top: 9px;
   padding: 4px 10px;

@@ -13,6 +13,7 @@ import type { ProjectSection, SectionProject } from '../components/ProjectSectio
 import type { ProjectPanoramaBuckets } from '../components/ProjectPanoramaHeader';
 import { READY_TO_CLOSE } from './projectDone';
 import { mainBranchName, READY_TO_START } from './projectStart';
+import type { WorkAccess } from './teamAccount';
 
 /**
  * The projects index is an execution-and-attention router, not a second activity feed.
@@ -656,7 +657,7 @@ export function integrationChipOf(project: AttentionProject): IntegrationChip | 
  * lists, in what order, and with which marks — the iPhone drawer's rows (OrbitKit
  * `ProjectAttention.drawerProjects` / `drawerMark`), so the two rails agree about one project.
  */
-export interface SidebarProject extends ProjectSidebarPause {
+export interface SidebarProject extends ProjectSidebarPause, WorkAccess {
   id: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';
