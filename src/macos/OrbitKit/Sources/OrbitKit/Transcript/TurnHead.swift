@@ -90,6 +90,16 @@ public enum TurnHead {
         return out
     }
 
+    /// Whether no `turn_end` in the window follows the newest message that opened a turn. A long turn's
+    /// opening can lie above the window: then any end in the window is taken as the newest turn's.
+    public static func newestIsOpen(_ state: TranscriptState) -> Bool {
+        var opening = Int.min
+        for item in state.items.reversed() {
+            if case .user(let b) = item, let seq = b.opensTurn?.seq { opening = seq; break }
+        }
+        return !state.turnEnds.contains { $0.seq > opening }
+    }
+
     /// Cheap check for whether `label(_:running:)` will return a non-nil string, without allocating
     /// formatted duration copy on every transcript row build.
     static func hasLabel(_ line: TurnHeadLine, running: Bool) -> Bool {

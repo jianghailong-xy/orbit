@@ -1474,7 +1474,7 @@ test('(t) the monitoring profile adds exactly five named volumes, and the file e
 });
 
 // The logs phase (task 350mIJ1Dm9cOVsvHhJAhm, the top of this file), every directive of both services in order. Loki: no
-// port, a read-only root, no capability, a memory limit and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
+// port, a read-only root, no capability, a memory limit with GOMEMLIMIT below it, and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
 // read-only and never the Docker socket, nor any other host path; it tells this project's containers from others, and from
 // managed runners', by their own records there (deploy/monitoring/alloy/log-targets.sh).
 test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them without the Docker socket', () => {
@@ -1491,6 +1491,7 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
     '    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]',
     '    environment:',
     '      ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"',
+    '      GOMEMLIMIT: "900MiB"',
     '    volumes:',
     '      - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro',
     '      - loki-data:/loki',

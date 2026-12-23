@@ -2508,10 +2508,14 @@ final class AppModel {
     /// the primary snapshot and need no extra request. Stable cold Completed / Trash consoles cost
     /// at most one bounded GET per poll tick; control events refresh them immediately. A 404 is an
     /// authoritative remote purge, so remove the fallback and close its now-nonexistent console.
-    private func refreshFocusedSessionDetailIfNeeded() async {
-        guard let id = focusedConsoleSessionID,
+    ///
+    /// The session Scheduled's column draws is read here too, its first read included: the server
+    /// keeps a scheduled run's session out of every list, so no row ever brings its record.
+    func refreshFocusedSessionDetailIfNeeded() async {
+        let column = focusedConsoleSessionID == nil && selectedSection == .scheduled ? scheduledColumnSessionID : nil
+        guard let id = focusedConsoleSessionID ?? column,
               let api,
-              sessionDetails.needsExactRefresh(
+              (column != nil && sessionDetails.resolve(id) == nil) || sessionDetails.needsExactRefresh(
                 id,
                 preferring: sessions,
                 agents?.agentSessions ?? []
@@ -2529,7 +2533,8 @@ final class AppModel {
             consoleRegistry?.existing(id)?.adoptServerSnapshot(resolved)
         } catch APIError.http(let status, _) where status == 404 {
             guard apiGeneration == generation, self.api === api else { return }
-            discardMissingSession(id)
+            // The column keeps its console: its run is still on the page, only the session is gone.
+            if column == nil { discardMissingSession(id) }
         } catch APIError.unauthorized {
             guard apiGeneration == generation, self.api === api else { return }
             logout()
