@@ -118,6 +118,7 @@ final class MacBriefLandedAnchorTests: XCTestCase {
         XCTAssertEqual(app.selectedProjectID, Self.projectID, "Review landing must open the project page")
         XCTAssertNotNil(detail.openItems, "Open items should load")
         XCTAssertFalse(detail.refreshing, "Project detail load should settle")
+        print("BRIEF_LANDED_ANCHOR pending=\(String(describing: app.projectPageAnchor)) selected=\(String(describing: app.selectedProjectID))")
 
         for _ in 0..<15 {
             host.layoutSubtreeIfNeeded()
@@ -127,6 +128,8 @@ final class MacBriefLandedAnchorTests: XCTestCase {
 
         let shotURL = try saveWindowPNG(window: window, filename: shotName)
         print("BRIEF_LANDED_SHOT path=\(shotURL.path)")
+        print("BRIEF_LANDED_ANCHOR_AFTER_WAIT pending=\(String(describing: app.projectPageAnchor))")
+        XCTAssertNil(app.projectPageAnchor, "Review landing should have consumed projectPageAnchor after the landing wait")
 
         let acceptButton = try XCTUnwrap(
             findAccessibilityButton(in: window, matching: "Accept"),
@@ -146,6 +149,7 @@ final class MacBriefLandedAnchorTests: XCTestCase {
         )
 
         let scrollView = try XCTUnwrap(largestScrollView(in: host), "ProjectDetailView should host an NSScrollView")
+        print("BRIEF_LANDED_SCROLL offset=\(scrollView.contentView.bounds.origin) visible=\(scrollView.documentVisibleRect)")
         let clipScreenFrame = window.convertToScreen(scrollView.contentView.convert(scrollView.contentView.bounds, to: nil))
         let acceptFrame = axFrame(of: acceptButton)
         XCTAssertGreaterThan(acceptFrame.height, 0, "Accept should have a visible frame")
