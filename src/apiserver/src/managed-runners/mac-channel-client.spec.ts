@@ -52,7 +52,7 @@ test('create, read, exec and delete; the channel\'s refusals keep their code and
   await client.delete(id, 5_000); // gone already: gone
   assert.equal(mac.machines.size, 0);
   mac.consoleLocked = true;
-  await assert.rejects(client.create(id, 'macos26-dev', 5_000), refusedWith('CONSOLE_LOCKED', true));
+  await assert.rejects(client.create(id, 'macos26-dev', 5_000), refusedWith('CONSOLE_LOCKED', false));
   mac.consoleLocked = false;
   mac.createFails = { status: 502, code: 'NETWORK_UNCONFINED', message: 'The guest reached 192.168.1.1.' };
   await assert.rejects(client.create(id, 'macos26-dev', 5_000), refusedWith('NETWORK_UNCONFINED', false));

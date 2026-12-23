@@ -40,7 +40,7 @@ const ANSWER_WAIT_MS = 1_000;
  * The channel's refusals of a create that say there is no room on this Mac now, and nothing about the machine: the
  * sandbox waits in the queue. Every other one is the machine's own failure, and fails it.
  */
-const NO_ROOM = new Set(['MACHINE_LIMIT', 'CONSOLE_LOCKED', 'BAKE_IN_PROGRESS', 'DISK_FULL', 'STOPPING', 'VMS_UNKNOWN']);
+const NO_ROOM = new Set(['MACHINE_LIMIT', 'BAKE_IN_PROGRESS', 'DISK_FULL', 'STOPPING', 'VMS_UNKNOWN']);
 
 /** Whether a create found no room, or no Mac at all. One that may have reached the Mac is neither. */
 export function macHasNoRoom(error: Error): boolean {

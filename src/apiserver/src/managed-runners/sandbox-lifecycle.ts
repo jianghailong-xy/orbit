@@ -16,7 +16,7 @@ import type {
 import { KubeApiError, sandboxPodState, type KubeEvent, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import { MacChannelError, MacChannelUnreachable, macMachineName } from './mac-channel-client';
 import { MAC_CONTAINER, MAC_RESET_ANNOTATION, macHasNoRoom, MacHosts } from './mac-sandbox-hosts';
-import { MACOS_DISABLED, type MacReadiness } from './mac-sandbox-readiness';
+import { MACOS_DISABLED, MACOS_LOCKED, type MacReadiness } from './mac-sandbox-readiness';
 import { MACOS_DEFAULT_PROFILE, macosProfiles, macosSandboxSize, type MacosImage } from './macos-sandbox-profile';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
@@ -976,8 +976,8 @@ export class SandboxLifecycle {
   /**
    * STARTING of a macOS sandbox: a Mac with a free slot chosen and written on the row, then its machine asked for. The
    * create is answered once the machine is proven, so the steps meanwhile read it by name. A Mac that turns out to have
-   * no room (full, its console locked, out of reach) gives the sandbox back to the queue; any other refusal is the
-   * machine's own failure, and only that answer carries its reason.
+   * no room gives the sandbox back to the queue; when every Mac is locked the sandbox fails with CONSOLE_LOCKED. Any
+   * other refusal is the machine's own failure, and only that answer carries its reason.
    */
   private async startMac(row: ManagedSandbox): Promise<boolean> {
     // The owner named by the profile may have changed since the create.
@@ -998,6 +998,10 @@ export class SandboxLifecycle {
           }
           macHost = await this.freeMac(row);
           if (macHost === null) {
+            if (this.readiness?.macos.allLocked()) {
+              await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+              return true;
+            }
             if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: no Mac has a free slot; it is queued for room`);
             return false;
           }
@@ -1007,6 +1011,14 @@ export class SandboxLifecycle {
         }
         row = { ...row, macHost };
         refusal = await this.macs.create(macHost, row.id, row.macosProfile ?? MACOS_DEFAULT_PROFILE);
+      }
+      if (refusal instanceof MacChannelError && refusal.code === 'CONSOLE_LOCKED') {
+        if (this.readiness?.macos.allLocked() || this.macs.names.length <= 1) {
+          await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+          return true;
+        }
+        if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} has no room for it, and it is queued: ${refusal.message}`);
+        return false;
       }
       if (refusal && macHasNoRoom(refusal)) {
         if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} has no room for it, and it is queued: ${refusal.message}`);
