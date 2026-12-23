@@ -107,6 +107,7 @@ public extension Session {
             sandboxQueued: summary.sandboxQueued,
             createdTasksActive: summary.createdTasksActive,
             error: summary.error,
+            failureReason: summary.failureReason,
             numTurns: summary.numTurns,
             queuedReason: summary.queuedReason
         )
@@ -230,6 +231,7 @@ public extension Session {
                          createdTasksActive: SessionCreatedTasksActive?? = nil,
                          // Doubly optional: nil keeps the row's, `.some(nil)` clears it.
                          error: String?? = nil,
+                         failureReason: SessionFailureReason?? = nil,
                          numTurns: Int? = nil,
                          // Doubly optional: nil keeps the row's while queued, `.some(nil)` clears it.
                          queuedReason: String?? = nil) -> Session {
@@ -290,6 +292,7 @@ public extension Session {
                 error: error ?? self.error,
                 endReason: endReason,
                 agent: agent ?? self.agent,
+                failureReason: failureReason ?? self.failureReason,
                 sourceState: sourceState,
                 sourceRefusalCode: sourceRefusalCode,
                 sourceRefusalDetail: sourceRefusalDetail,

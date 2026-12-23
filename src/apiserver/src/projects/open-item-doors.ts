@@ -14,6 +14,7 @@ export const OPEN_ITEM_DOOR_TODO_TYPES = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'PROMOTION_APPROVAL',
   'COORDINATOR_QUESTION',
   'FUSE_PAUSED',
@@ -568,7 +569,7 @@ export function sourceJobForOpenItem(input: OpenItemDoorInput): OpenItemDoorSour
   // the observation that may have opened one is named in its payload, and is not a failure.
   if (input.kind === 'LANDING_UNOBSERVED' || input.kind === 'LANDED_WITHOUT_CONFIRMATION') return 'DIRECT';
   // 1110: about one evidence revision, not about a job.
-  if (input.kind === 'EVIDENCE_UNDECIDED') return 'DIRECT';
+  if (input.kind === 'CHECK_UNAVAILABLE' || input.kind === 'EVIDENCE_UNDECIDED') return 'DIRECT';
   const phase = input.phase ?? (input.payload && typeof input.payload === 'object'
     ? (input.payload as { phase?: unknown }).phase : null);
   const jobKind = input.jobKind ?? (input.payload && typeof input.payload === 'object'
@@ -627,6 +628,14 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
   const doors: OpenItemDoor[] = [];
   const promotionFailure = isIntegration(todoType) && isPromotionSource(sourceJob);
 
+  if (todoType === 'CHECK_UNAVAILABLE') {
+    return [
+      door(assignee, 'rerun-check', 'Run check again', 'ROUTE', 'RERUN', ['RETRIED'],
+        { action: 'RERUN_CHECK', route: '/tasks/:id/rerun-check' }),
+      door(assignee, 'edit-check', 'Edit check', 'MCP', 'REPAIR', [],
+        { action: 'EDIT_CHECK', mcp: 'task_update', route: '/tasks/:id' }),
+    ];
+  }
   if (todoType === 'COORDINATOR_QUESTION') {
     doors.push(answer(assignee));
     return doors;
@@ -794,6 +803,10 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
 
 function buildTable(): OpenItemDoorCell[] {
   const cells: OpenItemDoorCell[] = [];
+  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
+    const cell = { todoType: 'CHECK_UNAVAILABLE', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee } as const;
+    cells.push({ ...cell, doors: doorsForCell(cell) });
+  }
   const integrationKinds = OPEN_ITEM_DOOR_TODO_TYPES.filter(isIntegration);
   for (const todoType of integrationKinds) {
     for (const sourceJob of OPEN_ITEM_DOOR_SOURCE_JOBS.filter((job) =>
@@ -980,7 +993,7 @@ export function openItemActionsFromDoors(input: OpenItemDoorInput): OpenItemActi
   if (input.workSession) return [];
   const assignee = normalizeAssignee(input.assignee);
   const directDoors = doorsForOpenItem(input);
-  if (input.fuseEpisodeId || input.kind === 'COORDINATOR_QUESTION') {
+  if (input.fuseEpisodeId || input.kind === 'COORDINATOR_QUESTION' || input.kind === 'CHECK_UNAVAILABLE') {
     return directDoors
       .filter((candidate) => candidate.action !== undefined)
       .map((candidate) => candidate.action as OpenItemAction);
