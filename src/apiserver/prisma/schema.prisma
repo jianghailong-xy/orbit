@@ -1023,6 +1023,9 @@ model GithubPullRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
   closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
+  /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
+  headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")

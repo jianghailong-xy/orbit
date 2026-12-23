@@ -246,6 +246,7 @@ import {
 import { readCurrentVerifier, readTaskWorkState } from '../projects/project-task-work-state';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
 import { stopInFlightJob } from '../projects/project-integration-line';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { DELIVERED_IDENTITY_CLEARED } from '../projects/project-integration-job';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import {
@@ -2492,6 +2493,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly coordinatorFacts?: CoordinatorFactQueueService,
     @Optional() private readonly runIdle?: TaskRunIdleService,
     @Optional() private readonly lineBlocked?: ProjectLineBlockedService,
+    /** Cancels the landing candidates carrying a task that was reopened, cancelled, deleted or moved. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {
     this.conditions = conditions ?? new ConditionsService(prisma);
     // A task's startWhen fired (docs/condition-triggers-design.md §5.2): in the firing's own transaction, the task
@@ -7517,6 +7520,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return task;
   }
 
+  /**
+   * docs/design/agent-first-landing.md §7.2: the live landing candidates carrying these tasks are cancelled, after the
+   * task write committed and with none of its locks held. A failure is logged: the task write stands, and the door that
+   * would land the candidate asks about its tasks again (`LandingCandidateService.cancelIfTaskLeft`).
+   */
+  private async cancelLandingCandidatesOf(ownerId: string, taskIds: readonly string[], reason: string): Promise<void> {
+    if (taskIds.length === 0) return;
+    await this.landingCandidates?.cancelCandidatesOfTasks({ ownerId, taskIds, reason })
+      .catch((error) => this.logger.warn(`landing candidates of ${taskIds.join(', ')} not cancelled: ${(error as Error)?.message ?? error}`));
+  }
+
   /** What a committed move delivers, the same for a single yes and for each move of a batch. */
   private async afterMoveCommitted(
     ownerId: string,
@@ -7526,6 +7540,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     to: string | null,
   ): Promise<void> {
     const { taskId } = moved;
+    await this.cancelLandingCandidatesOf(ownerId, [taskId], 'a task it carries was moved to another project');
     // §2.9 LS3 rule 3: the project the task left settles its open segment CANCELLED — the work it
     // was landing there is not that project's any more. The target opens its own segment through
     // that project's enqueue. Own transaction, after the move committed.
@@ -11645,6 +11660,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    // The candidates' half of J-T8 above, plus the move: `stopsTheLanding`'s writes, any other write that puts a
+    // settled task back to OPEN, and one that takes the task out of its project.
+    if ((updated.status !== before.status
+        && (updated.status === TaskStatus.CANCELLED || updated.status === TaskStatus.FAILED || updated.status === TaskStatus.OPEN))
+      || updated.projectId !== before.projectId) {
+      await this.cancelLandingCandidatesOf(ownerId, [id], 'a task it carries was reopened, cancelled, failed or moved');
+    }
     if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
       await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
     }
@@ -14692,6 +14714,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    await this.cancelLandingCandidatesOf(ownerId, deletedTaskIds, 'a task it carries was deleted');
     for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
     // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
     if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);

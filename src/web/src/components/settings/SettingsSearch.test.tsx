@@ -402,6 +402,14 @@ describe('Settings search', () => {
     }
   });
 
+  it("finds a team's audit log for somebody who may read it", () => {
+    const sources = { runners: [], keys: [], workspaces: [] };
+    expect(searchSettings('audit', sources)).toEqual([]);
+    expect(searchSettings('audit', { ...sources, audited: true })).toEqual([
+      { title: 'Team', hits: [expect.objectContaining({ label: 'Audit log', to: '/settings/team/audit-log' })] },
+    ]);
+  });
+
   it('finds Sandboxes and Storage under Resources, and Profile under Profile', () => {
     const withBoth = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], drive: true, sandboxes: true });
     expect(withBoth.map((g) => g.title)).toEqual(['Resources']);

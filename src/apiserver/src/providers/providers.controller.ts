@@ -22,6 +22,7 @@ import { ProvidersService } from './providers.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { viewerOf } from '../auth/work-visibility';
+import { auditActor } from '../accounts/team-audit';
 
 /**
  * Model providers for signed-in users. GET / is the de-sensitized picker catalog (shared +
@@ -129,16 +130,16 @@ export class ProvidersController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('mine')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   createMine(@CurrentUser() user: AuthUser, @Body() dto: CreateModelProviderDto) {
-    return this.providers.create(user.ownerId, dto);
+    return this.providers.create(user.ownerId, dto, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch('mine/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   updateMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateModelProviderDto) {
-    return this.providers.update(user.ownerId, id, dto);
+    return this.providers.update(user.ownerId, id, dto, auditActor(user));
   }
 
   // The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7).
@@ -152,9 +153,9 @@ export class ProvidersController {
   // The owner's tier for a model the catalogue gives none. Human-only: the runner's provider doors take no tier.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch('mine/:id/model-tier')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   setModelTier(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateProviderModelTierDto) {
-    return this.providers.setModelTier(user.ownerId, id, dto.model, dto.tier ?? null);
+    return this.providers.setModelTier(user.ownerId, id, dto.model, dto.tier ?? null, auditActor(user));
   }
 
   // The owner's tier for a model of a built-in engine's catalogue (Claude Code, Cursor, …), set or cleared (null).
@@ -167,9 +168,9 @@ export class ProvidersController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('mine/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removeMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.remove(user.ownerId, id);
+    return this.providers.remove(user.ownerId, id, auditActor(user));
   }
 
   // Account pools: several of the caller's own subscription providers dispatched under one slug.
@@ -186,48 +187,48 @@ export class ProvidersController {
   @Post('pools')
   @Reads('ownerId', 'actorId')
   createPool(@CurrentUser() user: AuthUser, @Body() dto: CreateProviderPoolDto) {
-    return this.providers.createPool(user.ownerId, dto, user.actorId);
+    return this.providers.createPool(user.ownerId, dto, user.actorId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removePool(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.removePool(user.ownerId, id);
+    return this.providers.removePool(user.ownerId, id, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/members')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   addPoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: AddProviderPoolMemberDto,
   ) {
-    return this.providers.addPoolMember(user.ownerId, id, dto.providerId);
+    return this.providers.addPoolMember(user.ownerId, id, dto.providerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/members/:memberId/pause')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   pausePoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('memberId', PublicIdPipe.allowingPrefixed('login:')) memberId: string,
     @Body() dto: PauseAccountDto,
   ) {
-    return this.providers.pausePoolMember(user.ownerId, id, memberId, dto.durationMinutes);
+    return this.providers.pausePoolMember(user.ownerId, id, memberId, dto.durationMinutes, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/members/:providerId')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removePoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('providerId', PublicIdPipe) providerId: string,
   ) {
-    return this.providers.removePoolMember(user.ownerId, id, providerId);
+    return this.providers.removePoolMember(user.ownerId, id, providerId, auditActor(user));
   }
 
   // One of the caller's pools, as its page reads it: the members it holds and — for a Codex pool of
@@ -259,7 +260,7 @@ export class ProvidersController {
   @Get('pools/:id/codex-login')
   @Reads('actorId', 'ownerId')
   pollCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.poll(user.actorId, id, user.ownerId);
+    return this.codexLogin.poll(user.actorId, id, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -283,6 +284,6 @@ export class ProvidersController {
     @Param('id', PublicIdPipe) id: string,
     @Query('fingerprint') fingerprint?: string,
   ) {
-    return this.codexLogin.signOut(user.actorId, id, fingerprint, user.ownerId);
+    return this.codexLogin.signOut(user.actorId, id, fingerprint, user.ownerId, auditActor(user));
   }
 }

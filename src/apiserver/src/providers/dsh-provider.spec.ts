@@ -40,7 +40,8 @@ function harness() {
 const admin = { findUnique: async () => ({ role: 'ADMIN' }) };
 
 function serviceFor(db: object) {
-  return new ProvidersService({ user: admin, ...db } as never, { publishForUser() {}, publishForAllUsers() {} } as never, {} as never);
+  const prisma = { user: admin, $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma), ...db };
+  return new ProvidersService(prisma as never, { publishForUser() {}, publishForAllUsers() {} } as never, {} as never);
 }
 
 function createDto(overrides: Partial<CreateModelProviderDto> = {}): CreateModelProviderDto {

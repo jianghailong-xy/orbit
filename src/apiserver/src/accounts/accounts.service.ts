@@ -31,6 +31,7 @@ import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
+import { passedOn, readTeamAudit } from './team-audit';
 import { putInCharge, workInCharge } from './work-handover';
 
 type Tx = Prisma.TransactionClient;
@@ -116,10 +117,15 @@ export class AccountsService {
   async rename(accountId: string, actorId: string, name: string) {
     return withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      const before = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { name: true } });
       const account = await tx.account.update({ where: { id: accountId }, data: { name }, select: ACCOUNT_VIEW });
-      await record(tx, actorId, 'team.renamed', { accountId });
+      await record(tx, actorId, 'team.renamed', { accountId, from: before.name, to: name });
       return viewOf(account, team.role);
     }, loggedRetry(this.log, 'accounts.rename'));
+  }
+
+  auditLog(accountId: string, before?: string) {
+    return readTeamAudit(this.prisma, accountId, before);
   }
 
   /** The members, owners first and then by when they joined, and the invitations still open. */
@@ -358,7 +364,8 @@ export class AccountsService {
     const people = await withTransactionRetry(this.prisma, async (tx) => {
       await this.lockTeam(tx, accountId, actorId, 'ADMIN');
       const had = await movePool(tx, actorId, accountId, poolId, confirm);
-      await record(tx, actorId, 'team.pool_moved_in', { accountId, poolId });
+      const { label } = await tx.providerPool.findUniqueOrThrow({ where: { id: poolId }, select: { label: true } });
+      await record(tx, actorId, 'team.pool_moved_in', { accountId, poolId, pool: label });
       return had;
     }, loggedRetry(this.log, 'accounts.movePoolIn'));
     for (const reader of [accountId, ...people]) this.realtime.publishForUser(reader, RunEventType.PROVIDER_CHANGED, poolId);
@@ -438,7 +445,7 @@ export class AccountsService {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
       const ended = await this.end(tx, accountId, userId, team.members, actorId);
-      await record(tx, actorId, 'team.member_removed', { accountId, userId });
+      await record(tx, actorId, 'team.member_removed', { accountId, userId, passedOn: passedOn(ended.received) });
       return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
     this.realtime.markRunnerChanged(back.runners);
@@ -453,7 +460,7 @@ export class AccountsService {
     const { back, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
       const ended = await this.end(tx, accountId, userId, members, userId);
-      await record(tx, userId, 'team.left', { accountId });
+      await record(tx, userId, 'team.left', { accountId, passedOn: passedOn(ended.received) });
       return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
     this.realtime.markRunnerChanged(back.runners);

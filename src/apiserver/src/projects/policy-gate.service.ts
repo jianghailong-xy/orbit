@@ -1,4 +1,4 @@
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
+import { candidateHostSession } from './landing-candidate-host-session';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -2081,6 +2081,9 @@ export class PolicyGateService {
           coordinatorSessionId: true,
         },
       });
+      const host = await candidateHostSession(tx, {
+        coordinatorSessionId: project?.coordinatorSessionId, landingId: candidate.landingId,
+      });
       const landJobId = randomUUID();
       await tx.projectIntegrationJob.create({
         data: {
@@ -2090,7 +2093,7 @@ export class PolicyGateService {
           codebaseId: candidate.codebaseId,
           kind: 'LAND_CANDIDATE',
           generation: 1,
-          sessionId: project?.coordinatorSessionId ?? null,
+          sessionId: host.sessionId,
           landingId: candidate.landingId,
           serialKey: candidate.serialKey,
           targetRef: candidate.upstreamRef,
@@ -2136,7 +2139,7 @@ export class PolicyGateService {
         openItemId: null,
         landJobId,
         inheritedOwnerApproval,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerId: host.wakeRunnerId,
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
 
@@ -2501,8 +2504,6 @@ export class PolicyGateService {
   }> {
     const shellJobIds: string[] = [];
     const verifierLaunches: PendingVerifierLaunch[] = [];
-    let wakeRunnerId: string | null = null;
-
     const project = await tx.project.findFirst({
       where: { id: input.candidate.projectId, ownerId: input.candidate.ownerId },
       select: {
@@ -2510,8 +2511,9 @@ export class PolicyGateService {
         coordinatorWorkspaceId: true,
       },
     });
-    const hostSessionId = project?.coordinatorSessionId ?? null;
-    wakeRunnerId = (await sessionMachineCheckout(tx, hostSessionId))?.runnerId ?? null;
+    const host = await candidateHostSession(tx, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId: input.candidate.landingId,
+    });
 
     for (const step of input.steps) {
       if (step.kind === 'SHELL') {
@@ -2524,7 +2526,7 @@ export class PolicyGateService {
             codebaseId: input.candidate.codebaseId,
             kind: 'LANDING_STEP_SHELL',
             generation: 1,
-            sessionId: hostSessionId,
+            sessionId: host.sessionId,
             landingId: input.candidate.landingId,
             serialKey: candidateStepSerialKey(input.candidate.id, step.id),
             targetRef: input.candidate.upstreamRef,
@@ -2568,7 +2570,7 @@ export class PolicyGateService {
       }
     }
 
-    return { shellJobIds, verifierLaunches, wakeRunnerId };
+    return { shellJobIds, verifierLaunches, wakeRunnerId: host.wakeRunnerId };
   }
 
   private async spawnPlannedVerifiersPostCommit(input: {

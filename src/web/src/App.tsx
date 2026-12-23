@@ -35,6 +35,7 @@ import { RunnerBrowserPage } from './pages/RunnerBrowserPage';
 import { GeneralSettingsPage } from './pages/settings/GeneralPage';
 import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
@@ -428,6 +429,8 @@ export function App() {
             <Route path="access-tokens" element={<AccessTokensPage />} />
             {/* Every copy of a secret on a machine, and the saved secrets (project "Secrets management page"). */}
             <Route path="secrets" element={<SecretsPage />} />
+            {/* A team's audit log (docs/team-design.md §8), for its owners and admins. */}
+            <Route path="team/audit-log" element={<TeamAuditLogPage />} />
             {/* The Routing report's old address: it is on Providers → Model routing now, its view and filters kept. */}
             <Route path="routing-report" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             {/* The account's own Feishu or Lark app (docs/feishu-bot-design.md §4.1, §4.2). */}

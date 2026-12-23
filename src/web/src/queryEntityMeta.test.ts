@@ -103,6 +103,8 @@ const EXEMPT: Record<string, string> = {
   'src/lib/queries.ts#53': "access tokens are written from this tab; no control-plane event announces them",
   'src/lib/queries.ts#87': "link preview metadata read from the linked pages; no control-plane event announces it",
   'src/lib/queries.ts#88': "the drive's share of storage, read when Files → Storage opens; no control-plane event announces it",
+  'src/lib/teamAudit.ts#1': "which teams the reader is in, and as what; no control-plane event announces a membership",
+  'src/lib/teamAudit.ts#2': "a team's audit log, read when its page opens; no control-plane event announces an entry",
   'src/lib/useDirProbe.ts#1': "a runner filesystem probe; no control-plane event announces directory state",
   'src/pages/AdminEmailPage.tsx#1': "admin email settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminGithubPage.tsx#1': "admin GitHub App settings are written from this tab; no control-plane event announces them",

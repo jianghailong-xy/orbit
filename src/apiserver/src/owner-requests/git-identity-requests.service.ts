@@ -34,6 +34,7 @@ import { gitIdentityPausedWrites, gitIdentityResumeSettled } from './git-identit
 import { resumePromotionAfterGitIdentity } from '../projects/project-promotion.service';
 import { OWNER_REQUEST_NOT_PENDING } from './owner-request';
 import { OwnerRequestsService, type OwnerRequestClient, type OwnerRequestView } from './owner-requests.service';
+import { recordForTeam } from '../accounts/team-audit';
 
 /** The answer was refused before anything was sent: a blank or multi-line name or email. 400. */
 export const GIT_IDENTITY_INVALID = 'GIT_IDENTITY_INVALID';
@@ -143,16 +144,22 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     await this.saveOnRunner(ownerId, actorId, payload, runnerName, name, email);
 
     const now = new Date();
-    const settled = await withTransactionRetry(this.prisma, (tx) => tx.ownerRequest.updateMany({
-      where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'PENDING' },
-      data: {
-        state: 'DONE',
-        resolvedAt: now,
-        resolvedByUserId: actorId,
-        resolvedClient: client,
-        answer: { name, email } as Prisma.InputJsonValue,
-      },
-    }), loggedRetry(this.logger, 'gitIdentity.settle'));
+    const settled = await withTransactionRetry(this.prisma, async (tx) => {
+      const answered = await tx.ownerRequest.updateMany({
+        where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'PENDING' },
+        data: {
+          state: 'DONE',
+          resolvedAt: now,
+          resolvedByUserId: actorId,
+          resolvedClient: client,
+          answer: { name, email } as Prisma.InputJsonValue,
+        },
+      });
+      if (answered.count > 0) {
+        await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: GIT_IDENTITY_KIND, cardId: id, name: runnerName });
+      }
+      return answered;
+    }, loggedRetry(this.logger, 'gitIdentity.settle'));
     // Answered twice at once: the identity is saved either way, and the first answer resumes the writes; whatever its
     // doors cannot take yet the sweep resumes.
     if (settled.count === 1) await this.resumePausedWrites(ownerId, id, now);

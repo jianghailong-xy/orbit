@@ -2305,6 +2305,26 @@ export interface RunnerTeamsAnswer {
   card: { files: string; own: string; open: string; openHint: string; takeBack: string };
 }
 
+/** What a row of a team's audit log is about, to filter and label it by. */
+export type TeamAuditCategory = 'MEMBERS' | 'RUNNERS' | 'PROVIDERS' | 'SECRETS' | 'LANDING' | 'WORK' | 'CARDS';
+
+/** One change to a team: who made it, what it was, in words the server writes, and when (docs/team-design.md §8). */
+export interface TeamAuditEntry {
+  id: string;
+  /** `id` is null for a change no person is known to have made, which `name` then says ("The machine itself"). */
+  actor: { id: string | null; name: string };
+  category: TeamAuditCategory;
+  /** What they did, to read after their name: "invited sam@example.com as a member". */
+  text: string;
+  at: string;
+}
+
+/** GET /account/audit-log, newest first. `nextBefore` is the `before` of the next page, null on the last. */
+export interface TeamAuditPage {
+  entries: TeamAuditEntry[];
+  nextBefore: string | null;
+}
+
 /** GET /runners/added: a runner one of the team's members added to it. */
 export interface AddedRunnerView {
   id: string;
@@ -5896,12 +5916,12 @@ export interface UpstreamMovedCommitsEnriched {
 }
 
 export interface UpstreamMovedCommitEnriched extends UpstreamMovedCommit {
-  /** True when no LANDED LAND_PROMOTION on the job's serial key landed this commit, so it arrived
-   *  from outside the landing queue. */
+  /** True when no LANDED LAND_PROMOTION or LAND_CANDIDATE on the job's serial key landed this commit,
+   *  so it arrived from outside the landing queue. */
   outsideQueue: boolean;
-  /** The landing that put it there, when one did: the promotion job and its candidate for this
-   *  account, or only the reason for another account's — never its ids or titles. */
-  landedBy?: { jobId: string; promotionId: string } | { reason: 'ANOTHER_ACCOUNT' };
+  /** The landing that put it there, when one did: the job and its promotion or landing candidate for
+   *  this account, or only the reason for another account's — never its ids or titles. */
+  landedBy?: { jobId: string; promotionId: string } | { jobId: string; candidateId: string | null } | { reason: 'ANOTHER_ACCOUNT' };
 }
 
 /** Control plane → runner: whether the result was taken, and what it derived. */

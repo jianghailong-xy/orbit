@@ -79,6 +79,7 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'providers/provider-engine-migration.ts#lockUnit RAW': { sites: 1, why: 'a migration\'s lock over every row it may rewrite, hidden ones included' },
   'providers/provider-engine-migration.ts#aliasReferenceLines RAW': { sites: 1, why: 'a migration report over every row, hidden ones included' },
   'github/github-app-config.service.ts#settings READ': { sites: 1, why: 'an administrator\'s count of GitHub-cloned workspaces; the hidden one is none' },
+  'github/pull-request-door.service.ts#sweepUntrackedBranches READ': { sites: 1, why: 'the GitHub repositories whose leftover landing branches the server deletes, a deleted workspace\'s among them; the hidden one has none' },
   'github/github-webhook.ts#knows READ': { sites: 1, why: 'whether a GitHub delivery names a known repository; the hidden one has none' },
   'help/help-ask.ts#stuck READ': { sites: 1, why: 'the private names a help report is scrubbed of: every workspace\'s, the hidden one\'s path included' },
   'help/help-ask.ts#privateNamesOf RELATION': { sites: 1, why: 'a parameter\'s type annotation that reads as a relation; no read' },

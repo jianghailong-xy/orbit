@@ -714,6 +714,7 @@ import {
 } from '../owner-requests/git-identity';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
+import { enrollmentTokenMaker, recordForTeam } from '../accounts/team-audit';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -1965,19 +1966,24 @@ export class RunnerApiController {
       where: { ownerId, name: runnerName, managedRunner: { is: null } },
       orderBy: { enrolledAt: 'desc' },
     });
-    const runner = existing
-      ? await this.prisma.runner.update({
-          where: { id: existing.id },
-          data: runnerData,
-        })
-      : await this.prisma.runner.create({
-          data: { ...runnerData, name: runnerName, ownerId },
-        });
-
-    await this.prisma.enrollmentToken.update({
-      where: { id: enrollment.id },
-      data: { usedAt: new Date() },
-    });
+    const runner = await withTransactionRetry(this.prisma, async (tx) => {
+      const registered = existing
+        ? await tx.runner.update({
+            where: { id: existing.id },
+            data: runnerData,
+          })
+        : await tx.runner.create({
+            data: { ...runnerData, name: runnerName, ownerId },
+          });
+      await tx.enrollmentToken.update({
+        where: { id: enrollment.id },
+        data: { usedAt: new Date() },
+      });
+      await recordForTeam(tx, ownerId, () => enrollmentTokenMaker(tx, ownerId, enrollment.id), 'team.runner_registered', {
+        runnerId: registered.id, name: registered.displayName || registered.name, replaced: !!existing,
+      });
+      return registered;
+    }, loggedRetry(this.logger, 'runnerApi.register'));
 
     return { runnerId: runner.id, runnerToken, name: runner.name };
   }
@@ -3581,6 +3587,8 @@ export class RunnerApiController {
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).
     if (after?.pullRequestIds?.length) await this.pullRequestDoor?.advance(after.pullRequestIds);
+    // §4.8: an attempt stopped after it pushed its landing branch leaves the branch to no pull request.
+    if (after?.abandonedLandingRef) await this.pullRequestDoor?.deleteAbandonedBranch(after.abandonedLandingRef);
   }
 
   /** The repository-operation queue, or the reason a request about one cannot be answered without it. */

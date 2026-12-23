@@ -31,6 +31,8 @@ import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { PrismaService } from '../prisma/prisma.service';
 import { FeishuAppService } from './feishu-app.service';
 import { FeishuLinkService } from './feishu-link.service';
+import { recordForTeam } from '../accounts/team-audit';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 /** Approval deadline: 10 minutes (matches runner device enrollment and PAT device login). */
 export const FEISHU_SETUP_APPROVAL_TTL_MS = 10 * 60 * 1000;
@@ -262,10 +264,14 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
       appSecret: input.appSecret,
     }, actorId);
 
-    const decided = await this.prisma.feishuSetupSession.updateMany({
-      where: { id: row.id, status: 'PENDING', approvalExpiresAt: { gt: now } },
-      data: { status: 'APPROVED', decidedById: actorId, accountId: ownerId, decidedAt: new Date() },
-    });
+    const decided = await withTransactionRetry(this.prisma, async (tx) => {
+      const approved = await tx.feishuSetupSession.updateMany({
+        where: { id: row.id, status: 'PENDING', approvalExpiresAt: { gt: now } },
+        data: { status: 'APPROVED', decidedById: actorId, accountId: ownerId, decidedAt: new Date() },
+      });
+      if (approved.count > 0) await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: 'FEISHU_SETUP', cardId: row.id });
+      return approved;
+    }, loggedRetry(this.logger, 'feishuSetupSessions.approve'));
     if (decided.count === 0) {
       throw new ConflictException('This setup request was already decided or expired.');
     }

@@ -20,6 +20,7 @@ import { RunnersService } from '../runners/runners.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { personBehindAgent } from '../accounts/team-audit';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
@@ -73,7 +74,7 @@ export class RunnerEngineInstallController {
     }
     const state = update
       ? await this.runners.startEngineUpdate(runner.ownerId, id)
-      : await this.runners.startInstall(runner.ownerId, id, dto.engine);
+      : await this.runners.startInstall(runner.ownerId, id, dto.engine, () => personBehindAgent(this.prisma, runner, session));
     // Who asked: the runner row keeps what is running, not who started it.
     this.logger.log(
       update

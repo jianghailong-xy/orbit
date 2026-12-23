@@ -433,6 +433,13 @@
   font-size: 14px;
   color: var(--text-1);
 }
+.team-audit-entry {
+  overflow-wrap: anywhere;
+}
+.team-audit-more {
+  margin-top: 16px;
+  text-align: center;
+}
 .settings-row-description {
   margin-top: 2px;
   font-size: 12.5px;

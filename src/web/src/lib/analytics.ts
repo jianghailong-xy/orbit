@@ -77,13 +77,13 @@ export function trackPageView(pathname: string): void {
  * App.tsx gains a route word this set lacks.
  */
 export const ROUTE_WORDS: ReadonlySet<string> = new Set([
-  'access-tokens', 'account', 'activity', 'admin', 'agents', 'appearance', 'az', 'browse', 'browser', 'c',
+  'access-tokens', 'account', 'activity', 'admin', 'agents', 'appearance', 'audit-log', 'az', 'browse', 'browser', 'c',
   'change', 'cli-login', 'connect-group', 'd', 'delete-account', 'delete-data', 'documents', 'download', 'drive', 'e', 'email', 'enroll',
   'feishu', 'files', 'following', 'g', 'general', 'github', 'guide', 'help', 'help-feedback', 'infrastructure',
   'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'model-tiers', 'new', 'notifications',
   'plan', 'pools', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
   'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
-  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'tiers', 'trash', 'waiting',
+  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'team', 'tiers', 'trash', 'waiting',
   'whats-new', 'wiki', 'wikis', 'workspaces',
 ]);
 

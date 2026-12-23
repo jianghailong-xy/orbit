@@ -16,6 +16,9 @@ export const PERSONAL_PAGES = [
   { path: '/settings/secrets', label: 'Secrets' },
 ] as const;
 
+/** The Team group of Settings, for somebody who is an owner or an admin of a team (docs/team-design.md §8). */
+export const TEAM_AUDIT_PAGE = { path: '/settings/team/audit-log', label: 'Audit log' } as const;
+
 /**
  * The Resources group of Settings: account-level storage and Orbit Cloud sandboxes. Each page is left out of the nav
  * while the server has that feature off, and the group hides when neither is available.

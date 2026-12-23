@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, forwardRef, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AgentProvider, RunEventType, type PlanUsageSnapshot } from '@orbit/shared';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
@@ -21,6 +21,8 @@ import { slugBase } from './provider-slug';
 import { ProvidersService } from './providers.service';
 import { maskedKey, nextUsageWindowStart, parsePoolApiKey, usageWindowStart } from './shared-pool';
 import { poolPageScope, poolReaders, sharedPoolScope } from './usable-pools';
+import { type By, changedFields, recordForTeam } from '../accounts/team-audit';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 export type PoolRole = 'ADMIN' | 'MEMBER';
 
@@ -284,6 +286,8 @@ function assertOwnPeople(pool: { owner: { kind: string } }): void {
  */
 @Injectable()
 export class SharedPoolsService {
+  private readonly log = new Logger(SharedPoolsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     // @Global RealtimeModule: a change reaches every person of the pool, whose pickers list it.
@@ -314,46 +318,60 @@ export class SharedPoolsService {
 
   /** A new shared pool on Codex, with the caller as its creator and first admin; in a team, the team's, with its
    *  members as the pool's people from the insert on (migration 2401). */
-  async create(userId: string, dto: CreateSharedPoolDto, accountId = userId) {
+  async create(userId: string, dto: CreateSharedPoolDto, accountId = userId, by: By = userId) {
     const pool = await this.providers.withFreeSlug(slugBase(dto.label), (slug) =>
-      this.prisma.providerPool.create({
-        data: {
-          slug,
-          label: dto.label,
-          ownerId: accountId,
-          engine: AgentProvider.CODEX,
-          shared: true,
-          ...(accountId === userId ? { people: { create: { userId, role: 'ADMIN' } } } : {}),
-        },
-        select: { id: true },
-      }),
+      withTransactionRetry(this.prisma, async (tx) => {
+        const made = await tx.providerPool.create({
+          data: {
+            slug,
+            label: dto.label,
+            ownerId: accountId,
+            engine: AgentProvider.CODEX,
+            shared: true,
+            ...(accountId === userId ? { people: { create: { userId, role: 'ADMIN' } } } : {}),
+          },
+          select: { id: true },
+        });
+        await recordForTeam(tx, accountId, by, 'team.pool_added', { poolId: made.id, pool: dto.label });
+        return made;
+      }, loggedRetry(this.log, 'sharedPools.create')),
     );
     this.publish([accountId], pool.id);
     return this.get(userId, pool.id, accountId);
   }
 
   /** An admin renames the pool or changes its rules. */
-  async update(userId: string, poolId: string, dto: UpdateSharedPoolDto, accountId = userId) {
-    await this.adminOf(userId, poolId, 'change its rules', accountId);
-    await this.prisma.providerPool.update({
-      where: { id: poolId },
-      data: {
-        label: dto.label,
-        membersCanAdd: dto.membersCanAdd,
-        membersCanAddAccounts: dto.membersCanAddAccounts,
-        ownKeyFirst: dto.ownKeyFirst,
-      },
-    });
+  async update(userId: string, poolId: string, dto: UpdateSharedPoolDto, accountId = userId, by: By = userId) {
+    const { pool } = await this.adminOf(userId, poolId, 'change its rules', accountId);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { label } = await tx.providerPool.update({
+        where: { id: poolId },
+        data: {
+          label: dto.label,
+          membersCanAdd: dto.membersCanAdd,
+          membersCanAddAccounts: dto.membersCanAddAccounts,
+          ownKeyFirst: dto.ownKeyFirst,
+        },
+        select: { label: true },
+      });
+      const fields = changedFields(dto, {
+        label: 'name', membersCanAdd: 'who can add keys', membersCanAddAccounts: 'who can add accounts', ownKeyFirst: 'which key is used first',
+      }, pool);
+      if (fields.length > 0) await recordForTeam(tx, accountId, by, 'team.pool_updated', { poolId, pool: label, fields });
+    }, loggedRetry(this.log, 'sharedPools.update'));
     this.publish(await this.readersOf(poolId), poolId);
     return this.get(userId, poolId, accountId);
   }
 
   /** An admin deletes the pool: its people, keys, ledger and session tokens go with it — and, from a pool of
    *  one's own, whose only admin is its owner, its ChatGPT accounts. */
-  async remove(userId: string, poolId: string, accountId = userId) {
-    await this.adminOf(userId, poolId, 'delete it', accountId);
+  async remove(userId: string, poolId: string, accountId = userId, by: By = userId) {
+    const { pool } = await this.adminOf(userId, poolId, 'delete it', accountId);
     const readers = await this.readersOf(poolId);
-    await this.prisma.providerPool.delete({ where: { id: poolId } });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.providerPool.delete({ where: { id: poolId } });
+      await recordForTeam(tx, accountId, by, 'team.pool_removed', { poolId, pool: pool.label });
+    }, loggedRetry(this.log, 'sharedPools.remove'));
     this.publish(readers, poolId);
     return { ok: true };
   }
@@ -430,7 +448,7 @@ export class SharedPoolsService {
    * The key is checked for its shape, turned away when it is in the pool already (by its fingerprint),
    * stored encrypted, and never repeated — not in the answer, not in a refusal, not in a log.
    */
-  async addKey(userId: string, poolId: string, dto: AddPoolKeyDto, accountId = userId) {
+  async addKey(userId: string, poolId: string, dto: AddPoolKeyDto, accountId = userId, by: By = userId) {
     const place = await this.place(userId, poolId, accountId);
     if (place.role !== 'ADMIN' && !place.pool.membersCanAdd) {
       throw new ForbiddenException("Only the pool's admins can put keys in it");
@@ -438,17 +456,21 @@ export class SharedPoolsService {
     const key = parsePoolApiKey(dto.apiKey);
     await this.assertNotInPool(poolId, key.fingerprint, place.pool.label, userId);
     try {
-      await this.prisma.poolApiKey.create({
-        data: {
-          poolId,
-          contributorId: userId,
-          label: dto.label,
-          keyFingerprint: key.fingerprint,
-          keyHint: key.hint,
-          secretEncrypted: encryptSecret(key.secret),
-          shareCap: dto.shareCap ?? null,
-        },
-      });
+      await withTransactionRetry(this.prisma, async (tx) => {
+        const made = await tx.poolApiKey.create({
+          data: {
+            poolId,
+            contributorId: userId,
+            label: dto.label,
+            keyFingerprint: key.fingerprint,
+            keyHint: key.hint,
+            secretEncrypted: encryptSecret(key.secret),
+            shareCap: dto.shareCap ?? null,
+          },
+          select: { id: true, label: true },
+        });
+        await recordForTeam(tx, accountId, by, 'team.pool_member_added', { poolId, pool: place.pool.label, keyId: made.id, name: made.label });
+      }, loggedRetry(this.log, 'sharedPools.addKey'));
     } catch (e) {
       // Two adds of one key racing: the index decides, and the loser is answered as a duplicate.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -461,20 +483,27 @@ export class SharedPoolsService {
   }
 
   /** The contributor changes their key's label, its share cap (null removes it) or switches it off and on. */
-  async updateKey(userId: string, poolId: string, keyId: string, dto: UpdatePoolKeyDto, accountId = userId) {
-    await this.place(userId, poolId, accountId);
+  async updateKey(userId: string, poolId: string, keyId: string, dto: UpdatePoolKeyDto, accountId = userId, by: By = userId) {
+    const place = await this.place(userId, poolId, accountId);
     const key = await this.keyOf(poolId, keyId);
     if (key.contributorId !== userId) {
       throw new ForbiddenException('Only the person who put this key in can change it');
     }
-    await this.prisma.poolApiKey.update({
-      where: { id: keyId },
-      data: {
-        label: dto.label,
-        enabled: dto.enabled,
-        ...(dto.shareCap !== undefined ? { shareCap: dto.shareCap } : {}),
-      },
-    });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { label } = await tx.poolApiKey.update({
+        where: { id: keyId },
+        data: {
+          label: dto.label,
+          enabled: dto.enabled,
+          ...(dto.shareCap !== undefined ? { shareCap: dto.shareCap } : {}),
+        },
+        select: { label: true },
+      });
+      const fields = changedFields(dto, { label: 'name', enabled: dto.enabled ? 'turned on' : 'turned off', shareCap: 'limit' }, key);
+      if (fields.length > 0) {
+        await recordForTeam(tx, accountId, by, 'team.pool_member_updated', { poolId, pool: place.pool.label, keyId, name: label, fields });
+      }
+    }, loggedRetry(this.log, 'sharedPools.updateKey'));
     this.publish(await this.readersOf(poolId), poolId);
     return this.get(userId, poolId, accountId);
   }
@@ -485,7 +514,7 @@ export class SharedPoolsService {
    * secret is checked and stored like a new key's, and the key is ACTIVE again, with no out-of-budget mark:
    * that was OpenAI's word about the secret it replaces.
    */
-  async replaceKey(userId: string, poolId: string, keyId: string, dto: ReplacePoolKeyDto, accountId = userId) {
+  async replaceKey(userId: string, poolId: string, keyId: string, dto: ReplacePoolKeyDto, accountId = userId, by: By = userId) {
     const place = await this.place(userId, poolId, accountId);
     const key = await this.keyOf(poolId, keyId);
     if (key.contributorId !== userId && place.role !== 'ADMIN') {
@@ -495,28 +524,35 @@ export class SharedPoolsService {
     if (next.fingerprint !== key.keyFingerprint) {
       await this.assertNotInPool(poolId, next.fingerprint, place.pool.label, userId);
     }
-    await this.prisma.poolApiKey.update({
-      where: { id: keyId },
-      data: {
-        keyFingerprint: next.fingerprint,
-        keyHint: next.hint,
-        secretEncrypted: encryptSecret(next.secret),
-        state: 'ACTIVE',
-        spentUntil: null,
-      },
-    });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { label } = await tx.poolApiKey.update({
+        where: { id: keyId },
+        data: {
+          keyFingerprint: next.fingerprint,
+          keyHint: next.hint,
+          secretEncrypted: encryptSecret(next.secret),
+          state: 'ACTIVE',
+          spentUntil: null,
+        },
+        select: { label: true },
+      });
+      await recordForTeam(tx, accountId, by, 'team.pool_member_updated', { poolId, pool: place.pool.label, keyId, name: label, fields: ['key'] });
+    }, loggedRetry(this.log, 'sharedPools.replaceKey'));
     this.publish(await this.readersOf(poolId), poolId);
     return this.get(userId, poolId, accountId);
   }
 
   /** A key taken out by its contributor or an admin; its ledger rows go with it. */
-  async removeKey(userId: string, poolId: string, keyId: string, accountId = userId) {
+  async removeKey(userId: string, poolId: string, keyId: string, accountId = userId, by: By = userId) {
     const place = await this.place(userId, poolId, accountId);
     const key = await this.keyOf(poolId, keyId);
     if (key.contributorId !== userId && place.role !== 'ADMIN') {
       throw new ForbiddenException('Only the person who put this key in, or an admin, can remove it');
     }
-    await this.prisma.poolApiKey.delete({ where: { id: keyId } });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { label } = await tx.poolApiKey.delete({ where: { id: keyId }, select: { label: true } });
+      await recordForTeam(tx, accountId, by, 'team.pool_member_removed', { poolId, pool: place.pool.label, keyId, name: label });
+    }, loggedRetry(this.log, 'sharedPools.removeKey'));
     this.publish(await this.readersOf(poolId), poolId);
     return this.get(userId, poolId, accountId);
   }
@@ -585,7 +621,7 @@ export class SharedPoolsService {
       where: { poolId, userId, pool: poolPageScope(userId, accountId) },
       select: {
         role: true,
-        pool: { select: { shared: true, ownerId: true, owner: { select: { kind: true } }, label: true, membersCanAdd: true } },
+        pool: { select: { shared: true, ownerId: true, owner: { select: { kind: true } }, label: true, membersCanAdd: true, membersCanAddAccounts: true, ownKeyFirst: true } },
       },
     });
     if (!place) throw new NotFoundException('pool not found');
@@ -602,7 +638,7 @@ export class SharedPoolsService {
   private async keyOf(poolId: string, keyId: string) {
     const key = await this.prisma.poolApiKey.findFirst({
       where: { id: keyId, poolId },
-      select: { contributorId: true, keyFingerprint: true },
+      select: { contributorId: true, keyFingerprint: true, label: true, enabled: true, shareCap: true },
     });
     if (!key) throw new NotFoundException('key not found');
     return key;

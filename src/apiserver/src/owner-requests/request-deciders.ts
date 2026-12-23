@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { GIT_IDENTITY_KIND } from '@orbit/shared';
+import { GIT_IDENTITY_KIND, SETTING_ROWS } from '@orbit/shared';
 import { assertDecides, decidersFor, type assertAdmin, type DecidedBy } from '../auth/work-decisions';
 import { seenAmong } from '../auth/work-places';
 import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
@@ -8,6 +8,7 @@ import { ASKED_SCHEDULE_CARD, scheduleCardDeciders } from '../schedules/schedule
 import { ASKED_CARD, cardDeciders } from '../sessions/card-deciders';
 import { BROWSER_SIGN_IN_KIND, SETTINGS_CHANGE } from './owner-request';
 import type { SettingsChangePayload } from './settings-change';
+import { recordForTeam } from '../accounts/team-audit';
 
 /**
  * Who answers an owner request in a team (docs/team-design.md §5). One about what the whole team shares is its admins',
@@ -108,4 +109,17 @@ export async function assertAnswersRequest(
     'This is about what the whole team shares, so an admin answers it.',
     whoseSettings(request) ? "These are another member's own settings, so only they answer." : undefined,
   );
+}
+
+/** A yes to a request about what the whole team shares, in its audit log. The member's own settings are not the team's. */
+export async function recordSharedAnswer(
+  tx: Prisma.TransactionClient, ownerId: string, id: string, actorId: string, { kind, payload }: { kind: string; payload: unknown },
+): Promise<void> {
+  if (kind === SETTINGS_CHANGE) {
+    const { scope, changes } = payload as SettingsChangePayload;
+    if (scope !== 'account') return;
+    await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: kind, cardId: id, keys: changes.map((change) => SETTING_ROWS[change.key].title) });
+  } else if (kind === BROWSER_SIGN_IN_KIND) {
+    await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: kind, cardId: id });
+  }
 }

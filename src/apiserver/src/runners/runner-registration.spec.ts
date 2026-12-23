@@ -41,6 +41,7 @@ function approvalHarness(existing: Row | null) {
     workDir: '/home/orbit/code/app', approvedById: null, expiresAt: FUTURE,
   };
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
     runner: writes.runner,
     deviceEnrollment: {
       findUnique: async () => enrollment,
@@ -54,6 +55,9 @@ function approvalHarness(existing: Row | null) {
 function tokenHarness(existing: Row | null) {
   const writes = runnerWrites(existing);
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
+    // The account the token registers into is a person's own.
+    account: { findUnique: async () => ({ kind: 'PERSONAL' }) },
     runner: writes.runner,
     enrollmentToken: {
       findUnique: async () => ({ id: 'token', ownerId: OWNER, usedAt: null, expiresAt: null }),

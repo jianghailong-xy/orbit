@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 667 |
+| `user` | 668 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1060** |
+| **Total** | **1061** |
 
 ## Public routes
 
@@ -168,6 +168,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/account-secrets/grants/:id/revoke` | path `id` | `AccountSecretsController.revokeGrant` |
 | `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
 | `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
+| `GET` | `/api/account/audit-log` | query `before` | `AccountController.auditLog` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `POST` | `/api/account/leave` | — | `AccountController.leave` |

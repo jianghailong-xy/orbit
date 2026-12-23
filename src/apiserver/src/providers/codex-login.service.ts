@@ -26,6 +26,7 @@ import {
 } from './codex-login';
 import { encryptSecret } from './provider-crypto';
 import { poolPageScope, poolReaders } from './usable-pools';
+import { type By, recordForTeam } from '../accounts/team-audit';
 
 /**
  * The server side of "sign in with ChatGPT" for a personal codex pool (migration 0323): the owner starts
@@ -287,7 +288,7 @@ export class CodexLoginService implements OnModuleDestroy {
    * SIGNED_OUT is not a second one for the person who signed it in: it is their re-login, and it takes the
    * row over.
    */
-  async poll(userId: string, poolId: string, accountId = userId): Promise<CodexLoginPollView> {
+  async poll(userId: string, poolId: string, accountId = userId, by: By = userId): Promise<CodexLoginPollView> {
     const pool = await this.poolOf(userId, poolId, accountId);
     this.assertMayAddAccount(pool);
     const attempt = this.attempts.get(this.attemptKey(pool.id, userId));
@@ -304,7 +305,7 @@ export class CodexLoginService implements OnModuleDestroy {
     }
     if (attempt.status === 'CONFIRMED') {
       try {
-        const stored = await this.store(pool, attempt);
+        const stored = await this.store(pool, attempt, accountId, by);
         this.attempts.delete(this.attemptKey(attempt.poolId, attempt.userId));
         await this.publishPool(poolId);
         return { status: 'CONFIRMED', ...stored };
@@ -353,7 +354,7 @@ export class CodexLoginService implements OnModuleDestroy {
    * not hold answers { removed: 0 }; a fingerprint two of its accounts share is refused rather than read
    * as either.
    */
-  async signOut(userId: string, poolId: string, fingerprint?: string, accountId = userId) {
+  async signOut(userId: string, poolId: string, fingerprint?: string, accountId = userId, by: By = userId) {
     const pool = await this.poolOf(userId, poolId, accountId);
     const rows = await this.prisma.poolCodexLogin.findMany({
       where: { poolId: pool.id },
@@ -375,8 +376,16 @@ export class CodexLoginService implements OnModuleDestroy {
         'Only the person who signed this ChatGPT account in, or the pool\'s admins, can take it out',
       );
     }
-    const { count } = await this.prisma.poolCodexLogin.deleteMany({
-      where: { poolId: pool.id, accountId: named[0].accountId },
+    const { count } = await this.prisma.$transaction(async (tx) => {
+      const gone = await tx.poolCodexLogin.deleteMany({
+        where: { poolId: pool.id, accountId: named[0].accountId },
+      });
+      if (gone.count > 0) {
+        await recordForTeam(tx, accountId, by, 'team.pool_member_removed', {
+          poolId: pool.id, pool: pool.label, name: `ChatGPT account ${maskedAccount(named[0].accountId)}`,
+        });
+      }
+      return gone;
     });
     if (count > 0) await this.publishPool(poolId);
     return { removed: count };
@@ -615,6 +624,8 @@ export class CodexLoginService implements OnModuleDestroy {
   private async store(
     pool: { id: string; label: string },
     attempt: Attempt,
+    accountId: string,
+    by: By,
   ): Promise<Pick<CodexLoginPollView, 'account' | 'logins'>> {
     const tokens = attempt.tokens;
     if (!tokens) throw new Error('a confirmed attempt with no tokens');
@@ -644,10 +655,17 @@ export class CodexLoginService implements OnModuleDestroy {
       state: 'ACTIVE',
       lastError: null,
     };
-    const row = await this.prisma.poolCodexLogin.upsert({
-      where: { poolId_accountId: { poolId: pool.id, accountId: tokens.accountId } },
-      create: { poolId: pool.id, userId: attempt.userId, accountId: tokens.accountId, ...data },
-      update: data,
+    const row = await this.prisma.$transaction(async (tx) => {
+      const signedIn = await tx.poolCodexLogin.upsert({
+        where: { poolId_accountId: { poolId: pool.id, accountId: tokens.accountId } },
+        create: { poolId: pool.id, userId: attempt.userId, accountId: tokens.accountId, ...data },
+        update: data,
+      });
+      // By the mask every page names it by, not its email address.
+      await recordForTeam(tx, accountId, by, 'team.pool_member_added', {
+        poolId: pool.id, pool: pool.label, name: `ChatGPT account ${maskedAccount(tokens.accountId)}`,
+      });
+      return signedIn;
     });
     attempt.tokens = null;
     return {

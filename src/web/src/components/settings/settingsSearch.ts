@@ -5,6 +5,7 @@ import {
   PERSONAL_SETTINGS,
   PROFILE_PAGE,
   RESOURCE_PAGES,
+  TEAM_AUDIT_PAGE,
 } from '../../pages/settings/settingsIndex';
 import { vendorName, vendorOf } from '../ProviderGallery';
 import { machineName } from '../../lib/machineSetup';
@@ -36,7 +37,7 @@ export type SettingsHit = {
 };
 
 export type SettingsHitGroup = {
-  title: 'Profile' | 'Personal' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces' | 'Wikis';
+  title: 'Profile' | 'Personal' | 'Team' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces' | 'Wikis';
   hits: SettingsHit[];
 };
 
@@ -63,6 +64,8 @@ export type SettingsSearchSources = {
   drive?: boolean;
   /** The server has Orbit Cloud sandboxes, so Sandboxes is a page of Settings. */
   sandboxes?: boolean;
+  /** The reader is an owner or an admin of a team, so its audit log is a page of Settings. */
+  audited?: boolean;
   /** The account's wikis, each a page of the Wikis group, by the name it has everywhere. */
   wikis?: ReadonlyArray<{ slug: string; name: string; repository?: string | null }>;
 };
@@ -98,6 +101,9 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
     label: page.label,
     to: page.path,
   }));
+  const team: SettingsHit[] = sources.audited && has(TEAM_AUDIT_PAGE.label, q)
+    ? [{ key: TEAM_AUDIT_PAGE.path, label: TEAM_AUDIT_PAGE.label, to: TEAM_AUDIT_PAGE.path }]
+    : [];
   const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && has(page.label, q)).map(
     (page) => ({
       key: page.path,
@@ -216,6 +222,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
   const groups: SettingsHitGroup[] = [
     { title: 'Profile', hits: profile },
     { title: 'Personal', hits: personal },
+    { title: 'Team', hits: team },
     { title: 'Resources', hits: resources },
     { title: 'Integrations', hits: integrations },
     { title: 'Machines', hits: machines },

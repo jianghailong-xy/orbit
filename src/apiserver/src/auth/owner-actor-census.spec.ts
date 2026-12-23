@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Req, RequestMethod } from '@nestjs/common';
 import { CONTROLLER_WATERMARK, METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { auditActor } from '../accounts/team-audit';
 import { CurrentUser } from '../common/current-user.decorator';
 import { isRunnerLinkCall } from '../common/runner-link-call';
 import { refuseSetupActingSession } from '../feishu/feishu-setup-sessions.controller';
@@ -178,6 +179,7 @@ function parametersOf(fn: Function): { names: Array<string | null>; body: string
  * own code is: by name, as the handler calls them.
  */
 const FOLLOWED: Readonly<Record<string, Function>> = {
+  auditActor,
   cameThroughTrustedProxy,
   isRunnerLinkCall,
   linkTokenArrival,

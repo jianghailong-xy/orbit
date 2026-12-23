@@ -133,6 +133,8 @@ import {
   type OwnerRequestSecretKey,
   type OwnerRequestState,
 } from './owner-request';
+import { recordForTeam } from '../accounts/team-audit';
+import { recordSharedAnswer } from './request-deciders';
 
 /** The longest reason a BROWSER_SIGN_IN may carry: the card quotes it whole. */
 const MAX_BROWSER_SIGN_IN_REASON = 1_000;
@@ -1115,6 +1117,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       // R4 (docs/landing-agent-first-design.md §3.6): candidates waiting for the owner under the old
       // revision are re-gated in this same transaction, so no Merge the owner sees is refused.
       const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
+      await recordForTeam(tx, ownerId, actorId, 'team.landing_rules_changed', { projectId, cardId: id });
       await enqueueResolutions(tx, [id]);
       return { askedBySessionId: request.askedBySessionId, regated };
     }, loggedRetry(this.logger, 'ownerRequests.applyLandingPolicyChange'));
@@ -1694,8 +1697,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const spec = request.changeSpec as OwnerRequestChangeSpec;
-      const [runner] = await tx.$queryRaw<Array<{ maxConcurrent: number }>>`
-        SELECT "max_concurrent" AS "maxConcurrent"
+      const [runner] = await tx.$queryRaw<Array<{ maxConcurrent: number; name: string }>>`
+        SELECT "max_concurrent" AS "maxConcurrent", COALESCE(NULLIF("display_name", ''), "name") AS "name"
           FROM "runner"
          WHERE "id" = ${spec.runnerId}::uuid AND "owner_id" = ${ownerId}::uuid
            FOR UPDATE`;
@@ -1727,6 +1730,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: 'CHANGE', cardId: id, name: runner.name, keys: ['max concurrent'] });
       await enqueueResolutions(tx, [id]);
       return { askedBySessionId: request.askedBySessionId, notice: clamped.notice };
     }, loggedRetry(this.logger, 'ownerRequests.applyChange'));
@@ -1869,7 +1873,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         // A scheduled task's item was written by the schedule, and a condition's by the condition, not asked by a
         // session: nobody is waiting to hear. A BROWSER_SIGN_IN's asker is waiting in the call that filed it
         // (browser_request_sign_in reads the answer and returns it), so a turn saying the same would be a second answer.
-        const kind = await tx.ownerRequest.findUnique({ where: { id }, select: { kind: true } });
+        const kind = await tx.ownerRequest.findUnique({ where: { id }, select: { kind: true, payload: true, resolvedByUserId: true } });
+        if (to === 'DONE' && kind?.resolvedByUserId) await recordSharedAnswer(tx, ownerId, id, kind.resolvedByUserId, kind);
         // A GIT_IDENTITY was filed by the server from a runner's result, not asked by its session's agent: its ending is
         // the paused writes running again (or staying paused), never a turn of that session's.
         if (!kind || !(isScheduleItemKind(kind.kind) || isConditionItemKind(kind.kind) || kind.kind === BROWSER_SIGN_IN_KIND
