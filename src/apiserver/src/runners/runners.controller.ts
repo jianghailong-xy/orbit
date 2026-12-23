@@ -129,9 +129,9 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/login')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   startLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: StartLoginDto) {
-    return this.runners.startLogin(user.ownerId, id, dto ?? {});
+    return this.runners.startLogin(user.ownerId, id, dto ?? {}, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -160,7 +160,7 @@ export class RunnersController {
   // reported there.
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/accounts/:engine/:account')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removeAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -168,7 +168,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.removeAccount(user.ownerId, id, engine, account);
+    return this.runners.removeAccount(user.ownerId, id, engine, account, user.actorId);
   }
 
   // Making an added account the Default on a runner (Set as default, Claude Code only): the runner swaps its login
@@ -176,7 +176,7 @@ export class RunnersController {
   // the removal, because it changes which login the machine uses; refused on a runner too old to swap logins.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/:account/set-default')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   setDefaultAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -184,7 +184,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.setDefaultAccount(user.ownerId, id, engine, account);
+    return this.runners.setDefaultAccount(user.ownerId, id, engine, account, user.actorId);
   }
 
   // Dismissing a Set as default that failed, so its reason stops showing under the account. Orbit's own
@@ -206,14 +206,14 @@ export class RunnersController {
   // runner need not be online; owner-scoped in the service like the removal.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/default/restore')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restoreDefault(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('engine') engine: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.restoreDefault(user.ownerId, id, engine);
+    return this.runners.restoreDefault(user.ownerId, id, engine, user.actorId);
   }
 
   // Signing an engine's Default out on a runner (docs/default-sign-out-design.md): the runner deletes
@@ -222,7 +222,7 @@ export class RunnersController {
   // service the same way; refused on a runner that cannot sign out, or one that is offline.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/default/sign-out')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   signOutDefault(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -230,7 +230,7 @@ export class RunnersController {
     @Body() dto: SignOutDefaultDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.signOutDefault(user.ownerId, id, engine, dto?.force === true);
+    return this.runners.signOutDefault(user.ownerId, id, engine, dto?.force === true, user.actorId);
   }
 
   // Renaming one account of `engine` on a runner — Default included. Only a label, and Orbit's own:
@@ -238,7 +238,7 @@ export class RunnersController {
   // changes and the runner need not be online. Owner-scoped like the removal above.
   @PatForbidden('RUNNER_CONTROL')
   @Patch(':id/accounts/:engine/:account')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   renameAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -247,12 +247,12 @@ export class RunnersController {
     @Body() dto: RenameAccountDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.renameAccount(user.ownerId, id, engine, account, dto.name);
+    return this.runners.renameAccount(user.ownerId, id, engine, account, dto.name, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/:account/pause')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   pauseAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -261,20 +261,20 @@ export class RunnersController {
     @Body() dto: PauseAccountDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.pauseAccount(user.ownerId, id, engine, account, dto.durationMinutes);
+    return this.runners.pauseAccount(user.ownerId, id, engine, account, dto.durationMinutes, user.actorId);
   }
 
   // The same removal on Codex's own route, which is what a client older than accounts-per-engine
   // calls. Kept for as long as such a client can reach this build.
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/codex-accounts/:account')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   removeCodexAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('account') account: string,
   ) {
-    return this.runners.removeCodexAccount(user.ownerId, id, account);
+    return this.runners.removeCodexAccount(user.ownerId, id, account, user.actorId);
   }
 
   // Engine-install relay for one runner, owner-scoped like the sign-in above: it runs an
@@ -288,13 +288,13 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/install')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   startInstall(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: StartInstallDto,
   ) {
-    return this.runners.startInstall(user.ownerId, id, dto.engine);
+    return this.runners.startInstall(user.ownerId, id, dto.engine, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')

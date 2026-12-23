@@ -688,7 +688,7 @@ export class RunnersService {
    * included, and any other is refused here as Antigravity's is: an older runner would sign Claude Code
    * in for an engine it does not know. The heartbeat asks the polling process again.
    */
-  async startLogin(ownerId: string, id: string, dto: StartLoginDto = {}): Promise<RunnerLoginState> {
+  async startLogin(ownerId: string, id: string, dto: StartLoginDto = {}, by: By = ownerId): Promise<RunnerLoginState> {
     const engine: LoginEngine = dto.engine ?? 'claude';
     const accountName = dto.accountName?.trim();
     if (dto.account != null && dto.accountName != null) {
@@ -734,7 +734,7 @@ export class RunnersService {
         runnerId: id,
       });
     }
-    const r = await this.prisma.runner.update({
+    const r = await this.changingEngine(ownerId, id, by, { engine, action: 'SIGN_IN', account: dto.account ?? null }, (db) => db.runner.update({
       where: { id },
       data: {
         loginStatus: 'pending',
@@ -751,7 +751,7 @@ export class RunnersService {
         loginBrowser: null,
         loginAt: new Date(),
       },
-    });
+    }));
     // A code still held for the sign-in this replaces belongs to nobody now.
     loginCodeRelay.drop(id);
     // The runner picks the start up on its next heartbeat; have that be now rather than up to half a
@@ -789,6 +789,26 @@ export class RunnersService {
     }
     this.realtime?.notifyRunnerWake(id);
     return loginStateOf(r);
+  }
+
+  /**
+   * A change to an engine or its accounts on a runner (docs/team-design.md §8): in a team, `write` and its audit entry in
+   * one transaction, and nothing recorded of a write that matched no row.
+   */
+  private async changingEngine<T>(
+    ownerId: string, id: string, by: By, said: { engine: string; action: string; account?: string | null },
+    write: (db: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    if (by === ownerId) return write(this.prisma);
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const written = await write(tx);
+      if (written === 0 || (written as { count?: number }).count === 0) return written;
+      await recordForTeam(tx, ownerId, by, 'team.runner_engine_changed', async () => {
+        const runner = await tx.runner.findUnique({ where: { id }, select: { name: true, displayName: true } });
+        return { runnerId: id, name: runner?.displayName || runner?.name, ...said };
+      });
+      return written;
+    }, loggedRetry(this.logger, 'runners.changingEngine'));
   }
 
   /** Current relay state for the card to poll. */
@@ -856,6 +876,7 @@ export class RunnersService {
     id: string,
     engine: LoginEngine,
     account: string,
+    by: By = ownerId,
   ): Promise<RunnerAccountRemoveState> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts can remove one`);
@@ -863,14 +884,14 @@ export class RunnersService {
     if (!ACCOUNT_ID_PATTERN.test(account ?? '')) {
       throw new BadRequestException('Unknown account');
     }
-    if (account === 'default') return this.removeDefault(ownerId, id, engine);
+    if (account === 'default') return this.removeDefault(ownerId, id, engine, by);
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const capability = ACCOUNT_REMOVE_CAPABILITIES[engine];
     if (!runner.capabilitiesReportedAt || !(runner.capabilities ?? []).includes(capability)) {
       throw new BadRequestException(ACCOUNT_REMOVE_TOO_OLD[engine]);
     }
-    const r = await this.prisma.runner.update({
+    const r = await this.changingEngine(ownerId, id, by, { engine, action: 'REMOVE', account }, (db) => db.runner.update({
       where: { id },
       data: {
         accountRemoveEngine: engine,
@@ -882,7 +903,7 @@ export class RunnersService {
         accountRemoveAction: null,
         accountRemoveForce: false,
       },
-    });
+    }));
     // Delivered on the runner's next heartbeat; have that be now, as for a sign-in.
     this.realtime?.notifyRunnerWake(id);
     return accountRemoveStateOf(r);
@@ -907,6 +928,7 @@ export class RunnersService {
     id: string,
     engine: LoginEngine,
     force: boolean,
+    by: By = ownerId,
   ): Promise<RunnerAccountRemoveState> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException('Only an engine that keeps accounts has a Default to sign out of');
@@ -926,7 +948,7 @@ export class RunnersService {
     if (!runnerIsOnline(runner)) {
       throw new BadRequestException(`${machine} is offline. Sign out once it is back.`);
     }
-    const r = await this.prisma.runner.update({
+    const r = await this.changingEngine(ownerId, id, by, { engine, action: 'SIGN_OUT', account: 'default' }, (db) => db.runner.update({
       where: { id },
       data: {
         accountRemoveEngine: engine,
@@ -938,7 +960,7 @@ export class RunnersService {
         accountRemoveAction: 'sign-out',
         accountRemoveForce: force,
       },
-    });
+    }));
     // Delivered on the runner's next heartbeat; have that be now, as for a removal.
     this.realtime?.notifyRunnerWake(id);
     return accountRemoveStateOf(r);
@@ -960,6 +982,7 @@ export class RunnersService {
     id: string,
     engine: LoginEngine,
     account: string,
+    by: By = ownerId,
   ): Promise<RunnerClaudeAccountSwapState> {
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
@@ -978,7 +1001,7 @@ export class RunnersService {
       ?.accounts?.some((entry) => entry.id === account);
     if (!reported) throw new NotFoundException('That account is not one this runner reports');
     // Fenced on nothing pending, in the statement itself, so two asks at once start one swap.
-    const { count } = await this.prisma.runner.updateMany({
+    const { count } = await this.changingEngine(ownerId, id, by, { engine, action: 'SET_DEFAULT', account }, (db) => db.runner.updateMany({
       where: { id, ownerId, OR: [{ claudeAccountSwapStatus: null }, { claudeAccountSwapStatus: { not: 'pending' } }] },
       data: {
         claudeAccountSwapAccount: account,
@@ -988,7 +1011,7 @@ export class RunnersService {
         claudeAccountSwapForeign: Prisma.DbNull,
         claudeAccountSwapAt: new Date(),
       },
-    });
+    }));
     if (count === 0) throw new ConflictException(CLAUDE_ACCOUNT_SWAP_BUSY);
     // Delivered on the runner's next heartbeat; have that be now, as for a removal.
     this.realtime?.notifyRunnerWake(id);
@@ -1025,7 +1048,7 @@ export class RunnersService {
    * the list in the statement itself, once however often it is asked, so two removals at once cannot
    * lose either.
    */
-  private async removeDefault(ownerId: string, id: string, engine: LoginEngine): Promise<RunnerAccountRemoveState> {
+  private async removeDefault(ownerId: string, id: string, engine: LoginEngine, by: By): Promise<RunnerAccountRemoveState> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { engines: true } });
     if (!runner) throw new NotFoundException('runner not found');
     const another = sanitizeRunnerEngines(runner.engines)
@@ -1034,13 +1057,13 @@ export class RunnersService {
     if (!another) {
       throw new BadRequestException(`Add another ${ENGINE_LABELS[engine]} account to this machine before removing Default.`);
     }
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: 'REMOVE_DEFAULT', account: 'default' }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "default_removed" = CASE
                WHEN ${engine}::text = ANY("default_removed") THEN "default_removed"
                ELSE array_append("default_removed", ${engine}::text)
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { engine, account: 'default', status: 'done', message: null };
   }
@@ -1051,14 +1074,14 @@ export class RunnersService {
    * need not be online, and bringing back a Default that is not removed is the same state, not an
    * error.
    */
-  async restoreDefault(ownerId: string, id: string, engine: LoginEngine): Promise<{ ok: true }> {
+  async restoreDefault(ownerId: string, id: string, engine: LoginEngine, by: By = ownerId): Promise<{ ok: true }> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts has a Default to bring back`);
     }
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: 'RESTORE', account: 'default' }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "default_removed" = array_remove("default_removed", ${engine}::text)
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { ok: true };
   }
@@ -1106,6 +1129,7 @@ export class RunnersService {
     engine: LoginEngine,
     account: string,
     name: string,
+    by: By = ownerId,
   ): Promise<RunnerEngineAccount> {
     if (!engineKeepsAccounts(engine)) {
       throw new BadRequestException(`Only an engine that keeps accounts can rename one`);
@@ -1126,7 +1150,7 @@ export class RunnersService {
     const formerDefault = engine === 'claude' && sanitizeFormerDefaults(runner.accountNames).has(account);
     const own = formerDefault ? '' : (reported.name || (account === 'default' ? 'Default' : ''));
     const alias = trimmed === own ? null : trimmed;
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: 'RENAME', account }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "account_names" = CASE
                WHEN ${alias}::text IS NULL
@@ -1137,13 +1161,14 @@ export class RunnersService {
                       COALESCE("account_names" -> ${engine}::text, '{}'::jsonb)
                         || jsonb_build_object(${account}::text, ${alias}::text))
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return alias ? { ...reported, name: alias } : reported;
   }
 
   async pauseAccount(
     ownerId: string, id: string, engine: LoginEngine, account: string, durationMinutes: number | null,
+    by: By = ownerId,
   ): Promise<RunnerEngineAccount> {
     if (!engineKeepsAccounts(engine) || !ACCOUNT_ID_PATTERN.test(account ?? '')) {
       throw new BadRequestException('Unknown account');
@@ -1157,7 +1182,7 @@ export class RunnersService {
       ?.accounts?.find((entry) => entry.id === account);
     if (!reported) throw new NotFoundException('That account is not one this runner reports');
     const until = pausedUntil?.toISOString() ?? null;
-    const written = await this.prisma.$executeRaw`
+    const written = await this.changingEngine(ownerId, id, by, { engine, action: until ? 'PAUSE' : 'RESUME', account }, (db) => db.$executeRaw`
       UPDATE "runner"
          SET "account_pauses" = CASE
                WHEN ${until}::text IS NULL
@@ -1167,14 +1192,14 @@ export class RunnersService {
                       COALESCE("account_pauses" -> ${engine}::text, '{}'::jsonb)
                         || jsonb_build_object(${account}::text, ${until}::text))
              END
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`);
     if (written === 0) throw new NotFoundException('runner not found');
     return { ...reported, pausedUntil: until };
   }
 
   /** @deprecated Codex's route; read removeAccount. */
-  removeCodexAccount(ownerId: string, id: string, account: string): Promise<RunnerAccountRemoveState> {
-    return this.removeAccount(ownerId, id, 'codex', account);
+  removeCodexAccount(ownerId: string, id: string, account: string, by: By = ownerId): Promise<RunnerAccountRemoveState> {
+    return this.removeAccount(ownerId, id, 'codex', account, by);
   }
 
   /**
@@ -1193,7 +1218,7 @@ export class RunnersService {
    * (runnerKnowsEngine), and any other is refused here in words that say to update it: an older one has
    * no install for it. The heartbeat asks the polling process again (drainInstallRequest).
    */
-  async startInstall(ownerId: string, id: string, engine: InstallEngine): Promise<RunnerInstallState> {
+  async startInstall(ownerId: string, id: string, engine: InstallEngine, by: By = ownerId): Promise<RunnerInstallState> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     if (runner.status === 'OFFLINE') {
@@ -1207,7 +1232,7 @@ export class RunnersService {
         engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : engine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
       );
     }
-    const r = await this.prisma.runner.update({
+    const r = await this.changingEngine(ownerId, id, by, { engine, action: 'INSTALL' }, (db) => db.runner.update({
       where: { id },
       data: {
         installStatus: 'pending',
@@ -1217,7 +1242,7 @@ export class RunnersService {
         installAt: new Date(),
         installMode: 'install',
       },
-    });
+    }));
     // The heartbeat hands the install over: over the runner link, the next one is told so (markRunnerChanged).
     this.realtime?.markRunnerChanged(id);
     return installStateOf(r);

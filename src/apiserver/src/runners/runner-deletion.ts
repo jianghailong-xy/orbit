@@ -5,14 +5,16 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { refuseManagedRunnerDeletion } from '../managed-runners/managed-runner-delete';
 import type { PrismaService } from '../prisma/prisma.service';
 import { repointWorkspace } from '../workspaces/workspace-machine';
-import { type AuditActor, NO_ONE, recordForTeam } from '../accounts/team-audit';
+import { answersForRunner, type AuditActor, recordForTeam } from '../accounts/team-audit';
 import { recordTakenBack } from './added-runners.service';
 
 const logger = new Logger('RunnerDeletion');
 
-/** Release N: do not let the legacy runner FK cascade into GitHub workspaces. */
+/**
+ * Release N: do not let the legacy runner FK cascade into GitHub workspaces. Without `by` the runner removes itself.
+ */
 export async function deleteRunnerWithWorkspaces(
-  prisma: PrismaService, id: string, ownerId?: string, by: string | AuditActor = ownerId ?? NO_ONE,
+  prisma: PrismaService, id: string, ownerId?: string, by: string | AuditActor | undefined = ownerId,
 ): Promise<void> {
   // The serializable snapshot prevents a concurrent FK reference from slipping into the legacy CASCADE.
   await withTransactionRetry(prisma, async (tx) => {
@@ -45,8 +47,11 @@ export async function deleteRunnerWithWorkspaces(
     for (const workspaceId of githubIds) await repointWorkspace(tx, workspaceId);
     const gone = await tx.runner.findUnique({ where: { id }, select: { ownerId: true, name: true, displayName: true } });
     // Its own person's going from the teams it was added to, and the team's own where it was one of those.
-    if (added.length > 0) await recordTakenBack(tx, typeof by === 'string' ? by : by.actorId, added.map((row) => ({ ...row, runnerId: id })));
-    await recordForTeam(tx, gone?.ownerId, by, 'team.runner_removed', { runnerId: id, name: gone?.displayName || gone?.name });
+    if (added.length > 0) await recordTakenBack(tx, typeof by === 'string' ? by : by?.actorId ?? null, added.map((row) => ({ ...row, runnerId: id })), !by);
+    if (gone) {
+      const name = gone.displayName || gone.name;
+      await recordForTeam(tx, gone.ownerId, by ?? (() => answersForRunner(tx, { id, ownerId: gone.ownerId, name })), 'team.runner_removed', { runnerId: id, name });
+    }
     await tx.runner.delete({ where: { id } });
   }, loggedRetry(logger, 'runner.deleteWithWorkspaces', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } }));
 }

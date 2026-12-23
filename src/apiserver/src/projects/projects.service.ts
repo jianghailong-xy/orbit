@@ -17,6 +17,7 @@ import {
   ProjectIdentitySource,
   ProjectRole,
   ProjectStatus,
+  type Runner,
   TaskStatus,
   type WorkVisibility,
 } from '@prisma/client';
@@ -282,7 +283,7 @@ import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
   normaliseTaskCriterionOverrideReason,
 } from '../tasks/task-criterion-shape-advice';
-import { NO_ONE, recordForTeam } from '../accounts/team-audit';
+import { personBehindAgent, recordForTeam } from '../accounts/team-audit';
 
 /**
  * "This project's coordinator belongs in a workspace that will not have it."
@@ -4071,6 +4072,8 @@ export class ProjectsService {
     actingSessionId?: string,
     credential?: AuthCredential,
     actorId = ownerId,
+    /** The runner an agent's call came from, which names no `actorId`: a team's audit log names the person behind it. */
+    runner?: Runner,
   ) {
     const current = await this.prisma.project.findFirst({
       where: { id, ownerId },
@@ -4189,8 +4192,7 @@ export class ProjectsService {
             projectId: id,
             settings: dto.integration,
           });
-          // The runner's door names nobody (runner-projects.controller.ts), whose account a team's is.
-          await recordForTeam(tx, ownerId, actorId === ownerId ? NO_ONE : actorId, 'team.landing_rules_changed', { projectId: id });
+          await recordForTeam(tx, ownerId, runner ? () => personBehindAgent(tx, runner, actingSessionId) : actorId, 'team.landing_rules_changed', { projectId: id });
         }
 
         // Definitions change under the already-held project lock. Nothing derives from them any

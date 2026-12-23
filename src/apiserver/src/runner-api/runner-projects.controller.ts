@@ -527,7 +527,7 @@ export class RunnerProjectsController {
     @Body() dto: UpdateProjectDto,
   ) {
     RunnerProjectsController.refuseGovernance(dto);
-    return this.projects.update(runner.ownerId, id, dto, sessionId);
+    return this.projects.update(runner.ownerId, id, dto, sessionId, undefined, undefined, runner);
   }
 
   /**

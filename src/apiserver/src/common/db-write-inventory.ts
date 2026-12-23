@@ -4707,6 +4707,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary once the retries are spent; nothing was written, and the person sends it again.',
   },
   {
+    at: 'runners/runners.service.ts#changingEngine',
+    shape: 'TX_RETRIED',
+    locks: "In a team, the one runner UPDATE of the method that called it (startLogin, removeAccount, removeDefault, restoreDefault, signOutDefault, setDefaultAccount, renameAccount, pauseAccount, startInstall), by key as its own statement entry says. Then reads of the `account` and `runner` rows and one `activity` INSERT (accounts/team-audit.ts#recordForTeam). In a person's own account that UPDATE runs alone, with no transaction.",
+    identity: 'The runner, the engine and the account asked about.',
+    isolation: '',
+    attempts: 4,
+    replay: 'An aborted attempt wrote neither the change nor its audit row, so a re-run writes each once.',
+    effects: 'None inside; the runner is woken after the commit.',
+    answer: 'Typed 503 from the global boundary once the retries are spent; nothing was written, and the person sends it again.',
+  },
+  {
     at: 'runners/runners.service.ts#rotateToken',
     shape: 'TX_RETRIED',
     locks: 'One runner UPDATE by key, of its token_hash. Then, in a team, a read of its `account` row and one `activity` INSERT (accounts/team-audit.ts#recordForTeam).',

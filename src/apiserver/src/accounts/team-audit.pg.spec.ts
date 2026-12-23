@@ -72,7 +72,7 @@ test("a team's audit log: one entry for each change, by the person who made it, 
   };
   let last = (await log(owner)).entries[0].id;
   /** What `doing` adds to the log: one entry for each `[category, text]`, oldest first, all by `who`. */
-  const adds = async <T>(who: CensusAccount | null, doing: () => Promise<T>, ...expected: Array<readonly [TeamAuditCategory, RegExp]>): Promise<T> => {
+  const adds = async <T>(who: CensusAccount, doing: () => Promise<T>, ...expected: Array<readonly [TeamAuditCategory, RegExp]>): Promise<T> => {
     const from = Date.now();
     const answer = await doing();
     const { entries } = await log(owner);
@@ -83,7 +83,7 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     for (const [i, [category, text]] of expected.entries()) {
       assert.equal(added[i].category, category, said);
       assert.match(added[i].text, text);
-      assert.equal(added[i].actor.id && toUuid(added[i].actor.id!), who?.userId ?? null, `by whom:\n${said}`);
+      assert.equal(added[i].actor.id && toUuid(added[i].actor.id!), who.userId, `by whom:\n${said}`);
       assert.ok(Math.abs(new Date(added[i].at).getTime() - from) < 60_000, 'when');
     }
     return answer;
@@ -135,9 +135,18 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     await adds(admin, done(admin, 'DELETE', `/runners/${tug.json.runnerId}`), ['RUNNERS', /^deleted the runner “Tug”$/]);
     const started = ok(await call(server!, 'POST', '/api/runner/device/start', undefined, { name: 'barge', hostname: 'barge' }), 'asking').json;
     await adds(admin, done(admin, 'POST', `/runners/device/${started.userCode}/approve`), ['RUNNERS', /^registered the runner “barge”$/]);
-    // A machine that takes itself out says so with its own token, which is nobody's.
+    // A machine that removes itself does it with its own token, which is no person's: whoever registered it answers for it.
+    const leaves = (token: string) => async () => ok(await call(server!, 'POST', '/api/runner/deregister', token, undefined, { [RUNNER_CALLER_HEADER]: 'cli' }), 'leaving');
+    const more = await adds(admin, done(admin, 'POST', '/runners/enrollment-tokens', { label: 'pier' }), ['RUNNERS', /^made an enrollment token called “pier”/]);
+    const punt = await adds(admin, async () => ok(await call(server!, 'POST', '/api/runner/register', undefined, { enrollmentToken: more.json.token, name: 'punt', hostname: 'punt' }), 'registering'), ['RUNNERS', /^registered the runner “punt”$/]);
+    await adds(admin, leaves(punt.json.runnerToken), ['RUNNERS', /^answers for the runner “punt”, which removed itself with its own token$/]);
+    // One registered before the log is the team's first owner's.
     const skiff = await runner(teamId, 'skiff');
-    await adds(null, async () => ok(await call(server!, 'POST', '/api/runner/deregister', runnerTokenOf(skiff, RUN), undefined, { [RUNNER_CALLER_HEADER]: 'cli' }), 'leaving'), ['RUNNERS', /^deleted the runner “skiff”$/]);
+    await adds(owner, leaves(runnerTokenOf(skiff, RUN)), ['RUNNERS', /^answers for the runner “skiff”, which removed itself with its own token$/]);
+    // A member's own, which its team loses with it, is the member's.
+    const raft = await runner(member.userId, 'raft');
+    await adds(member, done(home(member), 'PUT', `/runners/${raft}/teams/${teamId}`, { opened: true }), ['RUNNERS', /^added their own runner “raft”, open to the whole team$/]);
+    await adds(member, leaves(runnerTokenOf(raft, RUN)), ['RUNNERS', /^answers for the runner “raft”, which removed itself with its own token$/]);
 
     // A member's own, by the member.
     const own = await runner(member.userId, 'dinghy');
@@ -146,6 +155,35 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     await adds(member, teams({ opened: true }), ['RUNNERS', /^opened their own runner “dinghy” to the whole team$/]);
     await adds(member, teams({ opened: false }), ['RUNNERS', /^closed their own runner “dinghy” to the rest of the team$/]);
     await adds(member, teams(), ['RUNNERS', /^took the runner “dinghy” of Tenant mel out of the team$/]);
+  });
+
+  await t.test('the engines of a runner, and the accounts signed in to them', async () => {
+    const account = (id: string) => ({ id, name: `${PRIVATE}@example.invalid`, auth: 'yes', home: `/root/${id}` });
+    await db.runner.update({
+      where: { id: runnerId },
+      data: {
+        status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() + 3_600_000), capabilitiesReportedAt: new Date(),
+        capabilities: ['claude-default-sign-out/v1', 'claude-account-remove/v1', 'claude-account-swap/v1', 'claude-account-move/v1'],
+        engines: [{ engine: 'claude', installed: true, auth: 'yes', accounts: [account('default'), account('5ba4e000')] }],
+      },
+    });
+    const accounts = `/runners/${runnerId}/accounts/claude`;
+    const steps: Array<readonly [CensusAccount, string, string, object | undefined, RegExp]> = [
+      [admin, 'POST', `/runners/${runnerId}/login`, { engine: 'claude' }, /^started signing in to Claude Code on the runner “crane”$/],
+      [owner, 'POST', `${accounts}/default/sign-out`, {}, /^asked for the default Claude Code account to be signed out on the runner “crane”$/],
+      [admin, 'PATCH', `${accounts}/5ba4e000`, { name: `${PRIVATE} renamed` }, /^renamed a Claude Code account on the runner “crane”$/],
+      [owner, 'POST', `${accounts}/5ba4e000/pause`, { durationMinutes: 60 }, /^paused a Claude Code account on the runner “crane”$/],
+      [owner, 'POST', `${accounts}/5ba4e000/pause`, { durationMinutes: null }, /^resumed a Claude Code account on the runner “crane”$/],
+      [admin, 'POST', `${accounts}/5ba4e000/set-default`, undefined, /^asked for another Claude Code account to be made the default on the runner “crane”$/],
+      [admin, 'DELETE', `${accounts}/5ba4e000`, undefined, /^asked for a Claude Code account to be removed from the runner “crane”$/],
+      [admin, 'DELETE', `${accounts}/default`, undefined, /^took the default Claude Code account out of use on the runner “crane”$/],
+      [admin, 'POST', `${accounts}/default/restore`, undefined, /^put the default Claude Code account back in use on the runner “crane”$/],
+      [owner, 'POST', `/runners/${runnerId}/install`, { engine: 'codex' }, /^asked for Codex to be installed on the runner “crane”$/],
+    ];
+    for (const [who, method, path, body, text] of steps) await adds(who, done(who, method, path, body), ['RUNNERS', text]);
+    // A member may do none of it.
+    for (const [, method, path, body] of steps) assert.equal((await api(member, method, `/api${path}`, body)).status, 403, `${method} ${path}`);
+    await adds(member, async () => undefined);
   });
 
   await t.test('providers and pools', async () => {
@@ -211,6 +249,25 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     await adds(admin, done(admin, 'PATCH', `/workspaces/${workspaceId}`, { landingMode: 'PULL_REQUEST' }), ['LANDING', /^changed the landing rules of the agent “Quay”$/]);
     // The rest of an agent's settings are not landing rules.
     await adds(admin, done(admin, 'PATCH', `/workspaces/${workspaceId}`, { description: 'by the water', landingMode: 'PULL_REQUEST' }));
+  });
+
+  await t.test("what an agent changes is its person's, and what a runner does on its own whoever registered it answers for", async () => {
+    // Landing settings are refused to an agent in a conversation, and taken from the machine's own terminal.
+    const shared = idOf(await api(member, 'POST', '/api/projects', {
+      title: 'Harbor wall', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }],
+    }), 'a project');
+    ok(await api(member, 'PATCH', `/api/account/work/project/${shared}/visibility`, { visibility: 'TEAM' }), 'shared');
+    const lands = (headers: Record<string, string>) =>
+      call(server!, 'PATCH', `/api/runner/projects/${shared}`, runnerTokenOf(runnerId, RUN), { integration: { exceptionEscalationSeconds: 7200 } }, headers);
+    await adds(member, async () => assert.equal((await lands({ 'x-orbit-session-id': asking })).status, 403));
+    await adds(owner, async () => ok(await lands({}), 'landing rules'), ['LANDING', /^answers for the runner “crane”, which changed the landing rules of the project “Harbor wall” with its own token$/]);
+    await adds(owner, async () => ok(await call(server!, 'POST', '/api/runner/providers', runnerTokenOf(runnerId, RUN), {
+      label: 'Headless', baseUrl: 'https://api.anthropic.com', runtime: 'claude', apiKey: `sk-${VALUE}`, models: [{ value: 'm', label: 'M' }],
+    }), 'a provider'), ['PROVIDERS', /^answers for the runner “crane”, which added the provider “Headless” with its own token$/]);
+    await db.session.update({ where: { id: asking }, data: { runtimeSessionId: randomUUID(), startedAt: new Date(), runClaimedAt: new Date() } });
+    const token = ok(await call(server!, 'POST', `/api/runner/sessions/${asking}/orchestration-credential`, runnerTokenOf(runnerId, RUN), undefined, { [RUNNER_CALLER_HEADER]: 'mcp' }), 'a credential').json.orchestrationToken as string;
+    await adds(member, async () => ok(await call(server!, 'POST', `/api/runner/runners/${runnerId}/engine-install`, runnerTokenOf(runnerId, RUN), { engine: 'codex', mode: 'install' },
+      { 'x-orbit-session-id': asking, 'x-orbit-session-token': token }), 'an install'), ['RUNNERS', /^asked for Codex to be installed on the runner “crane”$/]);
   });
 
   await t.test('handovers, and work moved in and out', async () => {
@@ -282,6 +339,7 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     assert.equal(all.at(-1)!.text, 'created the team');
     const rows = await db.activity.count({ where: { type: { startsWith: 'team.' }, payload: { path: ['accountId'], equals: teamId } } });
     assert.ok(rows >= all.length);
+    assert.deepEqual(all.filter((entry) => !entry.actor.id), [], 'every entry of this run names a person');
   });
 
   await t.test("it holds no secret's value and nothing of private work", async () => {

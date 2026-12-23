@@ -188,15 +188,18 @@ export async function takeRunnersBack(
   return { runners, ended };
 }
 
-/** One row for each team a member's own runner went from. */
-export async function recordTakenBack(tx: Tx, actorId: string | null, rows: Array<{ runnerId: string; accountId: string; personId: string }>) {
+/** One row for each team a member's own runner went from. A runner that removed itself is its person's to answer for. */
+export async function recordTakenBack(tx: Tx, actorId: string | null, rows: Array<{ runnerId: string; accountId: string; personId: string }>, byItself = false) {
   const runners = await tx.runner.findMany({
     where: { id: { in: rows.map((row) => row.runnerId) } }, select: { id: true, name: true, displayName: true },
   });
   const names = new Map(runners.map((runner) => [runner.id, runner.displayName || runner.name]));
-  for (const row of rows) await record(tx, actorId, 'team.runner_taken_back', { ...row, name: names.get(row.runnerId) ?? null });
+  for (const row of rows) {
+    const name = names.get(row.runnerId) ?? null;
+    await record(tx, byItself ? row.personId : actorId, 'team.runner_taken_back', { ...row, name, ...(byItself ? { machine: name } : {}) });
+  }
 }
 
 function record(tx: Tx, actorId: string | null, type: string, payload: Prisma.InputJsonObject) {
-  return tx.activity.create({ data: { actorId, type, payload, credentialKind: actorId === null ? null : 'LOGIN' } });
+  return tx.activity.create({ data: { actorId, type, payload, credentialKind: actorId === null || payload.machine ? null : 'LOGIN' } });
 }
