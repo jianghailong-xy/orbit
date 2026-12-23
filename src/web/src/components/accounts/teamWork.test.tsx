@@ -356,6 +356,14 @@ describe("the row of somebody else's conversation that asks", () => {
     expect(text()).toContain('mine to answer');
   });
 
+  it('names nobody until it knows who', async () => {
+    vi.mocked(api).mockImplementation((async (path: string) =>
+      path === '/account/members' ? { members: PEOPLE, invites: [] } : new Promise(() => undefined)) as never);
+    await drawIn(acme(), [OWN, acme()], <Row />);
+    expect(text()).toContain('Waiting for an answer');
+    expect(text()).not.toContain('Mei');
+  });
+
   it('asks the server nothing where nothing waits', async () => {
     served([], []);
     await drawIn(acme(), [OWN, acme()], <Row asks={false} />);

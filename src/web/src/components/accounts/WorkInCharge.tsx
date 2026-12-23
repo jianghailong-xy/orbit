@@ -162,11 +162,13 @@ export function useWaitingOn(): string {
 export function useRowWaitsOn(session: { id: string; responsibleId?: string | null }, asks: boolean): string | null {
   const { nameOf } = useTeamPeople();
   const of = (id: string | null | undefined) => !!id && sameResourceId(id, session.id);
-  const mine = useQuery({ ...ownerRequestsQuery('open'), enabled: asks }).data?.requests ?? [];
-  const team = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: asks }).data?.requests ?? [];
-  const approvals = useQuery({ ...waitingApprovalsQuery(), enabled: asks }).data ?? [];
-  const requests = [...mine, ...team].filter((one) => of(one.askedBySessionId));
-  if (approvals.some((one) => of(one.sessionId)) || requests.some((one) => one.decider?.you)) return null;
+  const mine = useQuery({ ...ownerRequestsQuery('open'), enabled: asks });
+  const team = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: asks });
+  const approvals = useQuery({ ...waitingApprovalsQuery(), enabled: asks });
+  const requests = [...(mine.data?.requests ?? []), ...(team.data?.requests ?? [])].filter((one) => of(one.askedBySessionId));
+  if (approvals.data?.some((one) => of(one.sessionId)) || requests.some((one) => one.decider?.you)) return null;
+  // Whose it is is not known yet: no name, rather than a wrong one.
+  if (mine.isPending || team.isPending || approvals.isPending) return 'Waiting for an answer';
   const decider = requests.find((one) => one.decider)?.decider;
   return decider?.admins ? 'Waiting on an admin' : `Waiting on ${nameOf(decider?.userId ?? session.responsibleId) ?? 'another member'}`;
 }
