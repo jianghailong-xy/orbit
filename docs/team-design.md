@@ -249,16 +249,20 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   is the one place every door that sends work to a machine asks):
   - **What it takes.** Not added: none of the team's work. Added: a session its person asked for, while they also answer
     for it and no message of somebody else's waits in it. Opened: any member's. Work that nobody asked for, such as the
-    wiki's own upkeep, goes to it only once it is open. The same rule holds for a session's later turns, its merges, its
-    commits and its files, so a session that is handed over, or that another member writes in, waits there and says why.
+    wiki's own upkeep, goes to it only once it is open. The same rule holds for a session's later turns, its restart, its
+    merges and commits, its files and the keys entered for it, so a session that is handed over, or that another member
+    writes in, waits there and says why.
   - **Who decides.** Only its person, for each team on its own, whatever account they act in:
     `GET /runners/:id/teams`, `PUT /runners/:id/teams/:teamId` with `{ opened }`, and `DELETE` of the same. No ADMIN,
     agent or access token does it for them. Adding and opening need MEMBER; closing and taking back need no role. Each
     is an Activity row. The team reads which runners were added at `GET /runners/added`.
   - **Taking it back**, by the button, or because its person leaves the team, is removed or closes their account: no new
-    team work starts there. A turn that is running finishes, with its Orbit tools while its person is still a member. A
-    merge or commit the runner had not picked up ends and says so, the team's secrets on the machine are revoked, and
-    its places in the team's agents go. A session keeps the runner its files are on and waits there with the reason.
+    team work starts there, and its places in the team's agents go. Closing it to the others does the same to their work,
+    and it keeps its places. What is running there finishes: the runner is still given what that session needs, Orbit's
+    tools among it, until its turn, SubAgent or workflow is over, and only while its person is in the team. What was asked
+    for and not picked up is not done there: a merge or a commit ends and says so, and a look into the folder times out.
+    The keys entered for those sessions are revoked. A session keeps the runner its files are on and waits there with the
+    reason.
   - **Which agents use it.** Its person puts it into a team agent as one more machine, changes that and takes it out
     (`/workspaces/:id/machines`). An ADMIN does the same with one that is open, and may take out any. The agent itself is
     made on one of the team's own runners. This needs several machines per agent to be switched on
