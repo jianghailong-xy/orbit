@@ -145,6 +145,11 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
   const processed = (app: App, msgId: string) => until(`${msgId} processed`, async () => {
     const rows = await inbox(app, msgId);
     return rows.length === 1 && rows[0].processedAt ? rows[0] : null;
+  }).catch(async (error: Error) => {
+    // What the row and the apiservers said by then, so a failure here says why the message was not processed.
+    const rows = await inbox(app, msgId);
+    const state = rows.map((r) => ({ attempts: r.attempts, error: r.error, leaseUntil: r.leaseUntil, processedAt: r.processedAt, receivedBy: r.receivedBy }));
+    throw new Error(`${error.message}: ${JSON.stringify(state)}\n${logs().split('\n').filter((l) => /dingtalk|Dingtalk|DingTalk/.test(l)).slice(-40).join('\n')}`);
   });
   const routed = (app: App, msgId: string, as: string) =>
     count(logs(), `dingtalk message ${msgId} of app ${app.clientId} routed as ${as} for account ${app.ownerId}`);
@@ -260,6 +265,12 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     before.server.child.kill('SIGKILL');
     await sql.query('ROLLBACK');
     assert.equal(await lost, 'no answer', 'it died before it acknowledged');
+    // The killed leader's own worker may have claimed the row before it blocked on the app's row: attempts 1 and a lease of a
+    // minute (not scaled). The lease runs out here, as it would in a minute, and a survivor then takes the row.
+    await db.dingTalkInboundEvent.updateMany({
+      where: { appId: a.id, msgId: 'takeover', processedAt: null },
+      data: { leaseUntil: new Date(Date.now() - 1_000) },
+    });
     // And one it had claimed and not processed: its lease has run out.
     await db.dingTalkInboundEvent.create({
       data: {
