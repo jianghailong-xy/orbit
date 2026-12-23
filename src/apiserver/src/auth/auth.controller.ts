@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Optional, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Optional, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { MANAGED_RUNNER_CONTRACT_VERSION, type ServerCapabilities } from '@orbit/shared';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
@@ -10,6 +10,7 @@ import { AuthService } from './auth.service';
 import { BootstrapDto, ChangePasswordDto, LoginDto, RefreshDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
+import { signInHost, wechatConfig } from './sign-in-host';
 import { SignInProvidersService } from './sign-in-providers.service';
 
 @PatForbidden('AUTH')
@@ -31,11 +32,23 @@ export class AuthController {
     return this.auth.login(dto.email, dto.password, visitorAddress(req));
   }
 
-  /** Public: the ways this deployment signs people in, so a login page offers Google only when it
-   *  is on (docs/google-sign-in-design.md §6). */
+  /** Public provider discovery for this site's login and profile pages. */
   @Get('methods')
-  methods() {
-    return this.signIn.methods();
+  @Header('Cache-Control', 'no-store')
+  async methods(@Req() req: Request) {
+    const host = signInHost(req);
+    if (host === 'self') return this.signIn.methods();
+
+    const wechat = wechatConfig();
+    const providers = host === 'io'
+      ? await this.signIn.methods()
+      : { password: true, google: false, googleSignup: false, apple: false, appleWeb: false, appleSignup: false };
+    return {
+      ...providers,
+      wechat: host === 'work' && !!wechat,
+      wechatSignup: host === 'work' && !!wechat?.signup,
+      wechatLink: (host === 'io' || host === 'work') && !!wechat,
+    };
   }
 
   /** Public: whether the system still has zero users, so the web can funnel to /setup. */

@@ -17,6 +17,7 @@ export interface AuthMethods {
   password: true;
   google: boolean;
   googleSignup: boolean;
+  wechatLink?: boolean;
 }
 
 export const authMethodsQuery = () =>

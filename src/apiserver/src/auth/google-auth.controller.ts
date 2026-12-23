@@ -6,6 +6,7 @@ import { GoogleExchangeDto, GoogleLinkDto } from './dto';
 import { type GoogleCallbackOutcome, type GoogleIntent, GoogleLoginService, isGoogleClientState } from './google-login.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
+import { GoogleAppleHostGuard } from './sign-in-host';
 import { googleRedirectUri } from './sign-in-providers.service';
 
 /** Which client started a Google sign-in, and so where its answer is sent (§4.2). */
@@ -73,6 +74,7 @@ function returnTo(outcome: GoogleCallbackOutcome): string {
  * while Google sign-in is off, as the sign-in routes are.
  */
 @PatForbidden('AUTH')
+@UseGuards(GoogleAppleHostGuard)
 @Controller('auth/google')
 export class GoogleAuthController {
   constructor(private readonly flows: GoogleLoginService) {}

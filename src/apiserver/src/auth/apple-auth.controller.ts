@@ -1,10 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Post, Query, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { visitorAddress } from '../shared/public-surface.guard';
 import { AppleLoginService } from './apple-login.service';
 import { appleRedirectUri } from './apple-sign-in';
 import { AppleExchangeDto, AppleSignInDto } from './dto';
 import { PatForbidden } from './pat-scope.decorator';
+import { GoogleAppleHostGuard } from './sign-in-host';
 
 /** Where a web Sign in with Apple that failed sends the browser: fixed relative path on this site. */
 export function appleFailureRedirect(code: string): string {
@@ -48,6 +49,7 @@ function bindingsOf(header: string | undefined): string[] {
  *    OAuth/OIDC flow with two-layer PKCE, binding cookie and one-time ticket, mirroring Google sign-in.
  */
 @PatForbidden('AUTH')
+@UseGuards(GoogleAppleHostGuard)
 @Controller('auth/apple')
 export class AppleAuthController {
   constructor(private readonly apple: AppleLoginService) {}

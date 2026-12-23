@@ -13,6 +13,8 @@ export interface SignInMethods {
   password: boolean;
   google: boolean;
   googleSignup: boolean;
+  wechat?: boolean;
+  wechatSignup?: boolean;
   apple?: boolean;
   appleWeb?: boolean;
   appleSignup?: boolean;

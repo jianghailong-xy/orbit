@@ -20,11 +20,13 @@ import { PatDeviceLoginController } from './pat-device-login.controller';
 import { PatDeviceLoginService } from './pat-device-login.service';
 import { PatRefusalInterceptor, PatRequestAudit } from './pat-request-audit';
 import { PatService } from './pat.service';
+import { SignInHostModule } from './sign-in-host';
 import { SignInProvidersService } from './sign-in-providers.service';
 
 @Global()
 @Module({
   imports: [
+    SignInHostModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
