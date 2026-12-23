@@ -368,7 +368,8 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
    有一个文件下载不了就整条不受理，并回原因（缺 `im:message:readonly` 权限时会说明要加哪个权限）。
    表情包、卡片、合并转发机器人读不到内容，回 `This kind of message isn't supported. Send text, images, files, audio or video.`
 
-一个会话可能有几条消息链（从私聊开的那条，加上主人回复过的提醒卡）。回传（§7.5）发到最近一次有人发言的那条。
+一个会话可能有几条消息链（从私聊开的那条、主人回复过的提醒卡，以及在机器人自己的回执或回答上开的话题：每条这样的消息
+发出时都在 `feishu_thread` 登记一行，见 `feishu/feishu-bot-message.ts`，回答以 `reply_in_thread` 发回该话题）。回传（§7.5）发到最近一次有人发言的那条。
 
 落地（F2-3，`feishu/feishu-direct.service.ts`，迁移 0499）：
 

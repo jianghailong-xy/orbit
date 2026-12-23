@@ -118,7 +118,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn'],
-    scope: 'root_id / parent_id: a feishu_thread or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
+    scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
   },
   {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],

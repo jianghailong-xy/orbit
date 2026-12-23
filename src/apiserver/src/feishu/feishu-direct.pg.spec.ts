@@ -269,7 +269,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     await again(started!.eventId);
     await until('the receipt sent again', () => fake.requestsTo(`/open-apis/im/v1/messages/${started!.messageId}/reply`).length > before.replies);
     assert.equal((await sessionsIn(main.id)).length, 1, 'still one session');
-    assert.equal(await db.feishuThread.count({ where: { appId: X.appId } }), 1, 'still one chain');
+    assert.equal(await db.feishuThread.count({ where: { appId: X.appId } }), 2, 'still one chain, and the receipt in it');
     assert.equal((await feishuActivity()).length, before.activity, 'no second activity');
     const [first, repeat] = fake.requestsTo(`/open-apis/im/v1/messages/${started!.messageId}/reply`);
     assert.equal((repeat!.body as { uuid: string }).uuid, (first!.body as { uuid: string }).uuid, 'the receipt carries the same uuid, so Feishu delivers it once');
