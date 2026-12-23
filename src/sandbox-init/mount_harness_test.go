@@ -65,14 +65,15 @@ func (s *testMountSystem) direct(string) (int, error)           { return s.d.ope
 
 type testPeer struct {
 	net.Conn
-	mu       sync.Mutex
-	events   chan *mountMessage
-	controls chan map[string]any
-	autoPong atomic.Bool
-	pings    atomic.Uint64
-	stopped  chan struct{}
-	exit     chan int
-	direct   bool // the direct path's framing: whole length-prefixed messages, no supervisor frames
+	mu         sync.Mutex
+	events     chan *mountMessage
+	controls   chan map[string]any
+	autoPong   atomic.Bool
+	autoStatfs atomic.Bool
+	pings      atomic.Uint64
+	stopped    chan struct{}
+	exit       chan int
+	direct     bool // the direct path's framing: whole length-prefixed messages, no supervisor frames
 }
 
 func newTestPeer(s *testMountSystem, op string, ro bool) *testPeer {
@@ -130,7 +131,7 @@ func (p *testPeer) read() {
 	}
 }
 
-// deliver answers a PING (when autoPong) or queues the message; false once the peer cannot write.
+// deliver answers enabled automatic requests or queues the message.
 func (p *testPeer) deliver(m *mountMessage) bool {
 	if m.Type == msgTypePing {
 		p.pings.Add(1)
@@ -138,6 +139,11 @@ func (p *testPeer) deliver(m *mountMessage) bool {
 			return p.write(&mountMessage{Type: msgTypePong, Body: m.Body}) == nil
 		}
 		return true
+	}
+	if m.Type == msgTypeRequest && m.Op == opStatfs && p.autoStatfs.Load() {
+		return p.write(&mountMessage{Type: msgTypeReply, Op: m.Op, ID: m.ID, Body: &replyBody{
+			Statfs: &statfsBody{Blocks: 1 << 22, Bfree: 1 << 21, Files: 1 << 20, Ffree: 1 << 20, Namelen: 255},
+		}}) == nil
 	}
 	p.events <- m
 	return true
@@ -421,6 +427,7 @@ func setBody(mask uint32, size, fh uint64) []byte {
 func (r *mountRig) reattach(t *testing.T, epoch uint64) *mountMessage {
 	t.Helper()
 	p := newTestPeer(r.s, "mount-attach", false)
+	p.autoStatfs.Store(r.autoStatfs.Load())
 	t.Cleanup(func() { p.Close() })
 	// What ctl mount says in `mounted`, a reattach says in `attached`: a mount whose first relay was lost
 	// before `mounted` learns the daemon's features from it.

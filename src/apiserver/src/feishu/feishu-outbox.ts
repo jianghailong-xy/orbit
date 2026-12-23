@@ -4,6 +4,7 @@ import { orbitUrl } from '../push/feishu-transport';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { renderSessionReply } from './cards/feishu-reply-cards';
 import { FeishuAppService } from './feishu-app.service';
+import { feishuBotMessageChainId, registerBotMessage } from './feishu-bot-message';
 import { feishuDerivedUuid } from './feishu-direct.service';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from './feishu-outbound';
 import { credentialsOf } from './feishu-owner.service';
@@ -48,7 +49,7 @@ interface ClaimedRow {
  * The outbox's worker (docs/feishu-bot-design.md §7.5, `feishu_outbox`, migration 0501): on every replica, claims due
  * rows — PENDING, or FAILED with its wait over — with FOR UPDATE SKIP LOCKED, `due_at` moved on as the claim's lease and
  * the attempt counted, and replies to the chain's root message with the session's words: in its thread in a group (a
- * chat with a feishu_chat_route), with Open in Orbit in the owner's direct chat, and as the words alone in the direct
+ * chat with a feishu_chat_route) or when the root is the bot's own message (feishu-bot-message.ts), with Open in Orbit in the owner's direct chat, and as the words alone in the direct
  * chat of someone else who opened the chain while the bot was open (§14.2). A row waits while an earlier row of its session
  * has still to go, so a session's replies arrive in order. Sent in either detail mode (§6.4): the conversation is the
  * owner's own, held in Feishu already.
@@ -150,18 +151,24 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
       // A chain someone other than the owner opened while the bot was open (§14.2, O3) is read by them: the words alone,
       // with no Orbit link whatever Show Orbit in Feishu says (§15.1), as in a group, but as a reply in the direct chat
       // rather than in a topic.
-      const open = !group && (await this.prisma.feishuThread.count({
-        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId, rootMessageId: row.rootMessageId, openAccessOpenId: { not: null } },
-      })) > 0;
+      const chain = group ? null : await this.prisma.feishuThread.findFirst({
+        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId, rootMessageId: row.rootMessageId },
+        select: { id: true, openAccessOpenId: true },
+      });
+      const open = chain != null && chain.openAccessOpenId !== null;
+      // A chain whose root is the bot's own message is a thread someone started on it: the answer belongs in it.
+      const inThread = group || chain?.id === feishuBotMessageChainId(row.appId, row.chatId, row.rootMessageId);
       // The owner's direct chat carries Open in Orbit, or with Show Orbit in Feishu off the words alone (§15.2).
       const owners = !group && !open;
       const linked = owners && app.showOrbit;
       const body = renderSessionReply(row.text, linked ? orbitUrl({ sessionId: row.sessionId }) : null, owners && !app.showOrbit);
       const result = await this.outbound.reply(credentials, row.rootMessageId, body, {
-        replyInThread: group,
+        replyInThread: inThread,
         uuid: feishuDedupeUuid('session-reply', row.appId, row.id),
       });
       if (result.ok) {
+        // Before the row is settled: if this fails the row is tried again, and Feishu names the same message for its uuid.
+        if (!group && result.messageId) await registerBotMessage(this.prisma, row, result.messageId);
         await this.settle(row, 'SENT', { messageId: result.messageId });
         await this.rearm(row.appId);
         this.logger.log(`feishu app ${row.appId}: a reply of session ${row.sessionId} went back to its chain`);
