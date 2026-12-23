@@ -122,7 +122,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
 
         XCTAssertEqual(AccountSandboxes.billName(running), "Run the apiserver pg specs for the canary fix")
-        XCTAssertEqual(AccountSandboxes.imageLine(running), "orbit-sandbox @eeeeeeeeeeee")
+        XCTAssertEqual(AccountSandboxes.machineLabel(running), "Linux · orbit-sandbox")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(running), "1.2 GB of 20 GB")
         XCTAssertEqual(AccountSandboxes.stateLine(cancelled), "Cancelled: stopped by an agent")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(cancelled), "10 GB disk")
@@ -370,7 +370,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let androidCap = try JSONDecoder().decode(AndroidCapture.self, from: androidData)
         let androidRow = try XCTUnwrap(androidCap.running.account.items.first)
         XCTAssertTrue(androidRow.isAndroid)
-        XCTAssertEqual(AccountSandboxes.androidLabel(androidRow), "Android · api36-phone")
+        XCTAssertEqual(AccountSandboxes.machineLabel(androidRow), "Android · api36-phone")
         XCTAssertNil(AccountSandboxes.accountDiskLine(androidRow))
         XCTAssertEqual(AccountSandboxes.sandboxSizeLine(androidRow), "2 cores · 8 GB")
         XCTAssertEqual(AccountSandboxes.stopDescription(for: androidRow),
@@ -382,6 +382,20 @@ final class SandboxesSettingsTests: XCTestCase {
 
         let purgedAndroid = try XCTUnwrap(androidCap.purged.account.items.first)
         XCTAssertTrue(AccountSandboxes.stateLine(purgedAndroid).contains("Device discarded"))
+    }
+
+    /// The types on offer, their words the web's; a kind this build does not know has no name rather than Linux's.
+    func testTypesOfSandboxReadAsWeb() throws {
+        let web = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/sandboxRows.ts"), encoding: .utf8)
+        for os in SandboxOS.allCases {
+            XCTAssertTrue(web.contains("\(os.rawValue): { name: '\(os.title)', use: '\(os.use)' }"), os.rawValue)
+        }
+        let usage = try JSONDecoder().decode(SandboxUsage.self, from: Data(
+            #"{"asOf":"2026-12-22T00:00:00Z","months":[],"sandboxes":[],"kinds":["LINUX","WINDOWS"]}"#.utf8))
+        XCTAssertEqual(usage.kinds, ["LINUX", "WINDOWS"])
+        XCTAssertNil(try capture().emptyUsage.kinds, "an older apiserver does not say")
+        XCTAssertEqual(SandboxOS(kind: nil), .linux)
+        XCTAssertNil(SandboxOS(kind: "PLAN9"))
     }
 
     /// Windows sandboxes in Settings as a real apiserver answered them (sandboxWindowsPayloads.json), read as the web's

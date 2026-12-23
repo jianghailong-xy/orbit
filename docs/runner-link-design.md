@@ -1031,6 +1031,7 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 - **"已持有"怎么判。** `runner_lost_at` 非空、会话被持有、空闲（没有排队或在跑的 turn）、租约仍在占位所有者手里，四个一起成立（`isHeldForLostRunner` / `heldForLostRunnerSql`）。所以不管哪条路让它继续往下走——排了新 turn、runner 接走了租约、被释放——都自动不再算，不需要每条路都去清这一列。`runner_lost_at` 只被复活清空；被替代释放的那一行留着它，说明它为什么被释放（第 5 步的"已释放"信号可以读它）。部分索引 `session_runner_lost_held_idx` 只含被持有且有这一列的行，调度器每分钟读一次。
 - **旧 runner 的 spool。** 会话被持有期间（不论重试还挂着还是已放弃）都算"会再打开"，spool 留着，等同一台 runner 领取。替代运行释放它之后就不会再被复活：拒绝变成最终的，runner 丢掉这份 spool，旧会话断网期间的事件不入库；改动留在旧 worktree 里（第 5 步：收到"已释放"时先提交 WIP）。
 - **不变的。** 托管 runner 上的会话、runner 自己签退的会话、被归档或进了回收站的会话，照旧释放并退回任务，不挂重试，由调度器重新派发。
+- **按引擎设的租约守卫。** Cursor、Grok、Pi、DSH 的会话，占位所有者的写入会撞上 `guard_<引擎>_runner_acquisition`：没声明就被悄悄丢掉（不报错），以前会话因此被释放而不是被持有。现在持有之前在同一个事务里声明会话的引擎（`declareHoldLease`）；runner 那一行正被别的事务锁着时，这一轮什么都不写，留给下一轮清扫。runner 登记的能力里已经没有这个引擎的，照旧释放。测试：`realtime/reaper-hold-engines.pg.spec.ts`。
 - **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：回收线上被持有（不释放、任务仍是 IN_PROGRESS、租约换成占位所有者、只有一个活会话），回连的批次被拒成可复活，心跳报租约丢失；runner 先回来时自动重试在同一个会话上重发，同一台 runner、同一条分支，任务没有第二个运行，领取之后 spool 的每个 seq 只存一次。`realtime/lost-runner-replacement.pg.spec.ts`：重试挂着和被领取时，整轮对账什么都不起，人按 Run 被拒；自动重试按 `runner_lost_at` 等待不花次数，过 `MAX_OFFLINE_WAIT_MS` 放弃；之后一轮对账起一个替代运行，旧会话和新会话的 `xmin` 相同（同一个事务），再跑几轮也不起第二个，旧 runner 的 spool 被最终拒绝；对被释放的旧会话的恢复在唯一索引上输掉，`sessions.resume` 的事务只跑一次、判成永久错误，重试退避 `BACKOFF_MS[0]`；反过来，旧会话先排上 turn，替代运行的插入在同一个索引上输掉，什么都不释放；重试放弃后 runner 在替代之前回来，对账重新挂上重试而不替代，同一个会话续跑。
 
 ### 15.20 "已释放"信号：被替代运行释放的会话先 WIP 提交再撒手，被新进程接管的仍然什么都不提交

@@ -4045,6 +4045,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
@@ -4076,6 +4080,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
       // is named.
       '2340_wiki_plan_accepted_by_maintenance',
+      // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. It names two
+      // preserved relations: it locks `task` and `task_dependency` ACCESS EXCLUSIVE and drops triggers on them. Catalog
+      // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
+      // function or DONE fence is named.
+      '2341_retire_task_dependency_revision',
+      // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
+      // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
+      // and no `task`, ledger table, preserved relation or DONE fence is named.
+      '2343_merge_receipt_checkpoint_clear',
       // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
@@ -4089,14 +4103,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
-      // 2376 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
+      // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
+      // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
+      // main's 2375 when the project line synced main in.
+      '2376_session_machine_move',
+      // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
       // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2376_landing_candidate_fast_carry',
-      // 2377 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      '2380_landing_candidate_fast_carry',
+      // 2381 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
       // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2377_landing_candidate_durable_approval'],
+      '2381_landing_candidate_durable_approval'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

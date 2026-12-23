@@ -39,7 +39,8 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from './session-machine-move';
+import { RunStatus, SESSION_RELEASE_V1 } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -302,6 +303,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   const published: string[] = [];
   const announced = (): string[] => published.splice(0);
   const realtime = {
+    notifyRunnerWake: () => undefined,
+    publish: () => undefined,
     forgetSessionOwner: (id: string) => { published.push(`forget ${id}`); },
     publishSessionUpdated: (id: string) => { published.push(`session_updated ${id}`); },
     publishWorkspaceChanged: (sessionId: string, workspaceId: string, affectsTaskRows: boolean) => {
@@ -847,5 +850,166 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal((await row(replaced.id)).workspace_id, ws.notes);
     assert.deepEqual(await landing(replaced.projectId), { coordinator_workspace_id: ws.home, coordinator_session_id: next });
     announced();
+  });
+
+  await t.test('two-machine workspace: GET and POST agree, release pushes and only verified fetch reassigns', async () => {
+    const source = await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId: ws.home } });
+    const target = await db.workspaceMachine.create({ data: {
+      workspaceId: ws.home, ownerId, runnerId: runners.macMini, schedulingMode: 'MANUAL', position: 1,
+      workDir: '/mini/home',
+    } });
+    const capable = [MOVE, SESSION_MACHINE_MOVE_V1];
+    const setRunner = (id: string, capabilities = capable, online = true) => db.runner.update({
+      where: { id }, data: { capabilities, lastHeartbeatAt: new Date(Date.now() - (online ? 0 : 600_000)) },
+    });
+    await setRunner(runners.wikova);
+    await setRunner(runners.macMini);
+    const body = { workspaceId: pub(ws.home), machineId: pub(target.id) };
+    const create = (title: string, overrides: Json = {}) => conversation(title, {
+      workspaceMachineId: source.id, folderId: here, claudeAccount: SLOT, ...overrides,
+    });
+    const idle = await create('Switch idle', { endReason: null, finishedAt: null, status: RunStatus.AWAITING_INPUT });
+    const panel = await targetsOf(idle);
+    assert.equal(panel.status, 200, panel.text);
+    assert.equal(panel.json.machineReason, null);
+    assert.deepEqual(panel.json.machines.map((m: Json) => [m.machineId, m.current, m.available, m.reason]), [
+      [pub(source.id), true, false, 'This session is already on this machine.'],
+      [pub(target.id), false, true, null],
+    ]);
+    const reject = async (id: string, reason: string) => {
+      const before = await row(id);
+      const picker = (await targetsOf(id)).json;
+      assert.equal(picker.machines[1].available, false);
+      assert.equal(picker.machineReason ?? picker.machines[1].reason, reason);
+      const answer = await move(id, body);
+      assert.equal(answer.status, 409, answer.text);
+      assert.equal(answer.json.message, reason);
+      assert.deepEqual(await row(id), before);
+    };
+    await reject(await create('Codex switch', { provider: 'codex' }), 'Codex keeps this conversation on wikova');
+    await reject(await create('Running switch', {
+      endReason: null, finishedAt: null, status: RunStatus.RUNNING,
+    }), 'Stop the session first.');
+    await setRunner(runners.wikova, capable, false);
+    await reject(idle, 'wikova has to be online to move this session.');
+    await setRunner(runners.wikova, [MOVE]);
+    await reject(idle, 'Update wikova to move sessions from here');
+    await setRunner(runners.wikova);
+    await setRunner(runners.macMini, [MOVE], false);
+    await reject(idle, 'mac-mini is offline.');
+    await setRunner(runners.macMini, [MOVE]);
+    await reject(idle, 'Update mac-mini to move sessions here');
+    await setRunner(runners.macMini);
+    assert.equal((await move(idle, { machineId: pub(siblingMachine.id) })).status, 409);
+
+    const leaseOwner = randomUUID();
+    const waitFor = async (sessionId: string, phase: string) => {
+      for (let i = 0; i < 200; i++) {
+        const attempt = await db.sessionMachineMove.findUnique({ where: { sessionId } });
+        if (attempt?.phase === phase) return attempt.operationId;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.fail(`The move never reached ${phase}`);
+    };
+    const released = await create('Push refusal');
+    const before = await row(released);
+    const failed = move(released, { machineId: body.machineId });
+    const pushId = await waitFor(released, 'push');
+    const [push] = await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [], false);
+    assert.equal(push.action, 'push');
+    assert.equal(push.workDir, source.workDir);
+    const moveSyncError = 'The source repository has no origin remote.';
+    await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [
+      { sessionId: released, moveSyncId: pushId, status: 'failed', moveSyncError },
+    ], false);
+    const refusedPush = await failed;
+    assert.equal(refusedPush.status, 409, refusedPush.text);
+    assert.equal(refusedPush.json.message, moveSyncError);
+    assert.deepEqual(await row(released), before);
+
+    const retry = move(released, body);
+    const retryId = await waitFor(released, 'push');
+    assert.notEqual(retryId, pushId);
+    await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [{
+      sessionId: released, moveSyncId: retryId, status: 'pushed',
+      moveSyncRef: `refs/orbit/session-move/${pub(released)}`, moveSyncSha: 'f'.repeat(40),
+    }], false);
+    await waitFor(released, 'fetch');
+    const fetchError = 'The target repository has no origin remote.';
+    await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [
+      { sessionId: released, moveSyncId: retryId, status: 'failed', moveSyncError: fetchError },
+    ], false);
+    const refusedFetch = await retry;
+    assert.equal(refusedFetch.status, 409, refusedFetch.text);
+    assert.equal(refusedFetch.json.message, fetchError);
+    assert.deepEqual(await row(released), before);
+
+    // Even a valid fetch cannot overwrite a change committed while the switch waits for the session lock.
+    const racing = move(released, body);
+    const transfer = {
+      sessionId: released, moveSyncId: await waitFor(released, 'push'),
+      moveSyncRef: `refs/orbit/session-move/${pub(released)}`, moveSyncSha: 'd'.repeat(40),
+    };
+    await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [{ ...transfer, status: 'pushed' }], false);
+    await waitFor(released, 'fetch');
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query("UPDATE session SET title = 'Renamed', updated_at = now() WHERE id = $1::uuid", [released]);
+      await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...transfer, status: 'fetched' }], false);
+      await waitForLock('%FROM "session"%FOR NO KEY UPDATE%');
+      await holder.query('COMMIT');
+      const refusedChange = await racing;
+      assert.equal(refusedChange.status, 409, refusedChange.text);
+      assert.equal(refusedChange.json.message, 'The session or machine changed during the move. Try again.');
+      const changed = await row(released);
+      assert.equal(changed.title, 'Renamed');
+      assert.equal(changed.assigned_runner_id, runners.wikova);
+      assert.equal(changed.workspace_machine_id, source.id);
+      assert.equal(changed.move_sync_ref, null);
+    } finally {
+      await holder.end();
+    }
+
+    const old = await row(idle);
+    const pending = move(idle, body);
+    const moveSyncId = await waitFor(idle, 'release');
+    assert.equal((await row(idle)).end_reason, 'moved');
+    const takeover = await runnerApi.takeoverLeases({ id: runners.wikova }, idle, { leaseOwner });
+    assert.equal(takeover.moveSyncId, moveSyncId);
+    const tip = { moveSyncRef: `refs/orbit/session-move/${pub(idle)}`, moveSyncSha: 'a'.repeat(40) };
+    await runnerApi.release({ id: runners.wikova }, idle, {
+      moveSyncId, leaseOwner, ...tip, branchSha: 'b'.repeat(40), releaseProtocol: SESSION_RELEASE_V1,
+    });
+    await waitFor(idle, 'fetch');
+    const result = { sessionId: idle, moveSyncId, status: 'fetched' as const, ...tip };
+    const fetch = await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [], false);
+    assert.deepEqual(fetch, [{
+      moveSyncId, leaseOwner, sessionId: idle, workDir: target.workDir, branch: old.branch, action: 'fetch', ...tip,
+    }]);
+    for (const stale of [{ moveSyncId: pushId }, { sessionId: released }, { moveSyncSha: 'c'.repeat(40) }, { moveSyncRef: 'wrong' }]) {
+      assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...result, ...stale }], false), fetch);
+    }
+    assert.equal((await row(idle)).assigned_runner_id, runners.wikova);
+    announced();
+    assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [result], false), []);
+    const done = await pending;
+    assert.equal(done.status, 201, done.text);
+    const after = await row(idle);
+    assert.equal(after.assigned_runner_id, runners.macMini);
+    assert.equal(after.workspace_machine_id, target.id);
+    assert.equal(after.folder_id, here);
+    assert.equal(after.branch, old.branch);
+    assert.equal(after.move_sync_ref, tip.moveSyncRef);
+    assert.equal(after.move_sync_sha, tip.moveSyncSha);
+    assert.equal(after.base_sha, null);
+    assert.equal(after.claude_account, null);
+    assert.deepEqual(announced(), [`session_updated ${idle}`]);
+    const detail = await owner('GET', `/sessions/${pub(idle)}`);
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal(detail.json.assignedRunner.id, pub(runners.macMini));
+    assert.deepEqual((await db.runEvent.findMany({ where: { sessionId: idle }, orderBy: { seq: 'asc' } }))
+      .map(event => (event.payload as Json).notice).filter(Boolean), ['Moving to mac-mini…', 'Moved from wikova to mac-mini']);
   });
 });

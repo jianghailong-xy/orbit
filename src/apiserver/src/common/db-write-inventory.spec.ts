@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -29,6 +30,7 @@ import {
 // subject is the TypeScript a reviewer reads, not the JavaScript it compiles to.
 const SRC = path.resolve(__dirname, '../../src');
 const MIGRATIONS = path.resolve(__dirname, '../../prisma/migrations');
+const SCRIPT = path.resolve(__dirname, '../../../../scripts/sync-db-trigger-inventory.mjs');
 
 /** The Prisma model methods that write. `findMany`/`count`/`aggregate` are absent on purpose. */
 const MODEL_WRITE =
@@ -462,6 +464,8 @@ interface LiveTrigger {
   when: string | null;
   since: string;
   fn: string;
+  /** The statement's text between its table and EXECUTE: REFERENCING, the deferral, FOR EACH and WHEN. */
+  clauses: string;
 }
 
 /**
@@ -579,6 +583,7 @@ function liveTriggers(files: ReadonlyArray<{ dir: string; sql: string }>): Map<s
             : null,
           since: restated?.since ?? dir,
           fn: functionName(g.fnSchema, g.fn),
+          clauses: g.clauses,
         });
       }
     }
@@ -848,6 +853,52 @@ test('each entry records its function, level and WHEN condition', () => {
   const project = entry('project', 'project_coordinator_identity_window_repair');
   assert.equal(project.level, 'ROW');
   assert.equal(project.when, 'OLD."coordinator_workspace_id" IS DISTINCT FROM NEW."coordinator_workspace_id"');
+});
+
+test('--show prints the transition tables and the deferral each CREATE TRIGGER declares', async () => {
+  const { showTable } = await import(SCRIPT) as { showTable(table: string): string };
+  const all = [...liveTriggers(migrationSql()).values()];
+  // `task` and every table with a constraint trigger: each showTable replays the ledger, so all of them take half a minute.
+  const tables = new Set(['task', ...all.filter((entry) => entry.kind === 'CONSTRAINT').map((entry) => entry.table)]);
+  const live = all.filter((entry) => tables.has(entry.table));
+  const declared = new Map<string, unknown>();
+  const printed = new Map<string, unknown>();
+  // `OLD TABLE AS "old_tasks" NEW TABLE AS new_tasks` -> ['OLD old_tasks', 'NEW new_tasks'].
+  const names = (text: string) => [...text.matchAll(/\b(OLD|NEW)\s+TABLE\s+(?:AS\s+)?"?([a-z_0-9]+)/gi)]
+    .map((match) => `${match[1].toUpperCase()} ${match[2]}`);
+
+  for (const { table, trigger, kind, clauses } of live) {
+    const words = clauses.toUpperCase().split(/\s+/).join(' ');
+    declared.set(`${table}.${trigger}`, {
+      tables: names(clauses),
+      deferral: kind !== 'CONSTRAINT' ? null
+        : words.includes('INITIALLY DEFERRED') ? 'DEFERRABLE INITIALLY DEFERRED'
+          : words.includes('DEFERRABLE') && !words.includes('NOT DEFERRABLE') ? 'DEFERRABLE INITIALLY IMMEDIATE'
+            : 'NOT DEFERRABLE',
+    });
+  }
+  for (const table of tables) {
+    // Each trigger's fields, up to the blank line that ends them: a function body is not searched.
+    for (const [, trigger, fields] of showTable(table).matchAll(/^=== trigger (\S+)\n((?:.+\n)+)/gm)) {
+      printed.set(`${table}.${trigger}`, {
+        tables: names(/^ {2}transition +REFERENCING (.+)$/m.exec(fields)?.[1] ?? ''),
+        deferral: /^ {2}fires .*\(constraint trigger, ([A-Z ]+):/m.exec(fields)?.[1] ?? null,
+      });
+    }
+  }
+  assert.deepEqual(Object.fromEntries([...printed].sort()), Object.fromEntries([...declared].sort()));
+
+  // Known answers, so two readings that both find nothing cannot agree.
+  assert.deepEqual(declared.get('session.session_dispatch_dependency_check'),
+    { tables: [], deferral: 'DEFERRABLE INITIALLY DEFERRED' });
+  assert.ok(live.some((entry) => entry.table === 'task' && names(entry.clauses).includes('NEW inserted_tasks')));
+});
+
+test('--show ends quietly when the reader closes the pipe', () => {
+  const result = spawnSync('bash', ['-o', 'pipefail', '-c', 'node "$0" --show task | head -3', SCRIPT], { encoding: 'utf8' });
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.split('\n').length, 4, 'three lines, each ended');
 });
 
 test('task-list writes are absent from the live acceptance-trigger inventory', () => {

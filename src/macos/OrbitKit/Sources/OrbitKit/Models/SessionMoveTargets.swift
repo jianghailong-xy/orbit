@@ -107,8 +107,36 @@ public struct SessionMoveCoordinates: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A machine in the session's current workspace. The server determines availability.
+public struct SessionMoveMachine: Codable, Equatable, Sendable, Identifiable {
+    public let machineId: String
+    public let runnerName: String
+    public let runnerId: String?
+    public let runnerOnline: Bool?
+    public let workDir: String?
+    public let current: Bool
+    public let available: Bool
+    public let reason: String?
+
+    public var id: String { machineId }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        machineId = try values.decode(String.self, forKey: .machineId)
+        runnerName = try values.decodeIfPresent(String.self, forKey: .runnerName) ?? machineId
+        runnerId = try values.decodeIfPresent(String.self, forKey: .runnerId)
+        runnerOnline = try values.decodeIfPresent(Bool.self, forKey: .runnerOnline)
+        workDir = try values.decodeIfPresent(String.self, forKey: .workDir)
+        current = try values.decodeIfPresent(Bool.self, forKey: .current) ?? false
+        available = try values.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        reason = try values.decodeIfPresent(String.self, forKey: .reason)
+    }
+}
+
 /// `GET /sessions/:id/move-targets`.
 public struct SessionMoveTargets: Codable, Equatable, Sendable {
+    public let machineReason: String?
+    public let machines: [SessionMoveMachine]
     public let workspaceId: String?
     public let folderId: String?
     /// The folders of the session's own workspace.
@@ -132,7 +160,10 @@ public struct SessionMoveTargets: Codable, Equatable, Sendable {
     public init(workspaceId: String? = nil, folderId: String? = nil, folders: [SessionMoveFolder] = [],
                 reason: String? = nil, needsEnd: Bool = false, branch: String? = nil,
                 changedFiles: Int = 0, unmergedFiles: Int = 0, mergeTarget: String? = nil,
-                coordinates: SessionMoveCoordinates? = nil, targets: [SessionMoveTarget] = []) {
+                coordinates: SessionMoveCoordinates? = nil, targets: [SessionMoveTarget] = [],
+                machineReason: String? = nil, machines: [SessionMoveMachine] = []) {
+        self.machineReason = machineReason
+        self.machines = machines
         self.workspaceId = workspaceId
         self.folderId = folderId
         self.folders = folders
@@ -148,6 +179,8 @@ public struct SessionMoveTargets: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        machineReason = try values.decodeIfPresent(String.self, forKey: .machineReason)
+        machines = try values.decodeIfPresent([SessionMoveMachine].self, forKey: .machines) ?? []
         workspaceId = try values.decodeIfPresent(String.self, forKey: .workspaceId)
         folderId = try values.decodeIfPresent(String.self, forKey: .folderId)
         folders = try values.decodeIfPresent([SessionMoveFolder].self, forKey: .folders) ?? []

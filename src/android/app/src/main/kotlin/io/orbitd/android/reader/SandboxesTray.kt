@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,8 @@ import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.SandboxDoor
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
+import io.orbitd.android.ui.sandboxMachine
+import io.orbitd.android.ui.sandboxOsIcon
 import io.orbitd.android.watch.WatchIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -187,9 +190,9 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
     }
 }
 
-/** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one, Stop waiting on a
+/** One sandbox: its system's logo, purpose (or its system and image) headed, its state beside it, Stop on a running one, Stop waiting on a
  * queued one and nothing else
- * (owner ruling 2026-12-04: no Delete here); under the head the image's short name and digest (when the purpose heads
+ * (owner ruling 2026-12-04: no Delete here); under the head its system and image (when the purpose heads
  * it), its disk and the time left or how long it is kept. A discarded Windows sandbox or Android device says why and
  * when it stopped on that second line instead of beside the head: "Stopped: stopped by you · Files deleted 45m ago" left
  * the head a few letters (owner, W10 board Q4). */
@@ -197,17 +200,26 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
 private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit, marked: Boolean = false) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val stateBelow = sandbox.deleted && sandbox.isEphemeral
-    val facts = listOfNotNull(
-        if (sandbox.purposeLine != null) sandbox.machineLine else null,
+    val machine = sandboxMachine(sandbox.kind, sandbox.machineDetail,
+        if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface)
+    val said = listOfNotNull(
         sandbox.diskLine,
         sandbox.timeLine(now),
         if (stateBelow) sandbox.stateLine(now) else null,
     ).joinToString(" · ")
+    val facts = buildAnnotatedString {
+        if (sandbox.purposeLine != null) {
+            append(machine)
+            if (said.isNotEmpty()) append(" · ")
+        }
+        append(said)
+    }
     Column(Modifier.fillMaxWidth()
         .background(if (marked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
         .padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(sandbox.purposeLine ?: sandbox.machineLine, Modifier.weight(1f),
+            Icon(painterResource(sandboxOsIcon(sandbox.kind)), null, Modifier.size(15.dp), tint = secondary)
+            Text(sandbox.purposeLine ?: sandbox.machineLabel, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!stateBelow) Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)

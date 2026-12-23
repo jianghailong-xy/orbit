@@ -1406,8 +1406,41 @@
    Total, the months as a chart over rows that open to their shares, and every sandbox with its total core-hours folded
    under History → All sandboxes. */
 /* Enable sandboxes leads the page in a card of its own; this month's usage follows it a step down. */
-.sandboxes-page > .settings-card + .settings-card {
+.sandboxes-page > :is(.settings-section, .settings-card) + .settings-card {
   margin-top: 16px;
+}
+/* The types of sandbox this server runs, one tile each (docs/mocks/sandbox-os-label): information, not buttons. */
+.sandbox-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sandbox-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  text-align: center;
+}
+.sandbox-type .anticon {
+  margin-bottom: 6px;
+  font-size: 26px;
+  color: var(--brand);
+}
+.sandbox-type-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-type-use {
+  font-size: 12px;
+  color: var(--text-2);
 }
 .sandbox-hero {
   padding: 20px 0 18px;
@@ -1521,6 +1554,39 @@
 .sandbox-state-mark[data-state='PURGED'] {
   border-style: dashed;
   opacity: 0.6;
+}
+/* The row's system as its logo, the state mark on its corner. */
+.sandbox-os-mark {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-1);
+  font-size: 18px;
+}
+.sandbox-os-mark .sandbox-state-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  outline: 2px solid var(--bg-raised);
+}
+.sandbox-os-mark .sandbox-state-mark:not([data-state='RUNNING'], [data-state='SEEDING'], [data-state='FAILED']) {
+  background: var(--bg-raised);
+}
+.sandbox-os-name {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-account-row[data-sandbox-state='PURGED'] :is(.sandbox-os-name, .sandbox-os-mark) {
+  color: var(--text-2);
 }
 .sandbox-account-name,
 .sandbox-account-facts {
@@ -1756,7 +1822,7 @@ button.sandbox-chart-slot {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  margin: 10px 0 2px 20px;
+  margin: 10px 0 2px 44px;
   padding: 8px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -1850,15 +1916,15 @@ button.sandbox-chart-slot {
   }
   .sandbox-account-row > .settings-row-text,
   .sandbox-bill-top > .settings-row-text {
-    flex-basis: calc(100% - 20px);
+    flex-basis: calc(100% - 44px);
   }
   .sandbox-account-facts {
     white-space: normal;
   }
   .sandbox-account-row > .sandbox-account-side,
   .sandbox-bill-top > .sandbox-account-side {
-    width: calc(100% - 20px);
-    margin: 0 0 -4px 20px;
+    width: calc(100% - 44px);
+    margin: 0 0 -4px 44px;
   }
   .sandbox-account-row .sandbox-bill-hours {
     min-width: 0;
