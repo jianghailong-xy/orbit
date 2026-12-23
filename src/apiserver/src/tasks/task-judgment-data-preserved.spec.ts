@@ -4189,7 +4189,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2412_main_checkout_asked_by',
       // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
       // comparison of the runner's account. No trigger is added or dropped, and no row is written.
-      '2413_engine_guards_added_runner'],
+      '2413_engine_guards_added_runner',
+      // 2420 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2420_team_audit_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -2305,6 +2305,26 @@ export interface RunnerTeamsAnswer {
   card: { files: string; own: string; open: string; openHint: string; takeBack: string };
 }
 
+/** What a row of a team's audit log is about, to filter and label it by. */
+export type TeamAuditCategory = 'MEMBERS' | 'RUNNERS' | 'PROVIDERS' | 'SECRETS' | 'LANDING' | 'WORK' | 'CARDS';
+
+/** One change to a team: who made it, what it was, in words the server writes, and when (docs/team-design.md §8). */
+export interface TeamAuditEntry {
+  id: string;
+  /** `id` is null for a change no person is known to have made, which `name` then says ("The machine itself"). */
+  actor: { id: string | null; name: string };
+  category: TeamAuditCategory;
+  /** What they did, to read after their name: "invited sam@example.com as a member". */
+  text: string;
+  at: string;
+}
+
+/** GET /account/audit-log, newest first. `nextBefore` is the `before` of the next page, null on the last. */
+export interface TeamAuditPage {
+  entries: TeamAuditEntry[];
+  nextBefore: string | null;
+}
+
 /** GET /runners/added: a runner one of the team's members added to it. */
 export interface AddedRunnerView {
   id: string;
