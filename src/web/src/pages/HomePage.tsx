@@ -1706,8 +1706,8 @@ function MachineInstallBar() {
 }
 
 /**
- * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
- * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
+ * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
+ * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage() {
   const navigate = useNavigate();

@@ -1,4 +1,4 @@
-/* ---- Home (signed out at orbitd.io's root): the public front page. Drawn with the app's own tokens, so it
+/* ---- Home (signed out at the root, with ORBIT_HOMEPAGE on): the public front page. Drawn with the app's own tokens, so it
    follows the theme; the product pictures on it are drawn here too, not screenshots. ---- */
 .home-page {
   height: var(--app-vh);
