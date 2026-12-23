@@ -5990,6 +5990,8 @@ export interface SandboxUsageView {
   sandboxes: SandboxCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
+  /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
+  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS'>;
 }
 
 /**
