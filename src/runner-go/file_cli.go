@@ -45,14 +45,14 @@ Options:
                            it is the bundle's
   --as test-report         Read one Playwright JSON or JUnit XML report and keep a summary with the
                            file, answered as "testReport": total, passed, failed, skipped, duration,
-                           and failed and skipped test names. It stays after the file expires, and
+                           and failed and skipped test names. It stays after the file is deleted, and
                            evidence citing the file shows it. Anything else, a directory included,
                            is kept as a plain file and "note" says so
-  --pin                    Keep it past the date it would expire on, as orbit file pin does
+  --pin                    Keep its session in Trash past the 30 days, as orbit file pin does
   --json
 
-A file expires 14 days after upload unless evidence cites it; once a version citing it is sent back
-or replaced, 30 days after that. Its name, size, sha256 and test summary stay; only the bytes go.
+A file does not expire: it stays until a person deletes it or its session is deleted for good, 30 days
+after it goes to Trash.
 
 The answer has the id, sha256, sizeBytes and an orbit-attachment: link to put in a reply. A directory
 becomes one folder bundle with a manifest of its relative paths, and each file is listed with its
@@ -91,19 +91,18 @@ it lists the session it runs in. A folder is one row of kind "bundle": fetch it 
 inside. This says what exists; fetch reads this session's own files and those cited by evidence it
 judges.
 `,
-	"pin": `orbit file pin — keep a file past the date it would expire on
+	"pin": `orbit file pin — keep a file's session in Trash past its 30 days
 
 Usage:
   orbit file pin <id> [--unpin] [--json]
 
 Options:
   [id]                     The file's or the bundle's id, as upload or list gave it. Required
-  --unpin                  Take the pin away. If its date has passed, the file expires at the next
-                           cleanup, within the hour
+  --unpin                  Take the pin away, so that it no longer keeps its session in Trash
   --json
 
 One of this session's own files, or one cited by evidence it judges. A bundle's id covers the files
-in it. Pinning an expired file brings it back while its bytes are still kept, and says so if they
+in it. Pinning a deleted file brings it back while its bytes are still kept, and says so if they
 have gone.
 `,
 }
@@ -143,7 +142,7 @@ func cmdFileCLI(args []string, out io.Writer) error {
 		taskID = fs.String("task-id", "", "this session's own task")
 		label = fs.String("label", "", "what this is")
 		as = fs.String("as", "", "test-report: keep a summary of this report")
-		pin = fs.Bool("pin", false, "keep it past the date it would expire on")
+		pin = fs.Bool("pin", false, "keep its session in Trash past the 30 days")
 	case "pin":
 		unpin = fs.Bool("unpin", false, "take the pin away")
 	case "list":
