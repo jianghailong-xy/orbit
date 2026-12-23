@@ -22,9 +22,9 @@ export class TaskOwnerConfirmationController {
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   read(@CurrentUser() user: AuthUser, @Param('taskId', PublicIdPipe) taskId: string) {
-    return this.confirmations.read(user.ownerId, taskId);
+    return this.confirmations.read(user.ownerId, taskId, user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')

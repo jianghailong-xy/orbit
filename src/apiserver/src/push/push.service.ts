@@ -48,6 +48,7 @@ import { fcmData } from './fcm-payload';
 import { namingAccount, type PushAccount } from './push-account';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
 import { HELD_TURN_STATUS, translationLanguages } from '../sessions/turn-translation';
+import { translationInto } from '../sessions/card-translation';
 import { waitForCardTranslation } from '../sessions/card-translation-wait';
 import { cardHasText } from '../sessions/reply-translation';
 import { isScheduleItemKind } from '../schedules/schedule-attention';
@@ -419,14 +420,14 @@ export class PushService {
    * `read` answers the card's stored `translation`, or null when there is nothing to wait for (gone, no text).
    */
   private async cardTranslation<T>(
-    ownerId: string,
+    person: string,
     card: string,
     read: () => Promise<{ translation: unknown } | null>,
   ): Promise<T | null> {
-    const langs = await translationLanguages(this.prisma, ownerId).catch(() => null);
+    const langs = await translationLanguages(this.prisma, person).catch(() => null);
     if (!langs) return null;
     const ready = (row: { translation: unknown } | null): boolean =>
-      (row?.translation as { lang?: unknown } | null | undefined)?.lang === langs.owner;
+      !!translationInto(row?.translation, langs.owner);
     // Waiting starts before the read, so a translation stored in between still wakes it.
     const wait = waitForCardTranslation(card, langs.owner, this.translationWaitMs);
     try {
@@ -435,8 +436,8 @@ export class PushService {
         await wait.settled;
         row = await read();
       }
-      const translation = row?.translation as { lang?: unknown; failed?: unknown } | null | undefined;
-      return row && ready(row) && translation?.failed !== true ? (translation as T) : null;
+      const translation = translationInto(row?.translation, langs.owner);
+      return translation && !translation.failed ? (translation as T) : null;
     } finally {
       wait.cancel();
     }
@@ -509,7 +510,7 @@ export class PushService {
       // reconcile won't re-push this same value. See docs/cross-platform-badge-sync.md.
       // In a team, whoever answers it (docs/team-design.md §5, sessions/card-deciders.ts), and nobody else.
       const { people, elsewhere } = await this.approvalGoesTo(session.ownerId, sessionId, approvalId);
-      const told: Array<{ tokens: PushToken[]; feishu: FeishuTarget | null; badge: number; asker: string | null }> = [];
+      const told: Array<{ person: string; tokens: PushToken[]; feishu: FeishuTarget | null; badge: number; asker: string | null }> = [];
       for (const person of people) {
         const ids = await this.needsYouSessions({ ownerId: session.ownerId, people: [person] });
         // Completion can race this fire-and-forget path after the approval is created. Requiring the
@@ -519,7 +520,7 @@ export class PushService {
         const { tokens, feishu } = await this.channels(session.ownerId, person);
         if (tokens.length === 0 && !feishu) continue;
         told.push({
-          tokens, feishu, badge: await this.alertBadge(session.ownerId, person, ids),
+          person, tokens, feishu, badge: await this.alertBadge(session.ownerId, person, ids),
           asker: sees ? null : await this.unseenAsker(session.ownerId, person, { sessionId }),
         });
       }
@@ -537,7 +538,7 @@ export class PushService {
         for (const { feishu, asker } of told) if (feishu && transport && !asker) this.background(transport.joinApprovalStretch(feishu, sessionId, approvalId, elsewhere));
         return;
       }
-      for (const { tokens, feishu, badge, asker } of told) {
+      for (const { person, tokens, feishu, badge, asker } of told) {
         if (asker) {
           const alert = { title: `${asker} asks`, body: `Needs your reply · ${toolName}` };
           const collapseId = `approval-${approvalId}`;
@@ -561,7 +562,7 @@ export class PushService {
           ? (async () => {
             // A FULL card quotes the agent's words: it waits for the approval's translation as the owner cards do (3A),
             // and draws approval.translation when there is one. The phone's banner names only the tool, and never waits.
-            if (feishu.detail === 'FULL') await this.approvalTranslation(session.ownerId, approvalId);
+            if (feishu.detail === 'FULL') await this.approvalTranslation(person, approvalId);
             return transport.post(feishu, transport.approvalCard(feishu, sessionId, approvalId, coordinatorFallback));
           })()
           : null);
@@ -598,8 +599,8 @@ export class PushService {
   }
 
   /** Waits (cardTranslation) for an approval card's translation, when it has words to translate. */
-  private async approvalTranslation(ownerId: string, approvalId: string): Promise<void> {
-    await this.cardTranslation(ownerId, `approval:${approvalId}`, async () => {
+  private async approvalTranslation(person: string, approvalId: string): Promise<void> {
+    await this.cardTranslation(person, `approval:${approvalId}`, async () => {
       const approval = await this.prisma.approval.findFirst({
         where: { id: approvalId, status: 'PENDING' },
         select: { input: true, toolName: true, translation: true },
@@ -1332,7 +1333,7 @@ export class PushService {
       if (tokens.length === 0 && !feishu) return;
       if (item.kind === 'COORDINATOR_QUESTION') {
         // The body quotes the coordinator's question: in the owner's language when its translation is ready in time.
-        const translation = await this.cardTranslation<{ question?: string }>(item.ownerId, `open-item:${itemId}`, async () => {
+        const translation = await this.cardTranslation<{ question?: string }>(person, `open-item:${itemId}`, async () => {
           const row = await this.prisma.projectOpenItem.findUnique({ where: { id: itemId }, select: { translation: true } });
           return row ? { translation: row.translation } : null;
         });
@@ -1480,19 +1481,19 @@ export class PushService {
       if (!request || request.state !== 'PENDING') return;
       const told = await this.cardReaches(request.ownerId, requestId, { sessionId: request.askedBySessionId });
       if (told.length === 0) return;
-      // The title is the agent's: in the owner's language when its translation is ready in time. A schedule's item is
-      // never translated (OwnerRequestsService.queueTranslation), so nothing waits for one.
-      const translation = isScheduleItemKind(request.kind) ? null : await this.cardTranslation<{ title?: string }>(
-        request.ownerId,
-        `owner-request:${requestId}`,
-        async () => {
-          const row = await this.prisma.ownerRequest.findUnique({ where: { id: requestId }, select: { translation: true } });
-          return row ? { translation: row.translation } : null;
-        },
-      );
-      const { title, body: asks } = ownerRequestAlert(request.kind as FiledOwnerRequestKind, translation?.title || request.title);
       const collapseId = `owner-request-${requestId}`;
-      for (const { tokens, feishu, asker } of told) {
+      for (const { person, tokens, feishu, asker } of told) {
+        // The title is the agent's: in the owner's language when its translation is ready in time. A schedule's item is
+        // never translated (OwnerRequestsService.queueTranslation), so nothing waits for one.
+        const translation = isScheduleItemKind(request.kind) ? null : await this.cardTranslation<{ title?: string }>(
+          person,
+          `owner-request:${requestId}`,
+          async () => {
+            const row = await this.prisma.ownerRequest.findUnique({ where: { id: requestId }, select: { translation: true } });
+            return row ? { translation: row.translation } : null;
+          },
+        );
+        const { title, body: asks } = ownerRequestAlert(request.kind as FiledOwnerRequestKind, translation?.title || request.title);
         const alert = { title: asker ? `${title} · ${asker}` : title, body: asks };
         const from = asker ? null : { sessionId: request.askedBySessionId, projectId: request.projectId };
         const body = JSON.stringify({
@@ -1583,7 +1584,7 @@ export class PushService {
       const { tokens, feishu } = await this.channels(row.ownerId, person);
       if (tokens.length === 0 && !feishu) return;
       // The request's title is the agent's: in the owner's language when its translation is ready in time.
-      const translation = await this.cardTranslation<{ title?: string }>(row.ownerId, `crossing:${handoffId}`, async () => {
+      const translation = await this.cardTranslation<{ title?: string }>(person, `crossing:${handoffId}`, async () => {
         const stored = await this.prisma.projectHandoffApproval.findUnique({ where: { id: handoffId }, select: { translation: true } });
         return stored ? { translation: stored.translation } : null;
       });

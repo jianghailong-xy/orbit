@@ -69,7 +69,7 @@ import { assertClientTurnIdNotReserved } from './watch-turn-key';
 import { parseMaxPayload, truncatePayload } from './truncate-payload';
 import { coalesceDeltas, isStreamingDelta } from './coalesce-deltas';
 import { parseTailLines } from './background-job-tail';
-import { translationEventOf } from './reply-translation';
+import { translationEventOf, repliesForReader, hasAgentTranslation } from './reply-translation';
 import { TOOL_USE_ID_RE } from './transcript-around';
 import {
   KEEPALIVE_MS,
@@ -1262,8 +1262,8 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/events/page')
-  @Reads('ownerId')
-  eventPage(
+  @Reads('actorId', 'ownerId')
+  async eventPage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('tail') tail?: string,
@@ -1279,26 +1279,26 @@ export class SessionsController {
       return s !== undefined && s !== '' && Number.isFinite(n) ? n : undefined;
     };
     if (around !== undefined) {
-      return this.sessions.getEventPageAround(user.ownerId, id, {
+      return repliesForReader(this.prisma, id, user.actorId, user.ownerId, await this.sessions.getEventPageAround(user.ownerId, id, {
         around,
         limit: num(limit),
         maxPayload: parseMaxPayload(maxPayload),
-      });
+      }));
     }
     const newerThan = num(after);
     if (newerThan !== undefined) {
-      return this.sessions.getEventPageAfter(user.ownerId, id, {
+      return repliesForReader(this.prisma, id, user.actorId, user.ownerId, await this.sessions.getEventPageAfter(user.ownerId, id, {
         after: newerThan,
         limit: num(limit),
         maxPayload: parseMaxPayload(maxPayload),
-      });
+      }));
     }
-    return this.sessions.getEventPage(user.ownerId, id, {
+    return repliesForReader(this.prisma, id, user.actorId, user.ownerId, await this.sessions.getEventPage(user.ownerId, id, {
       tail: num(tail),
       before: num(before),
       limit: num(limit),
       maxPayload: parseMaxPayload(maxPayload),
-    });
+    }));
   }
 
   /**
@@ -1347,15 +1347,16 @@ export class SessionsController {
    *  segment count), and below the SSE `:id/events` for the same reason. */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/events/:seq/full')
-  @Reads('ownerId')
-  eventFull(
+  @Reads('actorId', 'ownerId')
+  async eventFull(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('seq') seq: string,
   ) {
     const n = Number(seq);
     if (!Number.isFinite(n)) throw new BadRequestException('seq must be a number');
-    return this.sessions.getEventFull(user.ownerId, id, Math.trunc(n));
+    const event = await this.sessions.getEventFull(user.ownerId, id, Math.trunc(n));
+    return (await repliesForReader(this.prisma, id, user.actorId, user.ownerId, { events: [event] })).events[0];
   }
 
   /** The live `translation` events of the newest replies translated at or before `since`, oldest
@@ -1424,6 +1425,8 @@ export class SessionsController {
           : Prisma.sql`LIMIT ${SSE_GAP_CAP + 1}`;
         // Deferred, not eager: `replayThenLive` subscribes the hub before it subscribes this, and
         // that ordering is the whole point — a query issued here instead would reopen the window.
+        const forReader = (events: StreamedEvent[]) =>
+          from(repliesForReader(this.prisma, id, user.actorId, user.ownerId, { events })).pipe(concatMap((page) => page.events));
         const history$ = defer(
           () =>
             this.prisma.$queryRaw<
@@ -1439,7 +1442,7 @@ export class SessionsController {
           `,
         ).pipe(
           concatMap((rows) => {
-            if (capped) return from([...rows].reverse());
+            if (capped) return forReader([...rows].reverse());
             // Too far behind to catch up in place. Replaying a truncated gap would leave a hole the
             // client cannot see (it would go on believing its window is contiguous, and "load
             // earlier" would page from the wrong boundary), so send nothing but the order to
@@ -1448,13 +1451,18 @@ export class SessionsController {
             // otherwise swallow the second one.
             if (rows.length > SSE_GAP_CAP) return from([resyncEvent()]);
             return from(this.translationsBehind(id, seqFilter.gt)).pipe(
-              concatMap((resent) => from<StreamedEvent[]>([...rows, ...resent])),
+              concatMap((resent) => forReader([...rows, ...resent])),
             );
           }),
         );
         // Only the live half can contain deltas — they are broadcast-only and never persisted, so
         // a replay never carries them and the history stream is left exactly as it was.
-        const live$ = this.realtime.streamForRun(id, { owner: true }).pipe(coalesceDeltas());
+        const live$ = this.realtime.streamForRun(id, { owner: true }).pipe(
+          coalesceDeltas(),
+          concatMap((event) => user.actorId !== user.ownerId && hasAgentTranslation(event)
+            ? forReader([event])
+            : [event]),
+        );
         return replayThenLive(history$, live$, () => this.realtime.turnPrefix(id));
       }),
       map((e: StreamedEvent) => {

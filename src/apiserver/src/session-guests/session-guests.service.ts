@@ -415,6 +415,7 @@ export class SessionGuestsService {
     // by its turn id; read the other way round it could be in neither.
     const queued = await this.sessions.guestQueuedMessages(sessionId);
     const transcript = await this.sessions.getSharedTranscript(sessionId, {
+      guestId,
       limit: num(query.limit),
       maxPayload: parseMaxPayload(query.maxPayload),
     });
@@ -446,7 +447,7 @@ export class SessionGuestsService {
   /** A page of the transcript, as `/shared/:token/events` pages it: after `after`, or before `before`, or the tail. */
   async events(guestId: string, sessionId: string, query: { before?: string; after?: string; limit?: string; maxPayload?: string }) {
     await this.invitation(guestId, sessionId);
-    const opts = { limit: num(query.limit), maxPayload: parseMaxPayload(query.maxPayload) };
+    const opts = { guestId, limit: num(query.limit), maxPayload: parseMaxPayload(query.maxPayload) };
     const after = num(query.after);
     if (after === undefined) return this.sessions.getSharedEventPage(sessionId, { ...opts, before: num(query.before) });
     // The `after` read is also the header a polling page follows, so it carries the queue as the stream's head does,
@@ -514,7 +515,7 @@ export class SessionGuestsService {
     const n = Number(seq);
     if (!Number.isFinite(n)) throw new BadRequestException('seq must be a number');
     await this.invitation(guestId, sessionId);
-    return this.sessions.getSharedEventFull(sessionId, Math.trunc(n));
+    return this.sessions.getSharedEventFull(sessionId, Math.trunc(n), guestId);
   }
 
   /**
@@ -732,7 +733,7 @@ export class SessionGuestsService {
       throw new BadRequestException(`The draft is longer than ${PROMPT_OPTIMIZER_MAX_DRAFT_CHARS} characters.`);
     }
     await this.countOptimizerUse(invitation.guestRowId);
-    const { languages, writeIn } = await guestOptimizerLanguages(this.prisma, invitation.ownerId, guestId);
+    const { languages, writeIn } = await guestOptimizerLanguages(this.prisma, invitation.personId, guestId);
     const framing = { guest: true, ...(writeIn ? { writeIn } : {}) };
     // The turns get what the budget leaves once the instruction and the draft are in, as the owner's do.
     const budget = RECAP_INPUT_TOKEN_BUDGET

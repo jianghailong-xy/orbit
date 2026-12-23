@@ -1,4 +1,4 @@
-import { hiddenWork, type WorkReader } from '../auth/work-visibility';
+import { hiddenWork, readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { seenAmong } from '../auth/work-places';
 import { randomUUID } from 'node:crypto';
 
@@ -64,9 +64,10 @@ import {
   START_REQUEST_FIELDS,
   queueOwnerCardTranslation,
   translatedInto,
+  translationInto,
   type CardFields,
 } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { workTranslation, translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedDetailLine } from './evidence-undecided';
 import {
@@ -1563,14 +1564,15 @@ export class ProjectOpenItemService {
   /** After an item is filed: queue its card's translation when the owner's translation is on (decision 1A). Never
    *  awaited and never a reason the filing fails. */
   private translateFiledItem(ownerId: string, projectId: string, itemId: string, what: string): void {
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => { if (langs) this.queueItemTranslation(ownerId, projectId, itemId, langs); })
+    void workTranslation(this.prisma, ownerId, { projectId })
+      .then((target) => { if (target) this.queueItemTranslation(ownerId, projectId, itemId, target.langs, target.inTeam); })
       .catch((error: Error) => this.logger.warn(`translating ${what} ${itemId} failed to queue: ${error.message}`));
   }
 
-  queueItemTranslation(ownerId: string, projectId: string, itemId: string, langs: TranslationLanguages): boolean {
+  queueItemTranslation(ownerId: string, projectId: string, itemId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     let note: string | null = null;
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `open-item:${itemId}`,
       read: async () => {
         const item = await this.prisma.projectOpenItem.findFirst({
@@ -2081,7 +2083,7 @@ export class ProjectOpenItemService {
     // Settings › Translation: the owner's words reach the coordinator in the agent language, or the answer is
     // refused whole (422 TRANSLATION_FAILED) before anything is written. The option goes by index either way.
     const translation = text
-      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, actorId), given.sendAsWritten)
       : null;
     // A question bound to one landing candidate: the owner's pick of its approve option is their
     // approval of exactly the bound tree and policy revision, through the `/approve` door and its
@@ -2178,7 +2180,7 @@ export class ProjectOpenItemService {
     const note = normalizedDoneRequestDeclineNote(given);
     // Settings › Translation: the note reaches the coordinator in the agent language, or the press is refused whole
     // (422 TRANSLATION_FAILED) before anything is written.
-    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, ownerId), given.sendAsWritten);
+    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, actorId), given.sendAsWritten);
     await withTransactionRetry(this.prisma, async (tx) => {
       // Rank 40: the same first lock as requestDone and recordProjectDone.
       const [project] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -2286,7 +2288,7 @@ export class ProjectOpenItemService {
       throw new BadRequestException(`note must be at most ${MAX_DONE_REQUEST_DECLINE_NOTE} characters`);
     }
     const translation = rawNote.length > 0
-      ? await ownerWordsForAgent(rawNote, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      ? await ownerWordsForAgent(rawNote, await translationLanguages(this.prisma, actorId), given.sendAsWritten)
       : null;
 
     const { itemId, effectiveNote } = await withTransactionRetry(this.prisma, async (tx) => {
@@ -4377,8 +4379,10 @@ export class ProjectOpenItemService {
       : new Set<string>();
     const rows = open.filter((row) => !settled.has(row.id) && !hidden.has(row.id));
     const keys = rows.flatMap((row) => row.deliveries);
+    const readerId = readerOf(viewerFrom(reader));
+    const langs = await translationLanguages(this.prisma, readerId);
     await this.guarded('translateUntranslatedItems', async () => {
-      await this.translateUntranslatedItems(ownerId, projectId, rows);
+      if (langs) this.translateUntranslatedItems(ownerId, projectId, rows, langs, readerId !== ownerId);
     });
     // §4.7 H5: what the coordinator closed in the last day — handled, or superseded by the item its
     // failed rerun opened — so the card a conversation drew for it is seen to end rather than vanish.
@@ -4494,12 +4498,8 @@ export class ProjectOpenItemService {
     // Read now rather than filed with the request: the binding's own branch, once it has one, or the
     // name the project's title gives it today — what a start with no branch named would choose.
     const defaultProjectBranchName = defaultProjectBranchOf(codebase, project);
-    // The owner's language, read only when a question's card is translated: its detail line is served
-    // translated too, in that language alone.
-    const langs = rows.some((row) => row.kind === 'COORDINATOR_QUESTION' && row.translation)
-      ? await translationLanguages(this.prisma, ownerId)
-      : null;
     const view = rows.map((row): OpenItemRow => {
+      const translation = readerId === ownerId ? row.translation : translationInto(row.translation, langs?.owner);
       const [sent] = row.deliveries;
       const handed = sent ? deliveredAt.get(`${sent.sessionId}:${sent.clientTurnId}`) ?? null : null;
       const handling = handlingOf(row, inFlight);
@@ -4529,8 +4529,8 @@ export class ProjectOpenItemService {
               ? doneRequestDetailLine(doneRequest)
               : detailLine(row.kind, row.payload),
         question,
-        ...(row.translation
-          ? { translation: withTranslatedDetailLine(question, row.translation as unknown as OwnerCardTranslation, langs) }
+        ...(translation
+          ? { translation: withTranslatedDetailLine(question, translation as unknown as OwnerCardTranslation, langs) }
           : {}),
         startRequest,
         doneRequest,
@@ -4810,7 +4810,7 @@ export class ProjectOpenItemService {
       doneRequest,
       recordAsDone: recordAsDoneAt ? { escalatedAt: recordAsDoneAt } : null,
       settled: settledView,
-      closedQuestions: await this.closedQuestions(projectId),
+      closedQuestions: await this.closedQuestions(projectId, readerId !== ownerId, langs),
       mainBranch,
       signIns: await this.signInWaits(ownerId, projectId),
       accountWait: await this.accountWait(ownerId, projectId),
@@ -4824,17 +4824,16 @@ export class ProjectOpenItemService {
    * queued as it is read. At most one per item and language is queued at a time (`queueItemTranslation`), so a
    * list read again while it runs queues nothing more; one already tried in this language, failed or not, is left.
    */
-  private async translateUntranslatedItems(
+  private translateUntranslatedItems(
     ownerId: string,
     projectId: string,
     rows: ReadonlyArray<{ id: string; kind: string; translation: unknown; handoverNote: string | null }>,
-  ): Promise<void> {
-    if (!rows.some((row) => itemTranslatedFields(row.kind, row.handoverNote))) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
-    if (!langs) return;
+    langs: TranslationLanguages,
+    inTeam: boolean,
+  ): void {
     for (const row of rows) {
       if (itemTranslatedFields(row.kind, row.handoverNote) && !translatedInto(row.translation, langs)) {
-        this.queueItemTranslation(ownerId, projectId, row.id, langs);
+        this.queueItemTranslation(ownerId, projectId, row.id, langs, inTeam);
       }
     }
   }
@@ -4848,7 +4847,7 @@ export class ProjectOpenItemService {
    * Where the answer went is the first ANSWER delivery (§5.2 R11 may add one per later
    * coordinator); none yet is an answer still waiting for this project's next coordinator.
    */
-  private async closedQuestions(projectId: string): Promise<ProjectClosedQuestion<Date>[]> {
+  private async closedQuestions(projectId: string, inTeam: boolean, langs: TranslationLanguages | null): Promise<ProjectClosedQuestion<Date>[]> {
     const rows = await this.prisma.projectOpenItem.findMany({
       where: {
         projectId,
@@ -4892,7 +4891,8 @@ export class ProjectOpenItemService {
           ? { sessionId: delivered.sessionId, at: delivered.createdAt }
           : null,
         withdrawReason: answered ? null : row.resolutionNote,
-        ...(row.translation ? { translation: row.translation as unknown as OwnerCardTranslation } : {}),
+        ...(inTeam ? { translation: translationInto(row.translation, langs?.owner) as OwnerCardTranslation | undefined }
+          : row.translation ? { translation: row.translation as unknown as OwnerCardTranslation } : {}),
       };
     });
   }

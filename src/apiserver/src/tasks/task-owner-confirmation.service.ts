@@ -19,7 +19,7 @@ import {
 import { confirmationReviewStates, decisionReview, type DecisionReview } from './owner-confirmation-review';
 import { writeOwnerAnswersComment } from './owner-confirmation-review-turn';
 import { OwnerConfirmationReviewService, queueConfirmationRecordTranslation } from './owner-confirmation-review.service';
-import { translatedInto } from '../sessions/card-translation';
+import { translatedInto, translationInto } from '../sessions/card-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import {
@@ -129,19 +129,26 @@ export class TaskOwnerConfirmationService {
     @Optional() private readonly push?: PushService,
   ) {}
 
-  async read(ownerId: string, taskId: string): Promise<OwnerConfirmationView> {
-    const langs = await translationLanguages(this.prisma, ownerId);
+  async read(ownerId: string, taskId: string, readerId = ownerId): Promise<OwnerConfirmationView> {
+    const langs = await translationLanguages(this.prisma, readerId);
     const view = await readOwnerConfirmation(this.prisma, ownerId, taskId, this.tasks, langs?.owner ?? null);
     if (!view) throw new NotFoundException('task not found');
     // Decision 1A: the review records of the request waiting on the owner, read without a translation in their
     // current language, get one queued; one already tried in this language, failed or not, is left.
     const waiting = view.waiting;
+    if (readerId !== ownerId) {
+      for (const entry of [waiting, ...view.decisions, ...view.reviewerReturns]) {
+        for (const record of [entry?.review?.review, entry?.review?.problems]) {
+          if (record) record.translation = translationInto(record.translation, langs?.owner) as typeof record.translation;
+        }
+      }
+    }
     const records = [waiting?.review?.review, waiting?.review?.problems].filter((record) => record != null);
     for (const record of langs && waiting ? records : []) {
       if (translatedInto(record.translation, langs!)) continue;
       queueConfirmationRecordTranslation(
         this.prisma,
-        { ownerId, taskId, recordId: record.recordId, runSessionId: waiting!.sessionId },
+        { ownerId, taskId, recordId: record.recordId, runSessionId: waiting!.sessionId, inTeam: readerId !== ownerId },
         langs!,
         () => {
           this.realtime?.publishForUser(ownerId, RunEventType.TASK_CHANGED, { taskIds: [taskId], resync: false });
@@ -248,7 +255,7 @@ export class TaskOwnerConfirmationService {
     // Settings › Translation, before anything is written: the owner's words reach the run and the reviewer in the
     // agent language, or the decision is refused whole (422 TRANSLATION_FAILED). A CONFIRM's note is delivered to no
     // agent and stays as written; options go by index either way.
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = await translationLanguages(this.prisma, decidedById);
     const reasonForAgent = input.decision === 'SEND_BACK'
       ? await ownerWordsForAgent(note, langs, input.sendAsWritten)
       : null;

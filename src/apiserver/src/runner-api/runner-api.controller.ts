@@ -4,7 +4,7 @@ import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { landingStepSandboxForClaim } from './landing-step-sandbox';
 import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from '../sessions/run-question';
-import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
+import { DRAIN_SKIPS_HELD, replyLanguages, workTranslation, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
@@ -310,7 +310,7 @@ import {
   reapApprovalsOfReturnedCalls,
   reapApprovalsOfReturnedCallsIn,
 } from '../sessions/abandoned-approvals';
-import { answersToAsker, assertOneDecider } from '../sessions/card-deciders';
+import { answersToAsker, assertOneDecider, cardDeciders } from '../sessions/card-deciders';
 import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME, WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, withoutEnvValuesInToolUse } from '../sessions/workspace-write-card-values';
 import {
   CURRENT_WORK_INTERRUPTED,
@@ -792,6 +792,7 @@ const EVENTS_INGEST_TRANSACTION_TIMEOUT_MS = 120_000;
  * every session of a merged link call at once (ingestLinkEventCall).
  */
 const INGEST_SESSION_SELECT = {
+  requestedById: true,
   // Whose rows a control-plane turn's card may be read from (project-started.ts).
   ownerId: true,
   // The release column: a released session's events are refused (common/session-release.ts).
@@ -7614,8 +7615,13 @@ export class RunnerApiController {
       // Settings › Translation (3A, reply-translation.ts): the card goes out in the agent's words at once, and again in
       // the owner's language once it is translated.
       if (cardHasText(approval.input, approval.toolName)) {
-        const langs = await translationLanguages(this.prisma, session.ownerId).catch(() => null);
-        translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, langs, approval.toolName);
+        const target = await (inTeam
+          ? cardDeciders(this.prisma, session.ownerId, [approval]).then((deciders) => {
+            const by = deciders.get(approval.id);
+            return workTranslation(this.prisma, session.ownerId, { sessionId }, by === 'ADMINS' ? undefined : by?.personId ?? undefined);
+          })
+          : replyLanguages(this.prisma, session, sessionId, approval.turnId)).catch(() => null);
+        translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, target?.langs ?? null, approval.toolName, target?.inTeam);
       }
     }
     return { id: approval.id, status: approval.status as ApprovalStatus, supportsNewCoordinator: true };
@@ -11270,9 +11276,10 @@ export class RunnerApiController {
     // Settings › Translation (reply-translation.ts): a reply or suggestion this batch stored whole is translated
     // for an owner with translation on, in the background. The owner's switch is read only for a batch that holds
     // something to translate — most hold none.
-    if (durable.some((e) => translatableText(e.type, e.payload) !== null)) {
-      const langs = await translationLanguages(this.prisma, eventOutcome.session.ownerId).catch(() => null);
-      translateStoredEvents(this.translationDeps(), sessionId, langs, durable);
+    const replies = durable.filter((e) => translatableText(e.type, e.payload) !== null);
+    for (const turnId of new Set(replies.map((e) => e.turnId))) {
+      const target = await replyLanguages(this.prisma, eventOutcome.session, sessionId, turnId).catch(() => null);
+      if (target) translateStoredEvents(this.translationDeps(), sessionId, target.langs, replies.filter((e) => e.turnId === turnId));
     }
     // Two of the three facts the spend fuse is read on (contract §6.1 F5): this batch committed a
     // turn nobody delivered, or a call that opened a session. Decided from the batch already in

@@ -133,7 +133,7 @@ export async function translateCardFields(
 }
 
 /** What a card holds: the last translation written, and in a team those into its other readers' languages (`others`). */
-function keptTranslations(stored: unknown): CardTranslation[] {
+export function keptTranslations(stored: unknown): CardTranslation[] {
   if (!stored) return [];
   const { others = [], ...last } = stored as CardTranslation & { others?: CardTranslation[] };
   return [last as CardTranslation, ...others];
@@ -209,6 +209,6 @@ export function queueOwnerCardTranslation(store: OwnerCardStore, langs: Translat
       // A push or Feishu card waiting for this translation (decision 3A) reads the card again now.
       cardTranslationSettled(store.key, langs.owner);
     }
-  });
+  }, store.keepsEachLanguage ? store.key : undefined);
   return true;
 }

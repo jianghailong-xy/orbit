@@ -19,6 +19,8 @@ import { feishuOpenIdOf } from '../feishu/feishu-member';
 import type { FeishuAppCredentials } from '../feishu/feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from '../feishu/feishu-outbound';
 import { feishuTiming, type FeishuTiming } from '../feishu/feishu-timing';
+import { translationInto } from '../sessions/card-translation';
+import { translationLanguages } from '../sessions/turn-translation';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 
@@ -322,6 +324,10 @@ export class FeishuTransport {
         ]);
         const visible = await visibleQuestions(this.prisma, await answeredHere(this.prisma, target, approvals));
         if (!session || visible.length === 0) return null;
+        if (target.personId) {
+          const langs = await translationLanguages(this.prisma, target.personId);
+          for (const card of visible) card.translation = (translationInto(card.translation, langs?.owner) ?? null) as typeof card.translation;
+        }
         return { kind: 'approval', sessionTitle: `${coordinatorFallback || visible.some(a => a.coordinatorFallback) ? 'Not reviewed by the coordinator · ' : ''}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
       },
     };

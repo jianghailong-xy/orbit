@@ -347,8 +347,10 @@ import {
   titleFromPrompt,
 } from './naming';
 import { enqueueRecap, type RecapOutcome } from './recap';
+import { answerersOf } from '../push/work-recipient';
 import { translate } from './translation';
-import { agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
+import { translationInto } from './card-translation';
+import { repliesForReader, translateApprovalCard, agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
 import {
   DRAIN_SKIPS_HELD,
   HELD_TURN_STATUS,
@@ -360,6 +362,8 @@ import {
   logOwnerTranslationFailure,
   readOptimizedTranslation,
   translationLanguages,
+  replyLanguages,
+  workTranslation,
   turnTranslationOf,
   turnTranslationQueue,
 } from './turn-translation';
@@ -2007,7 +2011,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !opts.helpAsk && !dto.shell && !attachmentsAlone
       && !opts.externalSender && !opts.fence && dto.prompt.trim() && !isSlashCommand(dto.prompt)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await translationLanguages(this.prisma, person))?.owner ?? null
       : null;
     const session = await (newWorkspace
       ? this.createInNewWorkspace(ownerId, newWorkspace, insertSession, {
@@ -6754,14 +6758,14 @@ export class SessionsService {
    * handing all of it to whoever asked. Older events page in over getSharedEventPage, and newer
    * ones over getSharedEventsAfter.
    */
-  async getSharedTranscript(sessionId: string, opts: { limit?: number; maxPayload?: number } = {}) {
+  async getSharedTranscript(sessionId: string, opts: { guestId?: string; limit?: number; maxPayload?: number } = {}) {
     const head = await this.sharedHead(sessionId);
     // A share is another historical transcript reader, so it observes the same replay contract as
     // the authenticated page/SSE paths. In particular, do not expose live-only rows accidentally
     // persisted by an older API during a rolling deployment (or spend a public response on their
     // repeated foreground-shell snapshots). The page query is the owner's own (eventPage).
     const { events, hasMore } = await this.eventPage(sessionId, opts);
-    return { ...head, events, hasMore };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, events, hasMore });
   }
 
   /**
@@ -6776,10 +6780,10 @@ export class SessionsService {
    */
   async getSharedEventsAfter(
     sessionId: string,
-    opts: { after: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; after: number; limit?: number; maxPayload?: number },
   ) {
     const head = await this.sharedHead(sessionId);
-    return { ...head, ...(await this.eventPageAfter(sessionId, opts)) };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, ...(await this.eventPageAfter(sessionId, opts)) });
   }
 
   /**
@@ -6899,9 +6903,9 @@ export class SessionsService {
    *  owner's page. */
   async getSharedEventPage(
     sessionId: string,
-    opts: { before?: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; before?: number; limit?: number; maxPayload?: number },
   ) {
-    return this.eventPage(sessionId, opts);
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, await this.eventPage(sessionId, opts));
   }
 
   /**
@@ -6912,6 +6916,7 @@ export class SessionsService {
   async getSharedEventFull(
     sessionId: string,
     seq: number,
+    guestId?: string,
   ): Promise<{ seq: number; type: string; payload: unknown; turnId: string | null; ts: Date }> {
     const [row] = await this.prisma.$queryRaw<
       { seq: number; type: string; payload: unknown; turnId: string | null; createdAt: Date }[]
@@ -6923,7 +6928,8 @@ export class SessionsService {
         AND ${replayableEventSql}
     `;
     if (!row) throw new NotFoundException('event not found');
-    return { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    const event = { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    return (await repliesForReader(this.prisma, sessionId, guestId, undefined, { events: [event] })).events[0];
   }
 
   /**
@@ -8865,7 +8871,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const translateFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     // Retried whole. This is where a user turn serializes against the runner's claim and against
     // turnComplete, and every one of those decisions is taken from the Session row read under the
@@ -9391,7 +9397,7 @@ export class SessionsService {
   private async translateHeldTurn(ownerId: string, sessionId: string, turnId: string, prepared: string | null = null): Promise<void> {
     const turn = await this.prisma.conversationTurn.findFirst({
       where: { id: turnId, sessionId, status: HELD_TURN_STATUS, translationState: 'TRANSLATING' },
-      select: { displayPrompt: true, translationLang: true },
+      select: { displayPrompt: true, translationLang: true, sentById: true },
     });
     if (!turn) return;
     const original = turnTranslationOf({ ...turn, translationState: 'TRANSLATING' });
@@ -9401,8 +9407,10 @@ export class SessionsService {
       translated = prepared;
     } else if (original) {
       try {
-        // Into the agent language the account has now: a held turn records only the language it was written in.
-        const agent = await accountAgentLanguage(this.prisma, ownerId);
+        // A held turn records only the source language. A guest's turn belongs to the session's person.
+        const person = turn.sentById ?? (await answerersOf(this.prisma, ownerId, [{ sessionId }]))[0];
+        if (!person) throw new Error('The session has no translation settings.');
+        const agent = await accountAgentLanguage(this.prisma, person);
         translated = await translate(original.original, original.from, agent);
       } catch (error) {
         failure = error;
@@ -9567,18 +9575,18 @@ export class SessionsService {
    * the result comes as a TRANSLATION on the session's stream, and is written into the event's payload.
    */
   async retryReplyTranslation(ownerId: string, sessionId: string, seq: number): Promise<ReplyTranslationRetryResponse> {
-    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, sessionKind: true } });
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, ownerId: true, sessionKind: true, requestedById: true } });
     if (!session) throw new NotFoundException('session not found');
     // A landing has no replies to translate: an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
     const event = await this.prisma.runEvent.findUnique({
       where: { sessionId_seq: { sessionId, seq } },
-      select: { type: true, payload: true },
+      select: { type: true, payload: true, turnId: true },
     });
     if (!event || translatableText(event.type, event.payload) === null) {
       throw new NotFoundException('no reply to translate at this seq');
     }
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = (await replyLanguages(this.prisma, session, sessionId, event.turnId))?.langs;
     if (!langs) {
       throw new ConflictException({ code: 'TRANSLATION_OFF', message: 'Translation is off for this account.' });
     }
@@ -9656,7 +9664,7 @@ export class SessionsService {
     const content = dto?.content ?? '';
     const followUp = content.trim().length > 0 || (dto?.attachmentIds?.length ?? 0) > 0;
     // Settings › Translation: the follow-up's words are held until translated; the interrupt is not.
-    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null : null;
+    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null : null;
     // The runner's copy of the request, and the only thing it reads off an interrupt turn: the
     // follow-up the server filed separately, and the flag that says this interrupt also ends the
     // session's background work. Shaped like `setconfig`'s payload — a JSON object in `content`,
@@ -11972,7 +11980,15 @@ export class SessionsService {
     // In a team, whose answer each waits for (card-deciders.ts): everybody else reads the card with its buttons off.
     const deciders = await decidersFor(this.prisma, ownerId, readerId,
       readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown.filter((a) => a.status === 'PENDING')));
+    const langs = readerId !== ownerId && shown.length ? await translationLanguages(this.prisma, readerId) : null;
     const cards = shown.map((a) => {
+      if (readerId !== ownerId) {
+        const translation = translationInto(a.translation, langs?.owner);
+        if (!translation && langs && a.status === 'PENDING') {
+          translateApprovalCard(this.translationDeps(), id, a.id, a.input, langs, a.toolName, true);
+        }
+        a.translation = (translation ?? null) as Prisma.JsonValue;
+      }
       const decider = deciders.get(a.id);
       return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
     });
@@ -12238,10 +12254,10 @@ export class SessionsService {
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
     let english: { message?: string; answers?: QuestionAnswers } = { message: dto.message, answers: dto.answers };
     if (answering?.status === 'PENDING' && (dto.message !== undefined || dto.answers)) {
-      const langs = await translationLanguages(this.prisma, ownerId);
+      const langs = await translationLanguages(this.prisma, actorId);
       english = await agentDecision(
         answering.input,
-        answering.translation as unknown as ApprovalTranslation | null,
+        (actorId === ownerId ? answering.translation : translationInto(answering.translation, langs?.owner)) as ApprovalTranslation | null,
         dto,
         langs,
         { door: 'approval-decision', sessionId: id },
@@ -12872,7 +12888,7 @@ export class SessionsService {
     const reviveOptimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const reviveHeldFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     const revived = await withTransactionRetry(this.prisma, async (tx) => {
       // THE RIGHT TO DO THIS, FIRST, and held to commit. A delivery whose lease was taken over
