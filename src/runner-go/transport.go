@@ -1158,6 +1158,12 @@ func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSessi
 	return response.Status, err
 }
 
+// turnCompleteShellOutputCap is how much of a shell turn's output, its end, goes with the turn's completion. The whole
+// of it is the transcript's: the control plane keeps the last 16 KiB of an acceptance command's, for its round's record,
+// and reads nothing more. Sent whole, an output of some 8 MB made the completion more than the link carries in one call,
+// so an acceptance command that had passed was never settled and was handed out and run again without end.
+const turnCompleteShellOutputCap = 64 << 10
+
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {
 	var r TurnCompleteResponse
 	b.LeaseOwner = t.leaseOwner
@@ -1167,13 +1173,27 @@ func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCo
 	b.Draining = t.draining != nil && t.draining()
 	// Every path a completion is sent by, a kept one an earlier process journaled included (secret_wire.go).
 	b = scrubTurnComplete(b, sessionID)
+	// Cut after the scrub, so that no held value is cut in two and missed by it.
+	if b.ShellOutput != nil && len(*b.ShellOutput) > turnCompleteShellOutputCap {
+		tail := string(cappedUTF8Tail([]byte(*b.ShellOutput), turnCompleteShellOutputCap))
+		b.ShellOutput = &tail
+	}
 	// What this completion reports of the worktree is newer than any heartbeat sample scanned before
 	// now (worktreeReportClock). Recorded before the send: one still in flight already outranks them.
 	worktreeReports.reported(sessionID)
-	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
-		r = TurnCompleteResponse{}
-		return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
-	}, isRetryableTransportError)
+	send := func() error {
+		return retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
+			r = TurnCompleteResponse{}
+			return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
+		}, isRetryableTransportError)
+	}
+	err := send()
+	if b.ShellOutput != nil && isTransportHTTPStatus(err, http.StatusRequestEntityTooLarge) {
+		// The exit code is what settles the turn, and the output only illustrates it.
+		logln("the completion of shell turn", b.TurnID, "of", sessionID, "is too large; sending it without its output:", err)
+		b.ShellOutput = nil
+		err = send()
+	}
 	if err != nil {
 		return "", err
 	}
