@@ -1017,8 +1017,15 @@ export class SandboxLifecycle {
           await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
           return true;
         }
-        if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} has no room for it, and it is queued: ${refusal.message}`);
-        return false;
+        const refusedOn = row.macHost;
+        if (refusedOn !== null && (await this.freeMac({ ...row, macHost: null }, refusedOn)) !== null) {
+          if (!(await inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, { macHost: null }, { macHost: refusedOn })))) return true;
+          row = { ...row, macHost: null };
+          if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${refusedOn} refused a create while locked; it is queued for another Mac`);
+          return false;
+        }
+        await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+        return true;
       }
       if (refusal && macHasNoRoom(refusal)) {
         if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} has no room for it, and it is queued: ${refusal.message}`);
@@ -1044,10 +1051,11 @@ export class SandboxLifecycle {
   }
 
   /** A Mac that may run this sandbox now and has a slot no other sandbox was given; null when there is none. */
-  private async freeMac(row: ManagedSandbox): Promise<string | null> {
+  private async freeMac(row: ManagedSandbox, except: string | null = null): Promise<string | null> {
     const profile = macosProfiles.find((known) => known === row.macosProfile);
     if (!profile) return null;
     for (const host of await this.readiness?.macos?.proven() ?? []) {
+      if (except !== null && host === except) continue;
       const promised = await this.prisma.managedSandbox.findMany({
         where: { deploymentId: this.deploymentId, kind: 'MACOS', macHost: host, state: 'STARTING', id: { not: row.id } },
         select: { id: true },
