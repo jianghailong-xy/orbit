@@ -92,6 +92,8 @@ test('session guests: suggestions are the owner’s own past invitations, newest
   await invited(second, owner.id, alice.id, 5); // … and live in the second, the newer invitation
   await invited(first, owner.id, bob.id, 3); // live in the first
   await invited(first, owner.id, dan.id, 4); // disabled since: never suggested
+  const noEmail = await db.user.create({ data: { name: 'WeChat user' } });
+  await invited(first, owner.id, noEmail.id, 5); // No destination for another invitation.
   await invited(foreign, other.id, erin.id, 6); // another owner's guest: never suggested to this one
 
   const jwtSecret = `suggest-${randomUUID()}`;

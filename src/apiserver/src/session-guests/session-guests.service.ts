@@ -202,6 +202,7 @@ export class SessionGuestsService {
       JOIN "user" u ON u."id" = g."user_id"
       WHERE g."owner_id" = ${ownerId}::uuid
         AND u."disabled_at" IS NULL
+        AND u."email" IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM "session_guest" here
           WHERE here."session_id" = ${sessionId}::uuid AND here."user_id" = g."user_id" AND here."removed_at" IS NULL
