@@ -330,7 +330,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
-  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'allLocked' | 'everyConsoleLocked'>;
+  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'refreshConsoleLocks'>;
   afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -998,7 +998,7 @@ export class SandboxLifecycle {
           }
           macHost = await this.freeMac(row);
           if (macHost === null) {
-            if (await this.readiness?.macos?.everyConsoleLocked()) {
+            if (await this.readiness?.macos?.refreshConsoleLocks()) {
               await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
               return true;
             }
@@ -1013,7 +1013,7 @@ export class SandboxLifecycle {
         refusal = await this.macs.create(macHost, row.id, row.macosProfile ?? MACOS_DEFAULT_PROFILE);
       }
       if (refusal instanceof MacChannelError && refusal.code === 'CONSOLE_LOCKED') {
-        if (this.readiness?.macos?.allLocked() || this.macs.names.length <= 1) {
+        if (await this.readiness?.macos?.refreshConsoleLocks()) {
           await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
           return true;
         }
@@ -1761,7 +1761,7 @@ export class SandboxLifecycle {
     const hasAndroid = kinds.some(row => isEphemeralSandbox(row.kind));
     const hasLinux = kinds.some(row => row.kind === 'LINUX');
     const canaryDue = () => hasLinux && (this.readiness?.canaryIsDueForQueue?.() ?? false);
-    if (hasLinux && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
+    if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
     if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
     let retryNow = false;
     /** The KVM profiles with a queued sandbox held back by their canary, in the queue's order. */
@@ -1784,9 +1784,14 @@ export class SandboxLifecycle {
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
+      let macsConsoleLocked: boolean | undefined;
+      const allMacsConsoleLocked = async () => {
+        if (macsConsoleLocked === undefined) macsConsoleLocked = await this.readiness?.macos?.refreshConsoleLocks() ?? false;
+        return macsConsoleLocked;
+      };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
         if (row.kind === 'MACOS') {
-          if (await this.readiness?.macos?.everyConsoleLocked()) {
+          if (await allMacsConsoleLocked()) {
             if (!(await this.renewPassLease())) break;
             pass.tried.push(row.id);
             await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);

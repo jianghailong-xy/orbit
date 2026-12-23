@@ -18,6 +18,7 @@
  *  (11) idle and TTL stops, and a command that keeps a sandbox from idling.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { HttpException } from '@nestjs/common';
@@ -36,6 +37,7 @@ import type { SandboxCreateRequest } from './sandbox-lifecycle';
 const URL = process.env.COORDINATOR_PG_URL;
 const SECOND = 1_000;
 const MINUTE = 60_000;
+const CANARY_FAILED = 'CANARY_FAILED: probe targets still connect after 1m0s: 10.0.0.1:6443';
 
 /** The refusal of `promise`: its status, code and message. */
 async function refusal(promise: Promise<unknown>): Promise<[number, string, string]> {
@@ -214,12 +216,106 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     assert.deepEqual(w.mac.creates, [again.id]);
   });
 
-  await t.test('(4b) STARTING fails when the channel refuses CONSOLE_LOCKED before readiness catches up', async () => {
+  await t.test('(4b) STARTING fails when the channel answers CONSOLE_LOCKED to the create', async () => {
     const w = await environment();
+    w.mac.createConsoleLocked = true;
     const started = await w.create();
-    w.mac.consoleLocked = true;
     const failed = await w.drive(started.id, 'FAILED');
-    assert.deepEqual([failed.failure, failed.reservedPods], [LOCKED_FAILURE, 0]);
+    assert.deepEqual([failed.failure, failed.reservedPods, w.mac.creates, w.mac.machines.size], [LOCKED_FAILURE, 0, [started.id], 0]);
+  });
+
+  await t.test('(4b2) CONSOLE_LOCKED on one Mac queues, then the sandbox runs on another unlocked Mac', async () => {
+    const mac1 = await FakeMacChannel.start('mac-1');
+    const mac2 = await FakeMacChannel.start('mac-2');
+    macs.push(mac1, mac2);
+    const ownerId = (await db.user.create({ data: { email: `macos-ch-${Date.now()}@example.invalid`, name: 'macos-ch' } })).id;
+    const w = await sandboxWorld(db, { macos: testMacosProfile(ownerId, [mac1.host, mac2.host]) });
+    const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
+    const drive = async (id: string, state: ManagedSandboxState) => {
+      for (let i = 0; i < 15 && (await row(id)).state !== state; i += 1) await w.lifecycle.advance(id);
+      const last = await row(id);
+      assert.equal(last.state, state, `${last.state} ${last.failure ?? ''}`);
+      return last;
+    };
+    await w.readiness!.macos.refresh();
+    mac1.createConsoleLocked = true;
+    const blocked = await w.lifecycle.create({ kind: 'MACOS', accountId: ownerId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, purpose: 'channel lock on mac-1' });
+    await drive(blocked.id, 'QUEUED');
+    assert.deepEqual([(await row(blocked.id)).macHost, w.mac.creates], [null, [blocked.id]]);
+    mac1.createConsoleLocked = false;
+    mac1.consoleLocked = true;
+    await w.readiness!.macos.refresh();
+    await drive(blocked.id, 'RUNNING');
+    assert.equal((await row(blocked.id)).macHost, 'mac-2');
+  });
+
+  await t.test('(4f) a queued sandbox is not failed when the Mac unlocked before readiness refreshes', async () => {
+    const w = await environment();
+    const first = await w.create();
+    await w.drive(first.id, 'RUNNING');
+    const waiting = await w.create();
+    await w.drive(waiting.id, 'QUEUED');
+    w.mac.consoleLocked = true;
+    await w.macReadiness.refresh();
+    w.mac.consoleLocked = false;
+    w.later(MINUTE);
+    await w.pass();
+    assert.equal((await w.row(waiting.id)).state, 'QUEUED', 'refreshConsoleLocks saw the unlock');
+    assert.equal((await w.row(waiting.id)).failure, null);
+  });
+
+  await t.test('(4d) the canary waits on CONSOLE_LOCKED and leaves no machine behind', async () => {
+    const w = await environment({ proven: false, slots: 2 });
+    const running = await w.create();
+    await w.drive(running.id, 'RUNNING');
+    w.mac.createConsoleLocked = true;
+    await w.macReadiness.refresh();
+    assert.equal(w.mac.machines.size, 0, 'the canary made nothing');
+    assert.equal((await w.readiness!.macos.proven()).length, 0, 'the Mac is not failed');
+    w.mac.createConsoleLocked = false;
+    await w.macReadiness.refresh();
+    assert.deepEqual(await w.readiness!.macos.proven(), ['mac-1']);
+  });
+
+  await t.test('(4e) other no-room channel answers leave the sandbox QUEUED', async () => {
+    const w = await environment();
+    for (const refusal of [
+      { status: 429, code: 'MACHINE_LIMIT', message: 'This Mac runs at most 1 machines.' },
+      { status: 409, code: 'BAKE_IN_PROGRESS', message: 'A bake is running.' },
+      { status: 507, code: 'DISK_FULL', message: 'The disk is full.' },
+      { status: 409, code: 'STOPPING', message: 'The channel is stopping.' },
+      { status: 503, code: 'VMS_UNKNOWN', message: 'VM state is unknown.' },
+    ] as const) {
+      w.mac.createFails = refusal;
+      const made = await w.create();
+      const queued = await w.drive(made.id, 'QUEUED');
+      assert.equal(queued.queueCause, 'SCHEDULER');
+      w.mac.createFails = null;
+      await w.lifecycle.stop(w.ownerId, made.id, 'OWNER');
+      await w.drive(made.id, 'PURGED');
+    }
+  });
+
+  await t.test('(12) queue pass: Linux readiness refused still tries macOS and Android', async () => {
+    const w = await environment({ kvm: true, slots: 2 });
+    w.canary.outcome = CANARY_FAILED;
+    w.later(11 * MINUTE);
+    await w.sweepNow();
+    assert.equal((await w.readiness!.refusal())?.code, 'SANDBOX_NETWORK_UNPROVEN');
+    const ownerId = w.ownerId;
+    const dep = w.profile.environmentId;
+    const now = w.clock.now;
+    const [linuxId, androidId, macosId] = [randomUUID(), randomUUID(), randomUUID()];
+    const base = { deploymentId: dep, state: 'QUEUED' as const, queuedFrom: 'STARTING' as const, queueCause: 'SCHEDULER' as const, queuedAt: now, requestedAt: now, reservedPods: 1, queuedMs: 0 };
+    await db.managedSandbox.createMany({ data: [
+      { ...base, id: linuxId, accountId: ownerId, kind: 'LINUX', imageRef: 'postgres:17@sha256:' + 'a'.repeat(64), cpu: 500, memoryMiB: 512, diskGiB: 1, podName: `sandbox-${linuxId}-run` },
+      { ...base, id: androidId, accountId: ownerId, kind: 'ANDROID', androidProfile: 'api36-phone', imageRef: 'registry.example/android@sha256:' + 'b'.repeat(64), cpu: 500, memoryMiB: 512, diskGiB: 0, podName: `sandbox-${androidId}-run` },
+      { ...base, id: macosId, accountId: ownerId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', cpu: 4000, memoryMiB: 6144, diskGiB: 0, podName: `ms-${macosId}` },
+    ] });
+    w.later(MINUTE);
+    const passed = await w.lifecycle.queuePass();
+    assert.ok(passed.tried.includes(androidId) || passed.tried.includes(macosId), JSON.stringify(passed));
+    assert.equal(passed.outcome, 'passed');
   });
 
   await t.test('(4c) two Macs: one locked leaves a queued sandbox waiting; both locked fails it', async () => {

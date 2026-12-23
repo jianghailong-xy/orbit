@@ -48,6 +48,8 @@ export class FakeMacChannel {
   readonly files = new Map<string, Buffer>();
   maxMachines = 1;
   consoleLocked: boolean | null = false;
+  /** When true, create refuses CONSOLE_LOCKED while info() may still report the console unlocked. */
+  createConsoleLocked = false;
   baked = true;
   /** The guest's clock against this process's. */
   skewMs = 0;
@@ -173,7 +175,7 @@ export class FakeMacChannel {
   }
 
   private async boot(name: string, uid: string): Promise<Refusal | null> {
-    if (this.consoleLocked !== false) return { status: 409, code: 'CONSOLE_LOCKED', message: 'The console is locked. Unlock it.' };
+    if (this.createConsoleLocked || this.consoleLocked !== false) return { status: 409, code: 'CONSOLE_LOCKED', message: 'The console is locked. Unlock it.' };
     if (this.machines.size >= this.maxMachines) return { status: 429, code: 'MACHINE_LIMIT', message: `This Mac runs at most ${this.maxMachines} machines.` };
     const machine: MacMachine = { name, uid, profile: 'macos26-dev', image: TEST_MACOS_DIGEST, startedAt: new Date().toISOString(), phase: 'starting', ready: false };
     this.machines.set(name, machine);
