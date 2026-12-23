@@ -547,6 +547,7 @@ func TestSelfDrivenTurnIsSkippedByLRU(t *testing.T) {
 // without recycling it, the message is written into that same process, the result that ends
 // the running turn answers it, and the session parks with an ordinary warm TTL.
 func TestClaimDuringSelfDrivenTurnKeepsExistingHandoff(t *testing.T) {
+	withoutManagedInstance(t) // A fake turn must not wait for a sync of the host's entire volume.
 	clock := newFakePoolClock()
 	pool := newSessionPoolWithClock(1, clock)
 	s := superviseClaudeSession(t, pool, selfDrivenScript(

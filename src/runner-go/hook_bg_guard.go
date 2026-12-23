@@ -156,6 +156,14 @@ const bgGuardPDFReadReason = "This model endpoint does not support inline base64
 	" Extract the PDF's text with a shell tool instead — for example `pdftotext <file> -` or a short python3 script" +
 	" (pypdf/pymupdf/pdfplumber) via Bash."
 
+// bgGuardLargePDFReadReason is what Claude Code is told when it tries to call Read on a >4 MiB PDF
+// without `pages` on an Anthropic/Bedrock/Vertex endpoint: Read base64-encodes the entire PDF into
+// one stdout JSONL line, which can exceed Orbit's 16 MiB stdout scanner limit and crash the runner.
+const bgGuardLargePDFReadReason = "This PDF is larger than 4 MiB, so calling Read without a `pages` range" +
+	" embeds the entire base64 file in tool_result and can exceed Orbit's stdout frame limit." +
+	" Pass a small `pages` range to Read (for example `pages: \"1-5\"`), or inspect/extract it with shell tools" +
+	" such as `pdfinfo`, `pdftotext`, or `pdftoppm` via Bash."
+
 // isSubagentEngine reports whether this process runs inside an engine started as a SubAgent.
 func isSubagentEngine() bool {
 	return strings.TrimSpace(os.Getenv(envSubagentRunID)) != ""
@@ -168,6 +176,7 @@ type hookInput struct {
 	ToolName       string                 `json:"tool_name"`
 	ToolInput      map[string]interface{} `json:"tool_input"`
 	PermissionMode string                 `json:"permission_mode"`
+	Cwd            string                 `json:"cwd"`
 }
 
 // hookModeSkipsAsking reports whether a session's mode already lets a call run without asking anybody,
@@ -202,11 +211,15 @@ func bgGuardDecision(in hookInput) map[string]interface{} {
 		}
 		decision, reason = "deny", subagentAsksNobodyReason
 	// On non-Anthropic endpoints, Claude Code's Read tool on a PDF emits a base64 `document` block
-	// in tool_result that the endpoint rejects (e.g. DeepSeek 400). Never auto-allow Read: non-PDF
-	// reads (and reads on Anthropic/Bedrock/Vertex) stay on Claude Code's own permission flow.
+	// in tool_result that the endpoint rejects (e.g. DeepSeek 400). On any endpoint, calling Read
+	// on a >4 MiB PDF without `pages` embeds the entire base64 PDF in one stdout JSONL line and can
+	// trip Orbit's 16 MiB stdout scanner limit. Never auto-allow Read: all other reads stay on
+	// Claude Code's own permission flow.
 	case "Read":
 		if !claudeHookSupportsBase64PDF() && isPDFReadInput(in.ToolInput) {
 			decision, reason = "deny", bgGuardPDFReadReason
+		} else if isOversizedUnpagedPDFRead(in.ToolInput, in.Cwd) {
+			decision, reason = "deny", bgGuardLargePDFReadReason
 		} else {
 			return map[string]interface{}{}
 		}

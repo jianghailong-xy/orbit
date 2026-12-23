@@ -229,8 +229,8 @@ function InfrastructureRoute() {
 // Signed out on an in-app page: log in first, then come back to it. The page (path + query) rides
 // along as `next`, which LoginPage follows after a successful login — so an Orbit link clicked on
 // a share page, or a pasted task URL, isn't lost to the default landing. The bare root has nowhere
-// better to return to than where login lands anyway, so it keeps the plain /login. On Orbit's own hosted
-// service the root is the public front page instead, whatever query the link to it carried.
+// better to return to than where login lands anyway, so it keeps the plain /login. On a deployment with
+// its homepage on, the root is that page instead, whatever query the link to it carried.
 function LoginRedirect() {
   const { pathname, search } = useLocation();
   if (pathname === '/' && servesPublicHome()) return <HomePage />;

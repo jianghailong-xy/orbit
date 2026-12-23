@@ -1,6 +1,6 @@
 # Wiki page search
 
-Status: draft, not built. Read against the code at `d443fc5bd8`. Reviewed by Claude Fable 5.2 on 2026-12-23 (approve with
+Status: steps 1 to 3 (web and server) built; step 4 (iOS, macOS, Android) is not. Read against the code at `d443fc5bd8`. Reviewed by Claude Fable 5.2 on 2026-12-23 (approve with
 changes); its required changes are in this version. Mockup: `docs/mocks/wiki-page-search`.
 
 ## 1. What is wrong today
@@ -40,8 +40,10 @@ changes); its required changes are in this version. Mockup: `docs/mocks/wiki-pag
 ### Matching documents
 - A section matches when its document title, section title and sentences together hold every word, case-insensitively, as
   substrings. A typo can therefore still find an entry but not a document.
-- Order: words in the document title, then in the section title, then all in one sentence, then spread over sentences; ties
-  keep the plan's order. The sentence shown is the one holding the most words.
+- Order: words in the document title, then in the section title, then the query as typed in one sentence, then every word in one
+  sentence, then spread over sentences; ties keep the plan's order. The sentence shown is the one holding the most words.
+- A document whose title holds every word puts only its best section first. Its others rank by what they say themselves, and are
+  left out when they hold none of the words, so one title does not fill the list.
 - Withdrawn sentences are never matched or shown. Tainted, unsourced and unverified ones are, because the owner reads them on
   the page. The withholding in `wiki-chat-read.ts` is a rule for the chat agent and is not copied here.
 - Documents are searched from 3 characters, or one two-character Chinese, Japanese or Korean word. Below that, and for a file
@@ -57,10 +59,13 @@ changes); its required changes are in this version. Mockup: `docs/mocks/wiki-pag
 listbox and option roles, and the result count, the empty state and the error are announced.
 
 ## 3. API
-- `GET /wiki/search` gains `docs: { total, hits }` beside `hits`, only when asked for with `include=docs`. `limit` stays the
+- `GET /wiki/search` gains `docs: { searched, total, hits }` beside `hits`, only when asked for with `include=docs`. `limit` stays the
   entries' own. An answer without `include=docs` is unchanged, so older apps keep working.
-- Matching runs in SQL (section to document to space) with a new trigram index on the sentence text, not by loading a space's
-  sentences into memory. The time on the largest real wiki is measured and recorded before it ships.
+- Matching runs in SQL (section to document to space), not by loading a space's sentences into memory. There is no trigram index:
+  the review asked for one, but the words may be split between titles and sentences, so every section has to be looked at, and
+  its sentences are already reached by their (section_id, position) key. Measured on 2026-12-23 on a busy development machine
+  (PostgreSQL 16, generated sentences of 159 characters, five queries of 15 runs each, median): 12 to 18 ms for 4,200 sentences,
+  45 to 74 ms for 20,000, 155 to 229 ms for 80,000. No production wiki was measured.
 - The runner door and the agents' `wiki_search` stay entries-only. `docs/wiki-contract.md` says both doors give the same shape,
   so that sentence is changed with it.
 
@@ -68,7 +73,7 @@ listbox and option roles, and the result count, the empty state and the error ar
 1. Web: the desktop box, the phone icon, current-wiki scope, wiki names, the error state. Correct the help article in English and
    Chinese (`docs/help/wiki/what-the-wiki-is.md` and its zh-Hans copy), which say ⌘K searches the wiki, and the same stale
    comment in `WikiPage.tsx`. `SessionSearch.wiki.test.tsx` pins the unscoped opening and changes.
-2. Server: document results, the index, the contract and `wiki-search.pg.spec.ts`.
+2. Server: document results, the contract and `wiki-search.pg.spec.ts`.
 3. Web: the Documents group.
 4. iOS, macOS, Android: document rows and the error state in the search their wiki home already has. No new screen.
 

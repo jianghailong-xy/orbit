@@ -124,6 +124,7 @@ import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
 import { branchName } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
@@ -1360,6 +1361,10 @@ export class QueueService {
       sessionId: session.id,
       provider,
       runtimeSessionId,
+      // A session moved by handoff whose new conversation has not taken it yet (migration 2377): the runner starts the
+      // engine's new-session path and seeds it from Orbit's record (runner session_handoff.go). Only when set, so every
+      // other claim keeps the shape it had.
+      ...(session.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(session.seedFromRecord) } : {}),
       leaseOwner: session.inboxLeaseOwner ?? undefined,
       title: session.title,
       prompt: session.prompt,
@@ -1376,6 +1381,7 @@ export class QueueService {
       // Per-session worktree branch (generated at creation); the runner isolates the
       // session in a `git worktree` on this branch when workDir is a git repo.
       branch: session.branch ?? undefined,
+      ...(session.moveSyncRef ? { moveSyncRef: session.moveSyncRef, moveSyncSha: session.moveSyncSha! } : {}),
       // The folder below workDir a no-worktree session runs in (POST /sessions `workSubdir`); the runner refuses
       // one that is missing or leaves workDir. Only when set, so every other claim keeps the shape it had.
       ...(session.workSubdir ? { workSubdir: session.workSubdir } : {}),
