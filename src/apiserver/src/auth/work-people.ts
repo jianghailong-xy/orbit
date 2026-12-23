@@ -78,16 +78,20 @@ const OPENED_WITH_A_PERSONS_WORDS: readonly string[] = ['PERSON', 'WIKI_CHAT', '
 
 /**
  * The sender of a session's opening turn (docs/team-design.md §5.1): its requester, when the opening is their own words.
- * A task's prompt, another session's, a Feishu sender's and one Orbit wrote are nobody's here.
+ * A task's prompt, another session's and one Orbit wrote are nobody's here. A Feishu message is its sender's in a team,
+ * where everyone the bot serves is a member (§8.2); in a personal account it may be somebody else's, whom the turn names
+ * by itself (`externalSender`), so it is nobody's here.
  */
 export function openingSenderOf(session: {
+  ownerId: string;
   requestedById: string | null;
   openedBy: string;
   promptByOrbit: boolean;
   parentSessionId: string | null;
   taskId: string | null;
 }): { sentById?: string } {
-  const own = !!session.openedBy && OPENED_WITH_A_PERSONS_WORDS.includes(session.openedBy)
+  const own = (OPENED_WITH_A_PERSONS_WORDS.includes(session.openedBy)
+      || (session.openedBy === 'FEISHU' && session.requestedById !== session.ownerId))
     && !session.promptByOrbit && !session.parentSessionId && !session.taskId;
   return own && session.requestedById ? { sentById: session.requestedById } : {};
 }

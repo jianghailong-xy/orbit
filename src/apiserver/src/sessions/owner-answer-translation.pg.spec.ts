@@ -137,6 +137,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
     prisma,
     { replyTo: async (_app: unknown, _messageId: string, text: string) => { feishuReplies.push(text); } } as never,
     {} as never,
+    { keep: async () => [], discard: async () => undefined } as never,
     sessions,
     push,
   );

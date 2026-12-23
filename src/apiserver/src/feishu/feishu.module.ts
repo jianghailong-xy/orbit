@@ -1,10 +1,12 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { FilesModule } from '../files/files.module';
 import { PushModule } from '../push/push.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { FeishuAdminController } from './feishu-admin.controller';
 import { FeishuAgentSetupService } from './feishu-agent-setup.service';
 import { FeishuAppService } from './feishu-app.service';
+import { FeishuAttachments } from './feishu-attachments';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuController } from './feishu.controller';
 import { FeishuDirectService } from './feishu-direct.service';
@@ -30,7 +32,7 @@ import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
  * CoordinatorJudgmentModule → PushModule), so the imports are forwardRef, as are the two injections.
  */
 @Module({
-  imports: [forwardRef(() => SessionsModule), forwardRef(() => PushModule)],
+  imports: [FilesModule, forwardRef(() => SessionsModule), forwardRef(() => PushModule)],
   controllers: [FeishuController, FeishuAdminController, FeishuSetupSessionsController],
   // AdminRoleGuard depends only on the global PrismaService, so it is provided here too (UsersModule does not export it).
   providers: [
@@ -42,6 +44,7 @@ import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
     FeishuInboxService,
     FeishuLinkService,
     FeishuOutbound,
+    FeishuAttachments,
     FeishuOwnerService,
     FeishuChatRouteService,
     FeishuDirectService,

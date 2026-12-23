@@ -28,6 +28,9 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -94,12 +97,14 @@ test('Feishu: a connected group sends work, one topic per request', {
   await sql.connect();
   const db: PrismaClient = prismaClientFor(url);
   const fake = new FakeOpenPlatform();
+  const filesDir = await mkdtemp(path.join(tmpdir(), 'feishu-group-'));
   let server: Apiserver | undefined;
   let beating: NodeJS.Timeout | undefined;
   t.after(async () => {
     if (beating) clearInterval(beating);
     await server?.stop();
     await fake.stop();
+    await rm(filesDir, { recursive: true, force: true });
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
@@ -141,7 +146,7 @@ test('Feishu: a connected group sends work, one topic per request', {
   fake.userNames.set(BOB, 'Bob Chen');
   fake.userNames.set(ALICE, 'Alice');
   const bearer = await new JwtService({ secret: JWT_SECRET }).signAsync({ sub: ownerId, email: `feishu-group-${RUN}@feishu-group.invalid` });
-  server = await startApiserver(url, JWT_SECRET, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, [FEISHU_TEST_TIME_SCALE_ENV]: SCALE });
+  server = await startApiserver(url, JWT_SECRET, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, [FEISHU_TEST_TIME_SCALE_ENV]: SCALE, ORBIT_DRIVE_DIR: filesDir });
   const said = () => server!.output().slice(-4000);
   const connection: FakeConnection = await until('X connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
     throw new Error(`${(error as Error).message}; the apiserver said:\n${said()}`);
@@ -186,7 +191,7 @@ test('Feishu: a connected group sends work, one topic per request', {
 
   let seq = 0;
   /** Push one group message that @-mentions the bot and wait until the inbox processed it. */
-  async function mention(chatId: string, openId: string, text: string, topic?: { root: string; parent?: string }) {
+  async function mention(chatId: string, openId: string, text: string, topic?: { root: string; parent?: string }, image?: string) {
     const eventId = `ev-group-work-${RUN}-${++seq}`;
     const messageId = `om_${eventId}`;
     const ack = await fake.push(connection, {
@@ -195,8 +200,10 @@ test('Feishu: a connected group sends work, one topic per request', {
       event: {
         sender: { sender_id: { open_id: openId }, sender_type: 'user' },
         message: {
-          message_id: messageId, chat_id: chatId, chat_type: 'group', message_type: 'text',
-          content: JSON.stringify({ text: `@_user_1 ${text}` }),
+          message_id: messageId, chat_id: chatId, chat_type: 'group', message_type: image ? 'post' : 'text',
+          content: JSON.stringify(image
+            ? { title: '', content: [[{ tag: 'at', user_id: '@_user_1', user_name: X.botName }, { tag: 'text', text: ` ${text}` }], [{ tag: 'img', image_key: image }]] }
+            : { text: `@_user_1 ${text}` }),
           mentions: [{ key: '@_user_1', name: X.botName }],
           ...(topic ? { root_id: topic.root, parent_id: topic.parent ?? topic.root, thread_id: `omt_${topic.root}` } : {}),
         },
@@ -463,5 +470,21 @@ test('Feishu: a connected group sends work, one topic per request', {
     assert.deepEqual(await columns(), { text: null, source: null, name: null, fromSession: null }, 'the reply clears the sender with the text');
     const after = JSON.parse((await call(server!, 'GET', `/api/sessions/${uuidToBase62(sessionId)}`, bearer)).text);
     assert.equal(after.lastUserFromExternal, null, 'and the detail says so');
+  });
+
+  await t.test('(10) a mention with an image opens a session and sends a turn with it; one that cannot be downloaded holds no topic', async () => {
+    fake.resources.set('img_team', { type: 'image', bytes: Buffer.from('GIF89a-team'), contentType: 'image/gif' });
+    const m = await mention(TEAM, BOB, 'Match this design', undefined, 'img_team');
+    const sessionId = feishuDerivedUuid('feishu-group-session', X.appId, m.messageId);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).prompt, 'Match this design');
+    const files = () => db.attachment.findMany({ where: { sessionId }, select: { mimeType: true, turnId: true } });
+    assert.deepEqual((await files()).map((f) => f.mimeType), ['image/gif']);
+    await mention(TEAM, BOB, '', { root: m.messageId }, 'img_team');
+    assert.equal(new Set((await files()).map((f) => f.turnId)).size, 2, 'the image alone is a turn of its own');
+
+    const denied = await mention(TEAM, BOB, 'And this', undefined, 'img_denied');
+    const [words] = textsTo(denied.messageId);
+    assert.match(words!, /^Nothing was started: the bot isn't allowed to download files yet\. .*im:message:readonly/);
+    assert.equal(await db.feishuThread.count({ where: { rootMessageId: denied.messageId } }), 0);
   });
 });
