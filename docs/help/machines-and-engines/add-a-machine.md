@@ -53,7 +53,7 @@ orbit doctor    # engines found, sign-in state, and the service PATH
 
 ## On the machine's page
 
-Each machine's page under Settings shows whether it is **Online**, how many sessions are running out of how many it allows, its engines, and an **Actions** menu: **Rename**, **Update Runner Now**, **Update engines**, **Refresh models**, **Rotate token** and **Delete**.
+Each machine's page under Settings shows whether it is **Online**, how many sessions are running out of how many it allows, its engines, and an **Actions** menu: **Rename**, **Update Runner Now**, **Update engines**, **Refresh models**, **Rotate token** and **Delete**. Orbit Cloud is part of your account, so its menu has no **Rotate token** or **Delete**.
 
 <!-- why: runner.outdated -->
 If the runner is behind, let active sessions finish so it can update, or choose **Update Runner Now**.
