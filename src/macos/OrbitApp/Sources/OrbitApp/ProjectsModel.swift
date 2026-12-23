@@ -28,6 +28,10 @@ final class ProjectsModel {
     /// while the Brief is on screen.
     private(set) var briefOpenItems: [String: ProjectOpenItemsView] = [:]
     private(set) var briefBlockers: [String: [ProjectBlocker]] = [:]
+    /// Whether one of those reads failed the last time, which leaves the Brief as stale as a failed
+    /// list read does (§13.7), and when they had last all answered.
+    private(set) var briefReadFailed = false
+    @ObservationIgnored private(set) var briefAllReadAt: Date?
     /// Whether a Brief is on screen, so each read of the list reads its rows' words too.
     @ObservationIgnored var briefShown = false
 
@@ -75,7 +79,8 @@ final class ProjectsModel {
 
     /// The words and ids behind the Brief's rows: open items and blockers, read only for the OPEN
     /// projects that have something waiting on the owner. A read that fails keeps its last answer, and
-    /// with none the row says its kind's own words (`ProjectsBrief.project`).
+    /// with none the row says its kind's own words (`ProjectsBrief.project`); the Brief says it could
+    /// not refresh either way.
     func loadBriefReads() async {
         let open = projects.filter { $0.status == .open }
         let itemReads = open.filter(ProjectsBrief.needsOpenItems).map { project in
@@ -84,24 +89,31 @@ final class ProjectsModel {
         let blockerReads = open.filter(ProjectsBrief.needsBlockers).map { project in
             (PublicID.storageKey(project.id), Task { try await api.project(project.id).blockers?.open ?? [] })
         }
+        var failed = false
         var items = briefOpenItems.filter { key, _ in itemReads.contains { $0.0 == key } }
-        for (key, read) in itemReads { if let view = try? await read.value { items[key] = view } }
+        for (key, read) in itemReads {
+            do { items[key] = try await read.value } catch { failed = true }
+        }
         var blockers = briefBlockers.filter { key, _ in blockerReads.contains { $0.0 == key } }
-        for (key, read) in blockerReads { if let open = try? await read.value { blockers[key] = open } }
+        for (key, read) in blockerReads {
+            do { blockers[key] = try await read.value } catch { failed = true }
+        }
         assignIfChanged(\.briefOpenItems, items)
         assignIfChanged(\.briefBlockers, blockers)
+        assignIfChanged(\.briefReadFailed, failed)
+        if !failed { briefAllReadAt = lastReadAt }
     }
 
     /// The Brief's input at `now`: every OPEN project with what its reads say waits on the owner.
     func briefInput(now: Date, language: TranslationLanguage?) -> BriefInput {
-        let read = lastReadAt ?? now
+        let read = (briefReadFailed ? briefAllReadAt : nil) ?? lastReadAt ?? now
         let projects = self.projects.filter { $0.status == .open }.map { project in
             let key = PublicID.storageKey(project.id)
             return ProjectsBrief.project(project, openItems: briefOpenItems[key], blockers: briefBlockers[key],
                                          language: language)
         }
         return BriefInput(projects: projects, now: Self.iso(now), checkedAt: Self.iso(read),
-                          refreshFailed: loadState.hasLoaded && loadState.lastLoadFailed,
+                          refreshFailed: loadState.hasLoaded && (loadState.lastLoadFailed || briefReadFailed),
                           checkedClock: Self.clock.string(from: read))
     }
 
