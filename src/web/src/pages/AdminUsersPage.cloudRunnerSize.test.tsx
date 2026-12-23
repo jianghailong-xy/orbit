@@ -268,6 +268,9 @@ describe('Admin → Users · Cloud Runner size', { timeout: 60_000 }, () => {
         + 'It starts by itself once room frees up; nothing was removed or resized to make room.',
     );
     await closeMenu();
+    await act(async () => root!.unmount());
+    root = null;
+    container!.remove();
     stored.U2 = captures.profileDefault;
     await open();
     const plain = await openSize('admin@example.test');
