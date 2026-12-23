@@ -1089,6 +1089,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
           <b data-tone={tone}>{state}</b>
           {[s.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
         </div>
+        <WorkAccessMenu work={{ ...(s as WorkAccess), kind: 'schedule', id: s.id, title: s.title }} />
       </div>
       {sessionId ? (
         <SessionChat
