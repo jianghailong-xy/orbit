@@ -2769,6 +2769,10 @@ final class AppModel {
         registerCreatedAgentSession(session)
         if composingAgentSession {
             nav.replaceTop(with: .console(sessionID: session.id, origin: .list))
+            #if os(macOS)
+            // The draft may have been opened over a project's column: a session outside it closes it.
+            syncProjectColumn(for: session.id)
+            #endif
         } else {
             // The draft an iPad draws at its pane's root has no frame to replace
             // (`AgentConsoleDetail.showsDraft`): its session is selected as a row's is — over a
@@ -5774,6 +5778,9 @@ final class AppModel {
         } else {
             nav.replaceTop(with: node)
         }
+        #if os(macOS)
+        if case .console(let id, _) = node { syncProjectColumn(for: id) }
+        #endif
     }
 
     /// The app's only door for navigation that arrives from *outside* it: an `orbit://` URL, a
@@ -6078,6 +6085,10 @@ final class AppModel {
                 if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
+                #if os(macOS)
+                // Opened before its record was known, which left the project's column as it was.
+                self.syncProjectColumn(for: id)
+                #endif
             } catch APIError.http(let status, _) where status == 404 {
                 guard self.apiGeneration == generation, self.api === api else { return }
                 // No session of yours: it may be one somebody shared with you. The web asks the guest
