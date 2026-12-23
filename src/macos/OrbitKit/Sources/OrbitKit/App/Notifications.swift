@@ -132,6 +132,8 @@ public enum WatchDelta {
 public struct NotificationContent: Equatable, Sendable {
     public let identifier: String
     public let title: String
+    /// The account it is of, for a person in more than one.
+    public var subtitle: String? = nil
     public let body: String
     public let categoryIdentifier: String
     public let threadIdentifier: String
@@ -235,6 +237,9 @@ public enum Notifications {
     /// `userInfo` key naming the project an owner-item alert is about (apiserver
     /// `PushService.notifyOwnerItem`).
     public static let keyProject = "projectID"
+    /// The account an alert is of (apiserver `PushService`), where the person is in more than one: the app switches to
+    /// it before it opens anything.
+    public static let keyAccount = "accountID"
     /// The task a `project-orphan` alert is about.
     public static let keyTask = "taskID"
     /// `userInfo` key naming the runner a machine alert is about (apiserver `PushService.notifyRunnerDrainWaiting`).
@@ -255,6 +260,17 @@ public enum Notifications {
     /// confirmation, a project's criteria, standard-set, done or Record as done… card. `cardKind` says which; a tap opens
     /// the conversation the card is drawn in, and naming none it opens nothing.
     public static let decisionCardKind = "decision-card"
+
+    /// An alert this app raises itself, as a person in more than one account hears it: named for its account, as the
+    /// server's are, and opening there.
+    public static func content(for event: NotificationEvent, account: AccountSummary?) -> NotificationContent {
+        let plain = content(for: event)
+        guard let account else { return plain }
+        return NotificationContent(
+            identifier: plain.identifier, title: plain.title, subtitle: account.name, body: plain.body,
+            categoryIdentifier: plain.categoryIdentifier, threadIdentifier: plain.threadIdentifier, route: plain.route,
+            userInfo: plain.userInfo.merging([keyAccount: account.id]) { _, new in new })
+    }
 
     public static func content(for event: NotificationEvent) -> NotificationContent {
         switch event {

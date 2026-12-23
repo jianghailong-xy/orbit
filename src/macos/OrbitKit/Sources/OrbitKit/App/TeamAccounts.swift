@@ -1,0 +1,275 @@
+import Foundation
+
+/// What the apps draw of a person's accounts and of a team's work (docs/mocks/team-accounts, boards 3 and 5).
+public enum TeamAccounts {
+    // MARK: colour and monogram
+
+    /// A team's colour comes from its name, the same on every client: FNV-1a over the trimmed, lower-cased name.
+    public static func colorIndex(_ name: String) -> Int {
+        var hash: UInt32 = 0x811c_9dc5
+        for byte in name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().utf8 {
+            hash = (hash ^ UInt32(byte)) &* 0x0100_0193
+        }
+        return Int(hash % UInt32(palette.count))
+    }
+
+    /// Each colour as the line and the monogram draw it, and as text on a dark ground.
+    public static let palette: [(solid: UInt32, onDark: UInt32)] = [
+        (0x2563eb, 0x8ab0ff), (0x7c3aed, 0xb79bff), (0xbe185d, 0xf58ab5), (0x4d7c0f, 0xa3cf5f),
+        (0xb45309, 0xf0a35e), (0x0369a1, 0x64bdf0), (0xa21caf, 0xe58bee), (0x0f8a7e, 0x4fd1c3),
+    ]
+
+    public static func monogram(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
+    }
+
+    // MARK: the account row, the sheet and the chip
+
+    /// "Team · 6 members", "Personal · only you".
+    public static func subtitle(_ account: AccountSummary) -> String {
+        account.isTeam ? "Team · \(count(account.memberCount, "member"))" : "Personal · only you"
+    }
+
+    /// The sheet's row also says what you are there: "Team · 6 members · Admin".
+    public static func sheetSubtitle(_ account: AccountSummary) -> String {
+        account.isTeam ? "\(subtitle(account)) · \(account.role.label)" : subtitle(account)
+    }
+
+    /// The account the app is in, of the accounts it knows; the person's own where nothing else is named.
+    public static func current(_ accounts: [AccountSummary], acting id: String?) -> AccountSummary? {
+        accounts.first { $0.isAccount(id) } ?? accounts.first { !$0.isTeam }
+    }
+
+    public static func others(_ accounts: [AccountSummary], current: AccountSummary?) -> [AccountSummary] {
+        accounts.filter { $0.id != current?.id }
+    }
+
+    /// "3 waiting in other accounts:", or nil where nothing waits elsewhere.
+    public static func waitingElsewhere(_ accounts: [AccountSummary], current: AccountSummary?) -> String? {
+        let waiting = others(accounts, current: current).reduce(0) { $0 + $1.waitingCount }
+        return waiting > 0 ? "\(waiting) waiting in other accounts:" : nil
+    }
+
+    public static func switched(to account: AccountSummary) -> String { "Switched to \(account.name)" }
+
+    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
+    // MARK: a row's line under its title
+
+    /// One part of the line under a row's title.
+    public struct RowLine: Equatable, Sendable {
+        /// The lock before it: only its own people see this row.
+        public var locked: Bool
+        public var text: String
+        /// Drawn on a line of its own, in amber: it waits on the reader.
+        public var waitsOnYou: String?
+
+        public init(locked: Bool = false, text: String, waitsOnYou: String? = nil) {
+            self.locked = locked
+            self.text = text
+            self.waitsOnYou = waitsOnYou
+        }
+    }
+
+    /// The people and the team a row is read with.
+    public struct Reader: Equatable, Sendable {
+        public var userID: String?
+        public var teamName: String
+        public var members: AccountMembers?
+
+        public init(userID: String?, teamName: String, members: AccountMembers? = nil) {
+            self.userID = userID
+            self.teamName = teamName
+            self.members = members
+        }
+
+        public func isYou(_ id: String?) -> Bool {
+            guard let id, let userID else { return false }
+            return PublicID.storageKey(id) == PublicID.storageKey(userID)
+        }
+
+        /// "you", a member's name, or nil for nobody the team knows.
+        public func name(_ id: String?) -> String? {
+            isYou(id) ? "you" : members?.member(id)?.shownName
+        }
+    }
+
+    /// The Mine list says who sees the row and who asked for it; the Team list says who is in charge. `status` is the
+    /// row's own word ("Running", "Draft") and `waiting` what it needs ("Needs your confirmation"), which is the
+    /// reader's to give only on what they are in charge of.
+    public static func rowLine(_ standing: WorkStanding, scope: WorkScope, reader: Reader, status: String?,
+                               waiting: String? = nil) -> RowLine {
+        let mineToAnswer = standing.responsibleId == nil || reader.isYou(standing.responsibleId)
+        var parts: [String] = []
+        switch scope {
+        case .mine:
+            parts.append(standing.visibility == .onlyMe ? "Only you" : "Shared with \(reader.teamName)")
+        case .team:
+            if waiting != nil, !mineToAnswer, let name = reader.name(standing.responsibleId) {
+                parts.append("Waiting on \(name)")
+            } else {
+                parts.append(reader.name(standing.responsibleId).map { "In charge: \($0)" } ?? "Nobody in charge")
+            }
+        }
+        if standing.requestedById != nil, !reader.isYou(standing.requestedById),
+           scope == .mine || !same(standing.requestedById, standing.responsibleId),
+           let asker = reader.name(standing.requestedById) {
+            parts.append("asked by \(asker)")
+        }
+        if let status, !status.isEmpty, waiting == nil { parts.append(status) }
+        return RowLine(locked: standing.visibility == .onlyMe, text: parts.joined(separator: " · "),
+                       waitsOnYou: mineToAnswer ? waiting : nil)
+    }
+
+    private static func same(_ a: String?, _ b: String?) -> Bool {
+        a.map(PublicID.storageKey) == b.map(PublicID.storageKey)
+    }
+
+    /// The person a row's avatar is of: who is in charge, unless that is the reader, then who asked.
+    public static func rowPerson(_ standing: WorkStanding, reader: Reader) -> AccountMember? {
+        let id = reader.isYou(standing.responsibleId) || standing.responsibleId == nil
+            ? standing.requestedById : standing.responsibleId
+        return reader.members?.member(id ?? standing.responsibleId)
+    }
+
+    // MARK: a card on somebody else's work
+
+    /// Who a card answers to, or nil where that is the reader (or nobody says).
+    public static func answersTo(_ decider: CardDecider?, reader: Reader?) -> String? {
+        guard let decider, !decider.you else { return nil }
+        if decider.admins { return "Answers to an Admin of \(reader?.teamName ?? "the team")." }
+        guard let id = decider.userId else { return "Nobody is in charge of this, so nobody can decide it yet." }
+        return "Answers to \(reader?.name(id) ?? "another member"). Only the person in charge decides."
+    }
+
+    /// Whether this reader may put somebody else in charge: an Admin, of work the team shares.
+    public static func handsOver(role: AccountRole, standing: WorkStanding?) -> Bool {
+        role >= .admin && standing?.visibility == .team
+    }
+
+    public static let handOver = "Put someone else in charge…"
+    public static let handOverCaption = "Shown to Admins, for shared work only."
+    public static let notInCharge = "NOT_IN_CHARGE"
+    public static let accountNotFound = "ACCOUNT_NOT_FOUND"
+
+    // MARK: who can see it
+
+    public static let onlyMe = "Only me"
+    public static let onlyMeDetail = "You, and whoever you put in charge"
+
+    public static func whoCanSee(_ kind: WorkKind) -> String { "Who can see this \(kind.rawValue)" }
+
+    /// "6 members will see all 42 messages"; without a count, "6 members will see all of it".
+    public static func teamSees(members: Int, messages: Int?) -> String {
+        let all = messages.map { $0 == 1 ? "its 1 message" : "all \($0) messages" } ?? "all of it"
+        return "\(count(members, "member")) will see \(all)"
+    }
+
+    public static func sharingNote(taskTitle: String?) -> String {
+        let task = taskTitle.map { "Sharing includes its task “\($0)”. " } ?? ""
+        return task + "You stay in charge, and you can make it private again."
+    }
+
+    public static func share(with team: String) -> String { "Share with \(team)" }
+    public static let makePrivate = "Make private"
+
+    // MARK: Settings › Visibility
+
+    public static func newWorkHeader(_ team: String) -> String { "New work in \(team)" }
+    public static let newWorkOnlyMe = "You, and whoever you put in charge. Share any item later."
+    public static func newWorkTeam(members: Int) -> String {
+        "All \(count(members, "member")) see what you create from now on."
+    }
+    public static func newWorkFooter(_ team: String) -> String {
+        "Your own choice in \(team). It changes nothing that already exists."
+    }
+
+    // MARK: Push as me
+
+    /// Whether landings go to GitHub under the reader's own name (board 7, ㉗ and ㉘).
+    public enum PushAsMeCopy {
+        public static let title = "Pushing to GitHub"
+        public static func question(_ team: String) -> String { "Let \(team) push to GitHub under your name?" }
+        public static let lead = "When work you answer for lands, Orbit would push it to GitHub as you."
+        public static func points(_ team: String) -> [String] {
+            ["For each push, a short-lived GitHub token of yours goes to the team’s machine.",
+             "That token can reach every repository Orbit’s GitHub App lets you reach, which may include repositories "
+                 + "outside \(team).",
+             "If you don’t allow it, your work still lands, through a pull request."]
+        }
+        public static func changeLater(_ team: String) -> String {
+            "You can change this in Settings → \(team) → Pushing to GitHub."
+        }
+        public static let allow = "Allow"
+        public static let refuse = "Don’t allow"
+
+        public static func header(_ team: String) -> String { "When your work lands in \(team)" }
+        public static let pullRequest = "Through a pull request"
+        public static let pullRequestDetail = "Nothing of yours goes to the team’s machine."
+        public static let myName = "Push under my name"
+        public static func myNameDetail(_ team: String) -> String {
+            "For each push, a short-lived GitHub token of yours goes to the team’s machine. It can reach every "
+                + "repository Orbit’s GitHub App lets you reach, which may include repositories outside \(team)."
+        }
+        public static func footer(_ team: String) -> String {
+            "Your own choice in \(team). Nobody else can make it for you."
+        }
+    }
+
+    // MARK: an invitation link
+
+    /// The token of `https://<server>/team-invite#<token>`, on any host: a self-hosted server sends its own.
+    public static func inviteToken(_ url: URL) -> String? {
+        guard ["http", "https"].contains(url.scheme?.lowercased()), url.pathComponents.last == "team-invite",
+              let token = url.fragment, !token.isEmpty else { return nil }
+        return token
+    }
+
+    /// The invitation as the app shows it (board 7, ㉓ and ㉔).
+    public enum InviteCopy {
+        public static let title = "Join a team on Orbit"
+        public static func body(email: String?) -> String {
+            (email.map { "You are signed in as \($0). " } ?? "")
+                + "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."
+        }
+        public static let join = "Join the team"
+        public static let notNow = "Not now"
+        public static let signIn = "Sign in to join the team"
+
+        /// Why it cannot be accepted, or nil for a failure worth trying again.
+        public static func refusal(_ error: Error) -> (title: String, body: String)? {
+            switch APIClient.refusalCode(error) {
+            case "TEAM_INVITE_OTHER_EMAIL":
+                return ("This invitation is for another address",
+                        "It was sent to a different email than the one you are signed in with. Sign in with that address, "
+                            + "or ask for a new invitation.")
+            case "TEAM_INVITE_EXPIRED":
+                return ("This invitation has expired",
+                        "Invitations last 7 days. Ask an owner or admin of the team for a new one.")
+            case "TEAM_INVITE_NOT_FOUND":
+                return ("This invitation is no longer valid",
+                        "It was used or withdrawn. Ask an owner or admin of the team for a new one.")
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// The roles `role` may give or invite: only an Owner makes an Owner.
+    public static func grantable(by role: AccountRole) -> [AccountRole] {
+        role == .owner ? AccountRole.allCases.reversed() : role == .admin ? [.admin, .member, .viewer] : []
+    }
+
+    /// Whether `role` may change or remove a member with `other`.
+    public static func manages(_ role: AccountRole, _ other: AccountRole) -> Bool {
+        role == .owner || (role == .admin && other != .owner)
+    }
+}
+
+/// Which list of a team's work a page shows: what is the reader's, or everything the team shares.
+public enum WorkScope: String, Codable, Sendable, CaseIterable {
+    case mine
+    case team
+
+    public var label: String { self == .mine ? "Mine" : "Team" }
+}

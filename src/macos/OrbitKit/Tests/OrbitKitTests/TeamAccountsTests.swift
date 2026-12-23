@@ -1,0 +1,288 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import OrbitKit
+
+private final class TeamURLProtocol: URLProtocol, @unchecked Sendable {
+    static var handler: (@Sendable (URLRequest) -> (status: Int, body: String))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let result = Self.handler?(request) ?? (status: 500, body: "")
+        let response = HTTPURLResponse(url: request.url!, statusCode: result.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(result.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// Each request as "METHOD path?query account".
+private final class RequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    func record(_ request: URLRequest) {
+        let query = request.url?.query.map { "?\($0)" } ?? ""
+        let account = request.value(forHTTPHeaderField: APIClient.accountHeader) ?? "-"
+        lock.lock(); defer { lock.unlock() }
+        lines.append("\(request.httpMethod ?? "?") \(request.url?.path ?? "")\(query) \(account)")
+    }
+
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
+}
+
+private let me = "0190a000-0000-7000-8000-000000000001"
+private let mei = "0190a000-0000-7000-8000-000000000002"
+private let team = "0190a000-0000-7000-8000-00000000000a"
+private let server = URL(string: "https://orbit.test")!
+
+private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    try JSONDecoder().decode(type, from: Data(json.utf8))
+}
+
+final class TeamAccountsRequestTests: XCTestCase {
+    private let store = InMemoryTokenStore()
+
+    override func tearDown() {
+        TeamURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    private var session: URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TeamURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private func client() -> APIClient { APIClient(baseURL: server, tokenStore: store, session: session) }
+
+    private func answering(_ body: String) -> RequestLog {
+        let log = RequestLog()
+        TeamURLProtocol.handler = { log.record($0); return (200, body) }
+        return log
+    }
+
+    func testEveryRequestNamesTheAccountItsClientWasMadeIn() async throws {
+        let log = answering("[]")
+        _ = try await client().listSessions()
+        store.setActingAccount(team, for: server)
+        let inTeam = client()
+        _ = try await inTeam.listSessions()
+        // A switch does not move a request made before it.
+        store.setActingAccount(nil, for: server)
+        _ = try await inTeam.listSessions()
+        _ = try await client().listSessions()
+        XCTAssertEqual(log.all.map { $0.split(separator: " ").last.map(String.init) }, ["-", team, team, "-"])
+    }
+
+    func testWhatIsAboutThePersonNamesNoAccount() async throws {
+        store.setActingAccount(team, for: server)
+        let log = answering("[]")
+        _ = try await client().accounts()
+        XCTAssertEqual(log.all, ["GET /api/accounts -"])
+    }
+
+    func testTheTeamListIsAskedForByName() async throws {
+        store.setActingAccount(team, for: server)
+        let log = answering("[]")
+        _ = try await client().projects(scope: .team)
+        _ = try await client().projects()
+        _ = try await client().listSessions(workspaceId: "w", scope: .team)
+        XCTAssertEqual(log.all, ["GET /api/projects?scope=team \(team)", "GET /api/projects \(team)",
+                                 "GET /api/sessions?view=open&workspaceId=w&scope=team \(team)"])
+    }
+
+    func testTheTeamRoutes() async throws {
+        store.setActingAccount(team, for: server)
+        let log = answering(#"{"visibility":"TEAM","answer":"ALLOWED","ask":false,"email":"a@b.c","emailQueued":false,"link":"l"}"#)
+        let api = client()
+        let visibility = try await api.visibilityDefault()
+        XCTAssertEqual(visibility, .team)
+        try await api.setVisibilityDefault(.onlyMe, userID: me)
+        try await api.setWorkVisibility(.session, id: "s", .team)
+        try await api.putInCharge(.task, id: "t", userID: mei)
+        let sent = try await api.inviteMember(email: "a@b.c", role: .viewer)
+        XCTAssertFalse(sent.emailQueued)
+        let push = try await api.answerPushAsMe(.allowed)
+        XCTAssertEqual(push, PushAsMe(answer: .allowed, ask: false))
+        try await api.leaveTeam()
+        XCTAssertEqual(log.all.map { $0.replacingOccurrences(of: " \(team)", with: "") }, [
+            "GET /api/account/visibility-default",
+            "PATCH /api/account/members/\(me)/visibility-default",
+            "PATCH /api/account/work/session/s/visibility",
+            "PATCH /api/account/work/task/t/responsible",
+            "POST /api/account/invites",
+            "PUT /api/account/push-as-me",
+            "POST /api/account/leave",
+        ])
+    }
+
+    #if os(macOS) || os(iOS)
+    func testBothStreamsNameTheAccount() async throws {
+        let log = answering("")
+        let control = URLSessionControlStream(baseURL: server, account: team, token: { nil }, session: session)
+        for try await _ in control.events() {}
+        let events = URLSessionEventStream(baseURL: server, account: team, token: { nil }, session: session)
+        for try await _ in events.events(sessionID: "s", sinceSeq: 0) {}
+        XCTAssertEqual(log.all.count, 2)
+        XCTAssertTrue(log.all.allSatisfy { $0.hasSuffix(" \(team)") }, "\(log.all)")
+    }
+    #endif
+
+    func testEachAccountHasItsOwnLaunchSnapshot() {
+        let own = LaunchSnapshotStore.defaultStore(for: server).file.lastPathComponent
+        XCTAssertEqual(own, "orbit.test.json")
+        XCTAssertEqual(LaunchSnapshotStore.defaultStore(for: server, account: PublicID.toPublic(team)).file,
+                       LaunchSnapshotStore.defaultStore(for: server, account: team).file)
+        XCTAssertNotEqual(LaunchSnapshotStore.defaultStore(for: server, account: team).file.lastPathComponent, own)
+    }
+}
+
+final class TeamAccountsDecodingTests: XCTestCase {
+    func testAnAccountRow() throws {
+        let rows = try decode([AccountSummary].self, """
+        [{"id":"\(me)","kind":"PERSONAL","name":"Hailong","slug":"hailong","role":"OWNER","memberCount":1,"waitingCount":0},
+         {"id":"\(team)","kind":"TEAM","name":"Acme","slug":"acme","role":"ADMIN","memberCount":6,"waitingCount":3}]
+        """)
+        XCTAssertEqual(rows.map(TeamAccounts.sheetSubtitle), ["Personal · only you", "Team · 6 members · Admin"])
+        XCTAssertEqual(TeamAccounts.current(rows, acting: PublicID.toPublic(team))?.name, "Acme")
+        XCTAssertEqual(TeamAccounts.current(rows, acting: nil)?.name, "Hailong")
+        XCTAssertEqual(TeamAccounts.waitingElsewhere(rows, current: rows[0]), "3 waiting in other accounts:")
+        XCTAssertNil(TeamAccounts.waitingElsewhere(rows, current: rows[1]))
+    }
+
+    private let fields = """
+    "visibility":"PRIVATE","requestedById":"\(mei)","responsibleId":"\(me)","handedOverToOwners":false
+    """
+
+    func testARowsStandingIsReadAndKept() throws {
+        let want = WorkStanding(visibility: .onlyMe, requestedById: mei, responsibleId: me)
+        let session = try decode(Session.self, #"{"id":"s","status":"RUNNING",\#(fields)}"#)
+        XCTAssertEqual(session.standing, want)
+        // The launch snapshot writes a session back out and reads it in again.
+        XCTAssertEqual(try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(session)), session)
+        XCTAssertEqual(try decode(SessionDetail.self, #"{"id":"s",\#(fields)}"#).standing, want)
+        let task = try decode(TaskItem.self, #"{"id":"t","title":"T","status":"OPEN",\#(fields)}"#)
+        XCTAssertEqual(task.standing, want)
+        XCTAssertEqual(try JSONDecoder().decode(TaskItem.self, from: JSONEncoder().encode(task)), task)
+        let project = try decode(ProjectSummary.self, #"{"id":"p","title":"P","status":"OPEN",\#(fields)}"#)
+        XCTAssertEqual(project.standing, want)
+        XCTAssertEqual(try JSONDecoder().decode(ProjectSummary.self, from: JSONEncoder().encode(project)), project)
+    }
+
+    func testAPersonalAccountsRowsHaveNone() throws {
+        XCTAssertNil(try decode(Session.self, #"{"id":"s","status":"RUNNING"}"#).standing)
+        XCTAssertNil(try decode(TaskItem.self, #"{"id":"t","title":"T","status":"OPEN"}"#).standing)
+        XCTAssertNil(try decode(ApprovalInfo.self, #"{"id":"a"}"#).decider)
+    }
+
+    func testAnApprovalWaitingInAConversationYouDoNotSee() throws {
+        let card = try decode(WaitingApproval.self, """
+        {"id":"a","toolName":"Bash","input":{"command":"ls"},"status":"PENDING","sessionId":"s","sessionTitle":null,
+         "requestedById":"\(mei)","decider":{"userId":null,"admins":true,"you":true}}
+        """)
+        XCTAssertNil(card.sessionTitle)
+        XCTAssertEqual(card.approval.decider, CardDecider(admins: true, you: true))
+    }
+
+    func testTheReadFillsInWhoACardAnswersTo() {
+        var reducer = TranscriptReducer()
+        let card = { (decider: CardDecider?) in
+            PendingApproval(id: "a", kind: .tool, toolName: "Bash", input: nil, decider: decider)
+        }
+        reducer.reconcileApprovals([card(nil)], knownBefore: [])
+        let decider = CardDecider(userId: mei, you: false)
+        reducer.reconcileApprovals([card(decider)], knownBefore: ["a"])
+        XCTAssertEqual(reducer.state.pendingApprovals.map(\.decider), [decider])
+    }
+}
+
+final class TeamAccountsCopyTests: XCTestCase {
+    private let reader = TeamAccounts.Reader(userID: PublicID.toPublic(me), teamName: "Acme", members: AccountMembers(
+        members: [AccountMember(userId: me, role: .admin, name: "Hailong"),
+                  AccountMember(userId: mei, role: .member, name: "Mei"),
+                  AccountMember(userId: team, role: .viewer, name: " ", email: "lee@acme.test")]))
+
+    /// The other clients compute the same colours (web, Android).
+    func testATeamsColourComesFromItsName() {
+        XCTAssertEqual(["Acme", " acme ", "Lab", "Orbit", "团队", "Ops", "Design", "Payments"].map(TeamAccounts.colorIndex),
+                       [7, 7, 4, 7, 5, 3, 7, 6])
+        XCTAssertEqual(["acme", " lab", "", "团队"].map(TeamAccounts.monogram), ["A", "L", "?", "团"])
+    }
+
+    func testMineSaysWhoSeesTheRowAndWhoAskedForIt() {
+        let line = { (visibility: WorkVisibility, asked: String, status: String?, waiting: String?) in
+            TeamAccounts.rowLine(WorkStanding(visibility: visibility, requestedById: asked, responsibleId: me),
+                                 scope: .mine, reader: self.reader, status: status, waiting: waiting)
+        }
+        XCTAssertEqual(line(.team, mei, nil, "Needs your confirmation"),
+                       .init(text: "Shared with Acme · asked by Mei", waitsOnYou: "Needs your confirmation"))
+        XCTAssertEqual(line(.onlyMe, me, "Running", nil), .init(locked: true, text: "Only you · Running"))
+        XCTAssertEqual(line(.team, me, "Running", nil), .init(text: "Shared with Acme · Running"))
+    }
+
+    func testTeamSaysWhoIsInCharge() {
+        let line = { (inCharge: String?, asked: String, waiting: String?) in
+            TeamAccounts.rowLine(WorkStanding(visibility: .team, requestedById: asked, responsibleId: inCharge),
+                                 scope: .team, reader: self.reader, status: nil, waiting: waiting)
+        }
+        XCTAssertEqual(line(mei, mei, nil).text, "In charge: Mei")
+        XCTAssertEqual(line(mei, mei, "Needs confirmation"), .init(text: "Waiting on Mei"))
+        XCTAssertEqual(line(me, mei, nil).text, "In charge: you · asked by Mei")
+        XCTAssertEqual(line(me, me, "Needs confirmation").waitsOnYou, "Needs confirmation")
+    }
+
+    func testARowsAvatarIsTheOtherPersonsWhereThereIsOne() {
+        let person = { (asked: String, inCharge: String) in
+            TeamAccounts.rowPerson(WorkStanding(visibility: .team, requestedById: asked, responsibleId: inCharge),
+                                   reader: self.reader)?.shownName
+        }
+        XCTAssertEqual(person(mei, me), "Mei")
+        XCTAssertEqual(person(me, mei), "Mei")
+        XCTAssertEqual(person(me, me), "Hailong")
+        XCTAssertEqual(person(me, team), "lee@acme.test")
+    }
+
+    func testWhoACardAnswersTo() {
+        XCTAssertNil(TeamAccounts.answersTo(nil, reader: reader))
+        XCTAssertNil(TeamAccounts.answersTo(CardDecider(userId: me, you: true), reader: reader))
+        XCTAssertEqual(TeamAccounts.answersTo(CardDecider(userId: mei, you: false), reader: reader),
+                       "Answers to Mei. Only the person in charge decides.")
+        XCTAssertEqual(TeamAccounts.answersTo(CardDecider(admins: true, you: false), reader: reader),
+                       "Answers to an Admin of Acme.")
+        let shared = WorkStanding(visibility: .team), own = WorkStanding(visibility: .onlyMe)
+        XCTAssertTrue(TeamAccounts.handsOver(role: .admin, standing: shared))
+        XCTAssertFalse(TeamAccounts.handsOver(role: .member, standing: shared))
+        XCTAssertFalse(TeamAccounts.handsOver(role: .owner, standing: own))
+    }
+
+    func testRoles() {
+        XCTAssertEqual(TeamAccounts.grantable(by: .owner), [.owner, .admin, .member, .viewer])
+        XCTAssertEqual(TeamAccounts.grantable(by: .admin), [.admin, .member, .viewer])
+        XCTAssertEqual(TeamAccounts.grantable(by: .member), [])
+        XCTAssertFalse(TeamAccounts.manages(.admin, .owner))
+        XCTAssertTrue(TeamAccounts.manages(.admin, .admin))
+    }
+
+    func testAnInvitationLink() {
+        let token = { (url: String) in TeamAccounts.inviteToken(URL(string: url)!) }
+        XCTAssertEqual(token("https://orbit.example/team-invite#abc-1"), "abc-1")
+        XCTAssertNil(token("https://orbit.example/team-invite"))
+        XCTAssertNil(token("https://orbit.example/sessions#abc"))
+    }
+
+    func testAnAlertNamesItsAccountAndOpensThere() {
+        let account = AccountSummary(id: team, kind: .team, name: "Lab")
+        let event = NotificationEvent.needsApproval(sessionID: "s", title: "T", count: 1)
+        let content = Notifications.content(for: event, account: account)
+        XCTAssertEqual(content.subtitle, "Lab")
+        XCTAssertEqual(content.userInfo[Notifications.keyAccount], team)
+        XCTAssertEqual(Notifications.content(for: event, account: nil), Notifications.content(for: event))
+    }
+}

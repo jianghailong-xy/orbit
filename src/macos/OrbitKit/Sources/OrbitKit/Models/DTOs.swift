@@ -833,6 +833,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         set { ensureUnique(); storage.fields.coordinatorHandoffReceived = newValue }
     }
     public var pendingApprovals: Int? { storage.fields.pendingApprovals }
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public var standing: WorkStanding? { storage.fields.standing }
     /// What `pendingApprovals` is counting, when one word says it better than "approval":
     /// `OWNER_CONFIRMATION` when everything counted is an OWNER_CONFIRMED task's run waiting for its
     /// owner. Absent from an older control plane, and unknown values read as none. The session's row
@@ -1408,6 +1410,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var hasGuests: Bool? = nil
         var sessionKind: String? = nil
         var landing: SessionLandingView? = nil
+        var standing: WorkStanding? = nil
 
         init(id: String, status: RunStatus) {
             self.id = id
@@ -1547,6 +1550,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             // out, and a shape this build cannot read is that same absence rather than a failed read.
             sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
             landing = try? values.decodeIfPresent(SessionLandingView.self, forKey: .landing)
+            // On the row itself from the server; whole under its own key in the launch snapshot.
+            standing = WorkStanding.beside(decoder)
+                ?? (try? values.decodeIfPresent(WorkStanding.self, forKey: .standing))
         }
     }
 }
@@ -2239,6 +2245,8 @@ public struct ApprovalInfo: Codable, Equatable, Sendable, Identifiable {
     /// Settings › Translation (3A): what the card shows in the owner's language. Raw, read by
     /// `ApprovalTranslation.parse`.
     public let translation: JSONValue?
+    /// Who answers it, in a team only.
+    public let decider: CardDecider?
 }
 
 /// One background shell from GET /sessions/:id/background — the server's authoritative, complete
@@ -2610,6 +2618,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     /// §2.7) — what the Agent Tools sheet draws. Nil until its runner sends one, from an older server,
     /// and for a value this build cannot read, which never costs the rest of the detail.
     public let agentTools: AgentToolsReport?
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     /// Whether this detail is a landing session, which is what chooses its renderer.
     public var isLanding: Bool { sessionKind == "LANDING" }
@@ -2684,6 +2694,8 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         sourceLanding = try? values.decodeIfPresent(SessionSourceLanding.self,
                                                     forKey: .sourceLanding)
         agentTools = try? values.decodeIfPresent(AgentToolsReport.self, forKey: .agentTools)
+        standing = WorkStanding.beside(decoder)
+            ?? (try? values.decodeIfPresent(WorkStanding.self, forKey: .standing))
     }
 
     public init(id: String, status: RunStatus? = nil, runStatus: RunStatus? = nil,

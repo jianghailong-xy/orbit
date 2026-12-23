@@ -2420,6 +2420,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 if state.pendingApprovals[i].translation == nil, let t = appr.translation {
                     state.pendingApprovals[i].translation = t
                 }
+                // The live card named nobody, and whoever is in charge may have changed since.
+                if state.pendingApprovals[i].decider != appr.decider {
+                    state.pendingApprovals[i].decider = appr.decider
+                }
             } else {
                 state.pendingApprovals.append(appr)
             }

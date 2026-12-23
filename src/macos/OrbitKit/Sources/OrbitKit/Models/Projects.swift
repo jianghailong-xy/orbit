@@ -339,6 +339,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     public let pausedReason: String?
     /// The daily limit's pause, apart from ``pausedAt``; ``ProjectSidebarFuse/notPaused`` when absent.
     public let fuse: ProjectSidebarFuse
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     /// Whether the project has been started, read off `startedAt` as ``ProjectDocument/started``
     /// is. Nil for a read that did not carry the field, which no condition reads as either answer.
@@ -413,6 +415,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         pausedAt = try? c.decodeIfPresent(String.self, forKey: .pausedAt)
         pausedReason = try? c.decodeIfPresent(String.self, forKey: .pausedReason)
         fuse = ((try? c.decodeIfPresent(ProjectSidebarFuse.self, forKey: .fuse)) ?? nil) ?? .notPaused
+        standing = WorkStanding.beside(decoder)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -437,6 +440,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(pausedAt, forKey: .pausedAt)
         try c.encodeIfPresent(pausedReason, forKey: .pausedReason)
         if fuse != .notPaused { try c.encode(fuse, forKey: .fuse) }
+        try standing?.encode(to: encoder)
     }
 
     /// What a DONE project's row says beside its status — who recorded it, and the gaps accepted —

@@ -1231,6 +1231,7 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
         var translation: ApprovalTranslation?
         var toolUseId: String?
         var subagentRunId: String?
+        var decider: CardDecider?
     }
 
     private var storage: Storage
@@ -1268,15 +1269,20 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
     }
     /// The SubAgent run that asked, or nil for a card the session asked itself.
     public var subagentRunId: String? { storage.fields.subagentRunId }
+    /// Who answers it, in a team only. The live event names nobody, so it comes with the REST read.
+    public var decider: CardDecider? {
+        get { storage.fields.decider }
+        set { ensureUnique(); storage.fields.decider = newValue }
+    }
     /// `input` as the card shows it — translated where the server translated it.
     public var shownInput: JSONValue? { ApprovalTranslation.shownInput(input, translation) }
 
     public init(id: String, kind: Kind, toolName: String?, input: JSONValue?,
                 translation: ApprovalTranslation? = nil, toolUseId: String? = nil,
-                subagentRunId: String? = nil) {
+                subagentRunId: String? = nil, decider: CardDecider? = nil) {
         self.storage = Storage(Fields(id: id, kind: kind, toolName: toolName, input: input,
                                       translation: translation, toolUseId: toolUseId,
-                                      subagentRunId: subagentRunId))
+                                      subagentRunId: subagentRunId, decider: decider))
     }
 
     public init(from decoder: Decoder) throws {
