@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type ManagedRunnerManagementState } from '@prisma/client';
 import { helpAskMarkerOf } from '../help/help-ask-marker';
+import { sessionsLastRunElsewhere } from './ran-elsewhere';
 import {
   AgentProvider,
   isAccountEngine,
@@ -1432,6 +1433,11 @@ export class QueueService {
         ? { workspaceFreshBase: true } : {}),
       sessionUuid,
       maxSeq,
+      // A Claude session moved here from another runner: a transcript this one still holds from an earlier stay is not
+      // resumed. Only when true, so every other claim keeps the shape it had.
+      ...(provider === AgentProvider.CLAUDE && resume && session.assignedRunnerId
+        && (await sessionsLastRunElsewhere(this.prisma, [session.id], session.assignedRunnerId)).has(session.id)
+        ? { ranElsewhere: true } : {}),
       resume,
       // Non-null = import PENDING: the runner performs the transcript import step inside this
       // claim (copy + event replay + /import-result) before spawning the engine.

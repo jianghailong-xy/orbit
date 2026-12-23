@@ -4228,6 +4228,10 @@ export interface ClaimedSession {
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
    *  monotonic counter instead of colliding (events use skipDuplicates). */
   maxSeq: number;
+  /** A Claude session whose newest messages were stored by another runner: it was moved to this one, perhaps back to
+   *  it, and a transcript still here from an earlier stay lacks those turns. The runner rebuilds the conversation from
+   *  Orbit's record instead of resuming that file. Absent otherwise. */
+  ranElsewhere?: boolean;
   /** True when reviving an ended session: claude's session already exists, so the
    *  runner must --resume (not --session-id) even on its first spawn. */
   resume?: boolean;
@@ -4787,6 +4791,8 @@ export interface ReclaimSession {
   leaseOwner?: string;
   /** Highest persisted RunEvent.seq, so the runner continues the seq counter. */
   maxSeq: number;
+  /** Cf. ClaimedSession.ranElsewhere. */
+  ranElsewhere?: boolean;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
   /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */

@@ -1852,6 +1852,9 @@ type ClaimedSession struct {
 	// A fresh process CAS-takes it over before it may activate an inbox generation.
 	LeaseOwner string `json:"leaseOwner,omitempty"`
 	MaxSeq     int    `json:"maxSeq"`
+	// RanElsewhere: the newest messages of this Claude session were stored by another runner, so a transcript
+	// here from an earlier stay lacks them (noteConversationRanElsewhere).
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// Resume marks a session revived from an ended state: like a reclaim, claude's
 	// session already exists, so even the first spawn must --resume. Server-set.
 	Resume bool `json:"resume"`
@@ -2163,6 +2166,8 @@ type ReclaimSession struct {
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	LeaseOwner       string `json:"leaseOwner,omitempty"`
 	MaxSeq           int    `json:"maxSeq"`
+	// RanElsewhere, cf. ClaimedSession.RanElsewhere.
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// ImportSourceCwd, cf. ClaimedSession.ImportSourceCwd: non-nil only while a transcript
 	// import is unfinished, and it names the cwd the runner locates the transcript from.
 	ImportSourceCwd *string `json:"importSourceCwd,omitempty"`
