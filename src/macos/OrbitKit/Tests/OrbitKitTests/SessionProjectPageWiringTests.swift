@@ -461,7 +461,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let complete = try slice(model, from: "func completeProjectSessions(_ row: SessionProjectRow) {", to: "\n    }\n")
         XCTAssertTrue(complete.contains("api.completeProjectSessions(row.projectId)"))
         XCTAssertFalse(complete.contains("api.completeSession("))
-        XCTAssertTrue(complete.contains("dropIfOpen(id)"))
+        XCTAssertTrue(complete.contains("leaveIfOpen(id)"))
         XCTAssertTrue(complete.contains("await reloadSessionLists()"))
     }
 
