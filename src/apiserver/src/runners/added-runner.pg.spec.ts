@@ -69,9 +69,10 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
   const { api, ok, idOf, account, team } = censusFixtures({ run: RUN, db, sql, server, jwt: new JwtService({ secret }) });
 
   const olga = await account('olga', 'MEMBER');
+  const adam = await account('adam', 'MEMBER');
   const alice = await account('alice', 'MEMBER');
   const blair = await account('blair', 'MEMBER');
-  const teamId = await team('harbor', [[olga, 'OWNER'], [alice, 'MEMBER'], [blair, 'MEMBER']]);
+  const teamId = await team('harbor', [[olga, 'OWNER'], [adam, 'ADMIN'], [alice, 'MEMBER'], [blair, 'MEMBER']]);
   const inTeam = (who: CensusAccount): CensusAccount => ({ ...who, accountId: teamId });
   const refusedAs = (reply: Reply, status: number, code: string) =>
     assert.deepEqual([reply.status, reply.json?.code], [status, code], reply.text.slice(0, 300));
@@ -130,7 +131,7 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
 
   await t.test('(1) an ADMIN registers a runner into the team, and a team session runs on it', async () => {
     refusedAs(await api(inTeam(alice), 'POST', '/api/runners/enrollment-tokens', { label: 'mine' }), 403, TEAM_ROLE_REQUIRED);
-    lab = await register(inTeam(olga), `lab-${RUN}`);
+    lab = await register(inTeam(adam), `lab-${RUN}`);
     laptop = await register(alice, `laptop-${RUN}`);
     assert.deepEqual((await db.runner.findMany({ where: { id: { in: [lab.id, laptop.id] } }, orderBy: { name: 'asc' } })).map((r) => r.ownerId), [teamId, alice.userId]);
     repo = await agent('repo', lab);
