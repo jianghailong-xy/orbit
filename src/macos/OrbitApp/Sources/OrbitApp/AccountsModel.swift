@@ -19,6 +19,8 @@ final class AccountsModel {
     private(set) var waiting: [WaitingApproval] = []
     /// The switch sheet (a phone and an iPad); the Mac's is a menu on the row.
     var switching = false
+    /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
+    var sessionScope = WorkScope.mine
     /// The card on the page that asks to be handed over, and to whom is picked there.
     var handingOver: WorkHandover?
 
@@ -53,6 +55,7 @@ final class AccountsModel {
         pushAsMe = nil
         waiting = []
         handingOver = nil
+        sessionScope = .mine
         readNotBefore = .distantPast
     }
 
@@ -65,6 +68,7 @@ final class AccountsModel {
         visibilityDefault = nil
         pushAsMe = nil
         waiting = []
+        sessionScope = .mine
         api = nil
     }
 

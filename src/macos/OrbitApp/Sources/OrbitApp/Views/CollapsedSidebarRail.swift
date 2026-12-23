@@ -58,7 +58,7 @@ struct CollapsedSidebarRail: View {
                 .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
                 VStack(spacing: OrbitTextScale.points(4)) {
-                    AccountRow(markOnly: true)
+                    AccountSwitchRow(markOnly: true)
 
                     ForEach(sections) { row in
                         let selected = activeSection == row.section

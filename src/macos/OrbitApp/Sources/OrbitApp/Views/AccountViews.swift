@@ -89,10 +89,18 @@ struct AccountChip: View {
 struct PageAccountChip: View {
     @Environment(AppModel.self) private var model
     var maxWidth: CGFloat = 120
+    /// Where the header has no room for the name.
+    var markOnly = false
 
     var body: some View {
         if model.accounts.several, let account = model.accounts.current {
-            AccountChip(account: account).frame(maxWidth: maxWidth, alignment: .trailing)
+            if markOnly {
+                AccountMark(account: account, size: 22)
+                    .accessibilityHidden(false)
+                    .accessibilityLabel("Account: \(account.name)")
+            } else {
+                AccountChip(account: account).frame(maxWidth: maxWidth, alignment: .trailing)
+            }
         }
     }
 }
@@ -110,7 +118,7 @@ struct TeamColorLine: View {
 
 /// The row at the top of the drawer and of the sidebar: whose account this is, and the way to the others. Somebody in
 /// no team sees their name in it, and finds Create a team under it.
-struct AccountRow: View {
+struct AccountSwitchRow: View {
     @Environment(AppModel.self) private var model
     /// A phone's drawer draws it as a card (board ⑪); the wide sidebars as a row of theirs.
     var card = false

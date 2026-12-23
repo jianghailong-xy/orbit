@@ -223,7 +223,7 @@ private struct TeamMembersContent: View {
             MemberMark(member: member, isYou: you, size: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(member.shownName).font(.orbitControl).foregroundStyle(.primary)
-                Text(you ? "You" : member.email).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(you ? "You" : member.email ?? "").font(.orbitLabel).foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 6)

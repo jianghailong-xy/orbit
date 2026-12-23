@@ -131,15 +131,74 @@ public struct WorkStanding: Codable, Equatable, Hashable, Sendable {
     public var requestedById: String?
     /// The member in charge: the only one its cards answer to.
     public var responsibleId: String?
+    /// Its person left, and the owners answer for it together.
+    public var handedOverToOwners: Bool?
 
-    public init(visibility: WorkVisibility, requestedById: String? = nil, responsibleId: String? = nil) {
+    public init(visibility: WorkVisibility, requestedById: String? = nil, responsibleId: String? = nil,
+                handedOverToOwners: Bool? = nil) {
         self.visibility = visibility
         self.requestedById = requestedById
         self.responsibleId = responsibleId
+        self.handedOverToOwners = handedOverToOwners
     }
 
     /// The fields sit on the row itself, so they are read from the row's own decoder.
     static func beside(_ decoder: Decoder) -> WorkStanding? { try? WorkStanding(from: decoder) }
+}
+
+/// Who is reading. A team lists a shared conversation for everybody while its cards wait on one of them, so what a row
+/// asks (`Session.pendingApprovals`) is read as this person: nothing, where it asks somebody else.
+public enum AccountReader {
+    private final class Held: @unchecked Sendable {
+        private let lock = NSLock()
+        private var id: String?
+        var value: String? {
+            get { lock.withLock { id } }
+            set { lock.withLock { id = newValue } }
+        }
+    }
+    private static let held = Held()
+
+    public static var userID: String? {
+        get { held.value }
+        set { held.value = newValue }
+    }
+
+    /// Whether another member is in charge of it.
+    public static func isAnother(_ standing: WorkStanding?) -> Bool {
+        guard let person = standing?.responsibleId, standing?.handedOverToOwners != true, let you = userID, person != you else { return false }
+        return PublicID.storageKey(person) != PublicID.storageKey(you)
+    }
+}
+
+/// A piece of a team's work that has its own person and its own visibility: what goes under it follows it, so a session
+/// of a task goes by the task, and a task of a project by the project.
+public struct WorkRef: Equatable, Sendable, Identifiable {
+    public let kind: WorkKind
+    public let id: String
+    public let title: String
+    public let standing: WorkStanding
+
+    public init(kind: WorkKind, id: String, title: String, standing: WorkStanding) {
+        self.kind = kind
+        self.id = id
+        self.title = title
+        self.standing = standing
+    }
+
+    /// The work a conversation goes by; nil in a personal account.
+    public init?(_ session: Session) {
+        guard let standing = session.standing else { return nil }
+        let project = session.projectId ?? (session.taskId == nil ? nil : session.projectMembership?.projectId)
+        if let project {
+            self.init(kind: .project, id: project,
+                      title: session.projectTitle ?? session.projectMembership?.projectTitle ?? "", standing: standing)
+        } else if let task = session.taskId {
+            self.init(kind: .task, id: task, title: session.taskTitle ?? session.title ?? "", standing: standing)
+        } else {
+            self.init(kind: .session, id: session.id, title: session.title ?? "", standing: standing)
+        }
+    }
 }
 
 /// Who answers a waiting card in a team.

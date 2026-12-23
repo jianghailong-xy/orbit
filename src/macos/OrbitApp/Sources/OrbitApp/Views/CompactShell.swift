@@ -868,7 +868,7 @@ struct NavigationDrawer: View {
             // owner, 2026-11-12, board docs/mocks/ios-header-soft-edge/03-board.html).
             .safeAreaInset(edge: .top, spacing: 0) {
                 if inSidebarColumn {
-                    AccountRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)
+                    AccountSwitchRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)
                 } else {
                     drawerHeader
                 }
@@ -921,7 +921,7 @@ struct NavigationDrawer: View {
                 drawerTitle.padding(.leading, DrawerMetrics.padH)
                 Spacer()
             } else {
-                AccountRow(card: true)
+                AccountSwitchRow(card: true)
             }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")

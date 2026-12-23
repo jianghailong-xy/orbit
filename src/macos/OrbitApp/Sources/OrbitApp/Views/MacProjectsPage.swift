@@ -30,6 +30,7 @@ struct MacProjectsPage: View {
                 .padding(.bottom, 24)
             }
         }
+        .environment(\.workScope, store.workScope)
         .task { await store.load() }
     }
 
@@ -45,6 +46,7 @@ struct MacProjectsPage: View {
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 12)
+                    PageAccountChip()
                     Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
                         .buttonStyle(MacWebButtonStyle(kind: .text))
                     Button(action: newProject) {
@@ -56,6 +58,7 @@ struct MacProjectsPage: View {
                 .frame(height: MacChromeLayout.panelHeaderHeight)
                 .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
                 .padding(.top, 25 + 5)
+                ProjectScopeBar(store: store)
                 MacSearchField(prompt: "Search projects and goals", text: $query)
             }
             HStack(spacing: 12) {
@@ -77,7 +80,7 @@ struct MacProjectsPage: View {
                                    MacSegmented<ProjectStatus>.Option(value: .cancelled, label: "Cancelled")],
                          selection: history, equalWidths: true) { self.history = $0 }
         } else {
-            let open = store.projects.filter { $0.status == .open }
+            let open = store.listed.filter { $0.status == .open }
             let running = open.filter(isWorking).count
             let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
             MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: "All"),
@@ -110,7 +113,7 @@ struct MacProjectsPage: View {
 
     private var matches: [ProjectSummary] {
         let needle = query.trimmingCharacters(in: .whitespaces)
-        return store.projects.filter { project in
+        return store.listed.filter { project in
             if let history {
                 guard project.status == history else { return false }
             } else {
@@ -186,7 +189,7 @@ struct MacProjectsPage: View {
     }
 
     @ViewBuilder private var placeholder: some View {
-        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
+        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.listed.isEmpty) {
         case .loading:
             ProgressView()
         case .failed:
@@ -223,6 +226,7 @@ private struct MacProjectRow: View {
                 // The web's row: the goal's line 25pt under the title's, "N tasks" 22pt under when it moved.
                 VStack(alignment: .leading, spacing: 7) {
                     head
+                    TeamRowLine(standing: project.standing)
                     Text(goal)
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
@@ -241,6 +245,7 @@ private struct MacProjectRow: View {
                 }
                 .lineLimit(1)
                 .frame(width: 78, alignment: .trailing)
+                TeamRowMark(standing: project.standing)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 11)

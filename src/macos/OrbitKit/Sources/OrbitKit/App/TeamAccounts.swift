@@ -92,6 +92,18 @@ public enum TeamAccounts {
         public func name(_ id: String?) -> String? {
             isYou(id) ? "you" : members?.member(id)?.shownName
         }
+
+        /// The same in a sentence, where somebody who left is still said. Nil until the members are read.
+        fileprivate func person(_ id: String) -> String? {
+            name(id) ?? (members == nil ? nil : "a former member")
+        }
+    }
+
+    /// Whether what this work asks for is asked of somebody else: the team lists a shared row for everybody, and only the
+    /// one in charge is asked.
+    public static func waitsOnAnother(_ standing: WorkStanding?, reader: Reader?) -> Bool {
+        guard let standing, let reader, let person = standing.responsibleId, standing.handedOverToOwners != true else { return false }
+        return !reader.isYou(person)
     }
 
     /// The Mine list says who sees the row and who asked for it; the Team list says who is in charge. `status` is the
@@ -99,77 +111,182 @@ public enum TeamAccounts {
     /// reader's to give only on what they are in charge of.
     public static func rowLine(_ standing: WorkStanding, scope: WorkScope, reader: Reader, status: String?,
                                waiting: String? = nil) -> RowLine {
-        let mineToAnswer = standing.responsibleId == nil || reader.isYou(standing.responsibleId)
+        let another = waitsOnAnother(standing, reader: reader)
+        let inCharge = standing.handedOverToOwners == true ? "the owners"
+            : standing.responsibleId.map { reader.person($0) } ?? "nobody"
+        let asker = same(standing.requestedById, standing.responsibleId) ? nil : standing.requestedById.flatMap { reader.person($0) }
         var parts: [String] = []
-        switch scope {
-        case .mine:
-            parts.append(standing.visibility == .onlyMe ? "Only you" : "Shared with \(reader.teamName)")
-        case .team:
-            if waiting != nil, !mineToAnswer, let name = reader.name(standing.responsibleId) {
-                parts.append("Waiting on \(name)")
-            } else {
-                parts.append(reader.name(standing.responsibleId).map { "In charge: \($0)" } ?? "Nobody in charge")
+        if waiting != nil, another, let inCharge {
+            parts.append("Waiting on \(inCharge)")
+        } else if standing.visibility == .onlyMe {
+            var others: [String] = []
+            for name in [asker, inCharge].compactMap({ $0 }) where !["you", "nobody"].contains(name) && !others.contains(name) {
+                others.append(name)
             }
-        }
-        if standing.requestedById != nil, !reader.isYou(standing.requestedById),
-           scope == .mine || !same(standing.requestedById, standing.responsibleId),
-           let asker = reader.name(standing.requestedById) {
-            parts.append("asked by \(asker)")
+            parts.append((["Only you"] + others).joined(separator: " and "))
+        } else if scope == .team {
+            if let inCharge { parts.append("In charge: \(inCharge)") }
+            if let asker { parts.append("asked by \(asker)") }
+        } else {
+            parts.append("Shared with \(reader.teamName)")
+            if let asker, asker != "you" { parts.append("asked by \(asker)") }
+            if let inCharge, inCharge != "you" { parts.append("in charge: \(inCharge)") }
         }
         if let status, !status.isEmpty, waiting == nil { parts.append(status) }
         return RowLine(locked: standing.visibility == .onlyMe, text: parts.joined(separator: " · "),
-                       waitsOnYou: mineToAnswer ? waiting : nil)
+                       waitsOnYou: another ? nil : waiting)
     }
+
+    public static let needsYourConfirmation = "Needs your confirmation"
+
+    /// A task's own word on that line, and what it waits for.
+    public static func taskWords(_ task: TaskItem) -> (status: String?, waiting: String?) {
+        switch TaskListLogic.rowPhrase(task) {
+        case .waitingForConfirmation?: (nil, needsYourConfirmation)
+        case .underReview?: (OwnerConfirmations.underReview, nil)
+        case .prerequisiteCancelled?: (TaskListCopy.prerequisiteCancelled, nil)
+        case .waitingForPrerequisites?: (TaskListCopy.waitingForPrerequisites, nil)
+        case .starts(let local)?: (TaskListCopy.startsPrefix + local, nil)
+        case nil: (TaskListLogic.pill(task).label, nil)
+        }
+    }
+
+    /// A list the team has nothing in yet.
+    public static func nothingShared(_ noun: String, team: String) -> String { "Nobody has shared a \(noun) in \(team) yet." }
 
     private static func same(_ a: String?, _ b: String?) -> Bool {
         a.map(PublicID.storageKey) == b.map(PublicID.storageKey)
     }
 
-    /// The person a row's avatar is of: who is in charge, else who asked for it.
+    /// The person a row's avatar is of: who is in charge.
     public static func rowPerson(_ standing: WorkStanding, reader: Reader) -> AccountMember? {
-        reader.members?.member(standing.responsibleId ?? standing.requestedById)
+        standing.handedOverToOwners == true ? nil : reader.members?.member(standing.responsibleId)
     }
 
     // MARK: a card on somebody else's work
 
+    /// The cards about a piece of work, which its person answers. Any other card but an admin's is the engine's, and is
+    /// answered by the member whose turn it is, which being in charge does not change.
+    private static let workCards: Set<String> = [
+        "orbit_task_create", "orbit_task_batch", "orbit_project_create", "orbit_dag_change", "orbit_blocker_resolve",
+        "orbit_integration_skip_merge_check", "orbit_project_update_integration",
+    ]
+    public static func answersByTurn(_ toolName: String?) -> Bool { !workCards.contains(toolName ?? "") }
+
     /// Who a card answers to, or nil where that is the reader (or nobody says).
-    public static func answersTo(_ decider: CardDecider?, reader: Reader?) -> String? {
+    public static func answersTo(_ decider: CardDecider?, byTurn: Bool = false, reader: Reader?) -> String? {
         guard let decider, !decider.you else { return nil }
-        if decider.admins { return "Answers to an Admin of \(reader?.teamName ?? "the team")." }
-        guard let id = decider.userId else { return "Nobody is in charge of this, so nobody can decide it yet." }
-        return "Answers to \(reader?.name(id) ?? "another member"). Only the person in charge decides."
+        if decider.admins { return "Answers to an admin. This changes what the whole team shares." }
+        guard let id = decider.userId else { return "Nobody is in charge of this any more." }
+        let name = reader?.person(id) ?? "another member"
+        return byTurn ? "Answers to \(name), whose turn is running." : "Answers to \(name). Only the person in charge decides."
     }
 
-    /// Whether this reader may put somebody else in charge: an Admin, of work the team shares.
-    public static func handsOver(role: AccountRole, standing: WorkStanding?) -> Bool {
-        role >= .admin && standing?.visibility == .team
+    /// Whether this reader may put somebody else in charge: the one who is, an Admin of work the team shares, an Owner of
+    /// what somebody left behind.
+    public static func handsOver(role: AccountRole, standing: WorkStanding?, reader: Reader?) -> Bool {
+        guard let standing, let reader, role > .viewer else { return false }
+        return reader.isYou(standing.responsibleId) || (standing.visibility == .team && role >= .admin)
+            || leftToOwner(role: role, standing)
+    }
+
+    /// Who may share it or take it back: the one in charge, or an Owner of what somebody left behind.
+    public static func shares(role: AccountRole, standing: WorkStanding?, reader: Reader?) -> Bool {
+        guard let standing, let reader, role > .viewer else { return false }
+        return reader.isYou(standing.responsibleId) || leftToOwner(role: role, standing)
+    }
+
+    private static func leftToOwner(role: AccountRole, _ standing: WorkStanding) -> Bool {
+        role == .owner && standing.handedOverToOwners == true
+    }
+
+    /// Who may be put in charge of it: everybody who works in the team but the one who is.
+    public static func successors(_ standing: WorkStanding?, reader: Reader?) -> [AccountMember] {
+        (reader?.members?.members ?? []).filter { $0.role > .viewer && !same($0.userId, standing?.responsibleId) }
     }
 
     public static let handOver = "Put someone else in charge…"
     public static let handOverCaption = "Shown to Admins, for shared work only."
+    public static let handOverTitle = "Put someone else in charge"
+    public static let putInCharge = "Put in charge"
+
+    /// "“Annual plans” answers to Mei now. Whoever you choose decides from here on, in their own name."
+    public static func handOverLead(_ work: WorkRef, reader: Reader?) -> String {
+        let who = work.standing.handedOverToOwners == true ? "the owners"
+            : work.standing.responsibleId.map { reader?.person($0) ?? "another member" } ?? "nobody"
+        return "\(work.title.isEmpty ? "This work" : "“\(work.title)”") answers to \(who) now. "
+            + "Whoever you choose decides from here on, in their own name."
+    }
+
+    /// What a card that creates or starts work says beside its account's chip.
+    public static func whereLine(account: AccountSummary, visibility: WorkVisibility?, intoProject: Bool,
+                                 decider: CardDecider?, reader: Reader?) -> RowLine {
+        let shared = account.isTeam && visibility == .team
+        let project = account.isTeam && intoProject
+        let seen = project ? "Seen by whoever sees the project" : shared ? "Everyone in \(account.name) sees it" : "Only you see it"
+        let answers: String
+        if !account.isTeam || decider?.you != false { answers = "you" }
+        else if decider?.admins == true { answers = "an admin" }
+        else { answers = decider?.userId.flatMap { reader?.name($0) } ?? "nobody yet" }
+        return RowLine(locked: !shared && !project,
+                       text: "\(seen) · answers to \(answers) · runs on \(account.isTeam ? "\(account.name)’s" : "your") runner")
+    }
+
     public static let notInCharge = "NOT_IN_CHARGE"
     public static let accountNotFound = "ACCOUNT_NOT_FOUND"
+
+    /// A refusal a team can say better than its server does; nil for any other.
+    public static func refusal(_ error: Error) -> String? {
+        switch APIClient.refusalCode(error) {
+        case "WORK_PART_OF_OTHER_WORK": "This belongs to a task or project. Change it there."
+        case "TEAM_VIEWER_NOT_IN_CHARGE": "A viewer can’t be in charge of work. Choose a member, an admin or an owner."
+        case notInCharge: "Somebody else is in charge of this now, so only they can change it."
+        case "TEAM_LAST_OWNER": "A team needs an owner. Make somebody else an owner first."
+        case "ANOTHER_MEMBERS_TURN": "Another member’s turn is running. Your message is for the next one."
+        default: nil
+        }
+    }
 
     // MARK: who can see it
 
     public static let onlyMe = "Only me"
     public static let onlyMeDetail = "You, and whoever you put in charge"
 
-    public static func whoCanSee(_ kind: WorkKind) -> String { "Who can see this \(kind.rawValue)" }
+    public static let whoCanSeeSession = "Who can see this session"
 
-    /// "6 members will see all 42 messages"; without a count, "6 members will see all of it".
+    /// "6 members will see all 42 messages"; without a count, "6 members will see every message".
     public static func teamSees(members: Int, messages: Int?) -> String {
-        let all = messages.map { $0 == 1 ? "its 1 message" : "all \($0) messages" } ?? "all of it"
+        let all = messages.map { $0 == 1 ? "its 1 message" : "all \($0) messages" } ?? "every message"
         return "\(count(members, "member")) will see \(all)"
     }
 
-    public static func sharingNote(taskTitle: String?) -> String {
-        let task = taskTitle.map { "Sharing includes its task “\($0)”. " } ?? ""
-        return task + "You stay in charge, and you can make it private again."
+    /// What goes with the session: it is seen by whoever sees the work it goes by.
+    public static func sharingNote(_ work: WorkRef) -> String {
+        let with = work.kind == .session || work.title.isEmpty ? "" : "Sharing includes its \(work.kind.rawValue) “\(work.title)”. "
+        return with + "You stay in charge, and you can make it private again."
+    }
+    /// The way back says what it cannot undo.
+    public static func privateNote(_ work: WorkRef, team: String) -> String {
+        let with = work.kind == .session || work.title.isEmpty ? "" : " and its \(work.kind.rawValue) “\(work.title)”"
+        return "The rest of \(team) stops seeing it\(with). What members have already read, they have read."
     }
 
     public static func share(with team: String) -> String { "Share with \(team)" }
     public static let makePrivate = "Make private"
+
+    // MARK: the composer
+
+    public static func ask(_ account: AccountSummary) -> String {
+        "Ask an agent in \(account.isTeam ? account.name : "Personal")…"
+    }
+    public static func viewsOnly(_ team: String) -> String {
+        "You can view \(team)’s work. Ask an admin to make you a member to work here."
+    }
+    public static func newSession(_ visibility: WorkVisibility, team: String) -> String {
+        visibility == .onlyMe ? "A new session here is private to you until you share it." : "Everyone in \(team) will see this session."
+    }
+    /// Over a page only an Owner or Admin changes.
+    public static func adminOnly(_ team: String) -> String { "Only an owner or admin of \(team) can change this." }
 
     // MARK: Settings › Visibility
 

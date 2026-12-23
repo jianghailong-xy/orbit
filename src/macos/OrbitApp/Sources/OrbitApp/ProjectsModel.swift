@@ -17,6 +17,11 @@ import OrbitKit
 final class ProjectsModel {
     /// Every project, open and closed, as `GET /projects` answered — newest first.
     private(set) var projects: [ProjectSummary] = []
+    /// In a team, what its members share, the reader's own among it.
+    private(set) var teamProjects: [ProjectSummary] = []
+    /// Which of the two the index lists. It opens on Mine.
+    var workScope = WorkScope.mine
+    var listed: [ProjectSummary] { workScope == .mine ? projects : teamProjects }
     /// The slimmer open-project summaries, including the session list's stored task progress.
     private(set) var sidebarProjects: [ProjectSummary] = []
     private(set) var loadState = ListLoadState()
@@ -39,7 +44,7 @@ final class ProjectsModel {
     /// By either spelling of its id: a link may name the UUID while the list spells it base62.
     func project(_ id: String) -> ProjectSummary? {
         let key = PublicID.storageKey(id)
-        return projects.first { PublicID.storageKey($0.id) == key }
+        return (projects + teamProjects).first { PublicID.storageKey($0.id) == key }
     }
 
     /// The drawer's project rows: open projects, the ones waiting on the reader first, then the most
@@ -58,6 +63,7 @@ final class ProjectsModel {
         } catch {
             assignIfChanged(\.loadState, loadState.afterFailure())
         }
+        if api.account != nil, let list = try? await api.projects(scope: .team) { assignIfChanged(\.teamProjects, list) }
         if let list = try? await sidebarRead { assignIfChanged(\.sidebarProjects, list) }
     }
 

@@ -162,7 +162,7 @@ final class TeamAccountsDecodingTests: XCTestCase {
     """
 
     func testARowsStandingIsReadAndKept() throws {
-        let want = WorkStanding(visibility: .onlyMe, requestedById: mei, responsibleId: me)
+        let want = WorkStanding(visibility: .onlyMe, requestedById: mei, responsibleId: me, handedOverToOwners: false)
         let session = try decode(Session.self, #"{"id":"s","status":"RUNNING",\#(fields)}"#)
         XCTAssertEqual(session.standing, want)
         // The launch snapshot writes a session back out and reads it in again.
@@ -174,6 +174,23 @@ final class TeamAccountsDecodingTests: XCTestCase {
         let project = try decode(ProjectSummary.self, #"{"id":"p","title":"P","status":"OPEN",\#(fields)}"#)
         XCTAssertEqual(project.standing, want)
         XCTAssertEqual(try JSONDecoder().decode(ProjectSummary.self, from: JSONEncoder().encode(project)), project)
+    }
+
+    func testWhatAnotherMemberIsAskedIsNotAskedOfTheReader() throws {
+        AccountReader.userID = PublicID.toPublic(me)
+        defer { AccountReader.userID = nil }
+        let row = { (person: String) in
+            try decode(Session.self, #"{"id":"s","status":"RUNNING","pendingApprovals":1,"visibility":"TEAM","responsibleId":"\#(person)"}"#)
+        }
+        let mine = try row(me), meis = try row(mei)
+        XCTAssertEqual([mine.pendingApprovals, meis.pendingApprovals], [1, 0])
+        XCTAssertEqual([mine.waitsOnAnother, meis.waitsOnAnother], [false, true])
+        XCTAssertEqual(SessionLine.make(for: mine, live: true).tone, .approval)
+        XCTAssertNotEqual(SessionLine.make(for: meis, live: true).tone, .approval)
+        // An event that says nothing of who is in charge changes neither.
+        let renamed = meis.settingTitle("New")
+        XCTAssertEqual(renamed.standing, meis.standing)
+        XCTAssertTrue(renamed.waitsOnAnother)
     }
 
     func testAPersonalAccountsRowsHaveNone() throws {
@@ -225,6 +242,13 @@ final class TeamAccountsCopyTests: XCTestCase {
                        .init(text: "Shared with Acme · asked by Mei", waitsOnYou: "Needs your confirmation"))
         XCTAssertEqual(line(.onlyMe, me, "Running", nil), .init(locked: true, text: "Only you · Running"))
         XCTAssertEqual(line(.team, me, "Running", nil), .init(text: "Shared with Acme · Running"))
+        XCTAssertEqual(line(.onlyMe, mei, nil, nil), .init(locked: true, text: "Only you and Mei"))
+        let asked = WorkStanding(visibility: .team, requestedById: me, responsibleId: mei)
+        XCTAssertEqual(TeamAccounts.rowLine(asked, scope: .mine, reader: reader, status: nil).text,
+                       "Shared with Acme · in charge: Mei")
+        // Until the members are read nobody is called a former one.
+        XCTAssertEqual(TeamAccounts.rowLine(asked, scope: .mine, reader: .init(userID: me, teamName: "Acme"), status: nil).text,
+                       "Shared with Acme")
     }
 
     func testTeamSaysWhoIsInCharge() {
@@ -235,6 +259,10 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertEqual(line(mei, mei, nil).text, "In charge: Mei")
         XCTAssertEqual(line(mei, mei, "Needs confirmation"), .init(text: "Waiting on Mei"))
         XCTAssertEqual(line(me, mei, nil).text, "In charge: you · asked by Mei")
+        XCTAssertEqual(line("019cd000-0000-7000-8000-0000000000ff", mei, nil).text, "In charge: a former member · asked by Mei")
+        let left = WorkStanding(visibility: .team, requestedById: mei, handedOverToOwners: true)
+        XCTAssertEqual(TeamAccounts.rowLine(left, scope: .team, reader: reader, status: nil).text, "In charge: the owners · asked by Mei")
+        XCTAssertNil(TeamAccounts.rowPerson(left, reader: reader))
         XCTAssertEqual(line(me, me, "Needs confirmation").waitsOnYou, "Needs confirmation")
     }
 
@@ -255,11 +283,49 @@ final class TeamAccountsCopyTests: XCTestCase {
         XCTAssertEqual(TeamAccounts.answersTo(CardDecider(userId: mei, you: false), reader: reader),
                        "Answers to Mei. Only the person in charge decides.")
         XCTAssertEqual(TeamAccounts.answersTo(CardDecider(admins: true, you: false), reader: reader),
-                       "Answers to an Admin of Acme.")
-        let shared = WorkStanding(visibility: .team), own = WorkStanding(visibility: .onlyMe)
-        XCTAssertTrue(TeamAccounts.handsOver(role: .admin, standing: shared))
-        XCTAssertFalse(TeamAccounts.handsOver(role: .member, standing: shared))
-        XCTAssertFalse(TeamAccounts.handsOver(role: .owner, standing: own))
+                       "Answers to an admin. This changes what the whole team shares.")
+        XCTAssertEqual(TeamAccounts.answersTo(CardDecider(userId: mei, you: false), byTurn: true, reader: reader),
+                       "Answers to Mei, whose turn is running.")
+        XCTAssertTrue(TeamAccounts.answersByTurn("Bash"))
+        XCTAssertFalse(TeamAccounts.answersByTurn("orbit_task_create"))
+    }
+
+    func testWhoMaySharePutInChargeAndBePutInCharge() {
+        let meis = WorkStanding(visibility: .team, responsibleId: mei), own = WorkStanding(visibility: .onlyMe, responsibleId: me)
+        let left = WorkStanding(visibility: .onlyMe, handedOverToOwners: true)
+        let hands = { (role: AccountRole, work: WorkStanding) in TeamAccounts.handsOver(role: role, standing: work, reader: self.reader) }
+        let shares = { (role: AccountRole, work: WorkStanding) in TeamAccounts.shares(role: role, standing: work, reader: self.reader) }
+        XCTAssertEqual([hands(.admin, meis), hands(.member, meis), hands(.member, own), hands(.viewer, own)], [true, false, true, false])
+        XCTAssertEqual([shares(.owner, meis), shares(.member, own), shares(.admin, left), shares(.owner, left)], [false, true, false, true])
+        XCTAssertFalse(TeamAccounts.handsOver(role: .owner, standing: own, reader: nil))
+        XCTAssertEqual(TeamAccounts.successors(meis, reader: reader).map(\.shownName), ["Hailong"])
+    }
+
+    func testTheWorkASessionGoesBy() throws {
+        let work = { (json: String) in
+            WorkRef(try JSONDecoder().decode(Session.self, from: Data("{\"id\":\"s\",\"title\":\"S\",\"status\":\"RUNNING\"\(json)}".utf8)))
+        }
+        let shared = #","visibility":"TEAM""#
+        XCTAssertNil(try work(""))
+        XCTAssertEqual(try work(shared)?.kind, .session)
+        XCTAssertEqual(try work(shared + #","taskId":"t","taskTitle":"T""#).map { [$0.kind.rawValue, $0.id, $0.title] }, ["task", "t", "T"])
+        XCTAssertEqual(try work(shared + #","projectId":"p","projectTitle":"P""#).map { [$0.kind.rawValue, $0.id, $0.title] },
+                       ["project", "p", "P"])
+        XCTAssertEqual(TeamAccounts.sharingNote(WorkRef(kind: .task, id: "t", title: "T", standing: .init(visibility: .onlyMe))),
+                       "Sharing includes its task “T”. You stay in charge, and you can make it private again.")
+    }
+
+    func testWhereWhatACardCreatesGoes() {
+        let acme = AccountSummary(id: team, kind: .team, name: "Acme"), own = AccountSummary(id: me, kind: .personal, name: "Hailong")
+        let line = { (account: AccountSummary, visibility: WorkVisibility?, project: Bool, decider: CardDecider?) in
+            TeamAccounts.whereLine(account: account, visibility: visibility, intoProject: project, decider: decider, reader: self.reader)
+        }
+        XCTAssertEqual(line(acme, .onlyMe, false, CardDecider(userId: me, you: true)),
+                       .init(locked: true, text: "Only you see it · answers to you · runs on Acme’s runner"))
+        XCTAssertEqual(line(acme, .team, false, CardDecider(userId: mei, you: false)),
+                       .init(text: "Everyone in Acme sees it · answers to Mei · runs on Acme’s runner"))
+        XCTAssertEqual(line(acme, .team, true, nil).text, "Seen by whoever sees the project · answers to you · runs on Acme’s runner")
+        XCTAssertEqual(line(own, nil, false, nil), .init(locked: true, text: "Only you see it · answers to you · runs on your runner"))
     }
 
     func testRoles() {

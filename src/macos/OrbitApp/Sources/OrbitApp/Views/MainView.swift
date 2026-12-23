@@ -716,7 +716,7 @@ struct SectionSidebar: View {
                 .frame(height: MacChromeLayout.sidebarTopBarHeight)
                 .zIndex(1)
             // Whose account this is, where the web's Orbit name was (docs/mocks/team-accounts ④).
-            AccountRow()
+            AccountSwitchRow()
                 .padding(.horizontal, OrbitTokens.Space.sidebarInset)
                 .padding(.bottom, 6)
             ScrollViewReader { proxy in
@@ -1971,7 +1971,7 @@ struct AccountFooter: View {
             } label: { isOpen in
                 // `.tp-user-trigger`: 44 tall, a 32pt mark, the words at 14 medium (the mark alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
-                    // Whose account it is stands at the sidebar's top (`AccountRow`), so its foot is Orbit's own.
+                    // Whose account it is stands at the sidebar's top (`AccountSwitchRow`), so its foot is Orbit's own.
                     OrbitBrandMark(size: 24).frame(width: 32, height: 32)
                     if !collapsed {
                         Text("Settings · Help")

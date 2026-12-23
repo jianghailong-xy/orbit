@@ -665,7 +665,7 @@ struct AgentPanes: View {
     /// The list this pane shows in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
         SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,
-                         byTag: tagFilter != nil || groupByTag)
+                         byTag: tagFilter != nil || groupByTag, whose: app.accounts.sessionScope)
     }
     /// Whether the workspace's list has no row to draw. A list read as pages may hold folder rows alone.
     private func isEmptyList(_ listing: SessionFolderListing) -> Bool {
@@ -866,9 +866,12 @@ struct AgentPanes: View {
                     scopePicker
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                    if app.accounts.team != nil { whoseBar.padding(.horizontal, 12).padding(.bottom, 8) }
                     Divider()
                 }
                 .background(.bar)
+            } else if app.accounts.team != nil {
+                whoseBar.padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
         }
         #endif
@@ -896,7 +899,7 @@ struct AgentPanes: View {
             await loadOpenFolders()
             #endif
             await app.projects?.load()
-            guard view != .open else { return }
+            guard !listScope(view).isAppOpen else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(listScope(view))
                 #if os(macOS)
@@ -974,6 +977,7 @@ struct AgentPanes: View {
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip(markOnly: true) }
             ToolbarItem(placement: .topBarTrailing) {
                 sessionOptionsMenu(includesScope: !listPresentation.showsPersistentScope)
             }
@@ -1117,7 +1121,7 @@ struct AgentPanes: View {
     }
 
     private func openFolderScope(_ folderID: String) -> SessionListScope {
-        SessionListScope(agentID: agent.id, view: view, folderID: folderID)
+        SessionListScope(agentID: agent.id, view: view, folderID: folderID, whose: app.accounts.sessionScope)
     }
 
     /// The folder's rows when it is open in place; an empty folder has nothing to open.
@@ -1348,6 +1352,11 @@ struct AgentPanes: View {
     }
     #endif
 
+    /// Whose conversations the list shows, in a team.
+    private var whoseBar: some View {
+        WorkScopeBar(scope: app.accounts.sessionScope) { app.accounts.sessionScope = $0 }
+    }
+
     #if os(macOS)
     /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
     /// name at 17 semibold with its machine's dot (or, inside a folder, `<` back, the folder's name over the
@@ -1370,6 +1379,7 @@ struct AgentPanes: View {
                         .accessibilityAddTraits(.isHeader)
                     waitingChip
                     Spacer(minLength: 8)
+                    PageAccountChip(markOnly: true)
                     scopeMenu
                 }
                 // The band at the panel's top edge that the chat's and the right-hand column's heads share.
@@ -1378,6 +1388,7 @@ struct AgentPanes: View {
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
             VStack(alignment: .leading, spacing: 8) {
+                whoseBar
                 Button {
                     if let folder {
                         app.startComposingSession(inFolder: folder.folderID, of: agent.id)
@@ -3384,7 +3395,11 @@ struct AgentSessionRow: View {
     // other preference comes from (absent means on). The whole line is the sentence: no tags beside
     // it and no "Recap · <time>" before it (the owner, 2026-10-22). Tags are filed and filtered by.
     private var line: SessionLine {
-        SessionLine.make(for: session, live: !deleted, watching: watching,
+        // In a team, somebody else's to answer: said, and not asked of the reader.
+        if !deleted, session.waitsOnAnother, let reader = app.accounts.reader(app.user) {
+            return SessionLine(text: "Waiting on \(reader.name(session.standing?.responsibleId) ?? "another member")", tone: .preview)
+        }
+        return SessionLine.make(for: session, live: !deleted, watching: watching,
                          recaps: app.user?.preferences?.showRecaps ?? true, machine: machine,
                          cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId))
     }

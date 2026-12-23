@@ -299,7 +299,7 @@ final class SettingsStackWiringTests: XCTestCase {
         for control in ["$permMode", "$orchestration", "$modelRouting", "$promptSuggestions", "$recaps"] {
             XCTAssertFalse(list.contains(control), "the list still draws \(control)")
         }
-        XCTAssertTrue(rows.contains("case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:"))
+        XCTAssertTrue(rows.contains("case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github,"))
         // Signing out asks first, in the shape the width calls for — `ConfirmationStyle` asks a phone
         // for an alert and a tablet for the anchored panel, and every confirmation in the app goes
         // through it rather than naming one of the two itself.
@@ -520,7 +520,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(avatar.contains("if let photo = model.avatarImage {"))
 
         let model = code(try appSource("AppModel.swift"))
-        XCTAssertTrue(model.contains("didSet { refreshAvatar() }"), "a new account fetches its photo")
+        XCTAssertTrue(model.contains("AccountReader.userID = user?.id\n            refreshAvatar()"), "a new account fetches its photo")
         let saveAvatar = try slice(model, from: "func saveAvatar(_ jpeg: Data) async -> String? {", to: "func removeAvatar(")
         XCTAssertTrue(saveAvatar.contains("let account = try await api.setAvatar(jpeg: jpeg)"))
         XCTAssertTrue(saveAvatar.contains("avatarImage = PlatformImage(data: jpeg)"), "what was sent is what is shown")

@@ -58,6 +58,7 @@ struct TasksListView: View {
             #else
             .navigationTitle(tasks.scopeTitle)
             #endif
+            .environment(\.workScope, tasks.workScope)
             .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
             // Hosted once on the list instead of per row so SwiftUI does not register N modal
@@ -111,7 +112,9 @@ struct TasksListView: View {
     private func listColumn(_ tasks: TasksModel) -> some View {
         VStack(spacing: 0) {
             #if !os(iOS)
-            if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
+                .padding(.top, 8)
+            if tasks.showsTallies, tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
             #endif
             if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
             if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
@@ -162,6 +165,7 @@ struct TasksListView: View {
             } else {
                 ToolbarItem(placement: .topBarLeading) { scopeSwitcher(tasks) }
             }
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip() }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu(tasks) }
         }
     }
@@ -340,7 +344,7 @@ struct TasksListView: View {
 
             Picker("Filter", selection: $tasks.filter) {
                 ForEach(tasks.availableFilters) { filter in
-                    Text("\(filter.title) (\(tasks.overview.count(for: filter)))").tag(filter)
+                    Text(tasks.showsTallies ? "\(filter.title) (\(tasks.overview.count(for: filter)))" : filter.title).tag(filter)
                 }
             }
             .pickerStyle(.menu)
@@ -486,6 +490,7 @@ struct TasksListView: View {
     @ViewBuilder
     private func headerRows(_ tasks: TasksModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
             // A list's own page: the conversation it is steered from, where the web puts it
             // beside the title.
             if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
@@ -497,8 +502,8 @@ struct TasksListView: View {
                     }
                 }
             }
-            if tasks.overview.total > 0 { TaskProgressLine(overview: tasks.overview) }
-            if tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
+            if tasks.showsTallies, tasks.overview.total > 0 { TaskProgressLine(overview: tasks.overview) }
+            if tasks.showsTallies, tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
                 // The drawer's Projects row: the index, not wherever that section was left.
                 TaskScopeNote(inProjects: inProjects) {
                     model.selectedSection = .projects
@@ -512,7 +517,7 @@ struct TasksListView: View {
         .listRowSeparator(.hidden)
         .selectionDisabled()
         if tasks.viewMode == .tasks {
-            TaskFilterChips(filters: tasks.availableFilters, overview: tasks.overview,
+            TaskFilterChips(filters: tasks.availableFilters, overview: tasks.showsTallies ? tasks.overview : nil,
                             selected: tasks.filter) { tasks.selectFilter($0) }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
                 .listRowSeparator(.hidden)
@@ -673,6 +678,13 @@ struct TasksListView: View {
         }
     }
 
+    private func emptyTitle(_ tasks: TasksModel) -> String {
+        if tasks.workScope == .team, tasks.filter == .all, let team = model.accounts.team {
+            return TeamAccounts.nothingShared("task", team: team.name)
+        }
+        return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+    }
+
     @ViewBuilder
     private func emptyOverlay(_ tasks: TasksModel) -> some View {
         if tasks.loading && tasks.items.isEmpty {
@@ -691,7 +703,7 @@ struct TasksListView: View {
         } else if tasks.visible.isEmpty && tasks.visiblePinned.isEmpty {
             let query = tasks.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             ContentUnavailableView(
-                query.isEmpty ? TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+                query.isEmpty ? emptyTitle(tasks)
                               : TaskListCopy.noneMatch(query),
                 systemImage: query.isEmpty ? "checklist" : "magnifyingglass"
             )
@@ -993,7 +1005,17 @@ private struct TaskProgressSummary: View {
 struct TaskRowView: View {
     let task: TaskItem
 
+    /// In a team the line under the title is who sees it and its state in one (board 5 ⑲).
+    private var teamLine: some View {
+        let words = TeamAccounts.taskWords(task)
+        return TeamRowLine(standing: task.standing, status: words.status, waiting: words.waiting)
+    }
+
     var body: some View {
+        TeamRow(standing: task.standing) { row }
+    }
+
+    @ViewBuilder private var row: some View {
         #if os(iOS)
         compactRow
         #else
@@ -1011,12 +1033,16 @@ struct TaskRowView: View {
                     }
                 }
                 accountHoldLine
-                HStack(spacing: 7) {
-                    TaskStatusPill(pill: TaskListLogic.pill(task))
-                    Text(task.assignee?.name ?? "Unassigned")
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                if task.standing != nil {
+                    teamLine
+                } else {
+                    HStack(spacing: 7) {
+                        TaskStatusPill(pill: TaskListLogic.pill(task))
+                        Text(task.assignee?.name ?? "Unassigned")
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -1059,26 +1085,30 @@ struct TaskRowView: View {
                 }
             }
             accountHoldLine
-            HStack(spacing: 7) {
-                TaskStatusPill(pill: TaskListLogic.pill(task))
-                phrase
-                if let label = task.labels?.first {
-                    Text(label)
-                        .font(.orbitMeta.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-                        .layoutPriority(-1)
-                }
-                Spacer(minLength: 0)
-            }
+            if task.standing != nil { teamLine } else { stateLine }
         }
         .padding(.vertical, 2)
         // The separator starts under the title, whatever the row holds.
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
+    }
+
+    private var stateLine: some View {
+        HStack(spacing: 7) {
+            TaskStatusPill(pill: TaskListLogic.pill(task))
+            phrase
+            if let label = task.labels?.first {
+                Text(label)
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                    .layoutPriority(-1)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder

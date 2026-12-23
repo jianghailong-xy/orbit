@@ -12,6 +12,12 @@ import OrbitKit
 final class ScheduledModel {
     /// Every schedule not ended, each with its last run.
     private(set) var schedules: [ScheduleView] = []
+    /// In a team, what its members share, the reader's own among it, with their runs.
+    private(set) var teamSchedules: [ScheduleView] = []
+    private(set) var teamRuns: [ScheduleRunView]?
+    /// Which of the two the page lists. It opens on Mine.
+    var workScope = WorkScope.mine
+    var listed: [ScheduleView] { workScope == .mine ? schedules : teamSchedules }
     /// The runs of the page's window the list carried (each under way, and the ended ones of the last 24 hours);
     /// nil from a server that sends none, where each schedule's detail read stands in.
     private(set) var listRuns: [ScheduleRunView]?
@@ -105,17 +111,17 @@ final class ScheduledModel {
     var listedCount: Int { shownSchedules.count + drafts.count + shownWaitingTasks.count }
 
     var shownWaitingTasks: [ScheduleWaitingTask] {
-        waitingTasks.filter { workspaceFilter == nil || $0.workspaceId == workspaceFilter }
+        workScope == .team ? [] : waitingTasks.filter { workspaceFilter == nil || $0.workspaceId == workspaceFilter }
     }
 
     var shownSchedules: [ScheduleView] {
-        schedules.filter { $0.state != "ENDED" && (workspaceFilter == nil || $0.workspaceId == workspaceFilter) }
+        listed.filter { $0.state != "ENDED" && (workspaceFilter == nil || $0.workspaceId == workspaceFilter) }
     }
 
     /// The workspaces the filter offers: the ones a schedule runs in, by name.
     var workspaces: [(id: String, name: String)] {
         var seen: [String: String] = [:]
-        for s in schedules where seen[s.workspaceId] == nil { seen[s.workspaceId] = s.workspaceName ?? s.workspaceId }
+        for s in listed where seen[s.workspaceId] == nil { seen[s.workspaceId] = s.workspaceName ?? s.workspaceId }
         for t in waitingTasks where seen[t.workspaceId] == nil { seen[t.workspaceId] = t.workspaceName ?? t.workspaceId }
         return seen.map { (id: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
     }
@@ -125,7 +131,7 @@ final class ScheduledModel {
     var timelineRuns: [ScheduleRunView] {
         let shown = shownSchedules
         let ids = Set(shown.map(\.id))
-        if let listRuns { return listRuns.filter { ids.contains($0.scheduleId) } }
+        if let listRuns = workScope == .mine ? listRuns : teamRuns { return listRuns.filter { ids.contains($0.scheduleId) } }
         var runs: [ScheduleRunView] = []
         var seen = Set<String>()
         for s in shown {
@@ -139,7 +145,7 @@ final class ScheduledModel {
     func timeline(now: Date = Date()) -> [ScheduleDisplay.TimelineGroup] {
         let shown = shownSchedules
         let runs = timelineRuns
-        let drafts = workspaceFilter == nil ? self.drafts : self.drafts.filter { $0.runsIn?.workspaceId == workspaceFilter }
+        let drafts = workScope == .team ? [] : workspaceFilter == nil ? self.drafts : self.drafts.filter { $0.runsIn?.workspaceId == workspaceFilter }
         return ScheduleDisplay.timeline(schedules: shown, runs: runs, drafts: drafts, waitingTasks: shownWaitingTasks,
                                         now: now, timezone: timezone)
     }
@@ -147,7 +153,7 @@ final class ScheduledModel {
     func schedule(_ id: String) -> ScheduleView? {
         let key = PublicID.storageKey(id)
         return details.first { PublicID.storageKey($0.key) == key }?.value.schedule
-            ?? schedules.first { PublicID.storageKey($0.id) == key }
+            ?? (schedules + teamSchedules).first { PublicID.storageKey($0.id) == key }
     }
 
     func detail(_ id: String) -> ScheduleDetailResponse? {
@@ -164,6 +170,10 @@ final class ScheduledModel {
             let waiting = list.waitingTasks ?? []
             if waiting != waitingTasks { waitingTasks = waiting }
             if let drafts = try? await api.scheduleDrafts(), drafts != self.drafts { self.drafts = drafts }
+            if api.account != nil, let team = try? await api.scheduleList(scope: .team) {
+                if team.schedules != teamSchedules { teamSchedules = team.schedules }
+                if team.runs != teamRuns { teamRuns = team.runs }
+            }
             loaded = true
         } catch APIError.http(let status, _) where status == 404 {
             unsupported = true

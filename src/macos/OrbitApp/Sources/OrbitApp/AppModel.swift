@@ -67,7 +67,10 @@ final class AppModel {
 
     // data
     var user: User? {
-        didSet { refreshAvatar() }
+        didSet {
+            AccountReader.userID = user?.id
+            refreshAvatar()
+        }
     }
     /// The account's profile photo, once fetched — drawn wherever the account's avatar is
     /// (`AccountAvatar`). Nil while the account has none, or before it has arrived; the name's first
@@ -163,8 +166,8 @@ final class AppModel {
         guard let folderID = session.folderId, let workspaceID = session.agent?.id ?? session.agentId,
               folderIsOpenInPlace(folderID, in: workspaceID) else { return false }
         let view = sessionListView(for: workspaceID)
-        if view == .open { return session.effectiveLifecycleState == .open }
-        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID)
+        if view == .open, accounts.sessionScope == .mine { return session.effectiveLifecycleState == .open }
+        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID, whose: accounts.sessionScope)
         return agents?.pages(scope)?.holdsEntry(session.id) == true
     }
 

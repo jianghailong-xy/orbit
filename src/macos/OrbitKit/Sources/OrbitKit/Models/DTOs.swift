@@ -832,9 +832,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.coordinatorHandoffReceived }
         set { ensureUnique(); storage.fields.coordinatorHandoffReceived = newValue }
     }
-    public var pendingApprovals: Int? { storage.fields.pendingApprovals }
+    /// How many answers it waits for from the person reading: none where they are another member's to give.
+    public var pendingApprovals: Int? { asksAnother ? 0 : storage.fields.pendingApprovals }
+    /// The count whoever it waits on.
+    var allPendingApprovals: Int? { storage.fields.pendingApprovals }
+    private var asksAnother: Bool { storage.fields.standing != nil && AccountReader.isAnother(storage.fields.standing) }
+    /// Whether it waits, on somebody else in the team.
+    public var waitsOnAnother: Bool { (storage.fields.pendingApprovals ?? 0) > 0 && asksAnother }
     /// Who sees it, asked for it and is in charge of it, in a team only.
-    public var standing: WorkStanding? { storage.fields.standing }
+    public var standing: WorkStanding? {
+        get { storage.fields.standing }
+        set { ensureUnique(); storage.fields.standing = newValue }
+    }
     /// What `pendingApprovals` is counting, when one word says it better than "approval":
     /// `OWNER_CONFIRMATION` when everything counted is an OWNER_CONFIRMED task's run waiting for its
     /// owner. Absent from an older control plane, and unknown values read as none. The session's row
@@ -846,7 +855,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// coordinator's question, the exception that became yours, the pause to lift (§7.6 V13). They
     /// are already inside `pendingApprovals`; this says which they are, so the bar can name one and
     /// open its card. Empty (or nil, from an older control plane) when none.
-    public var ownerItems: [SessionOwnerItem]? { storage.fields.ownerItems }
+    public var ownerItems: [SessionOwnerItem]? { asksAnother ? nil : storage.fields.ownerItems }
+    var allOwnerItems: [SessionOwnerItem]? { storage.fields.ownerItems }
     /// The open owner requests this session asked (`request_owner_action`), oldest first — already
     /// inside `pendingApprovals`, and what the row's `OWNER_REQUEST` word names. Empty (or nil,
     /// from an older control plane) when none.
@@ -868,6 +878,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// question it may have to draw a card for (`OwnerConfirmation.swift`) — a card is drawn in the
     /// run's own session, and only there.
     public var taskId: String? { storage.fields.taskId }
+    public var taskTitle: String? {
+        get { storage.fields.taskTitle }
+        set { ensureUnique(); storage.fields.taskTitle = newValue }
+    }
     public var branch: String? { storage.fields.branch }
     public var updatedAt: String? { storage.fields.updatedAt }
     /// When the session was created / last had a turn (ISO-8601 strings). These drive the Agent
@@ -1411,6 +1425,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var sessionKind: String? = nil
         var landing: SessionLandingView? = nil
         var standing: WorkStanding? = nil
+        var taskTitle: String? = nil
 
         init(id: String, status: RunStatus) {
             self.id = id
@@ -1553,6 +1568,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             // On the row itself from the server; whole under its own key in the launch snapshot.
             standing = WorkStanding.beside(decoder)
                 ?? (try? values.decodeIfPresent(WorkStanding.self, forKey: .standing))
+            taskTitle = try? values.decodeIfPresent(String.self, forKey: .taskTitle)
         }
     }
 }
