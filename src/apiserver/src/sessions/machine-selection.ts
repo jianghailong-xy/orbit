@@ -82,6 +82,8 @@ export interface MachineReadiness {
   cloneState: string | null;
   workDirFreeBytes: bigint | null;
   minFreeDiskMb: number | null;
+  /** What it would wait with for a login of its requester's (providers/runner-logins.ts), if it has none there. */
+  noLogin: string | null;
   accountDeferred: boolean;
   modelMissing: boolean;
 }
@@ -93,6 +95,7 @@ export function assessMachineReadiness(facts: MachineReadiness): { pass: 1 | 2 |
   if (diskBelowFloor(facts.workDirFreeBytes, facts.minFreeDiskMb)) {
     return { pass: 3, reason: `The checkout has less free disk space than the runner's Keep Free setting (${facts.minFreeDiskMb} MiB).` };
   }
+  if (facts.noLogin) return { pass: 3, reason: facts.noLogin };
   if (facts.accountDeferred) return { pass: 3, reason: 'Waiting for a provider account or quota to become available.' };
   if (facts.modelMissing) return { pass: 3, reason: 'The requested model is missing from this runner’s catalog.' };
   if (facts.cloneState === 'PENDING' || facts.cloneState === 'CLONING') {

@@ -484,6 +484,7 @@ import {
   workspaceLeavesAccountToOrbit,
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
+import { everyLogin, loginsFor, RUNNER_LOGINS, withoutLoginFolders } from '../providers/runner-logins';
 import { countedAccountBeforeDispatch } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import {
@@ -8785,10 +8786,13 @@ export class SessionsService {
     if (!isParked(session) || !session.assignedRunnerId) return null;
     const engine: AccountEngine | null = isAccountEngine(session.provider) ? session.provider : null;
     if (!engine || !isBuiltinProvider(session.provider, session.providerBuiltin)) return null;
-    const runner = await tx.runner.findUnique({
+    const row = await tx.runner.findUnique({
       where: { id: session.assignedRunnerId },
-      select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+      select: {
+        engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
+      },
     });
+    const runner = row && loginsFor(row, session);
     if (!runner || (!runnerCarriesAccounts(runner, engine) && !defaultRemovedOn(engine, runner))) return null;
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
@@ -13713,6 +13717,7 @@ export class SessionsService {
       where: { id },
       select: {
         ownerId: true,
+        requestedById: true,
         assignedRunnerId: true,
         numTurns: true,
         codexAccountPinned: true,
@@ -13725,12 +13730,14 @@ export class SessionsService {
             env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
           },
         },
-        assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true } },
+        assignedRunner: {
+          select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS },
+        },
       },
     });
     const write = (to: string, pinned: boolean): AccountSwitchWrite =>
       ({ [ACCOUNT_CHOICE[engine]]: to, [ACCOUNT_PINNED[engine]]: pinned });
-    const runner = session.assignedRunner;
+    const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
     if (account === undefined || account === AUTOMATIC_ACCOUNT) {
       if (account === AUTOMATIC_ACCOUNT && !workspaceLeavesAccountToOrbit(engine, session.workspace, runner)) {
         throw new BadRequestException("this session's workspace decides its account");
@@ -13927,7 +13934,8 @@ export class SessionsService {
           accounts.antigravityAccount ?? session.antigravityAccount ?? session.workspace?.antigravityAccount,
         kimiAccount: accounts.kimiAccount ?? session.kimiAccount ?? session.workspace?.kimiAccount,
         cursorAccount: accounts.cursorAccount ?? session.cursorAccount ?? session.workspace?.cursorAccount,
-        runner: session.assignedRunner,
+        // Read for the model and what it takes, never for the environment: whose login runs it is dispatch's to say.
+        runner: session.assignedRunner && everyLogin(session.assignedRunner),
       });
       if (exec.provider === AgentProvider.DSH && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:dsh'))) {
@@ -14220,8 +14228,12 @@ export class SessionsService {
             },
           },
           assignedRunnerId: true,
+          ownerId: true,
+          requestedById: true,
           assignedRunner: {
-            select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+            select: {
+              engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
+            },
           },
         },
       });
@@ -14238,12 +14250,13 @@ export class SessionsService {
           "only a session on the built-in Codex, Claude, Antigravity, Kimi or Cursor CLI engine runs on one of its runner's accounts",
         );
       }
-      const runner = session.assignedRunner;
+      const runner = loginsFor(session.assignedRunner, session);
       const column = ACCOUNT_CHOICE[engine];
       const choice = { [column]: session[column] ?? session.workspace?.[column] };
       // Where it is by the runner's report alone, so a session still on a Default its owner removed from
-      // Orbit is seen to leave it.
-      const current = reportedRunAccount(engine, session.workspace?.env, choice, runner.engines);
+      // Orbit, or on no login of its requester's, is seen to leave it.
+      const env = withoutLoginFolders(session.workspace?.env as Record<string, string> | null, runner);
+      const current = reportedRunAccount(engine, env, choice, runner.engines);
       if (!current) throw new BadRequestException("this session spends a key of its own, not one of its runner's accounts");
       // As Orbit uses them: a Default its owner removed is no account to pick or to move to.
       const accounts = usedRunnerEngines(runner)?.find((entry) => entry.engine === engine)?.accounts;
@@ -14271,7 +14284,7 @@ export class SessionsService {
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
         if (offDefault) {
           to = offDefault.id;
-          notice = accountSwitchNotice(engine, { from: current, to, defaultRemoved: true }, runner);
+          notice = accountSwitchNotice(engine, { from: current, to, defaultRemoved: true, first: !!runner.noLoginFor }, runner);
         } else if (roomier) {
           to = roomier;
           notice = accountSwitchNotice(engine, {
@@ -14361,6 +14374,7 @@ export class SessionsService {
             engineTurnActive: true,
             poolSwitchNotice: true,
             ownerId: true,
+            requestedById: true,
             codexAccount: true,
             claudeAccount: true,
             antigravityAccount: true,
@@ -14372,11 +14386,13 @@ export class SessionsService {
               },
             },
             assignedRunner: {
-              select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+              select: {
+                engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
+              },
             },
           },
         });
-        const runner = session.assignedRunner;
+        const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
         if (
           !runner ||
           session.provider !== engine ||
@@ -14387,7 +14403,8 @@ export class SessionsService {
         }
         const column = ACCOUNT_CHOICE[engine];
         const choice = { [column]: session[column] ?? session.workspace?.[column] };
-        if (reportedRunAccount(engine, session.workspace?.env, choice, runner.engines) !== account) {
+        const env = withoutLoginFolders(session.workspace?.env as Record<string, string> | null, runner);
+        if (reportedRunAccount(engine, env, choice, runner.engines) !== account) {
           return 'leaving' as const;
         }
         const now = new Date();

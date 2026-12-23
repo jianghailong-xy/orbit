@@ -90,6 +90,7 @@ import {
   claudeAccountSwapWaitingOf,
 } from './claude-account-swap';
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
@@ -154,8 +155,8 @@ export class RunnersService {
   }
 
   private async runnerViews(reader: WorkReader, id?: string) {
-    const { ownerId } = viewerFrom(reader);
-    const runners = await this.prisma.runner.findMany({
+    const { ownerId, people: [viewer] } = viewerFrom(reader);
+    const rows = await this.prisma.runner.findMany({
       where: { ownerId, ...(id ? { id } : {}) },
       orderBy: [
         { position: { sort: 'asc', nulls: 'last' } },
@@ -245,8 +246,11 @@ export class RunnersService {
         // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
         managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
         ...SHARED_RUNNER,
+        ...RUNNER_LOGINS,
       },
     });
+    // On a team's runner, the viewer's own accounts alone (providers/runner-logins.ts).
+    const runners = rows.map((row) => loginsFor(row, { ownerId, requestedById: viewer }));
     // How many slots each runner is currently using, so the list can show
     // utilization (e.g. "3 / 16 running") rather than capacity alone: its sessions in a turn, and
     // the ones its background jobs hold slots for (runner-background-holders.ts).
@@ -276,7 +280,7 @@ export class RunnersService {
     const drainWaiting = await drainWaitingOf(this.prisma, reader, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
-    const agentFixes = await agentFixesOf(this.prisma, ownerId, runners, now);
+    const agentFixes = await agentFixesOf(this.prisma, ownerId, viewer, rows, now);
     // The sessions a refused account removal named, by title, for the row that asked.
     const removalSessions = await accountRemoveSessionsOf(this.prisma, ownerId, runners);
     // The sessions a pending Set as default waits on, by title.
@@ -320,6 +324,9 @@ export class RunnersService {
       managedRunner,
       owner,
       addedTo,
+      ownerId: _ownerId,
+      logins: _logins,
+      noLoginFor: _noLoginFor,
       ...r
     }, index) => ({
       ...r,

@@ -174,7 +174,7 @@ test('the remaining modules read the facts, and answer as the stored word did', 
     let where: Prisma.SessionWhereInput | undefined;
     const reader = { session: { findMany: async (args: Prisma.SessionFindManyArgs) => { where = args.where; return []; } } };
     const twoAccounts = {
-      id: ids.runnerId, defaultRemoved: [], accountPauses: null, planUsage: null,
+      id: ids.runnerId, defaultRemoved: [], accountPauses: null, planUsage: null, noLoginFor: null,
       engines: [{
         engine: 'codex', installed: true, auth: 'yes',
         accounts: ['default', '3fa91c2e'].map((id) => ({ id, home: `/h/${id}`, codexHome: `/h/${id}`, auth: 'yes' })),

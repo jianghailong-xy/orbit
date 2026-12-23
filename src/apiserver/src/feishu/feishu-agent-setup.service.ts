@@ -35,16 +35,16 @@ export class FeishuAgentSetupService {
   ) {}
 
   /** Whether `Set up with Orbit agent` can launch a browser-capable setup session for this account now. */
-  async isReady(ownerId: string): Promise<boolean> {
-    return (await this.findEligibleTarget(ownerId)) !== null;
+  async isReady(ownerId: string, actorId: string): Promise<boolean> {
+    return (await this.findEligibleTarget(ownerId, actorId)) !== null;
   }
 
   /** Start a dedicated setup session on the account's Cloud Browser managed runner. */
-  async start(ownerId: string): Promise<FeishuAgentSetupResponse> {
+  async start(ownerId: string, actorId: string): Promise<FeishuAgentSetupResponse> {
     if (!(await this.apps.allowed())) {
       throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
     }
-    const target = await this.findEligibleTarget(ownerId);
+    const target = await this.findEligibleTarget(ownerId, actorId);
     if (!target) {
       throw new ConflictException({
         code: FEISHU_AGENT_SETUP_UNAVAILABLE,
@@ -65,7 +65,7 @@ export class FeishuAgentSetupService {
         assignedRunnerId: target.runnerId,
         prompt,
         title,
-      });
+      }, { requestedById: actorId });
       return {
         sessionId: created.id,
         workspaceId: target.workspaceId,
@@ -85,6 +85,7 @@ export class FeishuAgentSetupService {
 
   private async findEligibleTarget(
     ownerId: string,
+    actorId: string,
   ): Promise<{ runnerId: string; workspaceId: string; workspaceName: string } | null> {
     if (!this.browserGate?.enabled) return null;
     const managed = await this.prisma.managedRunner.findUnique({
@@ -97,7 +98,7 @@ export class FeishuAgentSetupService {
       select: AGENT_FIX_RUNNER_SELECT,
     });
     if (!runner) return null;
-    const verdict = (await agentFixesOf(this.prisma, ownerId, [runner])).get(runner.id);
+    const verdict = (await agentFixesOf(this.prisma, ownerId, actorId, [runner])).get(runner.id);
     if (!verdict || verdict.blocked || !verdict.workspaceId || !verdict.workspaceName) return null;
     return {
       runnerId: runner.id,

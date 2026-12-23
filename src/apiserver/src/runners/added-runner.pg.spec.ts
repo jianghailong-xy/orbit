@@ -23,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { AgentProvider, CONDITION_PROBE_CAPABILITY, toUuid } from '@orbit/shared';
+import { ACCOUNT_ENGINES, AgentProvider, CONDITION_PROBE_CAPABILITY, toUuid } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -33,6 +33,7 @@ import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fix
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import '../test-support/daemon-routes-over-http';
+import { signedIn, signedInReport, teamKey } from '../test-support/runner-logins';
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_ADDED_ERROR, RUNNER_NOT_OPENED, RUNNER_NOT_OPENED_ERROR } from './added-runner';
 
@@ -74,6 +75,8 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
   const blair = await account('blair', 'MEMBER');
   const teamId = await team('harbor', [[olga, 'OWNER'], [adam, 'ADMIN'], [alice, 'MEMBER'], [blair, 'MEMBER']]);
   const inTeam = (who: CensusAccount): CensusAccount => ({ ...who, accountId: teamId });
+  // What the team's work runs on: a login on a machine serves only its own person's (providers/runner-logins.ts).
+  const KEY = await teamKey(db, teamId, `added-key-${RUN}`);
   const refusedAs = (reply: Reply, status: number, code: string) =>
     assert.deepEqual([reply.status, reply.json?.code], [status, code], reply.text.slice(0, 300));
 
@@ -112,12 +115,12 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
     return id;
   }
   const ask = (who: CensusAccount, workspaceId: string, more: Record<string, unknown> = {}) =>
-    api(who, 'POST', '/api/sessions', { prompt: 'Look at the failing build', workspaceId, ...more });
+    api(who, 'POST', '/api/sessions', { prompt: 'Look at the failing build', workspaceId, provider: KEY, ...more });
   const session = async (who: CensusAccount, workspaceId: string, more?: Record<string, unknown>) => idOf(await ask(who, workspaceId, more), 'a session');
   /** A task of this member's, started: the session it runs in. */
   async function taskRun(who: CensusAccount, title: string): Promise<string> {
     const taskId = idOf(await api(inTeam(who), 'POST', '/api/tasks', {
-      title, assigneeId: repo, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, autoRunWhenReady: false,
+      title, assigneeId: repo, provider: KEY, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, autoRunWhenReady: false,
     }), 'a task');
     ok(await api(inTeam(who), 'POST', `/api/tasks/${taskId}/execute`, {}), 'its run');
     return (await db.session.findFirstOrThrow({ where: { taskId } })).id;
@@ -279,6 +282,13 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
 
   await t.test('(6) it does the team\'s work on every engine it has, as the team\'s own runner does', async () => {
     const started: Array<string | null> = [];
+    // Signed in to each on the team's runner too. Grok's CLI keeps one login, the machine's.
+    for (const engine of ACCOUNT_ENGINES) await signedIn(db, lab.id, teamId, engine, [alice.userId]);
+    await db.runnerLogin.create({ data: { runnerId: lab.id, accountId: teamId, engine: 'grok', slot: 'default', userId: alice.userId } });
+    await beat(lab, { engines: [
+      ...ENGINES.filter(({ engine }) => engine === 'dsh'), ...ACCOUNT_ENGINES.map((engine) => signedInReport(engine, [alice.userId])),
+      { engine: 'grok', installed: true, auth: 'yes', version: '0.9.0' },
+    ] });
     for (const engine of Object.values(AgentProvider)) {
       for (const machine of [lab, laptop]) {
         const { id } = await db.session.create({ data: {
@@ -317,7 +327,7 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
     }
 
     const own = idOf(await api(alice, 'POST', '/api/workspaces', { name: 'mine', runnerId: laptop.id, workDir: `${laptop.root}/mine` }), 'an agent of their own');
-    const personal = await session(alice, own);
+    const personal = await session(alice, own, { provider: 'claude' });
     assert.equal(await claim(laptop), personal);
     await finish(personal);
   });

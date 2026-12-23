@@ -87,7 +87,7 @@ test('P6a the heartbeat’s planUsage.cursor is stored with each account’s sna
 /** A runner as the account helpers read it, reporting `engines` and `planUsage`, with no Default removed
  *  from Orbit. */
 const reporting = (engines: unknown, planUsage: unknown = null): AccountRunner =>
-  ({ engines, defaultRemoved: [], accountPauses: null, planUsage });
+  ({ engines, defaultRemoved: [], accountPauses: null, planUsage, noLoginFor: null });
 
 test('P6a Automatic starts a Cursor CLI session on an account with room, never on one a turn met the limit on', () => {
   const leaves = { env: {} };

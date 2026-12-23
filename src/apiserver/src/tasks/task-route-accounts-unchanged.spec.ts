@@ -63,7 +63,7 @@ const planUsageB = {
 
 function runner(): RouteRunner {
   return {
-    id: 'runner-1', modelCatalog: CATALOG, runtimeDefaultModels: null,
+    id: 'runner-1', ownerId: 'owner-1', modelCatalog: CATALOG, runtimeDefaultModels: null,
     planUsage: { claude: { ...planUsageA, accounts: { [B]: planUsageB } } },
     name: 'ws01', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
     engines: [{
@@ -156,7 +156,7 @@ function taskRunReads(claudeAccount: string | null): TaskRouteReads {
 }
 
 const TASK: TaskRouteSubject = {
-  id: 'task-1', responsibleId: null, engine: null, provider: null, model: null,
+  id: 'task-1', requestedById: 'owner-1', responsibleId: null, engine: null, provider: null, model: null,
   modelHint: 'L', modelHintReason: 'one spec',
   completionCriterion: null, acceptanceCommand: null,
 };

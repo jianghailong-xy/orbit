@@ -28,6 +28,7 @@ import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { accountLabel } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
@@ -172,12 +173,14 @@ function lacksOf(row: CandidateRow, needs: readonly string[], readonly: boolean,
   return lacks;
 }
 
-/** Percent left on the account the workspace's default engine would run on; null when that is not known. */
-async function headroomOf(db: Prisma.TransactionClient, ownerId: string, workspaceId: string, now: Date): Promise<number | null> {
+/** Percent left on the account the workspace's default engine would run on for that person; null when that is not known. */
+async function headroomOf(
+  db: Prisma.TransactionClient, ownerId: string, requestedById: string | null, workspaceId: string, now: Date,
+): Promise<number | null> {
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, now);
   const [agent, seed] = await Promise.all([reads.workspace(workspaceId), reads.seed(workspaceId)]);
   if (!agent?.runnerId) return null;
-  const runner = await reads.runner(agent.runnerId);
+  const runner = await reads.runner(agent.runnerId, requestedById);
   if (!runner) return null;
   const engine = seed.engine;
   if (engine !== AgentProvider.CLAUDE && engine !== AgentProvider.CODEX) return null;
@@ -193,6 +196,8 @@ export async function chooseSubagentWorkspace(
   db: Prisma.TransactionClient,
   args: {
     ownerId: string;
+    /** Who asked for the parent session, on whose logins it runs (`SubagentRouteArgs.requestedById`). */
+    requestedById: string | null;
     /** Whom the SubAgent is for, which decides whose own runner may take it before it is open (subagentPerson). */
     person?: string | null;
     parentWorkspaceId: string | null;
@@ -355,7 +360,7 @@ export async function chooseSubagentWorkspace(
       workDir: row.workDir,
       inPlace: row.workDirIsGit === false,
       lacks,
-      headroom: lacks.length ? null : await headroomOf(db, args.ownerId, row.id, now),
+      headroom: lacks.length ? null : await headroomOf(db, args.ownerId, args.requestedById, row.id, now),
     });
   }
   const able = candidates.filter((c) => c.lacks.length === 0);
@@ -456,7 +461,7 @@ export async function remoteSubagentExec(
 ): Promise<RemoteSubagentExec> {
   const runnerSelect = {
     runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-    planUsage: true, runsAsRoot: true, capabilities: true,
+    planUsage: true, runsAsRoot: true, capabilities: true, ...RUNNER_LOGINS,
   } satisfies Prisma.RunnerSelect;
   const row = await tx.workspace.findUnique({
     where: { id: args.workspaceId },
@@ -477,17 +482,21 @@ export async function remoteSubagentExec(
   }
   const runner = machine?.runner ?? row.runner;
   if (!runner) return { refusal: 'the target workspace has no runner' };
-  const workspace = { ...row, runner, env: machine?.env ? {
-    ...(row.env as Record<string, string> | null), ...(machine.env as Record<string, string>),
-  } : row.env };
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
+      requestedById: true,
       engine: true, provider: true, permissionMode: true, actualPermissionMode: true, ...WORK_PREFERENCES,
       scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
   });
   if (!parent) return { refusal: 'the parent session is gone' };
+  // The logins there of the one who asked for the parent session (runner-logins.ts).
+  const workspace = {
+    ...row, runner: loginsFor(runner, { ownerId: row.ownerId, requestedById: parent.requestedById }), env: machine?.env ? {
+      ...(row.env as Record<string, string> | null), ...(machine.env as Record<string, string>),
+    } : row.env,
+  };
   const target = args.target;
   const seed: AgentProviderSeed = target
     ? {
@@ -633,7 +642,8 @@ export async function planRemoteSubagent(
   tx: Prisma.TransactionClient,
   args: {
     ownerId: string;
-    /** `SubagentRouteArgs.responsibleId`, of the parent session. */
+    /** `SubagentRouteArgs.requestedById` and `responsibleId`, of the parent session. */
+    requestedById: string | null;
     responsibleId: string | null;
     sessionId: string;
     /** The run id being opened, used to claim any due account-health trial (§6.5). */
@@ -648,7 +658,7 @@ export async function planRemoteSubagent(
   const ws = pick.workspace;
   const now = new Date();
   const reads = taskRouteReads(tx as unknown as PrismaService, args.ownerId, now);
-  const [agent, runner, health] = await Promise.all([reads.workspace(ws.id), reads.runner(ws.runnerId), reads.health()]);
+  const [agent, runner, health] = await Promise.all([reads.workspace(ws.id), reads.runner(ws.runnerId, args.requestedById), reads.health()]);
   const original = facts.resumeOf
     ? await tx.subagentRun.findFirst({ where: { id: facts.resumeOf, sessionId: args.sessionId }, select: { attempts: true } })
     : null;
@@ -669,6 +679,7 @@ export async function planRemoteSubagent(
   const named = args.dto.model?.trim() || null;
   const input = await subagentRouteInput(tx, {
     ownerId: args.ownerId,
+    requestedById: args.requestedById,
     responsibleId: args.responsibleId,
     workspaceId: ws.id,
     runnerId: ws.runnerId,

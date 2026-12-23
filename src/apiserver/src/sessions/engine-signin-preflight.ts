@@ -12,8 +12,9 @@ import {
 import { isLoginEngine, usedRunnerEngines } from '../common/runner-engines';
 import { sessionRecoveryBody } from './session-recovery';
 import { accountDir, isAccountEngine } from '@orbit/shared';
-import { ACCOUNT_CHOICE, DEFAULT_ACCOUNT, accountEnvVar, accountOnRunner, type AccountRunner } from '../providers/account';
+import { ACCOUNT_CHOICE, DEFAULT_ACCOUNT, accountEnvVar, accountOnRunner, envOutranksLogin, type AccountRunner } from '../providers/account';
 import type { WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
+import { noLoginHere } from '../providers/runner-logins';
 import { runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { antigravityGoogleLogin } from '../common/antigravity-readiness';
 
@@ -113,6 +114,9 @@ export interface EngineLogin extends SessionLogin {
  * (Antigravity aside), a picked account the runner does not report, or a config directory typed into the env
  * (sessionAccountLogin). Unlike the preflight it judges every login engine, Cursor CLI included, and an offline
  * runner by its last report: the preflight lets those through for reasons of its own.
+ *
+ * On a runner read for one member's work (providers/runner-logins.ts), an engine none of their logins is for is signed
+ * out, whatever account was picked.
  */
 export function engineLogin(args: {
   runtime: LoginEngine;
@@ -122,12 +126,13 @@ export function engineLogin(args: {
   now: Date;
 }): EngineLogin | null {
   const { runtime, runner, now } = args;
-  if (bringsOwnEnvCredential(runtime, args.workspaceEnv)) return null;
+  if ((runner.noLoginFor ? envOutranksLogin : bringsOwnEnvCredential)(runtime, args.workspaceEnv)) return null;
   // Named as Infrastructure names them: with what each account was called in Orbit, and as Orbit uses
   // them — without a Default its owner removed from Orbit.
   const engines = usedRunnerEngines({ engines: runner.engines, accountNames: runner.accountNames, defaultRemoved: runner.defaultRemoved });
   const health = engines?.find((e) => e.engine === runtime);
   if (!engines || !health) return null;
+  if (runner.noLoginFor?.[runtime]) return { auth: 'no', engines, health };
   if (runtime === 'antigravity') {
     // A session on an added Google account runs on that account's sign-in or not at all (the runner
     // never falls back to a key for it). Default is judged as the engine always was: its own sign-in,
@@ -300,8 +305,12 @@ export function signedOutEngineRefusal(args: {
 }): string | null {
   if (args.bringsOwnCredentials) return null;
   const runtime = args.runtime;
+  if (!isLoginEngine(runtime)) return null;
+  // Whose login may run it is Orbit's own to say, whatever the runner last reported and whether it is on.
+  const noLogin = noLoginHere(runtime, args.runner, { env: args.workspaceEnv });
+  if (noLogin) return noLogin;
   // Cursor CLI's sign-in is not one a runner reports yet, so nothing here can judge it.
-  if (!isLoginEngine(runtime) || runtime === 'cursor') return null;
+  if (runtime === 'cursor') return null;
 
   const now = new Date(args.nowMs ?? Date.now());
   if (!runnerIsOnline(args.runner, now.getTime())) return null;

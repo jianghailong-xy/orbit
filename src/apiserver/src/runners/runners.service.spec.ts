@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
+import { RUNNER_LOGINS } from '../providers/runner-logins';
 import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { SHARED_RUNNER } from './added-runner';
@@ -27,8 +28,8 @@ test('runner views replace the OpenCode no-key flag with openCodeOrbitKeys when 
   const reportedProbeFailed = { ...openCode };
   const withOrbitKeys = { ...openCode, openCodeOrbitKeys: true };
   const runners = [
-    { id: 'runner-1', status: 'OFFLINE', engines: [reportedNoKey] },
-    { id: 'runner-2', status: 'OFFLINE', engines: [reportedProbeFailed] },
+    { id: 'runner-1', ownerId: 'owner-1', status: 'OFFLINE', engines: [reportedNoKey] },
+    { id: 'runner-2', ownerId: 'owner-1', status: 'OFFLINE', engines: [reportedProbeFailed] },
   ];
   const keys = [
     { runtime: 'claude', enabled: true, apiKeyEnc: encryptSecret('sk-ant-oat01-test') },
@@ -216,6 +217,8 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       installMode: true,
       // Whether other members' agents run on it too (runners/added-runner.ts sharedRunnerNotice).
       ...SHARED_RUNNER,
+      // Whose login each one on it is (providers/runner-logins.ts).
+      ...RUNNER_LOGINS,
       // The account-removal relay, beside the install one: the Providers page reads a machine's
       // refusal from here (RunnerCodexAccountRemoveState).
       accountRemoveEngine: true,

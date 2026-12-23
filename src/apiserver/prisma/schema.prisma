@@ -779,6 +779,8 @@ model AccountMember {
   pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
   /// Their own runners they added to this team (2410).
   addedRunners AddedRunner[]
+  /// What they signed in on this team's runners (2431).
+  runnerLogins RunnerLogin[]
 
   @@id([accountId, userId])
   @@index([userId])
@@ -1315,6 +1317,9 @@ model Runner {
   // The owner's Use the runner's browser on the sign-in waiting on its link (migration 1462): 'requested'
   // until the runner answers, then 'opened', 'failed' or 'code-taken'. NULL when nobody asked.
   loginBrowser  String?   @map("login_browser")
+  // On a team's runner, the member who started this sign-in (2431): the link and the code are theirs alone, and so is the
+  // login it ends in (RunnerLogin). NULL on a person's own runner.
+  loginById     String?   @map("login_by_id") @db.Uuid
 
   // Removing a Codex account slot from this machine — the one relay that takes an account away
   // rather than adding one. The same shape as the sign-in relay above and for the same reason: the
@@ -1416,6 +1421,8 @@ model Runner {
   workspaceMachines WorkspaceMachine[]
   /// The teams its person added it to (2410). Always empty for a team's runner.
   addedTo AddedRunner[]
+  /// Who signed in which login here (2431). Always empty for a person's own runner, where every login is theirs.
+  logins RunnerLogin[]
   // Narrow, revocable credentials minted for headless processes on this machine.
   serviceTokens ServiceToken[]
   /// Code lines whose ref resolution is authoritative only on THIS machine (`refAuthority =
@@ -1937,6 +1944,29 @@ model AddedRunner {
   @@unique([runnerId, accountId, personId])
   @@index([accountId, personId])
   @@map("added_runner")
+}
+
+/// An engine login on a team's runner, and whose it is (2431, docs/team-design.md §6.2): only a session that person asked
+/// for runs on it (providers/runner-logins.ts). A login with no row, one typed in a terminal say, is nobody's and runs
+/// nothing.
+model RunnerLogin {
+  runnerId   String   @map("runner_id") @db.Uuid
+  engine     String
+  /// The account's id in `Runner.engines`. 'default' for Grok alone, whose CLI keeps one login per machine.
+  slot       String
+  /// The team, whose runner it is.
+  accountId  String   @map("account_id") @db.Uuid
+  /// Null once they are no longer in the team: the runner has yet to sign it out, and the row goes when it has.
+  userId     String?  @map("user_id") @db.Uuid
+  signedInAt DateTime @default(now()) @map("signed_in_at") @db.Timestamptz(3)
+
+  runner Runner         @relation(fields: [runnerId, accountId], references: [id, ownerId], onDelete: Cascade, map: "runner_login_runner_fkey")
+  /// ON DELETE SET NULL (user_id) in the database, which Prisma cannot say of one column of a key.
+  member AccountMember? @relation(fields: [accountId, userId], references: [accountId, userId], onDelete: NoAction, map: "runner_login_member_fkey")
+
+  @@id([runnerId, engine, slot])
+  @@index([accountId, userId])
+  @@map("runner_login")
 }
 
 /// One compute resource (Runner + local checkout directory) attached to a Workspace (migration 2276,

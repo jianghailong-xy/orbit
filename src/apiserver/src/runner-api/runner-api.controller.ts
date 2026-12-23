@@ -87,6 +87,7 @@ import {
 } from '../providers/account-move-capability';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar } from '../providers/account';
 import { onRemovedDefault, sessionAccountPausedUntil, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS, type LoginWork } from '../providers/runner-logins';
 import { dispatchCodexResetCommand, receiveCodexResetResult } from './codex-reset-relay';
 import {
   INTEGRATION_RESULT_REFUSAL_STATUS,
@@ -1694,6 +1695,17 @@ function isTaskCriterionShapeAdvice(error: unknown): boolean {
 
 /** `runner.findUnique` is the whole of the quota snapshot read, and was itself a drift point. */
 export type QuotaRetryTransaction = TransactionSurface<{ runner: ['findUnique'] }>;
+
+/** A runner as the accounts `session` may move among are read off it: with its requester's logins alone (runner-logins.ts). */
+async function accountRunnerFor(tx: QuotaRetryTransaction, runnerId: string, session: LoginWork) {
+  const runner = await tx.runner.findUnique({
+    where: { id: runnerId },
+    select: {
+      planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true, ...RUNNER_LOGINS,
+    },
+  });
+  return runner && loginsFor(runner, session);
+}
 
 /** The retry plan reads the session, then hands the same transaction to the quota snapshot read. */
 export type RetryPlanTransaction = TransactionSurface<{ session: ['findUnique', 'findMany']; runEvent: ['findFirst'] }> & QuotaRetryTransaction;
@@ -5031,7 +5043,7 @@ export class RunnerApiController {
         assignedRunner: {
           select: {
             runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-            planUsage: true,
+            planUsage: true, ...RUNNER_LOGINS,
           },
         },
         // The account-level permission default and orchestration switch, which replaced the
@@ -5230,14 +5242,15 @@ export class RunnerApiController {
           antigravityAccount: s.antigravityAccount ?? workspace?.antigravityAccount,
           kimiAccount: s.kimiAccount ?? workspace?.kimiAccount,
           cursorAccount: s.cursorAccount ?? workspace?.cursorAccount,
-          runner: s.assignedRunner,
+          runner: s.assignedRunner && loginsFor(s.assignedRunner, s),
         });
       let exec: ReturnType<typeof resolveExec>;
       try {
         exec = resolveExec(s.model);
       } catch (error) {
         // A credential it cannot run on — a key whose protocol was changed under it, or whose model list was
-        // emptied — is left out with the reason the claim holds it with (QueueService.pausedPendingSessions).
+        // emptied, a login that is not its requester's — is left out with the reason the claim holds it with
+        // (QueueService.pausedPendingSessions).
         const refusal = (error as { getResponse?: () => { code?: string; message?: string } }).getResponse?.();
         const held = credentialHoldMessage(refusal);
         if (!held) throw error;
@@ -6688,7 +6701,8 @@ export class RunnerApiController {
       // executable work that has not started is held; control messages and the active turn stay.
       // So may the Default a resident engine runs on have been removed from Orbit by its owner: its
       // next message waits for the claim that moves the session off it (QueueService.accountsForClaim),
-      // and the turn it is running finishes there.
+      // and the turn it is running finishes there. And so may the login it runs on be no longer its
+      // requester's, who left the team or signed it out there: it waits until they have one (runner-logins.ts).
       if (resent.length === 0 && turnStateOf(owned[0]) === 'IN_FLIGHT') {
         if (owned[0].providerBuiltin && isAccountEngine(owned[0].provider)) {
           // Pause writes this same row. Hold the read until the lease commits, so a pause
@@ -6698,7 +6712,8 @@ export class RunnerApiController {
         const candidates = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT s.id FROM "session" s JOIN "runner" r ON r.id = s."assigned_runner_id"
           WHERE s.id = ${sessionId}::uuid
-            AND (r."account_pauses" IS NOT NULL OR cardinality(r."default_removed") > 0 OR NOT s."provider_builtin")
+            AND (r."account_pauses" IS NOT NULL OR cardinality(r."default_removed") > 0 OR NOT s."provider_builtin"
+              OR s."requested_by_id" IS DISTINCT FROM s."owner_id")
             AND EXISTS (SELECT 1 FROM "conversation_turn" t WHERE t."session_id" = s.id
               AND t.kind = 'message' AND (t.status = 'PENDING'
                 OR (t.status = 'IN_FLIGHT' AND t."lease_deadline_at" < now())))
@@ -6716,18 +6731,20 @@ export class RunnerApiController {
                   env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
                 },
               },
-              assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true } },
+              workspaceMachine: { select: { env: true } },
+              assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, ...RUNNER_LOGINS } },
             },
           });
           const now = new Date();
-          const until = session.assignedRunner
-            ? sessionAccountPausedUntil(session, session.workspace, session.assignedRunner, now)
-            : null;
+          const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
+          const until = runner ? sessionAccountPausedUntil(session, session.workspace, runner, now) : null;
           const pooledUntil = !isBuiltinProvider(session.provider, session.providerBuiltin) && session.provider
             ? await this.queue.pausedPoolMemberUntil(session.ownerId, session.provider, session, now, tx)
             : null;
-          const offDefault = !!session.assignedRunner && onRemovedDefault(session, session.workspace, session.assignedRunner);
-          if (until || pooledUntil || offDefault) {
+          const offDefault = !!runner && onRemovedDefault(session, session.workspace, runner);
+          const noLogin = runner?.noLoginFor ? await this.queue.loginHold(session, engine, runner, now, tx) : null;
+          const hold = noLogin ?? (until || pooledUntil ? `Account paused until ${(until ?? pooledUntil)!.toISOString()}` : null);
+          if (hold || offDefault) {
             // Requeueing alone leaves a warm runner holding its local active-turn permit forever.
             // Retire this process under the same lock, then return a committed ownership-loss 409
             // below. The runner detaches without finalizing; a later claim takes a fresh generation.
@@ -6753,14 +6770,15 @@ export class RunnerApiController {
               where: { id: sessionId },
               data: {
                 turnState: 'QUEUED',
-                ...(until || pooledUntil ? { error: `Account paused until ${(until ?? pooledUntil)!.toISOString()}` } : {}),
+                ...(hold ? { error: hold } : {}),
                 inboxLeaseGeneration: fence,
                 inboxLeaseOwner: null,
                 engineTurnActive: false,
               },
             });
             pauseRequeued = true;
-            defaultRequeued = !until && !pooledUntil;
+            defaultRequeued = !hold;
+            notTaken = !!noLogin;
             return null;
           }
         }
@@ -9456,7 +9474,7 @@ export class RunnerApiController {
             ? {
                 ...(usageLimitEngine ? { [ACCOUNT_CHOICE[usageLimitEngine]]: usageLimit.move.to } : {}),
                 ...(usageLimitEngine && usageLimit.move.unpin ? { [ACCOUNT_PINNED[usageLimitEngine]]: false } : {}),
-                poolSwitchNotice: usageLimit.move.notice,
+                poolSwitchNotice: usageLimit.move.notice ?? undefined,
               }
             : {}),
           ...(acknowledgedCoordinatorContextKey
@@ -11593,12 +11611,7 @@ export class RunnerApiController {
       // account. The sweep finds that message by the claim's stamp (lostDelivery), and the claim that
       // picks it up carries the conversation across. Pinned, decided by its workspace, or with no other
       // account signed in, nothing moves and nothing is armed: signing in again is the remedy, as it was.
-      const signInRunner = signInEngine
-        ? await tx.runner.findUnique({
-            where: { id: runner.id },
-            select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-          })
-        : null;
+      const signInRunner = signInEngine ? await accountRunnerFor(tx, runner.id, current) : null;
       const signInMove = signInEngine && (signInRunner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[signInEngine])
         ? accountAfterSignOut(
             signInEngine,
@@ -11614,7 +11627,7 @@ export class RunnerApiController {
             [ACCOUNT_CHOICE[signInEngine]]: signInMove.to,
             ...(signInMove.defaultRemoved ? { [ACCOUNT_PINNED[signInEngine]]: false } : {}),
             // Owed only when no other line is, as at the claim (QueueService.accountsForClaim).
-            ...(current.poolSwitchNotice ? {} : { poolSwitchNotice: accountSwitchNotice(signInEngine, signInMove, signInRunner) }),
+            ...(current.poolSwitchNotice ? {} : { poolSwitchNotice: accountSwitchNotice(signInEngine, signInMove, signInRunner) ?? undefined }),
             retryAt: signInRetryAt,
           }
         : {};
@@ -13174,12 +13187,7 @@ export class RunnerApiController {
     // replacing, so its refusal moves nothing again.
     if (signInRefused) {
       if (!delivered && session.poolSwitchNotice) return {};
-      const runner = session.provider === AgentProvider.CLAUDE
-        ? await tx.runner.findUnique({
-            where: { id: runnerId },
-            select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-          })
-        : null;
+      const runner = session.provider === AgentProvider.CLAUDE ? await accountRunnerFor(tx, runnerId, session) : null;
       const move = runner?.capabilities.includes(CLAUDE_ACCOUNT_MOVE_V1)
         ? accountAfterSignOut(
             'claude',
@@ -13194,7 +13202,7 @@ export class RunnerApiController {
         ...(delivered ? { retryAt: new Date() } : {}),
         claudeAccount: move.to,
         ...(move.defaultRemoved ? { claudeAccountPinned: false } : {}),
-        poolSwitchNotice: accountSwitchNotice('claude', move, runner),
+        poolSwitchNotice: accountSwitchNotice('claude', move, runner) ?? undefined,
       };
     }
     if (!quotaSpent) {
@@ -13245,10 +13253,7 @@ export class RunnerApiController {
     // (accountBeforeDispatch).
     let elsewhere: Date | null = null;
     if (session.provider === AgentProvider.CLAUDE) {
-      const row = await tx.runner.findUnique({
-        where: { id: runnerId },
-        select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-      });
+      const row = await accountRunnerFor(tx, runnerId, session);
       const now = new Date();
       const carries = !!row?.capabilities.includes(CLAUDE_ACCOUNT_MOVE_V1);
       const runner = row && carries ? await withActiveSessions(tx, runnerId, row, now) : row;
@@ -13262,7 +13267,7 @@ export class RunnerApiController {
           claudeAccount: move.to,
           // Off a Default its owner removed from Orbit, a session pinned there is pinned nowhere.
           ...(move.defaultRemoved ? { claudeAccountPinned: false } : {}),
-          poolSwitchNotice: accountSwitchNotice('claude', move, runner),
+          poolSwitchNotice: accountSwitchNotice('claude', move, runner) ?? undefined,
         };
       }
       elsewhere = carries && !waits ? accountAfterUsageLimitAt('claude', own, session.workspace, runner, now) : null;
@@ -13332,12 +13337,9 @@ export class RunnerApiController {
     },
     text: string,
     failureUntil?: string | null,
-  ): Promise<{ retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null> {
+  ): Promise<{ retryAt: Date; move?: { to: string; notice: string | null; unpin?: boolean } } | null> {
     const now = new Date();
-    const row = await tx.runner.findUnique({
-      where: { id: runnerId },
-      select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-    });
+    const row = await accountRunnerFor(tx, runnerId, session);
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
           where: { id: session.workspaceId },
@@ -13419,10 +13421,7 @@ export class RunnerApiController {
     failureUntil: string | null = null,
   ): Promise<Date | null> {
     const now = new Date();
-    const runner = await tx.runner.findUnique({
-      where: { id: runnerId },
-      select: { planUsage: true, engines: true, defaultRemoved: true, accountPauses: true },
-    });
+    const runner = await accountRunnerFor(tx, runnerId, session);
     // Only a configured provider's slug can name a pool.
     const builtin = isBuiltinProvider(
       session.provider, session.providerBuiltin ?? (session.provider !== AgentProvider.DSH),

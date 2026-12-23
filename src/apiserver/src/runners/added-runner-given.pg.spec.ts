@@ -36,6 +36,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { SESSION_MACHINE_MOVE_V1 } from '../sessions/session-machine-move';
 import { SESSION_MOVE_V1 } from '../sessions/session-move';
 import '../test-support/daemon-routes-over-http';
+import { teamKey } from '../test-support/runner-logins';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_OPENED } from './added-runner';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -73,6 +74,8 @@ test('what a member\'s own runner is still given of a team\'s sessions', { skip:
   const blair = await account('blair', 'MEMBER');
   const harbor = await team('harbor', [[olga, 'OWNER'], [alice, 'MEMBER'], [blair, 'MEMBER']]);
   const inTeam = (who: CensusAccount): CensusAccount => ({ ...who, accountId: harbor });
+  // What every session here runs on: Alice's own logins on the laptop serve nobody else (providers/runner-logins.ts).
+  const KEY = await teamKey(db, harbor, `given-key-${RUN}`);
 
   const tokenOf = (id: string) => `orbit_runner_${id}_${RUN}`;
   async function machine(ownerId: string, name: string): Promise<string> {
@@ -107,7 +110,7 @@ test('what a member\'s own runner is still given of a team\'s sessions', { skip:
   /** A session of the team's, at rest on the laptop unless the row says more. */
   const placed = async (who: CensusAccount, data: Record<string, unknown> = {}) => (await db.session.create({ data: {
     ownerId: harbor, creatorId: who.userId, requestedById: who.userId, workspaceId: repo, assignedRunnerId: laptop, title: 'work', prompt: 'work',
-    startedAt: new Date(), ...data,
+    provider: KEY, providerBuiltin: false, engine: 'claude', startedAt: new Date(), ...data,
   } })).id;
   const delegated = async (sessionId: string, targetRunnerId?: string) => (await db.subagentRun.create({ data: {
     ownerId: harbor, sessionId, toolUseId: randomUUID(), type: 'general-purpose', definitionSource: 'builtin', decision: {}, targetRunnerId,

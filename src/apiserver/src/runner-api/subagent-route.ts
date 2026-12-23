@@ -201,6 +201,8 @@ export async function planSubagentRoute(
 
 export interface SubagentRouteArgs {
   ownerId: string;
+  /** Who asked for the session it is for, on whose logins alone it runs (providers/runner-logins.ts). */
+  requestedById: string | null;
   /** The responsible person of the work it is for, whose preferences route it (auth/work-people.ts). */
   responsibleId: string | null;
   /** The workspace and runner the SubAgent runs on: the parent's, or a remote SubAgent's target (§10.3). */
@@ -279,7 +281,7 @@ export async function subagentRouteInput(
     ...(args.workspaceEnv && { env: args.workspaceEnv }),
     ...(args.claudeAccount && { claudeAccount: args.claudeAccount }),
   };
-  const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
+  const runner = args.runnerId ? await reads.runner(args.runnerId, args.requestedById) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
 
@@ -323,6 +325,7 @@ export async function subagentRouteInput(
       return [entry.engine, {
         installed: entry.installed,
         signedOut,
+        ...(signedOut && runner?.noLoginFor?.[entry.engine] ? { noneOfTheirs: true } : {}),
         ...(authUnknown ? { authUnknown: true } : {}),
         ...(state?.regionBlocked ? { regionBlocked: true } : {}),
         // Why the runner's accounts read as they do, where they disagree (engineState): provider_list's note on a usable

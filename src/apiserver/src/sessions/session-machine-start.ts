@@ -22,6 +22,7 @@ import { withAccountHealth } from '../providers/account-health-blocked';
 import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
+import { loginsFor, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
@@ -44,7 +45,7 @@ import { stringEnv } from './session-settings';
 const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
-  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true,
+  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
   managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true } },
 } as const satisfies Prisma.RunnerSelect;
 
@@ -58,7 +59,8 @@ type Runner = Machine['runner'];
 
 export interface SessionStartInput {
   ownerId: string;
-  /** Whom the session is for: a member's own runner takes nobody else's work until they open it (docs/team-design.md §6.1). */
+  /** Whom the session is for: a member's own runner takes nobody else's work until they open it, and it runs on their
+   *  logins alone (docs/team-design.md §6.1, §6.2). */
   requestedById: string | null;
   dto: CreateSessionDto;
   workspace?: AccountWorkspace;
@@ -179,8 +181,9 @@ export async function resolveSessionMachineStart(
   const model = resolved.model ?? trialSeed?.model ?? undefined;
   const onFreeTrial = !!freeTrial || (!!trialSeed && provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
   const recordTrialConsent = freeTrial && (await assertFreeTrialOffered(db, ownerId, runnerId, workspace && { env }, freeTrial)).recordConsent;
-  const runner = machine?.runner
+  const row = machine?.runner
     ?? await db.runner.findFirst({ where: { id: runnerId, ...runnersTaking(ownerId, input.requestedById) }, select: RUNNER });
+  const runner = row && loginsFor(row, input);
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
@@ -200,11 +203,13 @@ export async function resolveSessionMachineStart(
       || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, model);
   }
   const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
+  // With no login of its requester's there it is made all the same, and waits (queue.service.ts pausedPendingSessions).
+  const noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {
     const region = claudeRegionCreateRefusal(runner, runnerId, now);
     if (region) throw new ClaudeRegionConflict(region);
   }
-  if (runner) {
+  if (runner && !noLogin) {
     const refusal = signedOutEngineRefusal({
       runtime: engine, bringsOwnCredentials, workspaceEnv: env, runner, nowMs: now.getTime(),
       accounts: { ...workspace, ...(column && account ? { [column]: account } : {}) },
@@ -224,7 +229,7 @@ export async function resolveSessionMachineStart(
   const readiness = assessMachineReadiness({
     online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
-    accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
+    noLogin, accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
   return {
     runnerId, machineId: machine?.id, ...readiness, recordTrialConsent, seedMachine, route,

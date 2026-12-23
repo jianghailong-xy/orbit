@@ -39,7 +39,7 @@ test('the runners response carries Antigravity readiness for old, missing and re
       engines: [{ engine: 'antigravity', installed: true, version: '1.2.16', auth: 'yes', authSource: 'google' }],
     },
   ];
-  const prisma = { runner: { findMany: async () => rows }, session: { groupBy: async () => [] }, $queryRaw: async () => [] };
+  const prisma = { runner: { findMany: async () => rows.map((row) => ({ ...row, ownerId: 'owner-1' })) }, session: { groupBy: async () => [] }, $queryRaw: async () => [] };
   const runners = await new RunnersService(prisma as never).listRunners('owner-1');
   assert.deepEqual(runners.map((runner) => runner.antigravity), [
     { supported: false, installed: null, version: null, envKeyAvailable: false, authSource: null, googleLogin: 'needs_update' },
@@ -71,7 +71,7 @@ test('the runners response hands clients the Google sign-in and its quota, and n
     },
   }];
   const prisma = {
-    runner: { findMany: async () => [{ id: 'google', capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1], engines: stored }] },
+    runner: { findMany: async () => [{ id: 'google', ownerId: 'owner-1', capabilities: [ANTIGRAVITY_GOOGLE_LOGIN_V1], engines: stored }] },
     session: { groupBy: async () => [] },
     $queryRaw: async () => [],
   };

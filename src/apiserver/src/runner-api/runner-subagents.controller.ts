@@ -292,12 +292,13 @@ export class RunnerSubagentsController {
   ): Promise<void> {
     if (!this.accountHealth || !attempt) return;
     const parent = await this.prisma.session.findUnique({
-      where: { id: sessionId }, select: { ownerId: true, assignedRunnerId: true, workspaceId: true },
+      where: { id: sessionId }, select: { ownerId: true, requestedById: true, assignedRunnerId: true, workspaceId: true },
     });
     if (!parent) return;
     const member = attempt.poolMember;
     await this.accountHealth.afterSubagentAttempt({
       ownerId: parent.ownerId,
+      requestedById: parent.requestedById,
       runId,
       runnerId: ranOn ? ranOn.runnerId : parent.assignedRunnerId,
       workspaceId: ranOn ? ranOn.workspaceId : parent.workspaceId,
@@ -509,6 +510,7 @@ export class RunnerSubagentsController {
       const parent = await this.prisma.session.findUniqueOrThrow({ where: { id: sessionId }, select: { ownerId: true, workspaceId: true, ...WORK_PEOPLE } });
       const pick = await chooseSubagentWorkspace(this.prisma, {
         ownerId: parent.ownerId,
+        requestedById: parent.requestedById,
         person: await subagentPerson(this.prisma, sessionId),
         parentWorkspaceId: parent.workspaceId,
         parentRunnerId: runner.id,
@@ -518,7 +520,8 @@ export class RunnerSubagentsController {
         readonly: dto.readonly === true,
         routeOnMachine: async (candidate) => {
           await planRemoteSubagent(this.prisma, {
-            ownerId: parent.ownerId, responsibleId: parent.responsibleId, sessionId, dto, pick: candidate, planUsage: this.planUsage,
+            ownerId: parent.ownerId, requestedById: parent.requestedById, responsibleId: parent.responsibleId, sessionId, dto,
+            pick: candidate, planUsage: this.planUsage,
             facts: { prompt: dto.prompt ?? '', readonly: dto.readonly, permissionMode: dto.permissionMode },
           });
         },
@@ -583,6 +586,7 @@ export class RunnerSubagentsController {
         : await (async () => {
           const route = await planSubagentRoute(tx, {
             ownerId: session.ownerId,
+            requestedById: session.requestedById,
             responsibleId: session.responsibleId,
             workspaceId: session.workspaceId,
             runnerId: session.assignedRunnerId,
@@ -876,7 +880,8 @@ export class RunnerSubagentsController {
       if (facts.inPlace && !facts.readonly) throw notGitRefusal(pick.workspace.name);
       // What it runs on, judged on the target runner (§10.3); the refusals are thrown before anything is written.
       const { decision, target: chosen, built, account, trialOf } = await planRemoteSubagent(tx, {
-        ownerId: session.ownerId, responsibleId: session.responsibleId, sessionId, runId, dto, facts, pick, planUsage: this.planUsage,
+        ownerId: session.ownerId, requestedById: session.requestedById, responsibleId: session.responsibleId, sessionId, runId, dto,
+        facts, pick, planUsage: this.planUsage,
       });
       // R3: the mode the parent is actually running in.
       const parentMode = runningPermissionMode(session, preferencesHolderOf(session));
@@ -1175,8 +1180,8 @@ export class RunnerSubagentsController {
       const failed = attempts.at(-1);
       if (failed) Object.assign(failed, { outcome: failure, error: dto.error.slice(0, SUBAGENT_ATTEMPT_ERROR_MAX), endedAt: now });
       const decision = row.decision as unknown as SubagentDecision;
-      const responsibleFor = async () =>
-        (await tx.session.findUnique({ where: { id: sessionId }, select: WORK_PEOPLE }))?.responsibleId ?? null;
+      const parentPeople = async () =>
+        await tx.session.findUnique({ where: { id: sessionId }, select: WORK_PEOPLE }) ?? { requestedById: null, responsibleId: null };
       const facts = remoteFactsOf(row.remote);
       const save = (data: Prisma.SubagentRunUpdateInput = {}) =>
         tx.subagentRun.update({ where: { id: row.id }, data: { attempts: attempts as unknown as Prisma.InputJsonValue, ...data } });
@@ -1202,7 +1207,7 @@ export class RunnerSubagentsController {
       // Same model on the next untried Claude account of an unpinned target workspace comes before switching models.
       if (failed?.account && failed.engine === 'claude') {
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, responsibleId: await responsibleFor(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
+          ownerId: row.ownerId, ...await parentPeople(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
           dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
           planUsage: this.planUsage,
           parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
@@ -1268,7 +1273,7 @@ export class RunnerSubagentsController {
       // A run opened on the target workspace's own default carries no precomputed fallbacks: route on the target now.
       if (decision.tierSource === 'not-routed' && !decision.fallbacks?.length) {
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, responsibleId: await responsibleFor(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
+          ownerId: row.ownerId, ...await parentPeople(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
           dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
           planUsage: this.planUsage,
           parent: { engine: failed?.engine ?? decision.engine ?? 'claude', provider: failed?.provider ?? decision.provider ?? 'claude', model: '', effort: null },
@@ -1492,7 +1497,8 @@ export class RunnerSubagentsController {
       if (failed?.account && failed.engine === 'claude') {
         const parent = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, responsibleId: parent.responsibleId, workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
+          ownerId: row.ownerId, requestedById: parent.requestedById, responsibleId: parent.responsibleId,
+          workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
           dto: { toolUseId: row.toolUseId, type: 'general', definitionSource: 'builtin' }, planUsage: this.planUsage,
           parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
           parentClaudeAccount: { account: parent.claudeAccount, pinned: parent.claudeAccountPinned },

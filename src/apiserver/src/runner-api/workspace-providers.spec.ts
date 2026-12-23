@@ -15,6 +15,7 @@ function fakeDb(buckets: Array<{ id: string; window: string; remainingFraction: 
     id: 'runner-1',
     name: 'ws-runner',
     displayName: null,
+    ownerId: 'owner-1',
     status: 'ONLINE',
     lastHeartbeatAt: NOW,
     presence: { lastBeatAt: NOW },
@@ -80,6 +81,7 @@ test('workspaceProviderView surfaces Antigravity models withheld for quota besid
   ];
   const view = await workspaceProviderView(fakeDb(geminiSpent) as never, {
     ownerId: 'owner-1',
+    requestedById: 'owner-1',
     workspace: 'orbit-ws01',
     now: NOW,
   });
@@ -101,6 +103,7 @@ test('workspaceProviderView omits withheld when all Antigravity models are usabl
   ];
   const view = await workspaceProviderView(fakeDb(allRoom) as never, {
     ownerId: 'owner-1',
+    requestedById: 'owner-1',
     workspace: 'orbit-ws01',
     now: NOW,
   });
@@ -118,6 +121,7 @@ test('workspaceProviderView keeps the pair unusable when every Antigravity model
   ];
   const view = await workspaceProviderView(fakeDb(bothSpent) as never, {
     ownerId: 'owner-1',
+    requestedById: 'owner-1',
     workspace: 'orbit-ws01',
     now: NOW,
   });

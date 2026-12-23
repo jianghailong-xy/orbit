@@ -22,7 +22,7 @@ const ALLOWED: Readonly<Record<string, [count: number, reason: string]>> = {
   "runner-api/runner-subagents.controller.ts: this.realtime?.markRunnerChanged(pick.workspace.runnerId);": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/runner-subagents.controller.ts: workDir: built.workDir ?? workspace?.workDir ?? null,": [1, "Historical subagent with no pinned machine id falls back to its original single-machine checkout."],
   "runner-api/runner-workspace-approval.ts: workDir: workspace.workDir,": [1, "Snapshot of the mirror directory in the legacy workspace approval payload."],
-  "runner-api/subagent-remote.ts: const [agent, runner, health] = await Promise.all([reads.workspace(ws.id), reads.runner(ws.runnerId), reads.health()]);": [1, "Resolved subagent target, not a Workspace row."],
+  "runner-api/subagent-remote.ts: const [agent, runner, health] = await Promise.all([reads.workspace(ws.id), reads.runner(ws.runnerId, args.requestedById), reads.health()]);": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/subagent-remote.ts: runnerId: ws.runnerId,": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/subagent-remote.ts: workspaceId: ws.id, runnerId: ws.runnerId, machineId: ws.machineId, parentSessionId: args.sessionId, facts,": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/workspace-providers.ts: const runnerId = multiMachineReads() ? (await primaryAutoMachine(db, workspace.id))?.runnerId : workspace.runnerId;": [1, "Flag-off provider list follows the single-machine delegate target."],

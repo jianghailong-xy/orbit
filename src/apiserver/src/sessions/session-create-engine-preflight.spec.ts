@@ -42,6 +42,7 @@ function makeService(engines: unknown, runnerOverrides: Record<string, unknown> 
     runner: {
       findFirst: async () => ({
         id: 'runner-1',
+        ownerId: 'owner-1',
         name: 'build-box',
         displayName: null,
         status: 'ONLINE',
@@ -160,6 +161,7 @@ test('a session that brings its own credentials ignores the local sign-in', () =
     defaultRemoved: [],
     accountPauses: null,
     planUsage: null,
+    noLoginFor: null,
   };
   assert.equal(
     signedOutEngineRefusal({ runtime: 'claude', bringsOwnCredentials: true, runner }),
@@ -345,6 +347,7 @@ test('an added Antigravity account that is signed out is refused by its name, wi
       defaultRemoved: [],
       accountPauses: null,
       planUsage: null,
+      noLoginFor: null,
       engines: [
         {
           engine: 'antigravity',
@@ -387,7 +390,7 @@ test('a configured Gemini provider creates a session when the runner has no Gemi
 
 test('Antigravity credential preflight only refuses a definite no on an online runner', () => {
   const runner = {
-    name: 'build-box', status: 'ONLINE', lastHeartbeatAt: new Date(), defaultRemoved: [], accountPauses: null, planUsage: null,
+    name: 'build-box', status: 'ONLINE', lastHeartbeatAt: new Date(), defaultRemoved: [], accountPauses: null, planUsage: null, noLoginFor: null,
     engines: [{ engine: 'antigravity', installed: true, auth: 'no' }],
   };
   const check = (overrides: Record<string, unknown> = {}, workspaceEnv?: unknown) => signedOutEngineRefusal({
@@ -422,6 +425,7 @@ test('kimi needs both halves of its environment provider to skip the check', () 
     defaultRemoved: [],
     accountPauses: null,
     planUsage: null,
+    noLoginFor: null,
   };
 
   // The CLI only synthesizes its env-backed provider when the model switch and the key are both

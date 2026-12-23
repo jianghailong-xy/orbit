@@ -74,7 +74,7 @@ interface RunnerOver {
 
 function runner(over: RunnerOver = {}): RouteRunner {
   return {
-    id: 'runner-1', modelCatalog: { claude: CATALOG.claude }, runtimeDefaultModels: null,
+    id: 'runner-1', ownerId: 'owner-1', modelCatalog: { claude: CATALOG.claude }, runtimeDefaultModels: null,
     planUsage: { claude: { ...usageA, accounts: over.bUnread ? {} : { [B]: usageB } } },
     name: 'ws01', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
     engines: [{
@@ -126,7 +126,7 @@ async function route(
   } = {},
 ): Promise<SubagentRoutingDecision> {
   const input = await subagentRouteInput(db(agent(opts.workspaceAccount ?? null), runner(opts.runner)), {
-    ownerId: 'owner-1', responsibleId: null, workspaceId: 'workspace-1', runnerId: 'runner-1', dto,
+    ownerId: 'owner-1', requestedById: 'owner-1', responsibleId: null, workspaceId: 'workspace-1', runnerId: 'runner-1', dto,
     parent: { engine: 'claude', provider: 'claude', model: OPUS, effort: 'high' },
     now: NOW, health: opts.health ?? new Map(),
     ...(opts.parent === null ? {} : { parentClaudeAccount: opts.parent ?? { account: null, pinned: false } }),

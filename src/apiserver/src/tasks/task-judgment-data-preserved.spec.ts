@@ -4184,7 +4184,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2412_main_checkout_asked_by',
       // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
       // comparison of the runner's account. No trigger is added or dropped, and no row is written.
-      '2413_engine_guards_added_runner'],
+      '2413_engine_guards_added_runner',
+      // 2430 is 2380 again for `managed_sandbox`.`account_id`: one foreign key references `account`(id) where it
+      // referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2430_managed_sandbox_account_key',
+      // 2431 makes `runner_login`, whose login each one on a team's runner is, and adds a nullable column to `runner`. No
+      // row is written, no trigger is added, and no `task` or ledger table is touched.
+      '2431_runner_login'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

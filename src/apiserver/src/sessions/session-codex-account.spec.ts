@@ -54,6 +54,7 @@ function makeService(
     runner: {
       findFirst: async () => ({
         id: 'runner-1',
+        ownerId: 'owner-1',
         name: 'build-box',
         displayName: null,
         status: 'ONLINE',

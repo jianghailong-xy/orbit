@@ -23,6 +23,7 @@ import { SessionsController } from '../sessions/sessions.controller';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
 import { privateWorkTeam, refusalOf } from '../test-support/private-work-team';
+import { signedIn, signedInReport } from '../test-support/runner-logins';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const WORDS = 'can you look at the export?';
@@ -61,6 +62,9 @@ test('a message a member sends a session names them', { skip: !URL, timeout: 120
     const open = async (dto: object = {}) =>
       (await doors.create(asM, { workspaceId, prompt: WORDS, ...dto } as never, { headers: {} }, 'web/1.0.0')).id;
     await slots(9);
+    // On a login of their own there, without which it would wait (providers/runner-logins.ts).
+    await db.runner.update({ where: { id: runnerId }, data: { engines: [signedInReport('claude', [m])] as object[] } });
+    await signedIn(db, runnerId, ownerId, 'claude', [m]);
     const claimed = await open();
     assert.equal((await queue.claimSessionForRunner({ id: runnerId }))?.sessionId, claimed);
     await slots(1);

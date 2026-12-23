@@ -1526,6 +1526,8 @@ export interface TaskSignInHold {
   runnerId: string;
   /** The runner as it is named to people: its display name, else its name. */
   runnerName: string;
+  /** What to say in place of "Claude Code is signed out on mac": in a team, whose sign-in there the task waits for. */
+  reason?: string;
 }
 
 /**
