@@ -357,6 +357,11 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     w.later(11 * MINUTE);
     await w.sweepNow();
     assert.equal((await w.readiness!.refusal())?.code, 'SANDBOX_NETWORK_UNPROVEN');
+    for (let i = 0; i < 30 && await w.readiness!.androidRefusal('api36-phone'); i += 1) {
+      w.later(MINUTE);
+      await w.sweepNow();
+    }
+    assert.equal(await w.readiness!.androidRefusal('api36-phone'), null, JSON.stringify(w.logs));
     const ownerId = w.ownerId;
     const dep = w.profile.environmentId;
     const now = w.clock.now;
