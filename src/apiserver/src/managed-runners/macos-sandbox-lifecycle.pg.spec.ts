@@ -8,7 +8,7 @@
  *   (1) the owner's create, reset and stop: the row, the machine named after it, and nothing left on the Mac;
  *   (2) who and what is refused, with the English message, and nothing asked of the Mac;
  *   (3) a Mac with no free slot: the sandbox is QUEUED, in order, and starts when the slot frees;
- *   (4) a locked console: a create is refused, and one already accepted waits in the queue;
+ *   (4) a locked console: a create is refused, and one already accepted fails at its turn;
  *   (5) a create or a machine that fails says why, and a breach stops new creates until the canary passes;
  *   (6) a reset the Mac refuses, one that fails, and one a stop overtakes;
  *   (7) a create that is still going: another apiserver picks it up, and a stop ends it;
@@ -18,6 +18,7 @@
  *  (11) idle and TTL stops, and a command that keeps a sandbox from idling.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { HttpException } from '@nestjs/common';
@@ -146,7 +147,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     w.mac.consoleLocked = true;
     await w.macReadiness.refresh();
     assert.equal((await refusal(w.create({ accountId: other })))[1], 'MACOS_OWNER_ONLY');
-    assert.deepEqual(await refusal(w.create()), [503, 'MACOS_HOST_UNAVAILABLE', 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.']);
+    assert.deepEqual(await refusal(w.create()), [503, 'CONSOLE_LOCKED', 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.']);
 
     const off = await environment({ proven: false, section: () => ({ enabled: false }) });
     assert.deepEqual(await refusal(off.create()), [403, 'MACOS_SANDBOX_DISABLED', 'macOS sandboxes are turned off on this deployment.']);
@@ -194,29 +195,80 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     assert.deepEqual([...w.mac.machines.keys()], [`ms-${second.id}`]);
   });
 
-  await t.test('(4) a locked console: a create is refused, and one accepted before waits and then starts', async () => {
-    const w = await environment({ slots: 2 });
+  const LOCKED_FAILURE = 'STARTING: CONSOLE_LOCKED: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.';
+
+  await t.test('(4) a locked console: a create is refused, and one already accepted fails at its turn', async () => {
+    const w = await environment();
     const made = await w.create();
     w.mac.consoleLocked = true;
-    const waiting = await w.drive(made.id, 'QUEUED');
-    assert.deepEqual([waiting.queueCause, waiting.macHost, w.mac.machines.size], ['SCHEDULER', null, 0]);
     await w.macReadiness.refresh();
-    assert.equal((await refusal(w.create()))[1], 'MACOS_HOST_UNAVAILABLE');
+    const failed = await w.drive(made.id, 'FAILED');
+    assert.deepEqual([failed.failure, failed.reservedPods, w.mac.creates, w.mac.machines.size], [LOCKED_FAILURE, 0, [], 0]);
+    assert.deepEqual(await refusal(w.create()), [503, 'CONSOLE_LOCKED', 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.']);
     w.later(MINUTE);
-    assert.deepEqual((await w.pass()).tried, [], 'no Mac to try');
+    assert.deepEqual((await w.pass()).tried, []);
 
     w.mac.consoleLocked = false;
     await w.macReadiness.refresh();
-    w.later(MINUTE);
-    assert.deepEqual((await w.pass()).moved, [made.id]);
-    // It locks between the choice of the Mac and the create: the Mac refuses, and the sandbox waits again.
+    const again = await w.create();
+    await w.drive(again.id, 'RUNNING');
+    assert.deepEqual(w.mac.creates, [again.id]);
+  });
+
+  await t.test('(4b) queued: fails when readiness knows every Mac is locked, and when the channel refuses CONSOLE_LOCKED', async () => {
+    const w = await environment({ proven: false });
+    const queuedId = randomUUID();
+    await db.managedSandbox.create({ data: { accountId: w.ownerId, deploymentId: w.profile.environmentId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', cpu: 4000, memoryMiB: 6144, diskGiB: 0,
+      id: queuedId, state: 'QUEUED', queuedFrom: 'STARTING', queueCause: 'SCHEDULER', queuedAt: w.clock.now, requestedAt: new Date(w.clock.now.getTime() - MINUTE), reservedPods: 1, reservedCpu: 4000, reservedMemoryMiB: 6144, podName: `ms-${queuedId}` } });
     w.mac.consoleLocked = true;
-    const back = await w.drive(made.id, 'QUEUED');
-    assert.deepEqual([back.queueCause, back.macHost, back.failure, w.mac.creates.at(-1)], ['SCHEDULER', null, null, made.id]);
-    w.mac.consoleLocked = false;
+    await w.macReadiness.refresh();
     w.later(MINUTE);
     await w.pass();
-    await w.drive(made.id, 'RUNNING');
+    assert.equal((await w.row(queuedId)).failure, LOCKED_FAILURE);
+
+    const w2 = await environment();
+    const started = await w2.create();
+    w2.mac.consoleLocked = true;
+    const failed = await w2.drive(started.id, 'FAILED');
+    assert.deepEqual([failed.failure, failed.reservedPods, w2.mac.creates], [LOCKED_FAILURE, 0, [started.id]]);
+  });
+
+  await t.test('(4c) two Macs: one locked leaves a queued sandbox waiting; both locked fails it', async () => {
+    const mac1 = await FakeMacChannel.start('mac-1');
+    const mac2 = await FakeMacChannel.start('mac-2');
+    macs.push(mac1, mac2);
+    mac1.consoleLocked = true;
+    const ownerId = (await db.user.create({ data: { email: `macos-two-${Date.now()}@example.invalid`, name: 'macos-two' } })).id;
+    const w = await sandboxWorld(db, { macos: testMacosProfile(ownerId, [mac1.host, mac2.host]) });
+    const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
+    const drive = async (id: string, state: ManagedSandboxState) => {
+      for (let i = 0; i < 10 && (await row(id)).state !== state; i += 1) await w.lifecycle.advance(id);
+      const last = await row(id);
+      assert.equal(last.state, state, `${last.state} ${last.failure ?? ''}`);
+      return last;
+    };
+    const pass = async () => {
+      const done = await w.lifecycle.queuePass();
+      await w.readiness!.macos.afterQueuePass();
+      return done;
+    };
+    const create = () => w.lifecycle.create({ kind: 'MACOS', accountId: ownerId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, purpose: 'Two Macs' });
+    await w.readiness!.macos.refresh();
+    assert.deepEqual(await w.readiness!.macos.proven(), ['mac-2']);
+    const first = await create();
+    await drive(first.id, 'RUNNING');
+    assert.equal((await row(first.id)).macHost, 'mac-2');
+    const waiting = await create();
+    await drive(waiting.id, 'QUEUED');
+    w.later(MINUTE);
+    await pass();
+    assert.equal((await row(waiting.id)).state, 'QUEUED', 'mac-2 still has no slot, not every Mac locked');
+    mac2.consoleLocked = true;
+    await w.readiness!.macos.refresh();
+    w.later(MINUTE);
+    await pass();
+    await drive(waiting.id, 'FAILED');
+    assert.equal((await row(waiting.id)).failure, LOCKED_FAILURE);
   });
 
   await t.test('(5) a machine that fails says why, and a breach holds new creates until the canary passes', async () => {

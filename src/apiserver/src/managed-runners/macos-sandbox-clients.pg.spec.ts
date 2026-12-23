@@ -156,9 +156,9 @@ Module._load = function (request) {
   const a = await capture();
   assert.deepEqual(said(a.session), [...purged, mine('QUEUED', null, 2), mine('RUNNING')]);
 
-  // The second scene: a slot frees for the queued one, and the Mac cannot make its machine. A Mac that says
-  // CONSOLE_LOCKED sends it back to the queue (macos-sandbox-lifecycle.pg.spec.ts, 4), so here it gives the locked
-  // sentence (vm-init macvm/host.go) under a code that fails the sandbox.
+  // The second scene: a slot frees for the queued one, and the Mac cannot make its machine. When every Mac is locked the
+  // sandbox fails with CONSOLE_LOCKED and the locked sentence (macos-sandbox-lifecycle.pg.spec.ts, 4); here a restore
+  // failure carries the same sentence under its own code.
   mac.maxMachines = 2;
   mac.createFails = { status: 502, code: 'RESTORE_FAILED', message: MACOS_LOCKED };
   w.later(MINUTE);
