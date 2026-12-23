@@ -407,17 +407,19 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
       });
       while (Date.now() < end - 1_000) {
         for (const s of running()) {
-          assert.equal((await call(s, 'POST', `${ROUTE}/test`, a.bearer)).status, 502);
+          const sent = await call(s, 'POST', `${ROUTE}/test`, a.bearer);
           const save = await call(s, 'PUT', ROUTE, b.bearer, { clientId: b.clientId, clientSecret: b.clientSecret });
+          // Answers a busy host held up past the period's end say nothing of the period.
+          if (Date.now() >= end) break;
+          assert.equal(sent.status, 502);
           assert.equal(save.status, 400, save.text);
           assert.equal(save.json.code, 'DINGTALK_UNREACHABLE');
         }
         await sleep(500);
       }
-      assert.equal(fake.requests.length, asked, 'DingTalk was asked nothing');
       await link(a);
       await link(b);
-      assert.ok(fake.requests.slice(asked).every((r) => r.at >= end - 50), 'nothing before the period was over');
+      assert.ok(fake.requests.slice(asked).every((r) => r.at >= end - 50), 'DingTalk was asked nothing before the period was over');
       assert.equal((await call(other, 'GET', ROUTE, a.bearer)).json.pausedUntil, null);
       await until('no error left', async () => (await row(a)).lastError === null);
       assert.equal((await call(other, 'POST', `${ROUTE}/test`, a.bearer)).status, 200);

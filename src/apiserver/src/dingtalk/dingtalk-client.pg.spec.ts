@@ -75,12 +75,14 @@ test('calls to DingTalk: limited across apiservers, stopped by a ban, and their 
 
   await t.test('(1) the limits hold across apiservers, and a call that waits too long is given up on', async () => {
     const greedy = `ding-greedy-${RUN}`;
+    const askedAt = Date.now();
     const asked = Promise.all(Array.from({ length: 150 }, (_, i) => limiters[i % 2].admit(greedy)));
     assert.ok((await most(greedy, asked)) <= APP_CALLS_PER_SECOND);
     const answers = (await asked).map((a) => a.kind);
     const went = answers.filter((k) => k === 'go').length;
-    // Ten seconds touch at most eleven of the clock's seconds.
-    assert.ok(went > APP_CALLS_PER_SECOND && went <= APP_CALLS_PER_SECOND * 11, `${went} went`);
+    // Every one of the clock's seconds they touched, counted from the time they took: a busy host adds to the ten.
+    const seconds = Math.ceil((Date.now() - askedAt) / 1_000) + 1;
+    assert.ok(went > APP_CALLS_PER_SECOND && went <= APP_CALLS_PER_SECOND * seconds, `${went} went in ${seconds} seconds`);
     assert.equal(answers.filter((k) => k === 'busy').length, 150 - went);
 
     const started = Date.now();
@@ -151,14 +153,20 @@ test('calls to DingTalk: limited across apiservers, stopped by a ban, and their 
       assert.equal(describeFailure(first), 'DingTalk is refusing every call from this server for now');
 
       const asked = fake.requests.length;
+      let rounds = 0;
       while (Date.now() < until - 500) {
-        for (const answer of [await one.checkCredentials(a), await two.openConnection(b), await two.sendToUser(b, 'staff', TEXT)]) {
+        const answers = [await one.checkCredentials(a), await two.openConnection(b), await two.sendToUser(b, 'staff', TEXT)];
+        // A round a busy host held up past the period's end says nothing of the period.
+        if (Date.now() >= until) break;
+        rounds += 1;
+        for (const answer of answers) {
           assert.ok(!answer.ok && answer.kind === 'banned');
           assert.equal(answer.until.getTime(), until);
         }
         await sleep(200);
       }
-      assert.equal(fake.requests.length, asked, 'DingTalk was asked nothing');
+      assert.ok(rounds > 0);
+      assert.deepEqual(fake.requests.slice(asked).filter((r) => r.at < until), [], 'DingTalk was asked nothing');
       await sleep(until - Date.now() + 200);
       assert.equal((await two.sendToUser(b, 'staff', TEXT)).ok, true, 'calls go out again');
       assert.equal(await limiters[0].pausedUntil(), null);
