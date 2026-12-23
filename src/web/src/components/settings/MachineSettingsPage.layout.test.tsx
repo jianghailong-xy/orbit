@@ -571,30 +571,29 @@ describe('a runner’s page, laid out as web.png', () => {
     await mount(machine('real wikova'));
     expect(about()).toEqual([
       ['Name', 'wikova', null],
-      ['Hostname', 'vmi3129740', null],
       ['Version', '0.1.197', 'Latest'],
       ['Runs As', 'root', null],
-      ['Repos Folder', '/root/orbit-repos', null],
-      ['Last Check-in', 'just now', null],
+      ['Repos Folder', '~/orbit-repos', null],
+      ['Hostname', 'vmi3129740', null],
       ['Registered', new Date(ENROLLED).toLocaleDateString([], { month: 'short', day: 'numeric' }), null],
     ]);
-    expect(text($('.machine-section-about .rd-hint'))).toBe('Runs as root, so sessions here can’t use Bypass permissions.');
+    expect($$('.machine-section-about .settings-row-description').map(text)).toContain('Sessions here can’t use Bypass permissions.');
     await click(button('Rename', $('.machine-section-about')));
     expect(nameOf($('[role="dialog"]'))).toBe('Rename runner');
   });
 
   it('says a root runner behind the release installs it when idle, and a regular user can’t update itself', async () => {
     await mount(machine('root and behind'));
-    expect(about()[2]).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
-    expect(about()[3]).toEqual(['Runs As', 'root', null]);
+    expect(about()[1]).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
+    expect(about()[2]).toEqual(['Runs As', 'root', null]);
 
     act(() => root?.unmount());
     host?.remove();
     await mount(machine('not root and behind'));
-    expect(about()[2]).toEqual(['Version', '0.1.190', 'Can’t update itself']);
+    expect(about()[1]).toEqual(['Version', '0.1.190', 'Can’t update itself']);
     expect($('.machine-section-about small').className).toBe('warn');
-    expect(about()[3]).toEqual(['Runs As', 'regular user', null]);
-    expect(document.body.querySelector('.machine-section-about .rd-hint')).toBeNull();
+    expect(about()[2]).toEqual(['Runs As', 'regular user', null]);
+    expect(text($('.machine-section-about'))).not.toContain('Bypass');
   });
 
   it('keeps the machine’s actions in the header’s ⋯: Rename, the updates, Rotate token and Delete', async () => {
@@ -663,6 +662,14 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
   });
 
+  it('lists the workspaces with something running first, then by name', async () => {
+    await mount(machine('real wikova'), [
+      { workspaceId: 'ws-wikova-prod', running: 1 },
+      { workspaceId: 'ws-orbit', running: 4 },
+    ]);
+    expect($$('.machine-workspace-row .settings-row-title').map(text)).toEqual(['orbit', 'wikova-prod', 'wikova-develop']);
+  });
+
   it('lists a workspace whose primary machine is another, with this machine’s own folder and disk', async () => {
     const m = machine('no CLI signed in and no workspace');
     const elsewhere = { runnerId: 'runner-elsewhere', workDir: '/srv/primary', workDirFreeBytes: '1', workDirTotalBytes: '100' };
@@ -707,7 +714,7 @@ describe('a runner’s page, laid out as web.png', () => {
     ).toEqual([]);
     expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');
     expect(text($('.machine-section-engines .rd-hint'))).toBe('Signing in and updating need the runner online.');
-    expect(about()[2]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
+    expect(about()[1]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
   });
 });
 

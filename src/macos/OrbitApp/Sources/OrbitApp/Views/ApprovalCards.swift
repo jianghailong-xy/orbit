@@ -6192,7 +6192,7 @@ private struct OwnerItemCardView: View {
                 if let newer = row.outcome?.supersededByItemId {
                     Button { console.revealItem(newer) } label: { Text(ExceptionCards.seeTheNewItem) }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
-                        .padding(.leading, 68)
+                        .padding(.leading, Self.factLabelWidth + 6)
                 }
             }
             chatRow(row)
@@ -6542,9 +6542,13 @@ private struct OwnerItemCardView: View {
                         Button(action: make) {
                             Text(cardPress.label)
                         }
+                        #if os(macOS)
+                        .exceptionPress(.link, danger: cardPress.action == .cancelTask)
+                        #else
                         .buttonStyle(.plain)
                         .font(.orbitLabel)
                         .foregroundStyle(cardPress.action == .cancelTask ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+                        #endif
                         .disabled(sending)
                     }
                 }
@@ -6559,9 +6563,13 @@ private struct OwnerItemCardView: View {
             } label: {
                 Text(Approvals.chatAction)
             }
+            #if os(macOS)
+            .exceptionPress(.link)
+            #else
             .buttonStyle(.plain)
             .font(.orbitLabel)
             .foregroundStyle(.tint)
+            #endif
             .disabled(sending)
             if !isPause && ExceptionCards.markable(row) {
                 markHandledButton()
@@ -6662,6 +6670,13 @@ private struct OwnerItemCardView: View {
         }
     }
 
+    #if os(macOS)
+    /// Wide enough for "Superseded", which only the Mac's settled card draws.
+    private static let factLabelWidth: CGFloat = 76
+    #else
+    private static let factLabelWidth: CGFloat = 62
+    #endif
+
     /// One row of the fact block: the mock's label column and the value beside it, in the faces the
     /// model gave each run — the browser's own two spans (`project-open-item-mono` on a command,
     /// `project-open-item-bad` on a check's verdict). A row of one string could only be all one
@@ -6670,7 +6685,7 @@ private struct OwnerItemCardView: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(fact.label)
                 .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(width: 62, alignment: .leading)
+                .frame(width: Self.factLabelWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 // Every run wears its own font rather than one font on the joined text: a modifier
                 // applied after the concatenation would set one face for the whole row, which is
@@ -7352,7 +7367,8 @@ struct PromotionReviewSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         #else
-        .frame(minWidth: 520, minHeight: 560)
+        // Wide enough for a blocked candidate's three presses, and only as tall as the state needs.
+        .frame(minWidth: 600, minHeight: PromotionCards.stage(view) == .askingYou ? 560 : 320)
         #endif
     }
 
