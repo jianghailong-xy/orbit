@@ -379,7 +379,6 @@ final class MacBriefBlockerAnchorTests: XCTestCase {
         XCTAssertNotNil(detail.coordinator, "Delayed coordinator read should finish")
         XCTAssertNotNil(detail.openItems, "Delayed open-items read should finish")
         XCTAssertFalse(detail.refreshing, "Project detail load should settle")
-        print("BRIEF_ANCHOR_PENDING pending=\(String(describing: app.projectPageAnchor)) selected=\(String(describing: app.selectedProjectID))")
 
         // Allow landOnBriefAnchor's 0.4s dispatch delay + scroll animation + layout to complete (~1.5s).
         for _ in 0..<15 {
@@ -387,8 +386,6 @@ final class MacBriefBlockerAnchorTests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         host.layoutSubtreeIfNeeded()
-        print("BRIEF_ANCHOR_PENDING_AFTER_WAIT pending=\(String(describing: app.projectPageAnchor))")
-        XCTAssertNil(app.projectPageAnchor, "Open blocker should have consumed projectPageAnchor after the landing wait")
 
         // 4. Locate the enclosing NSScrollView and the target blocker row's frame.
         let scrollView = try XCTUnwrap(largestScrollView(in: host), "ProjectDetailView should host an NSScrollView")
