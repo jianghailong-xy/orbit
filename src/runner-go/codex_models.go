@@ -32,7 +32,9 @@ func fetchCodexModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	out, err := engineCommandContext(cctx, "codex", "debug", "models").CombinedOutput()
+	cmd := engineCommandContext(cctx, "codex", "debug", "models")
+	configureSessionProcessTree(cmd) // npm's codex is a script that runs the real one as its child
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, err
 	}
