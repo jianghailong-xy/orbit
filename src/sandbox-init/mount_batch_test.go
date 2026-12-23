@@ -95,6 +95,7 @@ func TestMountW4FoldsNewFileIntoOnePut(t *testing.T) {
 // rest of its batch is applied.
 func TestMountW4BatchesFilesAndUnlinks(t *testing.T) {
 	r := newRig(t, testOpen())
+	r.autoStatfs.Store(true)
 	enableBatches(t, r)
 	const n = 300
 	inos := make([]uint64, n)

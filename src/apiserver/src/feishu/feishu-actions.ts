@@ -70,6 +70,10 @@ export const FEISHU_INFRASTRUCTURE = [
   'FeishuDirectService',
   'FeishuGroupService',
   'FeishuCardActions',
+  // A message's files, kept as attachments of the app's account (feishu-attachments.ts): the input of the create or
+  // createTurn the message becomes, never an action of their own.
+  'FeishuAttachments',
+  'FilesService',
   // The alert cards' own machinery (push/feishu-transport.ts): a click draws the card it was made on (§7.4).
   'FeishuTransport',
   'ControlPlaneLeader',
@@ -126,7 +130,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-workspace-pick', route: 'CARD_ACTION', handler: 'feishu-direct.service.ts#handleCardAction', calls: [],
-    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone.',
+    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId, put back in the inbox and routed afresh.',
   },
   {
     key: 'card-approval', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',

@@ -4084,10 +4084,23 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
       // is named.
       '2340_wiki_plan_accepted_by_maintenance',
+      // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. It names two
+      // preserved relations: it locks `task` and `task_dependency` ACCESS EXCLUSIVE and drops triggers on them. Catalog
+      // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
+      // function or DONE fence is named.
+      '2341_retire_task_dependency_revision',
+      // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
+      // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
+      // and no `task`, ledger table, preserved relation or DONE fence is named.
+      '2343_merge_receipt_checkpoint_clear',
       // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
-      '2354_landing_candidate_queued_by'],
+      '2354_landing_candidate_queued_by',
+      // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
+      // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
+      '2375_wiki_plan_job_maintenance_trigger'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

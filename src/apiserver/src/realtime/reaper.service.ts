@@ -22,6 +22,7 @@ import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-tu
 import { harnessRetryAt } from '../sessions/harness-retry';
 import { heldFilter } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
+import { declareHoldLease } from '../sessions/lost-runner-run';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { TURN_STATE_SELECT, turnStateFilter, turnStateOf, type TurnState } from '../sessions/session-turn-state';
 import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
@@ -1503,10 +1504,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       const harnessArm = opts.harnessRetry && carrying?.outcome === 'FAILED' && !opts.armRetry
         ? await harnessRetryOfReapedRun(tx, sessionId, carrying.failureCode, arm)
         : null;
-      // The reserved lease is written on a held row, which the engine acquisition guard (migration 0414,
-      // common/session-scheduling.ts) exempts only on a revive: this replica reads session engines, and says so first.
-      if (opts.holdForRunner === true && opts.armRetry === true) {
-        await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
+      // The reserved lease is written on a held row, which the engine acquisition guards (common/session-scheduling.ts)
+      // exempt only on a revive, so what they ask is declared first. The runner's row in somebody else's hands: the
+      // guards would drop the hold, and the run is left for the next sweep rather than ended.
+      if (opts.holdForRunner === true && opts.armRetry === true && !(await declareHoldLease(tx, sessionId))) {
+        return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
       }
       const held = opts.holdForRunner === true && opts.armRetry === true && (await holdSession(arm)).count > 0;
       const armAt = opts.armRetry ? arm : harnessArm;
@@ -1708,10 +1710,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     // makes at once for its task's idle work (parked-session-end.ts, §12.15 P-M1);
     // this sweep is the backstop for what that one left.
     // Retried whole, for the same reason as forceFinalize above.
-    // R2 (§12.5 W6, W7) and live SubAgents/jobs: leave a DONE task's parked session alone while work is actively
-    // executing on its runner (a SubAgent, workflow, background job or engine turn) or while it holds an OPEN
-    // landing-fix item with a wake source — it ends at its own park, or on a later sweep, once nothing does —
-    // unless its runner is gone, when nothing will.
+    // R2 (§12.5 W6, W7) and live SubAgents/workflows: leave a DONE task's parked session alone while work is actively
+    // executing on its runner (a SubAgent, workflow or engine turn) or while it holds an OPEN landing-fix item with a
+    // wake source — it ends at its own park, or on a later sweep, once nothing does — unless its runner is gone, when
+    // nothing will.
     const done = await withTransactionRetry(
       this.prisma,
       async (tx) => {

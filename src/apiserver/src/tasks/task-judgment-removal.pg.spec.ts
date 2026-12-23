@@ -220,8 +220,10 @@ suite('(m)(q)(w) VERIFICATION and the core task triggers are intact; 0229 took t
     // `task_open_list_epoch_insert`/`_update`/`_delete`, which write `open_list_epoch` only. 36
     // since 0615 added `task_fork_guard`, which refuses a rewrite of a forked task's start and writes
     // nothing. 37 since 1060 added `condition_ended_with_task`, which ends a task's condition when the
-    // task is cancelled, done or failed and writes only `condition`.
-    assert.equal(taskTriggers.length, 37,
+    // task is cancelled, done or failed and writes only `condition`. 36 since 2341 dropped 0132's
+    // `task_dependency_revision_seed` with the revision table nothing read, a later and separate
+    // removal, named below so the one subtraction is accounted for too.
+    assert.equal(taskTriggers.length, 36,
       `task carries ${taskTriggers.length} triggers: ${taskTriggers.join(', ')}`);
     for (const added of ['task_progress_epoch_advance', 'task_list_task_count_insert',
       'task_list_task_count_delete', 'task_list_task_count_relist',
@@ -233,6 +235,8 @@ suite('(m)(q)(w) VERIFICATION and the core task triggers are intact; 0229 took t
     }
     assert.ok(!taskTriggers.includes('task_dispatch_authority_derive'),
       'the count still includes task_dispatch_authority_derive, which 0329 dropped');
+    assert.ok(!taskTriggers.includes('task_dependency_revision_seed'),
+      'the count still includes task_dependency_revision_seed, which 2341 dropped');
     for (const removed of DROPPED_CORE_TASK_TRIGGERS) {
       assert.ok(!taskTriggers.includes(removed));
     }

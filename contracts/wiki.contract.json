@@ -1700,7 +1700,8 @@
       "triggers": {
         "space_created": "the space was created through POST /api/wiki/spaces, its one caller: a session's wiki tool never creates a space (docs/wiki-explicit-creation-design.md §3.1)",
         "owner": "the owner asked on the plan page: for a draft or a revision, POST /api/wiki/spaces/:id/plan/redraft; for a build, by confirming a version, POST /api/wiki/spaces/:id/plan/versions/:version/confirm, or by asking for the documents of the version in force again, POST /api/wiki/spaces/:id/plan/versions/:version/build (rebuild)",
-        "support": "an administrator asked for the documents of the version in force again, for support: POST /api/admin/wiki/spaces/:id/plan/build, with a reason recorded in Activity (rebuild.support, migration 0429)"
+        "support": "an administrator asked for the documents of the version in force again, for support: POST /api/admin/wiki/spaces/:id/plan/build, with a reason recorded in Activity (rebuild.support, migration 0429)",
+        "maintenance": "an Automatic space's maintenance confirmed a version itself (plan.proposals.automatic): the build of that version, with requested_by_user_id NULL (migration 2375)"
       },
       "storedStates": ["queued", "held", "made", "ended"],
       "states": {

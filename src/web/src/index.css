@@ -32984,15 +32984,15 @@ button.agent-progress-agent:hover {
 }
 
 /* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views). */
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
 .wk-chat-corner {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
+  gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 /* A phone's search, on the pages that draw no search line. */
 .wk-chat-corner > .wk-corner-search.orbit-button { pointer-events: auto; width: 32px; height: var(--page-chat-btn-h, 32px); padding: 0; border-radius: 8px; }
-/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
-.wk-chat-corner { gap: 8px; align-items: flex-start; }
 .wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
@@ -33292,13 +33292,12 @@ button.agent-progress-agent:hover {
 .wk-pv-bar > .vbar { width: 1px; height: 22px; background: var(--warning-border); }
 .wk-pv-step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
 .wk-pv-step > * { padding: 2px 9px; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
-.wk-pv-step > button { border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
+.wk-pv-step > button { border: 0; background: none; font: inherit; font-size: 15px; line-height: 20px; color: var(--brand); cursor: pointer; }
 .wk-pv-step > button:disabled { color: var(--text-4); cursor: default; }
 .wk-pv-step > .pv { border-right: 1px solid var(--border); }
 .wk-pv-step > .nx { border-left: 1px solid var(--border); font-weight: 600; }
 .wk-pv-step > .at { color: var(--text-1); font-variant-numeric: tabular-nums; }
 .wk-pv-step > .at > .short { display: none; }
-.wk-pv-step > button { font-size: 15px; line-height: 20px; }
 .wk-pv-bar > .wk-pv-discard { color: var(--text-2); }
 .wk-pv-more, .wk-pv-x { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0;
   border-radius: 6px; background: none; font: inherit; font-size: 17px; color: var(--text-2); cursor: pointer; }

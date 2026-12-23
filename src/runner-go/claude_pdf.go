@@ -61,6 +61,17 @@ func isPDFReadInput(input map[string]interface{}) bool {
 	return false
 }
 
+const (
+	// claudeMaxInlineImageBytes is the raw-byte ceiling for one inline image block:
+	// (5 << 20) / 4 * 3 = 3,932,160 raw bytes, which base64-encodes to Anthropic's exact 5 MiB (5,242,880-byte) limit.
+	claudeMaxInlineImageBytes = (5 << 20) / 4 * 3
+	// claudeMaxInlinePDFBytes caps inline base64 PDFs at 4 MiB raw (~5.33 MiB base64).
+	claudeMaxInlinePDFBytes = 4 << 20
+	// claudeMaxInlineTurnBytes caps cumulative inline media at 8 MiB raw (~10.67 MiB base64) per turn,
+	// keeping the user frame safely inside the 16 MiB stdout bufio.Scanner cap.
+	claudeMaxInlineTurnBytes = 8 << 20
+)
+
 // claudeAttachmentResult is the assembled attachment payload for one Claude Code user turn.
 type claudeAttachmentResult struct {
 	Content      []map[string]interface{}
@@ -70,9 +81,26 @@ type claudeAttachmentResult struct {
 	Failed       []string
 }
 
+func defaultAttachmentExt(mimeType string) string {
+	switch mimeType {
+	case "application/pdf":
+		return ".pdf"
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	default:
+		return ""
+	}
+}
+
 // buildClaudeAttachmentContent dispatches one turn's attachments for a Claude Code session.
-// Images are inlined as base64 image blocks; PDFs are inlined as base64 document blocks only when
-// inlinePDF is true (Anthropic/Bedrock/Vertex) and otherwise saved to disk via writeUpload.
+// Supported images and PDFs (when inlinePDF is true) are inlined as base64 blocks up to per-file
+// and per-turn raw-byte limits; oversized or unsupported attachments spill to disk via writeUpload.
 func buildClaudeAttachmentContent(
 	sessionID string,
 	attachments []TurnAttachment,
@@ -80,6 +108,7 @@ func buildClaudeAttachmentContent(
 	fetch func(attID string) ([]byte, error),
 ) claudeAttachmentResult {
 	res := claudeAttachmentResult{Content: []map[string]interface{}{}}
+	inlinedBytes := 0
 	for _, att := range attachments {
 		data, ferr := fetch(att.ID)
 		if ferr != nil {
@@ -87,11 +116,12 @@ func buildClaudeAttachmentContent(
 			res.Failed = append(res.Failed, attachmentFailureName(att))
 			continue
 		}
+		isSupportedImage := att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
+			att.MimeType == "image/webp" || att.MimeType == "image/gif"
 		switch {
 		// Only the media types Claude accepts as image blocks; other image/* (svg,
 		// bmp, tiff) and every non-image, non-PDF type fall through to disk.
-		case att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
-			att.MimeType == "image/webp" || att.MimeType == "image/gif":
+		case isSupportedImage && len(data) <= claudeMaxInlineImageBytes && inlinedBytes+len(data) <= claudeMaxInlineTurnBytes:
 			res.Content = append(res.Content, map[string]interface{}{
 				"type": "image",
 				"source": map[string]interface{}{
@@ -100,7 +130,8 @@ func buildClaudeAttachmentContent(
 					"data":       base64.StdEncoding.EncodeToString(data),
 				},
 			})
-		case att.MimeType == "application/pdf" && inlinePDF:
+			inlinedBytes += len(data)
+		case att.MimeType == "application/pdf" && inlinePDF && len(data) <= claudeMaxInlinePDFBytes && inlinedBytes+len(data) <= claudeMaxInlineTurnBytes:
 			res.Content = append(res.Content, map[string]interface{}{
 				"type": "document",
 				"source": map[string]interface{}{
@@ -109,10 +140,13 @@ func buildClaudeAttachmentContent(
 					"data":       base64.StdEncoding.EncodeToString(data),
 				},
 			})
+			inlinedBytes += len(data)
 		default:
 			name := att.FileName
-			if att.MimeType == "application/pdf" && strings.TrimSpace(name) == "" {
-				name = att.ID + ".pdf"
+			if strings.TrimSpace(name) == "" {
+				if ext := defaultAttachmentExt(att.MimeType); ext != "" {
+					name = att.ID + ext
+				}
 			}
 			abs, werr := writeUpload(sessionID, name, att.ID, data)
 			if werr != nil {
@@ -121,7 +155,9 @@ func buildClaudeAttachmentContent(
 				continue
 			}
 			res.WrittenPaths = append(res.WrittenPaths, abs)
-			if att.MimeType == "application/pdf" {
+			// Only flag WrittenPDFs on !inlinePDF endpoints so Anthropic/Bedrock/Vertex
+			// size-spilled PDFs still get the standard upload note allowing Read/Bash tools.
+			if att.MimeType == "application/pdf" && !inlinePDF {
 				res.WrittenPDFs = true
 			}
 		}

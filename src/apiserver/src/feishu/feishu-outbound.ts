@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { addAbortSignal, type Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { feishuClient, type FeishuAppCredentials } from './feishu-open-platform';
@@ -8,6 +9,11 @@ import { feishuTiming, type FeishuTiming } from './feishu-timing';
 export type FeishuSendResult =
   | { ok: true; messageId: string | null }
   | { ok: false; status: number | null; feishuCode: number | null; feishuMsg: string };
+
+/** One file of a message as Feishu serves it, or the code it refused with (null when it gave none). */
+export type FeishuResource =
+  | { ok: true; stream: Readable; contentType: string | null }
+  | { ok: false; feishuCode: number | null };
 
 /** Whether a person is in the app's availability scope in Feishu (§14.3); UNKNOWN when Feishu could not say. */
 export type FeishuAvailability = 'IN_SCOPE' | 'NOT_IN_SCOPE' | 'UNKNOWN';
@@ -117,6 +123,35 @@ export class FeishuOutbound {
     } catch {
       this.logger.log(`feishu app ${app.appId}: a group's information could not be read`);
       return null;
+    }
+  }
+
+  /**
+   * `GET /open-apis/im/v1/messages/:message_id/resources/:file_key`: a file a person sent, as a stream that fails once
+   * `signal` aborts. Needs `im:message:readonly`. Feishu says why it refused in a JSON body, which arrives as a stream too.
+   */
+  async messageResource(
+    app: FeishuAppCredentials, messageId: string, file: { type: 'image' | 'file'; key: string }, signal: AbortSignal,
+  ): Promise<FeishuResource> {
+    try {
+      const answer = (await feishuClient(app).request({
+        method: 'GET',
+        url: `open-apis/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(file.key)}`,
+        params: { type: file.type },
+        responseType: 'stream',
+        $return_headers: true,
+        signal,
+      } as never)) as unknown as { data: Readable; headers: Record<string, unknown> };
+      const type = answer.headers['content-type'];
+      return {
+        ok: true,
+        stream: addAbortSignal(signal, answer.data),
+        contentType: typeof type === 'string' ? type.split(';')[0]!.trim().toLowerCase() || null : null,
+      };
+    } catch (error) {
+      const feishuCode = await refusalCode((error as { response?: { data?: unknown } } | null)?.response?.data, signal);
+      this.logger.warn(`feishu app ${app.appId}: a message's file could not be downloaded (${feishuCode === null ? 'no answer' : `code ${feishuCode}`})`);
+      return { ok: false, feishuCode };
     }
   }
 
@@ -255,5 +290,20 @@ export class FeishuOutbound {
       }
       return { ok: false, status, feishuCode: typeof code === 'number' ? code : null, feishuMsg };
     }
+  }
+}
+
+/** The `code` of a refusal whose body is still a stream; null when it is not Feishu's JSON. */
+async function refusalCode(body: unknown, signal: AbortSignal): Promise<number | null> {
+  try {
+    let text = '';
+    for await (const chunk of addAbortSignal(signal, body as Readable)) {
+      text += String(chunk);
+      if (text.length > 64 * 1024) return null;
+    }
+    const code = (JSON.parse(text) as { code?: unknown } | null)?.code;
+    return typeof code === 'number' ? code : null;
+  } catch {
+    return null;
   }
 }
