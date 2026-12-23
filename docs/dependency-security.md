@@ -86,20 +86,6 @@ Removal condition: keep the direct call while GHSA-vfj7-8cjw-p6xm has no patched
 `markdownlint-cli2` only when one of those CLI features is needed and its release no longer resolves an affected
 `braces`.
 
-## domutils in the documentation link checker (2026-12-23)
-
-[GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) and
-[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (both high) cover `domutils` through 4.0.2 and
-are fixed in 4.1.0. The only path to it was the development-only link checker: `markdown-link-check` 3.15.0 →
-`markdown-link-extractor` → `html-link-extractor` → `cheerio` 1.2.0. An override to `domutils` 4 installs and passes
-the audit, but every selector then throws: `cheerio-select` 2.1.0 and `css-select` 5 and 6 call `DomUtils.isTag`, which
-version 4 removed, and `css-select` 7 no longer has the `_compileToken` that `cheerio-select` 2.1.0 calls. No published
-`cheerio` or `cheerio-select` accepts `domutils` 4.
-
-`scripts/check-docs.mjs` now reads the links from the page `markdown-it` renders, which it already did for anchors.
-`markdown-link-check` and the lockfile entries only it used are removed, with the `css-what` and `basic-ftp` overrides
-that nothing else needs, and no audit exception is added.
-
 ## fflate in the DeepSeek P0 harness (2026-10-04)
 
 [GHSA-px8p-9vwx-vf98](https://github.com/advisories/GHSA-px8p-9vwx-vf98) (CVE-2026-45820, moderate) affects
@@ -479,6 +465,20 @@ tests pass, and so do the live ones (`go test -tags pi_live -run '^TestLivePi'`)
 
 **Existing installations.** A published `${ORBIT_HOME}/engines/pi/1.9.1` directory is never rewritten, so a machine
 that already installed PI keeps the old packages until the supported version moves.
+
+## domutils in the documentation link check (2026-12-23)
+
+[GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) and
+[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (both high; excessive CPU use) cover `domutils`
+through 4.0.2 and failed the Dependency audit job. The only path to it was development-only: `markdown-link-check`
+3.15.0 → `markdown-link-extractor` → `html-link-extractor` → `cheerio` 1.2.0, each the latest release. Overriding
+`domutils` to the patched 4.1 breaks `css-select` 5, and overriding that to 7 breaks `cheerio-select` 2.1.0.
+
+`scripts/check-docs.mjs` already checked each target and anchor itself and used the package only to list a document's
+links, so it now lists them from its own `markdown-it` rendering. `markdown-link-check`, its configuration file, the
+`css-what` override that only it needed and 65 lockfile entries are removed, and nothing is added. Over the 808 tracked
+Markdown files outside `docs/mocks/` and `docs/evidence/`, the new code finds every local link the old one did, and one
+more.
 
 ## Verification
 

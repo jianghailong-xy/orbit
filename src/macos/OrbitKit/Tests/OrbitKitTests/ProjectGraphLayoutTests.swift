@@ -27,6 +27,35 @@ final class ProjectGraphLayoutTests: XCTestCase {
         return ProjectDependencyGraph(marks: marks, edges: edges, taskCount: 13)
     }
 
+    // MARK: scattered tasks
+
+    func testATaskNoDependencyTiesToAnythingIsLeftOut() {
+        let linked = ProjectGraph.linked(realShape)
+        XCTAssertFalse(linked.marks.contains { $0.id == "t12" })
+        XCTAssertEqual(linked.marks.count, 12)
+        XCTAssertEqual(linked.taskCount, 12)
+        XCTAssertEqual(ProjectGraph.section(ProjectGraph.linked(ProjectDependencyGraph(marks: [ready("a"), ready("b")]))),
+                       .empty)
+    }
+
+    func testAParentAndItsSubtasksStayOrGoTogether() {
+        func child(_ id: String, of parent: String) -> ProjectGraphMark {
+            .task(id: id, title: id, status: "OPEN", workState: "READY", parentTaskId: parent)
+        }
+        let marks = [ready("p"), child("p1", of: "p"), child("p2", of: "p"), ready("q"), child("q1", of: "q"), ready("z")]
+        let linked = ProjectGraph.linked(ProjectDependencyGraph(marks: marks, edges: [edge("p1", "z")]))
+        XCTAssertEqual(linked.marks.map(\.id), ["p", "p1", "p2", "z"])
+    }
+
+    func testAFoldThatHoldsDependenciesStaysWithoutAnEdge() {
+        let run = ProjectGraphMark(kind: .run, id: "run:1", title: "3 steps", taskCount: 3)
+        let loose = ProjectGraphMark(kind: .motif, id: "motif:1", title: "Sync", taskCount: 6, instanceCount: 6)
+        let chained = ProjectGraphMark(kind: .motif, id: "motif:2", title: "Step", taskCount: 6, instanceCount: 3)
+        let linked = ProjectGraph.linked(ProjectDependencyGraph(marks: [run, loose, chained], taskCount: 15))
+        XCTAssertEqual(linked.marks.map(\.id), ["run:1", "motif:2"])
+        XCTAssertEqual(linked.taskCount, 9)
+    }
+
     // MARK: folding
 
     func testAConnectedBlockOfFinishedWorkFoldsIntoOneMark() {
