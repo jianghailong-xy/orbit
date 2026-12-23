@@ -288,7 +288,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
       .map((turn) => [turn.content, turn.sentById]);
     const reply = async (root: string) => repliesTo(await tell(mina.openId, 'And the import one', { root })).map((said) => said.text);
     assert.deepEqual(await reply(started.messageId), []);
-    assert.deepEqual((await messagesIn(own.id)).at(-1), ['And the import one', mina.id]);
+    assert.deepEqual(await messagesIn(own.id), [['Fix the export bug', mina.id], ['And the import one', mina.id]]);
 
     // Max's, on a card that reached Mina while it was shared, and in a chain of Mina's own chat.
     const theirs = await asking(max);

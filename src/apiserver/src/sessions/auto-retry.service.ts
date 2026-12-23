@@ -1657,7 +1657,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     const unseeded = !chosen && !seeded
       ? await this.prisma.session.findUnique({
           where: { id: sessionId },
-          select: { requestedById: true, openedBy: true, promptByOrbit: true, parentSessionId: true, taskId: true },
+          select: { ownerId: true, requestedById: true, openedBy: true, promptByOrbit: true, parentSessionId: true, taskId: true },
         })
       : null;
     const senderSessionId = chosenDurable?.senderSessionId ?? null;
