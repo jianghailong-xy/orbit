@@ -4092,7 +4092,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2354_landing_candidate_queued_by',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
-      '2375_wiki_plan_job_maintenance_trigger'],
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
