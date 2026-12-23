@@ -12,8 +12,9 @@
  *   (3) a member's own runner that was not added gets none of the team's work;
  *   (4) added, it gets what its person asks for, and nothing another member asks for or Orbit runs by itself;
  *   (5) opened, it gets any member's; closed again, only its person's;
- *   (6) taken back, it gets no new team work, and goes on with its person's own;
- *   (7) it is taken back by itself when its person leaves the team.
+ *   (6) it does the team's work on every engine it has, as the team's own runner does;
+ *   (7) taken back, it gets no new team work, and goes on with its person's own;
+ *   (8) it is taken back by itself when its person leaves the team.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -22,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { CONDITION_PROBE_CAPABILITY, toUuid } from '@orbit/shared';
+import { AgentProvider, CONDITION_PROBE_CAPABILITY, toUuid } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -37,7 +38,15 @@ import { RUNNER_NOT_ADDED, RUNNER_NOT_ADDED_ERROR, RUNNER_NOT_OPENED, RUNNER_NOT
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
-const CAPABILITIES = `create-workdir/v1,clone-workdir/v1,source-pin/v1,${CONDITION_PROBE_CAPABILITY}`;
+/** What each machine says it can do, and the engines it has: every one there is. */
+const DECLARES = {
+  'x-orbit-runner-capabilities': `create-workdir/v1,clone-workdir/v1,source-pin/v1,${CONDITION_PROBE_CAPABILITY}`,
+  'x-orbit-supported-providers': Object.values(AgentProvider).join(','),
+};
+const ENGINES = [
+  { engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' },
+  { engine: 'dsh', installed: true, auth: 'yes', version: '1.0.0', dsh: { versionCompatible: true } },
+];
 
 test('a runner in a team takes the work it may, and no other', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
   const url = URL!;
@@ -78,11 +87,11 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
   }
   const beat = async ({ token, root }: Machine, body: Record<string, unknown> = {}) =>
     ok(await call(server!, 'POST', '/api/runner/heartbeat', token, {
-      status: 'ONLINE', idleCapacity: 4, reposRoot: root, engines: [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }], ...body,
-    }, { 'x-orbit-runner-capabilities': CAPABILITIES }), 'a heartbeat').json;
+      status: 'ONLINE', idleCapacity: 4, reposRoot: root, engines: ENGINES, ...body,
+    }, DECLARES), 'a heartbeat').json;
   /** The session this machine is handed next, or null. */
   async function claim({ token }: Machine): Promise<string | null> {
-    const reply = await call(server!, 'GET', '/api/runner/sessions/claim', token, undefined, { 'x-orbit-runner-capabilities': CAPABILITIES });
+    const reply = await call(server!, 'GET', '/api/runner/sessions/claim', token, undefined, DECLARES);
     assert.ok(reply.status === 200 || reply.status === 204, reply.text);
     return reply.json?.sessionId ? toUuid(reply.json.sessionId) : null;
   }
@@ -267,7 +276,22 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
     for (const id of [joined, after]) await finish(id);
   });
 
-  await t.test('(6) taken back, it gets no new team work, and goes on with its person\'s own', async () => {
+  await t.test('(6) it does the team\'s work on every engine it has, as the team\'s own runner does', async () => {
+    const started: Array<string | null> = [];
+    for (const engine of Object.values(AgentProvider)) {
+      for (const machine of [lab, laptop]) {
+        const { id } = await db.session.create({ data: {
+          ownerId: teamId, creatorId: alice.userId, requestedById: alice.userId, workspaceId: repo, assignedRunnerId: machine.id,
+          title: engine, prompt: engine, provider: engine, providerBuiltin: true, engine, turnState: 'QUEUED',
+        } });
+        started.push(await claim(machine) === id ? `${engine} on ${machine.root}` : (await sessionRow(id)).error);
+        await db.session.update({ where: { id }, data: { turnState: null } });
+      }
+    }
+    assert.deepEqual(started, Object.values(AgentProvider).flatMap((engine) => [lab, laptop].map(({ root }) => `${engine} on ${root}`)));
+  });
+
+  await t.test('(7) taken back, it gets no new team work, and goes on with its person\'s own', async () => {
     ok(await card('PUT', alice, laptop, { opened: true }), 'opened');
     const running = await session(inTeam(alice), repo);
     assert.equal(await claim(laptop), running);
@@ -297,7 +321,7 @@ test('a runner in a team takes the work it may, and no other', { skip: !URL, con
     await finish(personal);
   });
 
-  await t.test('(7) it is taken back by itself when its person leaves the team', async () => {
+  await t.test('(8) it is taken back by itself when its person leaves the team', async () => {
     ok(await card('PUT', alice, laptop, { opened: true }), 'opened');
     const waits = await placedOnLaptop(blair);
     ok(await api(inTeam(alice), 'POST', '/api/account/leave'), 'its person leaves');

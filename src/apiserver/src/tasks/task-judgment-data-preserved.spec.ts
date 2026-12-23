@@ -4162,7 +4162,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2411_session_requester_claimed_idx',
       // 2412 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
       // `main_checkout_request` is none of the preserved relations.
-      '2412_main_checkout_asked_by'],
+      '2412_main_checkout_asked_by',
+      // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
+      // comparison of the runner's account. No trigger is added or dropped, and no row is written.
+      '2413_engine_guards_added_runner'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
