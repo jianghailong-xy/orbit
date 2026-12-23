@@ -995,6 +995,7 @@ struct AgentPanes: View {
         // The rows in on-screen order, for opening the next one after the open session is
         // completed or trashed (`AppModel.leaveIfOpen`), as web does.
         .onChange(of: leaveOrder, initial: true) { _, order in app.listedSessionOrder = order }
+        .onChange(of: finishedProjects, initial: true) { _, rows in app.listedFinishedProjects = rows }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -1743,6 +1744,15 @@ struct AgentPanes: View {
                 pinnedCollapsed: pinnedCollapsed,
                 needsYouCollapsed: needsYouCollapsed
             )))
+    }
+
+    /// The listed project rows whose menu offers Complete, the ones in folders open in place too.
+    private var finishedProjects: [SessionProjectRow] {
+        guard rowNavigation == .selection else { return [] }
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        return projectRows(grouping, openFolders(grouping)).values
+            .filter { $0.offersComplete(in: view) }
+            .sorted { $0.id < $1.id }
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
