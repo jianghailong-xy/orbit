@@ -28,7 +28,7 @@ describe('Change: the rows for a coordinator conversation that exists', () => {
         targets: [
           target({}),
           target({ workspaceId: 'w3', name: 'wikova-develop', provider: 'codex', runnerName: 'wikova', runnerOnline: false,
-            reason: 'Codex keeps this conversation on workstation-gpu' }),
+            reason: 'Update wikova to move sessions here' }),
           target({ workspaceId: 'w4', name: 'HPC', runnerId: null, runnerName: null, reason: 'This workspace has no runner.', startsCoordinator: false }),
         ],
       }),
@@ -38,7 +38,7 @@ describe('Change: the rows for a coordinator conversation that exists', () => {
     expect(rows.map((r) => [r.name, r.detail, r.way, r.reason, r.current, r.runnerOffline])).toEqual([
       ['orbit', '', null, null, true, false],
       ['orbit-prod', 'Claude · workstation-gpu', 'move', null, false, false],
-      ['wikova-develop', 'Codex · wikova', 'new', 'Codex keeps this conversation on workstation-gpu', false, true],
+      ['wikova-develop', 'Codex · wikova', 'new', 'Update wikova to move sessions here', false, true],
       ['HPC', 'This workspace has no runner.', null, 'This workspace has no runner.', false, false],
     ]);
   });
@@ -87,8 +87,8 @@ describe('Change: the confirmations', () => {
   });
 
   it('starts with why when only a new one can open there', () => {
-    expect(changeNewParagraphs({ to: 'wikova', from: 'orbit', outgoing: 'open', reason: 'Codex keeps this conversation on workstation-gpu' })).toEqual([
-      'This conversation can’t come along: Codex keeps this conversation on workstation-gpu.',
+    expect(changeNewParagraphs({ to: 'wikova', from: 'orbit', outgoing: 'open', reason: 'Update wikova to move sessions here' })).toEqual([
+      'This conversation can’t come along: Update wikova to move sessions here.',
       'It is completed — a turn in flight finishes first — and stays readable in orbit. A new, empty one opens in wikova.',
       'Its tasks keep running where they are.',
     ]);

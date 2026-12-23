@@ -14,6 +14,7 @@ private typealias SC = ScheduleCopy
 struct ScheduleCircleGlyph: View {
     let view: ScheduleDisplay.CircleView
     var size: CGFloat = 22
+    @Environment(\.liveRowCues) private var liveRowCues
 
     var body: some View {
         if view.gauge {
@@ -37,8 +38,18 @@ struct ScheduleCircleGlyph: View {
                 Circle().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.5)
             case .running:
                 Circle().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1.5)
-                Circle().trim(from: 0, to: 0.3).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(1)
+                #if os(macOS)
+                SpinnerGlyph(color: .accentColor, size: size)
+                #else
+                // Turned by the clock at 30 Hz, for `SpinnerGlyph`'s reasons; one turn takes the web's 1.2 s.
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !liveRowCues)) { context in
+                    Circle().trim(from: 0, to: 0.3)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: 1.2) / 1.2 * 360 - 90))
+                        .padding(1)
+                }
+                #endif
             case .done:
                 Circle().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.5)
             case .new:
@@ -457,6 +468,8 @@ struct ScheduledPage: View {
         }
         // While a row's page is pushed over the list, that page presents them (`ScheduleColumnPage`).
         .scheduledPresentations(scheduled, active: !pushesColumn || model.selectedScheduleColumn == nil)
+        // A row's page pushed over the list covers it: its running circles hold still.
+        .environment(\.liveRowCues, !pushesColumn || model.selectedScheduleColumn == nil)
         // The session the page draws is the one that streams (`AppModel.syncConsoleFocus`), by state and not by the
         // page's appearing, as on the Mac.
         .onChange(of: model.scheduledColumnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }

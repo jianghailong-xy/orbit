@@ -4108,6 +4108,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
       '2376_session_machine_move',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record',
       // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
       // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.

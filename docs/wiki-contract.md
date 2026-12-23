@@ -863,7 +863,8 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
   CLI 同名同参：`orbit wiki search | get | propose | note`。**没有**接受、确认、决定、硬删、整页覆盖的工具；确认只存在于 owner 通道。
 - **`wiki_search` 的每条结果都说明条目新旧**（JSON 的 `toolSpecs.wiki_search.hit` 与 `age`，2026-11-06 的 wiki_search 评审）：
   `anchorState: verified` 只说明上次核对时锚点照原样还在，不说明条目内容仍然成立，所以把时间交给读的人自己判断。
-  runner 门和 owner 的 `GET /api/wiki/search` 给的是同一形状；时间是 UTC 的 ISO 8601。
+  两个门的条目是同一形状；时间是 UTC 的 ISO 8601。owner 的 `GET /api/wiki/search` 带 `include=docs` 时另有 `docs`（文档的节，§22.7），
+  runner 门没有，agent 的 `wiki_search` 只返回条目。
   - `recordedAt`：条目写入的时间，即这条 lineage 诞生的时间（`wiki_entry.recorded_at`），amend 不改它；supersede 是新的 lineage。
   - `changedAt`：当前修订写入的时间（当前 revision 的 `created_at`），即内容最后一次改动。锚点核对不写修订，也不改它。
   - `anchorCheckedRef` / `anchorCheckedAt`：锚点最后一次核对的提交和时间（`wiki_entry.anchor_checked_ref` / `anchor_checked_at`）。
@@ -2273,6 +2274,12 @@ P11（2026-10-19）起这条 runner 门路由没有了：写入是 `WikiDocs.wri
     各节空着；plan 里没有的：404。
   - `GET /api/wiki/spaces/:id/doc-index`：A–Z 索引。plan 的全部篇，加上别的篇没有同名的节标题（「总览」「已知的坑」「约定」这类
     篇篇都有的不收），各带所在篇的编号、标题、大类和是否写了，按标题排序（客户端再按拼音分组）。
+  - `GET /api/wiki/search?include=docs`：条目的 `hits` 之外多一个 `docs`（`docs.reads.search`）；不带 `include=docs` 时答案一个字节都不变。
+    命中的是已确认 plan 里写了的节：篇标题、节标题和还在的句子**合起来**含有每个词（不分大小写的子串，`*` 和反引号两边都去掉）。
+    撤下的句子不参与也不显示；tainted、unsourced 的照样参与，因为 owner 在页面上读得到它们。排序：每个词都在篇标题里（只提这一篇最好的一节，
+    其余的节按自己写了什么排，一个词都没有的不出现）→ 都在节标题里 → 一句里有原样的查询 → 一句里有每个词 → 分散在几句里；同级按 plan 的顺序。
+    最多 `limits.docSearchMax`（20）节，`total` 是全部命中数；`snippet` 是含词最多的那一句，围着命中处截断，只有标题命中时为 null。
+    路径，以及不足 3 个字符又不是两个 CJK 字符的查询，不查文档，`searched: false`。
 - **链接数据**（`docs.links`）：
   - turn、event、tool_call 的脚注带**记录 id（`recordId`）和它所在的会话 id（`sessionId`）**——`wiki_source` 只存记录 id，客户端拼深链
     要两个一起：web 用 `sessionRecordHref(sessionId, recordId)`，iOS 用 `SessionRecordLink.url(session:record:)`，服务端的读取是
