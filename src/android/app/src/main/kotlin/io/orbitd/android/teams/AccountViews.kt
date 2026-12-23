@@ -106,7 +106,7 @@ fun TeamAccountsHost(app: OrbitApplication, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun markStyle(size: Dp): TextStyle = with(LocalDensity.current) {
+internal fun markStyle(size: Dp): TextStyle = with(LocalDensity.current) {
     MaterialTheme.typography.labelLarge.copy(fontSize = (size * 0.47f).toSp(), lineHeight = 1.em, fontWeight = FontWeight.SemiBold)
 }
 

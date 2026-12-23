@@ -71,13 +71,14 @@ fun SessionAudienceSheet(work: WorkRef, close: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var handing by remember { mutableStateOf(false) }
     val private = work.standing.visibility == WorkVisibility.ONLY_ME
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("session-audience-sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(TeamAccounts.WHO_CAN_SEE_SESSION, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AudienceRow(TeamAccounts.ONLY_ME, TeamAccounts.ONLY_ME_DETAIL, private) {
-                    AccountAvatar(accounts.user?.name ?: accounts.user?.email.orEmpty(), LocalOwnPhoto.current, 32.dp)
+                    AccountAvatar(accounts.user?.name ?: accounts.user?.email.orEmpty(), LocalOwnPhoto.current, 32.dp, markStyle(32.dp))
                 }
                 AudienceRow(team.name, TeamAccounts.teamSees(team.memberCount, null), !private) { AccountMark(team, 32.dp) }
             }
