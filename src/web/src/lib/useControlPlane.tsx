@@ -351,7 +351,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     const unsubscribeCache = qc.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       const { query, action } = event;
-      if (action.type === 'success' && query.queryKey[0] === 'owner-requests' && query.queryKey[1] === 'open') {
+      if (action.type === 'success' && query.queryKey[0] === 'owner-requests' && query.queryKey[1] === 'open' && query.queryKey.length === 2) {
         followOpenRequests(query.state.data);
       }
       if (action.type === 'fetch' || action.type === 'continue') readStartedAt.set(query.queryHash, Date.now());

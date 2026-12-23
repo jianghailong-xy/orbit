@@ -24,7 +24,7 @@ function show(next: ReadonlySet<ScopedList>): void {
 
 export function useListScope(list: ScopedList): [ListScope, (scope: ListScope) => void] {
   const team = useTeam();
-  const chosen = useSyncExternalStore(subscribe, () => showingTeam);
+  const chosen = useSyncExternalStore(subscribe, () => showingTeam, () => showingTeam);
   return [
     team && chosen.has(list) ? 'team' : 'mine',
     (scope) => {
@@ -38,3 +38,6 @@ export function useListScope(list: ScopedList): [ListScope, (scope: ListScope) =
 
 /** Every list back on Mine: a tab that has just entered an account. */
 export const resetListScopes = (): void => show(new Set());
+
+/** A team's Team list beside its Mine list, whose key and address are what they are in an account with one person. */
+export const teamKey = (scope: ListScope): ['team'] | [] => (scope === 'team' ? ['team'] : []);

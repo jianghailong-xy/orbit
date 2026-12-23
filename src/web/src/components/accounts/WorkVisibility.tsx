@@ -5,6 +5,7 @@ import type { ListScope } from '../../lib/listScope';
 import { isMe, useTeamPeople, visibilityDefaultQuery, type Visibility, type WorkAccess } from '../../lib/teamAccount';
 import { Segmented } from '../ui/Segmented';
 import { Select } from '../ui/Select';
+import { TEXT_TOOLTIP_DELAY_MS, Tooltip } from '../ui/Tooltip';
 import { PersonMark } from './AccountMark';
 import './accounts.css';
 
@@ -45,6 +46,17 @@ export function InCharge({ work, size = 20 }: { work: WorkAccess; size?: number 
   const { nameOf } = useTeamPeople();
   const name = work.handedOverToOwners ? null : nameOf(work.responsibleId);
   return name ? <span className="work-in-charge" title={`In charge: ${name}`}><PersonMark name={name} size={size} /></span> : null;
+}
+
+/** In a narrow row: the lock on what only this person sees, or who is in charge of what is somebody else's. */
+export function WorkMark({ work }: { work: WorkAccess }) {
+  if (work.visibility === 'TEAM') return isMe(work.responsibleId) ? null : <InCharge work={work} size={16} />;
+  if (work.visibility !== 'PRIVATE') return null;
+  return (
+    <Tooltip content="Only you" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="work-private" role="img" aria-label="Only you"><Lock /></span>
+    </Tooltip>
+  );
 }
 
 /** Mine | Team above a list of a team's work. */

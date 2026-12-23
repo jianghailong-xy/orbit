@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { CONDITION_STILL_WAITING_KIND, CONDITION_STILL_WAITING_OPTIONS, CONDITION_WAITING_KIND } from '@orbit/shared';
 import { api } from '../api';
 import { CONDITION_COPY, conditionQuery } from '../lib/conditions';
-import { KIND_TAGS, WAITING_ON_YOU, type OwnerRequest } from '../lib/ownerRequests';
+import { KIND_TAGS, type OwnerRequest } from '../lib/ownerRequests';
 import { schedulePath } from '../lib/schedules';
 import { ago } from '../lib/watches';
+import { useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
 import './OwnerRequest.css';
@@ -30,6 +31,7 @@ interface Door {
  */
 export function ConditionWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const qc = useQueryClient();
+  const waitingOn = useWaitingOn();
   const navigate = useNavigate();
   const condition = useQuery({ ...conditionQuery(request.conditionId ?? ''), enabled: Boolean(request.conditionId) }).data;
   const [done, setDone] = useState(false);
@@ -82,7 +84,7 @@ export function ConditionWaitingCard({ request, now = Date.now() }: { request: O
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">{ago(request.createdAt, now)}</span>
       </header>
       <div className="owner-request-body">

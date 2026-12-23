@@ -13,6 +13,7 @@ import {
   waitingReopenRequests,
 } from '../lib/projectReopen';
 import { AppLink } from './AppLink';
+import { AnsweredBy } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -162,7 +163,7 @@ export function ProjectReopenRow({ projectId }: { projectId: string }): JSX.Elem
         <button type="button" className="project-reopen-review" onClick={() => setOpen(true)}>{COPY.review}</button>
       </div>
       <Dialog open={open} title={COPY.reviewTitle} onClose={() => setOpen(false)}>
-        <ProjectReopenCard request={request} />
+        <AnsweredBy decider={request.decider}><ProjectReopenCard request={request} /></AnsweredBy>
       </Dialog>
     </>
   );

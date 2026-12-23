@@ -352,9 +352,50 @@ button.work-access[data-popup-open] {
 .session-scope .orbit-segmented {
   width: 100%;
 }
-.session-private {
+.work-private {
   display: inline-flex;
   flex: none;
   color: var(--text-3);
   font-size: 12px;
+}
+
+/* A team's tasks: a line under the title says who sees it or who is in charge, and that person's mark ends the row. */
+.orbit-tasklist.in-team .task-row,
+.orbit-tasklist.in-team .col-head-row {
+  grid-template-columns: var(--cols) 20px;
+}
+.orbit-tasklist.in-team .row-actions {
+  right: 36px;
+}
+.task-title-cell > .work-line {
+  flex-basis: 100%;
+  line-height: 1.3;
+}
+.work-waits {
+  flex: none;
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tasks-title-row > .mine-team,
+.sched-tools > .mine-team {
+  flex: none;
+}
+.tasks-title-row > .mine-team {
+  margin-left: auto;
+}
+.sched-row-title > :is(.work-private, .work-in-charge) {
+  margin-left: 6px;
+}
+
+/* A card's buttons while it waits for somebody else. */
+.card-not-mine {
+  display: contents;
+}
+.page-title > .account-chip {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.sched-head-title > .account-chip {
+  align-self: center;
 }

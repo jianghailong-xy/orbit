@@ -47,6 +47,11 @@ import {
   rememberTaskFilter,
   matchesTaskFilter,
 } from '../lib/taskFilters';
+import { useMayWork, useTeam } from '../lib/accounts';
+import { useListScope } from '../lib/listScope';
+import { useTeamPeople, waitsOnAnother, type WorkAccess } from '../lib/teamAccount';
+import { PageAccountChip } from '../components/accounts/AccountMark';
+import { InCharge, MineTeam, WorkLine, WorkMark } from '../components/accounts/WorkVisibility';
 import { activeTasksQuery, labelSummaryQuery, sessionQuery, taskCountsQuery } from '../lib/queries';
 import { listPollMs, streamDown } from '../lib/listBudget';
 import type { LabelSummaryRow } from '../lib/taskPages';
@@ -529,6 +534,11 @@ export function TaskListView() {
   const scopeProjectId = isListView || createdIn ? undefined : 'none';
   const createdInSession = useQuery(sessionQuery(createdIn));
   const createdInTitle = createdInSession.data?.title?.trim() || 'this session';
+  // In a team: the reader's own tasks, or what its members shared.
+  const team = useTeam();
+  const mayWork = useMayWork();
+  const [whose, setWhose] = useListScope('tasks');
+  const { nameOf } = useTeamPeople();
 
   // Every view — all tasks, one user list, the unlisted bucket — pages through the same cursor
   // endpoint, which executes the status/title/list filters server-side, so even an owner with
@@ -551,6 +561,7 @@ export function TaskListView() {
         ...(scopeProjectId ? { projectId: scopeProjectId } : {}),
         labels: labels.length ? labels : undefined,
         creatorSessionId: createdIn,
+        ...(whose === 'team' ? { scope: whose } : {}),
       },
     ],
     // A row's pill is `running` / `queued` from the session carrying the task, and page one's
@@ -574,6 +585,7 @@ export function TaskListView() {
           // still asks for `total`, which is the filtered count and does move with the tab and
           // the search box; later pages need neither.
           counts: pageParam ? 'none' : 'total',
+          scope: whose,
         }),
       ),
     initialPageParam: null as string | null,
@@ -604,6 +616,15 @@ export function TaskListView() {
   // just a query whose key says what it depends on.
   const taskCounts = useQuery(taskCountsQuery(scopeListId, labels, createdIn, scopeProjectId));
   const taskPageCounts = taskCounts.data;
+  // Mine's own number is in the tallies above, which count nothing else; the team's is asked for beside them.
+  const sharedCount = useQuery({
+    queryKey: ['tasks', 'shared-count', scopeListId ?? null, scopeProjectId ?? null, labels, createdIn ?? null],
+    meta: { entities: ['task'] },
+    queryFn: () => api<TaskPage>(taskPagePath({
+      limit: 1, listId: scopeListId, projectId: scopeProjectId, labels, creatorSessionId: createdIn, counts: 'total', scope: 'team',
+    })),
+    enabled: !!team,
+  });
   const workspaces = useQuery({
     queryKey: ['workspaces'],
     meta: { entities: ['workspace', 'checkout'] },
@@ -622,7 +643,7 @@ export function TaskListView() {
   // pin every live task in scope over a page that shows one batch.
   const pinStrip = view === 'tasks' && filter === 'ALL' && !createdIn && labels.length === 0;
   const activeTasks = useQuery({
-    ...activeTasksQuery(scopeListId, scopeProjectId),
+    ...activeTasksQuery(scopeListId, scopeProjectId, whose),
     enabled: pinStrip,
   });
   // Ranked by live state here, which is the one place that ranking is honest: the strip is the
@@ -634,7 +655,7 @@ export function TaskListView() {
     const items = activeTasks.data?.items ?? [];
     return [...items].sort((a: any, b: any) => compareTasksBy(a, b, 'status'));
   }, [activeTasks.data, pinStrip]);
-  const labelSummary = useQuery(labelSummaryQuery(scopeListId, scopeProjectId));
+  const labelSummary = useQuery(labelSummaryQuery(scopeListId, scopeProjectId, whose));
   const labelRows = labelSummary.data?.items ?? [];
   const hasLabels = labelRows.length > 0 || labels.length > 0;
 
@@ -702,7 +723,7 @@ export function TaskListView() {
   // tasks the user can no longer see. Deliberately not keyed on the pathname: the panel opening
   // does not change which rows are behind it, and neither a click nor an arrow key — which
   // re-anchors the selection as it moves — may drop a multi-selection the user just built.
-  useEffect(() => setSelection(EMPTY_SELECTION), [scopeListId, filter, createdIn]);
+  useEffect(() => setSelection(EMPTY_SELECTION), [scopeListId, filter, createdIn, whose]);
   // Re-sorting or re-searching keeps the selection — the rows are still there — but voids
   // the anchor: a range is defined by two rows' positions, which just moved under it.
   useEffect(() => setSelection(dropAnchor), [sortField, sortDir, query]);
@@ -876,9 +897,10 @@ export function TaskListView() {
   const showAssigneeCol = !uniformAssignee && !panelOpen;
   const filterOptions = useMemo(() => {
     const seg = (label: string, n: number, danger = false) => (
-      <span className={`seg-opt${danger ? ' seg-opt--danger' : ''}`}>
+      <span className={`seg-opt${danger && whose === 'mine' ? ' seg-opt--danger' : ''}`}>
         {label}
-        <span className="seg-count">{n}</span>
+        {/* The tallies count the reader's own tasks, which are not what Team lists. */}
+        {whose === 'mine' && <span className="seg-count">{n}</span>}
       </span>
     );
     // Ordered as work moves through the system: everything, then what is waiting, then what
@@ -904,7 +926,7 @@ export function TaskListView() {
       opts.push({ value: 'CANCELLED', label: seg('Cancelled', counts.cancelled) });
     }
     return opts;
-  }, [counts, filter]);
+  }, [counts, filter, whose]);
 
   // ── Multi-select / batch-run derived state ──
   // The rows the batch actions operate on. This — not selection.ids — is what the bulk bar
@@ -926,7 +948,7 @@ export function TaskListView() {
   // Check/uncheck one row (it becomes the anchor), or — with Shift — draw the range from
   // the anchor to this row in the current sort order.
   const pickRow = (id: string, shift: boolean) =>
-    setSelection((prev) => (shift ? extendTo(prev, id, rowIds) : toggleOne(prev, id)));
+    mayWork && setSelection((prev) => (shift ? extendTo(prev, id, rowIds) : toggleOne(prev, id)));
   const toggleAll = () => setSelection(allSelected ? EMPTY_SELECTION : selectAll(rowIds));
   const clearSelection = () => setSelection(EMPTY_SELECTION);
 
@@ -1173,6 +1195,10 @@ export function TaskListView() {
     // marker — and neither renders the words "Invalid Date". `scheduledStart` owns that rule;
     // the project page's rows read the same one, so the two cannot drift.
     const starts = scheduledStart(r.runAt);
+    const onAccountHold = !!r.accountHold && !r.hold && !r.running && !r.queued;
+    const access: WorkAccess = r;
+    // One quiet line fits under the title: why it is held comes first, and the lock then stands beside the title.
+    const lineBelow = onAccountHold || !!access.visibility;
     return (
       <div
         className={`task-row clickable${selected ? ' selected' : ''}${
@@ -1199,23 +1225,28 @@ export function TaskListView() {
         >
           <Checkbox
             checked={selectedIds.has(r.id)}
+            disabled={!mayWork}
             onCheckedChange={(_, event) => pickRow(r.id, (event as MouseEvent).shiftKey === true)}
           />
         </div>
         <div className="task-status-cell">
           <TaskStatusPill status={r.status} running={r.running} queued={r.queued} queuedOnHold={r.queuedOnHold} runReason={r.runReason} />
         </div>
-        <div className={`task-title-cell${r.accountHold && !r.hold && !r.running && !r.queued ? ' has-hold' : ''}`}>
+        <div className={`task-title-cell${lineBelow ? ' has-hold' : ''}`}>
           <Tooltip content={r.title} truncatedOnly>
             <span className="task-title">
               {r.title ?? ''}
             </span>
           </Tooltip>
           <WaitingOnYouTaskBadge taskId={r.id} />
+          {r.awaitingOwnerConfirmation && waitsOnAnother(access) && (
+            <span className="work-waits">Waiting on {nameOf(access.responsibleId) ?? 'a former member'}</span>
+          )}
+          {onAccountHold && access.visibility === 'PRIVATE' && <WorkMark work={access} />}
           {/* The sweep holds it for a sign-in (the server's `hold`): Held, why, and Sign in. */}
           {r.hold && !r.running && !r.queued ? <TaskSignInHoldNote hold={r.hold} /> : null}
           {/* No account that could run it can run now (the server's `accountHold`): the provider's words and the next try. */}
-          {r.accountHold && !r.hold && !r.running && !r.queued ? <TaskAccountHoldLine hold={r.accountHold} /> : null}
+          {onAccountHold ? <TaskAccountHoldLine hold={r.accountHold} /> : null}
           {r.blocked ? (
             <Tooltip
               content={r.dependencyState === 'BLOCKED_FAILED' ? 'Prerequisite cancelled — resolve it' : 'Waiting for prerequisites'}
@@ -1259,6 +1290,7 @@ export function TaskListView() {
               </time>
             </Tooltip>
           ) : null}
+          {!onAccountHold && <WorkLine work={access} scope={whose} />}
         </div>
         {showAssigneeCol && (
           <div className="task-creator">
@@ -1277,7 +1309,8 @@ export function TaskListView() {
             )}
           </div>
         )}
-        <div className="row-actions">
+        {team && <InCharge work={access} />}
+        {mayWork && <div className="row-actions">
           {entry.kind === 'OPEN_RUN' ? (
             <Tooltip content={entry.hint}>
               <Button
@@ -1332,7 +1365,7 @@ export function TaskListView() {
               />
             }
           />
-        </div>
+        </div>}
       </div>
     );
   };
@@ -1368,6 +1401,8 @@ export function TaskListView() {
                   }
                 />
               </h1>
+              <PageAccountChip />
+              <MineTeam scope={whose} onChange={setWhose} mine={taskPageCounts?.total} team={sharedCount.data?.total} />
               {isListView && (
                 <Tooltip content="Open the conversation this list is steered from" side="bottom" align="end">
                   <Button
@@ -1394,7 +1429,7 @@ export function TaskListView() {
               />
             )}
 
-            {counts.total > 0 && (
+            {whose === 'mine' && counts.total > 0 && (
               <div className="task-progress">
                 <div className="task-progress-track">
                   <span
@@ -1428,7 +1463,7 @@ export function TaskListView() {
               </div>
             )}
 
-            {scopeProjectId && (counts.inProjects?.tasks ?? 0) > 0 && (
+            {whose === 'mine' && scopeProjectId && (counts.inProjects?.tasks ?? 0) > 0 && (
               <div className="tasks-scope-note">
                 <ProjectOutlined />
                 <span>
@@ -1606,14 +1641,14 @@ export function TaskListView() {
                 }}
               />
             ) : (
-              <div className={`orbit-tasklist${showAssigneeCol ? '' : ' no-assignee'}`}>
+              <div className={`orbit-tasklist${showAssigneeCol ? '' : ' no-assignee'}${team ? ' in-team' : ''}`}>
                 <div className="col-head-row">
                   <div className="col-head task-check">
                     <Checkbox
                       checked={allSelected}
                       indeterminate={someSelected && !allSelected}
                       onCheckedChange={toggleAll}
-                      disabled={rows.length === 0}
+                      disabled={rows.length === 0 || !mayWork}
                     />
                   </div>
                   {sortHead('status', 'Status')}
@@ -1645,6 +1680,8 @@ export function TaskListView() {
                         ? 'No tasks are ready to run.'
                         : filter === 'RUNNING'
                           ? 'No tasks are running.'
+                        : whose === 'team'
+                        ? `Nobody has shared a task in ${team?.name} yet.`
                         : isListView
                         ? 'No tasks in this list yet.'
                         : isUnlisted

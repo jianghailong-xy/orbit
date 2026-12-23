@@ -120,6 +120,11 @@ export const useSeveralAccounts = (): boolean => useAccounts().length > 1;
 
 const RANK: Record<AccountRole, number> = { VIEWER: 0, MEMBER: 1, ADMIN: 2, OWNER: 3 };
 export const roleAtLeast = (role: AccountRole | undefined, least: AccountRole): boolean => !!role && RANK[role] >= RANK[least];
+/** Whether this person may start and change work here: everybody but a team's viewer. */
+export function useMayWork(): boolean {
+  const team = useTeam();
+  return !team || roleAtLeast(team.role, 'MEMBER');
+}
 export const ROLE_LABEL: Record<AccountRole, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
 
 // ── kept on this device ─────────────────────────────────────────────────────────────────────────

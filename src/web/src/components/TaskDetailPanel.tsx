@@ -25,6 +25,9 @@ import {
 import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
+import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import type { WorkAccess } from '../lib/teamAccount';
+import { useMayWork } from '../lib/accounts';
 import { TaskInputs } from './TaskInputs';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -2430,6 +2433,18 @@ export function TaskDetailPanel({
     ENGINE_CLI_NAMES[runEngine],
   ].filter(Boolean).join(' · ');
 
+  // In a team, a task in a project goes by the project, and any other by itself.
+  const work = useMemo<WorkRef | null>(() => {
+    const own = q.data;
+    if (!own) return null;
+    const { visibility, requestedById, responsibleId, handedOverToOwners } = own as WorkAccess;
+    const access = { visibility, requestedById, responsibleId, handedOverToOwners };
+    return own.project
+      ? { ...access, kind: 'project', id: own.project.id, title: own.project.title }
+      : { ...access, kind: 'task', id: own.id, title: own.title };
+  }, [q.data]);
+  const decider = useDeciderOf(work);
+  const mayWork = useMayWork();
   const compactHead = (
     <div className="tdp-compact-head">
       <div className="tdp-compact-bar">
@@ -2655,6 +2670,7 @@ export function TaskDetailPanel({
   );
 
   return (
+    <AnsweredBy decider={decider} work={work}>
     <SidePanel
       ref={attachPanel}
       mode={mode}
@@ -2697,7 +2713,7 @@ export function TaskDetailPanel({
                 {ownerWaiting.review?.state === 'UNDER_REVIEW' ? UNDER_REVIEW : WAITING_FOR_CONFIRMATION}
               </Link>
             ) : confirmHere ? (
-              <Button loading={confirmDone.isPending} onClick={() => confirmDone.mutate()}>
+              <Button loading={confirmDone.isPending} disabled={!answersToMe({ decider })} onClick={() => confirmDone.mutate()}>
                 {OWNER_CONFIRM_ACTION}
               </Button>
             ) : null}
@@ -2712,7 +2728,7 @@ export function TaskDetailPanel({
                   </Button>
                 </Link>
               </Tooltip>
-            ) : stopped ? null : (
+            ) : stopped || !mayWork ? null : (
               <Tooltip content={executeHint}>
                 <span style={{ display: 'inline-flex' }}>
                   <Button
@@ -2756,6 +2772,7 @@ export function TaskDetailPanel({
             )}
             {task?.id && <WaitingOnYouTaskBadge taskId={task.id} />}
             {supersession && <span className="tdp-meta-item muted">· {supersession}</span>}
+            {work && <WorkAccessMenu work={work} includes={work.kind === 'project' ? `This task and its project, “${work.title}”` : undefined} />}
             {task?.assignee && (
               <span className="tdp-meta-item">
                 <Avatar size={18} style={{ background: 'var(--brand-tint-hover)', color: 'var(--brand)', fontSize: 10 }}>
@@ -3192,5 +3209,6 @@ export function TaskDetailPanel({
         returnFocus={moreButton}
       />
     </SidePanel>
+    </AnsweredBy>
   );
 }

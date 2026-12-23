@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { CaretDownOutlined } from '@ant-design/icons';
 import type { Decider } from '@orbit/shared';
 import { api } from '../../api';
 import { roleAtLeast, useCurrentAccount, useSeveralAccounts, useTeam, type Account } from '../../lib/accounts';
+import { WAITING_ON_YOU } from '../../lib/ownerRequests';
 import { isMe, teamRefusal, useTeamPeople, type Visibility, type WorkAccess } from '../../lib/teamAccount';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -44,7 +45,7 @@ const mayShare = (team: Account, work: WorkAccess) =>
  * machine it uses. Said to a person in more than one account, on every card that creates or starts work.
  */
 export function WhereLine(where: {
-  /** Who sees what is created: whoever sees the conversation that creates it. */
+  /** Who sees what is created: whoever sees the conversation that creates it, which is the one around the card. */
   visibility?: Visibility;
   /** It goes into a project, which says who sees it. */
   project?: boolean;
@@ -56,14 +57,17 @@ export function WhereLine(where: {
 
 function Where({ account, visibility, project = false, decider }: { account: Account; visibility?: Visibility; project?: boolean; decider?: Decider }) {
   const { nameOf } = useTeamPeople();
+  const around = useContext(AnswererCtx).work?.visibility;
   const team = account.kind === 'TEAM' ? account : null;
-  const shared = !!team && visibility === 'TEAM';
-  const seen = project && team ? 'Seen by whoever sees the project' : shared ? `Everyone in ${team.name} sees it` : 'Only you see it';
+  const sees = team ? visibility ?? around : 'PRIVATE';
+  const seen = project && team ? 'Seen by whoever sees the project'
+    : sees === 'TEAM' ? `Everyone in ${account.name} sees it`
+      : sees === 'PRIVATE' ? 'Only you see it' : null;
   const answers = !team || !decider || decider.you ? 'you' : decider.admins ? 'an admin' : nameOf(decider.userId) ?? 'nobody yet';
   return (
     <p className="card-where">
       <AccountChip account={account} />
-      <span>{!shared && !project && <Lock />}{[seen, `answers to ${answers}`, `runs on ${team ? `${team.name}'s` : 'your'} runner`].join(' · ')}</span>
+      <span>{sees === 'PRIVATE' && !project && <Lock />}{[seen, `answers to ${answers}`, `runs on ${team ? `${team.name}'s` : 'your'} runner`].filter(Boolean).join(' · ')}</span>
     </p>
   );
 }
@@ -111,6 +115,53 @@ export function AnswersTo({ decider, work, byTurn = false, onHandedOver }: {
       )}
       {handing && work && <HandOverDialog work={work} current={decider.userId} onClose={() => setHanding(false)} onDone={onHandedOver} />}
     </div>
+  );
+}
+
+interface CardAnswerer {
+  /** Absent in a personal account, where every card is this person's. */
+  decider?: Decider | null;
+  work?: WorkRef | null;
+}
+const AnswererCtx = createContext<CardAnswerer>({});
+
+/** Who answers the cards drawn in here. A card with a decider of its own says so in place of the page around it. */
+export function AnsweredBy({ decider, work, children }: CardAnswerer & { children: ReactNode }) {
+  const around = useContext(AnswererCtx).work;
+  const value = useMemo(() => ({ decider, work: work ?? around }), [decider, work, around]);
+  return <AnswererCtx.Provider value={value}>{children}</AnswererCtx.Provider>;
+}
+
+/** The person in charge of a piece of work decides what is asked about it: an owner, when its person has left. */
+export function useDeciderOf(work: WorkAccess | null | undefined): Decider | undefined {
+  const team = useTeam();
+  if (!team || !work?.visibility) return undefined;
+  const { responsibleId, handedOverToOwners } = work;
+  return handedOverToOwners
+    ? { userId: null, admins: false, you: team.role === 'OWNER' }
+    : { userId: responsibleId ?? null, admins: false, you: isMe(responsibleId) };
+}
+
+/** Whether the card being drawn waits for somebody else. */
+export const useAnswersToAnother = (): boolean => !answersToMe(useContext(AnswererCtx));
+
+/** What a card says it waits on: the reader, unless it answers to somebody else. */
+export function useWaitingOn(): string {
+  const { decider } = useContext(AnswererCtx);
+  const { nameOf } = useTeamPeople();
+  if (!decider || decider.you) return WAITING_ON_YOU;
+  return `Waiting on ${decider.admins ? 'an admin' : nameOf(decider.userId) ?? 'nobody yet'}`;
+}
+
+/** A card's buttons: the reader's to press, or off under whose answer the card waits for. */
+export function CardAnswer({ children }: { children: ReactNode }) {
+  const { decider, work } = useContext(AnswererCtx);
+  if (!decider || decider.you) return <>{children}</>;
+  return (
+    <>
+      <AnswersTo decider={decider} work={work} />
+      <fieldset disabled className="card-not-mine">{children}</fieldset>
+    </>
   );
 }
 

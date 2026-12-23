@@ -891,10 +891,10 @@ import {
 import { useProjectIntegration } from '../lib/pollOwner';
 import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
 import { useListScope, type ListScope } from '../lib/listScope';
-import { isMe, useTeamPeople, waitsOnAnother, type Visibility } from '../lib/teamAccount';
+import { useTeamPeople, waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
-import { answersToMe, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
-import { AudiencePill, InCharge, Lock, MineTeam, useNewWorkVisibility } from './accounts/WorkVisibility';
+import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import { AudiencePill, MineTeam, useNewWorkVisibility, WorkMark } from './accounts/WorkVisibility';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
 // and tests that import them from here still can.
@@ -1922,12 +1922,7 @@ export function SessionTitleRow({
           <span className="session-merge-badge">⚠</span>
         </Tooltip>
       )}
-      {s.visibility === 'PRIVATE' && (
-        <Tooltip content="Only you" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="session-private" aria-label="Only you"><Lock /></span>
-        </Tooltip>
-      )}
-      {s.visibility === 'TEAM' && !isMe(s.responsibleId) && <InCharge work={s} size={16} />}
+      <WorkMark work={s} />
       <SessionRowIcons icons={icons} />
       <SessionCreatedTasksIcon active={s.createdTasksActive} />
       {/* The list row's `shared` (docs/share-links-design.md §8). The tip is hover only: on a touch screen
@@ -7118,6 +7113,7 @@ export function WorkspaceView({
     if (s.taskId) return { ...access, kind: 'task', id: s.taskId, title: s.taskTitle ?? s.title ?? '' };
     return { ...access, kind: 'session', id: s.id, title: s.title ?? '' };
   }, [selectedSession]);
+  const sessionDecider = useDeciderOf(sessionWork);
   const answerableKey = [...answerableApprovalIds].join(',');
   const subagentWaiting = useMemo(() => {
     const waiting = new Map<string, string>();
@@ -14016,6 +14012,7 @@ export function WorkspaceView({
   ) : null;
 
   return (
+    <AnsweredBy decider={sessionDecider} work={sessionWork}>
     <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnExpanded ? ' html-expanded' : ''}`}>
       <div className="workspace-main panel">
       {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
@@ -15870,6 +15867,7 @@ export function WorkspaceView({
       )}
       {confirmation}
     </div>
+    </AnsweredBy>
   );
 }
 

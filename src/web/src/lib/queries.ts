@@ -88,7 +88,7 @@ import {
   type TaskCounts,
 } from './taskPages';
 import { integrationInFlight, pollWhileInFlight, streamPoll, streamStaleTime } from './listBudget';
-import type { ListScope } from './listScope';
+import { teamKey, type ListScope } from './listScope';
 import { readOpenList, type OpenListAnswer } from './openListDelta';
 import { shareListingData, type SessionListingPage } from './sessionListingData';
 import type { SessionReach, SessionReachDeclaration, TaskReachDeclaration } from './sessionReach';
@@ -389,9 +389,6 @@ const LEGACY_SESSION_VIEW: Record<SessionLifecycleView, 'active' | 'archived' | 
   completed: 'archived',
   trash: 'deleted',
 };
-
-/** A team's Team list beside its Mine list, whose key and address are what they are in an account with one person. */
-export const teamKey = (scope: ListScope): ['team'] | [] => (scope === 'team' ? ['team'] : []);
 
 async function fetchSessions(
   runnerId: string | null,
@@ -813,12 +810,12 @@ export const worktreeFileQuery = (sessionId: string, path: string) =>
  * loop this endpoint exists to remove. Polled on the same cadence as an idle task list; the
  * numbers move when runs settle, not continuously.
  */
-export const labelSummaryQuery = (listId?: string, projectId?: string) =>
+export const labelSummaryQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
     // The project scope enters the key only when there is one, so every other scope keeps its key.
-    queryKey: ['task-labels', listId ?? null, ...(projectId ? [{ projectId }] : [])] as const,
+    queryKey: ['task-labels', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     meta: { entities: ['task'] },
-    queryFn: () => api<LabelSummary>(labelSummaryPath(listId, projectId)),
+    queryFn: () => api<LabelSummary>(labelSummaryPath(listId, projectId, scope)),
     staleTime: 10_000,
   });
 
@@ -828,14 +825,14 @@ export const labelSummaryQuery = (listId?: string, projectId?: string) =>
  * Polled faster than the list it sits above: this is the part of the page that is supposed to be
  * moving, and it is bounded, so the refresh costs a small query rather than a page of rows.
  */
-export const activeTasksQuery = (listId?: string, projectId?: string) =>
+export const activeTasksQuery = (listId?: string, projectId?: string, scope: ListScope = 'mine') =>
   queryOptions({
-    queryKey: ['tasks', 'active', listId ?? null, ...(projectId ? [{ projectId }] : [])] as const,
+    queryKey: ['tasks', 'active', listId ?? null, ...(projectId ? [{ projectId }] : []), ...teamKey(scope)] as const,
     // Every row here is on the strip BECAUSE a session is running or queued on it, and a run
     // starting or ending writes no task row — only `session.*`. `task` alone would leave the strip
     // showing work that has already finished. A task run's events read it, no other session's (lib/sessionReach).
     meta: { entities: ['task', 'session'], sessionReach: { taskRuns: projectId ?? null } satisfies SessionReach },
-    queryFn: () => api<ActiveTasks>(activeTasksPath(listId, projectId)),
+    queryFn: () => api<ActiveTasks>(activeTasksPath(listId, projectId, scope)),
     // `task.*` events refresh it; this is the safety read (listBudget).
     refetchInterval: streamPoll(5_000),
   });
@@ -910,16 +907,16 @@ export const sessionCreatedTasksQuery = (sessionId: string) =>
  * client-side would mean fetching every project in order to hide most of them. Running and Ready
  * are task-rollup views of the one OPEN response, while terminal history remains server-scoped.
  */
-export function projectsPath(filter: ProjectFilter): string {
-  return `/projects?status=${filter}`;
+export function projectsPath(filter: ProjectFilter, scope: ListScope = 'mine'): string {
+  return `/projects?status=${filter}${scope === 'team' ? '&scope=team' : ''}`;
 }
 
 /** The cache entry `projectsPath(filter)` fills. The filter is PART OF THE KEY because it is part
  *  of the request: two filters are two different answers, and sharing one entry between them would
  *  show the previous filter's rows under the new filter's name. `['projects']` stays the prefix,
  *  so one invalidation after a write still refreshes every filter's entry. */
-export function projectsQueryKey(filter: ProjectFilter): [string, ProjectFilter] {
-  return ['projects', filter];
+export function projectsQueryKey(filter: ProjectFilter, scope: ListScope = 'mine'): [string, ProjectFilter, 'team'?] {
+  return ['projects', filter, ...teamKey(scope)];
 }
 
 /**
@@ -956,22 +953,22 @@ export const openProjectsQuery = () =>
  * changed (`owner_requests.changed`, docs/realtime-control-plane-stream.md §4.9) and on the safety read; a press
  * re-reads it at once.
  */
-export const ownerRequestsQuery = (filter: OwnerRequestListFilter) =>
+export const ownerRequestsQuery = (filter: OwnerRequestListFilter, scope: ListScope = 'mine') =>
   filter === 'open'
     ? queryOptions({
-        queryKey: ['owner-requests', filter] as readonly ['owner-requests', OwnerRequestListFilter],
+        queryKey: ['owner-requests', filter, ...teamKey(scope)] as readonly ['owner-requests', OwnerRequestListFilter, 'team'?],
         // `ownerRequest` is named only by `owner_requests.changed`: filing, answering or expiring a request used to be
         // read off any session event, and 96% of those reads answered 304 (2026-11-21).
         meta: { entities: ['ownerRequest'] },
-        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}`),
+        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}${scope === 'team' ? '&scope=team' : ''}`),
         refetchInterval: streamPoll(20_000),
       })
     : queryOptions({
-        queryKey: ['owner-requests', filter] as readonly ['owner-requests', OwnerRequestListFilter],
+        queryKey: ['owner-requests', filter, ...teamKey(scope)] as readonly ['owner-requests', OwnerRequestListFilter, 'team'?],
         // The other states are the whole history (`all` was 52 kB on 2026-11-20): no event reads them; a request
         // arriving in or leaving the open list does (useControlPlane, followOpenRequests).
         meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
-        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}`),
+        queryFn: () => api<{ requests: OwnerRequest[] }>(`/owner-requests?state=${filter}${scope === 'team' ? '&scope=team' : ''}`),
         refetchInterval: streamPoll(20_000),
       });
 

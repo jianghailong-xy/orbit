@@ -1,6 +1,7 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { PageAccountChip } from './accounts/AccountMark';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Segmented } from './ui/Segmented';
@@ -52,6 +53,7 @@ export function ProjectsToolbar({
   runningCount,
   readyCount,
   onNewProject,
+  whose,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -61,7 +63,10 @@ export function ProjectsToolbar({
   onOpenViewChange: (value: OpenProjectView) => void;
   runningCount?: number;
   readyCount?: number;
-  onNewProject: () => void;
+  /** Absent for a person who may not start one here: a team's viewer. */
+  onNewProject?: () => void;
+  /** Mine | Team, in a team. */
+  whose?: ReactNode;
 }) {
   const phone = useMediaQuery(PROJECTS_PHONE_QUERY);
   const scopeHeadingId = useId();
@@ -75,8 +80,9 @@ export function ProjectsToolbar({
   return (
     <>
       <div className="projects-title-row">
-        <h1 className="page-title">Projects</h1>
+        <h1 className="page-title">Projects <PageAccountChip /></h1>
         <div className="projects-title-actions">
+          {whose}
           <Button
             variant="text"
             className="projects-scope-action"
@@ -85,7 +91,7 @@ export function ProjectsToolbar({
             {open ? 'History' : 'Open projects'}
           </Button>
           {/* The label goes on a phone, the accessible name does not. */}
-          <Button
+          {onNewProject && <Button
             className="projects-new-button"
             variant="primary"
             icon={<PlusOutlined />}
@@ -93,7 +99,7 @@ export function ProjectsToolbar({
             aria-label={phone ? 'New project' : undefined}
           >
             {phone ? null : 'New project'}
-          </Button>
+          </Button>}
         </div>
       </div>
 

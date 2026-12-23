@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnsweredBy, CardAnswer, WhereLine } from './accounts/WorkInCharge';
 import { useNavigate } from 'react-router-dom';
 import {
   SCHEDULE_COPY,
@@ -176,11 +177,16 @@ function CostsText({ runsPerWeek }: { runsPerWeek: number }): JSX.Element {
  * The create card (board 2/2 ①, and the draft's inspector in 1/2 ④): the read-back, When, Runs in, May, Costs and
  * Today, then Not now and Create. `layout: 'panel'` puts the first run under the rule, as the inspector does.
  */
-export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversation }: {
+interface ScheduleCreateCardProps {
   card: ScheduleCreateCard;
   layout?: 'chat' | 'panel';
   onOpenConversation?: () => void;
-}): JSX.Element {
+}
+export function ScheduleCreateCardView(props: ScheduleCreateCardProps): JSX.Element {
+  return <AnsweredBy decider={props.card.decider}><CreateCard {...props} /></AnsweredBy>;
+}
+
+function CreateCard({ card, layout = 'chat', onOpenConversation }: ScheduleCreateCardProps): JSX.Element {
   const decide = useCardDecision(card);
   const now = new Date();
   const when = scheduleCreateWhen(card, now, viewerTimezone());
@@ -232,19 +238,20 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
       </dl>
       <div className="sched-card-note">{card.notice || scheduleCreateNotice(null)}</div>
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
+      {pending ? <WhereLine decider={card.decider} /> : null}
       {pending || onOpenConversation ? (
         <div className="sched-card-foot">
           {onOpenConversation ? (
             <button type="button" className="sched-link" onClick={onOpenConversation}>{C.actions.openConversation}</button>
           ) : null}
           {pending && !isStale(decide.error) ? (
-            <>
+            <CardAnswer>
               <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{C.actions.notNow}</Button>
               <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
                 {C.actions.create}
                 {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
               </Button>
-            </>
+            </CardAnswer>
           ) : null}
         </div>
       ) : null}
@@ -271,6 +278,10 @@ function SideText({ lead, detail, text, bold }: { lead: string; detail: string; 
  * Keep … declines.
  */
 export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
+  return <AnsweredBy decider={card.decider}><EnvelopeCard card={card} /></AnsweredBy>;
+}
+
+function EnvelopeCard({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
   const decide = useCardDecision(card);
   const detail = useQuery({ ...scheduleDetailQuery(card.scheduleId ?? ''), enabled: Boolean(card.scheduleId) });
   const schedule = detail.data?.schedule;
@@ -326,6 +337,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
       {pending && !isStale(decide.error) ? (
         <div className="sched-card-foot">
+          <CardAnswer>
           <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
             {scheduleKeepLabel(widens, now, nowName)}
           </Button>
@@ -333,6 +345,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
             {C.actions.allow}
             {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </Button>
+          </CardAnswer>
         </div>
       ) : null}
     </section>

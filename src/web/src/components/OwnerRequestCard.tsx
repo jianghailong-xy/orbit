@@ -55,6 +55,8 @@ import {
   wikiCreateCardFacts,
 } from '../lib/wikiStart';
 import { ago, linkId, sameResourceId } from '../lib/watches';
+import { useTeam } from '../lib/accounts';
+import { AnsweredBy, answersToMe, useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { NOTE_PROMPT, OWN_ANSWER_PROMPT, YOUR_ANSWER, QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
@@ -594,13 +596,18 @@ function RemindLater({ request, now }: { request: OwnerRequest; now: number }): 
 type ChatAbout = (request: OwnerRequest) => void;
 
 /** A pending request, whole. */
-export function OwnerRequestCard(props: {
+interface OwnerRequestCardProps {
   request: OwnerRequest;
   now?: number;
   onChat?: ChatAbout;
   /** The conversation drawing the card, so a PROJECT_REOPEN names its askers only outside the asking session. */
   viewedFromSessionId?: string | null;
-}): JSX.Element {
+}
+export function OwnerRequestCard(props: OwnerRequestCardProps): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><RequestCard {...props} /></AnsweredBy>;
+}
+
+function RequestCard(props: OwnerRequestCardProps): JSX.Element {
   // A scheduled task's items (failed, held, a run's approval, a run's wider envelope) are answered through the door of
   // what they point at, so they draw their own body in the same frame.
   // A proposed change to the owner's Settings is drawn as a confirmation card (docs/settings-from-conversation-design.md
@@ -636,6 +643,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 }): JSX.Element {
   const qc = useQueryClient();
   const door = useSecretDoor(given);
+  const waitingOn = useWaitingOn();
   const translated = useOwnerCardTranslation(door.current.translation);
   const request = shownRequest(door.current, translated.shown);
   const [draft, setDraft] = useState<SecretDraft>(() => emptyDraft(request.secretSpec));
@@ -717,7 +725,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">
           {`Asked ${ago(request.createdAt, now)}`}{expiry ? ` · ${expiry}` : ''}
         </span>
@@ -1157,10 +1165,13 @@ export function useSessionOwnerRequestInserts(
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
   const all = useQuery({ ...ownerRequestsQuery('all'), enabled: Boolean(sessionId) });
+  // In a shared conversation the cards of whoever is in charge of it are drawn too, with their buttons off.
+  const team = useTeam();
+  const theirs = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: Boolean(sessionId) && !!team });
   return useMemo(() => {
     if (!sessionId) return [];
     const byId = new Map<string, OwnerRequest>();
-    for (const request of [...(all.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
+    for (const request of [...(all.data?.requests ?? []), ...(theirs.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
       if (sameResourceId(request.askedBySessionId, sessionId)) byId.set(request.id, request);
     }
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
@@ -1176,7 +1187,7 @@ export function useSessionOwnerRequestInserts(
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, events, open.data, all.data, onChat]);
+  }, [sessionId, events, open.data, all.data, theirs.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1201,6 +1212,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
     return (open.data?.requests ?? [])
       .filter((request) => sameResourceId(request.askedBySessionId, sessionId)
         && request.state === 'PENDING'
+        && answersToMe(request)
         && !((snoozes[request.id] ?? 0) > now)
         && Number.isFinite(Date.parse(request.createdAt)))
       .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))
@@ -1216,7 +1228,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
 export function WaitingOnYouTaskBadge({ taskId }: { taskId: string }): JSX.Element | null {
   const held = useQuery({
     ...ownerRequestsQuery('open'),
-    select: (data) => isTaskHeld(data.requests, taskId),
+    select: (data) => isTaskHeld(data.requests.filter(answersToMe), taskId),
   });
   return held.data ? <span className="owner-request-task-badge">{WAITING_ON_YOU}</span> : null;
 }

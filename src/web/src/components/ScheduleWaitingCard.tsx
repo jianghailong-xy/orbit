@@ -16,11 +16,12 @@ import {
   type ScheduleWaitingKind,
 } from '@orbit/shared';
 import { api, type ApprovalInfo, type PermissionRule } from '../api';
-import { WAITING_ON_YOU, type OwnerRequest } from '../lib/ownerRequests';
+import { type OwnerRequest } from '../lib/ownerRequests';
 import { scheduleDetailQuery, scheduleRequestQuery, scheduleRunSessionPath, schedulePath, viewerTimezone } from '../lib/schedules';
 import type { SessionReach } from '../lib/sessionReach';
 import { ago, sameResourceId } from '../lib/watches';
 import { rememberRulesFor } from './ApprovalPanel';
+import { useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
 import './OwnerRequest.css';
@@ -64,6 +65,7 @@ interface Drawn {
  */
 export function ScheduleWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const qc = useQueryClient();
+  const waitingOn = useWaitingOn();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const scheduleId = request.scheduleId ?? '';
@@ -228,7 +230,7 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">{ago(request.createdAt, now)}</span>
       </header>
       <div className="owner-request-body">

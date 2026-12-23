@@ -269,7 +269,7 @@ describe('ProjectsPage', () => {
       // `?status=` spelling is decided, asserted directly by its own unit tests below. What this
       // line still fixes is that the page reads the projects collection exactly once and passes
       // it nothing but the filter.
-      "projectsPath(filter)",
+      "projectsPath(filter, whose)",
       // The one press on the detail page that destroys something, and the only write in this file
       // with no body at all: the id in the path IS the whole request. Held as literally as the
       // reads, because a method that drifted to POST or a path that grew a segment would be a
