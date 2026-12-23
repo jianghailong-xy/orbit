@@ -385,7 +385,7 @@ var guideTopics = []guideTopic{
 			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
-		Rules: append([]string{
+		Rules: []string{
 			"For Android, build the app and test APKs on the runner or in a Linux sandbox and copy them to the runner. Create with kind android and profile api36-phone or api36-tablet. When RUNNING, start orbit sandbox adb ID with bg_run on the runner. Use the printed serial with adb -s SERIAL install -r -t APP.apk, reverse tcp:8080 tcp:8080, shell am instrument -w PACKAGE/RUNNER, or exec-out screencap -p. Capture a PNG with orbit sandbox screenshot ID --out PATH. orbit sandbox reset ID restores the clean device. Reconnect and reinstall after reset. Stopping Android discards the device.",
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
@@ -396,7 +396,8 @@ var guideTopics = []guideTopic{
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at [Sandboxes](orbit-settings:sandboxesEnabled): say so and do not retry. settings_propose can ask to turn them off, never on.",
 			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
 			sandboxLimitsAdvice,
-		}, worktreeMountGuide...),
+			mountAvailability + " Mounts expose the session's worktree at `/mnt/worktree` (read-only or read-write); keep bulk writes, caches and binaries in `/work`, `$HOME`, `$TMPDIR` or `mountLocal` directories. See `sandbox_mount` for the full mount contract.",
+		},
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
 		Related: []string{"finish-task"},
 	},
