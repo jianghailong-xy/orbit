@@ -20,8 +20,10 @@ import { PublicIdPipe } from '../common/public-id';
 import { ID_HEADERS } from '../common/public-id-headers';
 import { PublicSurfaceGuard } from '../shared/public-surface.guard';
 import type { AccountMemberships } from './account-memberships';
+import { ADMINS, ANY_MEMBER, IN_CHARGE, IN_CHARGE_UNNAMED } from './decision-cases';
 import { ACCOUNT_NOT_FOUND, JwtAuthGuard } from './jwt-auth.guard';
 import { OWNER_ACTOR_READS } from './owner-actor-reads.decorator';
+import { OWNER_INTERACTIVE_ROUTES } from './pat-owner-channel-routes';
 import { patDeclaration } from './pat-scope.decorator';
 import { PAT_PREFIX, PAT_SCOPES, type PatService } from './pat.service';
 import {
@@ -518,6 +520,16 @@ test("JwtAuthGuard admits each role to exactly the routes it reaches in a team, 
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+test('every route that answers what was put to a person says who may in a team, and the guard asks for an ADMIN where the admins do', async (t) => {
+  const needed = await neededRoles();
+  const named = [...Object.keys(IN_CHARGE), ...[...IN_CHARGE_UNNAMED, ...ANY_MEMBER].flatMap(({ routes }) => routes), ...ADMINS];
+  assert.deepEqual(OWNER_INTERACTIVE_ROUTES.filter((route) => !named.includes(route)), [], 'no line: name it in decision-cases.ts under who answers there');
+  assert.deepEqual(named.filter((route, at) => !needed.has(route) || named.indexOf(route) !== at), [], 'not a route behind JwtAuthGuard, or listed twice');
+  assert.deepEqual(named.filter((route) => (needed.get(route) === 'ADMIN') !== ADMINS.includes(route)), [], 'the guard asks for another role');
+  assert.deepEqual([...IN_CHARGE_UNNAMED, ...ANY_MEMBER].filter(({ why }) => why.length < 20), []);
+  t.diagnostic(`${Object.keys(IN_CHARGE).length} doors are answered by the person in charge, by name, ${ADMINS.length} by an admin`);
 });
 
 test("every stream behind JwtAuthGuard that reads an account is held to end with its reader's membership", async () => {
