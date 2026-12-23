@@ -64,6 +64,11 @@ export interface CreateSessionDto {
   agentId?: string;
   /** Optional parent work item this session runs under. */
   taskId?: string;
+  /** In a team, who sees the session from its first moment: `PRIVATE` (its person only) or `TEAM`. Omitted, the
+   *  person's own default there (`PATCH /account/members/:userId/visibility-default`). Read for a person's own send,
+   *  not an agent's, and not with `taskId`: a session of a task is seen by whoever sees the task. Means nothing in a
+   *  personal account; any other value is a 400. */
+  visibility?: 'PRIVATE' | 'TEAM';
 
   /** The engine the session runs on for good — the CLI on the runner: `claude` (Claude Code), `codex`,
    *  `kimi`, `antigravity`, `opencode` or `dsh` (DeepSeek Harness). Resolved with `provider`

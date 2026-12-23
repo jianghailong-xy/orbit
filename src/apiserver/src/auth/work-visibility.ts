@@ -55,6 +55,16 @@ export function listViewerOf(user: Pick<AuthUser, 'ownerId' | 'actorId' | 'role'
 /** The member who reads, whichever list it is: the Team list is read as nobody in particular. */
 export const readerOf = (viewer: WorkViewer): string => (viewer.listMine ?? viewer).people[0];
 
+/**
+ * What a person chose as they started a piece of work (the composer's own words, "Only me" or the team). Read in a team
+ * only: in a person's own account there is nobody to choose between, and a client that sends one there means nothing by it.
+ */
+export function chosenVisibility(visibility: unknown, ownerId: string, actorId: string): WorkVisibility | undefined {
+  if (visibility === undefined || visibility === null) return undefined;
+  if (visibility !== 'PRIVATE' && visibility !== 'TEAM') throw new BadRequestException('visibility must be PRIVATE or TEAM');
+  return ownerId === actorId ? undefined : visibility;
+}
+
 export async function newWorkVisibility(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   ownerId: string,

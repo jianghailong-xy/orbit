@@ -155,6 +155,7 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   device_token: 'login_session_id is a sign-in of the person, not a session of the account',
   account_health: "the state of one of the team's accounts with a provider (§7.3); the sessions are where it last failed",
   workspace_permission_rule: "a rule of a team workspace; the approval is the card it was saved from",
+  agy_hook_trust: "a trust of a runner's hook files, owned by the account; the approval is the card it was saved from",
   help_ask_conversation: 'a question a person put to the help center; the task is the one it was handed to an administrator as',
   main_checkout_request: "an update of a team workspace's main checkout; the session is who asked",
   // §7.3: Files, the wiki and task lists belong to the team and have no private part. The session is who wrote it.

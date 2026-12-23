@@ -1387,7 +1387,8 @@ export class SessionsService {
        * session that names nobody is refused by the database.
        */
       requestedById?: string;
-      /** Who may see it (docs/team-design.md §7.1). PRIVATE unless Orbit opens it for the whole team. Never a caller's word. */
+      /** Who may see it (docs/team-design.md §7.1): TEAM where Orbit opens it for the whole team, or what its person chose as
+       *  they started it. Absent, their default (auth/work-visibility.ts newWorkVisibility). Never an agent's word. */
       visibility?: WorkVisibility;
       source?: string;
       batch?: { id: string; maxConcurrent: number };
