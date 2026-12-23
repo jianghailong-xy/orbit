@@ -146,7 +146,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     w.mac.consoleLocked = true;
     await w.macReadiness.refresh();
     assert.equal((await refusal(w.create({ accountId: other })))[1], 'MACOS_OWNER_ONLY');
-    assert.deepEqual(await refusal(w.create()), [503, 'MACOS_HOST_UNAVAILABLE', 'No Mac is available for macOS sandboxes: the console of the Mac mac-1 is locked. Unlock it.']);
+    assert.deepEqual(await refusal(w.create()), [503, 'MACOS_HOST_UNAVAILABLE', 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.']);
 
     const off = await environment({ proven: false, section: () => ({ enabled: false }) });
     assert.deepEqual(await refusal(off.create()), [403, 'MACOS_SANDBOX_DISABLED', 'macOS sandboxes are turned off on this deployment.']);

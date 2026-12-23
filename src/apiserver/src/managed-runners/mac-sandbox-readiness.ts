@@ -27,6 +27,9 @@ export type MacosRefusal = { code: 'MACOS_SANDBOX_DISABLED' | 'MACOS_PROFILE_INV
 
 export const MACOS_DISABLED: MacosRefusal = { code: 'MACOS_SANDBOX_DISABLED', message: 'macOS sandboxes are turned off on this deployment.' };
 
+/** Every Mac is locked: the owner's words (docs/mocks/macos-sandbox, Q1), as a Mac's own channel says it (vm-init macvm/host.go). */
+export const MACOS_LOCKED = 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.';
+
 /** The guest's clock may be this far from this server's (§4). */
 const MAX_SKEW_MS = 2_000;
 /** A canary that failed is run again no sooner than this. */
@@ -39,6 +42,8 @@ const DELETE_TIMEOUT_MS = 120_000;
 class MacState {
   /** Why it cannot be used, or null. */
   unusable: string | null = 'it has not been checked since this server started';
+  /** Its console was locked at the last check. */
+  locked = false;
   /** Why it is not proven, or null. */
   unproven: string | null = 'the canary has not run since this server started';
   /** No canary has ended and no breach was seen: nothing says that it is not confined. */
@@ -77,6 +82,7 @@ export class MacReadiness {
     if (!config?.enabled) return config?.error ? { code: 'MACOS_PROFILE_INVALID', message: `macOS sandboxes are misconfigured: ${config.error}.` } : MACOS_DISABLED;
     const usable = [...this.macs.values()].filter((mac) => mac.unusable === null);
     if (usable.length === 0) {
+      if ([...this.macs.values()].every((mac) => mac.locked)) return { code: 'MACOS_HOST_UNAVAILABLE', message: MACOS_LOCKED };
       return { code: 'MACOS_HOST_UNAVAILABLE', message: `No Mac is available for macOS sandboxes: ${[...this.macs.values()].map((mac) => mac.unusable).join('; ')}.` };
     }
     if ((await this.proven()).length > 0 || usable.some((mac) => mac.untested && mac.waiting)) return null;
@@ -139,8 +145,11 @@ export class MacReadiness {
 
   private async check(name: string, mac: MacState): Promise<void> {
     let why: string | null;
+    let locked = false;
     try {
-      why = this.hosts.unusable(name, await this.hosts.channel(name).info(), MACOS_DEFAULT_PROFILE);
+      const info = await this.hosts.channel(name).info();
+      why = this.hosts.unusable(name, info, MACOS_DEFAULT_PROFILE);
+      locked = info.instanceId === name && info.consoleLocked === true;
     } catch (error) {
       why = (error as Error).message;
     }
@@ -149,6 +158,7 @@ export class MacReadiness {
       else this.log.warn(`sandbox readiness: MACOS_HOST_UNAVAILABLE: ${why}`);
     }
     mac.unusable = why;
+    mac.locked = locked;
   }
 
   private canary(name: string, mac: MacState): Promise<void> {
