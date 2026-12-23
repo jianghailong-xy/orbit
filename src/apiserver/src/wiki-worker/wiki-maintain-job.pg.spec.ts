@@ -2497,6 +2497,8 @@ test('a proposal naming a new design document\'s sections as its prompt lists th
       },
     },
   });
+  // Automatic: the run takes its own proposal, and its report says which version that made.
+  await h.prisma.$executeRaw`UPDATE "wiki_space" SET "settings" = "settings" || '{"reviewMode":"automatic"}'::jsonb WHERE "id" = ${fx.spaceId}::uuid`;
   const prompts: string[] = [];
   h.model.answer = (hit) => {
     if (!hit.prompt.includes("# Task: the maintenance run's proposed change to the plan")) return writerAnswer(hit.prompt);
@@ -2511,7 +2513,7 @@ test('a proposal naming a new design document\'s sections as its prompt lists th
 
   const run = await runRow(h, fx.runId);
   assert.equal(run.outcome, 'succeeded', run.error ?? '');
-  const docs = (run.report as { docs: { unplaced: unknown; proposal: Record<string, unknown> | null } }).docs;
+  const docs = (run.report as { docs: { unplaced: unknown; proposal: Record<string, unknown> | null; planConfirmed?: number[] } }).docs;
   assert.deepEqual(docs.unplaced, { designDocs: 1, entries: 0 }, 'the document is new on origin/main, and no section cites it');
   // The model was shown the document's sections with their `##`, and named two of them that way.
   assert.match(prompts[0] ?? '', /Sections: [^\n]*## 4\. wiki 怎么跟上; [^\n]*## 12\. 现在的缺口一起补（owner 10-09）; /u);
@@ -2523,6 +2525,7 @@ test('a proposal naming a new design document\'s sections as its prompt lists th
   const stored = await h.prisma.wikiPlanProposal.findMany({ where: { ownerId: h.ownerId, spaceId: fx.spaceId } });
   assert.equal(stored.length, 1);
   assert.equal(stored[0].authorJobId, fx.jobId);
+  assert.deepEqual([stored[0].status, docs.planConfirmed], ['accepted', [2]]);
   const sections = (stored[0].change as { doc: { sections: Array<{ sources: { docs: unknown } }> } }).doc.sections;
   assert.deepEqual(sections.slice(-2).map((section) => section.sources.docs), [
     [{ path: DOC, section: '## 4. wiki 怎么跟上' }],

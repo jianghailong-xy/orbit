@@ -726,6 +726,12 @@ const APPROVED_WEB_BLOCK = [
 const APPROVED_WEB_ANALYTICS = [
   '        GA_MEASUREMENT_ID: "${GA_MEASUREMENT_ID:-}"',
 ];
+// The public homepage's switch (2026-12-23), which the account owner asked for in place of the orbitd.io host name: web's
+// only environment, off unless the host's .env says true. No service, mount or port is added.
+const APPROVED_WEB_HOMEPAGE = [
+  '    environment:',
+  '      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"',
+];
 // Drive' off-host copy (2026-11-02, the top of this file): the sidecar reads the files directory and cannot write it.
 // Its bucket settings were amended on 2026-11-24 like the apiserver's: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*.
 const PGBACKUP_FILES_MOUNT = '      - ./data/files:/var/lib/orbit/files:ro';
@@ -759,7 +765,7 @@ const APPROVED_POSTGRES_BLOCKS = [
   ],
 ];
 test('nothing beyond the approved configuration was added to pgbackup, apiserver or web', () => {
-  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK] };
+  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK, ...APPROVED_WEB_HOMEPAGE] };
   for (const [name, additions] of Object.entries(approved)) {
     assert.deepEqual(
       directivesNotInBaseline(currentServices.get(name), survivingConfigurationServices.get(name)),
@@ -814,9 +820,10 @@ function withoutApprovedAdditions(source) {
     while (from > 0 && /^\s*#/.test(lines[from - 1])) from -= 1;
     lines = [...lines.slice(0, from), ...lines.slice(last + 1)];
   }
-  for (const block of APPROVED_POSTGRES_BLOCKS) {
+  // Found by their last line: their first, such as `    environment:`, opens other blocks too.
+  for (const block of [...APPROVED_POSTGRES_BLOCKS, APPROVED_WEB_HOMEPAGE]) {
     const last = lines.indexOf(block[block.length - 1]);
-    assert.ok(last > 0, `docker-compose.yml no longer has the approved postgres ${block[block.length - 1].trim()}`);
+    assert.ok(last > 0, `docker-compose.yml no longer has the approved ${block[block.length - 1].trim()}`);
     const first = last - (block.length - 1);
     assert.deepEqual(lines.slice(first, last + 1), block);
     let from = first;

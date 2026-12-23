@@ -129,6 +129,9 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 		d.ask(OpRename, RequestBody{Name: "é", ToName: "CLAUDE.md"}, EACCES)
 	})
 	t.Run("E32", func(t *testing.T) {
+		// This case has its own mount. Run it after the shared daemon's
+		// cases so slow git commands cannot leave that stream idle.
+		t.Parallel()
 		r := t.TempDir()
 		gitIn(t, r, "init", "-q")
 		put(t, r, "config.inc", "[core]\n hooksPath = first\n")
@@ -145,7 +148,8 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 		g.ask(OpCreate, RequestBody{Name: "current-root", Mode: 0644}, EACCES)
 	})
 	t.Run("E33", func(t *testing.T) {
-		put(t, root, "with/.husky/example", "x")
+		d := daemon(t, Config{})
+		put(t, d.s.cfg.Root, "with/.husky/example", "x")
 		d.ask(OpRename, RequestBody{Name: "with", ToName: "new"}, EXDEV)
 	})
 	t.Run("E34", func(t *testing.T) { create("example.lnk", OK) })
