@@ -9,9 +9,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
@@ -27,11 +30,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveChatCopy
+import io.orbitd.android.directory.plainPreview
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.TranscriptImage
 import io.orbitd.android.translation.BilingualEnglish
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The reader's own turn, drawn as iOS draws it (OrbitApp `UserBubbleView`, web `.chat-user-wrap`): on the trailing side behind a
@@ -58,11 +64,33 @@ internal fun userBubbleColor(): Color = if (MaterialTheme.colorScheme.surface.lu
 
 /** The words, and under them the English the agent read when both languages are shown: 12dp corners, 12 by 8 inside. */
 @Composable
-internal fun UserWordsBubble(words: String, english: String?, open: (String) -> Unit) {
+internal fun UserWordsBubble(words: String, english: String?, open: (String) -> Unit, repliedTo: String? = null) {
     Column(Modifier.testTag("user-bubble").clip(RoundedCornerShape(12.dp)).background(userBubbleColor())
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
-        MarkdownText(words, open = open)
+        repliedTo?.let { RepliedToQuote(it) }
+        if (words.isNotBlank()) MarkdownText(words, open = open)
         english?.let { BilingualEnglish(it, open = open) }
+    }
+}
+
+/** The message a Feishu reply was made to (`repliedTo`, sessions/turn-cards.ts), when the turn carries one. */
+internal fun repliedToOf(fields: JsonObject): String? =
+    (fields["repliedTo"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+
+internal const val REPLIED_TO_HEADING = "Replying to"
+
+/** That message, at the top of the reply's bubble (web `RepliedToQuote`): plain text on two lines, and a press shows the rest. */
+@Composable
+private fun RepliedToQuote(text: String) {
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
+    val shown = remember(text) { plainPreview(text).ifEmpty { text } }
+    val rule = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    Column(Modifier.testTag("replied-to").padding(bottom = 7.dp)
+        .clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded }
+        .drawBehind { drawRect(rule, size = Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp)) {
+        Text(REPLIED_TO_HEADING, color = userMetaColor(), style = MaterialTheme.typography.labelSmall)
+        Text(shown, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

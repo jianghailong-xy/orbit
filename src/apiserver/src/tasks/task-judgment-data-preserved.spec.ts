@@ -4105,6 +4105,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
       '2377_session_seed_from_record',
+      // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2378_feishu_quoted_message',
       // 2379 admits WeChat in the OAuth flow provider check. It touches no task rows or triggers.
       '2379_wechat_login_flow'],
 
