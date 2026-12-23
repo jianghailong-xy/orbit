@@ -101,7 +101,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 |---|---|
 | 会话本身（标题、Orbit 里的完整记录、标签、置顶、分享链接） | 跟着走 |
 | 文件夹 | 换成目标 Workspace 里选的文件夹，或不在文件夹里 |
-| Agent 记得的对话 | 跟着走，怎么接见 5.2 的表 |
+| Agent 记得的对话 | 跟着走。三种接法：原样接上、重建 Claude 自己的对话记录、交接给一段新对话；哪个运行时用哪种见 5.2 的表 |
 | 运行环境：目录、runner、系统提示、环境变量、工具和权限规则、默认合并目标 | 下一轮起全部用新 Workspace 的 |
 | 运行时、模型、effort | 不变（Claude 会话还是 Claude；运行时本来就不能中途换，见 `resolveProviderSwitch`） |
 | 已做的代码改动 | 留在原仓库的会话分支上（结束时 runner 会把未提交的改动收成一次提交）。新 Workspace 里从它自己仓库的最新代码新建检出，分支名不变。例外：同一台 runner、两个 Workspace 是同一个仓库时，检出原样接上，代码也是连着的 |
@@ -123,14 +123,44 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 | 会话的运行时 | 同一台 runner 上的其他 Workspace | 其他 runner 上的 Workspace |
 |---|---|---|
-| Claude | 能。对话原样接上：runner 把对话记录从旧目录搬到新目录 | 能。Orbit 用存下来的记录重建：最近约 10 万 token 原样保留，更早的部分是摘要，图片和思考过程不带 |
-| Codex | 能。按 thread 接上，换个工作目录即可 | **不能**。Codex 的对话只存在原机器上 |
-| Kimi、OpenCode | 本期不支持（续接方式没验证过） | 本期不支持 |
+| Claude | 原样接上：runner 把完整的对话记录从旧目录复制到新目录，内容一点不减 | 重建：用 Orbit 的记录重写一份精简的 Claude 对话记录，原来的会话 id 接着用 |
+| Codex | 原样接上：按 thread 接，换个工作目录即可 | 交接：新开一个 thread（旧 thread 在原机器的账号目录里） |
+| PI | 原样接上：会话文件 `session.jsonl` 按会话 id 存放，不随目录变；runner 只把文件头里的 `cwd` 改成新目录 | 交接：新开一个会话文件；目标机器上若留有这个会话以前的文件，先挪到一边，不续它 |
+| Kimi | 交接：新开一段对话 | 交接，同左 |
+| Grok | 交接：新开一段对话。没有交接标记时，对话找不到仍然报错，不会悄悄新开 | 交接，同左 |
+| Antigravity | 交接：新开一段对话 | 交接，同左 |
+| DeepSeek Harness | 交接：新开一个会话，清掉本机账本里的旧会话 id，`orbit-owner.json` 记的目录改成新目录；没有交接标记时，目录或 id 对不上仍报 `DSH_CONFIG_CONFLICT` | 交接，同左 |
+| Cursor CLI | 交接：新开一段对话。没有交接标记时只续自己记着的那段 | 交接，同左 |
+| OpenCode | 交接：新开一段对话 | 交接，同左 |
+
+判断只有一处：`session-move.ts` 的 `moveIsHandoff(runtime, sameRunner)`。Claude 从不交接；Codex 和 PI 只在换 runner 时交接；其余运行时搬到哪里都交接，同一台 runner 也一样。除 Claude、Codex、PI 外，各运行时在同一台 runner 上原样接上还没有验证过，验证通过一个再放开一个。
+
+**Claude 的重建**（`transcript_rebuild.go`）。用户和 agent 的文字一字不减，工具往来大幅精简：
+
+- 工具调用保留名字和精简后的参数：Read、Grep、Glob、Bash 留路径、模式或命令（最多 300 字符）；Edit 留路径和新旧文本（各最多 1500 字符）；Write 留路径和 `[N lines]`；其他工具的参数最多 300 字符。
+- 每个调用都配一条结果。成功的结果只剩一行 `[output not carried over]`；失败的保留报错的前 1500 字符。
+- 图片、思考过程不带。子 agent 自己的文字和工具调用不混进主对话，主对话里只有启动它的那次调用和结果。
+- 精简后整段历史放得进约 10 万 token，就全部带上，不做摘要，存着 Claude 自己的压缩摘要也不用。放不下时，最近的部分保留，更早的部分是摘要：Claude 自己的压缩摘要之后的内容放得下就用它，否则现做一份。
+- 开头（有摘要时在摘要之后）有一段 Orbit 的说明：工作目录变了，之前的改动在原 Workspace 的哪个分支上，文件内容可能已经过时，用之前重新读。
+
+**共用的交接**（`session_handoff.go`）。运行时带不走自己的对话时，在新地方新开一段对话，Orbit 把旧对话的记录放在它收到的第一条消息前面：
+
+- 内容和上面的重建同源，但写成文字：先说明会话从哪个 Workspace 搬来、之前的改动在哪个分支、这是记录而不是指令、文件要重新读；放不下时是早期部分的摘要；然后是对话，用户和 agent 的文字照录，每次工具调用一行，失败的调用多一行报错，成功的输出不带。
+- 大小按模型的上下文窗口算：窗口的五分之二，最多约 10 万 token；不知道窗口时按 128k 算。放不下时摘要最多占四分之一。摘要做不出来或太长，就换成按消息截取的早期记录；单独一轮就超出预算时，丢掉这一轮里最早的消息并写明丢了几条。
+- 只有引擎读到它。各端看到的用户消息还是用户自己写的那几句。
+- 引擎拒收这条消息时，交接留给下一条；接受之后只带这一次。读不到 Orbit 的记录时，这条消息先不带交接照常发出，下一条再试。
+
+**交接标记和能力。** 光是“没有运行时会话 id”分不清新会话和搬来的会话，所以另有标记：
+
+1. 交接式的搬家在同一条 UPDATE 里清空 `session.runtime_session_id`，把 `session.seed_from_record`（迁移 2377）写成 `{workspace, branch}`，即从哪里搬来。标记还没被用掉时又搬一次，标记保持不变：之前的工作还在最初那个地方。同一 Workspace 内换机器写的是 `{machine, branch}`，见 5.8。
+2. 认领会话时把标记作为 `seedFromRecord` 交给 runner。runner 看到它，不管手里有没有旧 id，都新开对话并带上交接。
+3. 引擎收下那条消息后，runner 发系统事件 `session_handoff`（带新对话的 id）。服务端据此清掉标记、存下新 id，以后照常续接。
+4. 会做这件事的 runner 声明 `session-handoff/v1`。交接式的搬家要求目标 runner 同时有 `session-move/v1` 和 `session-handoff/v1`；原样接上和 Claude 的重建只要前者。
 
 目标 Workspace：
 
 - 自己的、没删除、没停用；它的 runner 能跑这个会话的运行时，否则置灰写 `<runner> can't run <Runtime>`。
-- 目标 runner 必须已经升级到支持搬家的版本（5.5），否则置灰写 `Update <runner> to move sessions here`。
+- 目标 runner 必须已经升级到支持搬家的版本（5.5；需要交接时还要支持交接），否则置灰写 `Update <runner> to move sessions here`。
 - runner 离线时可以选（只是改归属，下一条消息会排队等它上线），行上写 `Runner offline`。
 
 ### 5.3 确认框
@@ -138,7 +168,15 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 标题 `Move to <workspace>?`，正文按情况拼，例子：
 
 - `The conversation moves with it. Your next message continues it in <workspace>.`
-- 换 runner 的 Claude 会话加一句：`Earlier parts of the conversation are summarized for the agent.`
+- 再按对话怎么接（`move-targets` 的 `conversation`）说清 agent 记得什么，三端一字不差：
+
+| `conversation` | 什么时候 | 加的一句 |
+|---|---|---|
+| `continues` | 同一台 runner 上的 Claude、Codex、PI | 不加 |
+| `rebuilt` | 换 runner 的 Claude | `The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized.` |
+| `handedOver` | 换 runner 的 Codex、PI；Kimi、Grok、Antigravity、DeepSeek Harness、Cursor CLI、OpenCode 搬到哪里都是 | `The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized.` |
+
+  文案在 web 的 `MOVE_REBUILT` / `MOVE_HANDED_OVER`、OrbitKit 的 `SessionMoveCopy.rebuilt` / `.handedOver`、Android 的 `MoveCopy.REBUILT` / `HANDED_OVER`，Android 的 `MoveCopyParityTest` 核对三端一致。不认识 `handedOver` 的旧客户端不加这一句。
 - 有改动时加一句：`Changes made so far stay on branch <branch> in <old workspace>.`；还有没合并的改动时写成 `3 changed files aren't merged into <target> yet. They stay on branch <branch> in <old workspace>.`
 - 按钮：`Cancel` / `Move`。
 
@@ -154,18 +192,20 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
     - `assigned_runner_id` 改成目标 Workspace 的 runner。派发、续接、web 列表都按这一列找会话，它建好后从来没被改过，这里是第一处；
     - `branch` 保留原名，只在两边的 worktree 设置不同时生成或置空。`sessions.service.ts` 建会话处写着“分支一经确定不再改，因为 runner 可能已经建了检出”，5.5 的“检出认仓库”就是让这条在搬家时依然成立；
     - 清空描述旧检出的列：`base_sha`、`changed_files`、`isolation_status`、`merge_status` 一组、`branch_merged`、`worktree_branch`、`worktree_dirty`、`merge_target(s)`；
-    - 账号槽位按 5.1 处理。
+    - 账号槽位按 5.1 处理；
+    - 交接式的搬家（5.2）：清空 `runtime_session_id`，写 `seed_from_record`。
     - 项目当前的协调会话（`project.coordinator_session_id`）可以搬（2026-11-11，docs/mocks/coordinator-move-workspace）：同一个事务里，会话行写完后再改 `project.coordinator_workspace_id`（project 锁序 40，在 session 之后；0126 的指针守卫此时读到的是新的一对）。`move-targets` 带 `coordinates`（项目 id 和名字）和每个目标的 `startsCoordinator`（对话带不过去时，能不能在那里新开一个 coordinator，走 `POST /projects/:id/coordinator/replace` 带 `workspaceId`）。被换下的旧协调会话就是普通会话，照常能搬，不动项目。
   - 之后：`publishSessionUpdated`；两个 Workspace 都发 `publishWorkspaceChanged`（Workspace 的默认运行时取自它最新的会话，搬家可能改变两边的默认值）；清掉 `RealtimeService` 里这个会话的 owner 缓存（缓存的 `workspaceId` 平时只在会话结束时淘汰）。
   - 新事务登记进 `common/db-write-inventory.ts`。
   - 释放由服务端在 move 里完成（`SessionsService.releaseForMove`）：先把会话、目标 Workspace、文件夹的规则都问一遍，不能搬就直接 409，不动会话；能搬才请求结束、轮询到 `finished_at` 落下（最多 45 秒），再进事务搬。事务里仍按锁住的行重判一遍，中间被新消息唤醒返回 409 `The session is working again. Try again when it’s idle.`。客户端只发一次 move，不再调 `/end`、不轮询。
 - `POST /runner/sessions/worktrees-removable`：会话已搬到别的 runner 时，也算这台 runner 上的旧检出可回收。目前只看会话是否关闭，搬走的会话在原机器上的检出会一直留着。回收时分支保留，只删目录；有未提交改动的检出 runner 本来就不删。
 
-### 5.5 Runner（新能力 `session-move/v1`）
+### 5.5 Runner（能力 `session-move/v1` 和 `session-handoff/v1`）
 
 1. **检出认仓库**：`setupWorktree` 复用 `worktreesDir()/<sessionId>` 下的旧检出之前，先核对它属于这次任务的仓库（`--git-common-dir`）且 HEAD 是这次的分支。不符就先退役旧检出：在它自己的仓库里 `worktree remove`，分支保留；有未提交改动就整个挪到旁边保存。然后新建检出。现在只看“是不是 git 目录”，同一台机器搬到另一个仓库时，agent 会悄悄继续改旧仓库，合并也会失败。
-2. **Claude 对话搬目录**：`ensureClaudeTranscript` 在重建之前加一步：从本会话上次的执行目录（记在 `runs/<id>/meta.json`）的位置，把对话记录原样复制到新目录的位置，并改写 `cwd`（`copyTranscriptForSession` + `copyClaudeConversationDir`）。只认上次的确切目录，不去全盘搜同 id 的文件，和现有注释的立场一致。复制不成再走现有的重建。
-3. 只有声明了这个能力的 runner 才会被列为可搬入的目标。
+2. **Claude 对话搬目录**：`ensureClaudeTranscript` 在重建之前加一步：从本会话上次的执行目录（记在 `runs/<id>/meta.json`）的位置，把对话记录原样复制到新目录的位置，并改写 `cwd`（`copyTranscriptForSession` + `copyClaudeConversationDir`）。只认上次的确切目录，不去全盘搜同 id 的文件，和现有注释的立场一致。复制不成再走重建（5.2）。
+3. **交接**：认领带 `seedFromRecord` 时新开对话、在第一条消息前带上交接、引擎收下后发 `session_handoff`（5.2）。各运行时共用 `session_handoff.go`。
+4. 只有声明了 `session-move/v1` 的 runner 才会被列为可搬入的目标；需要交接的会话还要求 `session-handoff/v1`。
 
 ### 5.6 客户端要跟着改的地方
 
@@ -176,7 +216,8 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 ### 5.7 这一期不做
 
 - Moving code between different workspaces. Switching machines within one workspace is covered by §5.8.
-- Codex 跨 runner、Kimi、OpenCode 的搬家。
+- Kimi、Grok、Antigravity、DeepSeek Harness、Cursor CLI、OpenCode 在同一台 runner 上原样接上（现在用交接）。
+- 换 runner 时重建 PI 自己的会话文件（现在用交接）。
 
 ### 5.8 Switching machines in the same workspace
 
@@ -188,6 +229,14 @@ The conversation keeps its session ID, workspace and branch name. Both machines 
 3. **Reassign.** Only accept `fetched` from the selected target for the same attempt, session, ref and SHA. Recheck the session is still released and unchanged under lock before writing the new machine and runner. Pass `moveSyncRef` and `moveSyncSha` on claim/reclaim until the new checkout is recorded. A matching local receipt allows reuse after remote cleanup and keeps the transferred checkpoint in history. Without that receipt the runner must fetch and verify again. It refuses a failed checkout with `SESSION_MOVE_SYNC_FAILED`.
 
 In a team, one of the two may be a member's own runner (docs/team-design.md §6.1). Not open to the team, it pushes and fetches only for its own person, in a session of theirs. The picker lists it with that reason, and the move is refused with the same words. A runner closed or taken back after the press is not sent the command or the `moveSyncId`.
+
+#### The conversation
+
+A switch changes the runner, so §5.2's rule applies with `moveIsHandoff(runtime, false)`. Claude is rebuilt from Orbit's record under the same session id, without a seed. Every other engine (Codex, PI, Kimi, Grok, Antigravity, DeepSeek Harness, Cursor CLI, OpenCode) is handed over: step 3's UPDATE also clears `runtime_session_id` and sets `seed_from_record`, and the target must advertise `session-handoff/v1` or the switch is refused with `Update <runner> to move sessions here`. A refused or failed switch changes neither column.
+
+The branch comes along, so the seed is `{machine, branch}` rather than `{workspace, branch}`, and both the handoff's note and the rebuild's say the branch is checked out here with the uncommitted changes committed on it, and that files git ignores stayed on the other machine. If the session moves to another workspace before that handoff is taken, the code is left behind after all and the seed becomes that workspace's. A handoff still waiting from a workspace move keeps its seed through a switch.
+
+A session can return to a machine it ran on before. The Claude conversation left there lacks the turns since, so the runner marks each switch in the session's run directory and rebuilds instead of resuming it (`session_machine_move_conversation.go`).
 
 #### Heartbeat fields
 

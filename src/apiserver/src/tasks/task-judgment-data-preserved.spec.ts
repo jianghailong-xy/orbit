@@ -4144,13 +4144,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
       '2376_session_machine_move',
-      // 2377 adds member visibility preferences, a move-request table and a constant-default handover flag on
-      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
-      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
-      '2377_member_work_visibility',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2380_owner_account_help_ask_probe',
+      // 2385 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2385_member_work_visibility',
       // 2390 adds nullable columns naming who decided, on `project` and three tables of a project's decisions, and
       // replaces the CHECK on `task_owner_decision` that held its decider to the account. No `task`, evidence or
       // preserved trigger/function is named, and no row is written.

@@ -867,3 +867,93 @@ func TestDshMissingKeyAsksForADeepSeekKey(t *testing.T) {
 	}
 	t.Fatal("orbit doctor has no DeepSeek Harness entry")
 }
+
+func TestDshSeededWorkspaceMoveUpdatesOwner(t *testing.T) {
+	_, ws1 := dshEnvironmentFixture(t)
+	ws2 := t.TempDir()
+	ws2Canonical, err := dshCanonicalDir(ws2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := DshLaunchInput{"moved-session", ws1, "fake-key", "https://synthetic.example", "read-only"}
+	spec, err := prepareDshConfig(input, testDshExecutable(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "pnpm-workspace.yaml", "cordis.patch.yml", "cordis.yml"} {
+		if err := os.WriteFile(filepath.Join(spec.DshHome, "profiles", "acp", name), []byte("synthetic-profile:"+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SealDshProfile(spec); err != nil {
+		t.Fatal(err)
+	}
+	readOwner := func() dshConfigOwner {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(spec.DshHome, "orbit-owner.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var owner dshConfigOwner
+		if err := json.Unmarshal(data, &owner); err != nil {
+			t.Fatal(err)
+		}
+		return owner
+	}
+	beforeOwner := readOwner()
+	if beforeOwner.ProfileHash == "" {
+		t.Fatal("expected sealed profile hash")
+	}
+
+	// Unseeded move to another workspace must still fail closed and keep the saved owner intact.
+	input.ExecutionDir = ws2
+	if _, err := prepareDshAgentConfigAtWithSeed(input, nil, testDshExecutable(t), spec.DshHome, false); err == nil || !strings.Contains(err.Error(), "DSH_CONFIG_CONFLICT") {
+		t.Fatalf("unseeded workspace move = %v, want DSH_CONFIG_CONFLICT", err)
+	}
+	if got := readOwner(); got != beforeOwner {
+		t.Fatalf("unseeded conflict changed orbit-owner.json: got %+v, want %+v", got, beforeOwner)
+	}
+
+	// Seeded move updates orbit-owner.json to the new canonical cwd while preserving the sealed profile hash.
+	moved, err := prepareDshAgentConfigAtWithSeed(input, nil, testDshExecutable(t), spec.DshHome, true)
+	if err != nil {
+		t.Fatalf("seeded workspace move failed: %v", err)
+	}
+	if moved.Cwd != ws2Canonical {
+		t.Fatalf("moved cwd = %q, want %q", moved.Cwd, ws2Canonical)
+	}
+	afterOwner := readOwner()
+	if afterOwner.Cwd != ws2Canonical || afterOwner.ProfileHash != beforeOwner.ProfileHash {
+		t.Fatalf("orbit-owner.json after seeded move = %+v, want cwd=%q profileHash=%q", afterOwner, ws2Canonical, beforeOwner.ProfileHash)
+	}
+	if err := SealDshProfile(moved); err != nil {
+		t.Fatalf("SealDshProfile after seeded move failed: %v", err)
+	}
+	// A subsequent unseeded prepare in ws2 now succeeds without DSH_CONFIG_CONFLICT.
+	if _, err := prepareDshAgentConfigAtWithSeed(input, nil, testDshExecutable(t), spec.DshHome, false); err != nil {
+		t.Fatalf("subsequent unseeded prepare in moved workspace failed: %v", err)
+	}
+
+	// Even with seeded=true, session identity, overlay hash and profile hash conflicts still fail closed.
+	wrongID := input
+	wrongID.OrbitSessionID = "other-session"
+	if _, err := prepareDshAgentConfigAtWithSeed(wrongID, nil, testDshExecutable(t), spec.DshHome, true); err == nil || !strings.Contains(err.Error(), "DSH_CONFIG_CONFLICT") {
+		t.Fatalf("seeded session id mismatch = %v, want DSH_CONFIG_CONFLICT", err)
+	}
+	profilePath := filepath.Join(spec.DshHome, "profiles", "acp", "cordis.patch.yml")
+	if err := os.WriteFile(profilePath, []byte("tampered profile"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareDshAgentConfigAtWithSeed(input, nil, testDshExecutable(t), spec.DshHome, true); err == nil || !strings.Contains(err.Error(), "profile hash") {
+		t.Fatalf("seeded tampered profile = %v, want profile hash DSH_CONFIG_CONFLICT", err)
+	}
+	if err := os.WriteFile(profilePath, []byte("synthetic-profile:cordis.patch.yml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(moved.Args[3], []byte("tampered overlay"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareDshAgentConfigAtWithSeed(input, nil, testDshExecutable(t), spec.DshHome, true); err == nil || !strings.Contains(err.Error(), "overlay hash") {
+		t.Fatalf("seeded tampered overlay = %v, want overlay hash DSH_CONFIG_CONFLICT", err)
+	}
+}

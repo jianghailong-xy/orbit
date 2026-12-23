@@ -1,4 +1,4 @@
-/** Migration 2377 over a database at 2376, including existing work and membership rows. */
+/** Migration 2385 over a database at 2380, including existing work and membership rows. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -10,9 +10,9 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const API = join(__dirname, '..', '..');
-const MIGRATION = '2377_member_work_visibility';
+const MIGRATION = '2385_member_work_visibility';
 
-test('2377 deploys on 2376 with constant defaults and preserves every existing work row', { skip: !URL_, timeout: 600_000 }, async (t) => {
+test('2385 deploys on 2380 with constant defaults and preserves every existing work row', { skip: !URL_, timeout: 600_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_);
   const admin = new Client({ connectionString: URL_ });
   await admin.connect();
@@ -43,7 +43,7 @@ test('2377 deploys on 2376 with constant defaults and preserves every existing w
   deploy();
   await sql.connect();
   const rows = async (query: string, values: unknown[] = []) => (await sql.query(query, values)).rows;
-  assert.equal((await rows('SELECT max(migration_name) AS name FROM _prisma_migrations'))[0].name, '2376_session_machine_move');
+  assert.equal((await rows('SELECT max(migration_name) AS name FROM _prisma_migrations'))[0].name, '2380_owner_account_help_ask_probe');
   const person = randomUUID();
   const runner = randomUUID();
   const workspace = randomUUID();
