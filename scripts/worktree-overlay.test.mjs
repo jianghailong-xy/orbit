@@ -95,6 +95,20 @@ function fingerprint() {
   return hash.digest('hex');
 }
 
+// Every file of the main install, by path, so that a wipe fails with the names of what went missing.
+function installedFiles() {
+  const files = [];
+  function walk(where) {
+    const stat = lstatSync(where, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) for (const name of readdirSync(where)) walk(path.join(where, name));
+    else if (stat) files.push(path.relative(main, where));
+  }
+  for (const location of ['node_modules', 'src/apiserver/node_modules', 'src/shared/node_modules', 'src/web/node_modules']) {
+    walk(path.join(main, location));
+  }
+  return files.sort();
+}
+
 function clean(tree) {
   assert.equal(ok(tree, 'git', ['status', '--porcelain', '--untracked-files=no']), '', 'preparation changed tracked files');
 }
@@ -191,6 +205,34 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     assert.ok(existsSync(path.join(tree, 'src/web/node_modules/.vite/candidate-only')));
     clean(tree);
     assert.equal(fingerprint(), before);
+  });
+
+  await t.test('npm ci, npm install or rm -rf in an overlaid worktree leaves every main install file in place', () => {
+    // The 2026-12-17 09:16 wipe: a landing check ran `cd src/web && npm ci` in an overlaid worktree
+    // and npm emptied the main checkout's node_modules through the borrowed link.
+    const tree = candidate('npm-ci-after-overlay');
+    const beforeFiles = installedFiles();
+    const before = fingerprint();
+    assert.ok(beforeFiles.includes('node_modules/typescript/package.json'), 'the fixture main install has packages');
+    ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
+    const steps = [
+      ['src/web', 'npm', ['ci', '--ignore-scripts']],
+      ['.', 'npm', ['ci', '--ignore-scripts']],
+      ['.', 'npm', ['install', '--ignore-scripts']],
+      ['.', 'rm', ['-rf', 'node_modules', 'src/apiserver/node_modules', 'src/shared/node_modules', 'src/web/node_modules']],
+    ];
+    for (const [where, command, args] of steps) {
+      ok(path.join(tree, where), command, args);
+      assert.deepEqual(installedFiles(), beforeFiles, `\`${command} ${args.join(' ')}\` in ${where} removed main install files`);
+      assert.equal(fingerprint(), before, `\`${command} ${args.join(' ')}\` in ${where} changed the main install`);
+      // Overlaying again must still lay down a working, isolated tree: after npm ci or install it
+      // reuses the private install, which is lockfile-compatible; after rm -rf it borrows again.
+      ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
+      assert.ok(existsSync(resolve(tree, 'src/web', 'typescript/package.json')));
+      isolatedArtifacts(tree);
+      assert.equal(fingerprint(), before);
+    }
+    clean(tree);
   });
 
   await t.test('an old shared root overlay cannot retain stale real workspace packages', () => {

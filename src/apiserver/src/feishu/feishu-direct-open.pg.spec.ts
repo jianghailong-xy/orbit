@@ -381,10 +381,16 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     const turned = await activities('feishu.open.session.turn', reply.messageId);
     assert.equal(turned.length, 1);
     assert.deepEqual(turned[0]!.payload, { sessionId: carol!.sessionId, turnId: turn.id, chatId: chatOf(CAROL), appId: X.appId, openId: CAROL, messageId: reply.messageId });
-    assert.equal(await db.feishuThread.count({ where: { sessionId: carol!.sessionId } }), 1, 'no second chain');
+    assert.equal(await db.feishuThread.count({ where: { sessionId: carol!.sessionId, lastSpokenAt: { gt: new Date(0) } } }), 1, 'no second chain spoken in');
+    // A thread started on the bot's own receipt is the same session's; nobody else reaches it through that message.
+    const receipt = replyRequests(carol!.messageId)[0]!.answeredWith!;
+    const threaded = await dm(CAROL, 'In a thread now', receipt, { expectReply: false });
+    assert.deepEqual(threaded.replies, []);
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId, content: 'In a thread now' } }), 1);
+    assert.deepEqual((await dm(DAVE, 'let me in', receipt)).replies, [NOT_LINKED]);
     // The same reply handled again: no second turn, no second activity.
     await again(reply.eventId);
-    assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId } }), before + 1, 'still one more turn');
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId } }), before + 2, 'still one more turn, and the thread\'s');
     assert.equal((await activities('feishu.open.session.turn', reply.messageId)).length, 1, 'still one activity');
 
     // A reply to a message no chain of hers starts from.
@@ -439,8 +445,8 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     assert.deepEqual(repliesTo(sent.messageId), [words], `${limit}: delivered once`);
   }
   const openCounts = async () => (await sql.query<{ running: number; today: number }>(
-    `SELECT count(*) FILTER (WHERE s."turn_state" IN ('QUEUED', 'IN_FLIGHT') AND s."deleted_at" IS NULL)::int AS "running",
-            count(*) FILTER (WHERE s."id" IS NOT NULL)::int AS "today"
+    `SELECT count(DISTINCT s."id") FILTER (WHERE s."turn_state" IN ('QUEUED', 'IN_FLIGHT') AND s."deleted_at" IS NULL)::int AS "running",
+            count(DISTINCT s."id")::int AS "today"
        FROM "feishu_thread" t LEFT JOIN "session" s ON s."id" = t."session_id"
       WHERE t."app_id" = $1 AND t."open_access_open_id" IS NOT NULL`, [X.appId])).rows[0]!;
 

@@ -13,9 +13,7 @@ import type { Client } from 'pg';
  * the same statements, and installs the trigger they were issued against first.
  *
  * The alternative was to delete or weaken the baseline, which the project forbids for exactly
- * this reason: a fix that erases the case it fixed leaves nobody able to check it. Migration 0130
- * already established the shape (`project-session-event-scope.pg.spec.ts` rebuilds the pre-0130
- * trigger for its control and re-applies the migration afterwards); this is the same move.
+ * this reason: a fix that erases the case it fixed leaves nobody able to check it.
  *
  * The definition is read out of 0122 rather than retyped, so the baseline can never drift into
  * replaying a trigger production never had.
@@ -36,8 +34,7 @@ export function historicalTouchSql(): string {
 }
 
 /**
- * Put the pre-0132 touch back, for a fixture that is evidence about it — or, in
- * `ROLLBACK_0132`'s case, because a rollback has to restore the boundary it removes.
+ * Put the pre-0132 touch back, for a fixture that is evidence about it.
  */
 export async function installHistoricalDispatchTouch(client: Client): Promise<void> {
   await client.query(historicalTouchSql());
@@ -46,8 +43,8 @@ export async function installHistoricalDispatchTouch(client: Client): Promise<vo
 /**
  * Take it away again. Called from a `finally`, and idempotent: a run killed between the install
  * and the drop would otherwise leave the disposable server carrying a trigger 0132 removed, and
- * every later gate would be measuring the wrong schema. `dependency-revision.pg.spec.ts` asserts
- * the trigger is absent before its first round for the same reason.
+ * every later gate would be measuring the wrong schema. `dispatch-dependency-check.pg.spec.ts`
+ * asserts the trigger is absent before its first round for the same reason.
  */
 export async function dropHistoricalDispatchTouch(client: Client): Promise<void> {
   await client.query(

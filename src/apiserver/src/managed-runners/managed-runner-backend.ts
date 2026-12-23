@@ -459,7 +459,7 @@ export interface ManagedRunnerBackend {
   readFencingReceipt(
     mapping: ManagedRunner,
     predecessor: ManagedRunnerPredecessor,
-    backing: ManagedVolumeBacking,
+    backing: ManagedVolumeBacking | null,
     now: Date,
   ): Promise<ManagedFencingReceipt | null>;
 

@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -239,11 +242,43 @@ describe('nginx: the managed runner browser\'s viewer', () => {
 describe('nginx: homepage prerender and crawl/AI discovery files', () => {
   const root = locationDirectives('= /');
 
-  it('serves prerendered home.html on orbitd.io/ and bare index.html on self-hosted roots', () => {
-    expect(conf).toMatch(/map \$host \$home_doc \{\s*orbitd\.io\s+\/home\.html;\s*default\s+\/index\.html;\s*\}/);
+  it('serves home.html at the root where the deployment put it there, and index.html otherwise', () => {
     expect(root).toContain('add_header Cache-Control "no-cache" always');
-    expect(root).toContain('try_files $home_doc /index.html =404');
+    expect(root).toContain('try_files /home.html /index.html =404');
     expect(locationDirectives('= /home.html')).toEqual(['return 301 /']);
+  });
+
+  // The image's own steps, on a scratch directory: what the Dockerfile leaves, then homepage.sh.
+  it.each([
+    [undefined, false],
+    ['false', false],
+    ['true', true],
+  ])('with ORBIT_HOMEPAGE=%s, homepage on: %s', (setting, on) => {
+    const dir = mkdtempSync(join(tmpdir(), 'orbit-homepage-'));
+    try {
+      const shell = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+      writeFileSync(join(dir, 'index.html'), shell);
+      mkdirSync(join(dir, 'kept'));
+      writeFileSync(join(dir, 'kept/home.html'), shell);
+      const script = readFileSync(new URL('../homepage.sh', import.meta.url), 'utf8')
+        .replace('/usr/share/nginx/html', dir)
+        .replace('/usr/share/orbit', join(dir, 'kept'));
+      const env = { PATH: process.env.PATH, ...(setting ? { ORBIT_HOMEPAGE: setting } : {}) };
+      // Twice: a restarted container runs it again over its own result.
+      for (let i = 0; i < 2; i += 1) execFileSync('sh', ['-c', script], { env });
+      expect(existsSync(join(dir, 'home.html'))).toBe(on);
+      const marked = (name: string) => readFileSync(join(dir, name), 'utf8').includes('<html lang="en" data-homepage="on">');
+      expect(marked('index.html')).toBe(on);
+      if (on) expect(marked('home.html')).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is left out of the web root by the image, which runs homepage.sh as it starts', () => {
+    const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+    expect(dockerfile).toContain('COPY src/web/homepage.sh /docker-entrypoint.d/40-homepage.sh');
+    expect(dockerfile).toContain('mv /usr/share/nginx/html/home.html /usr/share/orbit/home.html');
   });
 
   it('serves robots.txt per host, sitemap.xml, llms.txt, and og-image.png without SPA fallback', () => {

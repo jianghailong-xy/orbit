@@ -63,6 +63,7 @@ func fetchOpenCodeModelCatalog(ctx context.Context, dir string) ([]ModelInfo, er
 		return fetchOpenCode2ModelCatalog(cctx, binPath, dir, env)
 	}
 	cmd := engineCommandContext(cctx, binPath, "--pure", "models", "--verbose")
+	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()

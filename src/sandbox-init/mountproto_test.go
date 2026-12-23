@@ -239,6 +239,7 @@ type vectorMessage struct {
 		ID    uint64   `json:"id"`
 		Floor uint64   `json:"floor"`
 		Seq   uint64   `json:"seq"`
+		Sent  int64    `json:"sent"`
 	} `json:"header"`
 	Expect *vectorExpect `json:"expect"`
 }
@@ -319,6 +320,7 @@ func checkHeader(t *testing.T, m *mountMessage, h struct {
 	ID    uint64   `json:"id"`
 	Floor uint64   `json:"floor"`
 	Seq   uint64   `json:"seq"`
+	Sent  int64    `json:"sent"`
 }) {
 	t.Helper()
 	if name := mountTypeName(m.Type); name != h.Type {
@@ -339,12 +341,19 @@ func checkHeader(t *testing.T, m *mountMessage, h struct {
 			if m.Flags&flagPrefetch == 0 {
 				t.Errorf("PREFETCH flag not set")
 			}
+		case "SENT":
+			if m.Flags&flagSent == 0 {
+				t.Errorf("SENT flag not set")
+			}
 		default:
 			t.Errorf("unknown flag name %q in vector", f)
 		}
 	}
-	if m.Flags&^(uint32(flagMore)|uint32(flagPrefetch)) != 0 {
+	if m.Flags&^(uint32(flagMore)|uint32(flagPrefetch)|uint32(flagSent)) != 0 {
 		t.Errorf("unexpected flag bits %#x", m.Flags)
+	}
+	if m.Sent != h.Sent {
+		t.Errorf("send clock %d, want %d", m.Sent, h.Sent)
 	}
 	if m.ID != h.ID {
 		t.Errorf("id %d, want %d", m.ID, h.ID)
