@@ -1,4 +1,5 @@
 import { BOT_MESSAGE_TOPIC, MESSAGE_ACK, frameReply, parseObject, readFrame } from './dingtalk-protocol';
+import type { DingTalkTiming } from './dingtalk-timing';
 
 /** `ws` as this file uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface Socket {
@@ -19,19 +20,23 @@ export interface StreamHandlers {
   onOpen(): void;
   /**
    * A message to the bot: the frame's `data`, parsed. It is acknowledged once this resolves; when it rejects, it is left
-   * unacknowledged, which is what makes DingTalk deliver it again (docs/design/dingtalk-bot.md §1, F5).
+   * unacknowledged, and DingTalk pushes it once more after a minute (docs/design/dingtalk-bot.md §1, F5). It does so only
+   * for a message a connection received: one sent while none was open is never pushed.
    */
   onMessage(data: unknown): Promise<void>;
-  /** The connection is over, or was never made; said once, with why. */
+  /** The connection brings no more messages, or was never made; said once, with why. The next one may be opened at once. */
   onClose(reason: string): void;
 }
 
 /**
  * One Stream connection to DingTalk, over `ws` rather than DingTalk's SDK, which swallows failures and logs the secret
  * (docs/design/dingtalk-bot.md §3.2, F12). It answers DingTalk's pings, hands on messages, and pings DingTalk itself so that a
- * connection whose other end is gone is noticed. When DingTalk announces that it is about to disconnect, it sends nothing
- * more on the connection, so what is in hand is finished and the connection closed at once. It never reconnects: its
- * owner does (dingtalk-link.service.ts).
+ * connection whose other end is gone is noticed. It never reconnects: its owner does (dingtalk-link.service.ts).
+ *
+ * DingTalk ends connections now and then, and says so first with a `disconnect` frame. From then on it pushes nothing more
+ * down the connection, which can still answer what it received, and closes it 10 s later; the client is to open a new one
+ * (`direction/stream-mode-protocol-access-description` in DingTalk's docs). So the owner is told at once, not when the
+ * messages in hand are finished, and the two connections overlap only while this one, which receives nothing, finishes them.
  */
 export class DingTalkStream {
   private readonly socket: Socket;
@@ -41,7 +46,7 @@ export class DingTalkStream {
   private over = false;
   private failure?: string;
 
-  constructor(url: URL, private readonly handlers: StreamHandlers, timing: { handshakeMs: number; pingMs: number }) {
+  constructor(url: URL, private readonly handlers: StreamHandlers, private readonly timing: Pick<DingTalkTiming, 'handshakeMs' | 'pingMs' | 'drainMs'>) {
     this.socket = new WebSocket(url, { handshakeTimeout: timing.handshakeMs });
     this.socket.on('open', () => {
       this.pinger = setInterval(() => this.checkAlive(), timing.pingMs);
@@ -62,6 +67,19 @@ export class DingTalkStream {
     this.over = true;
     clearInterval(this.pinger);
     this.socket.terminate();
+  }
+
+  /** DingTalk pushes nothing more here: say so, and close once what is in hand is acknowledged. */
+  private drain(): void {
+    if (this.over) return;
+    this.over = true;
+    clearInterval(this.pinger);
+    const timer = setTimeout(() => this.close(), this.timing.drainMs);
+    void Promise.allSettled(this.inHand).then(() => {
+      clearTimeout(timer);
+      this.close();
+    });
+    this.handlers.onClose('DingTalk asked to reconnect');
   }
 
   private end(reason: string): void {
@@ -88,7 +106,7 @@ export class DingTalkStream {
     if (!frame) return;
     if (frame.type === 'SYSTEM') {
       if (frame.topic === 'ping') this.reply(frame.messageId, 200, frame.data);
-      if (frame.topic === 'disconnect') void Promise.allSettled(this.inHand).then(() => this.end('DingTalk asked to reconnect'));
+      if (frame.topic === 'disconnect') this.drain();
       return;
     }
     if (frame.type !== 'CALLBACK' || frame.topic !== BOT_MESSAGE_TOPIC) {

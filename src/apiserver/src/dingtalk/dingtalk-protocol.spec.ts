@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import {
   DINGTALK_TEST_API_ENV, dingtalkApiOrigin, frameReply, readAnswer, readFrame, readInbound, undeliveredTo,
 } from './dingtalk-protocol';
+import { DingTalkLinkService } from './dingtalk-link.service';
 import { classify } from './dingtalk-router';
-import { DINGTALK_TEST_TIME_SCALE_ENV, backoffMs, dingtalkTiming, spreadMs } from './dingtalk-timing';
+import { DINGTALK_TEST_TIME_SCALE_ENV, backoffMs, dingtalkTiming } from './dingtalk-timing';
 
 const JSON_TYPE = 'application/json;charset=utf-8';
 
@@ -74,13 +75,23 @@ test('nothing under NODE_ENV=production reads the variables specs use', () => {
   }
 });
 
-test('reconnects back off to a cap, and many made at once are spread within theirs', () => {
+test('failures back off, a refusal to 15 minutes and anything transient to 30 seconds', () => {
   const timing = dingtalkTiming();
-  assert.deepEqual([1, 2, 3, 4].map((n) => backoffMs(n, timing, () => 0)), [5_000, 10_000, 20_000, 40_000]);
-  assert.equal(backoffMs(1, timing, () => 1), 6_000);
-  assert.equal(backoffMs(500, timing, () => 0), 15 * 60_000);
-  assert.deepEqual([0, 1, 2].map((i) => spreadMs(i, 3, timing, () => 0)), [0, 100, 200]);
-  const thousand = Array.from({ length: 1_000 }, (_, i) => spreadMs(i, 1_000, timing));
-  assert.ok(Math.max(...thousand) <= 30_000);
-  assert.ok(thousand[500] >= 15_000);
+  const { backoffCapMs, transientCapMs } = timing;
+  assert.deepEqual([1, 2, 3, 4].map((n) => backoffMs(n, backoffCapMs, timing, () => 0)), [5_000, 10_000, 20_000, 40_000]);
+  assert.equal(backoffMs(1, backoffCapMs, timing, () => 1), 6_000);
+  for (const random of [() => 0, () => 1]) {
+    assert.equal(backoffMs(500, backoffCapMs, timing, random), 15 * 60_000);
+    assert.deepEqual([3, 4, 500].map((n) => backoffMs(n, transientCapMs, timing, random)), [random() ? 24_000 : 20_000, 30_000, 30_000]);
+  }
+});
+
+test('one connection alone starts at once; a thousand together start 50 a second, half the deployment’s limit', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const links = new DingTalkLinkService(...([] as unknown as ConstructorParameters<typeof DingTalkLinkService>));
+  assert.equal(links.turn(), 0);
+  t.mock.timers.tick(20);
+  assert.deepEqual(Array.from({ length: 1_000 }, () => links.turn()), Array.from({ length: 1_000 }, (_, i) => i * 20));
+  t.mock.timers.tick(20_000);
+  assert.equal(links.turn(), 0, 'and one that ends after they all started waits for none of them');
 });

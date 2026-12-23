@@ -13,8 +13,8 @@ export interface DingTalkCredentials {
 
 /** Why a call to DingTalk did not do what was asked. */
 export type DingTalkFailure =
-  /** DingTalk refused it, for the reason it gave. */
-  | { ok: false; kind: 'refused'; code: string; message: string }
+  /** DingTalk refused it, for the reason it gave; `transient` when that is a limit per second or an error of its own (5xx). */
+  | { ok: false; kind: 'refused'; code: string; message: string; transient?: true }
   /** The organization is over its monthly quota. */
   | { ok: false; kind: 'quota'; code: string; message: string }
   /** DingTalk refuses this server's address until then: found out by this call, or known, in which case it was not made. */
@@ -192,12 +192,15 @@ export class DingTalkClient {
             await sleep(1_000 + Math.random() * 250);
             continue;
           }
-          return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message };
+          return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message, transient: true };
         case 'token':
           auth?.onStaleToken();
           return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message };
         case 'refused':
-          return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message };
+          return {
+            ok: false, kind: 'refused', code: verdict.code, message: verdict.message,
+            ...(response.status >= 500 ? { transient: true as const } : {}),
+          };
         case 'unreadable':
           return { ok: false, kind: 'unknown', reason: verdict.reason };
       }

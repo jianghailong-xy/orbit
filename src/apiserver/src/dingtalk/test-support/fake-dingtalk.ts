@@ -82,6 +82,11 @@ export class FakeDingTalk {
   mostAtOnce = 0;
   /** Set, it answers every request, as the ban on an address does. */
   everything: FakeAnswer | null = null;
+  /**
+   * Apps whose connections fail: the request to open one gets no answer, or an error of DingTalk's own; the handshake is
+   * dropped; or the connection ends as soon as it is open.
+   */
+  readonly failing = new Map<string, 'no answer' | '503' | 'handshake' | 'ends'>();
   /** Sends answered with these before DingTalk takes one, in order. */
   readonly nextSends: FakeAnswer[] = [];
   /** Beside the processQueryKey of a send DingTalk took. */
@@ -166,7 +171,12 @@ export class FakeDingTalk {
       at: Date.now(),
     };
     this.requests.push(request);
-    const answer = this.everything ?? this.answer(request);
+    const failing = request.path === OPEN_CONNECTION_PATH ? this.failing.get(String(request.body.clientId)) : undefined;
+    if (failing === 'no answer') {
+      req.socket.destroy();
+      return;
+    }
+    const answer = this.everything ?? (failing === '503' ? json(503, { code: 'ServiceUnavailable', message: 'try later' }) : this.answer(request));
     res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json' });
     res.end(answer.body);
   }
@@ -205,6 +215,10 @@ export class FakeDingTalk {
       socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
       return;
     }
+    if (this.failing.get(holder.clientId) === 'handshake') {
+      socket.destroy();
+      return;
+    }
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const connection: FakeConnection = { id: this.connections.length + 1, open: true, ...holder };
       this.connections.push(connection);
@@ -215,6 +229,7 @@ export class FakeDingTalk {
         this.pending.get(ack.headers.messageId ?? '')?.(ack);
       });
       ws.on('close', () => { connection.open = false; });
+      if (this.failing.get(connection.clientId) === 'ends') ws.close();
     });
   }
 }

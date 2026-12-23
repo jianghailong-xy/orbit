@@ -7,7 +7,7 @@ import { DingTalkClient, describeFailure, type DingTalkCredentials } from './din
 import { DingTalkInboxService } from './dingtalk-inbox.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import { DingTalkStream } from './dingtalk-stream';
-import { backoffMs, dingtalkTiming, spreadMs, type DingTalkTiming } from './dingtalk-timing';
+import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 
 /** An app the leader should be connected to, as dingtalk_app holds it. */
 interface Target extends DingTalkCredentials {
@@ -21,6 +21,8 @@ interface Target extends DingTalkCredentials {
 class Link {
   state: 'CONNECTING' | 'CONNECTED' | 'RETRYING' = 'CONNECTING';
   failures = 0;
+  /** Whether the last failure was a refusal that will not fix itself. */
+  private lasting = false;
   nextAttemptAt: Date | null = null;
   /** The writes of this link's state, one after the other (DingTalkLinkService.report). */
   writes: Promise<void> = Promise.resolve();
@@ -35,10 +37,12 @@ class Link {
     private readonly timing: DingTalkTiming,
   ) {}
 
-  /** Try to connect after `wait` ms. */
+  /** Try to connect after `wait` ms, and then as soon as it is this link's turn: at once, unless others are connecting too. */
   schedule(wait: number): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.attempt(), wait);
+    this.timer = setTimeout(() => {
+      this.timer = setTimeout(() => void this.attempt(), this.owner.turn());
+    }, wait);
   }
 
   /** Close for good: no attempt or timer of this link runs again. */
@@ -57,8 +61,8 @@ class Link {
       const opened = await this.client.openConnection(this.target);
       if (this.closed) return;
       if (opened.ok) this.connect(opened.url);
-      else if (opened.kind === 'banned') this.retry(opened.until.getTime() - Date.now() + this.owner.spread(), describeFailure(opened));
-      else this.fail(describeFailure(opened));
+      else if (opened.kind === 'banned') this.retry(opened.until.getTime() - Date.now(), describeFailure(opened));
+      else this.fail(describeFailure(opened), opened.kind === 'quota' || (opened.kind === 'refused' && !opened.transient));
     } catch (error) {
       if (!this.closed) this.fail(`Orbit could not open the connection: ${(error as Error).message}`);
     }
@@ -81,20 +85,23 @@ class Link {
         } else if (Date.now() - openedAt < this.timing.stableMs) {
           this.fail(`The connection to DingTalk ended soon after it opened: ${reason}`);
         } else {
-          // DingTalk renews connections now and then, and networks drop them: not a failure, so connect again at once.
+          // DingTalk renews connections now and then, and networks drop them: not a failure, so connect again at
+          // once. What people send the bot until then is lost.
           this.failures = 0;
           this.owner.logger.log(`dingtalk app ${this.target.clientId}: the connection ended (${reason}); connecting again`);
           this.state = 'CONNECTING';
           void this.owner.report(this);
-          this.schedule(this.owner.spread());
+          this.schedule(0);
         }
       },
     }, this.timing);
   }
 
-  private fail(reason: string): void {
-    this.failures += 1;
-    this.retry(backoffMs(this.failures, this.timing), reason);
+  private fail(reason: string, lasting = false): void {
+    // Failures of the other kind do not count: the first refusal after an outage does not wait as if it were the tenth.
+    this.failures = lasting === this.lasting ? this.failures + 1 : 1;
+    this.lasting = lasting;
+    this.retry(backoffMs(this.failures, lasting ? this.timing.backoffCapMs : this.timing.transientCapMs, this.timing), reason);
   }
 
   private retry(wait: number, reason: string): void {
@@ -111,12 +118,17 @@ class Link {
 /**
  * Every app's Stream connection, held by one process: the one that is the control-plane leader (docs/design/dingtalk-bot.md
  * §3.2), because DingTalk serves one Stream service per Client ID (F4). A process that stops being the leader closes its
- * connections within `leaderCheckMs`; the next leader opens them again, spread out. A message in the gap, or one the old
- * leader stored without acknowledging, is told apart by the inbox's key if DingTalk delivers it again.
+ * connections within `leaderCheckMs`; the next leader opens them again, each in its turn.
+ *
+ * What people send an app while it has no connection is lost: DingTalk never pushes it, and shows the sender no error (§7.1,
+ * answer 6). So every gap is kept short. What DingTalk does push again, once and after a minute, is a message that a
+ * connection received and did not acknowledge; the inbox's key tells it apart. It was not tested whether DingTalk still does
+ * when that connection has ended meanwhile, as an old leader's has.
  *
  * While it leads, `reconcile` compares the connections with dingtalk_app: an app that is on, readable and allowed is
  * connected; one switched off, removed, replaced or no longer allowed is disconnected; one whose secret changed starts
- * over. A failure backs off, with DingTalk's own reason in `dingtalk_app.last_error`.
+ * over. A failure backs off, with DingTalk's own reason in `dingtalk_app.last_error`: up to 15 minutes when DingTalk refuses
+ * the app, and up to half a minute for anything that may be over at any moment.
  */
 @Injectable()
 export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -127,6 +139,8 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
   private timer?: ReturnType<typeof setInterval>;
   private pass?: Promise<void>;
   private stopped = false;
+  /** When the next connection may be started (`turn`). */
+  private nextTurn = 0;
   /** When each of the leader's jobs last ran; 0 makes a new leader run all of them at once. */
   private last = { reconcile: 0, heartbeat: 0, purge: 0 };
 
@@ -155,6 +169,7 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
   private closeAll(): void {
     for (const link of this.links.values()) link.close();
     this.links.clear();
+    this.nextTurn = 0;
   }
 
   private tick(): void {
@@ -217,15 +232,18 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
     }
     // Leadership may have gone while the rows above were written.
     if (this.stopped || !this.leader.leads()) return;
-    fresh.forEach((link, index) => {
+    for (const link of fresh) {
       this.links.set(link.target.id, link);
-      link.schedule(spreadMs(index, fresh.length, this.timing));
-    });
+      link.schedule(0);
+    }
   }
 
-  /** A wait for one of the connections held here, for when all of them may be about to connect at once. */
-  spread(): number {
-    return spreadMs(Math.floor(Math.random() * this.links.size), this.links.size, this.timing);
+  /** Take the next turn to connect, and say how long it is until then: 0 for one alone, and `turnMs` apart when many ask at once. */
+  turn(): number {
+    const now = Date.now();
+    const at = Math.max(now, this.nextTurn);
+    this.nextTurn = at + this.timing.turnMs;
+    return at - now;
   }
 
   /** A message, handed to the inbox; resolves when it may be acknowledged. */
