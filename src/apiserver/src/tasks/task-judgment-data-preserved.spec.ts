@@ -4101,7 +4101,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
-      '2376_session_machine_move'],
+      '2376_session_machine_move',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -72,10 +72,10 @@ const dshMissingKeyMessage = "DSH_CREDENTIAL_MISSING: DeepSeek Harness runs on a
 
 // PrepareDshSessionLaunch uses the same Agent.Env populated by encrypted provider dispatch.
 func PrepareDshSessionLaunch(ctx context.Context, job *ClaimedSession, executionDir, fileMode string) (DshLaunchSpec, error) {
-	spec, err := prepareDshLaunch(ctx, DshLaunchInput{
+	spec, err := prepareDshLaunchWithSeed(ctx, DshLaunchInput{
 		OrbitSessionID: job.SessionID, ExecutionDir: executionDir,
 		APIKey: job.Agent.Env["ORBIT_DSH_API_KEY"], BaseURL: job.Agent.Env["ORBIT_DSH_BASE_URL"], FileMode: fileMode,
-	}, dshSessionAgentOverlay(job))
+	}, dshSessionAgentOverlay(job), job.SeedFromRecord != nil)
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
 	spec.Env = browserOpenerEnv(spec.Env, err == nil && job.BrowserEnabled)
 	return spec, err
@@ -86,6 +86,10 @@ func PrepareDshLaunch(ctx context.Context, input DshLaunchInput) (DshLaunchSpec,
 }
 
 func prepareDshLaunch(ctx context.Context, input DshLaunchInput, agent *DshAgentOverlay) (DshLaunchSpec, error) {
+	return prepareDshLaunchWithSeed(ctx, input, agent, false)
+}
+
+func prepareDshLaunchWithSeed(ctx context.Context, input DshLaunchInput, agent *DshAgentOverlay, seeded bool) (DshLaunchSpec, error) {
 	if strings.TrimSpace(input.APIKey) == "" {
 		return DshLaunchSpec{}, errors.New(dshMissingKeyMessage)
 	}
@@ -96,7 +100,7 @@ func prepareDshLaunch(ctx context.Context, input DshLaunchInput, agent *DshAgent
 	if err != nil {
 		return DshLaunchSpec{}, err
 	}
-	spec, err := prepareDshAgentConfig(input, agent, executable)
+	spec, err := prepareDshAgentConfigWithSeed(input, agent, executable, seeded)
 	if err != nil {
 		return DshLaunchSpec{}, err
 	}
@@ -110,6 +114,10 @@ func prepareDshConfig(input DshLaunchInput, executable string) (DshLaunchSpec, e
 }
 
 func prepareDshAgentConfig(input DshLaunchInput, agent *DshAgentOverlay, executable string) (DshLaunchSpec, error) {
+	return prepareDshAgentConfigWithSeed(input, agent, executable, false)
+}
+
+func prepareDshAgentConfigWithSeed(input DshLaunchInput, agent *DshAgentOverlay, executable string, seeded bool) (DshLaunchSpec, error) {
 	if !dshSessionIDPattern.MatchString(input.OrbitSessionID) {
 		return DshLaunchSpec{}, errors.New("DSH_CONFIG_CONFLICT: invalid Orbit session identity")
 	}
@@ -119,7 +127,7 @@ func prepareDshAgentConfig(input DshLaunchInput, agent *DshAgentOverlay, executa
 		return DshLaunchSpec{}, errors.New("DSH_CONFIG_CONFLICT: session state root cannot be a symlink")
 	}
 	home := filepath.Join(root, decodeSessionID(input.OrbitSessionID))
-	return prepareDshAgentConfigAt(input, agent, executable, home)
+	return prepareDshAgentConfigAtWithSeed(input, agent, executable, home, seeded)
 }
 
 type dshConfigOwner struct {
@@ -139,6 +147,10 @@ func prepareDshConfigAt(input DshLaunchInput, executable, home string) (DshLaunc
 }
 
 func prepareDshAgentConfigAt(input DshLaunchInput, agent *DshAgentOverlay, executable, home string) (DshLaunchSpec, error) {
+	return prepareDshAgentConfigAtWithSeed(input, agent, executable, home, false)
+}
+
+func prepareDshAgentConfigAtWithSeed(input DshLaunchInput, agent *DshAgentOverlay, executable, home string, seeded bool) (DshLaunchSpec, error) {
 	if input.FileMode != "read-only" && input.FileMode != "workspace-write" {
 		return DshLaunchSpec{}, errors.New("DSH_PERMISSION_UNSUPPORTED: explicitly choose a verified file policy")
 	}
@@ -177,7 +189,10 @@ func prepareDshAgentConfigAt(input DshLaunchInput, agent *DshAgentOverlay, execu
 	ownerPath := filepath.Join(home, "orbit-owner.json")
 	if data, readErr := os.ReadFile(ownerPath); readErr == nil {
 		var saved dshConfigOwner
-		if json.Unmarshal(data, &saved) != nil || saved.SessionID != owner.SessionID || saved.Cwd != cwd || saved.Version != dshSupportedVersion || saved.Schema != owner.Schema {
+		// A claim carrying SeedFromRecord moved to another workspace on this runner and starts a fresh DSH
+		// conversation in the new directory; keep verifying identity, version, schema, overlay and profile hashes,
+		// and update orbit-owner.json to the new canonical cwd. Without the flag a workspace mismatch still fails closed.
+		if json.Unmarshal(data, &saved) != nil || saved.SessionID != owner.SessionID || (saved.Cwd != cwd && !seeded) || saved.Version != dshSupportedVersion || saved.Schema != owner.Schema {
 			return DshLaunchSpec{}, errors.New("DSH_CONFIG_CONFLICT: saved session identity, workspace or runtime version differs; recovery data retained")
 		}
 		previousPatch, err := dshOverlayBytes(home)

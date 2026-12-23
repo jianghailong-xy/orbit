@@ -44,6 +44,9 @@ type fakePiScript struct {
 	// reports instead of the configuration's.
 	ExitBeforeGate bool   `json:"exitBeforeGate,omitempty"`
 	GateNonce      string `json:"gateNonce,omitempty"`
+	// RejectPrompts is how many of the runner's prompts PI refuses before it takes one, as it refuses a prompt
+	// while busy: a failed response, and nothing of the recording played.
+	RejectPrompts int `json:"rejectPrompts,omitempty"`
 }
 
 // fakePiReplayOptions adapt a recording to what the runner sends.
@@ -245,6 +248,7 @@ func runFakePiReplay(dir string) int {
 	answers := map[string]bool{}
 	answered := make(chan struct{}, 1)
 	stdinDone := make(chan struct{})
+	rejected := 0
 	go func() {
 		defer close(stdinDone)
 		defer close(commands)
@@ -274,6 +278,12 @@ func runFakePiReplay(dir string) int {
 						"message": "ORBIT_GATE_PONG:" + nonce, "notifyType": "info"})
 					write(map[string]interface{}{"id": msg["id"], "type": "response", "command": "prompt", "success": true,
 						"data": map[string]interface{}{"disposition": "handled"}})
+					continue
+				}
+				if rejected < script.RejectPrompts {
+					rejected++
+					write(map[string]interface{}{"id": msg["id"], "type": "response", "command": "prompt", "success": false,
+						"error": "Agent is already processing."})
 					continue
 				}
 			}
