@@ -3,6 +3,8 @@ package io.orbitd.android.schedule
 import androidx.compose.ui.platform.LocalContext
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.schedule.ScheduledChatCopy
+import io.orbitd.android.core.teams.WorkScope
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.navigation.OrbitRoute
@@ -68,6 +70,11 @@ import io.orbitd.android.core.schedule.ScheduleRule
 import io.orbitd.android.core.schedule.ScheduleRunView
 import io.orbitd.android.core.schedule.ScheduleView
 import io.orbitd.android.core.schedule.ScheduleWaitingItem
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.TeamRowLine
+import io.orbitd.android.teams.TeamRowMark
+import io.orbitd.android.teams.WorkScopeBar
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -163,6 +170,8 @@ private data class ScheduleRowModel(val id: String, val circle: ScheduleDisplay.
     val repeats: Boolean, val time: String, val draft: Boolean, val paused: Boolean,
     /** A condition's row: the newest reading and its age, where a timed row shows its time (board ④ ②). */
     val reading: ConditionDisplay.RowReading? = null,
+    /** Who sees it and who is in charge, in a team. */
+    val standing: WorkStanding? = null,
     /** The planned end, on its own line so the row's line never cuts it off. */
     val end: String? = null,
     /** How the schedule's last run went (docs/mocks/schedule-last-run ④); null on a run's row, a draft's, or one that never ran. */
@@ -191,7 +200,7 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
     LaunchedEffect(store) { while (true) { delay(60_000); store.loadNow() } }
     val now = Instant.now()
     val groups = remember(state, now.epochSecond / 60) { state.timeline(now, zone) }
-    val empty = state.loaded && state.shownSchedules.isEmpty() && state.drafts.isEmpty() && state.shownWaitingTasks.isEmpty() &&
+    val empty = state.loaded && state.shownSchedules.isEmpty() && state.listedDrafts.isEmpty() && state.shownWaitingTasks.isEmpty() &&
         state.workspaceFilter == null
     var typed by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -206,8 +215,14 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
         openLastRun = openRun,
         delete = { s -> deleting = s },
     )
-    LazyColumn(Modifier.fillMaxSize().testTag("scheduled-page"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    val accounts = LocalAccounts.current
+    val team = state.workScope == WorkScope.TEAM
+    fun count(schedules: List<ScheduleView>) = schedules.count { it.state != "ENDED" }
+    CompositionLocalProvider(LocalWorkScope provides state.workScope) { LazyColumn(Modifier.fillMaxSize().testTag("scheduled-page"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item(key = "header") { ScheduledHeader(store, state, chats?.let { { ScheduledChatButton(it, chatRows) } }) }
+        if (accounts.team != null) item(key = "scope") {
+            WorkScopeBar(state.workScope, Modifier.padding(bottom = 6.dp), mine = count(state.schedules), team = count(state.teamSchedules), select = store::show)
+        }
         // A condition's items (the can't-read card and the 30-day question, condition-triggers board ⑥ ①) and a scheduled task's
         // (failed, held, a run's approval, a run asking for more), whole, under the head: each answers at its own doors. There is no
         // Waiting on you page (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16); the run's session draws its own.
@@ -226,24 +241,24 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
         }
         if (empty) {
             item(key = "lead") {
-                Text(SC.Empty.lead, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                Text(accounts.nothingShared("scheduled task", state.workScope) ?: SC.Empty.lead, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
-            items(SC.Empty.examples, key = { "example-$it" }) { example ->
+            if (!team) item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
+            if (!team) items(SC.Empty.examples, key = { "example-$it" }) { example ->
                 Text(example, Modifier.fillMaxWidth().clickable { typed = example }.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         } else {
             groups.forEach { group ->
                 item(key = "group-${group.id}") { GroupHeader(group) }
-                val rows = rows(group, state, store, zone, now, openRun, openTask, state.pageRuns)
+                val rows = rows(group, state, store, zone, now, openRun, openTask, state.listedRuns)
                 items(rows, key = { it.id }) { row -> ScheduleRow(row, menu) }
             }
-            item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
+            if (!team) item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
         }
         state.errorText?.let { error -> item(key = "error") { Text(error, color = scheduleRed(), style = MaterialTheme.typography.bodySmall) } }
-    }
+    } }
     state.inspectedId?.let { id ->
         ScheduleDetailSheet(store, id, close = { store.inspect(null); chats?.scheduleClosed() },
             openSession = { session -> store.inspect(null); chats?.scheduleClosed(); openRun(session) },
@@ -408,7 +423,7 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
                 s.title,
                 ScheduleDisplay.runRowLine(s, run, zone, runningMinutes = minutes, ahead = item.ahead, notified = facts.notified, phone = true),
                 underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule), scheduleClock(run.plannedAt, zone),
-                draft = false, paused = false) {
+                draft = false, paused = false, standing = s.standing) {
                 val session = run.sessionId
                 if (session != null) openRun(session)
                 else { store.inspect(s.id); store.loadDetail(s.id) }
@@ -418,7 +433,7 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
         is ScheduleDisplay.TimelineItem.Missed -> {
             val s = item.schedule
             ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle("MISSED"), s.title,
-                ScheduleDisplay.missedText(item.runs, zone), repeats = false, time = scheduleClock(item.at, zone), draft = false, paused = false) {
+                ScheduleDisplay.missedText(item.runs, zone), repeats = false, time = scheduleClock(item.at, zone), draft = false, paused = false, standing = s.standing) {
                 store.inspect(s.id); store.loadDetail(s.id)
             }
         }
@@ -439,14 +454,14 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
                 return@map ScheduleRowModel("${group.id}-${item.id}", circle, s.title,
                     parts.joinToString(SC.separator), repeats = true, time = "", draft = false, paused = inPaused,
                     reading = if (cantRead || inPaused) null else s.condition?.let { ConditionDisplay.rowReading(it, now) },
-                    last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
+                    last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), standing = s.standing, schedule = s, lastSession = lastSession(state, s)) {
                     store.inspect(s.id); store.loadDetail(s.id)
                 }
             }
             val line = ScheduleDisplay.phoneRowLine(s.rule, s.workspaceName, s.accessLevel, s.state, s.heldReason, pausedAt, zone)
             ScheduleRowModel("${group.id}-${item.id}", circle, s.title, line,
                 ScheduleDisplay.ruleRepeats(s.rule), time, draft = false, paused = inPaused, end = ScheduleDisplay.endText(s, now, zone),
-                last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
+                last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), standing = s.standing, schedule = s, lastSession = lastSession(state, s)) {
                 store.inspect(s.id); store.loadDetail(s.id)
             }
         }
@@ -492,7 +507,9 @@ private fun ScheduleRow(row: ScheduleRowModel, menu: ScheduleMenu) {
                 // The planned end on its own line: "until 23:00 today · 3 runs left" is the part a reader must not lose.
                 row.end?.let { Text(it, Modifier.testTag("schedule-row-end"), style = MaterialTheme.typography.bodySmall, color = secondary) }
                 row.last?.let { LastRunLine(it) }
+                TeamRowLine(row.standing)
             }
+            TeamRowMark(row.standing, Modifier.align(Alignment.CenterVertically))
         }
         row.schedule?.let { s -> OrbitDropdownMenu(menuOpen, { menuOpen = false }) { ScheduleRowMenu(s, row.lastSession, menu) { menuOpen = false } } }
     }

@@ -1,5 +1,7 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.teams.WorkScope
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +71,11 @@ import io.orbitd.android.realtime.PagePolls
 import io.orbitd.android.taskprojects.*
 import io.orbitd.android.tasks.OfflineNote
 import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.TeamRowLine
+import io.orbitd.android.teams.TeamRowMark
+import io.orbitd.android.teams.WorkScopeBar
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -151,7 +158,13 @@ internal fun SectionHead(title: String, detail: String? = null, modifier: Modifi
 @Composable
 private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (OrbitRoute) -> Unit) {
     val api = remember(handle) { ProjectApi(app.session, handle) }
-    var projects by remember(handle) { mutableStateOf<List<JsonObject>?>(null) }
+    var mine by remember(handle) { mutableStateOf<List<JsonObject>?>(null) }
+    /** In a team, what its members share, the reader's own among it. */
+    var team by remember(handle) { mutableStateOf<List<JsonObject>?>(null) }
+    // Which of the two is listed. It opens on Mine.
+    var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    val projects = if (workScope == WorkScope.MINE) mine else team
+    val accounts = LocalAccounts.current
     var failed by remember(handle) { mutableStateOf(false) }
     var loading by remember(handle) { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -160,7 +173,7 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     val scope = rememberCoroutineScope()
     suspend fun load() {
         loading = true
-        try { projects = api.index(); failed = false }
+        try { mine = api.index(); if (handle.account.accountId != null) team = api.index(WorkScope.TEAM); failed = false }
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
         finally { loading = false }
@@ -172,9 +185,10 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     LaunchedEffect(Unit) { while (true) { delay(60_000); now = Instant.now() } }
     val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }
     Column(Modifier.fillMaxSize()) {
+        WorkScopeBar(workScope, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), mine = mine?.count(ProjectAttention::open), team = team?.count(ProjectAttention::open)) { workScope = it }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
             label = { Text(ProjectPage.searchProjects) }, singleLine = true)
-        Box(Modifier.weight(1f)) {
+        CompositionLocalProvider(LocalWorkScope provides workScope) { Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 ProjectAttention.lanes(matching, now).filter { it.second.isNotEmpty() }.forEach { (lane, rows) ->
                     item(key = "lane:${lane.name}") {
@@ -199,12 +213,13 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                     Button(onClick = { scope.launch { load() } }, enabled = !loading) { Text("Retry") }
                 }
                 projects?.isEmpty() == true -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(ProjectPage.noProjects, style = MaterialTheme.typography.titleMedium)
-                    Text(ProjectPage.noProjectsDetail, style = MaterialTheme.typography.bodySmall)
+                    val shared = accounts.nothingShared("project", workScope)
+                    Text(shared ?: ProjectPage.noProjects, style = MaterialTheme.typography.titleMedium)
+                    if (shared == null) Text(ProjectPage.noProjectsDetail, style = MaterialTheme.typography.bodySmall)
                 }
                 query.isNotEmpty() && matching.isEmpty() -> Text("No results for “${query.trim()}”", Modifier.align(Alignment.Center))
             }
-        }
+        } }
     }
 }
 
@@ -214,13 +229,16 @@ private fun ProjectRow(project: JsonObject, now: Instant, open: () -> Unit) {
     val b = project.obj("buckets") ?: JsonObject(emptyMap())
     fun n(key: String) = b.number(key) ?: 0
     val failed = ProjectAttention.failedTaskCount(project)
-    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(vertical = 8.dp).testTag("project:${project.text("id")}"),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val standing = WorkStanding.of(project)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(vertical = 8.dp).testTag("project:${project.text("id")}"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(project.text("title").orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (ProjectAttention.open(project)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             ProjectTime.elapsed(project.text("lastActivityAt"), now)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        TeamRowLine(standing)
         ProjectAttention.chip(project, now)?.let { Chip(it.text, if (it.warning) TagTone.WARNING else TagTone.BRAND, Modifier.testTag("project-chip")) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Meter(listOf(n("running") to glyphColor(Glyph.DISC), n("ready") to glyphColor(Glyph.TRIANGLE), (n("blocked") + n("awaitingVerification")) to glyphColor(Glyph.SQUARE),
@@ -233,6 +251,8 @@ private fun ProjectRow(project: JsonObject, now: Instant, open: () -> Unit) {
             ProjectAttention.integrationChip(project)?.let { Text("${if (it.branch) "⎇" else "↓"} ${it.text}", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+    }
+    TeamRowMark(standing)
     }
     HorizontalDivider()
 }

@@ -1,6 +1,7 @@
 package io.orbitd.android.core.schedule
 
 import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.WorkStanding
 import kotlinx.serialization.json.*
 
 // Scheduled tasks (docs/scheduled-tasks-design.md §9.1): the shapes the REST doors answer with
@@ -203,6 +204,8 @@ data class ScheduleView(
     val pausedAt: String? = null,
     /** A WHEN rule's condition and its newest reading; null for a timed schedule. */
     val condition: ScheduleConditionReading? = null,
+    /** In a team: who sees it and who is in charge. */
+    val standing: WorkStanding? = null,
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleView? {
@@ -243,6 +246,7 @@ data class ScheduleView(
                 lastRun = ScheduleRunView.parse(o["lastRun"]),
                 pausedAt = o.scheduleText("pausedAt"),
                 condition = ScheduleConditionReading.parse(o["condition"]),
+                standing = WorkStanding.of(o),
             )
         }
     }

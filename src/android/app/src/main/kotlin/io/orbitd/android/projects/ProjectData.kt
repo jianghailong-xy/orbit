@@ -9,6 +9,7 @@ import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.taskprojects.FeatureWriteRefused
 import io.orbitd.android.reader.LandingEvidencePicture
 import io.orbitd.android.taskprojects.FeatureWrites
@@ -30,7 +31,7 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         Wire.decode(auth.request(handle, ApiRequest(path, query = query)).body, JsonElement.serializer())
     private suspend fun readObject(path: List<String>, query: List<Pair<String, String>> = emptyList()) = read(path, query) as JsonObject
 
-    suspend fun index(): List<JsonObject> = (read(listOf("projects")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    suspend fun index(scope: WorkScope = WorkScope.MINE): List<JsonObject> = (read(listOf("projects"), scope.query) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     suspend fun document(id: String) = readObject(listOf("projects", id))
     suspend fun panorama(id: String) = readObject(listOf("projects", id, "panorama"))
     suspend fun integration(id: String) = readObject(listOf("projects", id, "integration"))
