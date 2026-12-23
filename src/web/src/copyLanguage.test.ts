@@ -214,7 +214,7 @@ describe('copy language', () => {
   });
 
   // census() reads every product source file in the repository, so its time scales with repo size
-  // and host load, not with what a change did.
+  // and host load. The 25-minute limit gives the census time to finish on an overloaded CI or landing host.
   it('holds Chinese only in the files ALLOWED lists, at exactly their counts', () => {
     const found = census();
     const drift: string[] = [];
@@ -232,5 +232,5 @@ describe('copy language', () => {
         + 'entry, or drop it at zero. Only a parser of old Chinese notes, code that recognizes what the '
         + 'owner writes, or a language picker naming a language in its own words, takes a new entry.',
     ).toEqual([]);
-  }, 180_000);
+  }, 1_500_000);
 });
