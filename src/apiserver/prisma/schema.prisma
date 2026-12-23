@@ -3773,6 +3773,9 @@ model ConversationTurn {
   /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
   /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
   scheduleContext Json?     @map("schedule_context")
+  /// The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts, migration 2378). Delivery
+  /// appends it as `<orbit-replied-to>`. Null for every other turn.
+  quotedMessage   String?   @map("quoted_message")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -11399,6 +11402,9 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
+  /// 2378): what a reply to it quotes for the agent. Null for every other row.
+  messageText   String?   @map("message_text")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

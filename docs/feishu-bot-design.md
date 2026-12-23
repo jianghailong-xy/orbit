@@ -372,6 +372,8 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 
 1. **回复某条消息**（事件带 `root_id` / `parent_id`）：根消息在 `feishu_message` 或 `feishu_thread` 里属于会话 S，
    就作为一个 turn 进 S，语义与 iOS 横幅上的 Reply 相同（S 已结束时按 App 里回复的同一规则处理）。
+   agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
+   `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
    `Started · <title> · <workspace>`，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；

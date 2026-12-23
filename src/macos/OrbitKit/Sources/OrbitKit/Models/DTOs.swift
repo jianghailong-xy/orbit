@@ -2094,6 +2094,9 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     /// from a server that predates the field.
     public let externalSender: JSONValue?
     public var externalSenderFrom: ExternalMessageFrom? { ExternalSender.parse(externalSender) }
+    /// The start of the message a Feishu reply was made to (`repliedTo`), held raw for `RepliedTo.parse`, the reader
+    /// the echo's payload is read by. Nil on every other turn, and from a server that predates the field.
+    public let repliedTo: JSONValue?
     /// The outcomes a reply turn hands back (`sessionReplies`) — held raw for `SessionReply.parse`,
     /// the reader the echo's payload is read by, so the queue draws the reply cards the echo will be
     /// drawn as. Nil on every other turn, and from a server that predates the field.
@@ -2133,7 +2136,8 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public var cards: TurnCards {
         TurnCards(itemCard: itemCard, ownerAnswer: ownerAnswerCard, coordinatorDelivery: coordinatorDeliveryCard,
                   taskStart: taskStartCard, startedCard: startedCard,
-                  sessionMessage: senderCard, externalSender: externalSenderFrom, sessionReplies: replyCards,
+                  sessionMessage: senderCard, externalSender: externalSenderFrom, repliedTo: RepliedTo.parse(repliedTo),
+                  sessionReplies: replyCards,
                   reviewRequest: reviewRequestCard, reviewReturn: reviewReturnCard,
                   reviewAnswers: reviewAnswersCard,
                   evidenceReview: EvidenceReviewCard.parseCard(evidenceReview),
@@ -2161,7 +2165,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                 attachments: [Attachment]? = nil, openItemDelivery: JSONValue? = nil,
                 ownerAnswer: JSONValue? = nil, coordinatorDelivery: JSONValue? = nil, taskStart: JSONValue? = nil,
                 projectStarted: JSONValue? = nil, sessionMessage: JSONValue? = nil,
-                externalSender: JSONValue? = nil,
+                externalSender: JSONValue? = nil, repliedTo: JSONValue? = nil,
                 sessionReplies: JSONValue? = nil, authoredByOrbit: Bool? = nil, confirmationReviewRequest: JSONValue? = nil,
                 confirmationReturn: JSONValue? = nil, confirmationAnswers: JSONValue? = nil,
                 evidenceReview: JSONValue? = nil, evidenceSendBack: JSONValue? = nil,
@@ -2188,6 +2192,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
         self.projectStarted = projectStarted
         self.sessionMessage = sessionMessage
         self.externalSender = externalSender
+        self.repliedTo = repliedTo
         self.sessionReplies = sessionReplies
         self.authoredByOrbit = authoredByOrbit
         self.confirmationReviewRequest = confirmationReviewRequest
