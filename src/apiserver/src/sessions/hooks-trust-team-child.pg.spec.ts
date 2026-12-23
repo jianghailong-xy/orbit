@@ -73,6 +73,16 @@ test('in a team, a created session\'s hooks trust card is answered on the sessio
     assert.equal(await trusted(path), 0);
   });
 
+  await t.test('the card listed there says whose answer it waits for, as on the session that asked', async () => {
+    const { parent, child, card } = await asked();
+    for (const [reader, you] of [[m, true], [o, false], [admin, false]] as const) {
+      for (const shownOn of [child, parent]) {
+        const listed = await app.approvals(as(reader), shownOn, 'PENDING');
+        assert.deepEqual(listed.map(({ id, decider }) => ({ id, decider })), [{ id: card, decider: { userId: m, admins: false, you } }]);
+      }
+    }
+  });
+
   await t.test('"Use Bypass" there moves the session that asked, and not its creator', async () => {
     const { parent, child, card } = await asked();
     const before = await db.session.findUniqueOrThrow({ where: { id: parent }, select: { permissionMode: true } });
