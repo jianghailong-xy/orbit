@@ -2921,9 +2921,9 @@ Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并�
 | `COORDINATOR_QUESTION` | `PROJECT_PAGE`，`#question-<itemId>` | 项目页 `coordinator-questions` 区块的问题卡（`CoordinatorQuestionCard.tsx` 的 `id` = `question-<id>`），也在协调会话里 | 已有；Open items 行的 `ANSWER` 用的就是这个锚点（`ProjectProgressStatus.tsx` `actionHref`） |
 | `PROMOTION_APPROVAL`（Agent-First 候选，`landingCandidateId` 非空） | `PROJECT_PAGE`，`#promotion` | 项目页 `promotion` 区块的单槽候选卡（`ProjectMergeStrip.tsx` 的 `id="promotion"`） | 已有；与 `ProjectProgressStatus.tsx:431-439` 的 `REVIEW` 同一锚点 |
 | `PROMOTION_APPROVAL`（旧晋升，`promotionId` 非空） | `PROJECT_PAGE`，`#promotion-<promotionId>` | 合入 main 卡（`ProjectPromotionCard.tsx` 的 `id` = `promotion-<id>`） | 已有；两者皆空时退到 `#open-item-<itemId>` |
-| `ESCALATED` | `PROJECT_PAGE`，`#open-item-<itemId>` | 项目页 Open items 卡里该待办的卡（`ProjectProgressStatus.tsx` 的 `id` = `open-item-<id>`），门（Retry、Hand back、Open task session…）都在卡上 | 已有 |
+| `ESCALATED` | `PROJECT_PAGE`，`#open-item-<itemId>` | 项目页 Open items 卡里该待办的卡（`ProjectProgressStatus.tsx` 的 `id` = `open-item-<id>`），门（Retry、Hand back、Open task session…）都在卡上 | 已有；页上平时画的是行，行带同一 `id`；URL 锚点指到哪一条，那一条就地换成它的卡（同一 `id` 只有一个元素） |
 | `FUSE_PAUSED` | `PROJECT_PAGE`，`#fuse-<itemId>` | Open items 卡顶的暂停卡（`ProjectProgressStatus.tsx` 的 `id` = `fuse-<id>`），Resume 在卡上 | 已有 |
-| `LANDED_WITHOUT_CONFIRMATION` | `PROJECT_PAGE`，`#open-item-<itemId>` | Open items 卡里的落地卡（`landed-card`，同一 `id` 形状），Accept 在卡上 | 已有 |
+| `LANDED_WITHOUT_CONFIRMATION` | `PROJECT_PAGE`，`#open-item-<itemId>` | Open items 卡里的落地卡（`landed-card`，同一 `id` 形状），Accept 在卡上 | 已有；同上，锚点指到时由行换成卡 |
 | `DONE_REQUEST` | `PROJECT_PAGE`，`#done-request` | 项目页 Open items 的 DONE_REQUEST 行，`Review` 打开「Is this project done?」（`ProjectDoneDialog`）；协调会话尾部也有同一张卡（`SessionProjectSettlementCard`） | 行与对话框在；**锚点 `done-request` 尚无**，由 web 任务加在该行上，并在带此锚点进入时打开对话框（只是客户端改动） |
 | `START_REQUEST` | `COORDINATOR`，`intent = start-project` | 协调会话里的「Start this project?」卡（`SessionStartProjectCard`，`StartProjectCard.tsx`）；会话读到 `?intent=start-project` 后滚到卡上 | 已有；与项目页 Open items 的 start 行 `Review`（`reviewStart`）同一扇门 |
 | 次按钮 | `COORDINATOR`，`intent = null` | 项目的协调会话 | 已有；项目没有协调会话时这扇门会开一个，所以文案是 `Start a coordinator` |

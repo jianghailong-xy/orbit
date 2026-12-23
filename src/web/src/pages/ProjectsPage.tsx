@@ -1387,6 +1387,7 @@ export function ProjectDetailPage() {
               reviewingStart={reviewStart.isPending}
               onReviewDone={doneReviewable ? () => setDoneDialogOpen(true) : undefined}
               sayWhenEmpty
+              anchor={location.hash.slice(1)}
             />
           </ProjectPageBlock>
           {doneDialogOpen ? (

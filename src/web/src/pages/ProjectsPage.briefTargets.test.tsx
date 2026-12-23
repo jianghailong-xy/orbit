@@ -2,22 +2,23 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wikovaCandidate } from '../test/landingCandidateFixtures';
 
 /**
  * Where each Brief row goes (contract §13.5): every row kind's button opens the review surface that
- * already exists for its item, "Reply to coordinator" opens the project's coordinator conversation,
+ * already exists for its item and lands on the element the link names, "Reply to coordinator" opens the project's coordinator conversation,
  * and the Brief itself offers no approve, confirm, start, merge or batch control of its own.
  */
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: vi.fn() }));
 vi.mock('../components/ProjectDependencyGraph', async () => {
   const { createElement } = await import('react');
   return { ProjectDependencyGraph: () => createElement('div') };
 });
 const { api } = await import('../api');
 const apiMock = vi.mocked(api);
-const { ProjectsPage } = await import('./ProjectsPage');
+const { ProjectDetailPage, ProjectsPage } = await import('./ProjectsPage');
 const { encodeId } = await import('../lib/idCodec');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -68,6 +69,15 @@ function ownerRow(itemId: string, kind: string, over: Record<string, unknown> = 
     assigneeReason: 'DEFAULT',
     waitingSince: ago(2 * DAY),
     title: 'An item',
+    detailLine: '',
+    escalateAt: null,
+    escalatedAt: null,
+    taskId: null,
+    sessionId: null,
+    fuseEpisodeId: null,
+    delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
+    actions: [],
+    facts: null,
     promotionId: null,
     landingCandidateId: null,
     question: null,
@@ -115,6 +125,8 @@ interface Case {
   reads: Record<string, unknown>;
   /** Where the press lands: a project-page anchor, or the coordinator conversation. */
   lands: string;
+  /** A press the item is decided by, on the element the page is scrolled to. */
+  door?: string;
 }
 
 const ownerItem = (kind: string) => ({ ownerItems: [{ kind, count: 1, oldestWaitingSince: ago(2 * DAY) }] });
@@ -145,10 +157,20 @@ const CASES: Case[] = [
     attention: ownerItem('ESCALATED'),
     reads: {
       [itemsPath]: openItems({
-        needsYou: [ownerRow('e1', 'TASK_FAILED', { assigneeReason: 'ESCALATED', title: 'Reindex failed' })],
+        needsYou: [
+          // Another open item beside it: it keeps its row, and its own id.
+          ownerRow('e0', 'TASK_FAILED', { taskId: 'task0', title: 'Backfill failed' }),
+          ownerRow('e1', 'TASK_FAILED', {
+            assigneeReason: 'ESCALATED',
+            title: 'Reindex failed',
+            taskId: 'task1',
+            actions: ['RETRY', 'CANCEL_TASK'],
+          }),
+        ],
       }),
     },
     lands: page('open-item-e1'),
+    door: 'Retry',
   },
   {
     kind: 'PROMOTION_APPROVAL',
@@ -159,6 +181,7 @@ const CASES: Case[] = [
         needsYou: [ownerRow('m1', 'PROMOTION_APPROVAL', { landingCandidateId: 'cand1' })],
         awaitingLandingCandidate: { id: 'cand1', sourceTaskIds: ['t1', 't2'] },
       }),
+      [`/projects/${PROJECT}/landings?state=active`]: { candidates: [wikovaCandidate()], landingPolicy: null },
     },
     lands: page('promotion'),
   },
@@ -173,8 +196,14 @@ const CASES: Case[] = [
     kind: 'LANDED_WITHOUT_CONFIRMATION',
     button: 'Review landing ›',
     attention: ownerItem('LANDED_WITHOUT_CONFIRMATION'),
-    reads: { [itemsPath]: openItems({ needsYou: [ownerRow('l1', 'LANDED_WITHOUT_CONFIRMATION')] }) },
+    // Landed work with no task: its row has no link door at all, and Accept is only on its card.
+    reads: {
+      [itemsPath]: openItems({
+        needsYou: [ownerRow('l1', 'LANDED_WITHOUT_CONFIRMATION', { actions: ['ACCEPT'] })],
+      }),
+    },
     lands: page('open-item-l1'),
+    door: 'Accept',
   },
   {
     kind: 'DONE_REQUEST',
@@ -219,6 +248,8 @@ function RouteProbe() {
   return <output data-testid="location">{location.pathname + location.search + location.hash}</output>;
 }
 
+/** The ids `scrollIntoView` was called on, in order. */
+const scrolledTo: string[] = [];
 const location = () => mounted().querySelector('[data-testid="location"]')?.textContent;
 const rows = () => [...mounted().querySelectorAll<HTMLElement>('.projects-brief-row')];
 const brief = () => mounted().querySelector<HTMLElement>('.projects-brief')!;
@@ -244,7 +275,11 @@ async function mount(): Promise<void> {
     mountedRoot.render(
       <QueryClientProvider client={mountedClient}>
         <MemoryRouter initialEntries={['/projects']}>
-          <ProjectsPage />
+          <Routes>
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="/projects/:id" element={<ProjectDetailPage />} />
+            <Route path="*" element={null} />
+          </Routes>
           <RouteProbe />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -272,8 +307,20 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  vi.stubGlobal('IntersectionObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() { return []; }
+  });
+  scrolledTo.length = 0;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+    scrolledTo.push(this.id);
+  };
   apiMock.mockReset();
-  apiMock.mockImplementation((path: string, init?: { method?: string }) => {
+  apiMock.mockImplementation((asked: string, init?: { method?: string }) => {
+    // The project page reads by the public id its URL carries; the list, by the id it was served.
+    const path = asked.replace(`/projects/${encodeId(PROJECT)}`, `/projects/${PROJECT}`);
     if (init?.method === 'POST' && /^\/projects\/[^/]+\/coordinator$/.test(path)) {
       return Promise.resolve({ sessionId: SESSION, created: false }) as Promise<never>;
     }
@@ -313,6 +360,14 @@ function serve(cases: readonly Case[]): void {
     return listRow(id, title, each.attention);
   });
   answers['/projects?status=OPEN'] = projects;
+  // The project page's own document: the list row's fields, plus what this case reads off it.
+  answers[`/projects/${PROJECT}`] = {
+    instructions: null,
+    startedAt: '2026-01-01T00:00:00Z',
+    tasksByStatus: { OPEN: 4 },
+    ...projects[0],
+    ...(cases[0]!.reads[`/projects/${PROJECT}`] as object | undefined),
+  };
 }
 
 describe("each Brief row's button opens its item's existing review surface", () => {
@@ -337,6 +392,19 @@ describe("each Brief row's button opens its item's existing review surface", () 
     await waitForUi(() => expect(location()).toBe(each.lands));
     // Pressing it decided nothing: the only write any row can send resolves the coordinator door.
     for (const [path] of writes()) expect(path).toBe(`/projects/${PROJECT}/coordinator`);
+
+    if (!each.lands.startsWith('/projects/')) return;
+    // The page it opened holds the element the link names, exactly once, and is scrolled to it.
+    const anchor = each.lands.split('#')[1]!;
+    await waitForUi(() => expect(document.querySelectorAll(`[id="${anchor}"]`).length).toBe(1));
+    await waitForUi(() => expect(scrolledTo).toContain(anchor));
+    const openItemIds = [...document.querySelectorAll('[id^="open-item-"]')].map((el) => el.id);
+    expect(new Set(openItemIds).size).toBe(openItemIds.length);
+    if (each.kind === 'ESCALATED') expect(openItemIds).toEqual(['open-item-e0', 'open-item-e1']);
+    if (each.door) {
+      const presses = [...document.getElementById(anchor)!.querySelectorAll('button')].map((el) => el.textContent?.trim());
+      expect(presses).toContain(each.door);
+    }
   });
 
   it('"Reply to coordinator" opens the project\'s coordinator conversation', async () => {
