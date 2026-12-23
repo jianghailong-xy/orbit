@@ -208,6 +208,9 @@ class ProjectsBriefDeviceTest {
                 capture("04-refresh-failed")
                 assertInsideWindow("brief-banner")
                 assertInsideWindow("brief-retry")
+                compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-closing"))
+                capture("04-refresh-failed-closing")
+                compose.onNodeWithTag("projects-brief").performScrollToIndex(0)
 
                 // Retry reads again; then a refresh fails with the reader scrolled down, who keeps their place.
                 projectsFail = false
