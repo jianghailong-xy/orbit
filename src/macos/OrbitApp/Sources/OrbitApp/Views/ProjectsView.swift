@@ -3478,6 +3478,7 @@ struct OwnerStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else if store.confirmationUnread || store.integrationUnread {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
@@ -3572,6 +3573,7 @@ private struct ProjectDoneSheet: View {
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: store.doneDeclineRefusedUntranslated,
                 onNotYetAsWritten: (row != nil || escalated) ? notYet(row, sendAsWritten: true) : nil)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }

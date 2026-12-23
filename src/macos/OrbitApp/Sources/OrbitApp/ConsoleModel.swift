@@ -182,6 +182,8 @@ final class ConsoleModel {
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
     private let draftFolderID: String?
+    /// Who will see the session this draft starts, where the reader said so: nil leaves it to their choice in the team.
+    var draftVisibility: WorkVisibility?
     /// Where this draft's or session's credential comes from: an engine's own sign-in (the engine's
     /// name), OpenCode's own configuration, an account pool or a key — one `engine` runs.
     private(set) var provider = "claude"
@@ -4910,7 +4912,7 @@ final class ConsoleModel {
                                                  model: retryModel)
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
         } catch {
-            statusMessage = ComposerLogic.sendFailureMessage(error)
+            statusMessage = TeamAccounts.refusal(error) ?? ComposerLogic.sendFailureMessage(error)
         }
         // The card reads the retry state off the session detail; the re-send has just changed it.
         await refreshRetryState()
@@ -5321,7 +5323,8 @@ final class ConsoleModel {
             // D2: …or its reading copy, with the optimizer's agent-language prompt to release it with.
             optimizedTranslation: optimizedTranslation,
             // The first message's key; a `!cmd` first turn sends none.
-            clientRequestId: clientRequestId)
+            clientRequestId: clientRequestId,
+            visibility: draftVisibility)
     }
 
     private func draftSessionCreated(_ session: Session) {
@@ -6316,7 +6319,7 @@ final class ConsoleModel {
                                                   approvalID: approvalID, req)
             }
         } catch {
-            statusMessage = "Reply failed"
+            statusMessage = TeamAccounts.refusal(error) ?? "Reply failed"
             await refreshApprovals()
         }
     }
@@ -6358,7 +6361,7 @@ final class ConsoleModel {
             // Nothing was decided: the press is not what took this card away, and the re-seed below
             // is what puts it back.
             approvalAnswers[approval.id] = nil
-            statusMessage = "Approval failed — \(APIClient.failureReason(error))."
+            statusMessage = TeamAccounts.refusal(error) ?? "Approval failed — \(APIClient.failureReason(error))."
             await refreshApprovals()
         }
     }
@@ -8819,6 +8822,12 @@ final class ConsoleModel {
         localStatusCards = Array((localStatusCards + [card]).suffix(5))
     }
 
+    /// Somebody else was put in charge of this conversation's work: who its cards answer to is read again.
+    func rereadCards() async {
+        await refreshApprovals()
+        await refreshScheduleCards(force: true)
+    }
+
     /// Fetch durable pending approvals (the REST source of truth) and reconcile them into the
     /// reducer. This both *surfaces* a prompt that predates the stream (or whose seq-0 nudge landed
     /// during a reconnect gap — those nudges aren't replayed) and *clears* a card resolved elsewhere
@@ -8833,7 +8842,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId, decider: $0.decider)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

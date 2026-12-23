@@ -391,3 +391,34 @@ private struct InviteForm: View {
         }
     }
 }
+
+/// A page of the team's machines, keys or workspaces, for somebody who may read it and not change it: what it says stays in
+/// sight, under who can change it, and nothing on it can be pressed.
+private struct TeamAdminOnly: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let close: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let team = model.accounts.team, !model.accounts.manages {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Label(TeamAccounts.adminOnly(team.name), systemImage: "lock.fill")
+                        .font(.orbitSubtext).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if let close { Button("Close", action: close).keyboardShortcut(.cancelAction) }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .accessibilityIdentifier("team-admin-only")
+                content.disabled(true).scrollDisabled(false)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// `close` for a sheet, whose own way out goes off with the rest of it.
+    func teamAdminOnly(close: (() -> Void)? = nil) -> some View { modifier(TeamAdminOnly(close: close)) }
+}

@@ -2456,12 +2456,14 @@ struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle("\(agent.name) settings")
         }
+        .teamAdminOnly { dismiss() }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
         // forcing a 480pt minimum overflows an iPhone (~390pt) — the form then centres wider than
         // the viewport and clips both edges (title/leading labels cut off). Let iOS size natively.
@@ -2807,6 +2809,7 @@ struct NewSessionView: View {
                                 .padding(.top, -4)
                         }
                         #endif
+                        NewSessionAudience(draft: draft)
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2936,13 +2939,17 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
-                #if os(macOS)
-                // The machine pill sits in the toolbar after the mode, as on the web.
-                ComposerView(console: draft, autoFocus: focusesComposer,
-                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
-                #else
-                ComposerView(console: draft, autoFocus: focusesComposer)
-                #endif
+                if let team = app.accounts.team, team.role == .viewer {
+                    ViewerComposer(team: team)
+                } else {
+                    #if os(macOS)
+                    // The machine pill sits in the toolbar after the mode, as on the web.
+                    ComposerView(console: draft, autoFocus: focusesComposer,
+                                 machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                    #else
+                    ComposerView(console: draft, autoFocus: focusesComposer)
+                    #endif
+                }
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to

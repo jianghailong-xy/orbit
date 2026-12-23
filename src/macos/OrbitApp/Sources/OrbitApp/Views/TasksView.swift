@@ -1803,7 +1803,8 @@ private struct TaskDetailContent: View {
         case .confirmDone:
             Button(OwnerConfirmations.confirmAction) { Task { _ = await tasks.confirmOwner(task.id) } }
                 .buttonStyle(MacWebButtonStyle())
-                .disabled(tasks.isMutating(task.id))
+                .disabled(tasks.isMutating(task.id) || confirmsElsewhere(task) != nil)
+                .help(confirmsElsewhere(task)?.said ?? "")
         }
     }
 
@@ -2117,6 +2118,7 @@ private struct TaskDetailContent: View {
         }
         if !row.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
+                if let answerer = confirmsElsewhere(task) { AnswersToStrip(answerer: answerer) }
                 if row.stacked {
                     if let leading = row.leading { leadingButton(leading, task) }
                     if let trailing = row.trailing { trailingButton(trailing, task, prominent: false) }
@@ -2179,8 +2181,21 @@ private struct TaskDetailContent: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .disabled(tasks.isMutating(task.id))
+            .disabled(tasks.isMutating(task.id) || confirmsElsewhere(task) != nil)
         }
+    }
+
+    /// Whose confirmation the task waits for, where it is not the reader's to give.
+    private func confirmsElsewhere(_ task: TaskItem) -> CardAnswerer? {
+        actionRow(task).leading == .confirmDone ? answersElsewhere(task) : nil
+    }
+
+    private func answersElsewhere(_ task: TaskItem) -> CardAnswerer? {
+        let reader = model.accounts.reader(model.user)
+        guard let decider = TeamAccounts.decider(of: task.standing, role: model.accounts.role, reader: reader),
+              let said = TeamAccounts.answersTo(decider, reader: reader) else { return nil }
+        return CardAnswerer(said: said, waitingOn: TeamAccounts.waitingOn(decider, reader: reader),
+                            person: reader?.members?.member(decider.userId))
     }
 
     /// The press that moves the task forward: into its live run when one is going, else the run it
@@ -3812,10 +3827,11 @@ extension TaskDetailContent {
                     cardCheckLine(check.succeeded == false ? "✕" : "✓", passed: check.succeeded != false,
                                   Text(TaskDetailLogic.evidenceCheckText(check)))
                 }
+                if let answerer = answersElsewhere(task) { AnswersToStrip(answerer: answerer) }
                 HStack(spacing: 10) {
                     Button(TaskRunCardCopy.accept) { cardAccept(task, here) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(tasks.isMutating(task.id))
+                        .disabled(tasks.isMutating(task.id) || answersElsewhere(task) != nil)
                     Button(TaskRunCardCopy.sendBack) { cardOpenConfirmationCard(task, here) }
                         .buttonStyle(.bordered)
                 }

@@ -2207,6 +2207,8 @@ public struct CreateSessionRequest: Codable, Sendable {
     /// session the first made (migration 1730), so Retry sends the same one and never makes a second
     /// session. Nil omits it — a `!cmd` first message and every create that is not a first-message send.
     public let clientRequestId: String?
+    /// In a team, who sees the session: nil leaves it to the reader's own choice for new work there.
+    public let visibility: WorkVisibility?
     public init(prompt: String, title: String? = nil, agentId: String? = nil, assignedRunnerId: String? = nil,
                 engine: String? = nil, provider: String? = nil,
                 model: String? = nil, permissionMode: String? = nil, effort: String? = nil,
@@ -2215,7 +2217,9 @@ public struct CreateSessionRequest: Codable, Sendable {
                 claudeAccount: String? = nil, antigravityAccount: String? = nil, kimiAccount: String? = nil,
                 cursorAccount: String? = nil, folderId: String? = nil,
                 newWorkspace: NewWorkspaceRequest? = nil, skipTranslation: Bool? = nil,
-                optimizedTranslation: String? = nil, clientRequestId: String? = nil) {
+                optimizedTranslation: String? = nil, clientRequestId: String? = nil,
+                visibility: WorkVisibility? = nil) {
+        self.visibility = visibility
         self.clientRequestId = clientRequestId
         self.skipTranslation = skipTranslation
         self.optimizedTranslation = optimizedTranslation

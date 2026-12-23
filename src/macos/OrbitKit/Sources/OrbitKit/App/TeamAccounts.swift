@@ -182,6 +182,20 @@ public enum TeamAccounts {
         return byTurn ? "Answers to \(name), whose turn is running." : "Answers to \(name). Only the person in charge decides."
     }
 
+    /// Who a card that names nobody answers to: the person in charge of the work it is about, or an Owner of what somebody
+    /// left behind.
+    public static func decider(of standing: WorkStanding?, role: AccountRole, reader: Reader?) -> CardDecider? {
+        guard let standing, let reader else { return nil }
+        return standing.handedOverToOwners == true
+            ? CardDecider(you: role == .owner)
+            : CardDecider(userId: standing.responsibleId, you: reader.isYou(standing.responsibleId))
+    }
+
+    /// The head of a card that waits for somebody else, in place of "Waiting on you".
+    public static func waitingOn(_ decider: CardDecider, reader: Reader?) -> String {
+        "Waiting on \(decider.admins ? "an admin" : decider.userId.flatMap { reader?.name($0) } ?? "nobody yet")"
+    }
+
     /// Whether this reader may put somebody else in charge: the one who is, an Admin of work the team shares, an Owner of
     /// what somebody left behind.
     public static func handsOver(role: AccountRole, standing: WorkStanding?, reader: Reader?) -> Bool {
@@ -223,13 +237,15 @@ public enum TeamAccounts {
                                  decider: CardDecider?, reader: Reader?) -> RowLine {
         let shared = account.isTeam && visibility == .team
         let project = account.isTeam && intoProject
-        let seen = project ? "Seen by whoever sees the project" : shared ? "Everyone in \(account.name) sees it" : "Only you see it"
+        let isPrivate = !shared && !project && (!account.isTeam || visibility == .onlyMe)
+        let seen = project ? "Seen by whoever sees the project" : shared ? "Everyone in \(account.name) sees it"
+            : isPrivate ? "Only you see it" : nil
         let answers: String
         if !account.isTeam || decider?.you != false { answers = "you" }
         else if decider?.admins == true { answers = "an admin" }
         else { answers = decider?.userId.flatMap { reader?.name($0) } ?? "nobody yet" }
-        return RowLine(locked: !shared && !project,
-                       text: "\(seen) · answers to \(answers) · runs on \(account.isTeam ? "\(account.name)’s" : "your") runner")
+        let runs = "runs on \(account.isTeam ? "\(account.name)’s" : "your") runner"
+        return RowLine(locked: isPrivate, text: [seen, "answers to \(answers)", runs].compactMap { $0 }.joined(separator: " · "))
     }
 
     public static let notInCharge = "NOT_IN_CHARGE"
@@ -253,6 +269,7 @@ public enum TeamAccounts {
     public static let onlyMeDetail = "You, and whoever you put in charge"
 
     public static let whoCanSeeSession = "Who can see this session"
+    public static let onlyInChargeShares = "Only the person in charge can change who sees it."
 
     /// "6 members will see all 42 messages"; without a count, "6 members will see every message".
     public static func teamSees(members: Int, messages: Int?) -> String {

@@ -746,7 +746,7 @@ struct SectionSidebar: View {
                                  expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
+                        NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -1923,14 +1923,16 @@ struct AccountFooter: View {
                                     machineMenuAction(row, runners: runners)
                                 }
                             }
-                            OrbitMenuSection {
-                                OrbitMenuAction(
-                                    AccountMenuLogic.addMachineTitle,
-                                    id: "machines-add",
-                                    icon: .system("plus", tone: .quiet),
-                                    iconInLabel: true
-                                ) {
-                                    addingRunner = true
+                            if model.accounts.manages {
+                                OrbitMenuSection {
+                                    OrbitMenuAction(
+                                        AccountMenuLogic.addMachineTitle,
+                                        id: "machines-add",
+                                        icon: .system("plus", tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        addingRunner = true
+                                    }
                                 }
                             }
                         }

@@ -21,8 +21,6 @@ final class AccountsModel {
     var switching = false
     /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
     var sessionScope = WorkScope.mine
-    /// The card on the page that asks to be handed over, and to whom is picked there.
-    var handingOver: WorkHandover?
 
     @ObservationIgnored private var api: APIClient?
     @ObservationIgnored private var readNotBefore = Date.distantPast
@@ -34,6 +32,8 @@ final class AccountsModel {
     var several: Bool { all.count > 1 }
     /// What the reader may do here. In their own account everything, as before there were teams.
     var role: AccountRole { team?.role ?? .owner }
+    /// Whether the machines, keys, workspaces and members here are the reader's to change.
+    var manages: Bool { role >= .admin }
     /// The accounts beside this one with something waiting.
     var waitingElsewhere: Int { TeamAccounts.others(all, current: current).reduce(0) { $0 + $1.waitingCount } }
 
@@ -54,7 +54,6 @@ final class AccountsModel {
         visibilityDefault = nil
         pushAsMe = nil
         waiting = []
-        handingOver = nil
         sessionScope = .mine
         readNotBefore = .distantPast
     }
@@ -163,11 +162,11 @@ final class AccountsModel {
 
     func leave() async -> String? { await write { try await $0.leaveTeam() } }
 
-    func setVisibility(_ kind: WorkKind, id: String, _ visibility: WorkVisibility) async -> String? {
-        await write { try await $0.setWorkVisibility(kind, id: id, visibility) }
+    func setVisibility(_ work: WorkRef, _ visibility: WorkVisibility) async -> String? {
+        await write { try await $0.setWorkVisibility(work.kind, id: work.id, visibility) }
     }
 
-    func putInCharge(_ work: WorkHandover, _ member: AccountMember) async -> String? {
+    func putInCharge(_ work: WorkRef, _ member: AccountMember) async -> String? {
         await write { try await $0.putInCharge(work.kind, id: work.id, userID: member.userId) }
     }
 
@@ -178,29 +177,23 @@ final class AccountsModel {
             if thenRead { await load() }
             return nil
         } catch {
-            return Self.sentence(APIClient.failureReason(error))
+            return Self.sentence(error)
         }
     }
 
     private func attempt<T>(_ work: (APIClient) async throws -> T) async -> Result<T, TeamError> {
         guard let api else { return .failure(TeamError(message: "You're signed out.")) }
         do { return .success(try await work(api)) }
-        catch { return .failure(TeamError(message: Self.sentence(APIClient.failureReason(error)))) }
+        catch { return .failure(TeamError(message: Self.sentence(error))) }
     }
 
-    /// The server's own sentence as it wrote it, and a reason of the client's as one.
-    private static func sentence(_ reason: String) -> String {
+    /// What a team says of a refusal, else the server's own sentence as it wrote it, and a reason of the client's as one.
+    private static func sentence(_ error: Error) -> String {
+        if let said = TeamAccounts.refusal(error) { return said }
+        let reason = APIClient.failureReason(error)
         let start = reason.prefix(1).uppercased() + reason.dropFirst()
         return [".", "!", "?"].contains(start.suffix(1)) ? start : start + "."
     }
 }
 
 struct TeamError: Error, Equatable { let message: String }
-
-/// The work a card belongs to, on its way to another member.
-struct WorkHandover: Equatable, Identifiable {
-    let kind: WorkKind
-    let id: String
-    let title: String
-    let responsibleId: String?
-}

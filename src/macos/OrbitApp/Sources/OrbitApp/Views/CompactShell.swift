@@ -500,13 +500,13 @@ private struct CompactSections: View {
                     .refreshable { await model.runners?.load() }
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
-                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
-                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
+                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamAdminOnly()
+                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamAdminOnly()
+                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
+                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
                         case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-                        case .settingsPage(.modelRouting): ModelRoutingPage()
+                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
+                        case .settingsPage(.modelRouting): ModelRoutingPage().teamAdminOnly()
                         default:                          EmptyView()
                         }
                     }
@@ -1194,7 +1194,7 @@ struct NavigationDrawer: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in
+                NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []) { runnerID in
                     model.openNewWorkspace(runnerID)
                     close()
                 }

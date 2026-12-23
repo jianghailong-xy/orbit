@@ -141,21 +141,22 @@ struct SettingsSheet: View {
     private func destination(_ node: NavNode) -> some View {
         Group {
             switch node {
-            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-            case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
+            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamAdminOnly()
+            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamAdminOnly()
+            case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
             // Inline, as the list is: a page pushed from the list inherits that, but
             // one the sheet opens directly on (the composer's translation tag opens
             // Sessions) would otherwise get a large title drawn over its first row.
             case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)
-            case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
+            case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
             case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-            case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+            case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
             // Storage's Drive card, then that page's Trash row, pushed through `AppModel.push`.
             case .driveSpace:                 DriveSpacePage().navigationBarTitleDisplayMode(.inline)
             case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
             case .workspaceSettings(let workspaceID, let opensAddMachine):
                 SettingsWorkspacePage(workspaceID: workspaceID, opensAddMachine: opensAddMachine)
+                    .teamAdminOnly()
                     .navigationBarTitleDisplayMode(.inline)
             default:                          EmptyView()
             }
@@ -188,9 +189,9 @@ private struct SettingsPageView: View {
         case .accessTokens:   AccessTokensSettingsPage()
         // The Machines & models page's pools half, as the web's Settings nav has Providers; the machines
         // are the list's own Machines group.
-        case .providers:      RunnersListView(rowNavigation: .push, part: .providers)
+        case .providers:      RunnersListView(rowNavigation: .push, part: .providers).teamAdminOnly()
         case .changePassword: ChangePasswordPage()
-        case .modelRouting:   ModelRoutingPage()
+        case .modelRouting:   ModelRoutingPage().teamAdminOnly()
         case .teamMembers:    TeamSettingsPage(page: .members).navigationTitle(page.title)
         case .teamVisibility: TeamSettingsPage(page: .visibility).navigationTitle(page.title)
         case .teamPushing:    TeamSettingsPage(page: .pushing).navigationTitle(page.title)
@@ -566,10 +567,12 @@ private struct SettingsMachinesSection: View {
                               updateAvailable: managed != nil && ManagedRunnerUpdateLogic.showsDot(status))
                 }
             }
-            Button { addingRunner = true } label: {
-                Label(MachinesAndModels.addMachine, systemImage: "plus")
+            if model.accounts.manages {
+                Button { addingRunner = true } label: {
+                    Label(MachinesAndModels.addMachine, systemImage: "plus")
+                }
+                .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
             }
-            .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         } header: {
             HStack(alignment: .firstTextBaseline) {
                 SettingsHeader(MachinesAndModels.machines)
@@ -606,7 +609,7 @@ private struct SettingsWorkspacesSection: View {
         let runners = model.runners?.runners ?? []
         let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
         let workspaces = SettingsHome.workspacesByRecentUse(model.agents?.items ?? [])
-        let newWorkspaceMachines = model.agents?.newWorkspaceMachines ?? []
+        let newWorkspaceMachines = model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []
         if !workspaces.isEmpty || !newWorkspaceMachines.isEmpty {
             Section {
                 ForEach(workspaces) { workspace in

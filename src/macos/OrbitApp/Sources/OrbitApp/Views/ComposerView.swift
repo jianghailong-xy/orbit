@@ -521,6 +521,8 @@ struct ComposerView: View {
         if console.welcomes, console.replyContext == nil { return WelcomeCopy.WELCOME_PLACEHOLDER }
         // A wiki chat's panel says what to ask, unless a reply has its own words.
         if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }
+        // A person in several accounts is told which one they are asking in (docs/mocks/team-accounts ⑬).
+        if console.replyContext == nil, app.accounts.several, let account = app.accounts.current { return TeamAccounts.ask(account) }
         return console.replyContext?.placeholder ?? Self.idlePlaceholder
     }
 

@@ -1706,6 +1706,7 @@ private struct RequestedStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+            .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
             .onAppear { if held == nil { held = row } }
         } else if store.document != nil, store.confirmation != nil, store.openItems != nil {
             // The request stopped standing before this sheet could draw it: said, not drawn blank.

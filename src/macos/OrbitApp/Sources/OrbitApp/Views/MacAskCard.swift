@@ -147,7 +147,7 @@ struct MacAskCard<Content: View, Actions: View>: View {
                 .background { Rectangle().fill(raised ? Palette.bgRaised : .clear) }
             if face.hasActions {
                 if !face.stackedActions { rule }
-                VStack(alignment: .leading, spacing: 8) { actions }
+                VStack(alignment: .leading, spacing: 8) { CardAnswer { actions } }
                     .environment(\.stackedCardActions, face.stackedActions)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, inset)

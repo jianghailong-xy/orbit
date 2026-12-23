@@ -326,6 +326,29 @@ final class TeamAccountsCopyTests: XCTestCase {
                        .init(text: "Everyone in Acme sees it · answers to Mei · runs on Acme’s runner"))
         XCTAssertEqual(line(acme, .team, true, nil).text, "Seen by whoever sees the project · answers to you · runs on Acme’s runner")
         XCTAssertEqual(line(own, nil, false, nil), .init(locked: true, text: "Only you see it · answers to you · runs on your runner"))
+        XCTAssertEqual(line(acme, nil, false, nil), .init(text: "answers to you · runs on Acme’s runner"))
+    }
+
+    func testACardThatNamesNobodyAnswersToWhoeverIsInCharge() {
+        let decider = { TeamAccounts.decider(of: $0, role: $1, reader: self.reader) }
+        XCTAssertNil(decider(nil, .owner))
+        XCTAssertNil(TeamAccounts.decider(of: WorkStanding(visibility: .team, responsibleId: mei), role: .owner, reader: nil))
+        XCTAssertEqual(decider(WorkStanding(visibility: .team, responsibleId: me), .member), CardDecider(userId: me, you: true))
+        let meis = CardDecider(userId: mei, you: false)
+        XCTAssertEqual(decider(WorkStanding(visibility: .team, responsibleId: mei), .owner), meis)
+        XCTAssertEqual(TeamAccounts.waitingOn(meis, reader: reader), "Waiting on Mei")
+        XCTAssertEqual(TeamAccounts.waitingOn(CardDecider(admins: true, you: false), reader: reader), "Waiting on an admin")
+        // What somebody left behind answers to the Owners, each of them.
+        let left = WorkStanding(visibility: .team, handedOverToOwners: true)
+        XCTAssertEqual([AccountRole.owner, .admin].map { decider(left, $0)?.you }, [true, false])
+    }
+
+    func testWhetherACreateGoesIntoAProject() throws {
+        let goes = { (tool: String, json: String) in Approvals.goesIntoProject(toolName: tool, input: try decode(JSONValue.self, json)) }
+        XCTAssertTrue(try goes("orbit_task_create", #"{"title":"T","projectId":"p"}"#))
+        XCTAssertTrue(try goes("orbit_task_batch", #"{"tasks":[{"title":"T"},{"title":"U","projectId":"p"}]}"#))
+        XCTAssertFalse(try goes("orbit_task_batch", #"{"tasks":[{"title":"T"}]}"#))
+        XCTAssertFalse(try goes("orbit_project_create", #"{"title":"P","projectId":"p"}"#))
     }
 
     func testRoles() {

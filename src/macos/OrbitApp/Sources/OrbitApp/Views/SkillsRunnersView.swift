@@ -179,7 +179,7 @@ struct RunnersListView: View {
                     } footer: {
                         Text(MachinesAndModels.machinesDetail)
                     }
-                    RunnerAddSection { addingRunner = true }
+                    if model.accounts.manages { RunnerAddSection { addingRunner = true } }
                 }
                 MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
                                            open: opensPools ? push : nil)

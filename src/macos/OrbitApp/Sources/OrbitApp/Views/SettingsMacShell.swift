@@ -215,13 +215,15 @@ struct SettingsMacSidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 head("Machines") {
                     // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
-                    Button { addingRunner = true } label: {
-                        Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    if model.accounts.manages {
+                        Button { addingRunner = true } label: {
+                            Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Add a machine")
+                        .opacity(hoveringMachines ? 1 : 0)
                     }
-                    .buttonStyle(.plain)
-                    .help("Add a machine")
-                    .opacity(hoveringMachines ? 1 : 0)
                 }
                 if let cloud {
                     let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus)
@@ -510,7 +512,7 @@ struct SettingsMacContent: View {
         Group {
             if model.selectedSection == .runners {
                 if model.selectedRunnerID != nil {
-                    RunnerDetailView().centered()
+                    RunnerDetailView().teamAdminOnly().centered()
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
@@ -521,6 +523,7 @@ struct SettingsMacContent: View {
             } else if let id = nav.workspaceID {
                 // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
                 SettingsMacWorkspacePage(workspaceID: id)
+                    .teamAdminOnly()
                     .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -582,11 +585,11 @@ struct SettingsMacContent: View {
         case .profile: SettingsMacProfilePage()
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
-        case .secrets: SettingsMacSecretsPage()
+        case .secrets: SettingsMacSecretsPage().teamAdminOnly()
         case .github: SettingsMacGithubPage()
-        case .apiKeys: SettingsMacKeysPage()
-        case .pools: SettingsMacPoolsPage()
-        case .routing: SettingsMacRoutingPage()
+        case .apiKeys: SettingsMacKeysPage().teamAdminOnly()
+        case .pools: SettingsMacPoolsPage().teamAdminOnly()
+        case .routing: SettingsMacRoutingPage().teamAdminOnly()
         case .thisMac: SettingsMacThisMacPage()
         case .machines: EmptyView()
         case .teamMembers: TeamSettingsPage(page: .members)

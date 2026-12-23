@@ -492,6 +492,32 @@ final class AppModel {
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
     }
 
+    /// The work a conversation goes by, which says who sees it and who its cards answer to. Nil in a personal account.
+    func work(of sessionID: String) -> WorkRef? { session(id: sessionID).flatMap(WorkRef.init) }
+
+    /// The same for a project, as its list row says it.
+    func projectWork(_ id: String) -> WorkRef? {
+        let key = PublicID.storageKey(id)
+        guard let row = ((projects?.projects ?? []) + (projects?.teamProjects ?? [])).first(where: { PublicID.storageKey($0.id) == key }),
+              let standing = row.standing else { return nil }
+        return WorkRef(kind: .project, id: row.id, title: row.title, standing: standing)
+    }
+
+    /// Change who sees a piece of work, or who is in charge of it, and read again what says so. Answers why not, or nil.
+    func changeWork(_ change: (AccountsModel) async -> String?) async -> String? {
+        if let failure = await change(accounts) { return failure }
+        if let id = focusedConsoleSessionID {
+            if let api, let read = try? await api.session(id), self.api === api { sessionDetails.store(read) }
+            await consoleRegistry?.existing(id)?.rereadCards()
+        }
+        await reloadSessionLists()
+        await tasks?.refresh()
+        await projects?.load()
+        await scheduled?.load()
+        await ownerRequests?.load()
+        return nil
+    }
+
     /// Whether the row of the session with this storage key is the highlighted one, observing that
     /// row's cell alone: switching sessions redraws the row losing the highlight and the row gaining
     /// it, not every row in the list.
@@ -1544,9 +1570,9 @@ final class AppModel {
     }
 
     /// The accounts, on the app's own tick. A team the person is no longer in is left for their own account.
-    private func refreshAccountsIfDue() async {
+    private func refreshAccountsIfDue(force: Bool = false) async {
         let was = accounts.team
-        await accounts.refreshIfDue()
+        if force { await accounts.load() } else { await accounts.refreshIfDue() }
         guard accounts.actingID != nil, let own = accounts.all.first(where: { !$0.isTeam }),
               !accounts.all.contains(where: { $0.isAccount(accounts.actingID) }) else { return }
         leaveLostTeam(for: own, named: was?.name)
@@ -2636,6 +2662,9 @@ final class AppModel {
             return true
         } catch APIError.unauthorized {
             logout()
+        } catch where APIClient.refusalCode(error) == TeamAccounts.accountNotFound {
+            // The reader is no longer in this team: the accounts are read now, and it is left.
+            await refreshAccountsIfDue(force: true)
         } catch {
             // Transient — keep the last good list.
         }

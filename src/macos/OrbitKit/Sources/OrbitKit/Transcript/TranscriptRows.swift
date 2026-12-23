@@ -176,6 +176,15 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// (`PermissionModeLine.lines`), placed at its moment.
         case permissionModeLine(PermissionModeLine)
 
+        /// Whether what the card draws carries who answers it (`CardDecider`). Any other card answers to whoever is in
+        /// charge of the work the conversation is about.
+        public var saysWhoAnswers: Bool {
+            switch self {
+            case .ownerRequest, .scheduleCard: return true
+            default: return false
+            }
+        }
+
         /// Historical records obey the conversation's creation boundary when placed by moment.
         /// A promotion approval placed by moment is a blocked candidate's record.
         public var isRecord: Bool {
