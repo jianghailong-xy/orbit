@@ -98,10 +98,16 @@ export class MacReadiness {
     return names;
   }
 
-  /** Every configured Mac had its console locked at the last check. */
-  allLocked(): boolean {
-    const macs = [...this.macs.values()];
-    return macs.length > 0 && macs.every((mac) => mac.locked);
+  /** Whether a configured Mac other than except has an unlocked, usable console (from the last check or refresh). */
+  hasUnlockedMacBesides(except: string): boolean {
+    const { config } = this.hosts;
+    if (!config?.enabled) return false;
+    for (const host of config.hosts) {
+      if (host.name === except) continue;
+      const mac = this.macs.get(host.name);
+      if (mac && mac.unusable === null && !mac.locked) return true;
+    }
+    return false;
   }
 
   /**

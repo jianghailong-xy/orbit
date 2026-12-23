@@ -254,6 +254,41 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     assert.equal((await row(blocked.id)).macHost, 'mac-2');
   });
 
+  await t.test('(4b3) CONSOLE_LOCKED on mac-1 queues when mac-2 is unlocked and full, then runs there', async () => {
+    const mac1 = await FakeMacChannel.start('mac-1');
+    const mac2 = await FakeMacChannel.start('mac-2');
+    macs.push(mac1, mac2);
+    mac1.maxMachines = mac2.maxMachines = 1;
+    const ownerId = (await db.user.create({ data: { email: `macos-full-${Date.now()}@example.invalid`, name: 'macos-full' } })).id;
+    const w = await sandboxWorld(db, { macos: testMacosProfile(ownerId, [mac1.host, mac2.host]) });
+    const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
+    const drive = async (id: string, state: ManagedSandboxState) => {
+      for (let i = 0; i < 15 && (await row(id)).state !== state; i += 1) await w.lifecycle.advance(id);
+      const last = await row(id);
+      assert.equal(last.state, state, `${last.state} ${last.failure ?? ''}`);
+      return last;
+    };
+    const create = () => w.lifecycle.create({ kind: 'MACOS', accountId: ownerId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, purpose: 'full mac-2' });
+    mac1.consoleLocked = true;
+    await w.readiness!.macos.refresh();
+    const holder = await create();
+    await drive(holder.id, 'RUNNING');
+    assert.equal((await row(holder.id)).macHost, 'mac-2');
+    mac1.consoleLocked = false;
+    mac1.createConsoleLocked = true;
+    await w.readiness!.macos.refresh();
+    const waiting = await create();
+    await drive(waiting.id, 'QUEUED');
+    assert.equal((await row(waiting.id)).failure, null);
+    await w.lifecycle.stop(ownerId, holder.id, 'OWNER');
+    await drive(holder.id, 'PURGED');
+    w.later(MINUTE);
+    await w.lifecycle.queuePass();
+    await w.readiness!.macos.afterQueuePass();
+    await drive(waiting.id, 'RUNNING');
+    assert.equal((await row(waiting.id)).macHost, 'mac-2');
+  });
+
   await t.test('(4f) a queued sandbox is not failed when the Mac unlocked before readiness refreshes', async () => {
     const w = await environment();
     const first = await w.create();
@@ -269,17 +304,31 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     assert.equal((await w.row(waiting.id)).failure, null);
   });
 
+  const MACOS_CANARY_INTERVAL = 600 * SECOND;
+
   await t.test('(4d) the canary waits on CONSOLE_LOCKED and leaves no machine behind', async () => {
     const w = await environment({ slots: 2 });
     const running = await w.create();
     await w.drive(running.id, 'RUNNING');
-    const machinesBeforeCanary = w.mac.machines.size;
+    const createsBefore = w.mac.creates.length;
+    const deletesBefore = w.mac.deletes.length;
+    w.later(MACOS_CANARY_INTERVAL + SECOND);
     w.mac.createConsoleLocked = true;
     await w.macReadiness.refresh();
-    assert.equal(w.mac.machines.size, machinesBeforeCanary, 'the canary made nothing');
+    for (let i = 0; i < 120 && w.mac.creates.length <= createsBefore; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.ok(w.mac.creates.length > createsBefore, 'the canary create reached the channel');
+    const canaryId = w.mac.creates.at(-1)!;
+    const canaryMachine = `ms-${canaryId}`;
+    assert.ok(w.mac.deletes.length > deletesBefore, 'the canary machine was deleted');
+    assert.equal(w.readiness!.macos!.ownsCanary('mac-1', canaryMachine), false);
+    assert.equal(w.mac.machines.has(canaryMachine), false);
     assert.deepEqual(await w.readiness!.macos.proven(), ['mac-1'], 'the Mac is not failed');
     w.mac.createConsoleLocked = false;
+    const afterLock = w.mac.creates.length;
+    w.later(61 * SECOND);
     await w.macReadiness.refresh();
+    for (let i = 0; i < 120 && w.mac.creates.length <= afterLock; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.ok(w.mac.creates.length > afterLock, 'a new canary create ran after the unlock');
     assert.deepEqual(await w.readiness!.macos.proven(), ['mac-1']);
   });
 
@@ -325,7 +374,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
       update: { retryAt: w.clock.now, passLeaseUntil: null, passBy: null },
     });
     const passed = await w.lifecycle.queuePass();
-    assert.ok(passed.tried.includes(androidId) || passed.tried.includes(macosId), JSON.stringify(passed));
+    assert.ok(passed.tried.includes(androidId) && passed.tried.includes(macosId), JSON.stringify(passed));
     assert.equal(passed.outcome, 'passed');
   });
 
