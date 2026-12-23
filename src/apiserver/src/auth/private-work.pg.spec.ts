@@ -104,8 +104,8 @@ test("search, counts and the realtime streams say nothing of another member's pr
   const COUNTS = [...TELLING, '/workspaces', '/runners', '/task-lists'];
   const counted = async (who: CensusAccount) => Object.fromEntries(await Promise.all(COUNTS.map(async (path) => [path, answerOf(await api(who, 'GET', `/api${path}`))])));
   /** What each search finds: titles, and how many it says there are. */
-  const found = async (who: CensusAccount, word: string) => {
-    const [sessions, tasks, page] = await Promise.all([`/sessions/search?q=${word}`, `/tasks?q=${word}`, `/tasks/page?q=${word}`].map((path) => by(who, 'GET', path)));
+  const found = async (who: CensusAccount, word: string, scope = 'mine') => {
+    const [sessions, tasks, page] = await Promise.all([`/sessions/search?q=${word}`, `/tasks?q=${word}&scope=${scope}`, `/tasks/page?q=${word}&scope=${scope}`].map((path) => by(who, 'GET', path)));
     return {
       sessions: [sessions.total, ...sessions.hits.map((hit: { title: string }) => hit.title)],
       tasks: tasks.map((task: { title: string }) => task.title).sort(),
@@ -207,7 +207,7 @@ test("search, counts and the realtime streams say nothing of another member's pr
     for (const path of TELLING) assert.notEqual(now[path], oBefore[path], `O is told of it by ${path}`);
   });
 
-  await t.test('once O shares it, everybody finds it, is told its counts, and hears of it on the streams they had open', async () => {
+  await t.test('once O shares it, everybody finds it in Team, Mine counts stay the same, and streams hear of it', async () => {
     await setVisibility(made, 'TEAM');
     const heard = await sentDuring(forOthers, () => change(made));
     others.forEach(([name], at) => {
@@ -215,10 +215,10 @@ test("search, counts and the realtime streams say nothing of another member's pr
         for (const kind of ['session', 'task', 'project'] as const) assert.ok(frames.some((frame) => names(frame, made[kind])), `${name} hears of the ${kind}`);
       }
     });
-    for (const [name, who] of others) assert.deepEqual(await found(who, TITLED), { sessions: [1, `${TITLED} session`], ...titled }, name);
+    for (const [name, who] of others) assert.deepEqual(await found(who, TITLED, 'team'), { sessions: [1, `${TITLED} session`], ...titled }, name);
     const shared = await counted(m);
-    // What waits on O goes on waiting on O alone, so it is in nobody else's count of what waits on them.
-    for (const path of TELLING) assert.equal(shared[path] === before[0][path], path === '/accounts', path);
+    // The requests and responsibilities stay with O, so sharing changes none of M's Mine badge counts.
+    for (const path of TELLING) assert.equal(shared[path], before[0][path], path);
   });
 
   /** What each server says to somebody who opens the streams of a session: let in, or refused. */

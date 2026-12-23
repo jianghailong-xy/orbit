@@ -26,7 +26,7 @@ import { Client } from 'pg';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { TEAM_ROLE_REQUIRED } from '../auth/team-role';
-import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
+import { censusFixtures, runnerTokenOf, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { INVITE_NO_LONGER_LIVE } from '../email/email-outbox';
 import { RESEND_API_URL_ENV } from '../email/resend.client';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -218,6 +218,183 @@ test('a team: made, its people invited by email, and each role held to what it m
   const member = inTeam(blair, teamId);
   const viewer = await joined('viewer', 'VIEWER', owner);
 
+  await t.test('new work is private by default, each member chooses their own default, and list badges count Mine', async () => {
+    const create = async (who: CensusAccount, title: string) =>
+      idOf(await api(who, 'POST', '/api/tasks', newTask(title)), title);
+    const change = (who: CensusAccount, target: CensusAccount, visibility: string) =>
+      api(who, 'PATCH', `/api/account/members/${target.userId}/visibility-default`, { visibility });
+    const share = (who: CensusAccount, kind: string, id: string, visibility: string) =>
+      api(who, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility });
+    const privateTask = await create(member, 'private default');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: privateTask } })).visibility, 'PRIVATE');
+    assert.equal((await change(admin, member, 'TEAM')).status, 403);
+    ok(await change(member, member, 'TEAM'), 'member sets their own default');
+    const otherTeam = await newTeam(member, 'Another team for the same member');
+    assert.equal(ok(await api(inTeam(member, otherTeam), 'GET', '/api/account/visibility-default'), 'another team default').json.visibility, 'PRIVATE');
+    const sharedTask = await create(member, 'shared default');
+    const ownerPrivate = await create(owner, 'owner still private');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedTask } })).visibility, 'TEAM');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: ownerPrivate } })).visibility, 'PRIVATE');
+    const ids = async (who: CensusAccount, scope = '') => {
+      const reply = ok(await api(who, 'GET', `/api/tasks${scope}`), 'list');
+      return (reply.json as Array<{ id: string }>).map((row) => toUuid(row.id));
+    };
+    assert.ok((await ids(member)).includes(privateTask));
+    assert.ok((await ids(member)).includes(sharedTask));
+    assert.ok(!(await ids(owner)).includes(sharedTask));
+    assert.ok((await ids(owner, '?scope=team')).includes(sharedTask));
+    assert.ok(!(await ids(owner, '?scope=team')).includes(privateTask));
+    assert.equal((await share(admin, 'task', sharedTask, 'PRIVATE')).status, 403);
+    ok(await share(member, 'task', privateTask, 'TEAM'), 'share');
+    assert.ok((await ids(owner, '?scope=team')).includes(privateTask));
+    ok(await share(member, 'task', privateTask, 'PRIVATE'), 'make private');
+    assert.ok(!(await ids(owner, '?scope=team')).includes(privateTask));
+    ok(await setRole(owner, member, 'VIEWER'), 'member becomes a viewer');
+    assert.ok((await ids(member)).includes(sharedTask), 'a viewer still sees their own shared task in Mine');
+    assert.ok(!(await ids(member)).includes(privateTask), 'a viewer cannot read their private task');
+    ok(await setRole(owner, member, 'MEMBER'), 'restore member role');
+    const mine = ok(await api(member, 'GET', '/api/tasks/counts'), 'Mine counts').json;
+    const teamPage = ok(await api(member, 'GET', '/api/tasks/page?scope=team'), 'Team page').json;
+    assert.equal(teamPage.counts.total, mine.total);
+    const project = idOf(await api(member, 'POST', '/api/projects', { title: 'Shared project', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }] }), 'project');
+    const projectList = ok(await api(owner, 'GET', '/api/projects?scope=team'), 'Team projects').json as Array<{ id: string }>;
+    assert.ok(projectList.some((row) => toUuid(row.id) === project));
+    const myProjects = ok(await api(owner, 'GET', '/api/projects'), 'Mine projects').json as Array<{ id: string }>;
+    assert.ok(!myProjects.some((row) => toUuid(row.id) === project));
+    const question = await db.projectOpenItem.create({ data: {
+      projectId: project, ownerId: teamId, kind: 'COORDINATOR_QUESTION', assignee: 'OWNER', assigneeReason: 'DEFAULT',
+      dedupeKey: 'CQ:visibility-test', title: 'A shared question', waitingSince: new Date(), assignedAt: new Date(),
+      payload: { question: 'Which option?', options: [], recommendedOption: null, blocksTaskIds: [], ifUnanswered: null },
+    } });
+    const open = async (who: CensusAccount, scope = '') =>
+      ok(await api(who, 'GET', `/api/projects/${project}/open-items${scope}`), 'open items').json.needsYou as Array<{ itemId: string }>;
+    assert.ok((await open(owner, '?scope=team')).some((row) => toUuid(row.itemId) === question.id));
+    assert.ok(!(await open(owner)).some((row) => toUuid(row.itemId) === question.id));
+    const inside = idOf(await api(owner, 'POST', '/api/tasks', { ...newTask('owner task'), projectId: project }), 'project task');
+    assert.equal((await share(member, 'project', project, 'PRIVATE')).status, 409);
+    await db.task.update({ where: { id: inside }, data: { responsibleId: member.userId } });
+    ok(await share(member, 'project', project, 'PRIVATE'), 'project private');
+    assert.equal((await api(owner, 'GET', `/api/projects/${project}`)).status, 404);
+    const activity = await db.activity.findFirst({ where: { actorId: member.userId, type: 'team.work_visibility_changed' } });
+    assert.ok(activity);
+    ok(await change(member, member, 'PRIVATE'), 'restore default');
+  });
+
+  await t.test('sessions and schedules take the member default, and an unattended agent takes its session visibility', async () => {
+    const runnerId = await runner(teamId, 'visibility-runner');
+    const workspaceId = await workspace(teamId, runnerId, 'visibility-workspace');
+    const personalDefault = (visibility: 'PRIVATE' | 'TEAM') =>
+      api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility });
+    const createSession = async (title: string) =>
+      idOf(await api(member, 'POST', '/api/sessions', { title, prompt: title, workspaceId, engine: 'codex', provider: 'codex' }), 'new session');
+    const createSchedule = async (title: string) => {
+      const result = await new SchedulesService(db as unknown as PrismaService).create({ kind: 'OWNER', ownerId: teamId, actorId: member.userId }, {
+        workspaceId, title, intent: title, prompt: title, rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
+      });
+      assert.equal(result.outcome, 'CREATED');
+      if (result.outcome !== 'CREATED') throw new Error('schedule was not created');
+      return result.schedule.id;
+    };
+    const privateSession = await createSession('Private member session');
+    const privateSchedule = await createSchedule('Private member schedule');
+    ok(await personalDefault('TEAM'), 'change default');
+    const sharedSession = await createSession('Shared member session');
+    const sharedSchedule = await createSchedule('Shared member schedule');
+    for (const [id, visibility] of [[privateSession, 'PRIVATE'], [sharedSession, 'TEAM']] as const) {
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).visibility, visibility);
+    }
+    for (const [id, visibility] of [[privateSchedule, 'PRIVATE'], [sharedSchedule, 'TEAM']] as const) {
+      assert.equal((await db.schedule.findUniqueOrThrow({ where: { id } })).visibility, visibility);
+    }
+    const teamSessions = ok(await api(owner, 'GET', '/api/sessions?view=all&scope=team'), 'Team sessions').json as Array<{ id: string; visibility: string }>;
+    assert.ok(teamSessions.some((row) => toUuid(row.id) === sharedSession && row.visibility === 'TEAM'));
+    assert.ok(!teamSessions.some((row) => toUuid(row.id) === privateSession));
+    const privateCard = await db.ownerRequest.create({ data: { ownerId: teamId, askedBySessionId: privateSession, kind: 'MANUAL_STEP', title: 'Private card', why: 'private' } });
+    const sharedCard = await db.ownerRequest.create({ data: { ownerId: teamId, askedBySessionId: sharedSession, kind: 'MANUAL_STEP', title: 'Shared card', why: 'shared' } });
+    const teamCards = ok(await api(owner, 'GET', '/api/owner-requests?scope=team'), 'Team cards').json.requests as Array<{ id: string }>;
+    assert.ok(teamCards.some((row) => toUuid(row.id) === sharedCard.id));
+    assert.ok(!teamCards.some((row) => toUuid(row.id) === privateCard.id));
+    const mineCards = ok(await api(owner, 'GET', '/api/owner-requests'), 'Mine cards').json.requests as Array<{ id: string }>;
+    assert.ok(!mineCards.some((row) => toUuid(row.id) === sharedCard.id));
+    const teamSchedules = ok(await api(owner, 'GET', '/api/schedules?scope=team'), 'Team schedules').json.schedules as Array<{ id: string; visibility: string }>;
+    assert.ok(teamSchedules.some((row) => toUuid(row.id) === sharedSchedule && row.visibility === 'TEAM'));
+    assert.ok(!teamSchedules.some((row) => toUuid(row.id) === privateSchedule));
+    for (const [kind, id] of [['session', sharedSession], ['schedule', sharedSchedule]] as const) {
+      ok(await api(member, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility: 'PRIVATE' }), 'make private');
+      ok(await api(member, 'PATCH', `/api/account/work/${kind}/${id}/visibility`, { visibility: 'TEAM' }), 'share again');
+    }
+
+    // The card gate is still required for a runner write. Each caller has a normal allowed task-create card.
+    const token = runnerTokenOf(runnerId, RUN);
+    const headers = (sessionId: string) => ({ 'x-orbit-session-id': sessionId, 'x-orbit-workspace-id': workspaceId });
+    const agentCreates = async (sessionId: string, title: string) => {
+      const body = newTask(title);
+      await db.approval.create({ data: { sessionId, toolName: 'orbit_task_create', input: body, status: 'ALLOWED', decidedAt: new Date(), decidedById: member.userId } });
+      return idOf(await call(server!, 'POST', '/api/runner/tasks', token, body, headers(sessionId)), 'task created by agent');
+    };
+    const privateMade = await agentCreates(privateSession, 'made by a private session');
+    ok(await personalDefault('PRIVATE'), 'change default again');
+    const sharedMade = await agentCreates(sharedSession, 'made by a shared session');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: privateMade } })).visibility, 'PRIVATE');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: sharedMade } })).visibility, 'TEAM');
+    const later = ok(await call(server!, 'GET', '/api/runner/tasks', token, undefined, headers(sharedSession)), 'later unattended read').json as Array<{ id: string }>;
+    assert.ok(later.some((row) => toUuid(row.id) === sharedMade));
+    assert.ok(!later.some((row) => toUuid(row.id) === privateMade));
+  });
+
+  await t.test('settings tools distinguish person and account settings, and only that person confirms the default', async () => {
+    const runnerId = await runner(teamId, 'settings-runner');
+    const workspaceId = await workspace(teamId, runnerId, 'settings-workspace');
+    const sessionId = await session(teamId, workspaceId, runnerId, 'settings session', member.userId);
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'TEAM' } });
+    const headers = { 'x-orbit-session-id': sessionId };
+    const token = runnerTokenOf(runnerId, RUN);
+    const settings = ok(await call(server!, 'GET', '/api/runner/settings', token, undefined, headers), 'settings').json.settings;
+    assert.equal(settings.find((row: { key: string }) => row.key === 'theme').scope, 'person');
+    assert.equal(settings.find((row: { key: string }) => row.key === 'defaultModel').scope, 'account');
+    assert.equal(settings.find((row: { key: string }) => row.key === 'newWorkVisibility').value, 'PRIVATE');
+    const propose = async (changes: Record<string, unknown>) =>
+      idOf(await call(server!, 'POST', '/api/runner/settings-proposals', token, { changes, why: 'The member asked.' }, headers), 'proposal');
+    const apply = (who: CensusAccount, id: string) => api(who, 'POST', `/api/owner-requests/${id}/apply-settings`);
+    const visibility = await propose({ newWorkVisibility: 'TEAM' });
+    assert.equal((await apply(admin, visibility)).status, 403);
+    ok(await apply(member, visibility), 'member alone applies their default');
+    assert.equal((await db.accountMember.findUniqueOrThrow({ where: { accountId_userId: { accountId: teamId, userId: member.userId } } })).newWorkVisibility, 'TEAM');
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'PRIVATE' } });
+    const accountSetting = await propose({ coordinatorLivenessWindowSeconds: 3600 });
+    assert.equal((await apply(member, accountSetting)).status, 403);
+    const proposals = ok(await api(admin, 'GET', '/api/owner-requests/account-settings'), 'account proposals').json as Array<{ id: string; requestedById: string }>;
+    const visible = proposals.find((row) => toUuid(row.id) === accountSetting)!;
+    assert.equal(toUuid(visible.requestedById), member.userId);
+    assert.ok(!JSON.stringify(visible).includes('settings session'));
+    ok(await api(admin, 'POST', `/api/owner-requests/${accountSetting}/apply-account-settings`), 'admin applies the account setting');
+    const preferences = (await db.account.findUniqueOrThrow({ where: { id: teamId } })).preferences as Record<string, unknown>;
+    assert.equal(preferences.coordinatorLivenessWindowSeconds, 3600);
+    ok(await api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility: 'PRIVATE' }), 'restore default');
+  });
+
+  await t.test('a member moves a standalone task in privately and an admin approves its move out without seeing content', async () => {
+    const personal = { ...member, accountId: undefined };
+    const title = 'Personal content for move';
+    const task = idOf(await api(personal, 'POST', '/api/tasks', newTask(title)), 'personal task');
+    ok(await api(member, 'POST', `/api/account/work/task/${task}/move-in`), 'move in');
+    const moved = await db.task.findUniqueOrThrow({ where: { id: task } });
+    assert.deepEqual([moved.ownerId, moved.visibility], [teamId, 'PRIVATE']);
+    assert.equal((await api(admin, 'GET', `/api/tasks/${task}`)).status, 404);
+    const request = idOf(await api(member, 'POST', `/api/account/work/task/${task}/move-out`), 'request move out');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task } })).ownerId, teamId, 'the request moves nothing');
+    const cards = ok(await api(admin, 'GET', '/api/account/move-requests'), 'admin cards').json as Array<{ id: string; requestedById: string; kind: string }>;
+    const card = cards.find((row) => toUuid(row.id) === request)!;
+    assert.equal(toUuid(card.requestedById), member.userId);
+    assert.equal(card.kind, 'task');
+    assert.ok(!JSON.stringify(card).includes(title));
+    assert.equal((await api(member, 'POST', `/api/account/move-requests/${request}/approve`)).status, 403);
+    ok(await api(admin, 'POST', `/api/account/move-requests/${request}/approve`), 'approve move out');
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task } })).ownerId, member.userId);
+    assert.equal((await api(member, 'GET', `/api/tasks/${task}`)).status, 404);
+    assert.equal((await api(personal, 'GET', `/api/tasks/${task}`)).status, 200);
+  });
+
   await t.test('an ADMIN manages members up to ADMIN; only an OWNER makes, changes or removes an OWNER', async () => {
     const casey = await joined('casey', 'MEMBER', admin);
     assert.equal((await setRole(admin, casey, 'VIEWER')).status, 200);
@@ -320,6 +497,34 @@ test('a team: made, its people invited by email, and each role held to what it m
     assert.equal((await rolesIn(teamId))[left.userId], 'OWNER', 'with the new role, on the old row');
   });
 
+  await t.test('leaving hands private work to the owners', async () => {
+    const leaving = await joined('leaving', 'MEMBER', owner);
+    const id = idOf(await api(leaving, 'POST', '/api/tasks', newTask('private work before leaving')), 'task');
+    const projectId = idOf(await api(leaving, 'POST', '/api/projects', {
+      title: 'Project before leaving', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }],
+    }), 'project');
+    const inside = idOf(await api(leaving, 'POST', '/api/tasks', { ...newTask('task inside'), projectId }), 'project task');
+    assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 404);
+    ok(await leave(leaving), 'leave');
+    const task = await db.task.findUniqueOrThrow({ where: { id } });
+    assert.ok([owner.userId, admin.userId].includes(task.responsibleId!));
+    assert.equal(task.requestedById, leaving.userId);
+    assert.equal(task.handedOverToOwners, true);
+    assert.equal((await api(admin, 'GET', `/api/tasks/${id}`)).status, 200);
+    assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 200);
+    const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+    assert.equal(project.handedOverToOwners, true);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: inside } })).handedOverToOwners, true);
+    const otherOwner = project.responsibleId === owner.userId ? admin : owner;
+    const change = (visibility: 'PRIVATE' | 'TEAM') => api(otherOwner, 'PATCH', `/api/account/work/project/${projectId}/visibility`, { visibility });
+    ok(await change('TEAM'), 'the other OWNER shares the inherited project');
+    ok(await change('PRIVATE'), 'the other OWNER makes the inherited project private again');
+    for (const who of [owner, admin]) assert.equal((await api(who, 'GET', `/api/tasks/${inside}`)).status, 200);
+    ok(await change('TEAM'), 'share again');
+    idOf(await api(member, 'POST', '/api/tasks', { ...newTask('task of a current member'), projectId }), 'member task');
+    assert.equal((await change('PRIVATE')).status, 409, 'a task still belonging to another member prevents making private');
+  });
+
   await t.test('a VIEWER leaves; nobody leaves or manages their own account', async () => {
     ok(await leave(viewer), 'leaving');
     refusedAs(await api(viewer, 'GET', '/api/tasks'), 404, ACCOUNT_NOT_FOUND);
@@ -356,8 +561,12 @@ test('a team: made, its people invited by email, and each role held to what it m
 
   await t.test('closing an account ends its place in every team, and one person sends so many invitations a day', async () => {
     const ellis = await joined('ellis', 'MEMBER', owner);
+    const privateTask = idOf(await api(ellis, 'POST', '/api/tasks', newTask('private work before closing')), 'task');
     ok(await api({ ...ellis, accountId: undefined }, 'DELETE', '/api/users/me'), 'closing');
     assert.equal((await rolesIn(teamId))[ellis.userId], undefined);
+    const handedOver = await db.task.findUniqueOrThrow({ where: { id: privateTask } });
+    assert.equal(handedOver.handedOverToOwners, true);
+    assert.equal((await api(owner, 'GET', `/api/tasks/${privateTask}`)).status, 200);
     assert.equal(await db.accountInvite.count({ where: { email: ellis.email } }), 0, 'their address goes with it');
 
     const spare = await newTeam(blair, `Busy ${RUN}`);

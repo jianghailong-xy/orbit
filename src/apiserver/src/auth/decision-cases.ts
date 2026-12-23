@@ -10,9 +10,10 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  * MEMBER, who are refused 403 NOT_IN_CHARGE with nothing written, and then as the one the work answers to, who is
  * answered and, in the first list, named in the column given here.
  *
- * Two of these doors take cards of more than one kind, and the kind says who answers: a card about the team's own
- * resources, or a scheduled task that may land work, is its admins' (sessions/card-deciders.ts,
- * schedules/schedule-card-deciders.ts), and a permission prompt is of the member whose turn is running.
+ * Some of these doors take cards of more than one kind, and the kind says who answers: a card about the team's own
+ * resources or settings, or a scheduled task that may land work, is its admins' (sessions/card-deciders.ts,
+ * owner-requests/request-deciders.ts, schedules/schedule-card-deciders.ts), and a permission prompt is of the member whose
+ * turn is running.
  */
 
 /** Only the person the work answers to, and the column that then says who decided. */
@@ -54,6 +55,7 @@ export const IN_CHARGE: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/create-wiki': 'owner_request.resolved_by_user_id',
   'POST /owner-requests/:id/reopen-project': 'owner_request.resolved_by_user_id',
   'POST /owner-requests/:id/apply-landing-policy': 'owner_request.resolved_by_user_id',
+  'POST /owner-requests/:id/apply-settings': 'owner_request.resolved_by_user_id',
   'POST /schedule-requests/:id/allow': 'schedule_change_request.decided_by_user_id',
   'POST /schedule-requests/:id/decline': 'schedule_change_request.decided_by_user_id',
   ...Object.fromEntries([
@@ -97,18 +99,23 @@ export const IN_CHARGE_UNNAMED: ReadonlyArray<{ why: string; routes: readonly st
   },
 ];
 
-/** The team's admins', whoever's work asks: what widens access to its runners, agents, secrets, settings and Feishu app. */
+/**
+ * The team's admins', whoever's work asks: what widens access to its runners, agents, secrets, settings and Feishu app, and
+ * what takes work out of it.
+ */
 export const ADMINS: readonly string[] = [
   'POST /owner-requests/:id/secret',
   'POST /owner-requests/:id/secret/cancel',
   'POST /owner-requests/:id/secret/revoke',
   'POST /owner-requests/:id/apply',
-  'POST /owner-requests/:id/apply-settings',
+  'POST /owner-requests/:id/apply-account-settings',
   'POST /owner-requests/:id/git-identity',
   'POST /account-secrets',
   'PUT /account-secrets/:id',
   'DELETE /account-secrets/:id',
   'POST /account-secrets/grants/:id/revoke',
+  'POST /account/move-requests/:id/approve',
+  'POST /account/move-requests/:id/decline',
   'POST /runners/device/:userCode/approve',
   'POST /runners/device/:userCode/deny',
   'POST /integrations/feishu/chats/confirm',

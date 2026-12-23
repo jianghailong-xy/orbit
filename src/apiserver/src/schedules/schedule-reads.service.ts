@@ -19,7 +19,7 @@ import {
   type ScheduleState,
 } from '@prisma/client';
 
-import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { readerOf, seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { seenOrAnswered } from '../owner-requests/request-deciders';
 import { PrismaService } from '../prisma/prisma.service';
@@ -283,7 +283,8 @@ export class ScheduleReadsService {
     if (filter.state !== 'all' && !REQUEST_STATES.includes(state)) badState('state', filter.state!, [...REQUEST_STATES, 'all']);
     const kind = filter.kind?.toUpperCase() as ScheduleChangeRequestKind | undefined;
     if (kind && kind !== 'CREATE' && kind !== 'UPDATE') badState('kind', filter.kind!, ['CREATE', 'UPDATE']);
-    const { ownerId, people: [readerId] } = viewerFrom(reader);
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const [ofState, ofKind, askedBy] = [filter.state === 'all' ? null : state, kind ?? null, filter.sessionId ?? null];
     const seen = await seenOrAnswered(this.prisma, reader, 'schedule_change_request', Prisma.sql`c."owner_id" = ${ownerId}::uuid
       AND (${ofState}::text IS NULL OR c."state"::text = ${ofState}::text)
@@ -301,7 +302,7 @@ export class ScheduleReadsService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate, readerId) };
+    return { requests: await scheduleCardViews(this.prisma, ownerId, rows, this.now(), this.gate, readerOf(viewer)) };
   }
 
   async request(ownerId: string, requestId: string, readerId = ownerId) {

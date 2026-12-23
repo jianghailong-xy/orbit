@@ -48,7 +48,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsService } from './projects.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from './project-handoff';
 import { Reads } from '../auth/owner-actor-reads.decorator';
-import { viewerOf } from '../auth/work-visibility';
+import { listViewerOf } from '../auth/work-visibility';
 
 const PROJECT_STATUSES = Object.values(ProjectStatus);
 
@@ -103,8 +103,8 @@ export class ProjectsController {
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
   @Reads('actorId', 'ownerId')
-  list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
-    return this.projects.list(viewerOf(user), this.parseStatus(status));
+  list(@CurrentUser() user: AuthUser, @Query('status') status?: string, @Query('scope') scope?: string) {
+    return this.projects.list(listViewerOf(user, scope), this.parseStatus(status));
   }
 
   /**
@@ -122,8 +122,8 @@ export class ProjectsController {
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('sidebar')
   @Reads('actorId', 'ownerId')
-  sidebar(@CurrentUser() user: AuthUser) {
-    return this.projects.listSidebar(viewerOf(user));
+  sidebar(@CurrentUser() user: AuthUser, @Query('scope') scope?: string) {
+    return this.projects.listSidebar(listViewerOf(user, scope));
   }
 
   @PatScope('projects:read', { workspaceConfinable: false })
@@ -645,9 +645,9 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/open-items')
-  @Reads('ownerId')
-  openItemsOf(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.openItems.list(user.ownerId, id);
+  @Reads('ownerId', 'actorId')
+  openItemsOf(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Query('scope') scope?: string) {
+    return this.openItems.list(user.ownerId, id, listViewerOf(user, scope));
   }
 
   /**

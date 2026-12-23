@@ -80,7 +80,7 @@ import {
   type StreamedEvent,
 } from './session-stream';
 import { Reads } from '../auth/owner-actor-reads.decorator';
-import { viewerOf } from '../auth/work-visibility';
+import { listViewerOf, viewerOf } from '../auth/work-visibility';
 import { HiddenWork } from '../auth/work-visibility.interceptor';
 import { TeamRole } from '../auth/team-role';
 
@@ -264,13 +264,14 @@ export class SessionsController {
     // `scheduled=1`: a workspace's Scheduled runs folder, the sessions its scheduled runs opened and no other.
     // Always a plain array: no delta and no version, since a run's start is not on the Open list's version.
     @Query('scheduled') scheduledParam?: string,
+    @Query('scope') scope?: string,
   ) {
     const confinedTo = workspaceConfinement(user);
     const withLanding = includeLanding === '1' && projectId !== undefined;
     const scheduled = scheduledParam === '1';
     if (!scheduled && since !== undefined && (view === undefined || view === 'open' || view === 'active')) {
       return this.sessions.listOpenSince(
-        viewerOf(user),
+        listViewerOf(user, scope),
         { runnerId, workspaceId: workspaceId ?? agentId, tagId, projectId, includeLanding: withLanding, confinedTo },
         since,
       );
@@ -303,7 +304,7 @@ export class SessionsController {
     // 304, so it now keeps Express's body-hash ETag like the plain one, and pays no version at all.
     let version: string | undefined;
     if (res && isOpenListView(view) && projectId === undefined && !scheduled) {
-      version = await this.sessions.openListVersion(viewerOf(user));
+      version = await this.sessions.openListVersion(listViewerOf(user, scope));
       const etag = openListEtag(version, {
         runnerId: filters.runnerId,
         workspaceId: filters.workspaceId,
@@ -318,7 +319,7 @@ export class SessionsController {
       }
     }
     // Built once per version for every read that asks at it (SessionsService.sharedOpenList).
-    return this.sessions.list(viewerOf(user), filters, version);
+    return this.sessions.list(listViewerOf(user, scope), filters, version);
   }
 
   // Per-workspace Open-session tallies for the nav sidebar's attention badges. Also above
@@ -327,7 +328,7 @@ export class SessionsController {
   @Get('counts')
   @Reads('actorId', 'ownerId')
   counts(@CurrentUser() user: AuthUser) {
-    return this.sessions.workspaceSessionCounts(viewerOf(user));
+    return this.sessions.workspaceSessionCounts(listViewerOf(user));
   }
 
   /**
@@ -400,6 +401,7 @@ export class SessionsController {
     @Query('folderId', PublicIdPipe) folderId?: string,
     @Query('limit') limitParam?: string,
     @Query('after') after?: string,
+    @Query('scope') scope?: string,
     @Headers('if-none-match') ifNoneMatch?: string,
     @Res({ passthrough: true }) res?: Response,
   ) {
@@ -413,7 +415,7 @@ export class SessionsController {
     const confinedTo = workspaceConfinement(user);
     if (res) {
       const [version, folders] = await Promise.all([
-        this.sessions.openListVersion(viewerOf(user)),
+        this.sessions.openListVersion(listViewerOf(user, scope)),
         this.sessions.sessionListingFolderMark(user.ownerId, workspaceId, confinedTo),
       ]);
       const etag = openListEtag(version, {
@@ -432,7 +434,7 @@ export class SessionsController {
         return undefined;
       }
     }
-    return this.sessions.sessionListing(viewerOf(user), {
+    return this.sessions.sessionListing(listViewerOf(user, scope), {
       workspaceId, view: lifecycle, folderId: folderId || null, limit, after: cursor, confinedTo,
     });
   }
@@ -469,6 +471,7 @@ export class SessionsController {
   @Reads('actorId', 'ownerId')
   listCompact(
     @CurrentUser() user: AuthUser,
+    @Query('scope') scope?: string,
     @Query('status') status?: string,
     @Query('parentSessionId', PublicIdPipe) parentSessionId?: string,
     @Query('folderId', PublicIdPipe) folderId?: string,
@@ -476,7 +479,7 @@ export class SessionsController {
     // An unknown status is ignored, as on the runner door, rather than handed to Prisma as an enum value
     // it would answer with a 500.
     const known = status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
-    return this.sessions.listForOrchestration(viewerOf(user), { status: known, parentSessionId, folderId });
+    return this.sessions.listForOrchestration(listViewerOf(user, scope), { status: known, parentSessionId, folderId });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })

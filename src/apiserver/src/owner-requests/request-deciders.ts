@@ -2,22 +2,23 @@ import { Prisma } from '@prisma/client';
 import { GIT_IDENTITY_KIND } from '@orbit/shared';
 import { assertDecides, decidersFor, type assertAdmin, type DecidedBy } from '../auth/work-decisions';
 import { seenAmong } from '../auth/work-places';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { answerersOf } from '../push/work-recipient';
 import { ASKED_SCHEDULE_CARD, scheduleCardDeciders } from '../schedules/schedule-card-deciders';
 import { ASKED_CARD, cardDeciders } from '../sessions/card-deciders';
 import { BROWSER_SIGN_IN_KIND, SETTINGS_CHANGE } from './owner-request';
+import type { SettingsChangePayload } from './settings-change';
 
 /**
  * Who answers an owner request in a team (docs/team-design.md §5). One about what the whole team shares is its admins',
- * and every other one is the member's that what it asks about answers to. The guide's own cards are decided at their Ask
- * (help/help-ask-actions.ts).
+ * one about a member's own settings is that member's, and every other one is the member's that what it asks about answers
+ * to. The guide's own cards are decided at their Ask (help/help-ask-actions.ts).
  */
 
 /** A request, as far as who answers it goes. */
 export const ASKED_REQUEST = {
   id: true, kind: true, projectId: true, scheduleId: true, conditionId: true, approvalId: true,
-  scheduleChangeRequestId: true, askedBySessionId: true,
+  scheduleChangeRequestId: true, askedBySessionId: true, payload: true,
 } as const satisfies Prisma.OwnerRequestSelect;
 
 type AskedRequest = Prisma.OwnerRequestGetPayload<{ select: typeof ASKED_REQUEST }>;
@@ -26,6 +27,13 @@ type AskedRequest = Prisma.OwnerRequestGetPayload<{ select: typeof ASKED_REQUEST
 export const RESOURCE_REQUESTS: ReadonlySet<string> = new Set([
   'SECRET', 'CHANGE', GIT_IDENTITY_KIND, SETTINGS_CHANGE, BROWSER_SIGN_IN_KIND,
 ]);
+
+/** The member whose own settings a request would change; undefined for every other request. */
+function whoseSettings({ kind, payload }: AskedRequest): DecidedBy | undefined {
+  if (kind !== SETTINGS_CHANGE) return undefined;
+  const { scope, personId } = payload as unknown as SettingsChangePayload;
+  return scope === 'person' ? { personId } : undefined;
+}
 
 type Db = Parameters<typeof cardDeciders>[0] & Pick<Prisma.TransactionClient, 'approval' | 'condition' | 'ownerRequest' | 'scheduleChangeRequest'>;
 
@@ -45,9 +53,9 @@ export async function requestDeciders(db: Db, ownerId: string, requests: readonl
   const about = await answerersOf(db, ownerId, requests.map(({ projectId, scheduleId, conditionId }) => ({
     projectId, scheduleId, ...starts.get(conditionId ?? ''),
   })));
-  return new Map(requests.map(({ id, kind, approvalId, scheduleChangeRequestId }, i) => [
-    id, RESOURCE_REQUESTS.has(kind) ? 'ADMINS'
-      : cards.get(approvalId ?? scheduleChangeRequestId ?? '') ?? { personId: about[i] ?? people[i] },
+  return new Map(requests.map((request, i) => [
+    request.id, whoseSettings(request) ?? (RESOURCE_REQUESTS.has(request.kind) ? 'ADMINS'
+      : cards.get(request.approvalId ?? request.scheduleChangeRequestId ?? '') ?? { personId: about[i] ?? people[i] }),
   ]));
 }
 
@@ -74,17 +82,17 @@ type Reading = Db & Parameters<typeof decidersFor>[0];
  * what is asked and by whom, and nothing of a conversation that is private to somebody else (§7.3).
  */
 export async function answeredBy(db: Reading, reader: WorkReader, ids: readonly string[]): Promise<Set<string>> {
-  const { ownerId, people: [readerId] } = viewerFrom(reader);
-  const deciders = await decidersFor(db, ownerId, readerId, await decidersOf(db, ownerId, ids));
+  const viewer = viewerFrom(reader);
+  const deciders = await decidersFor(db, viewer.ownerId, readerOf(viewer), await decidersOf(db, viewer.ownerId, ids));
   return new Set([...deciders].filter(([, { you }]) => you).map(([id]) => id));
 }
 
-/** `seenAmong` for a list of cards: those under work this reader sees, and those they answer. */
+/** `seenAmong` for a list of cards: those under work this reader sees, and those they answer, which the Team list leaves out. */
 export async function seenOrAnswered(
   db: Reading & Pick<Prisma.TransactionClient, '$queryRaw'>, reader: WorkReader, table: 'owner_request' | 'schedule_change_request', among: Prisma.Sql,
 ): Promise<{ id?: { in: string[] } }> {
   const seen = await seenAmong(db, reader, table, among);
-  if (!seen.id) return seen;
+  if (!seen.id || viewerFrom(reader).listMine) return seen;
   const listed = new Set(seen.id.in);
   const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT c.id FROM ${Prisma.raw(`"${table}"`)} c WHERE ${among}`);
   return { id: { in: [...listed, ...await answeredBy(db, reader, rows.map(({ id }) => id).filter((id) => !listed.has(id)))] } };
@@ -98,5 +106,6 @@ export async function assertAnswersRequest(
   await assertDecides(
     db, ownerId, actorId, (await requestDeciders(db, ownerId, [request])).get(request.id)!,
     'This is about what the whole team shares, so an admin answers it.',
+    whoseSettings(request) ? "These are another member's own settings, so only they answer." : undefined,
   );
 }

@@ -21,7 +21,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { toUuid, uuidToBase62 } from '@orbit/shared';
+import { SETTING_DEFAULTS, toUuid, uuidToBase62, type TieredSettingKey } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -158,6 +158,9 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     const { id } = await db.ownerRequest.create({ data: { ownerId: teamId, askedBySessionId: await newSession(`asks for ${kind}`), kind, state: 'PENDING', title: kind, why: 'x', ...data } });
     return { params: { id }, body };
   };
+  /** A setting an agent proposed to `person`: one of their own, or one of the account's. */
+  const setting = (scope: 'person' | 'account', person: CensusAccount, key: TieredSettingKey | 'newWorkVisibility', from: unknown, to: unknown) =>
+    ({ payload: { scope, personId: person.userId, changes: [{ key, tier: 2, from, to }] } });
   const card = async (sessionId: string, asks: object = {}): Promise<string> =>
     (await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' }, ...asks } })).id;
   const schedule = async (accessLevel = 'CHECK_ONLY', askedBySessionId?: string): Promise<TenantRequest> => ({ body: {}, params: { id: (await db.scheduleChangeRequest.create({ data: {
@@ -291,6 +294,7 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
       const projectId = await project('to land by a policy');
       return request('LANDING_POLICY_CHANGE', { projectId, payload: { projectId, basePolicyRevision: 0, previousPolicyText: '', proposedPolicyText: 'x', reason: 'x' } });
     },
+    'POST /owner-requests/:id/apply-settings': () => request('SETTINGS_CHANGE', setting('person', m, 'newWorkVisibility', 'PRIVATE', 'TEAM')),
     'POST /schedule-requests/:id/allow': () => schedule(),
     'POST /schedule-requests/:id/decline': () => schedule(),
 
@@ -318,6 +322,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
   const WIDENS: Readonly<Record<string, { stored: string; asked: TenantRequest }>> = {
     'POST /owner-requests/:id/apply': { stored: 'owner_request.resolved_by_user_id', asked: { params: { id: of.changeRequestId }, body: { maxConcurrent: 3 } } },
     'POST /owner-requests/:id/secret': { stored: 'owner_request_secret.entered_by_id', asked: await request('SECRET', { secretSpec: { name: 'A key', runnerId: of.runnerId, envVar: 'DECISIONS_KEY' } }, { value: 'a-secret-value' }) },
+    'POST /owner-requests/:id/apply-account-settings': { stored: 'owner_request.resolved_by_user_id', asked: await request('SETTINGS_CHANGE', setting('account', m, 'relaxBlockedPins', SETTING_DEFAULTS.relaxBlockedPins, true)) },
+    'POST /account/move-requests/:id/approve': { stored: 'work_move_request.decided_by_id', asked: { params: { id: (await db.workMoveRequest.create({ data: { accountId: teamId, kind: 'task', workId: await task('to move out'), requestedById: m.userId } })).id } } },
     'POST /sessions/:id/approvals/:approvalId/decision': { stored: 'approval.decided_by_id', asked: { params: { id: of.sessionId, approvalId: await card(of.sessionId, { toolName: 'orbit_provider_create', input: { label: 'x' } }) }, body: { behavior: 'deny', message: 'no' } } },
     'POST /schedule-requests/:id/allow': { stored: 'schedule_change_request.decided_by_user_id', asked: await schedule('LAND') },
     'POST /runners/device/:userCode/approve': { stored: 'device_enrollment.approved_by_id', asked: { params: { userCode: await machine() } } },
@@ -350,13 +356,16 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
   /** A question in a project of M's that the team does not see yet. */
   const RESOLVE = 'POST /projects/:id/open-items/:itemId/resolve';
   const handed = await ASKED[RESOLVE]();
-  /** What N asks in a conversation private to them: three cards about the team's resources, and a task for a project of M's. */
+  /** What N asks in a conversation private to them: four cards about the team's resources, and a task for a project of M's. */
   const alone = await onTurnOfN(n, 'N alone');
   const inIt = { turnId: alone.turnId };
   const PRIVATELY: Readonly<Record<string, string>> = {
     provider: await card(alone.id, { ...inIt, toolName: 'orbit_provider_create', input: { label: 'x' } }),
     secret: String((await request('SECRET', { askedBySessionId: alone.id, secretSpec: { name: 'Another', runnerId: of.runnerId, envVar: 'DECISIONS_OTHER' } })).params.id),
     schedule: String((await schedule('LAND', alone.id)).params.id),
+    setting: String((await request('SETTINGS_CHANGE', {
+      askedBySessionId: alone.id, ...setting('account', n, 'coordinatorLivenessWindowSeconds', SETTING_DEFAULTS.coordinatorLivenessWindowSeconds, 3_600),
+    })).params.id),
     task: await card(alone.id, { ...inIt, toolName: 'orbit_task_create', input: { projectId: uuidToBase62(editedId), title: 'x' } }),
   };
 
@@ -401,7 +410,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     const [table, column] = stored.split('.');
     const named = written.filter(({ tbl }) => tbl === table).map(({ row }) => row[column]).filter((id) => id !== null);
     // The team is an account: no row says it asked for, answered or decided anything.
-    const byTheTeam = written.flatMap(({ tbl, row }) => Object.entries(row).filter(([key, value]) => value === teamId && !/^(owner|account)_id$/.test(key)).map(([key]) => `${tbl}.${key}`));
+    const byTheTeam = written.flatMap(({ tbl, row }) => Object.entries(row).filter(([, value]) => value === teamId).map(([key]) => `${tbl}.${key}`))
+      .filter((column) => !/^account\.id$|\.(owner|account)_id$/.test(column));
     return status < 300 && named.length > 0 && named.every((id) => id === who.userId) && byTheTeam.length === 0
       ? null : `${route}: ${status} ${text.slice(0, 300)}; ${stored} is ${JSON.stringify(named)}; the team in ${byTheTeam.join(', ') || 'nothing'}`;
   };
@@ -452,7 +462,7 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
         .filter((one) => toUuid(one.id) === id && one.decider.you)
         .map((one) => [what, toUuid(one.requestedById), one.sessionTitle ?? null]));
     };
-    assert.deepEqual(await waitingOn(p), ['provider', 'secret', 'schedule'].map((what) => [what, n.userId, null]));
+    assert.deepEqual(await waitingOn(p), ['provider', 'secret', 'schedule', 'setting'].map((what) => [what, n.userId, null]));
     assert.deepEqual(await waitingOn(m), [['task', n.userId, null]]);
     for (const who of [p, m]) assert.equal((await api(who, 'GET', `/api/sessions/${alone.id}`)).status, 404);
     // The card's id opens the card: not the conversation named beside it, and not to a member it does not wait for.
@@ -464,6 +474,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     assert.equal(await answer(m, DECIDE, decide(PRIVATELY.task, 'allow'), IN_CHARGE[DECIDE]), null);
     const typed = { params: { id: PRIVATELY.secret }, body: { value: 'another-secret-value' } };
     assert.equal(await answer(p, 'POST /owner-requests/:id/secret', typed, 'owner_request_secret.entered_by_id'), null);
+    const saved = { params: { id: PRIVATELY.setting }, body: {} };
+    assert.equal(await answer(p, 'POST /owner-requests/:id/apply-account-settings', saved, 'owner_request.resolved_by_user_id'), null);
     const allowed = { params: { id: PRIVATELY.schedule }, body: {} };
     assert.equal(await answer(p, 'POST /schedule-requests/:id/allow', allowed, 'schedule_change_request.decided_by_user_id'), null);
     const { scheduleId } = await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id: PRIVATELY.schedule } });

@@ -1,17 +1,17 @@
 /**
  * Migrations 2344 to 2353 (docs/team-design.md §3, §8.1), which point every `owner_id` foreign key at "account" instead
- * of "user", against PostgreSQL, on a database of its own holding every migration before them and two users who each own
- * a row in every table such a key is on:
+ * of "user", and 2380, which does it for the table main's 2329 made meanwhile, against PostgreSQL, on a database of its
+ * own holding every migration before 2344 and two users who each own a row in every table such a key is on:
  *
  *   (1) while something else uses "user" the first of them gives way and holds up nobody; once that has ended, `prisma
- *       migrate deploy` applies all ten;
- *   (2) no `owner_id` key is left on "user": all 66 are on "account", with the names and the actions they had, and no
+ *       migrate deploy` applies all eleven;
+ *   (2) no `owner_id` key is left on "user": all 67 are on "account", with the names and the actions they had, and no
  *       other key changed;
  *   (3) no row was written: every owned table has the rows, the owner ids and the row versions it had, and every user one
  *       PERSONAL account with the user's id;
  *   (4) deleting a user removes, or is refused for, what it was before: with rows in one of the tables, for each of them,
  *       in all of them, and in all of those a delete takes;
- *   (5) the ten down.sql put every key back, and a deploy after them moves them again;
+ *   (5) the eleven down.sql put every key back, and a deploy after them moves them again;
  *   (6) a team owns a row in every one of the tables, with no user behind it; from then on down.sql refuses.
  *
  * And, over all of this tree's migrations: no `owner_id` key is on "user".
@@ -37,10 +37,10 @@ import { assertOnePersonalAccountPerUser } from '../test-support/personal-accoun
 const URL_ = process.env.COORDINATOR_PG_URL;
 const API = join(__dirname, '..', '..');
 const MIGRATIONS = join(API, 'prisma', 'migrations');
-const isOne = (migration: string) => migration >= '2344_' && migration < '2354_';
-const THE_TEN = readdirSync(MIGRATIONS).filter(isOne).sort();
+const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || migration.startsWith('2380_');
+const THE_ELEVEN = readdirSync(MIGRATIONS).filter(isOne).sort();
 
-/** `prisma migrate deploy` over this tree's migrations up to these ten, with them or without. */
+/** `prisma migrate deploy` over this tree's migrations before these eleven, with them or without. */
 async function migrateDeploy(url: string, withThem: boolean): Promise<void> {
   // Inside the apiserver directory, so the config's imports resolve as they do for the real one.
   const dir = mkdtempSync(join(API, '.owner-keys-'));
@@ -48,7 +48,7 @@ async function migrateDeploy(url: string, withThem: boolean): Promise<void> {
     cpSync(join(API, 'prisma'), join(dir, 'prisma'), { recursive: true });
     cpSync(join(API, 'prisma.config.ts'), join(dir, 'prisma.config.ts'));
     for (const name of readdirSync(join(dir, 'prisma', 'migrations'))) {
-      if (/^\d{4}_/.test(name) && (name >= '2354_' || (isOne(name) && !withThem))) {
+      if (/^\d{4}_/.test(name) && (isOne(name) ? !withThem : name >= '2354_')) {
         rmSync(join(dir, 'prisma', 'migrations', name), { recursive: true });
       }
     }
@@ -73,6 +73,7 @@ DECLARE
   c uuid := gen_random_uuid(); s uuid := gen_random_uuid(); j uuid := gen_random_uuid(); k uuid := gen_random_uuid();
   i uuid := gen_random_uuid(); q uuid := gen_random_uuid(); f uuid := gen_random_uuid(); g uuid := gen_random_uuid();
   e uuid := gen_random_uuid(); v uuid := gen_random_uuid(); d uuid := gen_random_uuid();
+  a uuid := gen_random_uuid();
 BEGIN
   INSERT INTO runner (id, owner_id, name, token_hash) VALUES (r, o, 'r', x);
   INSERT INTO enrollment_token (id, owner_id, token_hash) VALUES (gen_random_uuid(), o, x);
@@ -144,7 +145,8 @@ BEGIN
   INSERT INTO terminal_credential (id, owner_id, runner_id, token_hash, machine_name, approved_at, expires_at)
     VALUES (gen_random_uuid(), o, r, x, 'm', now(), now() + interval '1 day');
   INSERT INTO help_ask_admin_request (session_id, owner_id, admin_id) VALUES (s, o, p);
-  INSERT INTO help_ask_conversation (id, owner_id, admin_id, title, status) VALUES (gen_random_uuid(), o, p, 'h', 'working');
+  INSERT INTO help_ask_conversation (id, owner_id, admin_id, title, status) VALUES (a, o, p, 'h', 'working');
+  INSERT INTO help_ask_probe (id, owner_id, ask_id, runner_id, machine, probes) VALUES (gen_random_uuid(), o, a, r, 'm', '[]');
 
   INSERT INTO feishu_app (id, owner_id, platform, app_id, app_secret_enc) VALUES (gen_random_uuid(), o, 'FEISHU', x, 'e');
   INSERT INTO feishu_connect_code (id, owner_id, code_hash, expires_at) VALUES (gen_random_uuid(), o, x || x, now());
@@ -204,7 +206,7 @@ async function ownerKeysOnUser(db: Client): Promise<Array<{ table: string; colum
   return rows;
 }
 
-test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_!);
   const run = randomUUID().slice(0, 8);
   const open = new Set<Client>();
@@ -242,12 +244,12 @@ test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurre
   const keysBefore = await foreignKeys(before);
   /** The owned tables, and in each the columns whose keys name a user, `owner_id` among them. */
   const owned = await ownerKeysOnUser(before);
-  assert.equal(owned.length, 66, 'the tables with an owner_id key on "user" before 2344');
-  /** What every key is after the ten: the owner ones on "account", the rest as they were. */
+  assert.equal(owned.length, 67, 'the tables with an owner_id key on "user" before 2344');
+  /** What every key is after the eleven: the owner ones on "account", the rest as they were. */
   const keysAfter = new Map([...keysBefore].map(([key, def]) => [
     key, def.replace(/^FOREIGN KEY \(owner_id\) REFERENCES "user"\(id\)/, 'FOREIGN KEY (owner_id) REFERENCES account(id)'),
   ]));
-  assert.equal([...keysAfter].filter(([key, def]) => keysBefore.get(key) !== def).length, 66);
+  assert.equal([...keysAfter].filter(([key, def]) => keysBefore.get(key) !== def).length, 67);
 
   /** Each owned table's rows: whose, and which version of the row it is, which any write would change. */
   const ownedRows = async () => {
@@ -265,7 +267,7 @@ test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurre
   // From here on every row written to a table of the migrated database is recorded.
   await after.query(WRITE_TRAP);
 
-  await t.test('(1) the first gives way while something else uses "user", and all ten are applied once that has ended', async () => {
+  await t.test('(1) the first gives way while something else uses "user", and all eleven are applied once that has ended', async () => {
     const reader = await connect(NEW);
     await reader.query('BEGIN');
     await reader.query('SELECT count(*) FROM "user"');
@@ -287,12 +289,12 @@ test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurre
     }
     await deploy;
     const { rows } = await after.query(
-      `SELECT migration_name, finished_at IS NOT NULL AS done FROM _prisma_migrations WHERE migration_name = ANY ($1) ORDER BY 1`, [THE_TEN]);
-    assert.deepEqual(rows, THE_TEN.map((name) => ({ migration_name: name, done: true })));
-    assert.equal(THE_TEN.length, 10);
+      `SELECT migration_name, finished_at IS NOT NULL AS done FROM _prisma_migrations WHERE migration_name = ANY ($1) ORDER BY 1`, [THE_ELEVEN]);
+    assert.deepEqual(rows, THE_ELEVEN.map((name) => ({ migration_name: name, done: true })));
+    assert.equal(THE_ELEVEN.length, 11);
   });
 
-  await t.test('(2) the 66 owner_id keys are on "account" under their old names and actions, and every other key is as it was', async () => {
+  await t.test('(2) the 67 owner_id keys are on "account" under their old names and actions, and every other key is as it was', async () => {
     assert.deepEqual(await ownerKeysOnUser(after), []);
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));
   });
@@ -351,11 +353,11 @@ test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurre
     assert.deepEqual(await deleting(after, others), was);
   });
 
-  await t.test('(5) the ten down.sql put every key back, and a deploy after them moves them again', async () => {
-    for (const name of [...THE_TEN].reverse()) await after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8'));
+  await t.test('(5) the eleven down.sql put every key back, and a deploy after them moves them again', async () => {
+    for (const name of [...THE_ELEVEN].reverse()) await after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8'));
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysBefore));
     assert.deepEqual(await ownedRows(), rowsBefore);
-    await after.query('DELETE FROM _prisma_migrations WHERE migration_name = ANY ($1)', [THE_TEN]);
+    await after.query('DELETE FROM _prisma_migrations WHERE migration_name = ANY ($1)', [THE_ELEVEN]);
     await migrateDeploy(urlOf(NEW), true);
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));
     assert.deepEqual(await ownedRows(), rowsBefore);
@@ -369,7 +371,7 @@ test('2344 to 2353 point every owner_id key at account', { skip: !URL_, concurre
     for (const { table } of owned) {
       assert.ok((await after.query(`SELECT 1 FROM "${table}" WHERE owner_id = $1`, [team])).rowCount, `the team owns a row of ${table}`);
     }
-    for (const name of THE_TEN) {
+    for (const name of THE_ELEVEN) {
       await assert.rejects(after.query(readFileSync(join(MIGRATIONS, name, 'down.sql'), 'utf8')), /a TEAM account exists/, name);
     }
     assert.deepEqual(Object.fromEntries(await foreignKeys(after)), Object.fromEntries(keysAfter));

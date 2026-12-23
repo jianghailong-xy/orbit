@@ -1105,6 +1105,16 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
+
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:301)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:310)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:332)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:332)',
+
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:260)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:273)',
+
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':
     "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",
@@ -1281,7 +1291,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/create-wiki':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:306); the wiki is made under the caller\'s account through wiki.createSpace from that row\'s repository and workspace, never from the body, and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:521)',
   'POST /owner-requests/:id/apply-settings':
-    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
+    'read by (id, the caller\'s account) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:1607), and taken only from the one it waits for (owner-requests/owner-requests.service.ts:1608); the preferences read FOR NO KEY UPDATE and written are that person\'s own or that account\'s, never one the body names (owner-requests/settings-apply.ts:52, owner-requests/settings-apply.ts:71), and the card is settled by a compare-and-set on (id, the account, PENDING) (owner-requests/owner-requests.service.ts:1842)',
   'POST /owner-requests/:id/git-identity':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':

@@ -76,7 +76,7 @@ import {
 } from './tenant-isolation-cases';
 import { TEAM_ROLE_REQUIRED } from './team-role';
 import { TEAM_ROLE_CASES, VIEWER_POST_READS, VIEWER_WRITES } from './team-role-cases';
-import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, switchedOn, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, switchedOn, takeSingletonSweeps, upload, type CensusAccount } from './tenant-isolation-fixtures';
 import { reachesHidden } from './work-places';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -165,6 +165,7 @@ test('tenant isolation: every route that names something by path refuses another
       last = now;
     }
   };
+  await takeSingletonSweeps(sql, db);
   // Quiet before anything is asked: what making the fixtures set going has finished writing.
   await quietened();
 
@@ -412,13 +413,21 @@ test('tenant isolation: every route that names something by path refuses another
     }
   });
 
-  await t.test("no route that reads tells M, N or V a word of O's private work, and the lists and counts of work say more to M once O shares it, and only they", async (st) => {
+  await t.test("no route that reads tells M, N or V a word of O's private work, and Team lists say more to M once O shares it while Mine badges stay the same", async (st) => {
+    const teamLists = new Set([
+      'GET /sessions', 'GET /sessions/compact', 'GET /sessions/listing',
+      'GET /tasks', 'GET /tasks/page', 'GET /tasks/active', 'GET /tasks/labels',
+      'GET /projects', 'GET /projects/sidebar', 'GET /schedules', 'GET /schedules/drafts',
+      'GET /schedule-requests', 'GET /owner-requests',
+    ]);
+    const mineBadges = new Set(['GET /accounts', 'GET /sessions/counts', 'GET /tasks/counts']);
     /** Every route that reads, as the census asks it, and those that name something of the team's of O's own too. */
     const asked = [...new Set((await jwtRoutes()).map(({ route }) => route))].filter((route) => reads(route) && !ACCOUNT_STREAMS.includes(route))
       .flatMap((route): Array<[string, TenantRequest]> => {
         const kase = TENANT_ISOLATION_CASES[route] as TenantCase | undefined;
+        const request = PRIVATE_ROW_LISTS[route]?.(teams, h) ?? onTheTeams(route)[1];
         return [
-          [route, PRIVATE_ROW_LISTS[route]?.(teams, h) ?? onTheTeams(route)[1]],
+          [route, teamLists.has(route) ? { ...request, query: { ...request.query, scope: 'team' } } : request],
           ...(kase && !namesWork(route) ? [[route, kase.request(h, teams)] as [string, TenantRequest]] : []),
         ];
       });
@@ -448,8 +457,11 @@ test('tenant isolation: every route that names something by path refuses another
     /** An answer that says more of it, or that another in its place follows. An answer that is never twice the same says nothing by that. */
     const changed = asked.filter((_, at) => tells(shared[at])
       || (answerOf(hidden[at]) === answerOf(again[at]) && answerOf(hidden[at]) !== answerOf(shared[at]))).map(([route]) => route);
-    assert.deepEqual([...new Set(changed)].sort(), Object.keys(PRIVATE_ROW_LISTS).filter((route) => !route.includes(' /runner/')).sort(),
-      'PRIVATE_ROW_LISTS (private-work-cases.ts) names the routes whose answer is made of work it does not name, and only them');
+    assert.deepEqual([...new Set(changed)].sort(), Object.keys(PRIVATE_ROW_LISTS).filter((route) => !route.includes(' /runner/') && !mineBadges.has(route)).sort(),
+      'PRIVATE_ROW_LISTS (private-work-cases.ts) names the routes whose answer is made of work it does not name, with Mine badge counts independent of Team sharing');
+    for (const [at, [route]] of asked.entries()) {
+      if (mineBadges.has(route)) assert.deepEqual(answerOf(shared[at]), answerOf(hidden[at]), route);
+    }
     st.diagnostic(`${asked.length} requests to ${new Set(asked.map(([route]) => route)).size} routes that read`);
   });
 

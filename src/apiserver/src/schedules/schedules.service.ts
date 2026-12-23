@@ -1,3 +1,4 @@
+import { newWorkVisibility } from '../auth/work-visibility';
 /**
  * Scheduled tasks' domain methods (docs/scheduled-tasks-design.md §3, §4, §8): create, update, decide, pause,
  * resume, end, delete and undo. The tools and REST doors of later tasks call these; nothing here fires a run or
@@ -1318,6 +1319,7 @@ export class SchedulesService {
       data: {
         ownerId,
         requestedById,
+        visibility: await newWorkVisibility(tx, ownerId, requestedById, createdFromSessionId),
         workspaceId: input.workspaceId,
         intent: input.intent,
         title: input.title,

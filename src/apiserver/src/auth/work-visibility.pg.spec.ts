@@ -27,7 +27,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { AccountMemberships } from './account-memberships';
 import { AgentViewers } from './agent-viewer';
 import { reachesHidden, visibleUnderSql, workOver } from './work-places';
-import { hiddenFromAll, hiddenFromReaders, hiddenWork, NOBODY, readersOf, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
+import { hiddenFromAll, hiddenFromReaders, hiddenWork, newWorkVisibility, NOBODY, readersOf, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -330,6 +330,21 @@ test('both forms of the rule show each reader the same work, whatever it follows
     const nobodys = await turn(inShared, null);
     assert.deepEqual(await reads(here, inMine), [m], 'nobody sent the turn, and one member reads the session');
     assert.deepEqual(await reads(here, inShared), [NOBODY], 'the team reads it');
+    // The member's own default is independent of what their agent makes during an unattended turn.
+    assert.equal(await newWorkVisibility(db, ownerId, m), 'PRIVATE');
+    await db.accountMember.update({ where: { accountId_userId: { accountId: ownerId, userId: m } }, data: { newWorkVisibility: 'TEAM' } });
+    assert.equal(await newWorkVisibility(db, ownerId, m), 'TEAM');
+    assert.equal(await newWorkVisibility(db, ownerId, n), 'PRIVATE');
+    assert.equal(await newWorkVisibility(db, ownerId, m, inMine), 'PRIVATE');
+    const made = await db.task.create({ data: {
+      ownerId, creatorId: here, creatorType: 'AGENT', requestedById: m, title: 'made in shared conversation',
+      visibility: await newWorkVisibility(db, ownerId, m, inShared), completionCriterion: 'EVIDENCE_JUDGMENT',
+    } });
+    assert.equal(made.visibility, 'TEAM');
+    assert.deepEqual([...await hiddenWork(db, await agents.viewerFor({ id: here, ownerId }, inShared), [made.id])], [], 'later unattended read sees the work');
+    const inherited = rows.find((row) => row.kind === 'session' && row.under.length > 0 && sees(NOBODY, row) && row.own.visibility === 'PRIVATE')!;
+    assert.equal(await newWorkVisibility(db, ownerId, m, inherited.id), 'TEAM');
+    await db.accountMember.update({ where: { accountId_userId: { accountId: ownerId, userId: m } }, data: { newWorkVisibility: 'PRIVATE' } });
     const makes = async (sessionId: string) => [...(await agents.makerFor({ id: here, ownerId }, sessionId)).people];
     const inTheirs = await newSession({ visibility: 'TEAM', requestedById: n, responsibleId: m });
     assert.deepEqual([await reads(here, inTheirs), await makes(inTheirs)], [[NOBODY], [m]], 'what it makes there is for the one who answers for the session');
