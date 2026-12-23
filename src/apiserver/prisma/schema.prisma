@@ -327,7 +327,6 @@ model User {
   sentTurns           ConversationTurn[] @relation("TurnSentBy")
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
-  poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
@@ -9000,8 +8999,9 @@ model ProviderPool {
   id        String               @id @default(uuid(7)) @db.Uuid
   slug      String               @unique
   label     String
-  // Always a person: a pool is personal, like every provider allowed into it. A shared pool's is the
-  // person who created it, who stays one of its admins (SharedPoolsService).
+  // A pool of one person's own is theirs. A shared pool's is the person who created it, who stays one of
+  // its admins (SharedPoolsService), or the team it belongs to (migration 2401): the triggers there keep
+  // a team pool's people equal to the team's members.
   ownerId   String               @map("owner_id") @db.Uuid
   owner     Account              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   members   ProviderPoolMember[]
@@ -9290,8 +9290,9 @@ model PoolUsage {
   poolId       String     @map("pool_id") @db.Uuid
   keyId        String     @map("key_id") @db.Uuid
   key          PoolApiKey @relation(fields: [keyId, poolId], references: [id, poolId], onDelete: Cascade, onUpdate: NoAction)
+  // Who spent it, deliberately not an FK (2401): the row outlives the person in a team, and the trigger
+  // user_pool_usage_delete takes it with them in a personal account's pool.
   userId       String     @map("user_id") @db.Uuid
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   windowStart  DateTime   @map("window_start") @db.Date
   inputTokens  BigInt     @default(0) @map("input_tokens")
   outputTokens BigInt     @default(0) @map("output_tokens")

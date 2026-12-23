@@ -55,13 +55,14 @@ export class ProvidersController {
   }
 
   // The stored key of one of the caller's own providers, in the clear — what the edit form fills
-  // its key field from. Owner-scoped: there is no route here that reveals a shared provider's key.
+  // its key field from. Owner-scoped: there is no route here that reveals a shared provider's key, and
+  // nobody reads a team's back (docs/team-design.md §6.2).
   @PatForbidden('SECRET_REVEAL')
   @Get('mine/:id/key')
   @TeamRole('ADMIN')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   revealMineKey(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.revealKey(user.ownerId, id);
+    return this.providers.revealKey(user.ownerId, id, user.actorId);
   }
 
   // The DeepSeek account balance behind one of the caller's own DeepSeek keys. This server asks
@@ -245,29 +246,28 @@ export class ProvidersController {
   // credential, encrypted, and answers with the account; DELETE gives the attempt up. Nothing any of them
   // returns carries a token: an account is named by its email and `…AB12`.
   //
-  // Only the owner of the pool reaches any of this — another user's pool is not found, and an account
-  // can be signed in, polled, cancelled or signed out by nobody else.
+  // Only the people of the pool reach any of this, a team's acting in the team: any other pool is not found.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/codex-login')
   @TeamRole('MEMBER')
-  @Reads('actorId')
+  @Reads('actorId', 'ownerId')
   startCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.start(user.actorId, id);
+    return this.codexLogin.start(user.actorId, id, user.ownerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Get('pools/:id/codex-login')
-  @Reads('actorId')
+  @Reads('actorId', 'ownerId')
   pollCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.poll(user.actorId, id);
+    return this.codexLogin.poll(user.actorId, id, user.ownerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login')
   @TeamRole('MEMBER')
-  @Reads('actorId')
+  @Reads('actorId', 'ownerId')
   cancelCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.cancel(user.actorId, id);
+    return this.codexLogin.cancel(user.actorId, id, user.ownerId);
   }
 
   // One account out of the pool, named by its fingerprint (`?fingerprint=…AB12`, as every response names
@@ -277,12 +277,12 @@ export class ProvidersController {
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login/account')
   @TeamRole('MEMBER')
-  @Reads('actorId')
+  @Reads('actorId', 'ownerId')
   signOutCodexLogin(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('fingerprint') fingerprint?: string,
   ) {
-    return this.codexLogin.signOut(user.actorId, id, fingerprint);
+    return this.codexLogin.signOut(user.actorId, id, fingerprint, user.ownerId);
   }
 }

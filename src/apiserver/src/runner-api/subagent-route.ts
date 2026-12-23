@@ -62,6 +62,7 @@ import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-i
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { modelLabels } from './subagent-run';
+import { usablePoolScope } from '../providers/usable-pools';
 
 /** The account-level preference listing the providers SubAgents may not run on (docs/subagent-design.md §6.2). */
 export function subagentBlockedProviders(preferences: unknown): string[] {
@@ -460,7 +461,7 @@ async function readConfiguredProviders(
   // keys, read through the same cache dispatch chooses a member by; a Codex pool of one's own its ChatGPT
   // logins, whose readings the pool gateway stores; a shared Codex pool runs on OpenAI API keys, billed per token.
   const pools = await db.providerPool.findMany({
-    where: { OR: [{ ownerId, shared: false }, { engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } }] },
+    where: usablePoolScope(ownerId),
     orderBy: { createdAt: 'asc' },
     select: {
       id: true, slug: true, label: true, shared: true, engine: true,

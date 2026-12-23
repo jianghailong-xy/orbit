@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 661 |
+| `user` | 663 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1054** |
+| **Total** | **1056** |
 
 ## Public routes
 
@@ -178,6 +178,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
 | `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
 | `POST` | `/api/account/move-requests/:id/decline` | path `id` | `AccountController.declineMove` |
+| `GET` | `/api/account/pools/:id/move-in` | path `id` | `AccountController.poolMoveCard` |
+| `POST` | `/api/account/pools/:id/move-in` | body `ConfirmPoolMoveDto`; path `id` | `AccountController.movePoolIn` |
 | `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |
 | `PUT` | `/api/account/push-as-me` | body `PushAsMeAnswerDto` | `AccountController.answerPushAsMe` |
 | `GET` | `/api/account/visibility-default` | — | `AccountController.visibilityDefault` |

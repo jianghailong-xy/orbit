@@ -228,7 +228,7 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
       notifyWorkPassedOn: (input: Parameters<PushService['notifyWorkPassedOn']>[0]) => { const telling = push.notifyWorkPassedOn(input); told.push(telling); return telling; },
     } as unknown as PushService;
     const memberships = { changed: () => undefined } as never;
-    const accounts = new AccountsService(db as unknown as PrismaService, word, memberships);
+    const accounts = new AccountsService(db as unknown as PrismaService, word, memberships, { publishForUser: () => undefined } as never);
     const heard = async (act: () => Promise<unknown>) => {
       const rung = await rang(async () => { await act(); await Promise.all(told.splice(0)); });
       return rung.map(([to], at) => [to, sent[at]!.payload.aps.alert]).sort();
@@ -247,6 +247,7 @@ test("a team's work rings the member it waits on, and the badge adds up what wai
 
     const failing = new AccountsService(
       db.$extends({ query: { activity: { create: async () => { throw new Error('the record failed'); } } } }) as unknown as PrismaService, word, memberships,
+      { publishForUser: () => undefined } as never,
     );
     assert.deepEqual(await heard(() => assert.rejects(failing.leave(teamId, lee), /the record failed/)), [], 'a leave that rolled back');
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: alone.id } })).responsibleId, lee);

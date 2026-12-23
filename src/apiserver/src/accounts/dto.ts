@@ -53,3 +53,10 @@ export class PushAsMeAnswerDto {
   @IsIn(['ALLOWED', 'REFUSED'])
   answer!: PushAsMeAnswer;
 }
+
+export class ConfirmPoolMoveDto {
+  /** The card's `confirm`, which names what was read. */
+  @IsString()
+  @MaxLength(64)
+  confirm!: string;
+}

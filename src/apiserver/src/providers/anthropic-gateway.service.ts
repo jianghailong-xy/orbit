@@ -152,7 +152,7 @@ export class AnthropicGatewayService {
           select: {
             finishedAt: true, ownerId: true, provider: true, engine: true, model: true, completedAt: true, deletedAt: true,
             cancelRequestedAt: true, endReason: true,
-            owner: { select: { user: { select: { disabledAt: true } } } },
+            owner: { select: { kind: true, user: { select: { disabledAt: true } } } },
           },
         },
       },
@@ -168,13 +168,14 @@ export class AnthropicGatewayService {
       !session.endReason;
     const current =
       !session.deletedAt &&
-      session.ownerId === row.userId &&
+      (session.ownerId === row.userId || session.owner.kind === 'TEAM') &&
       session.provider === provider.slug &&
       session.engine === AgentProvider.CLAUDE &&
       provider.enabled &&
       dialect !== null &&
-      // A personal key is its owner's alone; a shared one (no owner) an admin's, as dispatch scopes it.
-      (provider.ownerId === null || provider.ownerId === row.userId);
+      // An account's key runs that account's sessions alone, a team's among them; a shared one (no owner) an
+      // admin's, as dispatch scopes it.
+      (provider.ownerId === null || provider.ownerId === session.ownerId);
     if (!current || dialect === null) return null;
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;

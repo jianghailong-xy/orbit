@@ -419,6 +419,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /owner-requests/account-settings',
       'POST /owner-requests/:id/apply-account-settings',
       'POST /account/work/task/:id/move-in',
+      'GET /account/pools/:id/move-in',
+      'POST /account/pools/:id/move-in',
       'POST /account/move-requests/:id/approve',
       'POST /account/move-requests/:id/decline',
       'PATCH /account/members/:userId/visibility-default',

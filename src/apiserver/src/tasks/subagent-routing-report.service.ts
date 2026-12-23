@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { withPreset } from '../providers/preset-overlay';
 import { modelLabels } from '../runner-api/subagent-run';
 import { reportSince } from './task-model-routing-report.service';
+import { usablePoolScope } from '../providers/usable-pools';
 
 type GroupRow = Omit<SubagentReportGroup, 'providerLabel' | 'modelLabel'>;
 
@@ -119,7 +120,7 @@ export class SubagentRoutingReportService {
         select: { slug: true, label: true, runtime: true, presetSlug: true, followsPreset: true, models: true, defaultModel: true },
       }),
       this.prisma.providerPool.findMany({
-        where: { OR: [{ ownerId }, { people: { some: { userId: ownerId } } }] },
+        where: usablePoolScope(ownerId),
         select: { slug: true, label: true },
       }),
       this.prisma.runner.findMany({

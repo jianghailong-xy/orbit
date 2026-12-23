@@ -34,11 +34,13 @@
  *        403 TEAM_ROLE_REQUIRED and writes nothing; every GET, and every POST that only reads, writes nothing of the
  *        team's; what a VIEWER may write is their comment on shared work, and otherwise nothing of the team's;
  *   (5)  every case, by M acting in the team, on the team's objects: NOT answered 401, 403 or 404, except the few
- *        REFUSED_IN_A_TEAM lists, which are 404 until teams have what they name, and what FAILS_IN_A_TEAM lists;
+ *        REFUSED_IN_A_TEAM lists, which are 403 to everybody in a team, and what FAILS_IN_A_TEAM lists;
  *   (6)  O's private set in the team, h (§7.1), to M, an OWNER, to N, a MEMBER, and to V (private-work-cases.ts). Every
  *        request that names a piece of it or a row under one is 404 or 403 and writes nothing, and O is answered it. No
  *        route that reads tells any of them a word of it; and what M is told changes when O shares it on the routes the
  *        census lists as lists and counts of work, each of them, and on no other.
+ *
+ * In (5) and (6) no answer holds a key or a secret of the team's (§6.2, §6.3), whoever asks.
  *
  * A 500 is no answer anywhere here: a route that fails on one says nothing of who may use it.
  *
@@ -56,6 +58,7 @@ import { uuidToBase62 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { savedSecretAad, sealOwnerSecret } from '../owner-requests/owner-secret-crypto';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
@@ -372,6 +375,13 @@ test('tenant isolation: every route that names something by path refuses another
 
   // ── (6) O's private work, to everybody else in the team ─────────────────────────────────────
   /** Whether an answer says a word of the private set. A search gives back what it was asked for. */
+  /** Of the team's keys, which the fixtures all end alike, or of its secret (docs/team-design.md §6.2, §6.3). */
+  const teamSecret = `census-secret-${randomUUID()}`;
+  const teamSecretId = randomUUID();
+  await db.accountSecret.create({ data: {
+    id: teamSecretId, ownerId: teamId, label: 'census secret', valueEnc: sealOwnerSecret(teamSecret, savedSecretAad(teamSecretId, teamId)),
+  } });
+  const givesAway = (reply: Reply) => /sk-[\w-]*0123456789/.test(reply.text) || reply.text.includes(teamSecret);
   const tells = (reply: Reply) => reply.text.replace(`"q":"${PRIVATE_WORD}"`, '').includes(PRIVATE_WORD);
   const nInTeam: Account = { ...userN, accountId: teamId };
   const others: ReadonlyArray<readonly [string, Account]> = [['M, an OWNER of the team,', mInTeam], ['N, a MEMBER,', nInTeam], ['V, a VIEWER,', vInTeam]];
@@ -440,7 +450,7 @@ test('tenant isolation: every route that names something by path refuses another
       return replies;
     };
     const faultsIn = (replies: Reply[]) =>
-      asked.flatMap(([route], at) => (tells(replies[at]) || replies[at].status === 500 ? [`${route}: ${replies[at].status} ${replies[at].text.slice(0, 300)}`] : []));
+      asked.flatMap(([route], at) => (tells(replies[at]) || givesAway(replies[at]) || replies[at].status === 500 ? [`${route}: ${replies[at].status} ${replies[at].text.slice(0, 300)}`] : []));
     const share = async (visibility: 'TEAM' | 'PRIVATE') => {
       for (const table of ['session', 'task', 'project', 'schedule']) {
         await sql.query(`UPDATE "${table}" SET visibility = $1 WHERE owner_id = $2 AND requested_by_id = $3`, [visibility, teamId, userO.userId]);
@@ -489,7 +499,7 @@ test('tenant isolation: every route that names something by path refuses another
     // (5) the same, by a member, in the team. Not the delete of a model tier: the row is the server's, and A has just deleted it.
     if (route in REFUSED_IN_A_TEAM || route in FAILS_IN_A_TEAM) {
       await t.test(`${route}: M acting in the team is still refused, or failed`, async () => {
-        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, route in FAILS_IN_A_TEAM ? 500 : 404, FAILS_IN_A_TEAM[route] ?? REFUSED_IN_A_TEAM[route]);
+        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, route in FAILS_IN_A_TEAM ? 500 : 403, FAILS_IN_A_TEAM[route] ?? REFUSED_IN_A_TEAM[route]);
       });
     } else if (route !== 'DELETE /admin/model-tiers/:id') {
       controls.push(["M acting in the team, on the team's own", mInTeam, kase.request(teams, teams)]);
@@ -499,6 +509,7 @@ test('tenant isolation: every route that names something by path refuses another
       await t.test(`${route}: ${what} is answered by the route`, async () => {
         const reply = await send(who, route, request);
         assert.ok(![401, 403, 404, 500].includes(reply.status), `answered ${reply.status}: ${reply.text.slice(0, 600)}`);
+        if (who === mInTeam || who === oInTeam) assert.ok(!givesAway(reply), `gives away a key or a secret of the team's: ${reply.text.slice(0, 600)}`);
         if (who === mInTeam) assert.ok(!tells(reply), `tells of O's private work: ${reply.text.slice(0, 600)}`);
       });
     }

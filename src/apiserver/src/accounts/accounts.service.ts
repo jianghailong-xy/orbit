@@ -10,6 +10,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { RunEventType } from '@orbit/shared';
 import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
@@ -24,9 +25,11 @@ import { githubConnected, PUSH_AS_ME_UNANSWERED } from '../github/landing-person
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
+import { movePool, poolMoveCard } from './pool-move';
 import { putInCharge, workInCharge } from './work-handover';
 
 type Tx = Prisma.TransactionClient;
@@ -68,6 +71,7 @@ export class AccountsService {
     private readonly prisma: PrismaService,
     private readonly push: PushService,
     private readonly memberships: AccountMemberships,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /**
@@ -339,6 +343,25 @@ export class AccountsService {
       await record(tx, actorId, 'team.work_moved_in', { accountId: teamId, kind: 'task', id: taskId });
       return { id: taskId, visibility: 'PRIVATE' };
     }, loggedRetry(this.log, 'accounts.moveTaskIn'));
+  }
+
+  /** What moving the caller's shared pool into the team changes, to confirm (accounts/pool-move.ts). */
+  async poolMoveCard(accountId: string, actorId: string, poolId: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      return poolMoveCard(tx, actorId, accountId, poolId);
+    }, loggedRetry(this.log, 'accounts.poolMoveCard'));
+  }
+
+  async movePoolIn(accountId: string, actorId: string, poolId: string, confirm: string) {
+    const people = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      const had = await movePool(tx, actorId, accountId, poolId, confirm);
+      await record(tx, actorId, 'team.pool_moved_in', { accountId, poolId });
+      return had;
+    }, loggedRetry(this.log, 'accounts.movePoolIn'));
+    for (const reader of [accountId, ...people]) this.realtime.publishForUser(reader, RunEventType.PROVIDER_CHANGED, poolId);
+    return { id: poolId, accountId };
   }
 
   async requestTaskMoveOut(accountId: string, actorId: string, taskId: string) {

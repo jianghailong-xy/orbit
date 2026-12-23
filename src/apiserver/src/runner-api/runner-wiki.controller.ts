@@ -159,9 +159,9 @@ export class RunnerWikiController {
     const chat = await this.chatOf(runner.ownerId, sessionId, spaceId);
     if (chat) {
       const answer = await this.chatDrafts().proposeInChat({ ...principal, sessionId: sessionId! }, chat.spaceId, dto);
-      return answer.status === 'draft' ? answer : answerFor(answer);
+      return { ...(answer.status === 'draft' ? answer : answerFor(answer)), ...(await this.wiki.proposalNotice(runner.ownerId, sessionId)) };
     }
-    return answerFor(await this.wiki.submitChangeset(principal, spaceId, dto));
+    return { ...answerFor(await this.wiki.submitChangeset(principal, spaceId, dto)), ...(await this.wiki.proposalNotice(runner.ownerId, sessionId)) };
   }
 
   /**

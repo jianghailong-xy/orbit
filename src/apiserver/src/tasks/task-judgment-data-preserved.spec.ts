@@ -4156,7 +4156,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2400 drops NOT NULL from `session`.`creator_id` and the foreign keys to `user` of `project_promotion`.
       // `confirmed_by_user_id` and `task_legacy_evidence_import`.`imported_by_id`, whose ids stay. The import's rows, its
       // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.
-      '2400_purge_leaves_team_work'],
+      '2400_purge_leaves_team_work',
+      // 2401 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
+      // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
+      // `provider_pool_person` rows only; no `task` or ledger table is touched.
+      '2401_team_pool_people'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
