@@ -58,7 +58,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
   });
   const { api, ok, idOf, account, team } = censusFixtures({ run: RUN, db, sql, server, jwt: new JwtService({ secret }) });
 
-  // An administrator of the server, so that Alice may close her account.
+  // An administrator of the server, so that Alice may close their account.
   await account('root', 'ADMIN');
   const olga = await account('olga', 'MEMBER');
   const adam = await account('adam', 'MEMBER');
@@ -94,7 +94,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
   await t.test('(1) only its person sees the card and presses it', async () => {
     const asked = ok(await api(alice, 'GET', `/api/runners/${laptop}/teams`), 'the teams').json;
     assert.deepEqual(asked.teams.map((row: { name: string; line: string; opened: boolean; addedAt: null }) => [row.name, row.line, row.opened, row.addedAt]),
-      [['Team harbor', 'Not added. None of its work runs here.', false, null]], 'the team she works in, not the one she views');
+      [['Team harbor', 'Not added. None of its work runs here.', false, null]], 'the team they work in, not the one they view');
     assert.match(asked.card.files, /agents will run on this machine with the files and logins of the account its runner uses/);
     assert.match(asked.card.own, /only the work you ask for/);
     assert.match(asked.card.openHint, /every member's work.*same files and logins.*read and act on your own team sessions/s);
@@ -193,27 +193,27 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
   const attach = (who: CensusAccount) => api(inTeam(who), 'POST', `/api/workspaces/${repo}/machines`, { runnerId: laptop, folder: 'repo' });
   const detach = (who: CensusAccount, id: string) => api(inTeam(who), 'DELETE', `/api/workspaces/${repo}/machines/${id}`);
 
-  await t.test('(6) a machine on her runner is hers to attach, and an admin\'s only once it is open', async () => {
+  await t.test('(6) a machine on a member\'s runner is theirs to attach, and an admin\'s only once it is open', async () => {
     refusedAs(await attach(adam), 409, RUNNER_NOT_OPENED);
     refusedAs(await attach(blair), 403, TEAM_ROLE_REQUIRED);
-    const hers = ok(await attach(alice), 'her machine').json;
-    assert.deepEqual([hers.added.person.name, hers.added.opened], ['Tenant alice', false]);
-    refusedAs(await api(inTeam(adam), 'PATCH', `/api/workspaces/${repo}/machines/${hers.id}`, { schedulingMode: 'MANUAL' }), 409, RUNNER_NOT_OPENED);
-    refusedAs(await detach(blair, hers.id), 403, TEAM_ROLE_REQUIRED);
-    ok(await detach(adam, hers.id), 'an admin takes out any');
+    const attached = ok(await attach(alice), 'the machine').json;
+    assert.deepEqual([attached.added.person.name, attached.added.opened], ['Tenant alice', false]);
+    refusedAs(await api(inTeam(adam), 'PATCH', `/api/workspaces/${repo}/machines/${attached.id}`, { schedulingMode: 'MANUAL' }), 409, RUNNER_NOT_OPENED);
+    refusedAs(await detach(blair, attached.id), 403, TEAM_ROLE_REQUIRED);
+    ok(await detach(adam, attached.id), 'an admin takes out any');
     ok(await put(alice, true), 'opened');
     refusedAs(await attach(blair), 403, TEAM_ROLE_REQUIRED);
     ok(await attach(adam), 'an admin attaches one that is open');
   });
 
-  /** A session of the team's on her laptop. */
+  /** A session of the team's on the laptop. */
   const placed = async (who: CensusAccount, data: Record<string, unknown> = {}) => (await db.session.create({ data: {
     ownerId: harbor, creatorId: who.userId, requestedById: who.userId, workspaceId: repo, assignedRunnerId: laptop, title: 'work', prompt: 'work', ...data,
   } })).id;
 
   await t.test('(7) a merge nobody picked up there ends with the reason', async () => {
-    const [hers, theirs] = [await placed(alice, { mergeStatus: 'pending' }), await placed(blair, { mergeStatus: 'pending' })];
-    const states = async () => Promise.all([hers, theirs].map(async (id) => {
+    const [alices, blairs] = [await placed(alice, { mergeStatus: 'pending' }), await placed(blair, { mergeStatus: 'pending' })];
+    const states = async () => Promise.all([alices, blairs].map(async (id) => {
       const { mergeStatus, mergeError } = await db.session.findUniqueOrThrow({ where: { id } });
       return [mergeStatus, mergeError];
     }));
@@ -240,8 +240,8 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
     const idle = await placed(alice);
     const tasks = (from: string) => call(server!, 'GET', '/api/runner/tasks', tokenOf(laptop), undefined, { 'x-orbit-session-id': from });
     const titles = async (from: string) => (ok(await tasks(from), 'the tasks').json as Array<{ title: string }>).map((task) => task.title).filter((said) => said.endsWith(RUN));
-    for (const id of [running, idle]) assert.deepEqual(await titles(id), [title('team')], 'the team\'s work, and none of her own account');
-    assert.deepEqual(await titles(own), [title('personal')], 'and hers from her own session');
+    for (const id of [running, idle]) assert.deepEqual(await titles(id), [title('team')], 'the team\'s work, and none of their own account');
+    assert.deepEqual(await titles(own), [title('personal')], 'and their own from their own session');
 
     ok(await takeBack(alice), 'taken back');
     assert.deepEqual(await titles(running), [title('team')], 'what is running finishes with its tools');
@@ -250,7 +250,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
 
     // Out of the team, at once, whatever is running.
     ok(await put(alice, true), 'opened');
-    ok(await api(inTeam(adam), 'DELETE', `/api/account/members/${alice.userId}`), 'she is removed');
+    ok(await api(inTeam(adam), 'DELETE', `/api/account/members/${alice.userId}`), 'Alice is removed');
     refusedAs(await tasks(running), 403, RUNNER_NOT_ADDED);
     assert.deepEqual(await titles(own), [title('personal')]);
   });
