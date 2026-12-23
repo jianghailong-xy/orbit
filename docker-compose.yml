@@ -280,6 +280,10 @@ services:
       APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"
       APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
       APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-io.orbitd.app}"
+      # WeChat website login on orbitd.work (docs/configuration.md). Keep unset until approved.
+      WECHAT_APP_ID: "${WECHAT_APP_ID:-}"
+      WECHAT_APP_SECRET: "${WECHAT_APP_SECRET:-}"
+      WECHAT_SIGNUP: "${WECHAT_SIGNUP:-}"
       # Optional Sign in with Apple for the iOS/macOS apps and web (docs/configuration.md): off while CLIENT_IDS and WEB_CLIENT_ID are empty.
       # The key (base64 of the Sign in with Apple .p8) lets a deleted account's Apple sign-in be revoked at Apple.
       APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"

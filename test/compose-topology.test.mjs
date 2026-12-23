@@ -582,8 +582,14 @@ const APPROVED_APISERVER_BLOCKS = [
     '      APNS_PRODUCTION_KEY: "${APNS_PRODUCTION_KEY:-}"',
     '      APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"',
   ],
+  // WeChat website login is off until the API receives both credentials.
+  [
+    '      WECHAT_APP_ID: "${WECHAT_APP_ID:-}"',
+    '      WECHAT_APP_SECRET: "${WECHAT_APP_SECRET:-}"',
+    '      WECHAT_SIGNUP: "${WECHAT_SIGNUP:-}"',
+  ],
   // Sign in with Apple (2026-12-01, extended 2026-12-09 with WEB_CLIENT_ID, the top of this file), each empty unless
-  // the host's .env sets it. The lines come right after the APNs ones, before FCM's.
+  // the host's .env sets it. The lines come right after the WeChat ones, before FCM's.
   [
     '      APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"',
     '      APPLE_SIGN_IN_WEB_CLIENT_ID: "${APPLE_SIGN_IN_WEB_CLIENT_ID:-}"',

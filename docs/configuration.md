@@ -65,6 +65,9 @@ output into a public report: expanded values can contain secrets.
 | `APNS_PRODUCTION_KEY_ID` | `string` | Required with `APNS_PRODUCTION_KEY`; otherwise empty | Production signing key identifier. A partial override disables this environment rather than mixing credentials. | No; redact in public diagnostics | Recreate API |
 | `APNS_TEAM_ID` | `string` | Required when APNs is enabled; otherwise empty | Apple developer team identifier. | No; redact in public diagnostics | Recreate API |
 | `APNS_BUNDLE_ID` | `string` | Optional; `io.orbitd.app` | APNs topic matching the iOS application's bundle ID. | No | Recreate API |
+| `WECHAT_APP_ID` | `string` | Optional, empty | Approved WeChat website AppID for orbitd.work. Both credentials are required. | No | Recreate API |
+| `WECHAT_APP_SECRET` | `secret` | Optional, empty | Website AppSecret injected into the API from deployment secrets. | Yes | Recreate API |
+| `WECHAT_SIGNUP` | `string` | Optional, empty | Only `open` allows an enabled WeChat login to create an account. | No | Recreate API |
 | `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns native Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
 | `APPLE_SIGN_IN_WEB_CLIENT_ID` | `string` | Optional; empty turns web Sign in with Apple off | Apple Services ID for the web Sign in with Apple flow, such as `io.orbitd.web`. Register `${PUBLIC_ORIGIN}/api/auth/apple/callback` as its Return URL in Apple Developer and group it under the primary App ID so Apple IDs match across web and iPhone. | No | Recreate API |
 | `APPLE_SIGN_IN_SIGNUP` | `string` | Optional; empty | `open` lets an Apple ID with no Orbit account open one at its first sign-in. Anything else signs in only existing accounts. | No | Recreate API |
@@ -146,6 +149,34 @@ App Store builds need the Sign in with Apple key as well (`APPLE_SIGN_IN_TEAM_ID
 `APPLE_SIGN_IN_KEY`): when a person deletes their account, the server uses it to revoke the app's access at Apple.
 Create the key under **Certificates, Identifiers & Profiles → Keys** with Sign in with Apple enabled for the
 `io.orbitd.app` App ID. `PROVIDER_SECRET_KEY` encrypts the token kept for that.
+
+### WeChat website login and the two Orbit domains
+
+Use one API and account store with `PUBLIC_ORIGIN=https://orbitd.io`. Google and Apple callbacks
+stay on that origin. The two sites have separate browser sessions. Other self-hosted origins keep
+their existing password, Google and Apple configuration.
+
+1. Point both DNS names at the deployment through the approved edge routes. Check that HTTPS on
+   each serves a valid certificate for that name and reaches `/api/auth/methods` without redirecting
+   to the other site. Reject unexpected authorities at the edge and keep the API private.
+2. Preserve the requested hostname through the CDN and TLS proxy. The gateway and web nginx
+   configurations pass `Host $host`. A fixed upstream Host would collapse the two policies.
+   The API ignores forwarded host headers. Bypass caching for `/api/auth/` and redact callback
+   query strings, tickets and credentials from logs and diagnostics.
+3. Confirm website application review and QR login approval in WeChat Open Platform. Confirm
+   the authorized callback domain `orbitd.work` and the exact redirect
+   `https://orbitd.work/api/auth/wechat/callback`, including for links started on orbitd.io.
+   Verify that the proxy preserves the callback path and query. Never construct the redirect from
+   request headers.
+4. Leave credentials unset until the QR endpoints and web client are deployed and approval is
+   confirmed. Provision both values on every API replica. Keep signup closed for the first
+   linked-account check. Clearing the secret and recreating the API disables WeChat.
+
+Check `GET /api/auth/methods` through each edge after rollout. Both sites offer password access.
+Only orbitd.io advertises configured Google and Apple login. Only orbitd.work advertises configured
+WeChat login. `wechatLink` permits a profile to offer explicit linking on either site. Unknown
+hosts reaching this deployment get password only. Direct provider requests on the wrong site
+must return 403 before any redirect, cookie or ticket exchange.
 
 ### Drive storage
 
