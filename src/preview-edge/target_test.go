@@ -304,3 +304,34 @@ func flipB64Char(b byte) string {
 	}
 	return "A"
 }
+
+func TestParseFlagsValidation(t *testing.T) {
+	// Missing required arguments must fail cleanly.
+	if _, err := parseFlags([]string{"--pod-cidr=10.42.0.0/16"}); err == nil {
+		t.Fatal("expected error when key files are missing")
+	}
+	if _, err := parseFlags([]string{"--hmac-key-file=/tmp/h", "--ed25519-key-file=/tmp/e"}); err == nil {
+		t.Fatal("expected error when --pod-cidr is missing")
+	}
+
+	cfg, err := parseFlags([]string{
+		"--listen=:18080",
+		"--health-listen=:18081",
+		"--pod-cidr=10.42.0.0/16",
+		"--allowed-namespaces=orbit-cloud-sandboxes,orbit-cloud-services",
+		"--hmac-key-file=/run/orbit/preview-edge/hmac.key",
+		"--ed25519-key-file=/run/orbit/preview-edge/ed25519.key",
+		"--max-streams-per-route=32",
+		"--ws-ping-interval=30s",
+	})
+	if err != nil {
+		t.Fatalf("unexpected parseFlags error: %v", err)
+	}
+	if cfg.ListenAddr != ":18080" || cfg.MaxStreamsPerRoute != 32 || cfg.WSPingInterval != 30*time.Second {
+		t.Fatalf("unexpected parsed config: %+v", cfg)
+	}
+	ns, err := parseNamespaceSet(cfg.AllowedNamespacesRaw)
+	if err != nil || len(ns) != 2 {
+		t.Fatalf("unexpected namespace set: %v, %v", ns, err)
+	}
+}
