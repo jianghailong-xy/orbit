@@ -26,9 +26,9 @@ func TestAnAcceptanceCommandPrintingMoreThanTheLinkCarriesIsSettled(t *testing.T
 	}))
 	defer srv.Close()
 
-	out, exit := runShellTurn(context.Background(), t.TempDir(),
+	out, exit, _ := runShellTurn(context.Background(), t.TempDir(),
 		"head -c 9000000 /dev/zero | tr '\\0' x; echo; echo all-passed",
-		func(string, map[string]interface{}) {}, "t1", nil, time.Minute, "s1")
+		func(string, map[string]interface{}) {}, "t1", nil, time.Minute, "s1", true)
 	if exit != 0 || len(out) <= linkMaxRequestBytes {
 		t.Fatalf("the command exited %d with %d bytes; the test needs a pass and more than %d", exit, len(out), linkMaxRequestBytes)
 	}

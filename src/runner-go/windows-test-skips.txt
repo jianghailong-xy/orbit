@@ -11,6 +11,7 @@
 # `go run ./cmd/windows-tests run`, which runs every other test and fails when one it ran did not pass.
 
 # Not built on Windows: the file the test is in has a linux or darwin build constraint.
+TestAShellCompletionRefusedAsTooLargeGoesAgainWithoutItsOutput | shells/process | Unix-only file: a shell turn's oversized output, printed by a Unix shell command [turn_complete_shell_output_test.go]
 TestAgyGuardLetsATrustedHooksFileThroughUntilItChanges | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAgyGuardNeverOffersTrustForMCPConfigOrPlugins | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAgyHooksLeaveOrdinaryArgumentsAlone | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
@@ -19,6 +20,8 @@ TestAgyHooksPinScriptsNamedByARelativePath | engines | Unix-only file: trusting 
 TestAgyHooksPinTheirProgramsAndResolveLinks | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAgyHooksRefuseRelativePathsTheyCannotPin | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAgyHooksThatCannotBeTrusted | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
+TestAnAcceptanceCommandPrintingMoreThanTheLinkCarriesIsSettled | shells/process | Unix-only file: a shell turn's oversized output, printed by a Unix shell command [turn_complete_shell_output_test.go]
+TestAnOversizedShellOutputIsSettledOverTheLink | shells/process | Unix-only file: a shell turn's oversized output, printed by a Unix shell command [turn_complete_shell_output_test.go]
 TestAntigravityACPAgentsWriteGoesToTheOwnerInAutoAndAcceptEdits | engines | Unix-only file: .agents config guard mid-session against the scripted agy acp [antigravity_acp_agents_test.go]
 TestAntigravityACPAsksAgainWhenATrustedHooksFileChanges | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
 TestAntigravityACPAsksAgainWhenATrustedHooksProgramChanges | engines | Unix-only file: trusting a checkout's hooks.json, with shell-script hooks and the scripted agy acp [antigravity_hook_trust_test.go]
