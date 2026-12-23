@@ -4,6 +4,7 @@ import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { handoverMemberWork } from '../auth/work-people';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 
@@ -110,7 +111,7 @@ export class AccountClosure {
         where: { userId, accountId: { not: userId }, removedAt: null }, select: { accountId: true }, orderBy: { accountId: 'asc' },
       });
       for (const { accountId } of memberOf) await handoverMemberWork(tx, accountId, userId);
-      await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt } });
+      await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({

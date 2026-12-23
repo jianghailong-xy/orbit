@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 656 |
+| `user` | 658 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1049** |
+| **Total** | **1051** |
 
 ## Public routes
 
@@ -176,6 +176,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
 | `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
 | `POST` | `/api/account/move-requests/:id/decline` | path `id` | `AccountController.declineMove` |
+| `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |
+| `PUT` | `/api/account/push-as-me` | body `PushAsMeAnswerDto` | `AccountController.answerPushAsMe` |
 | `GET` | `/api/account/visibility-default` | — | `AccountController.visibilityDefault` |
 | `PATCH` | `/api/account/work/:kind/:id/visibility` | body `WorkVisibilityDto`; path `id`, `kind` | `AccountController.setWorkVisibility` |
 | `POST` | `/api/account/work/task/:id/move-in` | path `id` | `AccountController.moveTaskIn` |

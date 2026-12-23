@@ -126,7 +126,8 @@ answer on the attempt (`land_via`):
    capability (§9): `PUSH`, as today. A GH006 or GH013 refusal then names which of the two to fix.
 4. The workspace's landing mode is `PUSH_AS_ME` and the owner's GitHub connection is live: `PUSH_AS_ME`. This is a direct
    push with the owner's token, and a pull request when GitHub refuses it.
-   In a team "the owner" is the member the landing answers to (docs/team-design.md §8.2).
+   In a team "the owner" is the member the landing answers to, and only once they have allowed that team to push with
+   their connection; until then rule 5 holds (docs/team-design.md §8.2).
 5. Otherwise: `PULL_REQUEST`. This is a direct push with today's credentials, and a pull request when GitHub refuses it.
 
 A landing subject that already has an open Orbit pull request finishes through it, whatever the rules above say now.
@@ -395,7 +396,8 @@ The runner's own git push carries the owner's token, and only that command sees 
   - a job is a landing: `LAND_TASK`, `LAND_PROMOTION` or `LAND_CANDIDATE`;
   - for a job, `push_reported_generation` equals its claim generation;
   - the path is the workspace's repository, and the target is the attempt's;
-  - the owner's connection is live;
+  - the owner's connection is live, and in a team the member still allows it: an answer withdrawn since the hand-out is
+    refused before the attempt is taken or any token is read;
   - no owner token has been answered for this claim generation or merge operation before.
 
   The answer is the owner's token, refreshed if it was near expiry (`github-connection.service.ts:352`). It never
@@ -449,8 +451,8 @@ repository with `contents: write` for one hour. The D1 card named this cost.
 6. **Refused** (`GH006`, `GH013`, or the token not accepted): the runner pushes the landing branch and answers
    `PULL_REQUEST` with the refusal. The server opens the pull request (J-T14) and records the refusal as the
    workspace's last one, and the card shows "Push refused · Opened a pull request instead".
-7. **The credential route refused** (no connection, a revoked token, a second request): the same fallback, with
-   Orbit's reason instead of GitHub's.
+7. **The credential route refused** (no connection, a revoked token, an answer withdrawn, a second request): the same
+   fallback, with Orbit's reason instead of GitHub's.
 
 ### 5.5 Saying why
 

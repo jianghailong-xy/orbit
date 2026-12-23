@@ -4141,7 +4141,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2376_member_work_visibility',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
-      '2380_owner_account_help_ask_probe'],
+      '2380_owner_account_help_ask_probe',
+      // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
+      // written, no trigger is added, and no `task` or ledger table is touched.
+      '2391_member_push_as_me_answer'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

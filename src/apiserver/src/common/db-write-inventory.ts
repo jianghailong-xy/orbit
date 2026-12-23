@@ -1427,6 +1427,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 once retries are spent; the rolled-back attempt wrote nothing.',
   },
   {
+    at: 'accounts/accounts.service.ts#answerPushAsMe',
+    shape: 'TX_RETRIED',
+    locks: "The team's locks (#lockMembers), then the caller's account_member row updated by its key, in two columns no key has, and one `activity` INSERT, which has no foreign key and no trigger.",
+    identity: 'The team, the caller and their answer.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Each attempt rechecks membership and role under the locks and writes the same answer.',
+    effects: 'None outside the transaction; the trigger\'s announcement (2343) is sent at commit.',
+    answer: 'Typed 503 once retries are spent; the rolled-back attempt wrote nothing.',
+  },
+  {
     at: 'accounts/accounts.service.ts#setWorkVisibility',
     shape: 'TX_RETRIED',
     locks: "The team's locks (#lockMembers), then the named work row FOR UPDATE. Reads whether a project has another responsible member's task, updates the locked row and inserts activity.",

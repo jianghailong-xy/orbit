@@ -438,6 +438,13 @@ A member is one person in several accounts. These surfaces are per person and ha
 - **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
   is used only to attribute their landings: Push as me pushes with the connection of the member the landing answers
   to, and opens a pull request when that member has none.
+  Each member is asked once per team before that (owner's decision, 2026-12-22): until they allow it, or once they refuse
+  or withdraw it, their landings open pull requests too, and none waits for the answer. The answer is the member's own,
+  kept on their membership with its time: no ADMIN, OWNER, agent or access token can give it for them. They read it at
+  `GET /account/push-as-me`, whose `ask` says whether to ask them now (unanswered, their connection live, and a GitHub
+  workspace of the team set to Push as me), and give or change it at `PUT /account/push-as-me` with
+  `{ answer: "ALLOWED" | "REFUSED" }`. A change applies from the next push. Leaving the team clears it. A VIEWER is
+  never asked, and a personal account asks nothing.
 - **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In
   a team account `openId` has to map to a member before the action is taken, and an `openId` that maps to nobody
   is refused. The member reaches there what they see in Orbit (§7.1) and nothing more. Each member connects their own

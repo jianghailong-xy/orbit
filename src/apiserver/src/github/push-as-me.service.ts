@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import type { WorkRef } from '../push/work-recipient';
 import { GithubConnectionService, type OwnerTokenRetirement } from './github-connection.service';
-import { landingPerson } from './landing-person';
+import { landingPerson, pushAsMePerson } from './landing-person';
 import { GITHUB_GIT_HOST, GITHUB_REPOSITORY_OF, GithubWorkspaceService, githubRepoPath } from './github-workspace.service';
 
 /** What a PUSH_AS_ME request names (docs/design/protected-branch-landing.md §5.2): one landing's push. */
@@ -53,7 +53,8 @@ const GENERATION = /^[0-9]{1,18}$/;
  *     session of this workspace, whose landing setting is PUSH_AS_ME.
  *
  * In a team "the owner" is the member the landing answers to (landing-person.ts): it is pushed with their connection and
- * nobody else's, and without one it is not handed out as Push as me at all (docs/team-design.md §8.2).
+ * nobody else's, and without one, or before they have allowed the team to use it, it is not handed out as Push as me at
+ * all (docs/team-design.md §8.2). Their answer is read again here, so one withdrawn since the hand-out answers no token.
  *
  * "Once" is a compare-and-set on the attempt's own row (`owner_token_generation`, `merge_owner_token_for`), taken before
  * the token is read: a second request is refused, recorded and announced to the owner, and the runner whose request
@@ -98,7 +99,8 @@ export class PushAsMeService {
     const fullName = await this.workspaces.repositoryFullName(workspace);
     if (githubRepoPath(input.path) !== fullName.toLowerCase()) throw refused('That path is not this workspace\'s repository.');
     // Once per attempt: the compare-and-set comes before the token is read, so two racing requests cannot both get it.
-    const personId = await landingPerson(this.prisma, workspace.ownerId, target.work);
+    const personId = await pushAsMePerson(this.prisma, workspace.ownerId, target.work);
+    if (personId === null) throw refused('The member this landing answers to has not allowed this team to push with their GitHub connection.');
     const won = forJob ? await this.takeJob(target.id, leaseOwner, target.generation as bigint) : await this.takeMerge(target.id, leaseOwner, target.operation as string);
     if (!won) {
       await this.secondRequest(runner.ownerId, personId, forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`);

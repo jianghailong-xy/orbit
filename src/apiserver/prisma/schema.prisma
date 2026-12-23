@@ -621,6 +621,14 @@ enum WorkVisibility {
   @@map("work_visibility")
 }
 
+/// A member's answer to whether Push as me may use their GitHub connection in this team (docs/team-design.md §8.2).
+enum PushAsMeAnswer {
+  ALLOWED
+  REFUSED
+
+  @@map("push_as_me_answer")
+}
+
 /// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
 /// exactly one PERSONAL account, whose id is the user's id: triggers on `user` make it, keep its name the user's and
 /// delete it with the user, so no code creates one. `account_plan_chk` and `account_drive_quota_chk` live only in the
@@ -770,6 +778,9 @@ model AccountMember {
   addedBy   User?       @relation("AccountMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
   removedAt DateTime?   @map("removed_at") @db.Timestamptz(3)
   newWorkVisibility WorkVisibility @default(PRIVATE) @map("new_work_visibility")
+  // Both null until the member answers, and again once they leave (2391).
+  pushAsMeAnswer     PushAsMeAnswer? @map("push_as_me_answer")
+  pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
 
   @@id([accountId, userId])
   @@index([userId])

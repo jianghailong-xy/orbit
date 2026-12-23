@@ -400,6 +400,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     routes: [
       'GET /account/members',
       'GET /account/visibility-default',
+      'GET /account/push-as-me',
+      'PUT /account/push-as-me',
       'GET /account/move-requests',
       'GET /owner-requests/account-settings',
       'POST /owner-requests/:id/apply-account-settings',
