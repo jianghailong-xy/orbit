@@ -436,12 +436,20 @@ internal object MoveCopy {
     /** Move, also for a session still held: the server lets it go first, which is nothing for the person to decide. */
     const val CONFIRM_ACTION = "Move"
 
-    /** The conversation goes, the agent's memory of it is summarized when another runner rebuilds it, the changes stay on their
+    /** What the agent keeps when another runner rebuilds Claude's own conversation (web `MOVE_REBUILT`). */
+    const val REBUILT = "The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized."
+    /** What the agent keeps when its engine starts a new conversation led by Orbit's handoff (web `MOVE_HANDED_OVER`). */
+    const val HANDED_OVER = "The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized."
+
+    /** The conversation goes, what the agent keeps of it when it is rebuilt or handed over, the changes stay on their
      * branch in the old workspace — with how many aren't merged yet when some aren't. An away
      * runner, which iOS says on the workspace's page, is said here, where Android chooses the workspace. */
     fun confirmMessage(targets: MoveTargets, target: MoveTarget, from: String): String {
         val paragraphs = mutableListOf("The conversation moves with it. Your next message continues it in ${target.name}.")
-        if (target.conversation == "rebuilt") paragraphs += "Earlier parts of the conversation are summarized for the agent."
+        when (target.conversation) {
+            "rebuilt" -> paragraphs += REBUILT
+            "handedOver" -> paragraphs += HANDED_OVER
+        }
         val branch = targets.branch
         if (branch != null && targets.changedFiles > 0) {
             val unmerged = targets.unmergedFiles

@@ -4096,7 +4096,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2354_landing_candidate_queued_by',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
-      '2375_wiki_plan_job_maintenance_trigger'],
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2376_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
