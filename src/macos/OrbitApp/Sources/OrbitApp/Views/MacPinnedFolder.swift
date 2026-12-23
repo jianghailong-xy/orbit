@@ -18,6 +18,8 @@ final class MacPinnedFolder {
     }
 
     private(set) var held: PinnedFolder?
+    /// What a scroll bar that always shows takes from the list's rows, at their trailing edge.
+    private(set) var scrollerWidth: CGFloat = 0
     @ObservationIgnored fileprivate var rows: [Rows] = []
     /// The row ids of the list's folder block, whose places in it are their rows in the table.
     @ObservationIgnored fileprivate var rowIDs: [String] = []
@@ -48,6 +50,8 @@ final class MacPinnedFolder {
             }, line: place.line, rowHeight: rowHeight)
         }
         if next != held { held = next }
+        let width = scrollView.map { max(0, $0.bounds.width - $0.contentView.frame.maxX) } ?? 0
+        if width != scrollerWidth { scrollerWidth = width }
     }
 
     /// Scroll a held folder's own row back under the head, before it closes: its rows go from under it,
@@ -188,6 +192,7 @@ struct MacPinnedFolderRow<Row: View>: View {
                 .environment(\.folderRowPinned, true)
                 .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
                 .background(OrbitTokens.Palette.bgBase)
+                .padding(.trailing, pinned.scrollerWidth)
                 .offset(y: held.offset)
                 // The list's own row is the one VoiceOver reads.
                 .accessibilityHidden(true)
