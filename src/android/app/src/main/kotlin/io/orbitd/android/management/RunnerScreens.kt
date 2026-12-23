@@ -823,10 +823,17 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
     var editing by remember(id) { mutableStateOf(false) }
     var draft by remember(id) { mutableIntStateOf(serverMax) }
     val scope = rememberCoroutineScope()
+    val capacity = RunnerPage.capacity(runner, now)
     if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text(RunnerCopy.MAX_CONCURRENT) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(RunnerCopy.MAX_CONCURRENT_HINT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                capacity?.takeIf { it.queued > 0 }?.let {
+                    Text(buildAnnotatedString {
+                        append("${it.active} running${RunnerCopy.SEP}")
+                        withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(it.queued)) }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // The glyph carries the words, so TalkBack says them alone, not "…, minus".
                     TextButton(onClick = { draft -= 1 }, enabled = draft > 1) {
@@ -852,19 +859,42 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
     FormSection(RunnerCopy.CAPACITY, footer = RunnerCopy.CAPACITY_FOOTER) {
         // A meter, as Disk is: the name, `3 of 16 running` and Edit on a line, a bar of the slots taken across the row under them
         // (online only), amber once all are. Edit opens the dialog that changes the limit.
-        val slots = RunnerPage.slots(runner, now)
+        val slots = capacity?.let { it.active to it.max }
         Column(Modifier.padding(bottom = if (slots != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(RunnerCopy.MAX_CONCURRENT, Modifier.weight(1f))
-                Text(slots?.let { (active, max) -> RunnerCopy.runningOf(active, max) } ?: "$serverMax",
-                    style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                val reading = capacity?.let { c ->
+                    buildAnnotatedString {
+                        append(RunnerCopy.runningOf(c.active, c.max))
+                        if (c.queued > 0) {
+                            append(RunnerCopy.SEP)
+                            withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(c.queued)) }
+                        }
+                    }
+                }
+                Text(reading ?: "$serverMax", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 // No padding after Edit, so it ends where the bar under it does.
                 TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${RunnerCopy.EDIT} ${RunnerCopy.MAX_CONCURRENT}" },
                     contentPadding = PaddingValues(start = 12.dp)) { Text(RunnerCopy.EDIT) }
             }
-            slots?.let { (active, max) ->
-                Gauge((active.toFloat() / max).coerceAtMost(1f), if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
+            capacity?.let { c ->
+                Gauge(c.runFraction, c.queuedFraction, if (c.active >= c.max) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
+                c.holdNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        capacity?.landingJobs?.let { jobs ->
+            HorizontalDivider()
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(RunnerCopy.LANDING_JOBS, Modifier.weight(1f))
+                    Text(buildAnnotatedString {
+                        append(RunnerCopy.runningOf(jobs.running, jobs.max))
+                        if (jobs.queued > 0) { append(RunnerCopy.SEP); withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(jobs.queued)) } }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                }
+                Gauge(if (jobs.max > 0) (jobs.running.toFloat() / jobs.max).coerceIn(0f, 1f) else 0f, 0f,
+                    if (jobs.full) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
             }
         }
         HorizontalDivider()

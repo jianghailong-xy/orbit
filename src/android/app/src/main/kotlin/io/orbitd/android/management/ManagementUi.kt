@@ -79,6 +79,22 @@ internal fun Gauge(fraction: Float, tint: Color, modifier: Modifier = Modifier, 
     }
 }
 
+/** Capacity gauge: queued work trails the running segment in translucent amber. */
+@Composable
+internal fun Gauge(runFraction: Float, queuedFraction: Float, tint: Color, modifier: Modifier = Modifier, height: Dp = 5.dp) {
+    val run = runFraction.coerceIn(0f, 1f)
+    val queued = queuedFraction.coerceIn(0f, 1f - run)
+    Box(modifier.fillMaxWidth().height(height).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(run + queued, 0f..1f) }) {
+        if (run > 0f) Box(Modifier.fillMaxWidth(run).fillMaxHeight().clip(CircleShape).background(tint))
+        if (queued > 0f) Box(Modifier.fillMaxWidth().fillMaxHeight().clip(CircleShape)
+            .drawBehind {
+                drawRoundRect(Ink.amber.copy(alpha = .35f), topLeft = Offset(size.width * run, 0f),
+                    size = androidx.compose.ui.geometry.Size(size.width * queued, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            })
+    }
+}
+
 /** One quota window: its label and percent — what is left of an Antigravity bucket, said so — the gauge (amber from 90%
  * used, full and red once spent), and when it resets. A runner page's row ([withGroup]) names the window's group above it (RunnerWindowRow). */
 @Composable
