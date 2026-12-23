@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 48 |
-| `user` | 638 |
+| `public` | 49 |
+| `user` | 639 |
 | `admin` | 50 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1033** |
+| **Total** | **1035** |
 
 ## Public routes
 
@@ -128,6 +128,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
+| `GET` | `/api/preview/authorize` | query `rt` | `PreviewController.authorize` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
 | `POST` | `/api/runner/device/start` | body `Object` | `RunnerApiController.deviceStart` |
 | `POST` | `/api/runner/register` | body `Object` | `RunnerApiController.register` |
@@ -351,6 +352,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/secret/revoke` | path `id` | `OwnerRequestsController.revokeSecret` |
 | `DELETE` | `/api/pat/self` | — | `PatSelfController.revokeSelf` |
 | `GET` | `/api/pat/self` | — | `PatSelfController.self` |
+| `POST` | `/api/previews/grant` | body `PreviewGrantDto` | `PreviewController.grant` |
 | `GET` | `/api/projects` | query `status` | `ProjectsController.list` |
 | `POST` | `/api/projects` | body `CreateProjectDto` | `ProjectsController.create` |
 | `DELETE` | `/api/projects/:id` | path `id` | `ProjectsController.remove` |

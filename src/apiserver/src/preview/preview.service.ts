@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
@@ -12,6 +13,7 @@ import { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
 import { generateToken, sha256 } from '../common/crypto.util';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
 import { accountPreviewsEnabled, previewIsLive, previewView } from '../managed-runners/sandbox-preview';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
@@ -62,6 +64,7 @@ export type PreviewRedemption =
   | { kind: 'BIND'; location: string; cookie: string }
   | { kind: 'OPEN'; location: string; cookie: string; clearNonce: string };
 
+const logger = new Logger('PreviewService');
 const notFound = () => new NotFoundException('preview not found');
 const authRequired = () => new UnauthorizedException({ code: 'PREVIEW_AUTH_REQUIRED', message: 'This preview is available only to its owner.' });
 const invalidHandshake = () => new UnauthorizedException({ code: 'PREVIEW_HANDSHAKE_INVALID', message: 'This preview sign-in is invalid, expired, or was started in another browser.' });
@@ -104,7 +107,7 @@ export class PreviewService {
 
     const code = generateToken(32);
     const signedState = signPreviewState(key, state);
-    await this.prisma.$transaction(async (tx) => {
+    await withTransactionRetry(this.prisma, async (tx) => {
       await tx.managedSandboxRouteAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
       await tx.managedSandboxRouteAuthCode.create({
         data: {
@@ -112,7 +115,7 @@ export class PreviewService {
           expiresAt: new Date(now.getTime() + PREVIEW_CODE_MS),
         },
       });
-    });
+    }, loggedRetry(logger, 'preview.grant'));
     return { authorizationUrl: previewAuthUrl(host, code, signedState) };
   }
 
@@ -182,7 +185,7 @@ export class PreviewService {
     if (nonces.length !== 1 || sha256(nonces[0]) !== state.nonceHash) throw invalidHandshake();
 
     const now = this.now();
-    const redeemed = await this.prisma.$transaction(async (tx) => {
+    const redeemed = await withTransactionRetry(this.prisma, async (tx) => {
       const row = await tx.managedSandboxRouteAuthCode.findUnique({
         where: { codeHash: sha256(code) },
         include: { route: { select: { host: true, sandbox: { select: { accountId: true } } } } },
@@ -196,7 +199,7 @@ export class PreviewService {
       });
       if (count !== 1) throw invalidHandshake();
       return row;
-    });
+    }, loggedRetry(logger, 'preview.redeem'));
     const cookie = signPreviewCookie(key, {
       v: 1, routeId: redeemed.routeId, userId: redeemed.userId, host,
       exp: Math.floor(now.getTime() / 1000) + PREVIEW_COOKIE_SECONDS,

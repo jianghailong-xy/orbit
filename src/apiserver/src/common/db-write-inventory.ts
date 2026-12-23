@@ -4438,6 +4438,25 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None; the token is answered to the caller after commit.',
     answer: 'Typed 503 after retry exhaustion, with nothing written; the caller (the manager) issues again.',
   },
+  // Owner-only preview grants and their one-time redemption (docs/cloud-services-design.md §3.1).
+  {
+    at: 'preview/preview.service.ts#grant', shape: 'TX_RETRIED',
+    locks: "Expired managed_sandbox_route_auth_code rows DELETE, then the new code INSERT, whose foreign keys take its route and owner FOR KEY SHARE. The route itself was read before the transaction and no table has a trigger.",
+    identity: "The code, signed state, route, owner, host, nonce hash and expiry are all fixed before the closure: every attempt inserts the same code hash.",
+    isolation: '', attempts: 4,
+    replay: "Rollback discards both the sweep and the insert. Each attempt sweeps what remains expired and inserts that same hash; a unique-hash collision is permanent and is not retried.",
+    effects: 'None inside. The callback URL containing the code is answered only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with no code available; the owner opens the preview again.',
+  },
+  {
+    at: 'preview/preview.service.ts#redeem', shape: 'TX_RETRIED',
+    locks: "A plain read of the code, its route and the route owner, then one UPDATE of the code by id while unconsumed, unexpired and bound to the host and nonce. No foreign-key column moves and no trigger names the table.",
+    identity: "The code hash, host and nonce hash: the conditional UPDATE is the claim, so only one presentation can consume the code.",
+    isolation: '', attempts: 4,
+    replay: "Every attempt re-reads the row and re-applies the claim. A rolled-back attempt consumes nothing; one that finds another presentation already consumed it refuses the replay.",
+    effects: 'The owner cookie is signed and the redirect answered only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with no owner cookie issued; the browser starts the handshake again.',
+  },
 ];
 
 export interface TransactionParticipant {
