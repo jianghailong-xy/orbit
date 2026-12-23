@@ -1694,6 +1694,9 @@ const ownerItemWord = (s: any): string | null => {
   return oldest?.word ?? null;
 };
 
+/** Why a message sent into a running turn waits for the next one when the turn is another member's. */
+const ANOTHER_MEMBERS_TURN = "Another member's turn is running, so your message waits for the next one.";
+
 // What a row that is waiting on you says. The server names the kind when everything it counted is
 // one kind with words of its own (`waitingKind`), and the row says it: an OWNER_CONFIRMED task's run
 // in the confirmation card's words, one of the four owner items in the words the bar and the card
@@ -8684,6 +8687,8 @@ export function WorkspaceView({
         // A different send on the wire (another intent), so a pending bubble's key is minted anew.
         const next = vars.pendingKey ? { ...vars, intent: 'NEXT_TURN' as const, clientTurnId: compatibleUuid() } : { ...vars, intent: 'NEXT_TURN' as const };
         if (vars.pendingKey) pendingSendsRef.current.set(vars.pendingKey, next);
+        // In a team it may be somebody else's turn, which only they steer: said, since the sender asked for this one.
+        if (e instanceof ApiError && e.body?.reason === 'ANOTHER_MEMBERS_TURN') message.info('Queued for the next turn', ANOTHER_MEMBERS_TURN);
         send.mutate(next);
         return;
       }
@@ -18089,7 +18094,9 @@ export function usePendingTray({
           "Couldn't send it into this turn",
           reason === 'STEER_UNSUPPORTED'
             ? "This agent can't take a message mid-turn. It stays queued for the next turn."
-            : 'The turn is over or being stopped. It stays queued for the next turn.',
+            : reason === 'ANOTHER_MEMBERS_TURN'
+              ? ANOTHER_MEMBERS_TURN
+              : 'The turn is over or being stopped. It stays queued for the next turn.',
         );
       } else {
         message.error("Couldn't send it into this turn", e instanceof Error ? e.message : undefined);
