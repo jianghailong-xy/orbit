@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ManagedRunnerBrowserModule } from '../managed-runners/browser-state';
+import { PushAsMeModule } from '../github/push-as-me.module';
 import { PushModule } from '../push/push.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { ProjectsController } from './projects.controller';
@@ -25,6 +26,7 @@ import { ProjectAttributionModule } from './project-attribution.module';
 import { ProjectHandoffModule } from './project-handoff.module';
 import { TaskCheckpointService } from './task-checkpoint.service';
 import { ProjectsService } from './projects.service';
+import { IntegrationAbandonAftermath } from '../runner-api/integration-abandon-aftermath';
 import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
 
 // PrismaModule is @Global. SessionsModule is imported for Project reads that join Sessions and is
@@ -38,6 +40,8 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     // For the escalation clock below: an item it hands to the owner is one of the four their phone
     // is told about (§7.6 V12).
     PushModule,
+    // An abandoned landing's owner token is retired by the one instance that handed it out.
+    PushAsMeModule,
     ProjectHandoffModule,
     ProjectAttributionModule,
     CoordinatorJudgmentModule,
@@ -77,6 +81,8 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     // result route does. The relay is stateless (a logger and Prisma), so the instance here and the
     // runner module's own are interchangeable; providing it here avoids a module cycle.
     IntegrationJobRelay,
+    // What follows an abandon, for the owner's door here and the coordinator's in the runner module.
+    IntegrationAbandonAftermath,
     // Agent-First Landing Phase 1 (§6, §7.2, §9.1–9.2): candidate state machine, independent
     // two-turn POLICY_GATE orchestrator, and isolated LANDING_VERIFIER runtime.
     LandingVerifierService,
@@ -101,6 +107,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     ProjectAcceptanceModule,
     TaskCheckpointService,
     ProjectPromotionService,
+    IntegrationAbandonAftermath,
     LandingVerifierService,
     PolicyGateService,
     LandingCandidateService,

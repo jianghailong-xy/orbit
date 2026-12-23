@@ -4110,7 +4110,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2377_session_seed_from_record',
       // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2378_feishu_quoted_message'],
+      '2378_feishu_quoted_message',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
