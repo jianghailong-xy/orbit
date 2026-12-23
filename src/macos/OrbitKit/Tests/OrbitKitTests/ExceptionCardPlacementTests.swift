@@ -36,6 +36,24 @@ final class ExceptionCardPlacementTests: XCTestCase {
 
         XCTAssertEqual(ExceptionCards.cards(items).map(\.itemId), ["owner"])
         XCTAssertEqual(ProjectPage.needsYouRows(items).map(\.itemId), ["owner"])
+        XCTAssertEqual(ExceptionCards.settled(items), [], "one the owner never held is not told to them")
+    }
+
+    /// An exception of the owner's whose handling ended keeps a card, and is no longer waiting.
+    func testAnOwnersSettledExceptionIsARecordAndNotOpen() throws {
+        let items = try JSONDecoder().decode(ProjectOpenItemsView.self, from: Data(#"""
+            {"needsYou":[],"withCoordinator":[],"settled":[{"itemId":"s","kind":"TASK_FAILED","title":"T",
+             "waitingSince":"2026-09-22T12:00:00Z","assignee":"OWNER","outcome":{"state":"SUPERSEDED",
+             "resolution":"RETRIED","resolvedBy":"COORDINATOR","resolvedAt":"2026-09-22T13:00:00Z",
+             "note":"Ran it again.","jobId":"j","supersededByItemId":"n"}}]}
+            """#.utf8))
+        let row = try XCTUnwrap(ExceptionCards.settled(items).first)
+        XCTAssertEqual(ExceptionCards.standing(items: items, itemId: "s"), .gone)
+        XCTAssertEqual(ExceptionCards.cards(items), [])
+        XCTAssertEqual(ExceptionCards.outcomeRows(row).map(\.label), ["Superseded", "Reason"])
+        XCTAssertEqual(ExceptionCards.outcomeRows(row).first?.value,
+                       "the rerun of the landing failed again — a new item took its place")
+        XCTAssertTrue(ExceptionCards.settledLine(row).hasPrefix("Superseded after the coordinator’s rerun · "))
     }
 
     // MARK: the fixture

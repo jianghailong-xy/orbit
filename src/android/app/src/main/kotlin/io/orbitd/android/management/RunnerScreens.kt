@@ -432,7 +432,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        if (remove != null) Box {
+        if (remove != null && !pinned) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
@@ -684,15 +684,18 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRows(RunnerCopy.ABOUT_RUNS_AS to RunnerPage.runsAsValue(runner), RunnerCopy.ABOUT_REPOS_FOLDER to runner.str("reposRoot"),
                     RunnerCopy.ABOUT_LAST_CHECK_IN to RunnerPage.lastCheckIn(runner, now), RunnerCopy.ABOUT_REGISTERED to RunnerPage.registered(runner, now))
             }
-            FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
-                TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
-                rotatedToken?.let { token ->
-                    SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+                FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
+                    TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
+                    rotatedToken?.let { token ->
+                        SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+                    }
                 }
-            }
-            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
-                TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
+                    TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }

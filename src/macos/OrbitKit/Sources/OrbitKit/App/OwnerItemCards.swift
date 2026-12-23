@@ -873,6 +873,29 @@ public enum PromotionCards {
     }
     public static let letAgentPushInstead = "Let the agent push instead…"
 
+    // MARK: chat about a blocked merge
+
+    /// D's way to where its handling is drawn, inside the conversation that handles it — web's `SEE_THE_EXCEPTION`.
+    public static let seeTheException = "See the exception"
+    public static let chatPrefix = "About this merge: "
+    public static func chatBanner(_ view: ProjectPromotionView) -> String { chatPrefix + title(view) }
+
+    /// What D's Chat about this carries ahead of the reader's message, as web's `promotionChatContext`: the merge and
+    /// why it cannot happen, the item holding it and where that stands, with the ids. It confirms nothing.
+    public static func chatContext(projectTitle: String?, view: ProjectPromotionView, item: ProjectOpenItemRow?,
+                                   now: Date = Date()) -> String {
+        let into = RunSettings.mainBranchName(view.upstreamRef)
+        let inProject = projectTitle.map { " in “\($0)”" } ?? ""
+        var lines = ["About the merge of \(shortRef(view.sourceRef)) into \(into)\(inProject), which can’t happen yet:", "",
+                     "Why: \(blockedLine(view))"]
+        if let item { lines.append("Exception: \(item.title)" + (item.detailLine.isEmpty ? "" : " — \(item.detailLine)")) }
+        let stands = item.flatMap { resolvingLine(.open($0), now: now) }
+        lines.append("Where it stands: \(stands ?? "no exception item has been filed for it yet")")
+        let ids = ["promotion \(view.promotionId)", item.map { "open item \($0.itemId)" },
+                   view.decidedAt.map { "blocked at \($0)" }].compactMap { $0 }
+        return (lines + ["", "(\(ids.joined(separator: " · ")))"]).joined(separator: "\n")
+    }
+
     /// How the conversation's line is drawn: orange only while it waits on the reader, which is
     /// the one state the needs-you bar counts.
     public enum EventTone: Equatable, Sendable { case needsYou, working, blocked, quiet }
@@ -1122,6 +1145,15 @@ public enum ExceptionCards {
     public static func cards(_ items: ProjectOpenItemsView?) -> [ProjectOpenItemRow] {
         (items?.needsYou ?? []).filter {
             $0.kind != .coordinatorQuestion && $0.kind != .promotionApproval
+        }
+    }
+
+    /// The owner's exceptions whose handling has ended — what the browser keeps a card for
+    /// (`SettledItemCard`). One the owner never held is not theirs to be told about.
+    public static func settled(_ items: ProjectOpenItemsView?) -> [ProjectOpenItemRow] {
+        (items?.settled ?? []).filter {
+            $0.assignee == .owner && $0.outcome != nil && $0.kind != .fusePaused
+                && $0.kind != .coordinatorQuestion && $0.kind != .promotionApproval
         }
     }
 
@@ -1878,6 +1910,74 @@ public enum ExceptionCards {
         return rows
     }
 
+    // MARK: - a settled item (§4.7 H5)
+
+    public static let handledTag = "Handled"
+    public static let supersededTag = "Superseded"
+    public static let seeTheNewItem = "see the new item"
+
+    /// What a settled card is headed by: what failed, no longer how it became the owner's. The
+    /// browser's `itemHeading`.
+    public static func settledHeading(_ row: ProjectOpenItemRow) -> String {
+        if row.baseline != nil { return headingLine(row) }
+        switch row.kind {
+        case .integrationConflict: return "Merge conflict — needs a fix on the task branch"
+        case .integrationCheckFailed: return "Checks failed on the combined tree"
+        case .integrationError: return "Integration error"
+        case .taskFailed: return "Task failed"
+        default: return row.title
+        }
+    }
+
+    /// How the handling ended, then the coordinator's reason — the browser's `outcomeLine` and the
+    /// settled half of its `ItemHandlingRows`.
+    public static func outcomeRows(_ row: ProjectOpenItemRow,
+                                   main: String = RunSettings.defaultMainBranch) -> [FactRow] {
+        guard let outcome = row.outcome else { return [] }
+        let said: String
+        if outcome.superseded {
+            said = "\(rerunOf(row, jobKind: nil, main: main)) failed again — a new item took its place"
+        } else if outcome.jobId == nil {
+            said = "closed by the coordinator, with its reason"
+        } else {
+            said = row.promotionId != nil ? "the re-check of the merge into \(main) passed"
+                                          : "the rerun of the landing landed"
+        }
+        var rows = [FactRow(label: outcome.superseded ? supersededTag : handledTag, value: said)]
+        if let note = outcome.note, !note.isEmpty { rows.append(FactRow(label: reasonLabel, value: note)) }
+        return rows
+    }
+
+    /// A settled card's footer — the browser's `settledLine`.
+    public static func settledLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
+        let when = row.outcome?.resolvedAt.flatMap { RelativeTime.ago($0, now: now) } ?? "unknown"
+        return row.outcome?.superseded == true ? "Superseded after the coordinator’s rerun · \(when)"
+                                               : "Handled by the coordinator · \(when)"
+    }
+
+    /// Why "Chat about this" cannot be had — the browser's `CHAT_REFUSAL_LABEL`. Nil when it can.
+    public static func chatRefusal(_ row: ProjectOpenItemRow) -> String? {
+        switch row.chat?.refusal {
+        case nil: return nil
+        case "NO_COORDINATOR":
+            return "This project has no coordinator conversation to chat in — open one from the project page"
+        case "SUPERSEDED": return "A newer item took this one’s place — chat about that one"
+        default: return "The coordinator conversation can’t take a message right now"
+        }
+    }
+
+    // MARK: - Cancel task
+
+    /// The question a Cancel task press asks first — the browser's `CANCEL_TASK_MODAL_*`.
+    public static let cancelTaskTitle = "Cancel this task?"
+    public static let cancelTaskOK = "Cancel task"
+    public static let cancelTaskBody =
+        "It is recorded as cancelled: no further run starts on it, and the failed-attempt notices it "
+        + "opened close with it. Its branch and history stay where they are."
+    public static let taskNotCancelled = "The task was not cancelled"
+    /// The browser's `CANCEL_TASK_SETTLED_CONSEQUENCE`, under "Already settled?".
+    public static let cancelTaskSettledConsequence = "Stops the task. This item closes with it."
+
     /// The task this item is about, as the app's own `orbit-task:` door — what the `Open task
     /// session` press reaches when the attempt that opened the item has no session left. Nil when
     /// the item is about no task, or when the id cannot name one.
@@ -2089,7 +2189,9 @@ public enum ExceptionCards {
             : landed
                 ? " that reached main without the owner's confirmation — waiting on the owner for "
                     + "\(waited(row, now: now)):"
-                : " that is the owner's now — no one acted on it for \(waitedBeforeEscalation(row)):"
+                : row.outcome != nil
+                    ? " whose handling has ended — \(settledLine(row, now: now)):"
+                    : " that is the owner's now — no one acted on it for \(waitedBeforeEscalation(row)):"
         out += "\n\n\(row.title)"
         if !row.detailLine.isEmpty { out += "\n\(row.detailLine)" }
         out += "\n\n(open item \(row.itemId), waiting since \(row.waitingSince))"

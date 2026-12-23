@@ -42,12 +42,21 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
-import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
+import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
 import { AppleMark } from './LoginPage';
 import './HomePage.css';
+
+declare const __PUBLIC_ORIGIN__: string;
+
+/**
+ * The origin the install commands name: the one this page was opened at. The prerendered page (dist/home.html) has no
+ * window, so it names the deployment's own PUBLIC_ORIGIN.
+ */
+const INSTALL_ORIGIN = typeof window !== 'undefined' ? window.location.origin : __PUBLIC_ORIGIN__;
 
 const INTERACTIVE_FOR_SPACE =
   'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
@@ -653,9 +662,9 @@ function MachinesScene() {
         </div>
         <div className="home-stack">
           <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
-          <div className="home-cmd">curl -fsSL https://orbitd.io/install.sh | bash</div>
+          <div className="home-cmd">{runnerInstallCommandUnix(INSTALL_ORIGIN)}</div>
           <div className="home-stack-head">On Windows, in PowerShell</div>
-          <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
+          <div className="home-cmd">{runnerInstallCommandWindows(INSTALL_ORIGIN)}</div>
           <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind={approved ? 'Machine approved' : 'Approve this machine?'} settled={approved}>
@@ -1625,17 +1634,17 @@ const INSTALL_MODES: Record<
   unix: {
     label: 'macOS & Linux',
     prompt: '$',
-    value: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
+    value: runnerInstallCommandUnix(INSTALL_ORIGIN),
   },
   windows: {
     label: 'Windows',
     prompt: 'PS>',
-    value: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+    value: runnerInstallCommandWindows(INSTALL_ORIGIN),
   },
   agent: {
     label: 'Ask an agent',
     prompt: '✦',
-    value: welcomeAgentPrompt(HOME_ORIGIN),
+    value: welcomeAgentPrompt(INSTALL_ORIGIN),
     prose: true,
   },
 };
@@ -1706,8 +1715,8 @@ function MachineInstallBar() {
 }
 
 /**
- * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
- * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
+ * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
+ * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage() {
   const navigate = useNavigate();
@@ -3136,7 +3145,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>

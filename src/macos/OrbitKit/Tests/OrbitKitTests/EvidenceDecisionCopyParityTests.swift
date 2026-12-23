@@ -260,9 +260,20 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         assertDeclares(web, "DECISION_RECEIPT_NOTE", EvidenceDecisions.receiptNoteLabel,
                        "the label over a confirm's note")
 
+        for (name, words) in [("CONFIRMED", EvidenceDecisions.receiptConfirmed),
+                              ("SENT_BACK", EvidenceDecisions.receiptSentBack),
+                              ("OPEN", EvidenceDecisions.receiptOpen), ("HIDE", EvidenceDecisions.receiptHide),
+                              ("LOADING", EvidenceDecisions.receiptLoading), ("UNREAD", EvidenceDecisions.receiptUnread),
+                              ("PROVENANCE", EvidenceDecisions.receiptProvenance)] {
+            assertDeclares(web, "DECISION_RECEIPT_\(name)", words, "the Mac's compact receipt")
+        }
+
         let decided = RecordedEvidenceDecision(
             taskId: "t", title: "T", projectId: nil, evidenceRevision: "8", decision: .confirm,
             note: nil, decidedAt: "2026-09-16T09:45:00.000Z", decidedByType: "USER")
+        XCTAssertEqual(EvidenceDecisions.receiptMeta(decided), "· rev 8 · by you")
+        assertContains(web, "`· rev ${decided.evidenceRevision} · ${byWho}`", "the compact receipt's meta")
+        assertContains(web, "decided.decidedByType === 'AGENT' ? 'by agent' : 'by you'", "who answered it")
         let line = template(EvidenceDecisions.receiptLine(decided), [
             (EvidenceDecisions.confirmAction, "${action}"),
             ("8", "${decided.evidenceRevision}"),

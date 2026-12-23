@@ -487,6 +487,8 @@ describe('Settings → Sandboxes: All sandboxes', () => {
 
 describe('Settings → Sandboxes: the account\'s switch', () => {
   it('is on for an account that never wrote it, and leads the page as Enable sandboxes', async () => {
+    // A server that names no types: where it does, their section comes first.
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
     await mount();
     expect('sandboxesEnabled' in (captured.me.preferences ?? {})).toBe(false);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
@@ -816,7 +818,7 @@ describe('Settings over a payload from an apiserver before kinds', () => {
     const old = captured.sandboxes.map(({ kind: _kind, profile: _profile, ...row }) => row as AccountSandboxView);
     expect(old.every((row) => !('kind' in row))).toBe(true);
     mockAccountPages(old);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
     await mount();
     const row = billOf(live);
     expect(row.querySelector('[data-resource="disk"]')).not.toBeNull();
@@ -847,7 +849,7 @@ describe('Settings → Sandboxes: the types of sandbox', () => {
     expect(tiles().map((tile) => tile.getAttribute('data-kind'))).toEqual(['LINUX']);
     act(() => root.unmount());
     root = createRoot(container);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
     await mount();
     expect(tiles()).toEqual([]);
     expect(container.textContent).not.toContain('Sandbox types');

@@ -1,4 +1,5 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
+import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -488,7 +489,8 @@ import {
   resolveProviderExec,
   usableProviderScope,
 } from '../providers/custom-provider';
-import { runtimeInitSessionId } from './runtime-init';
+import { runtimeInitSessionId, sessionHandoffSeeded } from './runtime-init';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { bgLaunchConfirmed, bgLaunchKind } from './bg-launch-receipt';
 import { enginePhaseAfter, enginePhaseSinceAfter, engineStreamedIn, engineTurnActiveAfter } from './engine-turn';
 import { hasSessionActivity } from './session-activity';
@@ -794,6 +796,8 @@ const INGEST_SESSION_SELECT = {
   // The release column: a released session's events are refused (common/session-release.ts).
   finishedAt: true,
   runtimeSessionId: true,
+  // A handoff not taken yet: the runner's `session_handoff` event clears it (sessionHandoffSeeded).
+  seedFromRecord: true,
   // Read under the row lock so the three conditional writes this transaction used to
   // issue as separate guarded statements can be decided here instead. Nothing can move
   // them between this read and the single write ingestEvents makes: the row is held FOR UPDATE.
@@ -995,6 +999,7 @@ const INGESTED_SESSION_COLUMNS: Record<string, { column: string; type: 'text' | 
   poolSwitchNotice: { column: 'pool_switch_notice', type: 'text' },
   lastTurnAt: { column: 'last_turn_at', type: 'timestamp' },
   runtimeSessionId: { column: 'runtime_session_id', type: 'text' },
+  seedFromRecord: { column: 'seed_from_record', type: 'jsonb' },
   engineStartedAt: { column: 'engine_started_at', type: 'timestamp' },
   lastAssistantText: { column: 'last_assistant_text', type: 'text' },
   lastToolUse: { column: 'last_tool_use', type: 'text' },
@@ -2786,6 +2791,9 @@ export class RunnerApiController {
     } catch (error) {
       this.logger.warn(`runner ${runner.id}: integration jobs skipped this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
+    const sessionMoveRequests = heartbeatLeaseOwner && reportedCapabilities?.includes(SESSION_MACHINE_MOVE_V1)
+      ? await sessionMoveHeartbeat(this.prisma, runner.id, heartbeatLeaseOwner, dto?.sessionMoveResults, draining)
+      : [];
     // The repository operations this process has just claimed (contract `repoOps`, design §7). The
     // same shape as the integration queue above and for the same reason — the claim is a
     // compare-and-set on a row, so an operation named here is already RUNNING and is nobody else's —
@@ -2939,6 +2947,7 @@ export class RunnerApiController {
                 ...(heartbeatLeaseOwner ? { inboxLeaseOwner: heartbeatLeaseOwner } : {}),
               },
               data: {
+                ...(s.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
                 isolationStatus: s.isolationStatus,
                 ...(s.baseSha !== undefined ? { baseSha: s.baseSha } : {}),
                 changedFiles: (s.changedFiles ?? []) as unknown as Prisma.InputJsonValue,
@@ -3313,6 +3322,7 @@ export class RunnerApiController {
       ...(!draining && remoteSubagents.remoteSubagentRuns.length > 0 ? { remoteSubagentRuns: remoteSubagents.remoteSubagentRuns } : {}),
       ...(remoteSubagents.stopSubagentRunIds.length > 0 ? { stopSubagentRunIds: remoteSubagents.stopSubagentRunIds } : {}),
       ...(stopBackgroundJobs.length > 0 ? { stopBackgroundJobs } : {}),
+      ...(sessionMoveRequests.length ? { sessionMoveRequests } : {}),
       ...(mainCheckoutRequests ? { mainCheckoutRequests } : {}),
       // Only to the instance being drained to sleep: every other runner's response keeps its shape.
       ...(managedBeat.sleep ? { managedSleep: managedBeat.sleep } : {}),
@@ -5314,6 +5324,8 @@ export class RunnerApiController {
         title: s.title,
         sessionUuid: runtime.sessionUuid,
         maxSeq: maxSeqs.get(s.id) ?? 0,
+        // cf. the claim path: a handoff its new conversation has not taken yet is seeded again.
+        ...(s.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(s.seedFromRecord) } : {}),
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step
         // inside this claim before the spawn (a runner restarted mid-import resumes it here).
         importSourceCwd: s.importSourceCwd ?? undefined,
@@ -5324,6 +5336,7 @@ export class RunnerApiController {
         agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: machine?.workDir || undefined,
         branch: s.branch ?? undefined,
+        ...(s.moveSyncRef ? { moveSyncRef: s.moveSyncRef, moveSyncSha: s.moveSyncSha! } : {}),
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
         // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.
@@ -5497,6 +5510,7 @@ export class RunnerApiController {
           providerBuiltin: boolean;
           engine: string | null;
           ownerId: string;
+          moveSyncId: string | null;
           inboxLeaseGeneration: string | null;
           inboxLeaseOwner: string | null;
           status: string;
@@ -5512,7 +5526,11 @@ export class RunnerApiController {
           commitRequestedAt: Date | null;
         }>
       >`
-        SELECT id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
+        SELECT CASE WHEN "end_reason" = 'moved' AND "cancel_requested_at" IS NOT NULL THEN (
+                 SELECT m."operation_id" FROM "session_machine_move" m
+                  WHERE m."session_id" = ${sessionId}::uuid AND m."runner_id" = ${runner.id}::uuid
+                    AND m."phase" = 'release' AND m."expires_at" > now()
+               ) END AS "moveSyncId", id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
                "inbox_lease_owner" AS "inboxLeaseOwner", ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt",
                "merge_status" AS "mergeStatus",
                "merge_operation_id" AS "mergeOperationId",
@@ -5537,7 +5555,7 @@ export class RunnerApiController {
       const word = owned[0].status as RunStatus;
       const currentOwner = owned[0].inboxLeaseOwner;
       if (currentOwner === leaseOwner) {
-        return { status: word, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
+        return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
       }
       if (
         (pendingWorktreeOperationMayBeExecuting(
@@ -5627,7 +5645,7 @@ export class RunnerApiController {
       // itself, and none is left RUNNING.
       const interruptedSubagents = currentOwner ? await interruptOrphanedSubagentRuns(tx, sessionId) : [];
       const interruptedWorkflows = currentOwner ? await interruptOrphanedWorkflowRuns(tx, sessionId) : [];
-      return { status: word, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
+      return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
     }, loggedRetry(this.logger, 'runnerApi.takeoverLeases'));
     if (taken.interruptedSubagents.length > 0 && this.sessions) {
       for (const runId of taken.interruptedSubagents) {
@@ -5660,7 +5678,7 @@ export class RunnerApiController {
       });
     }
     this.realtime.notifyInbox(sessionId);
-    return { ok: true, status: taken.status };
+    return { ok: true, status: taken.status, ...(taken.moveSyncId ? { moveSyncId: taken.moveSyncId } : {}) };
   }
 
   /**
@@ -10653,6 +10671,16 @@ export class RunnerApiController {
         const runtimeId = runtimeInitSessionId(durable);
         if (runtimeId) sessionData.runtimeSessionId = runtimeId;
       }
+      // The engine took the first prompt of the conversation a handoff move seeded (runner session_handoff.go): the flag
+      // that had the claim seed it is spent, and that conversation is the one every later claim resumes — stored over
+      // whatever an init filled in above or before, which may name a conversation the handoff never reached.
+      if (session.seedFromRecord != null) {
+        const seeded = sessionHandoffSeeded(durable);
+        if (seeded) {
+          sessionData.seedFromRecord = Prisma.DbNull;
+          sessionData.runtimeSessionId = seeded;
+        }
+      }
 
       // Denormalize the latest assistant reply onto the session for the list's preview
       // line. Take the highest-seq assistant event in this batch with non-empty text;
@@ -11574,6 +11602,7 @@ export class RunnerApiController {
           ...(storableBranchSha(dto.branchSha) ? { branchSha: dto.branchSha } : {}),
           // The branch's commits, for the status bar's commit list: written when reported, beside its tip.
           ...branchCommitsData(dto.branchCommits),
+          ...(dto.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
           isolationStatus: dto.isolationStatus ?? undefined,
           ...(dto.changedFiles !== undefined
             ? {
@@ -11615,6 +11644,9 @@ export class RunnerApiController {
       });
       const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
+      if (current.endReason === SessionEndReason.MOVED && dto.moveSyncId) {
+        await recordMovePush(tx, runner.id, sessionId, 'release', dto);
+      }
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
       // runner's link gave up were the last turn's), the latest (common/carrying-turn.ts).

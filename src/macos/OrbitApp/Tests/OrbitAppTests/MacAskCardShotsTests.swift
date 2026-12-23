@@ -45,7 +45,40 @@ final class MacAskCardShotsTests: XCTestCase {
                       MacCardFace(tone: .question, chip: .init(text: "FROM COORDINATOR", brand: true)))
                 frame("Does this evidence settle the task?",
                       MacCardFace(chip: .orbit, note: "submitted 7:59 PM", stackedActions: true))
+                frame("Merge conflict on the project branch",
+                      MacCardFace(tone: .warning, chip: .orbit, tag: .init(text: "With you", tint: .brand),
+                                  footer: "Yours since 7:59 PM"))
+                frame("You answered the coordinator", MacCardFace(tone: .record, chip: .orbit, hasActions: false))
             }, dark: dark)
+            try shoot("requests-\(dark ? "dark" : "light")", requests(), dark: dark)
+        }
+    }
+
+    /// What a session asks the owner to do: waiting, put off, answered.
+    private func requests() -> some View {
+        let model = OwnerRequestsModel(baseURL: URL(string: "http://127.0.0.1:9")!, tokenStore: InMemoryTokenStore())
+        model.runnerName = { _ in "HPC" }
+        model.seed(open: [], all: [], saved: [AccountSecret(id: "a1", label: "openai")])
+        func request(_ id: String, _ kind: OwnerRequestKind, _ state: OwnerRequestState = .pending, title: String,
+                     secret: OwnerRequestSecretSpec? = nil) -> OwnerRequest {
+            let at = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-120))
+            return OwnerRequest(id: id, kind: kind, state: state, title: title,
+                                why: "The nightly job stops here:\n\n- it needs `rclone`\n- it needs your **answer**",
+                                ifUnanswered: "tonight’s backup is skipped.", secretSpec: secret,
+                                askedBySessionId: "S1", resolvedAt: state == .pending ? nil : at,
+                                resolvedByUserId: state == .pending ? nil : "me", createdAt: at)
+        }
+        return VStack(spacing: 14) {
+            OwnerRequestCard(model: model, request: request("r1", .confirm, title: "Is the backup bucket public?"),
+                             onChat: { _ in })
+            OwnerRequestCard(model: model, request: request("r2", .secret, title: "An OpenAI key", secret:
+                OwnerRequestSecretSpec(name: "API key", runnerId: "r-hpc", envVar: "OPENAI_API_KEY")), onChat: { _ in })
+            OwnerRequestSnoozedLine(model: model, request: request("r3", .confirm, title: "Check the invoice"),
+                                    until: Date().addingTimeInterval(3600))
+            OwnerRequestResolvedLine(model: model, request: request("r4", .confirm, .done, title: "Is the bucket public?"))
+            OwnerRequestResolvedLine(model: model, request: request("r5", .confirm, .declined, title: "Rotate the key"))
+            ProjectReopenCardView(model: model, request: request("r6", .projectReopen, title: "Reopen project “Share”?"))
+            ProjectReopenCardView(model: model, request: request("r7", .projectReopen, .done, title: "Reopen project “Share”?"))
         }
     }
 

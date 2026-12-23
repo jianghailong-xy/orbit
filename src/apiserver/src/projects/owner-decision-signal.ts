@@ -17,7 +17,7 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
-import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { openItemsBeingRedone, openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
 import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
@@ -456,6 +456,7 @@ async function readOwnerItemSignals(
     },
   });
   const settled = await openItemsNoLongerOwed(tx, rows.map((row) => row.id));
+  for (const id of (await openItemsBeingRedone(tx, rows.map((row) => row.id))).keys()) settled.add(id);
 
   // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
   // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session,

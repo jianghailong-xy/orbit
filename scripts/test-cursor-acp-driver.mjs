@@ -58,6 +58,7 @@ export const mandatoryGoCases = {
     'TestCursorACPRuntimeSessionIDPersisted',
     'TestCursorACPRuntimeSessionIDPersisted/persisted',
     'TestCursorACPRuntimeSessionIDPersisted/never-replaced-by-a-new-session',
+    'TestCursorACPSeededMove',
     // The providerRuntimes entry: json-rpc, no mid-turn steer.
     'TestCursorACPProviderRuntimeDeclaresNoSteer',
     'TestCursorACPProviderRuntimeDeclaresNoSteer/table',

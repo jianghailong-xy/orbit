@@ -374,7 +374,11 @@ type sessionMeta struct {
 	// to another of this machine's workspaces last ran, and so where its Claude conversation is
 	// (carryMovedClaudeConversation). Each run records its own WorkDir before its engine starts.
 	PreviousWorkDir string `json:"previousWorkDir,omitempty"`
-	Title           string `json:"title"`
+	// ArrivedWithHistory marks a session whose conversation had already run when this machine first
+	// recorded it: it was moved here from another runner, which is all a rebuild can learn of that
+	// (movedSessionNote).
+	ArrivedWithHistory bool   `json:"arrivedWithHistory,omitempty"`
+	Title              string `json:"title"`
 }
 
 func runtimeProvider(job *ClaimedSession) string {
@@ -546,7 +550,10 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 	}
 	// The directory the session ran in before this one is kept until the session moves again.
 	var previousWorkDir string
+	// A machine switch is not such an arrival: it brings the branch, and has a record of its own.
+	arrived := existing == nil && job.Resume && job.MaxSeq > 0 && !arrivedByMachineMove(job.SessionID)
 	if existing != nil {
+		arrived = existing.ArrivedWithHistory
 		previousWorkDir = existing.PreviousWorkDir
 		if existing.WorkDir != "" && existing.WorkDir != execDir {
 			previousWorkDir = existing.WorkDir
@@ -566,6 +573,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		CursorIdentity:       cursorIdentity,
 		WorkDir:              execDir,
 		PreviousWorkDir:      previousWorkDir,
+		ArrivedWithHistory:   arrived,
 		Title:                job.Title,
 	}
 	if b, err := json.Marshal(meta); err == nil {
@@ -1986,8 +1994,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	defer cancelFinalize()
 	// Check the process fence before touching the shared git worktree. /finalize checks it
 	// again transactionally, but computing its payload can itself commit a park checkpoint.
+	var confirmation takeoverResponse
 	confirmErr := retryTakeoverTurnLeases(finalizeCtx, func(attemptCtx context.Context) error {
-		_, err := t.takeoverTurnLeases(attemptCtx, job.SessionID, t.leaseOwner)
+		var err error
+		confirmation, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, t.leaseOwner)
 		return err
 	})
 	if isLeaseOwnershipError(confirmErr) {
@@ -2051,8 +2061,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			finalizeCodelessCheckout(job)
 		}
 		if job.WT != nil {
-			finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, status)
+			captureStatus := status
+			if confirmation.MoveSyncID != "" {
+				// Use the same fast checkpoint whether the end arrived by inbox or heartbeat.
+				captureStatus = stCancelled
+			}
+			finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, captureStatus)
 		}
+	}
+	if confirmation.MoveSyncID != "" {
+		finalizeRequest.MoveSyncReport = pushReleasedSession(finalizeCtx, confirmation.MoveSyncID, job, &finalizeRequest)
 	}
 	// The finalize commit and the engine's last writes are on the volume before the end is reported.
 	syncManagedVolume("the session's end", execDir)
@@ -2074,7 +2092,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		// After the end is on the record and still inside the finalization fence, so no claim of this
 		// session can be setting its checkout up meanwhile. A finalize that failed keeps everything: the
 		// branch is then the only record of what the chat was on.
-		if !ownershipLost.Load() {
+		if !ownershipLost.Load() && confirmation.MoveSyncID == "" {
 			dropEmptyChatBranch(job)
 		}
 	}
@@ -2389,6 +2407,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 		if !ensureClaudeTranscript(ctx, t, job, execDir, emit) {
 			firstSpawn = true
 		}
+	} else {
+		// A conversation opened here is not one a later respawn may take for left behind.
+		settleMachineMoveArrival(job.SessionID)
 	}
 	// Set while the conversation this process continues was compacted or resumed and no message has carried
 	// the note that says so yet (context_reset_note.go): from the start for a resume, and on each compaction.
