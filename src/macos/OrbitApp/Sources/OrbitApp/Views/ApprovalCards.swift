@@ -6188,11 +6188,9 @@ private struct OwnerItemCardView: View {
             }
             factBlock(row)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(ExceptionCards.outcomeRows(row, main: main), id: \.label) { factRow($0) }
-                if let newer = row.outcome?.supersededByItemId {
-                    Button { console.revealItem(newer) } label: { Text(ExceptionCards.seeTheNewItem) }
-                        .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
-                        .padding(.leading, Self.factLabelWidth + 6)
+                let rows = ExceptionCards.outcomeRows(row, main: main)
+                ForEach(rows, id: \.label) { fact in
+                    factRow(fact, newer: fact.label == rows.first?.label ? row.outcome?.supersededByItemId : nil)
                 }
             }
             chatRow(row)
@@ -6233,7 +6231,7 @@ private struct OwnerItemCardView: View {
             return MacCardFace(title: whoFixesTitle(whoFixes), tone: .warning, chip: Self.chip,
                                note: ExceptionCards.whoFixesClock(whoFixes), hasActions: false)
         }
-        return MacCardFace(title: ExceptionCards.headingLine(row), tone: .warning, chip: Self.chip,
+        return MacCardFace(title: ExceptionCards.webHeading(row), tone: .warning, chip: Self.chip,
                            tag: row.handling != nil ? .init(text: ExceptionCards.handlingLabel, tint: .brand)
                                : ExceptionCards.fixing(row) ? .init(text: ExceptionCards.fixingTag, tint: .brand) : nil,
                            footer: ExceptionCards.ownerLine(row), hasActions: false)
@@ -6346,7 +6344,7 @@ private struct OwnerItemCardView: View {
         .onChange(of: standing, initial: true) { _, now in
             if case .open(let row) = now {
                 lastKind = row.kind
-                lastTitle = whoFixesRow(now).map(whoFixesTitle) ?? ExceptionCards.headingLine(row)
+                lastTitle = whoFixesRow(now).map(whoFixesTitle) ?? ExceptionCards.webHeading(row)
             }
         }
         // The one press here that asks for a yes: a cancelled task starts no further run.
@@ -6506,11 +6504,19 @@ private struct OwnerItemCardView: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+        .background(Self.fixingFill, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.35))
+            RoundedRectangle(cornerRadius: 8).strokeBorder(Self.fixingEdge)
         }
     }
+
+    #if os(macOS)
+    private static let (fixingInk, fixingFill, fixingEdge) =
+        (OrbitTokens.Palette.brand, OrbitTokens.Palette.brandTint, OrbitTokens.Palette.brandBorder)
+    #else
+    private static let (fixingInk, fixingFill, fixingEdge) =
+        (Color.accentColor, Color.accentColor.opacity(0.10), Color.accentColor.opacity(0.35))
+    #endif
 
     /// "Being fixed in <title ↗> · <title ↗>": the first task's title is the link, and the rest
     /// follow after a middot. A task whose id names no task is drawn as plain words rather than as a
@@ -6522,13 +6528,18 @@ private struct OwnerItemCardView: View {
             var title = AttributedString("\(task.title) ↗")
             if let url = ExceptionCards.repairLink(task) {
                 title.link = url
-                title.foregroundColor = .accentColor
+                title.foregroundColor = Self.fixingInk
                 title.font = .orbitLabel.weight(.semibold)
             }
             line += title
         }
         return line
     }
+
+    #if os(macOS)
+    /// The height of the button they stand beside, so the row reads as one line.
+    private static let quietPressHeight: CGFloat = 30
+    #endif
 
     /// Every door as a quiet link, in one row with Chat about this, while a repair task is live:
     /// nothing here is the reader's next step, so nothing carries a consequence line (board
@@ -6544,6 +6555,7 @@ private struct OwnerItemCardView: View {
                         }
                         #if os(macOS)
                         .exceptionPress(.link, danger: cardPress.action == .cancelTask)
+                        .frame(minHeight: Self.quietPressHeight)
                         #else
                         .buttonStyle(.plain)
                         .font(.orbitLabel)
@@ -6557,23 +6569,33 @@ private struct OwnerItemCardView: View {
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                     .disabled(sending)
             }
+            #if os(macOS)
+            // Web's order and weight: the chat is the last press, and the one drawn as a button.
+            if !isPause && ExceptionCards.markable(row) {
+                markHandledButton().frame(minHeight: Self.quietPressHeight)
+            }
+            Button { console.startOwnerItemReply(row, isPause: isPause) } label: { Text(Approvals.chatAction) }
+                .cardAction(.secondary)
+                .disabled(sending || ExceptionCards.chatRefusal(row) != nil)
+            if let refusal = ExceptionCards.chatRefusal(row) {
+                Text(refusal).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                    .frame(minHeight: Self.quietPressHeight)
+            }
+            #else
             Button {
                 PlatformHaptics.tap()
                 console.startOwnerItemReply(row, isPause: isPause)
             } label: {
                 Text(Approvals.chatAction)
             }
-            #if os(macOS)
-            .exceptionPress(.link)
-            #else
             .buttonStyle(.plain)
             .font(.orbitLabel)
             .foregroundStyle(.tint)
-            #endif
             .disabled(sending)
             if !isPause && ExceptionCards.markable(row) {
                 markHandledButton()
             }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -6620,7 +6642,7 @@ private struct OwnerItemCardView: View {
     /// and the card draws the block INSTEAD of those lines — not above them. The block's first row
     /// is what the item is about, so the title beside it would print the same task twice.
     @ViewBuilder private func factBlock(_ row: ProjectOpenItemRow) -> some View {
-        switch ExceptionCards.facts(row) {
+        switch ExceptionCards.facts(row, review: Self.drawsReview) {
         case .detailLine(let line):
             VStack(alignment: .leading, spacing: 4) {
                 if let subject = ExceptionCards.subject(row) {
@@ -6673,7 +6695,9 @@ private struct OwnerItemCardView: View {
     #if os(macOS)
     /// Wide enough for "Superseded", which only the Mac's settled card draws.
     private static let factLabelWidth: CGFloat = 76
+    private static let drawsReview = true
     #else
+    private static let drawsReview = false
     private static let factLabelWidth: CGFloat = 62
     #endif
 
@@ -6681,7 +6705,9 @@ private struct OwnerItemCardView: View {
     /// model gave each run — the browser's own two spans (`project-open-item-mono` on a command,
     /// `project-open-item-bad` on a check's verdict). A row of one string could only be all one
     /// font and one colour, which is how the check row used to be drawn.
-    private func factRow(_ fact: ExceptionCards.FactRow) -> some View {
+    ///
+    /// `newer` ends the value with the way to the item that took this one's place.
+    private func factRow(_ fact: ExceptionCards.FactRow, newer: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(fact.label)
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -6697,6 +6723,12 @@ private struct OwnerItemCardView: View {
                     case .bad:   return Text(run.text).font(.orbitLabel).foregroundColor(.red)
                     }
                 }.reduce(Text("")) { $0 + $1 }
+                    .followed(by: newer == nil ? nil : Self.newItemLink)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard let newer, url == Self.newItemURL else { return .discarded }
+                        console.revealItem(newer)
+                        return .handled
+                    })
                     .lineLimit((fact.value.count > 120 || fact.value.contains("\n"))
                                && !expandedFacts.contains(fact.label) ? 3 : nil)
                     // The wrapped prose is the row's whole point — a sentence that ran off the
@@ -6715,6 +6747,14 @@ private struct OwnerItemCardView: View {
                 }
             }
         }
+    }
+
+    private static let newItemURL = URL(string: "orbit-open-item:newer")!
+    private static var newItemLink: Text {
+        var link = AttributedString(ExceptionCards.seeTheNewItem)
+        link.link = newItemURL
+        link.foregroundColor = fixingInk
+        return Text(" · ").font(.orbitLabel) + Text(link).font(.orbitLabel)
     }
 
     /// The tail of a failed check's output, folded from the END — which is where the reason a check
@@ -6883,12 +6923,12 @@ private struct OwnerItemCardView: View {
             Text(ExceptionCards.markHandled).approvalActionLabel()
             #endif
         }
+        #if os(iOS)
         .buttonStyle(.plain)
         .font(.orbitLabel)
-        #if os(iOS)
         .foregroundStyle(.tint)
         #else
-        .foregroundStyle(.secondary)
+        .exceptionPress(.link)
         #endif
         .disabled(sending)
     }
@@ -7706,6 +7746,11 @@ private struct CardRow: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
             Text(value)
                 .font(.orbitProse)
+    #endif
+}
+
+private extension Text {
+    func followed(by more: Text?) -> Text { more.map { self + $0 } ?? self }
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
