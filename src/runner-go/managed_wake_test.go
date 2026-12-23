@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -48,6 +49,12 @@ func takeRunnerProcessTestHooks() {
 				waitForFile(hold)
 			}
 		}
+	}
+	// The one engine whose model catalog is read: this Grok.
+	if exe := os.Getenv("ORBIT_TEST_CATALOG_GROK"); exe != "" {
+		catalogRuntimes = []catalogRuntime{{providerGrok, func() bool { return true }, func(ctx context.Context) ([]ModelInfo, error) {
+			return fetchGrokModelCatalogWith(ctx, exe, os.Environ())
+		}}}
 	}
 	// The drive's mount directory under this root, and ~/Drive in the volume's home.
 	if root := os.Getenv("ORBIT_TEST_DRIVE_ROOT"); root != "" {
@@ -180,18 +187,18 @@ func (p *runnerProcess) waitFor(t *testing.T, d time.Duration, what string, cond
 }
 
 // startManagedRunner starts `orbit run` as managed instance 4 on v, its link to a fresh gateway. With hold, the
-// runner's startup volume work waits until that file exists.
-func startManagedRunner(t *testing.T, v wakeVolume, hold string) *runnerProcess {
+// runner's startup volume work waits until that file exists; env is added to the process's environment.
+func startManagedRunner(t *testing.T, v wakeVolume, hold string, env ...string) *runnerProcess {
 	t.Helper()
 	g, cp, certs := newWakeLink(t)
 	config, err := json.Marshal(RunnerConfig{ServerURL: cp.URL, RunnerID: "runner-1", RunnerToken: "runner-token", Name: "wake-test", MaxConcurrent: 2})
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(v.orbitHome(), "config.json"), config, 0o600))
-	env := append(wakeProcessEnv(),
+	env = append(append(wakeProcessEnv(),
 		"ORBIT_TEST_RUNNER_PROCESS=1", "ORBIT_TEST_MANAGED_TMP="+v.tmp(), "ORBIT_TEST_HOLD_VOLUME_WORK="+hold,
 		"HOME="+v.home, "ORBIT_HOME="+v.orbitHome(), "PATH=/usr/bin:/bin", "SSL_CERT_FILE="+certs, "NO_PROXY=127.0.0.1,localhost",
 		"ORBIT_NO_SELFUPDATE=1", "ORBIT_NO_ENGINE_UPDATE=1",
-		envManagedRunnerGeneration+"=4", envManagedRunnerPodUID+"="+testManagedPodUID)
+		envManagedRunnerGeneration+"=4", envManagedRunnerPodUID+"="+testManagedPodUID), env...)
 	return spawnRunnerProcess(t, g, cp, env, v.home, "TestManagedRunnerProcess")
 }
 
@@ -224,6 +231,20 @@ func wakeProcessEnv() []string {
 	return env
 }
 
+// closeInheritedFilesOnExec keeps the files this test process was started with from the processes it starts. Go closes only
+// the files it opened itself on an exec, so one inherited open, as flock(1) hands its lock to the command it runs, goes
+// on through the runner to every engine: an engine that outlived its test kept that lock.
+func closeInheritedFilesOnExec(t *testing.T) {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	must(t, err)
+	for _, entry := range entries {
+		if fd, err := strconv.Atoi(entry.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+}
+
 // spawnRunnerProcess runs the test binary's test named run, in dir with env, as a runner process linked through g.
 func spawnRunnerProcess(t *testing.T, g *fakeWorkGateway, cp *fakeLinkControlPlane, env []string, dir, run string) *runnerProcess {
 	t.Helper()
@@ -234,6 +255,7 @@ func spawnRunnerProcess(t *testing.T, g *fakeWorkGateway, cp *fakeLinkControlPla
 	must(t, err)
 	cmd.Stderr = cmd.Stdout
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	closeInheritedFilesOnExec(t)
 	p := &runnerProcess{cmd: cmd, g: g, cp: cp, exited: make(chan struct{})}
 	p.started = time.Now()
 	must(t, cmd.Start())
@@ -253,7 +275,8 @@ func spawnRunnerProcess(t *testing.T, g *fakeWorkGateway, cp *fakeLinkControlPla
 		select {
 		case <-p.exited:
 		case <-time.After(15 * time.Second):
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			// With the engine processes it started, each of which leads a process group of its own.
+			_ = terminateProcessTree(cmd.Process.Pid)
 			<-p.exited
 		}
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
