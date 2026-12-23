@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, type ManagedSandbox, type ManagedSandboxEvent } from '@prisma/client';
+import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSandboxKind } from '@prisma/client';
 import { PermissionMode, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
@@ -322,6 +322,12 @@ export class SandboxControl {
   private lifecycle() {
     if (!this.runtime?.enabled) throw new NotFoundException({ code: SANDBOXES_UNAVAILABLE, message: 'This Orbit server has no sandboxes.' });
     return this.runtime.lifecycle;
+  }
+
+  /** The types of sandbox this server has turned on, in the order Settings → Sandboxes shows them. */
+  kinds(): ManagedSandboxKind[] {
+    const { windows, android } = this.lifecycle().sandbox;
+    return ['LINUX', ...(windows?.enabled ? ['WINDOWS' as const] : []), ...(android?.enabled ? ['ANDROID' as const] : [])];
   }
 
   /**

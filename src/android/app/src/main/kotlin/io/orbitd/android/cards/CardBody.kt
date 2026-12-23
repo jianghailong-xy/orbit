@@ -31,7 +31,7 @@ import kotlinx.serialization.json.*
 /** [recorded]: drawn in a review as the record this window's press made of it — what the press made past is left out. */
 @Composable
 internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: OwnerForm? = null, reopen: (() -> Unit)? = null,
-    recorded: Boolean = false, asked: InteractionCard = card) {
+    recorded: Boolean = false, asked: InteractionCard = card, hooksFileOpen: Boolean = false) {
     val row = card.source
     // The owner-confirmation card draws its question, its receipt and a reviewer's return itself (A08-1).
     if (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") != null) { OwnerCardBody(card, open, owner, reopen, recorded); return }
@@ -95,6 +95,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
             Field("The agent says it no longer blocks", input["reason"], open)
         }
         CardFamily.DELETE -> DeleteCardBody(DeleteCards.read(row.text("toolName").orEmpty(), row.obj("input") ?: JsonObject(emptyMap())))
+        CardFamily.AGY_HOOKS_TRUST -> HooksTrustBody(AgyHooksTrust.read(row.obj("input") ?: JsonObject(emptyMap())), hooksFileOpen)
         CardFamily.WORKSPACE_WRITE -> {
             val input = row.obj("input") ?: JsonObject(emptyMap())
             // A server that predates this card files what the asker sent: all of it, or the card would ask for a yes with nothing on it.
@@ -181,6 +182,28 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         CardFamily.REVIEW, CardFamily.SESSION_REQUEST -> CardFields(row, row.keys.filterNot { it.endsWith("Token") }, open)
         CardFamily.COORDINATOR_QUEUE -> Unit
     }
+}
+
+@Composable
+private fun HooksTrustBody(input: AgyHooksTrustCard, fileOpen: Boolean) {
+    val caption = MaterialTheme.typography.labelMedium
+    val small = MaterialTheme.typography.bodySmall
+    Text(AgyHooksTrust.lead(input.path))
+    input.hooks.forEach { hook ->
+        Text(AgyHooksTrust.before(hook), style = caption)
+        Text(hook.command, style = small, fontFamily = FontFamily.Monospace)
+    }
+    if (input.executables.isNotEmpty()) {
+        Text(AgyHooksTrust.pinned, style = caption)
+        input.executables.forEach { exe ->
+            Text("${exe.path} sha256 ${AgyHooksTrust.shortSha256(exe.sha256)}", style = small)
+        }
+    }
+    if (fileOpen) {
+        Text("${input.path} · sha256 ${AgyHooksTrust.shortSha256(input.sha256)}", style = caption)
+        Text(input.content, style = small, fontFamily = FontFamily.Monospace)
+    }
+    Text(AgyHooksTrust.footnote, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Where it stands: a runner in the runner list's own words, so it reads the same on its card as on its row; the runner a workspace is on. */

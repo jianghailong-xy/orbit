@@ -1129,7 +1129,7 @@ export class SessionsController {
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.ownerId, id, status, toolName, user.actorId);
+    return this.sessions.listApprovals(user.ownerId, id, status, toolName, user.credential, user.actorId);
   }
 
   /** Allow or deny a pending tool-permission approval; in a team, by the one it waits for (card-deciders.ts). */
