@@ -208,6 +208,7 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
       prisma,
       { replyTo: async (_app: unknown, _message: string, words: string) => { said.push(words); } } as never,
       silent,
+      { keep: async () => [], discard: async () => undefined } as never,
       { createTurn: async (_account: string, sessionId: string, _dto: unknown, { sentById }: { sentById: string }) => { reached.push([sessionId, sentById]); } } as never,
       silent,
     );
