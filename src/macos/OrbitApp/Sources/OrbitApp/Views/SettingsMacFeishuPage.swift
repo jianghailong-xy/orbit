@@ -934,12 +934,14 @@ private struct FeishuGroupsCard: View {
                 FeishuHint(open ? FeishuCopy.groupsHintOpen : FeishuCopy.groupsHint).padding(.vertical, 14)
                 if let why = feishu.groupsError {
                     FeishuNotice(title: FeishuCopy.groupsLoadFailed, detail: why, error: true).padding(.bottom, 14)
-                } else if let groups = feishu.groups {
+                }
+                // A read that failed leaves the groups read before it in place.
+                if let groups = feishu.groups {
                     if groups.isEmpty {
                         FeishuHint(open ? FeishuCopy.noGroupsOpen : FeishuCopy.noGroups).padding(.bottom, 14)
                     }
                     ForEach(groups) { row($0) }
-                } else {
+                } else if feishu.groupsError == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.bottom, 14)
                 }
             }
@@ -1040,7 +1042,7 @@ private struct FeishuCredentialsCard: View {
     var body: some View {
         SettingsMacSection(title: app == nil ? FeishuCopy.connectApp : FeishuCopy.replaceCredentials) {
             FeishuCard {
-                fields.disabled(!allowed)
+                fields.disabled(!allowed).opacity(allowed ? 1 : 0.5)
                 if let failure { FeishuNotice(title: FeishuCopy.saveFailed, detail: failure, error: true) }
                 HStack(spacing: 8) {
                     Spacer()
@@ -1123,7 +1125,7 @@ private struct FeishuStepsCard: View {
 
     private func step<Content: View>(_ number: Int, _ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(number).").font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text2)
+            Text("\(number).").font(.orbitListTitle.monospacedDigit()).foregroundStyle(OrbitTokens.Palette.text2)
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
                 content()
