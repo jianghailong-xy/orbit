@@ -92,13 +92,13 @@ WireGuard (`10.66.0.x`); a deployment without a mesh gets an outbound-dialling v
 | Change | Where |
 | --- | --- |
 | `ManagedSandbox.kind` gains `MACOS`; `macosProfile` and `macHost` (the channel instance) columns | two migrations, numbered after the Windows ones; check for collisions on main, `project/*` and pushed `orbit/*` first |
-| `sandbox.macos` in the managed-runner profile: `enabled`, `hosts` (`name`, `url`, `tokenSecret`), `profiles` (`macos26-dev`: image digest, `guestCpus: 4`, `guestMemoryMiB: 4096` or 6144), `canary` | `macos-sandbox-profile.ts`, parsed independently like `sandbox.windows` |
+| `sandbox.macos` in the managed-runner profile: `enabled`, `ownerAccountId`, `hosts` (`name`: the channel's `instanceId`; `url`; `tokenSecret`: the token's file), `profiles` (`macos26-dev`: image digest, `guestCpus: 4`, `guestMemoryMiB: 4096` or 6144), `canary` | `macos-sandbox-profile.ts`, parsed independently like `sandbox.windows` |
 | `MacChannelClient`: info, machines, and `exec` implementing `KubeExec` | new `mac-channel-client.ts` |
 | Lifecycle: create, stop, reset, sweep and reconcile through the channel instead of Pods | `sandbox-lifecycle.ts`, `sandbox-sweep.ts`: one branch on kind, beside Windows' |
 | Exec: `ExecRelay` picks `MacChannelClient.exec` for `MACOS`; the kind/op matrix gains a `MACOS` column equal to `WINDOWS`'s | `sandbox-exec.ts` |
 | Capacity: a macOS create needs a channel with a free slot and its console unlocked; S29 queues otherwise; no quota | `managed-sandbox-capacity.ts` |
 | Readiness and canary: every 10 min per host, create, prove the agent, `set-time` skew < 2 s, egress (§6), stop | `sandbox-readiness.ts` |
-| Eligibility: owner account only (M4) | `managed-runner-admission.ts` |
+| Eligibility: owner account only (M4). The profile names the account (`ownerAccountId`), as a deployment may have several administrators; any other is refused `MACOS_OWNER_ONLY` | `sandbox-lifecycle.ts` |
 | Refusals: `MACOS_SANDBOX_DISABLED`, `MACOS_PROFILE_UNKNOWN`, `MACOS_PROFILE_FIXED`, `MACOS_HOST_UNAVAILABLE`, `MACOS_READINESS_UNPROVEN`, `SANDBOX_MACOS_ACTION_UNSUPPORTED`, `MACOS_RESET_IN_PROGRESS`, with English messages as in W§8 | same files |
 
 ## 5. Capacity
