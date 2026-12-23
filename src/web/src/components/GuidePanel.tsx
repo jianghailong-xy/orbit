@@ -21,7 +21,7 @@ import './GuidePanel.css';
 /**
  * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide until dragged, in the same
  * slot and frame as the help drawer — a citation opens the Help center over it, and closing that comes back. The header
- * is the ✦ mark and "Guide", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
+ * is the ✦ mark and "Assistant", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
  * Underneath it is the help center's Ask, unchanged: the same API, read-only.
  * Drawn by each window that has it — the app shell, Settings, Admin and /help — from the state `GuideProvider` keeps.
  */
@@ -41,7 +41,7 @@ function OpenGuidePanel() {
   const failure = guide.failure;
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panel = (
-    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Guide" onClose={guide.closeGuide}>
+    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Assistant" onClose={guide.closeGuide}>
       <header className="help-drawer-head">
         {below?.backLabel && (
           <Tooltip content={`Back to ${below.backLabel}`}>
@@ -52,7 +52,7 @@ function OpenGuidePanel() {
         )}
         <h2 className="help-drawer-title guide-panel-title">
           <span className="guide-mark" aria-hidden>✦</span>
-          Guide
+          Assistant
         </h2>
         <Tooltip content="New conversation">
           <button type="button" className="help-drawer-icon" aria-label="New conversation" onClick={guide.newConversation}>
@@ -71,7 +71,7 @@ function OpenGuidePanel() {
           </button>
         </Tooltip>
         <Tooltip content="Close">
-          <button type="button" className="help-drawer-icon" aria-label="Close guide" onClick={guide.closeGuide}>
+          <button type="button" className="help-drawer-icon" aria-label="Close assistant" onClick={guide.closeGuide}>
             <CloseOutlined />
           </button>
         </Tooltip>
@@ -140,7 +140,7 @@ export function AskTheGuideAbout({ slug }: { slug: string }) {
     <div className="guide-handoff">
       <span>Still not sure what to do?</span>
       <button type="button" className="guide-pill" onClick={() => guide.openGuide({ article: slug })}>
-        ✦ Ask the guide about this
+        ✦ Ask the assistant about this
       </button>
     </div>
   );

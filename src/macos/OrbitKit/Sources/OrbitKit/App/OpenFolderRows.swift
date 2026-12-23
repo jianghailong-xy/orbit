@@ -44,3 +44,37 @@ public struct SessionLeaveOrder: Equatable, Sendable {
             ?? KeyboardStepLogic.sessionAfterLeaving(leavingID, orderedIDs: visible)
     }
 }
+
+/// The row of a folder opened in place, held under the list's head while its own rows scroll past (the
+/// web's `position: sticky` on `.session-folder-group.open > .session-folder-row`).
+public struct PinnedFolder: Equatable, Sendable {
+    /// Where an open folder stands in the list, in the list's own coordinates (downward).
+    public struct Span: Equatable, Sendable {
+        public let folderID: String
+        /// The top of the folder's own row, and the end of the last row under it.
+        public let top: Double
+        public let bottom: Double
+
+        public init(folderID: String, top: Double, bottom: Double) {
+            self.folderID = folderID
+            self.top = top
+            self.bottom = bottom
+        }
+    }
+
+    public let folderID: String
+    /// How far the held row has been pushed up by its folder's end: 0, or less.
+    public let offset: Double
+
+    public init(folderID: String, offset: Double) {
+        self.folderID = folderID
+        self.offset = offset
+    }
+
+    /// The folder held at `line`, where the list comes out from under its head: the one whose row has
+    /// gone above it while some of the folder is still below. Nil when none is, so the row is never drawn twice.
+    public static func held(_ spans: [Span], line: Double, rowHeight: Double) -> PinnedFolder? {
+        guard let span = spans.first(where: { $0.top < line - 0.5 && $0.bottom > line }) else { return nil }
+        return PinnedFolder(folderID: span.folderID, offset: min(0, span.bottom - line - rowHeight))
+    }
+}

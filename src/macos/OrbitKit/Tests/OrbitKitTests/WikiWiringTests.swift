@@ -241,6 +241,10 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertFalse(head.contains("WikiCopy.title"), "the column says Wiki again")
         assertOrder(column, ["WikiSpacePicker(space: space, spaces: wiki.spaces,", "model.nav.popToRoot()",
                              "wiki.selectedSlug = slug", "manage: { open(.wikiSettings) }"], "the column's space")
+        // The Mac's home has no search line, so its column has it, and a result opens in the detail pane.
+        assertOrder(column, ["columnHead(wiki)", "MacWikiSearchButton { searching = true }", "MacWikiSearchView(",
+                             "openEntry: { open(.wikiEntry(entryID: $0)) }", "openSection: { open(.wikiDoc(slug: $0, section: $1)) })"],
+                    "the Mac column's search")
         // The sheet and the column draw the same rows.
         let article = code(try source("Views/WikiArticleView.swift"))
         let sheet = try slice(article, from: "struct WikiContentsSheet: View {", to: "struct WikiContentsRows: View {")
@@ -281,7 +285,8 @@ final class WikiWiringTests: XCTestCase {
                     "the header")
         XCTAssertFalse(header.contains("WikiCopy.title"), "the head says Wiki again")
         XCTAssertTrue(page.contains(".navigationTitle(besideContents || headerOnScreen ? \"\" : spaceName)"))
-        XCTAssertTrue(page.contains("TextField(WikiCopy.searchPlaceholder, text: $query)"))
+        XCTAssertTrue(page.contains("TextField(WikiCopy.searchPlaceholder, text: $search.query)"))
+        XCTAssertTrue(page.contains("WikiSearchResults(run: search, openEntry: actions.openEntry, openSection: actions.openSection)"))
         XCTAssertTrue(page.contains(".redacted(reason: .placeholder)"), "grey bars while the first read is out")
         // The documents: a category a section, in the plan page's own rows, the rest folded.
         let category = try slice(page, from: "private func category(_ category: WikiDocLogic.HomeCategory) -> some View {",
@@ -316,7 +321,7 @@ final class WikiWiringTests: XCTestCase {
     func testTheHomesBarOpensActivityWithTheDrawersNumber() throws {
         let page = code(try slice(try source("Views/WikiView.swift"),
                                   from: "struct WikiHomePage: View {", to: "struct WikiBandActions {"))
-        let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: query) {")
+        let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: search.key) {")
         assertOrder(toolbar, ["Button(action: actions.openContents)", "Image(systemName: \"list.bullet\")",
                               "Button(action: actions.openActivity)", "WikiActivityGlyph(waiting: waiting)",
                               ".accessibilityLabel(WikiCopy.activity)",

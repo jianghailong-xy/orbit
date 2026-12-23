@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
@@ -1352,8 +1354,8 @@ internal fun CandidateStepRow(
     }
 }
 
-/** One stored evidence picture and the name it was stored under. */
-internal class LandingEvidencePicture(val image: ImageBitmap, val name: String)
+/** One stored evidence picture and the name it was stored under: [image] is scaled down for the card, [bytes] is the stored file. */
+internal class LandingEvidencePicture(val image: ImageBitmap, val name: String, val mime: String, val bytes: ByteArray)
 
 /**
  * The card's evidence row ([LandingNoResult.evidence]): a tile per step and text, drawn only once one of its files has loaded as a
@@ -1443,6 +1445,7 @@ private fun LandingEvidencePreviewDialog(
             val pager = rememberPagerState { pictures.size }
             val light = MaterialTheme.colorScheme.onSurface
             val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            var zoomed by remember { mutableStateOf<Int?>(null) }
             Column(
                 Modifier
                     .fillMaxSize()
@@ -1470,7 +1473,10 @@ private fun LandingEvidencePreviewDialog(
                             bitmap = pic.image,
                             contentDescription = pic.name.ifEmpty { tile.caption },
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(role = Role.Button) { zoomed = page }
+                                .testTag("$tag:preview:image:$page"),
                         )
                     }
                 }
@@ -1501,6 +1507,15 @@ private fun LandingEvidencePreviewDialog(
                         )
                     }
                 }
+            }
+            zoomed?.let { page ->
+                ImageViewer(
+                    pages = pictures.mapIndexed { i, pic ->
+                        ImageViewerPage("$i", pic.name.ifEmpty { "Screenshot" }, pic.mime) { pic.bytes }
+                    },
+                    startIndex = page,
+                    close = { zoomed = null },
+                )
             }
         }
     }

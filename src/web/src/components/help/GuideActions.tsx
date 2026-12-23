@@ -101,7 +101,7 @@ export function GuideActionView({ askId, action }: { askId: string; action: Guid
     <div className="guide-card" data-guide-action={action.kind} data-guide-action-state={action.state}>
       <div className="guide-card-head">
         <span>{action.title}</span>
-        <span className="guide-card-tag">Proposed by the guide</span>
+        <span className="guide-card-tag">Proposed by the assistant</span>
       </div>
       {setting && (
         <div className="guide-card-title">
@@ -115,7 +115,7 @@ export function GuideActionView({ askId, action }: { askId: string; action: Guid
           <div className="guide-card-note guide-card-quote">{resend.text}</div>
         </>
       )}
-      {action.reason && <div className="guide-card-note">The guide's reason: {action.reason}</div>}
+      {action.reason && <div className="guide-card-note">The assistant's reason: {action.reason}</div>}
       {pending ? (
         <div className="guide-card-foot">
           <button type="button" className="guide-card-text" disabled={pressing} onClick={() => void dismiss()}>Dismiss</button>

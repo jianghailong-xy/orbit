@@ -27,8 +27,9 @@ final class AntigravityGoogleClientTests: XCTestCase {
                        "a Google sign-in is signed in, in the words Claude Code's and Codex's rows use")
         XCTAssertTrue(RunnerPageFormat.antigravityCanSignIn(runner))
         // The row carries the bucket closest to its limit; the engine page every bucket.
-        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity", now: ISO8601DateFormatter().date(from: "2026-10-04T03:00:00Z")!).map(\.groupLabel), ["3p-5h"])
-        let rows = RunnerPageFormat.accountWindows(runner, engine: "antigravity", account: "default")
+        let now = ISO8601DateFormatter().date(from: "2026-10-04T03:00:00Z")!
+        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity", now: now).map(\.groupLabel), ["3p-5h"])
+        let rows = RunnerPageFormat.accountWindows(runner, engine: "antigravity", account: "default", now: now)
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour"])
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "3p-5h"])
         XCTAssertEqual(rows.map(\.percent), [28, 82])
