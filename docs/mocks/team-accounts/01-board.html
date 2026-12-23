@@ -652,6 +652,131 @@
   </ul>
 </section>
 
+<!-- ================= BOARD 7: invitations + Push as me ================= -->
+<section class="board" id="b7">
+  <h2>Joining a team, its members, and whether it may push under your name</h2>
+  <p class="lead">An invitation link opens one page. The question about pushing waits with everything else that waits on you in that team, and the same choice stays in Settings.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">㉓ Opening an invitation, signed in</span>
+      <div class="win" style="height:330px;align-items:center;justify-content:center;background:#f6f7f9">
+        <div class="card" style="width:360px;padding:24px 26px">
+          <p class="t" style="font-size:17px">Join a team on Orbit</p>
+          <div class="ln">You are signed in as <b>mei@acme.com</b>. Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it.</div>
+          <div class="btns" style="margin-top:18px"><span class="btn">Not now</span><span class="btn p">Join the team</span></div>
+        </div>
+      </div>
+      <p class="cap">Signed out, the page says "Sign in to join the team" with one button, and comes back here afterwards. Accepted, it opens the team.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㉔ When it cannot be accepted</span>
+      <div class="win" style="height:330px;flex-direction:column;justify-content:center;gap:12px;background:#f6f7f9;padding:0 34px">
+        <div class="card"><p class="t">This invitation is for another address</p><div class="ln">It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation.</div><div class="btns" style="margin-top:8px"><span class="btn">Use another account</span></div></div>
+        <div class="card"><p class="t">This invitation has expired</p><div class="ln">Invitations last 7 days. Ask an owner or admin of the team for a new one.</div></div>
+        <div class="card"><p class="t">This invitation is no longer valid</p><div class="ln">It was used or withdrawn. Ask an owner or admin of the team for a new one.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉕ Settings: members and invitations</span>
+      <div class="win" style="height:410px">
+        <div class="side team" style="width:186px;flex-basis:186px">
+          <div class="nav" style="padding-top:14px"><div class="it">‹ Back to Orbit</div></div>
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it on">Members</div><div class="it">Visibility</div><div class="it">Pushing to GitHub</div></div>
+        </div>
+        <div class="main"><div class="body">
+          <b style="font-size:16px">Members</b>
+          <div style="display:flex;gap:8px;margin:12px 0 6px"><span class="btn" style="flex:1;color:#8a909c">name@company.com</span><span class="btn">Member ▾</span><span class="btn p">Invite</span></div>
+          <div class="tr"><span class="pa">H</span><span class="tt">Hailong<span>you</span></span><span class="st">Owner</span></div>
+          <div class="tr"><span class="pa m">M</span><span class="tt">Mei<span>mei@acme.com</span></span><span class="st">Admin ▾</span></div>
+          <div class="tr"><span class="pa j">J</span><span class="tt">Jun<span>jun@acme.com</span></span><span class="st">Member ▾</span></div>
+          <div class="grp" style="padding:16px 0 2px">Invited</div>
+          <div class="tr"><span class="tt">lee@acme.com<span>Viewer · expires in 6 days</span></span><span class="lnk">Withdraw</span></div>
+        </div></div>
+      </div>
+      <p class="cap">When Orbit has no email set up, the invitation's link is shown once with a Copy button, to send by hand.</p>
+    </div>
+    <div class="col">
+      <span class="tag new">㉖ "Waiting on you" in the team: may it push under your name?</span>
+      <div class="win" style="height:410px">
+        <div class="main">
+          <div class="hdr">Waiting on you <span class="chip"><span class="mini">A</span>Acme</span></div>
+          <div class="body">
+            <div class="card">
+              <p class="t">Let Acme push to GitHub under your name?</p>
+              <div class="ln">When work you answer for lands, Orbit would push it to GitHub as you.</div>
+              <ul class="ln" style="margin:8px 0;padding-left:18px">
+                <li>For each push, a short-lived GitHub token of yours goes to the team's machine.</li>
+                <li>That token can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</li>
+                <li>If you don't allow it, your work still lands, through a pull request.</li>
+              </ul>
+              <div class="ln" style="margin-bottom:10px">You can change this in Settings → Acme → Pushing to GitHub.</div>
+              <div class="btns"><span class="btn">Don't allow</span><span class="btn p">Allow</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row ph4" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">㉗ iPhone: the question</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">Waiting on you</span><span class="chip"><span class="mini">A</span>Acme</span></div>
+        <div class="ph-body">
+          <div class="card" style="border-radius:16px">
+            <p class="t" style="font-size:17px">Let Acme push to GitHub under your name?</p>
+            <div class="ln" style="font-size:15px">When work you answer for lands, Orbit would push it to GitHub as you.</div>
+            <ul class="ln" style="margin:10px 0;padding-left:18px;font-size:15px">
+              <li>For each push, a short-lived GitHub token of yours goes to the team's machine.</li>
+              <li>That token can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</li>
+              <li>If you don't allow it, your work still lands, through a pull request.</li>
+            </ul>
+            <div class="ln" style="margin-bottom:14px">You can change this in Settings → Acme → Pushing to GitHub.</div>
+            <div class="btns"><span class="btn" style="flex:1;text-align:center">Don't allow</span><span class="btn p" style="flex:1;text-align:center">Allow</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉘ iPhone Settings: the same choice</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="ph-top"><span class="back">‹</span><span class="ttl">Pushing to GitHub</span><span style="width:22px"></span></div>
+        <div class="ph-body">
+          <div class="grp" style="padding:0 2px 10px;font-size:12.5px">When your work lands in Acme</div>
+          <div class="opt on"><i class="rd"></i><div><b>Through a pull request</b><span>Nothing of yours goes to the team's machine.</span></div></div>
+          <div class="opt"><i class="rd"></i><div><b>Push under my name</b><span>For each push, a short-lived GitHub token of yours goes to the team's machine. It can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</span></div></div>
+          <p class="cap">Your own choice in Acme. Nobody else can make it for you.</p>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <span class="tag new">㉙ Web Settings: the same choice</span>
+      <div class="win" style="height:330px;width:600px"><div class="main"><div class="body">
+        <b style="font-size:16px">Pushing to GitHub</b>
+        <p class="cap" style="margin:4px 0 12px">When work you answer for lands in Acme.</p>
+        <div class="opt on"><i class="rd"></i><div><b>Through a pull request</b><span>Nothing of yours goes to the team's machine.</span></div></div>
+        <div class="opt"><i class="rd"></i><div><b>Push under my name</b><span>For each push, a short-lived GitHub token of yours goes to the team's machine. It can reach every repository Orbit's GitHub App lets you reach, which may include repositories outside Acme.</span></div></div>
+        <p class="cap">Your own choice in Acme. Nobody else can make it for you.</p>
+      </div></div></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>25</i><span>The link carries its secret after the <code>#</code>, which a browser never sends to a server. The page takes it out of the address at once, so it stays out of logs and history.</span></li>
+    <li><i>26</i><span>An owner or admin invites, changes roles and withdraws. An admin cannot make, change or remove an owner. For everybody else the list is read only, and the controls are not drawn.</span></li>
+    <li><i>27</i><span>The question shows only in a team, only while it is unanswered, and only when an answer would change something. A viewer is never asked, and there is nothing of it in a personal account.</span></li>
+  </ul>
+</section>
+
 <!-- ================= BOARD 6: rules + questions ================= -->
 <section class="board" id="b6">
   <h2>Rules, and what it would touch</h2>
