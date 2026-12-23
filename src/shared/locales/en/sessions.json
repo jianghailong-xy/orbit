@@ -754,6 +754,7 @@
   "approvalCreateCoordinatorStays": "This session coordinates {project} and stays with it.",
   "approvalCreateCoordinatorNew": "Approving creates this project and opens a new coordinator session.",
   "approvalCreateCoordinatorNewIn": "Approving creates this project and opens a new coordinator session in {workspace}.",
+  "approvalCreatedProject": "Project created",
   "approvalCreatedOpenCoordinator": "Created · Open coordinator",
   "approvalCreatedOpenProject": "Created · Open project",
   "approvalShowAll": "Show all",

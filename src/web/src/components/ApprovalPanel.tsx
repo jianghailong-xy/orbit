@@ -878,9 +878,27 @@ export function ApprovalPanel({
   }, { anchor });
   if (approval.status === 'ALLOWED' && isProjectCreate(approval) && approval.createdProject) {
     const { id, coordinatorSessionId } = approval.createdProject;
-    return <div className="approval-card"><Link to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}>
-      {t(coordinatorSessionId ? 'sessions.approvalCreatedOpenCoordinator' : 'sessions.approvalCreatedOpenProject')}
-    </Link></div>;
+    const title = (approval.input as { title?: string } | null)?.title;
+    return (
+      <div className="approval-card evidence-decision-receipt">
+        <div className="evidence-decision-receipt-main">
+          <div className="evidence-decision-receipt-top">
+            <span className="evidence-decision-receipt-mark" aria-hidden="true">✓</span>
+            <span className="evidence-decision-receipt-verdict">{t('sessions.approvalCreatedProject')}</span>
+            {title && <span className="evidence-decision-receipt-meta">· {title}</span>}
+            <span className="evidence-decision-receipt-right">
+              <Link
+                className="evidence-decision-receipt-title"
+                to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}
+              >
+                {t(coordinatorSessionId ? 'sessions.approvalCreatedOpenCoordinator' : 'sessions.approvalCreatedOpenProject')}
+                <span className="evidence-decision-receipt-ext" aria-hidden="true">↗</span>
+              </Link>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (isQuestion) {
     // A form over options, whatever the options say. The completion decision is Orbit's own card

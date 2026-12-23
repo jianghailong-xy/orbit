@@ -754,6 +754,7 @@
   "approvalCreateCoordinatorStays": "此会话正在协调 {project}，并会继续协调它。",
   "approvalCreateCoordinatorNew": "批准后将创建该项目，并打开一个新的协调者会话。",
   "approvalCreateCoordinatorNewIn": "批准后将创建该项目，并在 {workspace} 中打开一个新的协调者会话。",
+  "approvalCreatedProject": "已创建项目",
   "approvalCreatedOpenCoordinator": "已创建 · 打开协调者会话",
   "approvalCreatedOpenProject": "已创建 · 打开项目",
   "approvalShowAll": "显示全部",

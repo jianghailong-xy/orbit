@@ -3660,6 +3660,7 @@ export interface MessageParams {
   "sessions.approvalCreateCoordinatorStays": { project: string };
   "sessions.approvalCreateCoordinatorNew": undefined;
   "sessions.approvalCreateCoordinatorNewIn": { workspace: string };
+  "sessions.approvalCreatedProject": undefined;
   "sessions.approvalCreatedOpenCoordinator": undefined;
   "sessions.approvalCreatedOpenProject": undefined;
   "sessions.approvalShowAll": undefined;

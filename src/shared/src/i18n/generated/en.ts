@@ -3659,6 +3659,7 @@ export const messages: Messages = {
   "sessions.approvalCreateCoordinatorStays": [["text","This session coordinates "],["arg","project"],["text"," and stays with it."]],
   "sessions.approvalCreateCoordinatorNew": [["text","Approving creates this project and opens a new coordinator session."]],
   "sessions.approvalCreateCoordinatorNewIn": [["text","Approving creates this project and opens a new coordinator session in "],["arg","workspace"],["text","."]],
+  "sessions.approvalCreatedProject": [["text","Project created"]],
   "sessions.approvalCreatedOpenCoordinator": [["text","Created · Open coordinator"]],
   "sessions.approvalCreatedOpenProject": [["text","Created · Open project"]],
   "sessions.approvalShowAll": [["text","Show all"]],

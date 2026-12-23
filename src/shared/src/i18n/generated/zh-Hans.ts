@@ -3659,6 +3659,7 @@ export const messages: Messages = {
   "sessions.approvalCreateCoordinatorStays": [["text","此会话正在协调 "],["arg","project"],["text","，并会继续协调它。"]],
   "sessions.approvalCreateCoordinatorNew": [["text","批准后将创建该项目，并打开一个新的协调者会话。"]],
   "sessions.approvalCreateCoordinatorNewIn": [["text","批准后将创建该项目，并在 "],["arg","workspace"],["text"," 中打开一个新的协调者会话。"]],
+  "sessions.approvalCreatedProject": [["text","已创建项目"]],
   "sessions.approvalCreatedOpenCoordinator": [["text","已创建 · 打开协调者会话"]],
   "sessions.approvalCreatedOpenProject": [["text","已创建 · 打开项目"]],
   "sessions.approvalShowAll": [["text","显示全部"]],
