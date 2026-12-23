@@ -20,6 +20,7 @@ import {
 import {
   SESSION_ENDING_SELECT,
   conversationIsOver,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
   sessionHasEnded,
 } from './project-open-item';
@@ -285,9 +286,11 @@ export async function readPendingWithEvidence(
     orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }],
   });
   const gone = await openItemsNoLongerOwed(tx, items.map((item) => item.id));
+  // An item being redone waits on the task's own run, which the task's other pending items read.
+  const redone = await openItemsBeingRedone(tx, items.map((item) => item.id));
   const itemOfTask = new Map<string, (typeof items)[number]>();
   for (const item of items) {
-    if (!gone.has(item.id) && item.taskId && !itemOfTask.has(item.taskId)) itemOfTask.set(item.taskId, item);
+    if (!gone.has(item.id) && !redone.has(item.id) && item.taskId && !itemOfTask.has(item.taskId)) itemOfTask.set(item.taskId, item);
   }
 
   // EVIDENCE: the latest revision of an unsettled EVIDENCE_JUDGMENT task, with no decision on it.
