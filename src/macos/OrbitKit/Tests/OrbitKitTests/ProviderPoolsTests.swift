@@ -322,28 +322,28 @@ final class ProviderPoolsTests: XCTestCase {
     /// account the next session starts on, by its short name, in the warning tone at 90% or more.
     func testAMembersGaugeIsItsTightestWindow() throws {
         let lin = gauged(.available, codex(6, 97), next: true)
-        let quota = try XCTUnwrap(ProviderPools.memberQuota(lin))
+        let quota = try XCTUnwrap(ProviderPools.memberQuota(lin, now: now))
         XCTAssertEqual(quota.label, "Weekly limit")
         XCTAssertEqual(quota.percent, 97)
         XCTAssertTrue(quota.nearLimit)
         XCTAssertEqual(ProviderPools.quotaReading(quota), "Weekly 97%")
-        XCTAssertEqual(ProviderPools.headGauge(pool([lin])), PoolStatus(label: "Weekly 97%", tone: .warning))
+        XCTAssertEqual(ProviderPools.headGauge(pool([lin]), now: now), PoolStatus(label: "Weekly 97%", tone: .warning))
         // A Claude account the same: its weekly window, all models.
         let busy = PoolMember(id: "c", slug: "c", label: "C",
                               planUsage: PlanUsageSnapshot(provider: "claude", fiveHour: PlanUsageWindow(utilization: 40),
                                                            sevenDay: PlanUsageWindow(utilization: 95)),
                               state: .available)
-        XCTAssertEqual(ProviderPools.memberQuota(busy).map { [$0.key, "\($0.percent)"] }, ["sevenDay", "95"])
-        XCTAssertEqual(ProviderPools.memberQuota(busy).map(ProviderPools.quotaReading), "Weekly 95%")
+        XCTAssertEqual(ProviderPools.memberQuota(busy, now: now).map { [$0.key, "\($0.percent)"] }, ["sevenDay", "95"])
+        XCTAssertEqual(ProviderPools.memberQuota(busy, now: now).map(ProviderPools.quotaReading), "Weekly 95%")
     }
 
     /// The 5-hour window when that one is the tighter, and when the two are level: a tie goes to the first.
     func testAMembersGaugeIsTheFiveHourWindowWhenItIsTheTighterOrTheTwoAreLevel() {
         let busy = gauged(.available, codex(64, 41), next: true)
-        XCTAssertEqual(ProviderPools.memberQuota(busy).map { [$0.label, "\($0.percent)"] }, ["5h limit", "64"])
-        XCTAssertEqual(ProviderPools.headGauge(pool([busy])), PoolStatus(label: "5h 64%", tone: .neutral))
-        XCTAssertEqual(ProviderPools.memberQuota(gauged(.running, codex(50, 50)))?.label, "5h limit")
-        XCTAssertEqual(ProviderPools.memberQuota(member(1, .available, fiveHour: 40)).map { [$0.label, "\($0.percent)"] },
+        XCTAssertEqual(ProviderPools.memberQuota(busy, now: now).map { [$0.label, "\($0.percent)"] }, ["5h limit", "64"])
+        XCTAssertEqual(ProviderPools.headGauge(pool([busy]), now: now), PoolStatus(label: "5h 64%", tone: .neutral))
+        XCTAssertEqual(ProviderPools.memberQuota(gauged(.running, codex(50, 50)), now: now)?.label, "5h limit")
+        XCTAssertEqual(ProviderPools.memberQuota(member(1, .available, fiveHour: 40), now: now).map { [$0.label, "\($0.percent)"] },
                        ["5-hour limit", "40"])
     }
 
@@ -354,12 +354,24 @@ final class ProviderPoolsTests: XCTestCase {
                                 planUsage: PlanUsageSnapshot(provider: "claude", fiveHour: PlanUsageWindow(utilization: 30),
                                                              sevenDay: PlanUsageWindow(utilization: 100)),
                                 state: .spent)
-        XCTAssertEqual(ProviderPools.memberQuota(weekly)?.label, "Weekly · all models")
+        XCTAssertEqual(ProviderPools.memberQuota(weekly, now: now)?.label, "Weekly · all models")
         let spent = gauged(.spent, codex(100, 97))
-        XCTAssertEqual(ProviderPools.memberQuota(spent).map { [$0.label, "\($0.percent)"] }, ["5h limit", "100"])
+        XCTAssertEqual(ProviderPools.memberQuota(spent, now: now).map { [$0.label, "\($0.percent)"] }, ["5h limit", "100"])
         let out = pool([spent], resetsAt: "2026-09-25T11:00:00.000Z")
-        XCTAssertNil(ProviderPools.headGauge(out))
+        XCTAssertNil(ProviderPools.headGauge(out, now: now))
         XCTAssertEqual(ProviderPools.headline(out, now: now, timeZone: utc), "All spent · resets 11:00 AM")
+    }
+
+    /// A window whose reset passed since the last reading is the fresh one it now is: the gauge moves to
+    /// the window that is still running rather than naming a limit that is over.
+    func testAMembersGaugePassesOverAWindowPastItsReset() throws {
+        let later = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-25T11:05:00Z"))
+        let busy = gauged(.available, codex(96, 41), next: true)
+        XCTAssertEqual(ProviderPools.headGauge(pool([busy]), now: now)?.label, "5h 96%")
+        XCTAssertEqual(ProviderPools.headGauge(pool([busy]), now: later), PoolStatus(label: "Weekly 41%", tone: .neutral))
+        let login = CodexLogin(email: "a", fingerprint: "…016a", usage: codex(96, 41))
+        XCTAssertEqual(CodexLoginPool.windows(login, now: later).map(\.percent), [0, 41])
+        XCTAssertNil(CodexLoginPool.windows(login, now: later).first?.window.resetsAt)
     }
 
     /// An account that reports no quota has no gauge, and the head says as much beside its name.

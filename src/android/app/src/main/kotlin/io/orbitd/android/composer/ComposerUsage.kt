@@ -351,3 +351,8 @@ internal fun usageDisplayGroups(rows: List<UsageRow>, provider: String?): List<U
     }
     return groups.map { (header, grouped) -> UsageDisplayGroup(header, grouped) }
 }
+
+/** The same groups as one list, for a page that draws a row's `groupLabel` above it: each group's header on its first row alone,
+ * so the engine page names Antigravity's buckets as the sheet does. Matches Apple's `PlanUsageDisplayGroup.headed(_:provider:)`. */
+internal fun headedUsageRows(rows: List<UsageRow>, provider: String?): List<UsageRow> = usageDisplayGroups(rows, provider)
+    .flatMap { group -> group.rows.mapIndexed { index, row -> row.copy(groupLabel = group.header.takeIf { index == 0 }) } }

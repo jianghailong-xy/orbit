@@ -126,6 +126,7 @@ test('a new session that names no provider: the free-model trial only while the 
       data: {
         slug, label: 'DeepSeek', runtime: 'claude', baseUrl: 'https://api.deepseek.com/anthropic',
         apiKeyEnc: encryptSecret('sk-free-trial-default'), ownerId: who.id, enabled: true,
+        models: [{ value: 'test-model', label: 'Test model' }],
       },
     });
     return slug;
@@ -211,6 +212,12 @@ test('a new session that names no provider: the free-model trial only while the 
     assert.deepEqual((await lastProvider(a)).slice(0, 2), ['claude', 'claude'], 'its key is disabled: the sign-in');
     await db.modelProvider.update({ where: { slug }, data: { enabled: true } });
     assert.deepEqual((await lastProvider(a)).slice(0, 2), ['claude', slug], 'its key is back: the key it ran on');
+    await db.modelProvider.update({ where: { slug }, data: { models: [] } });
+    assert.deepEqual((await lastProvider(a)).slice(0, 2), ['claude', 'claude'], 'its key has no models: the sign-in');
+    await signIn(a.runnerId, 'no', 'no');
+    const other = await key(a);
+    assert.deepEqual((await lastProvider(a)).slice(0, 2), ['claude', other], 'a key with no models is passed over for one that has some');
+    await db.modelProvider.update({ where: { slug }, data: { models: [{ value: 'test-model', label: 'Test model' }] } });
     assertReal((await create(a)).start, { engine: 'claude', provider: slug, providerBuiltin: false, freeTrial: false });
   });
 

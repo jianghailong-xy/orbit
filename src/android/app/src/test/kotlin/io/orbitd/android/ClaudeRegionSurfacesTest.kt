@@ -139,7 +139,7 @@ class ClaudeRegionSurfacesTest {
         assertEquals(emptyList<Any>(), RunnerPage.engineWindows(runner, "claude", now))
         assertNull(RunnerPage.engineNextAccount(runner, "claude", now))
         assertFalse(RunnerPage.marksNext(runner, "claude", "default", now))
-        assertEquals(emptyList<Any>(), RunnerPage.accountWindows(runner, "claude", "default"))
+        assertEquals(emptyList<Any>(), RunnerPage.accountWindows(runner, "claude", "default", now))
         // No Claude sign-in starts there, so no account is added or signed in again.
         assertFalse(RunnerPage.canSignIn(runner, "claude"))
         assertFalse(RunnerPage.canAddAccount(runner, "claude"))
@@ -167,7 +167,7 @@ class ClaudeRegionSurfacesTest {
             assertEquals("Signed out" to "warn", RunnerPage.engineStatus(health(runner, "claude"), runner))
             assertTrue(RunnerPage.canSignIn(runner, "claude"))
             assertTrue(RunnerPage.canAddAccount(runner, "claude"))
-            assertTrue(RunnerPage.accountWindows(runner, "claude", "default").isNotEmpty())
+            assertTrue(RunnerPage.accountWindows(runner, "claude", "default", now).isNotEmpty())
             assertTrue(RunnerPage.needsSignIn(health(runner, "claude"), runner))
             assertEquals(RunnerPage.attention(hpc(null), emptyList(), now, null), RunnerPage.attention(runner, emptyList(), now, null))
         }

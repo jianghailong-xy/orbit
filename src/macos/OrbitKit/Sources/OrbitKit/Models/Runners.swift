@@ -1355,6 +1355,17 @@ public struct PlanUsageDisplayGroup: Equatable, Sendable, Identifiable {
             PlanUsageDisplayGroup(id: "\(index)-\(group.header ?? "default")", header: group.header, rows: group.rows)
         }
     }
+
+    /// The same groups as one list, for a page that draws a row's `groupLabel` above it: each group's
+    /// header on its first row alone, so the engine page names Antigravity's buckets as the sheet does.
+    public static func headed(_ rows: [PlanUsageRow], provider: String?) -> [PlanUsageRow] {
+        group(rows, provider: provider).flatMap { group in
+            group.rows.enumerated().map { index, row in
+                PlanUsageRow(key: row.key, label: row.label, groupLabel: index == 0 ? group.header : nil,
+                             window: row.window, remaining: row.remaining, headline: row.headline)
+            }
+        }
+    }
 }
 
 private func isApproximateWindow(_ minutes: Int, _ expected: Int) -> Bool {
