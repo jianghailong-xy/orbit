@@ -1459,6 +1459,13 @@ button.toast--pill:focus-visible {
   color: var(--guide);
   font-size: 14px;
   cursor: pointer;
+  position: relative;
+}
+/* The mark stays 28px, but takes presses over the row's full 44px height, from the account button to the panel's edge. */
+.tp-guide::after {
+  content: '';
+  position: absolute;
+  inset: -8px -8px -8px -6px;
 }
 .tp-guide:hover,
 .tp-guide.active {
@@ -1849,6 +1856,10 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-user {
     flex-direction: column;
     align-items: center;
+  }
+  /* Stacked, the account button is above it, 6px away. */
+  .app-nav.collapsed .tp-guide::after {
+    inset: -6px -8px -8px;
   }
 }
 
