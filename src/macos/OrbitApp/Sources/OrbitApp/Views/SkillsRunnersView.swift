@@ -814,8 +814,11 @@ struct RunnerDetailContent: View {
             #endif
             workspacesSection(workspaces)
             aboutSection(now: now)
-            rotateSection
-            removeSection
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if !RunnerPageFormat.isManaged(runner) {
+                rotateSection
+                removeSection
+            }
         }
         .formStyle(.grouped)
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
