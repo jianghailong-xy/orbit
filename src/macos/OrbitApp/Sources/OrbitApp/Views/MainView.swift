@@ -1137,7 +1137,7 @@ private struct MacWindowBarControls: View {
                 .background(MacWindowBarDragArea(identifier: NSUserInterfaceItemIdentifier("orbit.windowBarSearchDragArea")))
             Spacer(minLength: 0)
             if let update, update.phase != .none {
-                MacWindowBarUpdatePill(phase: update.phase, install: update.installAndRelaunch)
+                MacWindowBarUpdatePill(phase: update.phase, action: update.pillClicked)
                     .background(MacWindowBarDragArea(identifier: MacWindowBarUpdatePill.dragAreaID))
             }
             MacWindowBarRightPanelButton(shown: shown, isEnabled: projectID != nil) {
@@ -1154,51 +1154,55 @@ private struct MacWindowBarControls: View {
     }
 }
 
-/// The window bar's app-update status, a quiet capsule like a native toolbar's status item: "Downloading update" with
-/// a small spinner while Sparkle downloads, then "Restart to update", which installs and relaunches through Sparkle's
-/// own immediate-installation block. While downloading it is not a button, so a press on it still moves the window.
+/// The window bar's app-update status. A version waiting for the person is a filled brand capsule: "Restart to Update"
+/// installs and relaunches through Sparkle's own immediate-installation block, "Update Available" opens Sparkle's
+/// window. "Downloading update" is a quiet capsule with a small spinner; it is not a button, so a press on it still
+/// moves the window.
 struct MacWindowBarUpdatePill: View {
     static let dragAreaID = NSUserInterfaceItemIdentifier("orbit.windowBarUpdatePillDragArea")
-    static let height: CGFloat = 24
+    static let height: CGFloat = 26
 
     let phase: AppUpdateStatus.Phase
-    let install: () -> Void
+    let action: () -> Void
     @State private var hovering = false
 
-    private var label: some View {
-        HStack(spacing: 6) {
-            if phase == .downloading {
-                ProgressView().controlSize(.mini)
-            } else {
-                Image(systemName: "arrow.down.circle")
-                    .font(.orbitChromeLabel)
-                    .foregroundStyle(OrbitTokens.Palette.brand)
-            }
-            Text(phase.title ?? "")
-                .font(.orbitChromeLabel)
-                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.horizontal, 10)
-        .frame(height: Self.height)
-        .background(Capsule(style: .continuous).fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgRaised))
-        .overlay(Capsule(style: .continuous).strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.5))
+    private var title: some View {
+        Text(phase.title ?? "")
+            .font(.orbitChromeLabel)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     var body: some View {
-        if phase == .ready {
-            Button(action: install) { label.contentShape(Capsule(style: .continuous)) }
-                .buttonStyle(.plain)
-                .onHover { hovering = $0 }
-                .help("Install the update and relaunch Orbit")
-                .accessibilityLabel(phase.title ?? "")
-                .accessibilityIdentifier("window-bar-update-pill")
+        if phase == .downloading {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                title.foregroundStyle(OrbitTokens.Palette.text2)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Self.height)
+            .background(Capsule(style: .continuous).fill(OrbitTokens.Palette.bgRaised))
+            .overlay(Capsule(style: .continuous).strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.5))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(phase.title ?? "")
+            .accessibilityIdentifier("window-bar-update-pill")
         } else {
-            label
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(phase.title ?? "")
-                .accessibilityIdentifier("window-bar-update-pill")
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    title
+                    Image(systemName: "arrow.right").font(.orbitChromeLabel)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: Self.height)
+                .background(Capsule(style: .continuous).fill(OrbitTokens.Palette.brand).brightness(hovering ? -0.08 : 0))
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help(phase == .ready ? "Install the update and relaunch Orbit" : "See the new version of Orbit")
+            .accessibilityLabel(phase.title ?? "")
+            .accessibilityIdentifier("window-bar-update-pill")
         }
     }
 }
