@@ -153,7 +153,11 @@ export class FakeMacChannel {
       return refusal ? this.say(res, refusal.status, refusal) : this.say(res, there ? 200 : 201, this.machines.get(name));
     }
     if (req.method === 'DELETE' && name) {
-      if (!machine) return this.say(res, 404, { code: 'NOT_FOUND', message: `This channel has no machine "${name}".` });
+      const uid = url.searchParams.get('uid');
+      if (!machine) {
+        if (uid) this.deletes.push(uid);
+        return this.say(res, 404, { code: 'NOT_FOUND', message: `This channel has no machine "${name}".` });
+      }
       if (url.searchParams.get('uid') !== machine.uid) return this.say(res, 409, { code: 'UID_MISMATCH', message: 'Another machine has that name.' });
       this.deletes.push(machine.uid);
       this.machines.delete(name);
