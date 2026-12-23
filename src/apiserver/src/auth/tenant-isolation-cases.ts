@@ -1069,6 +1069,10 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/extend':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/expose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, at the owner's web login, and reads no route written",
+  'POST /sandboxes/:id/unexpose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, at the owner's web login, and reads no route written",
   'POST /sandboxes/:id/stop':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'GET /sandboxes/:id/history':

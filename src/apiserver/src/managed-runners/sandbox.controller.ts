@@ -26,8 +26,10 @@ import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import {
   SandboxControl,
   SandboxCreateDto,
+  SandboxExposeDto,
   SandboxExtendDto,
   SandboxSeedEndDto,
+  SandboxUnexposeDto,
   SandboxWakeDto,
   type AccountSandboxPage,
   type AccountSandboxView,
@@ -36,6 +38,7 @@ import {
   type SandboxEventView,
   type SandboxView,
 } from './sandbox-control';
+import type { SandboxPreviewView } from './sandbox-preview';
 import { isTimeZone, type SandboxUsage } from './sandbox-usage';
 
 /**
@@ -63,6 +66,8 @@ export class SandboxesAvailableGuard implements CanActivate {
  *   GET    /runner/sandboxes            list (legacy unbounded array for older runners)
  *   GET    /runner/sandboxes/page       paginated, filterable list: ?query=&state=&mine=&limit=&cursor=
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }
+ *   POST   /runner/sandboxes/:id/expose    an HTTPS preview of a port: { port, visibility? } (sandbox-preview.ts)
+ *   POST   /runner/sandboxes/:id/unexpose  take it away: { port }
  *   POST   /runner/sandboxes/:id/stop   stop, 202
  *   DELETE /runner/sandboxes/:id        delete, 202
  *   POST   /runner/sandboxes/:id/seed/progress   the seed moved a byte (T16), 204
@@ -121,6 +126,28 @@ export class RunnerSandboxController {
     @Body() dto: SandboxExtendDto,
   ): Promise<SandboxView> {
     return this.control.extend(this.caller(runner, session), id, dto);
+  }
+
+  @Post(':id/expose')
+  @HttpCode(200)
+  expose(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: SandboxExposeDto,
+  ): Promise<{ preview: SandboxPreviewView }> {
+    return this.control.expose(this.caller(runner, session), id, dto);
+  }
+
+  @Post(':id/unexpose')
+  @HttpCode(200)
+  unexpose(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: SandboxUnexposeDto,
+  ): Promise<{ sandboxId: string; port: number; unexposed: true }> {
+    return this.control.unexpose(this.caller(runner, session), id, dto);
   }
 
   @Post(':id/stop')
@@ -225,6 +252,18 @@ export class OwnerSandboxController {
   @HttpCode(200)
   extend(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExtendDto): Promise<SandboxView> {
     return this.control.extend(this.caller(user), id, dto);
+  }
+
+  @Post(':id/expose')
+  @HttpCode(200)
+  expose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
+    return this.control.expose(this.caller(user), id, dto);
+  }
+
+  @Post(':id/unexpose')
+  @HttpCode(200)
+  unexpose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxUnexposeDto): Promise<{ sandboxId: string; port: number; unexposed: true }> {
+    return this.control.unexpose(this.caller(user), id, dto);
   }
 
   @Post(':id/stop')

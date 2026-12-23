@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 636 |
+| `user` | 638 |
 | `admin` | 50 |
-| `runner` | 291 |
+| `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1029** |
+| **Total** | **1033** |
 
 ## Public routes
 
@@ -517,9 +517,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sandboxes` | query `runsForSessionId` | `OwnerSandboxController.list` |
 | `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
 | `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
+| `POST` | `/api/sandboxes/:id/expose` | body `SandboxExposeDto`; path `id` | `OwnerSandboxController.expose` |
 | `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |
 | `GET` | `/api/sandboxes/:id/history` | path `id` | `OwnerSandboxController.history` |
 | `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
+| `POST` | `/api/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `OwnerSandboxController.unexpose` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
 | `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
@@ -983,10 +985,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
 | `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
 | `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
+| `POST` | `/api/runner/sandboxes/:id/expose` | body `SandboxExposeDto`; path `id` | `RunnerSandboxController.expose` |
 | `POST` | `/api/runner/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `RunnerSandboxController.extend` |
 | `POST` | `/api/runner/sandboxes/:id/seed/end` | body `SandboxSeedEndDto`; path `id` | `RunnerSandboxController.seedEnd` |
 | `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
 | `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
+| `POST` | `/api/runner/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `RunnerSandboxController.unexpose` |
 | `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
 | `GET` | `/api/runner/sandboxes/page` | query `cursor`, `limit`, `mine`, `query`, `state` | `RunnerSandboxController.listPage` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |

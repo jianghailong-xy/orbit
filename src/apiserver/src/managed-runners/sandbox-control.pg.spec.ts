@@ -47,6 +47,10 @@
  *      access token, a runner and a stranger are refused both routes and nothing is written; what it may be set to
  *      is a positive number of half cores or null. An older runner's `memoryGiB` on create is accepted when it is
  *      what its cpu gives and refused 400 otherwise.
+ *  14. Previews (docs/cloud-services-design.md §5.1): expose and unexpose at both doors. Plan and Don't Ask, own or
+ *      actual, refuse both 403 SANDBOX_REFUSED_IN_MODE; another account's sandbox is 404 at both; a port that is out of
+ *      range, a fraction or text is 400; and `visibility: public`, whatever else the body says, writes no PUBLIC route.
+ *      The lists show `previews`. What a running sandbox's expose does in the cluster is sandbox-preview.pg.spec.ts.
  *
  * `src/web/src/test/sandboxAdminPayloads.json` holds case 13's answers for the web's tests of Admin → Sandboxes. With
  * SANDBOX_ADMIN_WIRE_OUT set to a file, this spec writes what the server answered there (the capture); without it,
@@ -102,7 +106,7 @@ Module._load = function (request) {
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
       profile.sandbox.android = require(build + '/test-support/android-sandbox-profile.fixture.js').testAndroidProfile();
-      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet, readiness: { refusal: async () => null, androidRefusal: async () => null } });
+      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet, previewsEnabled: true, readiness: { refusal: async () => null, androidRefusal: async () => null } });
       return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
@@ -764,5 +768,76 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
       return;
     }
     assert.deepEqual(JSON.parse(readFileSync(ADMIN_FIXTURE, 'utf8')), captured);
+  });
+
+  await t.test('14. previews: the mode gate, the account boundary, the port and public access, at both doors', async () => {
+    const target = await made(r1, sAuto);
+    await stopped(target);
+    const routes = async () => (await sql.query(`SELECT port, visibility::text, pending_public_approval, created_by_session_id FROM managed_sandbox_route WHERE sandbox_id = $1 ORDER BY port`, [target])).rows;
+
+    for (const [name, s] of [['plan', sPlan], ['dontAsk', sDontAsk], ['actual plan under a wider own mode', sActualPlan], ['actual dontAsk', sActualDontAsk]] as const) {
+      for (const verb of ['expose', 'unexpose']) {
+        for (const header of [spelled(s), s]) {
+          const reply = await rcall(on, r1, 'POST', `/${spelled(target)}/${verb}`, header, { port: 3000 });
+          assert.deepEqual([reply.status, code(reply)], [403, 'SANDBOX_REFUSED_IN_MODE'], `${name} ${verb}: ${reply.text}`);
+        }
+      }
+    }
+    for (const verb of ['expose', 'unexpose']) {
+      for (const reply of [
+        await rcall(on, rb, 'POST', `/${spelled(target)}/${verb}`, spelled(sB), { port: 3000 }),
+        await ocall(on, ownerB, 'POST', `/${spelled(target)}/${verb}`, { port: 3000 }),
+      ]) assert.deepEqual([reply.status, reply.json.message], [404, 'sandbox not found'], `another account's ${verb}: ${reply.text}`);
+      const stranger = await rcall(on, r1, 'POST', `/${spelled(target)}/${verb}`, spelled(sB), { port: 3000 });
+      assert.deepEqual([stranger.status, code(stranger)], [403, 'SANDBOX_SESSION_REFUSED'], stranger.text);
+      assert.equal((await ocall(on, pat, 'POST', `/${spelled(target)}/${verb}`, { port: 3000 })).status, 403, 'a personal access token');
+      assert.equal((await ocall(on, undefined, 'POST', `/${spelled(target)}/${verb}`, { port: 3000 })).status, 401, 'no login');
+    }
+    const disabled = await ocall(off, ownerAOff, 'POST', `/${spelled(target)}/expose`, { port: 3000 });
+    assert.equal(disabled.status, 404, 'sandboxes off');
+    for (const port of [1023, 65_536, 3000.5, 7420, 7421]) {
+      for (const reply of [await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port }), await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port })]) {
+        assert.deepEqual([reply.status, code(reply)], [400, 'PREVIEW_PORT_INVALID'], `${port}: ${reply.text}`);
+      }
+    }
+    assert.equal((await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: '3000' })).status, 400, 'a port that is text');
+    assert.equal((await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: 3000, visibility: 'PUBLIC' })).status, 400, 'no such visibility');
+    for (const reply of [
+      await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, visibility: 'public' }),
+      await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: 3000, visibility: 'public' }),
+    ]) assert.deepEqual([reply.status, code(reply)], [403, 'PREVIEW_PUBLIC_OFF'], reply.text);
+    assert.deepEqual(await routes(), [], 'no refusal wrote a route');
+
+    // Allowed: a stopped sandbox keeps the route, and it opens on the next run. No field of the body makes it public.
+    const exposed = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, publicUntil: '2099-01-01T00:00:00Z', pendingPublicApproval: false });
+    assert.equal(exposed.status, 200, exposed.text);
+    // The response layer writes each id's public form beside it.
+    const { id, publicId, sandboxPublicId, ...preview } = exposed.json.preview;
+    assert.deepEqual([publicId, sandboxPublicId], [id, spelled(target)]);
+    assert.equal(typeof toUuid(id), 'string');
+    assert.deepEqual(preview, {
+      sandboxId: spelled(target), url: `https://p-3000-${target.replace(/-/g, '')}.preview.invalid`, port: 3000,
+      visibility: 'owner', state: 'STOPPED', publicUntil: null, pendingPublicApproval: false,
+    });
+    const owners = await ocall(on, ownerA, 'POST', `/${spelled(target)}/expose`, { port: 8080 });
+    assert.equal(owners.status, 200, owners.text);
+    assert.deepEqual(await routes(), [
+      { port: 3000, visibility: 'OWNER', pending_public_approval: false, created_by_session_id: sAuto },
+      { port: 8080, visibility: 'OWNER', pending_public_approval: false, created_by_session_id: null },
+    ]);
+
+    // The lists, at both doors and by page; another account's list has none of them.
+    const portsIn = (items: Array<{ id: string; previews: Array<{ port: number }> }>) => items.find((item) => item.id === spelled(target))?.previews.map((p) => p.port);
+    assert.deepEqual(portsIn((await rcall(on, r1, 'GET', '', spelled(sAuto))).json), [3000, 8080]);
+    assert.deepEqual(portsIn((await rcall(on, r1, 'GET', '/page?limit=50', spelled(sAuto))).json.items), [3000, 8080]);
+    assert.deepEqual(portsIn((await ocall(on, ownerA, 'GET', '')).json), [3000, 8080]);
+    assert.ok(!(await ocall(on, ownerB, 'GET', '')).text.includes('p-3000-'), "B's list");
+
+    const removed = await rcall(on, r1, 'POST', `/${spelled(target)}/unexpose`, spelled(sAuto), { port: 3000 });
+    assert.deepEqual([removed.status, removed.json], [200, { sandboxId: spelled(target), sandboxPublicId: spelled(target), port: 3000, unexposed: true }], removed.text);
+    const again = await ocall(on, ownerA, 'POST', `/${spelled(target)}/unexpose`, { port: 3000 });
+    assert.deepEqual([again.status, code(again)], [404, 'PREVIEW_NOT_FOUND'], again.text);
+    assert.equal((await ocall(on, ownerA, 'POST', `/${spelled(target)}/unexpose`, { port: 8080 })).status, 200);
+    assert.deepEqual(await routes(), []);
   });
 });
