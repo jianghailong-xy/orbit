@@ -210,10 +210,12 @@ struct ApprovalActions<Content: View>: View {
 /// a fumbled tap and a deliberate one feel identical. No-op on macOS.
 private func decide(_ console: ConsoleModel, _ approval: PendingApproval,
                     _ behavior: ApprovalBehavior,
-                    answers: [String: [String]]? = nil, remember: Bool = false) {
+                    answers: [String: [String]]? = nil, remember: Bool = false,
+                    useBypass: Bool = false) {
     PlatformHaptics.tap()
     Task {
-        await console.decide(approval, behavior: behavior, answers: answers, remember: remember)
+        await console.decide(approval, behavior: behavior, answers: answers, remember: remember,
+                             useBypass: useBypass)
     }
 }
 
@@ -331,6 +333,11 @@ struct ToolApprovalCard: View {
         approval.input.flatMap { Approvals.providerWritePreview(toolName: approval.toolName ?? "", from: $0) }
     }
 
+    /// Antigravity `.agents/hooks.json` trust prompt: hooks, pinned executables, and raw file content.
+    private var agyHooksTrust: AgyHooksTrustPreview? {
+        approval.input.flatMap { Approvals.agyHooksTrustPreview(toolName: approval.toolName ?? "", from: $0) }
+    }
+
     /// The task's name on its card, web's `.create-title` on the Mac.
     #if os(macOS)
     private static var taskTitle: Font { .orbitProse.weight(.semibold) }
@@ -392,6 +399,14 @@ struct ToolApprovalCard: View {
     }
 
     var body: some View {
+        if let agyHooksTrust {
+            AgyHooksTrustCard(console: console, approval: approval, preview: agyHooksTrust)
+        } else {
+            toolCard
+        }
+    }
+
+    @ViewBuilder private var toolCard: some View {
         #if os(macOS)
         MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
         #else
@@ -865,6 +880,141 @@ struct ToolApprovalCard: View {
         if let deleting { return deleting.declineName }
         if let writing { return writing.declineName }
         return approval.toolName ?? ""
+    }
+}
+
+/// Antigravity `.agents/hooks.json` trust card (`orbit_agy_hooks_trust`), shared by macOS and iOS.
+/// Shows the hooks and pinned programs in full, lets the owner inspect the raw file even after the
+/// card can no longer be answered, and offers only Review and trust, Open/Hide file, and Use Bypass.
+private struct AgyHooksTrustCard: View {
+    @Environment(\.reviewRecord) private var record
+    @Environment(\.l10n) private var l10n
+    let console: ConsoleModel
+    let approval: PendingApproval
+    let preview: AgyHooksTrustPreview
+    @State private var fileOpen = false
+
+    private var words: ApprovalWords { ApprovalWords(l10n) }
+
+    private var answerable: Bool {
+        record == nil
+            && console.approvalAnswers[approval.id] == nil
+            && console.state.pendingApprovals.contains { $0.id == approval.id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+            ApprovalHeader(symbol: "shield.lefthalf.filled",
+                           title: words.agyHooksTrustTitle,
+                           tone: .orange,
+                           titleLines: 2)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(words.agyHooksTrustLead(preview.path))
+                    .font(.orbitProse)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(preview.hooks) { hook in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(words.agyHooksTrustCaption(hook))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(hook.command)
+                            .font(.orbitMono).foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !preview.executables.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(words.agyHooksTrustPinned)
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(preview.executables) { executable in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(executable.path)
+                                    .font(.orbitMono).foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text("sha256 \(executable.shortSha)")
+                                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(words.agyHooksTrustFootnote)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ApprovalActions {
+                Button {
+                    guard answerable else { return }
+                    decide(console, approval, .allow)
+                } label: {
+                    Text(words.agyHooksTrustTrust).approvalActionLabel()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!answerable)
+
+                Button {
+                    PlatformHaptics.tap()
+                    fileOpen.toggle()
+                } label: {
+                    Text(fileOpen ? words.agyHooksTrustHideFile : words.agyHooksTrustOpenFile)
+                        .approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    guard answerable, !preview.bypassUnavailable else { return }
+                    decide(console, approval, .deny, useBypass: true)
+                } label: {
+                    Text(words.agyHooksTrustUseBypass).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(!answerable || preview.bypassUnavailable)
+                .help(preview.bypassUnavailable
+                    ? words.agyHooksTrustBypassUnavailable
+                    : words.agyHooksTrustUseBypassHint)
+            }
+            if answerable {
+                Text(preview.bypassUnavailable
+                    ? "\(words.agyHooksTrustWaiting) · \(words.agyHooksTrustBypassUnavailable)"
+                    : words.agyHooksTrustWaiting)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if fileOpen {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(preview.fileCaption)
+                        .font(.orbitMonoFine).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(preview.content)
+                        .font(.orbitMono).foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
+            }
+        }
+        .approvalChrome(.orange)
     }
 }
 

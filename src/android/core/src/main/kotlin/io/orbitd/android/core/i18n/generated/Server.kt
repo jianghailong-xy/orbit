@@ -330,6 +330,7 @@ object Server {
     const val feishuOrbitCardAgentDelete = "server.feishuOrbitCardAgentDelete"
     const val feishuOrbitCardRunnerDelete = "server.feishuOrbitCardRunnerDelete"
     const val feishuOrbitCardBrowserClearLogins = "server.feishuOrbitCardBrowserClearLogins"
+    const val feishuOrbitCardAgyHooksTrust = "server.feishuOrbitCardAgyHooksTrust"
     const val feishuOrbitCardDagChange = "server.feishuOrbitCardDagChange"
     const val feishuOrbitCardBlockerResolve = "server.feishuOrbitCardBlockerResolve"
     const val feishuOrbitCardSkipMergeCheck = "server.feishuOrbitCardSkipMergeCheck"
@@ -790,6 +791,7 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOrbitCardAgentDelete"] = listOf(Node.Text("Delete a workspace"))
     m["server.feishuOrbitCardRunnerDelete"] = listOf(Node.Text("Delete a runner"))
     m["server.feishuOrbitCardBrowserClearLogins"] = listOf(Node.Text("Clear saved logins"))
+    m["server.feishuOrbitCardAgyHooksTrust"] = listOf(Node.Text("Trust hooks in a folder"))
     m["server.feishuOrbitCardDagChange"] = listOf(Node.Text("Restructure dependencies"))
     m["server.feishuOrbitCardBlockerResolve"] = listOf(Node.Text("Resolve a blocker"))
     m["server.feishuOrbitCardSkipMergeCheck"] = listOf(Node.Text("Land without the merge check"))
@@ -863,10 +865,10 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenPersonDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" session today, the most this bot allows one person. Try again after midnight UTC.")), "other" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")))))
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes.")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC.")))))
-    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
 }
 
 private fun putServerEn4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
     m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("Only the owner of this bot can connect this group."))
     m["server.feishuGroupExternal"] = listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations."))
@@ -917,7 +919,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskNoModel"] = listOf(Node.Text("No model was used."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(448) {
+internal val serverEn: Map<String, List<Node>> = buildMap(449) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1261,6 +1263,7 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOrbitCardAgentDelete"] = listOf(Node.Text("删除工作区"))
     m["server.feishuOrbitCardRunnerDelete"] = listOf(Node.Text("删除运行节点"))
     m["server.feishuOrbitCardBrowserClearLogins"] = listOf(Node.Text("清除已保存的登录状态"))
+    m["server.feishuOrbitCardAgyHooksTrust"] = listOf(Node.Text("信任文件夹中的钩子"))
     m["server.feishuOrbitCardDagChange"] = listOf(Node.Text("调整依赖关系"))
     m["server.feishuOrbitCardBlockerResolve"] = listOf(Node.Text("解决阻塞项"))
     m["server.feishuOrbitCardSkipMergeCheck"] = listOf(Node.Text("跳过合并检查直接合入"))
@@ -1334,10 +1337,10 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenPersonDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")))))
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")))))
-    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
 }
 
 private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
     m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("只有此机器人的所有者才能连接此群聊。"))
     m["server.feishuGroupExternal"] = listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"))
@@ -1388,7 +1391,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskNoModel"] = listOf(Node.Text("未使用任何模型。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(448) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(449) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

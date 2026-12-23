@@ -139,30 +139,40 @@ export function purposeLine(row: SandboxView): string | null {
 }
 
 /**
- * The image's short name and the start of its digest ("sha256:" left off), said once: the reference's last path
- * component with its tag, without the registry, the path before it or an `@sha256:…` the reference itself carries.
- * `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox" and "5653ad480628".
+ * The image's short name: the reference's last path component with its tag, without the registry, the path before it or
+ * an `@sha256:…` it carries. `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox".
  */
-export function imageLine(row: SandboxView): { image: string; digest: string | null } {
-  const [named, pinned] = row.imageRef.split('@');
-  const image = named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
-  const full = row.imageDigest ?? pinned ?? null;
-  return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
+export function imageName(row: SandboxView): string {
+  const named = row.imageRef.split('@')[0];
+  return named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
 }
+
+const SANDBOX_OS_KEY = {
+  LINUX: { name: 'settings.sandboxesOsLinuxName', use: 'settings.sandboxesOsLinuxUse' },
+  WINDOWS: { name: 'settings.sandboxesOsWindowsName', use: 'settings.sandboxesOsWindowsUse' },
+  ANDROID: { name: 'settings.sandboxesOsAndroidName', use: 'settings.sandboxesOsAndroidUse' },
+} as const satisfies Record<string, { name: Parameters<Translator['t']>[0]; use: Parameters<Translator['t']>[0] }>;
+
+/** Each type of sandbox, and what it is for in a few words (docs/mocks/sandbox-os-label), as catalog keys. */
+export const SANDBOX_OS: Partial<Record<string, (typeof SANDBOX_OS_KEY)[keyof typeof SANDBOX_OS_KEY]>> = SANDBOX_OS_KEY;
 
 /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken. */
 export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS';
 
-export function androidLabel(row: SandboxView): string | null {
-  if (row.kind !== 'ANDROID') return null;
-  return row.profile ? `Android · ${row.profile}` : 'Android';
+/** The operating system a sandbox runs. A payload from before kinds is Linux; null for a kind this build does not know. */
+export function osName(row: Pick<SandboxView, 'kind'>, tArg: Translator['t'] = englishTranslator.t): string | null {
+  const key = SANDBOX_OS[row.kind ?? 'LINUX']?.name;
+  return key ? resolveT(tArg)(key) : null;
 }
 
-/** "Android · api36-phone", "Windows · win11-dev": what an Android or Windows machine is called in place of its image.
- *  Null for Linux, and for a payload from before kinds, which is Linux. */
-export function machineLabel(row: SandboxView): string | null {
-  if (row.kind === 'WINDOWS') return row.profile ? `Windows · ${row.profile}` : 'Windows';
-  return androidLabel(row);
+/** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+export function machineDetail(row: SandboxView): string | null {
+  return isEphemeral(row) ? row.profile || null : imageName(row);
+}
+
+/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone". */
+export function machineLabel(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
+  return [osName(row, tArg), machineDetail(row)].filter(Boolean).join(' · ');
 }
 
 export const ANDROID_STOP_COPY = englishTranslator.t('settings.sandboxesAndroidStopCopy');
@@ -296,7 +306,7 @@ export function deleteQuestion(
   row: SandboxView,
   t: Translator['t'] = englishTranslator.t,
 ): { title: string; description: string } {
-  const { image } = imageLine(row);
+  const image = imageName(row);
   const used =
     row.diskUsedBytes === null
       ? t('settings.sandboxesDeleteDiskSize', { gb: String(row.diskGiB) })
@@ -513,7 +523,7 @@ export function billName(
   const purpose = purposeLine(row);
   if (purpose) return purpose;
   const date = formatUiDate(new Date(row.createdAt), locale, { month: 'short', day: 'numeric' });
-  return t('settings.sandboxesBillMade', { name: machineLabel(row) ?? imageLine(row).image, date });
+  return t('settings.sandboxesBillMade', { name: machineLabel(row, t), date });
 }
 
 /** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running

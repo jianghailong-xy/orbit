@@ -8,6 +8,7 @@ import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 /**
  * A08-5 (iOS 698b707ea): "This run never started" — case for case with OrbitKit's SessionRunStartTests, and the project page's
@@ -153,6 +154,56 @@ class SessionRunStartTest {
         assertEquals("OpenCode isn't installed on longdeMac-mini.local", card.why)
         assertEquals("Install it from the Machines & models page, then send your message again.", card.body)
         assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
+    }
+
+    private fun source(relative: String) = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+        .map { File(it, relative) }.first { it.isFile }.readText()
+
+    /** The runner's sentence out of its source, with its holes filled, so a rewording there fails here. */
+    private fun runnerSays(start: String, vararg values: String): String {
+        val go = source("src/runner-go/antigravity_home.go")
+        val from = go.indexOf("fmt.Errorf(\"$start").also { assertTrue("antigravity_home.go no longer says $start", it >= 0) }
+        val format = go.substring(from + "fmt.Errorf(\"".length).substringBefore('"')
+        val holes = values.iterator()
+        return Regex("%[sw]").replace(format) { Regex.escapeReplacement(holes.next()) }
+    }
+
+    @Test fun anAntigravityProjectConfigRefusalNamesTheFileAndOffersNoResend() {
+        listOf(Triple("/srv/repo/.agents/mcp_config.json", "MCP servers", "the file"), Triple("/srv/repo/.agents/hooks.json", "hooks", "the file"),
+            Triple("/srv/repo/.agents/plugins", "plugins", "the directory"),
+            // Words other reasons are read by, in the path.
+            Triple("/srv/offline/.agents/mcp_config.json", "MCP servers", "the file")).forEach { (path, noun, removal) ->
+            val error = runnerSays("Antigravity didn't start. ", path, noun, removal)
+            val card = SessionRunStart.card(session(error = error))!!
+            assertEquals("Orbit refused to start Antigravity because of $path", card.why)
+            assertEquals(error, card.body)
+            assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
+            assertEquals("No engine ran · your message is still here", card.footer)
+        }
+        // The web card reads the same catalog key.
+        assertTrue(source("src/web/src/components/RunNeverStartedCard.tsx").contains("t('projects.runnerNeverProjectConfig', { name: named })"))
+    }
+
+    /** A checkout the runner could not read is the transcript's auto-retry card's; one it read and refused is this card's. */
+    @Test fun aConfigurationTheRunnerCouldNotReadIsLeftToTheAutoRetryCard() {
+        listOf(runnerSays("cannot safely inspect the checkout's .agents configuration: ", "input/output error"),
+            runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "input/output error"),
+            // Words other reasons are read by, in the path.
+            runnerSays("cannot safely inspect %s: ", "/srv/offline/.agents/plugins", "input/output error")).forEach { error ->
+            assertNull(error, SessionRunStart.card(session(error = error)))
+        }
+        assertNotNull(SessionRunStart.card(session(error = runnerSays("Antigravity didn't start. ", "/srv/repo/.agents/hooks.json", "hooks", "the file"))))
+    }
+
+    /** A run whose engine spoke before the refusal did start, a queued row can carry the last run's, and an Antigravity that really
+     * failed to start was not refused: that is the engine-died card's (web parity). */
+    @Test fun onlyARunTheRefusalKeptFromStartingDrawsIt() {
+        val error = runnerSays("Antigravity didn't start. ", "/srv/repo/.agents/mcp_config.json", "MCP servers", "the file")
+        assertNull(SessionRunStart.card(JsonObject(session(error = error) + ("engineStartedAt" to JsonPrimitive("2026-12-18T10:00:00.000Z")))))
+        assertNull(SessionRunStart.card(session(status = "PENDING", error = error)))
+        val died = SessionRunStart.card(session(error = "failed to start Antigravity: exit status 1"))!!
+        assertEquals("The engine died before it could read your message", died.why)
+        assertEquals(listOf(SessionRunStart.Kind.START_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), died.actions.map { it.kind })
     }
 
     @Test fun theTwoEnginesThatAlreadyHaveACardKeepIt() {

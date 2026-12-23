@@ -13,6 +13,36 @@ import Foundation
 /// Pure and view-free, so it is tested on Linux.
 public enum ProjectGraph {
 
+    // MARK: - Scattered tasks
+
+    /// The graph without the tasks no dependency ties to anything — the web's `linkedProjectGraph`,
+    /// and what the project page draws. A parent and its subtasks stay or go together. A run is a
+    /// chain by construction, and a motif holds dependencies when its tasks sit in fewer components
+    /// than there are tasks, so those stay without an edge. `taskCount` leaves out what is dropped.
+    public static func linked(_ graph: ProjectDependencyGraph) -> ProjectDependencyGraph {
+        let byId = Dictionary(graph.marks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let parents = Set(graph.marks.compactMap(\.parentTaskId).filter { byId[$0] != nil })
+        func unit(_ mark: ProjectGraphMark) -> String {
+            guard !parents.contains(mark.id), let parent = mark.parentTaskId, byId[parent] != nil else { return mark.id }
+            return parent
+        }
+        var linked = Set<String>()
+        for edge in graph.edges {
+            guard let source = byId[edge.sourceMarkId], let target = byId[edge.targetMarkId] else { continue }
+            linked.insert(unit(source))
+            linked.insert(unit(target))
+        }
+        for mark in graph.marks {
+            let chained = mark.kind == .motif && (mark.instanceCount ?? mark.taskCount) < mark.taskCount
+            if mark.kind == .run || chained { linked.insert(unit(mark)) }
+        }
+        let dropped = graph.marks.filter { !linked.contains(unit($0)) }
+            .reduce(0) { $0 + ($1.kind == .task ? 1 : $1.taskCount) }
+        return ProjectDependencyGraph(marks: graph.marks.filter { linked.contains(unit($0)) }, edges: graph.edges,
+                                      taskCount: graph.taskCount - dropped, truncated: graph.truncated,
+                                      maxTasks: graph.maxTasks)
+    }
+
     // MARK: - Folding
 
     /// Fold each connected block of finished tasks into one mark — the web's `foldSettledMarks`.
@@ -309,7 +339,7 @@ public enum ProjectGraph {
             .joined(separator: " · ")
     }
 
-    /// Said in the Task graph section when the project has no tasks — the web's `<Empty>`.
+    /// Said in the Task graph section when no dependency ties the project's tasks — the web's `<Empty>`.
     public static var emptyNotice: String { emptyNotice(OrbitL10n(.en)) }
     public static func emptyNotice(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.projectGraphEmpty) }
 

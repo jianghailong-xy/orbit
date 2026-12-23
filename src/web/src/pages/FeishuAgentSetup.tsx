@@ -23,8 +23,6 @@ import { useLocale } from '../lib/locale';
 import { meQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 
-declare const __PUBLIC_ORIGIN__: string;
-
 const PLATFORM_NAMES: Readonly<Record<FeishuPlatform, string>> = { FEISHU: 'Feishu', LARK: 'Lark' };
 const hostOf = (platform: FeishuPlatform) => new URL(FEISHU_OPEN_PLATFORM_ORIGINS[platform]).host;
 
@@ -72,9 +70,9 @@ export function feishuSetupCodeOf(raw: string): string {
   return (inLink ? decodeURIComponent(inLink[1]) : text).toUpperCase();
 }
 
+/** The origin the prompts name: the one this page was opened at. */
 export function feishuOrigin(): string {
-  const baked = typeof __PUBLIC_ORIGIN__ === 'string' && __PUBLIC_ORIGIN__ ? __PUBLIC_ORIGIN__ : '';
-  return (baked || (typeof window !== 'undefined' ? window.location.origin : 'https://orbitd.io')).replace(/\/+$/, '');
+  return window.location.origin;
 }
 
 /**

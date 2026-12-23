@@ -652,7 +652,7 @@ export function MachineSettingsPage() {
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
   // Rename, Update runner now (where a check now can change something), Update engines and Refresh
-  // models (while it is online, as before), Rotate token, Delete.
+  // models (while it is online, as before), Rotate token, Delete (neither on Orbit Cloud).
   const kebab: MenuItem[] = [
     { key: 'rename', icon: <EditOutlined />, label: t('settings.machineSetupCreatedRename'), onSelect: openRename },
     ...(canUpdateNow
@@ -684,29 +684,34 @@ export function MachineSettingsPage() {
           },
         ]
       : []),
-    {
-      key: 'rotate',
-      icon: <KeyOutlined />,
-      label: t('projects.runnerTokenRotate'),
-      onSelect: () => rotation.confirmRotate(runner, actionsButton),
-    },
-    { type: 'separator', key: 'divider' },
-    {
-      key: 'delete',
-      icon: <DeleteOutlined />,
-      label: t('common.delete'),
-      danger: true,
-      onSelect: () =>
-        void confirm({
-          title: t('projects.machineDeleteTitle', { name: shownName }),
-          description: t('settings.runnerRemoveFooterApple'),
-          confirmText: t('common.delete'),
-          danger: true,
-          cancelText: t('common.cancel'),
-          onConfirm: () => deleteMut.mutateAsync(),
-          returnFocus: actionsButton,
-        }),
-    },
+    // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+    ...(isManaged
+      ? []
+      : ([
+          {
+            key: 'rotate',
+            icon: <KeyOutlined />,
+            label: t('projects.runnerTokenRotate'),
+            onSelect: () => rotation.confirmRotate(runner, actionsButton),
+          },
+          { type: 'separator', key: 'divider' },
+          {
+            key: 'delete',
+            icon: <DeleteOutlined />,
+            label: t('common.delete'),
+            danger: true,
+            onSelect: () =>
+              void confirm({
+                title: t('projects.machineDeleteTitle', { name: shownName }),
+                description: t('settings.runnerRemoveFooterApple'),
+                confirmText: t('common.delete'),
+                danger: true,
+                cancelText: t('common.cancel'),
+                onConfirm: () => deleteMut.mutateAsync(),
+                returnFocus: actionsButton,
+              }),
+          },
+        ] satisfies MenuItem[])),
   ];
 
   // The status pill: online and how many of its sessions are running, amber when something needs a
@@ -1147,19 +1152,21 @@ export function MachineSettingsPage() {
         {runner.runsAsRoot && <div className="rd-hint">{t('settings.runnerRootNoBypass')}</div>}
       </SettingsSection>
 
-      <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
-        <SettingsCard>
-          <SettingsRow
-            title={t('projects.machineDelete')}
-            description={t('settings.runnerRemoveFooterApple')}
-            control={
-              <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
-                {t('common.delete')}
-              </Button>
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {!isManaged && (
+        <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
+          <SettingsCard>
+            <SettingsRow
+              title={t('projects.machineDelete')}
+              description={t('settings.runnerRemoveFooterApple')}
+              control={
+                <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
+                  {t('common.delete')}
+                </Button>
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       <Dialog
         className="runner-dialog machine-max-dialog"

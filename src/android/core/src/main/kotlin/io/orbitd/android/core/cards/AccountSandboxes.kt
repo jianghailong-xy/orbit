@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import java.time.Instant
@@ -117,7 +118,31 @@ data class SandboxUsage(
     val months: List<SandboxMonthUsage> = emptyList(),
     val sandboxes: List<SandboxShare> = emptyList(),
     val days: List<SandboxDayUsage>? = null,
+    /** The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); empty from an older apiserver. */
+    val kinds: List<String> = emptyList(),
 )
+
+/** A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label), as catalog keys. */
+enum class SandboxOs(val titleKey: String, val useKey: String) {
+    LINUX(Settings.sandboxesOsLinuxName, Settings.sandboxesOsLinuxUse),
+    WINDOWS(Settings.sandboxesOsWindowsName, Settings.sandboxesOsWindowsUse),
+    ANDROID(Settings.sandboxesOsAndroidName, Settings.sandboxesOsAndroidUse);
+
+    /** Its name ("Linux", "Windows", "Android" — the system's own name in every language). */
+    fun title(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(titleKey)
+
+    /** What it is for ("Any container image"). */
+    fun use(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(useKey)
+
+    companion object {
+        /** A payload from before kinds is Linux; null for a kind this build does not know. */
+        fun of(kind: String?): SandboxOs? = if (kind == null) LINUX else entries.firstOrNull { it.name == kind }
+
+        /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`). */
+        internal fun label(kind: String?, detail: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+            listOfNotNull(of(kind)?.title(l10n), detail).joinToString(" · ")
+    }
+}
 
 /** Requested CPU/memory plus disk reading on a running/seeding sandbox row (web `SandboxResourceStrip`). */
 data class SandboxResourceStrip(
@@ -138,6 +163,7 @@ object AccountSandboxes {
 
     // MARK: - Copy
 
+    val SANDBOX_TYPES_HEADER: String get() = en.t(Settings.sandboxesTypesHeader)
     val TITLE: String get() = en.t(Settings.pageSandboxes)
     val PAGE_DESCRIPTION: String get() = en.t(Settings.sandboxesPageDescription)
     val ENABLE_TITLE: String get() = en.t(Settings.sandboxesEnableTitle)
@@ -249,33 +275,15 @@ object AccountSandboxes {
 
     fun purposeLine(row: AccountSandbox): String? = row.purpose?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun imageParts(row: AccountSandbox): Pair<String, String?> = imageParts(row.imageRef, row.imageDigest)
+    /** The image's short name: its last path component with its tag, without the registry or a digest it carries. */
+    fun imageName(imageRef: String): String =
+        imageRef.substringBefore('@').substringAfterLast('/').ifEmpty { imageRef }
 
-    fun imageParts(imageRef: String, imageDigest: String? = null): Pair<String, String?> {
-        val named = imageRef.substringBefore('@')
-        val pinned = imageRef.substringAfter('@', "").takeIf { imageRef.contains('@') }
-        val short = named.substringAfterLast('/')
-        val image = short.ifEmpty { imageRef }
-        val full = imageDigest ?: pinned
-        val digest = full?.removePrefix("sha256:")?.take(12)?.takeIf { it.isNotEmpty() }
-        return image to digest
-    }
+    /** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+    fun machineDetail(row: AccountSandbox): String? =
+        if (row.isEphemeral) row.profile?.takeIf { it.isNotEmpty() } else imageName(row.imageRef)
 
-    fun imageLine(row: AccountSandbox): String {
-        val (image, digest) = imageParts(row)
-        return digest?.let { "$image @$it" } ?: image
-    }
-
-    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
-    fun machineLabel(row: AccountSandbox): String? {
-        val name = when (row.kind) {
-            "WINDOWS" -> "Windows"
-            "ANDROID" -> "Android"
-            else -> return null
-        }
-        return row.profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
-    }
+    fun machineLabel(row: AccountSandbox, l10n: OrbitL10n = en): String = SandboxOs.label(row.kind, machineDetail(row), l10n)
 
     /** What Stop's question in Settings says it does (web `BillRow`). */
     fun stopDescription(row: AccountSandbox, l10n: OrbitL10n = en): String = when (row.kind) {
@@ -287,7 +295,7 @@ object AccountSandboxes {
     fun billName(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String {
         purposeLine(row)?.let { return it }
         val day = parseInstant(row.createdAt)?.let { formatShortDay(it, zone, l10n) }.orEmpty()
-        return l10n.t(Settings.sandboxesBillMade, mapOf("name" to (machineLabel(row) ?: imageParts(row).first), "date" to day))
+        return l10n.t(Settings.sandboxesBillMade, mapOf("name" to machineLabel(row, l10n), "date" to day))
     }
 
     fun diskLine(row: AccountSandbox, l10n: OrbitL10n = en): String {
@@ -572,7 +580,7 @@ object AccountSandboxes {
     }
 
     fun deleteQuestion(row: AccountSandbox, l10n: OrbitL10n = en): ConfirmQuestion {
-        val image = imageParts(row).first
+        val image = imageName(row.imageRef)
         val used = if (row.diskUsedBytes == null) {
             l10n.t(Settings.sandboxesDeleteDiskSize, mapOf("gb" to row.diskGiB))
         } else {
@@ -712,7 +720,8 @@ object AccountSandboxes {
         }.orEmpty()
         val sandboxes = (obj["sandboxes"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeShare).orEmpty()
         val days = decodeDays(obj["days"])
-        return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days)
+        return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days,
+            kinds = (obj["kinds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty())
     }
 
     // MARK: - Helpers & lookup tables

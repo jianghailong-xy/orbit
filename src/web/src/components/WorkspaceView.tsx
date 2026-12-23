@@ -6310,7 +6310,10 @@ export function WorkspaceView({
     ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
-  const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
+  // Not while a card is waiting on the owner: a turn held behind one (the hooks trust card) has not started for
+  // that reason, and the card says so itself, as the session's row already does.
+  const selectedHeldByCard = ((selectedStartingSession as { pendingApprovals?: number } | null)?.pendingApprovals ?? 0) > 0;
+  const selectedWaiting = selected && !selectedHeldByCard ? waitingNoticeFor(selectedStartingSession) : null;
   // A normal cold start is only a few seconds. Preserve its honest state everywhere else, but
   // keep this explanatory transcript notice out of the common fast path so sending a message does
   // not immediately make a large banner flash below it. Scoped per run (waitingNoticeScope), so
@@ -7059,7 +7062,9 @@ export function WorkspaceView({
   const answerableApprovalIds = new Set(
     approvals
       .filter((a) =>
-        a.subagentRunId
+        // A card of a session this one created is read there, whatever this one is doing; the server lists it only
+        // while it can be answered.
+        a.childSession ? true : a.subagentRunId
           ? (turnStillGenerating || subagentsStillRunning) && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))
           : readByLiveJob(a) ||
             (turnStillGenerating && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))),

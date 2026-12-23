@@ -10,9 +10,10 @@ import {
   accountDiskLine,
   ephemeralStopCopy,
   historyTime,
-  imageLine,
+  machineDetail,
   machineLabel,
   orderSandboxes,
+  osName,
   purposeLine,
   queuedCountLine,
   SANDBOX_REVEAL_EVENT,
@@ -21,6 +22,7 @@ import {
 } from '../lib/sandboxRows';
 import { useToast } from '../lib/toast';
 import { FoldedName, useRotation } from './BackgroundShellsTray';
+import { SandboxOsIcon } from './SandboxOsIcon';
 import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
 
@@ -165,14 +167,14 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * A sandbox as an item of the Background row's rule: named by its purpose, else its profile or image; running until it settles.
+ * A sandbox as an item of the Background row's rule: named by its purpose, else its system and its profile or image; running until it settles.
  * No stop time is kept, so a stopped one ends at its purge date (always 30 days after its last stop), a deleted one when
  * it was deleted, and a failed one, which has neither, when it was created.
  */
 function asBackgroundItem(row: SandboxView): BackgroundRowInput {
   return {
     shellId: row.id,
-    command: machineLabel(row) ?? imageLine(row).image,
+    command: machineLabel(row),
     description: purposeLine(row) ?? undefined,
     startedSeq: Date.parse(row.createdAt),
     status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
@@ -192,13 +194,14 @@ function SandboxRow({
   onStop: () => Promise<unknown>;
 }) {
   const { t, resolved } = useLocale();
-  const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
-  const machine = machineLabel(row);
-  const imageText = machine ?? (
+  const os = osName(row, t);
+  const detail = machineDetail(row);
+  const machine = (
     <>
-      {image}
-      {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
+      {os && <b className="sandbox-os-name">{os}</b>}
+      {os && detail && ' · '}
+      {detail && <span className="sandbox-image">{detail}</span>}
     </>
   );
   const time = timeLine(row, now, true, t, resolved);
@@ -211,12 +214,15 @@ function SandboxRow({
       data-sandbox-id={row.id}
     >
       <div className="bg-shell-head">
+        <span className="sandbox-row-os">
+          <SandboxOsIcon kind={row.kind} />
+        </span>
         {purpose ? (
           <span className="bg-shell-cmd sandbox-purpose" title={purpose}>
             {purpose}
           </span>
         ) : (
-          <span className="bg-shell-cmd sandbox-image">{imageText}</span>
+          <span className="bg-shell-cmd">{machine}</span>
         )}
         <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt, resolved) : undefined}>
           {stateLine(row, t)}{purgedAt && ` ${cardAgo(purgedAt, now, t)}`}
@@ -245,7 +251,7 @@ function SandboxRow({
         <div className="bg-shell-sub sandbox-facts">
           {purpose && (
             <>
-              <span className="sandbox-image">{imageText}</span>
+              {machine}
               {facts && ' · '}
             </>
           )}

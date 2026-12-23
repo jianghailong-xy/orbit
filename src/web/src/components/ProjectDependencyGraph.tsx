@@ -74,6 +74,7 @@ import {
   expandRunMarks,
   foldSettledMarks,
   layoutProjectDependencyGraph,
+  linkedProjectGraph,
   markHeight,
   markLiveState,
   markTaskCount,
@@ -1087,6 +1088,7 @@ export function ProjectDependencyGraph({
   preview = false,
   frontierAtTop = false,
   fullScreenOnly = false,
+  linkedOnly = false,
   onClose,
 }: {
   /** Where its marks' tasks open. With `data` and no project, every mark is words, not a link. */
@@ -1101,6 +1103,9 @@ export function ProjectDependencyGraph({
   /** Open a plan too big to fit with its frontier near the top rather than centred. */
   frontierAtTop?: boolean;
   fullScreenOnly?: boolean;
+  /** Leave out the tasks no dependency ties to anything (`linkedProjectGraph`): the project page's
+   *  graph. A plan being reviewed before it starts draws every task it would start. */
+  linkedOnly?: boolean;
   onClose?: () => void;
 }) {
   const { t } = useLocale();
@@ -1157,9 +1162,10 @@ export function ProjectDependencyGraph({
 
   const view = useMemo(() => {
     if (!graph.data) return null;
+    const drawn = linkedOnly ? linkedProjectGraph(graph.data) : graph.data;
     // Settle BEFORE opening runs: a run a reader just opened whose every step is done would
     // otherwise be handed straight to the settled fold and disappear again as they watched.
-    const settled = foldSettledMarks(graph.data, expandedRunIds);
+    const settled = foldSettledMarks(drawn, expandedRunIds);
     const opened = expandRunMarks(settled, expandedRunIds);
     const layout = layoutProjectDependencyGraph(opened, vertical ? 'TB' : 'LR');
     const elements = buildProjectFlowElements(layout, { expandedRunIds, onToggleRun });
@@ -1175,7 +1181,7 @@ export function ProjectDependencyGraph({
       // Also the one thing a folded canvas has to say or its own emptiness reads as an empty
       // project — that these marks stand for more tasks than they look like.
       summary: [
-        t('projects.projectGraphTasks', { count: graph.data.taskCount.toLocaleString() }),
+        t('projects.projectGraphTasks', { count: drawn.taskCount.toLocaleString() }),
         elements.tally.ready > 0 ? t('projects.projectGraphReady', { count: elements.tally.ready.toLocaleString() }) : null,
         elements.tally.done > 0 ? t('projects.projectCopyDone', { count: elements.tally.done.toLocaleString() }) : null,
         foldedTasks > 0 ? t('projects.projectGraphFolded') : null,
@@ -1183,7 +1189,7 @@ export function ProjectDependencyGraph({
         .filter((part): part is string => part !== null)
         .join(' · '),
     };
-  }, [expandedRunIds, graph.data, onToggleRun, t, vertical]);
+  }, [expandedRunIds, graph.data, linkedOnly, onToggleRun, t, vertical]);
 
   // Hover is a decoration over the same layout, so it must not re-run the layout.
   const elements = useMemo(

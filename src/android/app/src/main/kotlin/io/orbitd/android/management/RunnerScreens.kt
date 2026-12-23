@@ -441,7 +441,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        if (remove != null) Box {
+        if (remove != null && !pinned) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = l10n.t(Settings.moreForItem, mapOf("title" to name)) }) }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.remove(l10n = l10n), color = Ink.red) }, onClick = { menu = false; remove() })
@@ -695,15 +695,18 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRows(l10n.t(Settings.runnerAboutRunsAs) to RunnerPage.runsAsValue(runner, l10n = l10n), l10n.t(Settings.runnerAboutReposFolder) to runner.str("reposRoot"),
                     l10n.t(Settings.runnerAboutLastCheckIn) to RunnerPage.lastCheckIn(runner, now, l10n = l10n), l10n.t(Settings.runnerAboutRegistered) to RunnerPage.registered(runner, now, l10n = l10n))
             }
-            FormSection(footer = l10n.t(Settings.runnerRotateTokenFooter)) {
-                TextButton(onClick = { confirmingRotate = true }) { Text(l10n.t(Settings.runnerRotateToken)) }
-                rotatedToken?.let { token ->
-                    SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { copy(token) }) { Text(l10n.t(Settings.runnerCopy)) }
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+                FormSection(footer = l10n.t(Settings.runnerRotateTokenFooter)) {
+                    TextButton(onClick = { confirmingRotate = true }) { Text(l10n.t(Settings.runnerRotateToken)) }
+                    rotatedToken?.let { token ->
+                        SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { copy(token) }) { Text(l10n.t(Settings.runnerCopy)) }
+                    }
                 }
-            }
-            FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
-                TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
+                FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
+                    TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }

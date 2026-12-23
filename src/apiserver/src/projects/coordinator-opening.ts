@@ -120,6 +120,13 @@ function renderCoordinatorInstructions(
     + 'dependencies make provable when it is delivered: a clause that needs the output of a task it does not depend on '
     + 'cannot be proven by it, and a gap against that clause is not a gap its run can close. Cross-task parity (copy or '
     + 'behaviour matching across clients, say) belongs to a check task that depends on all of them.\n\n'
+    + 'Link every task you add to the plan it joins, above all one you add while the project is running: before you '
+    + 'create it, read task_list and ask two questions. Does it need the result of another task, one still running '
+    + 'included? Name that task in dependsOnTaskIds. Does a task that has not started need its result? Once it is '
+    + 'created, add that link with task_dependency_add (taskId: the task that waits, dependsOnTaskId: the new one); a '
+    + 'link does not pause a task already running. Link only a real need, never just to connect the graph: work that '
+    + 'waits for nothing and holds nothing up stays unlinked. A fix for an open item never depends on a task that item '
+    + 'is holding up, or neither can finish; fixesOpenItemId already ties it to the item.\n\n'
     + (modelRouting
       ? 'Give every task you create a modelHint (S/M/L/XL) and a one-sentence modelHintReason, and when you see a task '
         + 'in the project without one, add it with task_update. '

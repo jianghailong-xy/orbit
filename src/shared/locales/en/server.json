@@ -325,6 +325,7 @@
   "feishuOrbitCardAgentDelete": "Delete a workspace",
   "feishuOrbitCardRunnerDelete": "Delete a runner",
   "feishuOrbitCardBrowserClearLogins": "Clear saved logins",
+  "feishuOrbitCardAgyHooksTrust": "Trust hooks in a folder",
   "feishuOrbitCardDagChange": "Restructure dependencies",
   "feishuOrbitCardBlockerResolve": "Resolve a blocker",
   "feishuOrbitCardSkipMergeCheck": "Land without the merge check",

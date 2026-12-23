@@ -1,7 +1,8 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import type {
+  AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -203,6 +204,7 @@ import {
   type SeedMachine,
 } from '../workspaces/workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from '../workspaces/visible-workspace';
+import { SESSION_MACHINE_MOVE_V1 } from './session-machine-move';
 import { machineIdFor, multiMachineReads, PRIMARY_AUTO_MACHINE, reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
@@ -248,6 +250,7 @@ import {
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import type { AuthCredential } from '../common/current-user.decorator';
+import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
@@ -11848,7 +11851,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -11863,6 +11866,9 @@ export class SessionsService {
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
     const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
       this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    if (status === 'PENDING' && (!toolName || toolName === AGY_HOOKS_TRUST_TOOL_NAME)) {
+      cards.push(...await this.childTrustCards(ownerId, id, credential));
+    }
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
     const projects = await this.prisma.project.findMany({
@@ -11871,6 +11877,33 @@ export class SessionsService {
     });
     const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
     return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
+  }
+
+  /**
+   * The hooks trust cards still asked by the sessions this one created (agy-refusal-notice.ts): their owner may never
+   * open those, so they can be answered here, where `decideApproval` takes them to the session that asked.
+   */
+  private async childTrustCards(ownerId: string, parentSessionId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+    const asked = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', ...this.ofCreatedSession(ownerId, parentSessionId, credential) },
+      include: { session: { select: { id: true, title: true, ...TURN_STATE_SELECT, engineTurnActive: true, runningBgShells: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const cards: ApprovalInfo[] = [];
+    for (const { session, ...card } of asked) {
+      if ((await this.stillBeingAsked(session, [card])).length === 0) continue;
+      cards.push({ ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' } });
+    }
+    return cards;
+  }
+
+  /** The hooks trust cards of the sessions `parentSessionId` created, inside the workspaces a token is confined to. */
+  private ofCreatedSession(ownerId: string, parentSessionId: string, credential?: AuthCredential) {
+    const confinedTo = credential?.kind === 'PAT' ? credential.workspaceIds : [];
+    return {
+      toolName: AGY_HOOKS_TRUST_TOOL_NAME,
+      session: { ownerId, parentSessionId, ...(confinedTo.length > 0 ? { workspaceId: { in: confinedTo } } : {}) },
+    };
   }
 
   /**
@@ -11951,6 +11984,7 @@ export class SessionsService {
       where: { id, ownerId },
       select: {
         id: true, workspaceId: true, sessionKind: true, ownerId: true, engine: true, provider: true, providerBuiltin: true,
+        parentSessionId: true,
         scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
       },
     });
@@ -12006,6 +12040,41 @@ export class SessionsService {
       where: { id: approvalId, sessionId: id },
       select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
+    if (!answering) {
+      // Or the hooks trust card of a session this one created, listed here as well (childTrustCards): decided there.
+      const child = await this.prisma.approval.findFirst({
+        where: { id: approvalId, ...this.ofCreatedSession(ownerId, id, credential) },
+        select: { sessionId: true, status: true },
+      });
+      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential);
+      if (child) throw new ConflictException('That session is no longer waiting for this answer.');
+    }
+    // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
+    // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
+    // Bypass for this session" is a no that also changes the session's mode, and belongs to no other card.
+    const trustCard = answering?.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+      ? (answering.input as unknown as AgyHooksTrustCardInput)
+      : null;
+    if (dto.useBypass != null && typeof dto.useBypass !== 'boolean') {
+      throw new BadRequestException('useBypass must be a boolean');
+    }
+    const useBypass = dto.useBypass === true;
+    if (useBypass && (!trustCard || dto.behavior !== 'deny')) {
+      throw new BadRequestException('useBypass goes only with "deny" on a hooks trust card (orbit_agy_hooks_trust)');
+    }
+    // A root runner is never handed Bypass: the press would decline the card and leave the message held for nothing.
+    if (useBypass && trustCard?.bypassUnavailable) {
+      throw new BadRequestException(AGY_HOOKS_TRUST_COPY.bypassUnavailable);
+    }
+    if (trustCard && dto.behavior === 'allow') {
+      if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
+      if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
+    }
+    // Before the decision, so a mode change that is refused leaves the card asking. The reload this queues waits for
+    // the held turn to end, so the runner moves that turn to Bypass on the answer itself (antigravity_acp_trust.go).
+    if (useBypass && answering?.status === 'PENDING') {
+      await this.updateConfig(ownerId, id, { permissionMode: 'bypassPermissions' }, credential);
+    }
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
     const checkOnlyRules = dto.behavior === 'allow' && !!dto.rememberRules?.length && !!answering
@@ -12047,7 +12116,8 @@ export class SessionsService {
         ...(answering && holdsWorkspaceWriteValues(answering.toolName)
           ? { input: withoutEnvValues(answering.input) as Prisma.InputJsonValue }
           : {}),
-        message: english.message ?? null,
+        ...(trustCard && useBypass ? { input: { ...trustCard, useBypass: true } as unknown as Prisma.InputJsonValue } : {}),
+        message: english.message ?? (useBypass ? AGY_HOOKS_USE_BYPASS_MESSAGE : null),
         answers: english.answers ? (english.answers as Prisma.InputJsonValue) : Prisma.DbNull,
         // Literal scheduled grants are matched here on every request. Never send them back as
         // engine patterns: wildcard characters in the approved command must remain literal.
@@ -12063,6 +12133,10 @@ export class SessionsService {
         decidedAt: new Date(),
       },
     });
+      // The approval itself, written with the yes that landed and by no other (agy-hook-trust.ts).
+      if (trustCard && status === 'ALLOWED' && landed.count > 0) {
+        await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
+      }
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
@@ -12095,6 +12169,16 @@ export class SessionsService {
         payload: { id: approvalId, behavior: dto.behavior },
         ts: new Date().toISOString(),
       });
+      // And off the session that created this one, which shows its hooks trust card too. No `behavior`: that hints
+      // the session's runner, and the parent's has nothing waiting for this.
+      if (trustCard && session.parentSessionId) {
+        this.realtime.publish(session.parentSessionId, {
+          seq: 0,
+          type: RunEventType.APPROVAL_RESOLVED,
+          payload: { id: approvalId, status },
+          ts: new Date().toISOString(),
+        });
+      }
     }
     return this.toApprovalInfo(a);
   }
@@ -14424,9 +14508,11 @@ export class SessionsService {
 
   /**
    * `POST /sessions/:id/move` (docs/session-folders-move-design.md §5.4): file a session in a
-   * folder, or move it to another workspace.
+   * folder, or move it to another machine or workspace.
    *
-   * Within its own workspace (no `workspaceId`, or its own): files it in one of that workspace's
+   * A machineId in its own workspace carries the branch through switchMachine.
+   *
+   * Without a machine choice, a move within its own workspace files it in one of that workspace's
    * folders, or in none. Any session outside Trash may be filed, a running one included: a folder
    * is filing only, and nothing that runs a session reads it.
    *
@@ -14444,38 +14530,22 @@ export class SessionsService {
   async move(ownerId: string, id: string, dto: MoveSessionDto) {
     const folderId = dto.folderId ?? null;
     const workspaceId = dto.workspaceId ?? null;
-    if (workspaceId) await this.releaseForMove(ownerId, id, workspaceId, folderId);
+    if (dto.machineId) {
+      const current = await this.prisma.session.findFirst({ where: { id, ownerId }, select: { workspaceId: true } });
+      if (!current) throw new NotFoundException('session not found');
+      if (!workspaceId || workspaceId === current.workspaceId) {
+        if (!current.workspaceId) throw new ConflictException('The session has no workspace.');
+        return this.switchMachine(ownerId, id, current.workspaceId, dto);
+      }
+    }
+    if (workspaceId) await this.releaseForMove(ownerId, id, workspaceId, folderId, dto.machineId);
     const moved = await withTransactionRetry(this.prisma, async (tx) => {
-      const [workspace] = workspaceId
-        ? await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "workspace"
-             WHERE "id" = ${workspaceId}::uuid AND "owner_id" = ${ownerId}::uuid
-               AND "deleted_at" IS NULL AND "enabled" = TRUE
-               -- The owner's Drive-chat workspace takes no session moved into it (visible-workspace.ts).
-               AND "system_purpose" IS NULL
-               FOR SHARE`
-        : [];
-      const [folder] = folderId
-        ? await tx.$queryRaw<Array<{ ownerId: string; workspaceId: string }>>`
-            SELECT "owner_id" AS "ownerId", "workspace_id" AS "workspaceId"
-              FROM "session_folder"
-             WHERE "id" = ${folderId}::uuid
-               FOR KEY SHARE`
-        : [];
-      const [session] = await tx.$queryRaw<
-        Array<{ workspaceId: string | null; folderId: string | null; deletedAt: Date | null; sessionKind: string }>
-      >`
-        SELECT "workspace_id" AS "workspaceId", "folder_id" AS "folderId", "deleted_at" AS "deletedAt",
-               "kind" AS "sessionKind"
-          FROM "session"
-         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
-           FOR NO KEY UPDATE`;
-      if (!session) throw new NotFoundException('session not found');
-      assertEngineSessionRow(session);
+      const { workspace, folder, session } = await this.lockMoveRows(tx, ownerId, id, workspaceId, folderId);
       if (workspaceId && workspaceId !== session.workspaceId) {
-        const queuedFor = await this.moveToWorkspaceLocked(tx, ownerId, id, { workspaceId, held: !!workspace }, folder, folderId);
+        const queuedFor = await this.moveToWorkspaceLocked(tx, ownerId, id, { workspaceId, held: !!workspace, machineId: dto.machineId }, folder, folderId);
         return { from: session.workspaceId, workspaceId, changed: true, queuedFor };
       }
+      if (dto.machineId) throw new ConflictException('The session moved while you were choosing a machine.');
       if (session.deletedAt) {
         throw new ConflictException('this session is in Trash; restore it before moving it');
       }
@@ -14508,6 +14578,150 @@ export class SessionsService {
     return { id, workspaceId: moved.workspaceId, folderId };
   }
 
+  private async lockMoveRows(
+    tx: Prisma.TransactionClient, ownerId: string, id: string, workspaceId: string | null, folderId: string | null,
+  ) {
+    const [workspace] = workspaceId
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "workspace"
+           WHERE "id" = ${workspaceId}::uuid AND "owner_id" = ${ownerId}::uuid
+             AND "deleted_at" IS NULL AND "enabled" = TRUE
+             -- The owner's Drive-chat workspace takes no session moved into it (visible-workspace.ts).
+             AND "system_purpose" IS NULL
+             FOR SHARE`
+      : [];
+    const [folder] = folderId
+      ? await tx.$queryRaw<Array<{ ownerId: string; workspaceId: string }>>`
+          SELECT "owner_id" AS "ownerId", "workspace_id" AS "workspaceId"
+            FROM "session_folder"
+           WHERE "id" = ${folderId}::uuid
+             FOR KEY SHARE`
+      : [];
+    const [session] = await tx.$queryRaw<
+      Array<{ workspaceId: string | null; folderId: string | null; deletedAt: Date | null; sessionKind: string }>
+    >`
+      SELECT "workspace_id" AS "workspaceId", "folder_id" AS "folderId", "deleted_at" AS "deletedAt",
+             "kind" AS "sessionKind"
+        FROM "session"
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+         FOR NO KEY UPDATE`;
+    if (!session) throw new NotFoundException('session not found');
+    assertEngineSessionRow(session);
+    return { workspace, folder, session };
+  }
+
+  /** The attempt is committed with the end intent. Neither runner waits on an open transaction.
+   * A released source (including a retry) pushes through the heartbeat instead of ending again. */
+  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto) {
+    const operationId = randomUUID();
+    const expiresAt = new Date(Date.now() + SessionsService.moveReleaseWaitMs);
+    const attempt = await withTransactionRetry(this.prisma, async tx => {
+      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
+      const subject = await this.readMoveSubject(tx, ownerId, id);
+      if (!subject) throw new NotFoundException('session not found');
+      const { session } = subject;
+      assertEngineSessionRow(session);
+      const workspace = await tx.workspace.findFirst({
+        where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
+        select: { enabled: true, machines: SessionsService.MOVE_MACHINES },
+      });
+      if (!workspace || session.workspaceId !== workspaceId) throw new ConflictException('Workspace not found.');
+      const { machines, source, reason } = this.machineChoices(subject, workspace);
+      const target = machines.find(m => m.machineId === dto.machineId);
+      if (reason) throw new ConflictException(reason);
+      if (!source || !target) throw new ConflictException('Machine not found in this workspace.');
+      if (target.reason) throw new ConflictException(target.reason);
+      const folderId = dto.folderId === undefined ? session.folderId : dto.folderId;
+      if (folderId && !await tx.sessionFolder.findFirst({ where: { id: folderId, ownerId, workspaceId } })) {
+        throw new BadRequestException("folderId must be a folder of this session's workspace");
+      }
+      const held = isHeld(session);
+      await tx.sessionMachineMove.deleteMany({ where: { sessionId: id, expiresAt: { lte: new Date() } } });
+      const inserted = await tx.sessionMachineMove.createMany({
+        data: [{
+          sessionId: id, operationId, runnerId: source.runnerId, workDir: source.workDir,
+          branch: session.branch!, phase: held ? 'release' : 'push', expiresAt,
+        }],
+        skipDuplicates: true,
+      });
+      if (!inserted.count) throw new ConflictException('A machine switch is already in progress.');
+      // The locked half of endOpen, so takeover-leases can never see MOVED without the attempt.
+      const end = held ? await this.transitionEndLocked(tx, ownerId, id, SessionEndReason.MOVED) : null;
+      return { source, target, folderId, end, session };
+    }, loggedRetry(this.logger, 'sessions.switchMachine'));
+    const { source, target, folderId, end, session } = attempt;
+    const key = { sessionId: id, operationId };
+    try {
+      if (end?.changed) this.publishEndIntent(id, end);
+      else this.realtime.notifyRunnerWake(source.runnerId);
+      const waitFor = async (phase: 'pushed' | 'fetched') => {
+        while (!isStopping() && Date.now() < expiresAt.getTime()) {
+          const row = await this.prisma.sessionMachineMove.findFirst({ where: key });
+          if (!row) break;
+          if (row.error) throw new ConflictException(row.error);
+          if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha };
+          await new Promise(resolve => setTimeout(resolve, SessionsService.MOVE_RELEASE_POLL_MS));
+        }
+        throw new ConflictException(phase === 'pushed' ? MOVE_REFUSAL.RELEASE_TIMED_OUT
+          : `${target.runnerName} did not confirm the session branch in time.`);
+      };
+      const tip = await waitFor('pushed');
+      const released = await this.prisma.session.findUniqueOrThrow({ where: { id } });
+      if (!isReleased(released) || released.assignedRunnerId !== source.runnerId
+        || released.workspaceMachineId !== session.workspaceMachineId || released.workspaceId !== workspaceId
+        || released.branch !== session.branch || released.folderId !== session.folderId
+        || (end ? released.endReason !== SessionEndReason.MOVED : released.updatedAt.getTime() !== session.updatedAt.getTime())) {
+        throw new ConflictException(MOVE_REFUSAL.END);
+      }
+      await this.machineMoveLine(id, `Moving to ${target.runnerName}…`);
+      await this.prisma.sessionMachineMove.update({
+        where: key, data: { runnerId: target.runnerId, workDir: target.workDir, phase: 'fetch' },
+      });
+      this.realtime.notifyRunnerWake(target.runnerId);
+      await waitFor('fetched');
+      await withTransactionRetry(this.prisma, async tx => {
+        const { workspace, folder } = await this.lockMoveRows(tx, ownerId, id, workspaceId, folderId);
+        const consumed = await tx.sessionMachineMove.deleteMany({
+          where: { ...key, phase: 'fetched', expiresAt: { gt: new Date() } },
+        });
+        if (!consumed.count) throw new ConflictException('The machine switch expired. Try again.');
+        await this.moveToWorkspaceLocked(tx, ownerId, id, {
+          workspaceId, held: !!workspace, machineId: target.machineId,
+          sync: {
+            ...tip, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            runnerId: target.runnerId, workDir: target.workDir,
+          },
+        }, folder, folderId);
+      }, loggedRetry(this.logger, 'sessions.switchMachine'));
+    } catch (error) {
+      await this.prisma.sessionMachineMove.deleteMany({ where: key });
+      await this.machineMoveLine(id, `Couldn't move to ${target.runnerName}`);
+      throw error;
+    }
+    this.realtime.publishSessionUpdated(id);
+    await this.machineMoveLine(id, `Moved from ${runnerLabel(source.runner)} to ${target.runnerName}`);
+    return { id, workspaceId, folderId };
+  }
+
+  /** A live runner owns its event sequence. Append only after release, under the same lock as a restart. */
+  private async machineMoveLine(sessionId: string, notice: string) {
+    const event = await withTransactionRetry(this.prisma, async tx => {
+      const [released] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "session" WHERE id = ${sessionId}::uuid AND finished_at IS NOT NULL FOR UPDATE`;
+      if (!released) return;
+      const last = await tx.runEvent.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      const seq = (last?.seq ?? 0) + 1;
+      const payload = { notice };
+      const type = RunEventType.SYSTEM;
+      const { createdAt } = await tx.runEvent.create({ data: { sessionId, seq, type, payload } });
+      return { seq, type, payload, ts: createdAt.toISOString() };
+    }, loggedRetry(this.logger, 'sessions.machineMoveLine')).catch(error => {
+      // A notice must not change a committed switch into an apparent failure or hide a runner's refusal.
+      this.logger.warn(`Could not record the machine switch notice for ${sessionId}: ${error}`);
+    });
+    if (event) this.realtime.publish(sessionId, event);
+  }
+
   /** How long a move waits for the session's runner to let it go (releaseForMove). Below the 60 seconds an
    *  Apple client's request waits for an answer by default. Not readonly: a spec shortens it. */
   static moveReleaseWaitMs = 45_000;
@@ -14529,7 +14743,7 @@ export class SessionsService {
    * way, and the reaper finishes it if the runner never does). A runner still committing when the wait runs out is a
    * 409 saying so: the session stays where it was, released, and a second press moves it at once.
    */
-  private async releaseForMove(ownerId: string, id: string, workspaceId: string, folderId: string | null): Promise<void> {
+  private async releaseForMove(ownerId: string, id: string, workspaceId: string, folderId: string | null, machineId?: string): Promise<void> {
     const subject = await this.readMoveSubject(this.prisma, ownerId, id);
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
@@ -14540,7 +14754,8 @@ export class SessionsService {
     });
     // A workspace that is gone: the transaction says which way.
     if (!workspace) return;
-    const target = moveTargetOf(workspace);
+    const target = moveTargetOf(workspace, machineId);
+    if (machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     const refusal = moveTargetRefusal(
       { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
@@ -14606,7 +14821,9 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     ownerId: string,
     id: string,
-    to: { workspaceId: string; held: boolean },
+    to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
+      updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+    } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
   ): Promise<string | null> {
@@ -14631,17 +14848,27 @@ export class SessionsService {
       where: { id: to.workspaceId },
       select: { enabled: true, enableWorktree: true, machines: SessionsService.MOVE_MACHINES },
     });
-    const target = moveTargetOf(workspace);
+    const target = moveTargetOf(workspace, to.machineId);
+    if (to.machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
-    const refusal = moveTargetRefusal(
-      {
-        runtime,
-        assignedRunnerId: session.assignedRunnerId,
-        runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner',
-      },
-      target,
-    );
-    if (refusal) throw new ConflictException(refusal);
+    if (to.sync) {
+      const choices = this.machineChoices(subject, workspace);
+      const choice = choices.machines.find(m => m.machineId === to.machineId);
+      const refusal = choices.reason ?? choice?.reason;
+      if (refusal) throw new ConflictException(refusal);
+      if (!isReleased(session) || session.workspaceId !== to.workspaceId
+        || session.assignedRunnerId !== to.sync.sourceRunnerId || session.branch !== to.sync.branch
+        || session.updatedAt.getTime() !== to.sync.updatedAt.getTime()
+        || target.runnerId !== to.sync.runnerId || target.workDir !== to.sync.workDir) {
+        throw new ConflictException('The session or machine changed during the move. Try again.');
+      }
+    } else {
+      const refusal = moveTargetRefusal(
+        { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
+        target,
+      );
+      if (refusal) throw new ConflictException(refusal);
+    }
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
     await tx.session.update({
       where: { id },
@@ -14650,7 +14877,10 @@ export class SessionsService {
         folderId,
         assignedRunnerId: target.runnerId,
         workspaceMachineId: target.machineId,
-        branch: branchAfterMove(session, fromWorktree, workspace.enableWorktree),
+        branch: to.sync ? session.branch : branchAfterMove(session, fromWorktree, workspace.enableWorktree),
+        moveSyncRef: to.sync?.ref ?? null,
+        moveSyncSha: to.sync?.sha ?? null,
+        ...(to.sync ? { branchSha: to.sync.sha } : {}),
         // A folder below the old workspace's directory names nothing in the new one.
         workSubdir: null,
         baseSha: null,
@@ -14682,7 +14912,7 @@ export class SessionsService {
         ...(regionHeld ? { error: null } : {}),
       },
     });
-    if (session.coordinatorForProject) {
+    if (!to.sync && session.coordinatorForProject) {
       await this.moveCoordinationWith(tx, ownerId, session.coordinatorForProject.id, id, to.workspaceId);
     }
     // Queued still: the runner it is now assigned to is the one to wake.
@@ -14690,10 +14920,10 @@ export class SessionsService {
   }
 
   private static readonly MOVE_MACHINES = {
-    ...PRIMARY_AUTO_MACHINE,
-    take: 1,
+    orderBy: PRIMARY_AUTO_MACHINE.orderBy,
+    where: { deletedAt: null },
     select: {
-      id: true, runnerId: true, workDir: true,
+      id: true, runnerId: true, workDir: true, schedulingMode: true, workDirIsGit: true, workDirExists: true,
       runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
     },
   } as const;
@@ -14730,6 +14960,9 @@ export class SessionsService {
     engine: true,
     workspaceId: true,
     folderId: true,
+    sessionKind: true,
+    workspaceMachineId: true,
+    updatedAt: true,
     assignedRunnerId: true,
     branch: true,
     changedFiles: true,
@@ -14764,7 +14997,7 @@ export class SessionsService {
         defaultMergeTarget: true,
       },
     },
-    assignedRunner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true } },
+    assignedRunner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
   } satisfies Prisma.SessionSelect;
 
   /**
@@ -14805,6 +15038,41 @@ export class SessionsService {
       regionHeld,
     });
     return { session, runtime, verdict, regionHeld };
+  }
+
+  private machineChoices(
+    { session, runtime, verdict }: NonNullable<Awaited<ReturnType<SessionsService['readMoveSubject']>>>,
+    workspace: { enabled: boolean; machines: Prisma.WorkspaceMachineGetPayload<typeof SessionsService.MOVE_MACHINES>[] },
+  ) {
+    const runner = session.assignedRunner;
+    const runnerName = runner ? runnerLabel(runner) : 'its runner';
+    const source = workspace.machines.find(m => session.workspaceMachineId
+      ? m.id === session.workspaceMachineId && m.runnerId === session.assignedRunnerId
+      : m.runnerId === session.assignedRunnerId);
+    let reason = verdict.reason;
+    if (runtime === AgentProvider.CODEX) reason = `Codex keeps this conversation on ${runnerName}`;
+    else if (!runner || !runnerIsOnline(runner)) reason = moveNeedsRunnerOnline(runner);
+    else if (!reason) {
+      if (!runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) reason = `Update ${runnerName} to move sessions from here`;
+      else if (!source) reason = 'The session’s machine is no longer in this workspace.';
+      else if (!session.branch || source.workDirIsGit === false || source.workDirExists === false) {
+        reason = 'This session needs a Git branch and a shared remote to switch machines.';
+      } else if (isHeld(session) && (!verdict.needsEnd || session.cancelRequestedAt)) reason = MOVE_REFUSAL.STOP;
+    }
+    const machines = workspace.machines.map(m => {
+      const runnerOnline = runnerIsOnline(m.runner);
+      const current = source?.id === m.id;
+      const refusal = moveTargetRefusal(
+        { runtime, assignedRunnerId: session.assignedRunnerId, runnerName },
+        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner },
+        { online: runnerOnline, git: m.workDirIsGit !== false && m.workDirExists !== false },
+      );
+      return {
+        machineId: m.id, runnerId: m.runnerId, runnerName: runnerLabel(m.runner), runnerOnline,
+        workDir: m.workDir, current, available: !reason && !refusal, reason: reason ? null : refusal,
+      };
+    });
+    return { source, reason, machines };
   }
 
   /**
@@ -14859,7 +15127,11 @@ export class SessionsService {
     const others = workspaces.filter((w) => w.id !== session.workspaceId);
     const seeds = await lastProviderByWorkspace(this.prisma, others.map((w) => w.id));
     const changedFiles = changedFileCount(session.changedFiles);
+    const own = workspaces.find(w => w.id === session.workspaceId);
+    const choices = own && this.machineChoices(subject, own);
     return {
+      machineReason: choices?.reason ?? null,
+      machines: choices?.machines ?? [],
       workspaceId: session.workspaceId,
       folderId: session.folderId,
       folders: foldersOf(session.workspaceId),

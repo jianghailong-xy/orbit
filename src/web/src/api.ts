@@ -1154,7 +1154,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1223,6 +1223,8 @@ export const decideApproval = (
   rememberRules?: PermissionRule[],
   startAfterCreate?: boolean,
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session: a deny that also moves the session to Bypass. */
+  useBypass?: boolean,
 ) =>
   api<ApprovalInfo>(`/sessions/${sessionId}/approvals/${approvalId}/decision`, {
     method: 'POST',
@@ -1233,6 +1235,7 @@ export const decideApproval = (
       rememberRules,
       ...(startAfterCreate ? { startAfterCreate: true } : {}),
       ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      ...(useBypass ? { useBypass: true } : {}),
     },
   });
 
@@ -1419,6 +1422,13 @@ export const moveSession = (sessionId: string, body: { folderId: string | null; 
     method: 'POST',
     // An explicit null rather than an omitted key: "in no folder" is what the request asks for.
     body: { folderId: body.folderId, ...(body.workspaceId ? { workspaceId: body.workspaceId } : {}) },
+  });
+
+/** Switch machines within the session's workspace, keeping its folder. */
+export const moveSessionMachine = (sessionId: string, machineId: string) =>
+  api<{ id: string; workspaceId: string | null; folderId: string | null }>(`/sessions/${sessionId}/move`, {
+    method: 'POST',
+    body: { machineId },
   });
 
 /** What the Move dialog's Move to Another Workspace group and its confirmation need. */

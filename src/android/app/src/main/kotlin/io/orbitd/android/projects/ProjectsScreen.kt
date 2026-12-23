@@ -682,7 +682,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             ProjectPageRow.GRAPH -> state.graph?.let { graph ->
                 tracked.add("graph") {
                     SectionHead(l10n.t(Projects.projectTaskGraph), l10n.t(Projects.depGraphDirection))
-                    if (graph.objects("marks").isNotEmpty()) ProjectGraph(graph, openTask)
+                    val linked = remember(graph) { ProjectGraphLayout.linked(DependencyGraph.of(graph)) }
+                    if (linked.marks.isNotEmpty()) ProjectGraph(linked, openTask)
                     else Text(l10n.t(Projects.projectGraphEmpty), Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

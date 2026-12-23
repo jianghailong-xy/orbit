@@ -96,6 +96,7 @@ const ORBIT_CARD_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   orbit_agent_delete: 'server.feishuOrbitCardAgentDelete',
   orbit_runner_delete: 'server.feishuOrbitCardRunnerDelete',
   orbit_browser_clear_logins: 'server.feishuOrbitCardBrowserClearLogins',
+  orbit_agy_hooks_trust: 'server.feishuOrbitCardAgyHooksTrust',
   orbit_dag_change: 'server.feishuOrbitCardDagChange',
   orbit_blocker_resolve: 'server.feishuOrbitCardBlockerResolve',
   orbit_integration_skip_merge_check: 'server.feishuOrbitCardSkipMergeCheck',

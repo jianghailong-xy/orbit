@@ -316,7 +316,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         let web = try source(Self.graph)
         assertSays(web, "if (!view || !elements || elements.nodes.length === 0) {", in: Self.graph)
         assertSays(web, "return <Empty description={t('projects.projectGraphEmpty')} />;", in: Self.graph)
-        XCTAssertEqual(ProjectGraph.emptyNotice, "No tasks to draw yet")
+        XCTAssertEqual(ProjectGraph.emptyNotice, "No task dependencies to draw yet")
         let page = try source(Self.page)
         assertSays(page, "<ProjectPageBlock name=\"task-graph\"> <ProjectTasksGraph projectId={id} />",
                    in: Self.page)
@@ -334,7 +334,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
 
         // The shared Mac/iPhone view draws the section from that answer, not only when there are marks.
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
-        assertSays(view, "if let graph = store.graph, let section = ProjectGraph.section(graph) {",
+        assertSays(view, "if let graph = store.graph.map(ProjectGraph.linked), let section = ProjectGraph.section(graph) {",
                    in: "ProjectsView.swift")
         assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice(l10n))", in: "ProjectsView.swift")
         XCTAssertFalse(view.contains("if let graph = store.graph, !graph.marks.isEmpty {"),

@@ -36,6 +36,41 @@ public enum SessionSettingsPanel {
         public var environmentGroup: String { l10n.t(OrbitL10n.Sessions.consoleSettingsEnvironment) }
         public var environmentNote: String { l10n.t(OrbitL10n.Sessions.consoleSettingsEnvironmentNote) }
         public var workingDirectory: String { l10n.t(OrbitL10n.Sessions.listFormWorkDir) }
+
+        // MARK: Machine
+
+        public var machine: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachine) }
+        public var machineHint: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineWhere) }
+        public var onlyMachine: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineOnly) }
+        public var moving: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMoving) }
+        public var move: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMove) }
+        public var machinePickerFooter: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachinePickerFooter) }
+        public func movingTo(_ name: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMovingTo, ["name": .text(name)])
+        }
+        public func movedFrom(_ name: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMovedFrom, ["name": .text(name)])
+        }
+        public func moveTitle(_ destination: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMoveTitle, ["name": .text(destination)])
+        }
+        public func moveMessage(from source: String, to destination: String, branch: String?, claude: Bool) -> String {
+            var lines = [
+                branch.map {
+                    l10n.t(OrbitL10n.Sessions.consoleSettingsMoveDesc, [
+                        "branch": .text($0), "machine": .text(source), "name": .text(destination),
+                    ])
+                } ?? l10n.t(OrbitL10n.Sessions.consoleSettingsMoveDescNoBranch),
+            ]
+            if claude { lines.append(l10n.t(OrbitL10n.Sessions.consoleSettingsMoveSummarized)) }
+            lines.append(l10n.t(OrbitL10n.Sessions.consoleSettingsMoveCache))
+            return lines.joined(separator: "\n\n")
+        }
+        public func machineStatus(_ machine: SessionMoveMachine) -> String? {
+            guard let online = machine.runnerOnline else { return nil }
+            return (online ? l10n.t(OrbitL10n.Settings.runnerOnline) : l10n.t(OrbitL10n.Settings.runnerOffline))
+                + (machine.current ? " · " + l10n.t(OrbitL10n.Sessions.consoleSettingsMachineThisSession) : "")
+        }
         public var compactAt: String { l10n.t(OrbitL10n.Sessions.consoleSettingsCompactAt) }
         public var compactAtHint: String { l10n.t(OrbitL10n.Sessions.consoleSettingsCompactAtHint) }
         public var variables: String { l10n.t(OrbitL10n.Sessions.consoleSettingsVariables) }
@@ -50,7 +85,6 @@ public enum SessionSettingsPanel {
         public var muteNote: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMuteHint) }
         public var infoGroup: String { l10n.t(OrbitL10n.Sessions.consoleSettingsInfo) }
         public var engine: String { l10n.t(OrbitL10n.Sessions.listEngine) }
-        public var runner: String { l10n.t(OrbitL10n.Sessions.approvalWorkspaceRunner) }
         public var account: String { l10n.t(OrbitL10n.Common.account) }
         public var branch: String { l10n.t(OrbitL10n.Settings.machineSetupBranch) }
         public var created: String { l10n.t(OrbitL10n.Settings.accessTokensColCreated) }
@@ -135,7 +169,6 @@ public enum SessionSettingsPanel {
 
     public static var infoGroup: String { en.infoGroup }
     public static var engine: String { en.engine }
-    public static var runner: String { en.runner }
     public static var account: String { en.account }
     public static var branch: String { en.branch }
     public static var created: String { en.created }
@@ -225,6 +258,25 @@ public enum SessionSettingsPanel {
             ? l10n.t(OrbitL10n.Sessions.consoleSettingsInherit, ["value": .text(notifyLabel(inherited ? .on : .off, l10n: l10n))])
             : notifyLabel(value, l10n: l10n)
     }
+
+    // MARK: Machine
+
+    public static var machine: String { en.machine }
+    public static var machineHint: String { en.machineHint }
+    public static var onlyMachine: String { en.onlyMachine }
+    public static var moving: String { en.moving }
+    public static func movingTo(_ name: String) -> String { en.movingTo(name) }
+    public static func movedFrom(_ name: String) -> String { en.movedFrom(name) }
+    public static var move: String { en.move }
+    public static var machinePickerFooter: String { en.machinePickerFooter }
+
+    public static func moveTitle(_ destination: String) -> String { en.moveTitle(destination) }
+
+    public static func moveMessage(from source: String, to destination: String, branch: String?, claude: Bool) -> String {
+        en.moveMessage(from: source, to: destination, branch: branch, claude: claude)
+    }
+
+    public static func machineStatus(_ machine: SessionMoveMachine) -> String? { en.machineStatus(machine) }
 
     // MARK: working directory
 
@@ -403,6 +455,8 @@ public enum SessionSettingsPanel {
 
 /// What the Settings sheet reads and writes through: `APIClient` in the app, a fake in tests.
 public protocol SessionSettingsAPI: Sendable {
+    func sessionMoveTargets(_ id: String) async throws -> SessionMoveTargets
+    func moveSession(_ id: String, toMachine machineID: String) async throws
     func sessionSettingsDetail(_ id: String) async throws -> SessionSettingsDetail
     func patchSessionSettings(_ id: String, _ patch: SessionSettingsPatch) async throws -> SessionSettingsValues
     func restartSession(_ id: String) async throws -> SessionRestartResponse
@@ -421,6 +475,24 @@ extension APIClient: SessionSettingsAPI {}
 public final class SessionSettingsModel {
     public let sessionID: String
     @ObservationIgnored private let api: SessionSettingsAPI
+
+    public private(set) var moveTargets: SessionMoveTargets?
+    public private(set) var movingTo: String?
+    public private(set) var movedFrom: String?
+    public var moving: Bool { movingTo != nil }
+    public private(set) var moveError: String?
+    private var lastMovedMachine: SessionMoveMachine?
+
+    public var currentMachine: SessionMoveMachine? {
+        moveTargets?.machines.first(where: \.current) ?? lastMovedMachine
+    }
+
+    public var offersMachinePicker: Bool { (moveTargets?.machines.count ?? 0) > 1 }
+
+    public func canMove(to machine: SessionMoveMachine) -> Bool {
+        offersMachinePicker && !moving && moveTargets?.machineReason == nil
+            && moveTargets?.machines.contains { $0.id == machine.id && !$0.current && $0.available } == true
+    }
 
     public private(set) var detail: SessionSettingsDetail?
     public private(set) var settings: SessionSettingsValues?
@@ -451,6 +523,7 @@ public final class SessionSettingsModel {
     public func load() async {
         loading = true
         defer { loading = false }
+        async let targets = try? api.sessionMoveTargets(sessionID)
         do {
             let read = try await api.sessionSettingsDetail(sessionID)
             detail = read
@@ -459,7 +532,13 @@ public final class SessionSettingsModel {
         } catch {
             loadError = APIClient.failureReason(error)
         }
+        moveTargets = await targets
         if let read = try? await api.shareLink(.session, sessionID) { shareLink = read.link }
+    }
+
+    public func refreshMachineTargets() async {
+        guard !moving, let targets = try? await api.sessionMoveTargets(sessionID), !moving else { return }
+        moveTargets = targets
     }
 
     public var publicLinkOn: Bool { shareLink.map { $0.state == .active } ?? false }
@@ -482,6 +561,27 @@ public final class SessionSettingsModel {
     private static func unsupported(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleMoreSettingsUnsupported) }
 
     // MARK: writes — each one at once
+
+    public func move(to machine: SessionMoveMachine) async {
+        guard canMove(to: machine) else { return }
+        let source = currentMachine?.runnerName
+        movingTo = machine.runnerName
+        moveError = nil
+        defer { movingTo = nil }
+        do {
+            try await api.moveSession(sessionID, toMachine: machine.id)
+            movedFrom = source
+            lastMovedMachine = machine
+            moveTargets = try? await api.sessionMoveTargets(sessionID)
+            if let read = try? await api.sessionSettingsDetail(sessionID) { detail = read }
+        } catch {
+            moveError = APIClient.failureReason(error)
+            if case APIError.http(409, _) = error,
+               let targets = try? await api.sessionMoveTargets(sessionID) {
+                moveTargets = targets
+            }
+        }
+    }
 
     public func setNotifyTurnFinished(_ value: SessionNotifyOverride) async {
         await write(SessionSettingsPatch(notifyTurnFinished: value)) { $0.notifyTurnFinished = value }

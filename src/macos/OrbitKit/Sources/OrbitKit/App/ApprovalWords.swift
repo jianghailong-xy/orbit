@@ -168,6 +168,55 @@ public struct ApprovalWords: Sendable {
     }
     public func note(_ skip: SkipMergeCheckPreview) -> String { t(S.approvalSkipNote, ["branch": .text(skip.mainBranch)]) }
 
+    // MARK: Antigravity hooks trust (`AgyHooksTrustPreview`; web `HooksTrustCard`, Android `HooksTrustBody`/`HooksTrustActions`)
+
+    public var agyHooksTrustTitle: String { t(S.agyHooksTrustTitle) }
+    public var agyHooksTrustPinned: String { t(S.agyHooksTrustPinned) }
+    public var agyHooksTrustTrust: String { t(S.agyHooksTrustAction) }
+    public var agyHooksTrustOpenFile: String { t(S.agyHooksTrustOpenFile) }
+    public var agyHooksTrustHideFile: String { t(S.agyHooksTrustHideFile) }
+    public var agyHooksTrustUseBypass: String { t(S.agyHooksTrustUseBypass) }
+    public var agyHooksTrustUseBypassHint: String { t(S.agyHooksTrustUseBypassHint) }
+    public var agyHooksTrustBypassUnavailable: String { t(S.agyHooksTrustBypassUnavailable) }
+    public var agyHooksTrustFootnote: String { t(S.agyHooksTrustFootnote) }
+    public var agyHooksTrustWaiting: String { t(S.agyHooksTrustWaiting) }
+    public func agyHooksTrustLead(_ path: String) -> String { t(S.agyHooksTrustLead, ["path": .text(path)]) }
+    public func agyHooksTrustBefore(_ matcher: String) -> String {
+        t(S.agyHooksTrustBefore, ["matcher": .text(agyHookMatcherWords(matcher))])
+    }
+    public func agyHooksTrustTimeout(_ seconds: Int) -> String { t(S.agyHooksTrustTimeout, ["seconds": .number(seconds)]) }
+
+    /// "Before delegate and session_create calls · timeout 10s", or without timeout when omitted.
+    public func agyHooksTrustCaption(_ hook: AgyHooksTrustPreview.Hook) -> String {
+        let head = agyHooksTrustBefore(hook.matcher)
+        guard let timeout = hook.timeoutSeconds else { return head }
+        return "\(head) · \(agyHooksTrustTimeout(timeout))"
+    }
+
+    /// Plain description of a hook's tool-name matcher. Mirrors `agyHookMatcherWords` in
+    /// `src/shared/src/agyHookTrust.ts`.
+    public func agyHookMatcherWords(_ matcher: String) -> String {
+        let trimmed = matcher.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "*" || trimmed == ".*" { return t(S.agyHooksMatcherEvery) }
+        let names = trimmed.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let isSimpleName: (String) -> Bool = { name in
+            !name.isEmpty && name.allSatisfy {
+                ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" || $0 == "." || $0 == ":" || $0 == "-"
+            }
+        }
+        if names.allSatisfy(isSimpleName) {
+            let list = names.count == 1
+                ? names[0]
+                : t(S.agyHooksMatcherList, [
+                    "head": .text(names.dropLast().joined(separator: ", ")),
+                    "tail": .text(names[names.count - 1]),
+                ])
+            return t(S.agyHooksMatcherCalls, ["list": .text(list)])
+        }
+        return t(S.agyHooksMatcherMatching, ["matcher": .text(trimmed)])
+    }
+
     // MARK: a delete (`DeleteApprovalPreview`)
 
     public func heading(_ deleting: DeleteApprovalPreview) -> String {

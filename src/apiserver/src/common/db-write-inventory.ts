@@ -1340,12 +1340,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#decideApproval',
     shape: 'TX_RETRIED',
-    locks: "The approval row: one UPDATE by id and session predicated on status PENDING, so of two decisions only the first applies; then, only when that UPDATE took the row and the decision came from a Feishu card, one INSERT into activity (type feishu.approval.decided, credential_kind FEISHU), or, when it came from a terminal, one (type terminal.approval.decided, credential_kind TERMINAL); activity has no foreign key and no trigger. approval has no trigger.",
+    locks: "The approval row: one UPDATE by id and session predicated on status PENDING, so of two decisions only the first applies; then, only when that UPDATE took the row and the decision came from a Feishu card, one INSERT into activity (type feishu.approval.decided, credential_kind FEISHU), or, when it came from a terminal, one (type terminal.approval.decided, credential_kind TERMINAL); activity has no foreign key and no trigger. approval has no trigger. An allow of an Antigravity hooks trust card (orbit_agy_hooks_trust) that took the row then upserts one agy_hook_trust row by (owner_id, runner_id, path) (recordAgyHookTrust, migration 2315), its foreign key taking the runner row FOR KEY SHARE; agy_hook_trust has no trigger.",
     identity: "The approval, its session and the decision (behavior, message, answers, remember rules, the credential with a Feishu card's open_id and message_id or a terminal's machine name), all fixed before the closure.",
     isolation: '',
     attempts: 4,
-    replay: "A re-run decides against what committed: if a concurrent decision landed first, the UPDATE takes no row and no activity row is written. A decision whose event is handled again, or a click on a stale card, finds the row decided and writes nothing.",
-    effects: "None inside. After commit, the standing grant of an allow that carried remember rules (rememberForWorkspace) and the APPROVAL_RESOLVED publish, both only when the decision landed.",
+    replay: "A re-run decides against what committed: if a concurrent decision landed first, the UPDATE takes no row and no activity row is written. A decision whose event is handled again, or a click on a stale card, finds the row decided and writes nothing. The trust upsert follows the same UPDATE, so it is written once, with the decision that took the row, from the card's stored input.",
+    effects: "None inside. Before the transaction, a hooks trust card's Use Bypass changes the session's mode through updateConfig, which is idempotent. After commit, the standing grant of an allow that carried remember rules (rememberForWorkspace) and the APPROVAL_RESOLVED publish, both only when the decision landed.",
     answer: 'Typed 503 from the global boundary; the person, or the Feishu inbox, asks again, and the decision either landed or did not.',
   },
   // A session guest's invitation (docs/session-guests-design.md §7) and its one email (migration 0618, D7 = A).
@@ -2794,6 +2794,28 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary.',
   },
   {
+    at: 'sessions/sessions.service.ts#switchMachine',
+    shape: 'TX_RETRIED',
+    locks: 'Start under the session lock (30), then the single attempt and the usual transitionEndLocked writes. Finish under the workspace (15), folder (25), session (30) and attempt locks. Heartbeats take only the attempt.',
+    identity: 'One attempt per session, with a fresh operation id fixed before retry. A fetch confirmation belongs only to that attempt.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Recheck ownership and eligibility while locked. Rollback restores the attempt and the assignment together. Between transactions only the same operation can advance or remove its row.',
+    effects: 'After commit only, signal release or wake the runner, publish notices and announce the changed session.',
+    answer: 'Typed 503 from the global boundary. Expired attempts are replaced on retry.',
+  },
+  {
+    at: 'sessions/sessions.service.ts#machineMoveLine',
+    shape: 'TX_RETRIED',
+    locks: 'Lock one released session (30) before appending one run event at the next sequence.',
+    identity: 'The session and notice of one move step, fixed before retry.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Re-read the last sequence under the same lock. A rollback removes the append.',
+    effects: 'Publish the event after commit.',
+    answer: 'The session assignment stands independently of the notice.',
+  },
+  {
     at: 'sessions/sessions.service.ts#move',
     shape: 'TX_RETRIED',
     locks: "The workspace the move names FOR SHARE (rank 15) when it names one — only a live, enabled workspace of the caller's, as rebindCoordinator holds its landing, so it cannot be deleted or disabled under a move into it — then the target session_folder FOR KEY SHARE (rank 25) when the move names one, then the session FOR NO KEY UPDATE (rank 30), then the one UPDATE of that row (here, or in moveToWorkspaceLocked for a move to another workspace) — whose workspace and folder foreign-key checks find those locks already held, whose runner check takes only the FOR KEY SHARE every session write takes (LOCK_ORDER_COMPATIBLE), and which re-checks each key once (I3: the row is written once). The reverse of nothing: a folder delete takes the folder (25) and then, through ON DELETE SET NULL, its sessions (30); a rename takes only the folder; a workspace delete takes the workspace FOR UPDATE and then waits on nothing. A project's current coordinator also has its project row written last (rank 40, by the UPDATE in moveToWorkspaceLocked): every holder of a project row that reaches for a session took the session first (session_project_capacity_serialize), and rebindCoordinator reads that session without a lock.",
@@ -4177,6 +4199,18 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. A settled subject and its container\'s terminal status commit together or not at all; the next fact-driven compensation point re-runs the unit.',
     answer: 'Typed 503 from the global boundary; the edge that called it runs from the fact it had already committed, and the conditional write makes a second attempt a no-op.',
   },
+  // The line that tells a session its created session was stopped by .agents config (docs/antigravity-runtime-contract.md §3.7).
+  {
+    at: 'sessions/agy-refusal-notice.ts#tellParent',
+    shape: 'TX_RETRIED',
+    locks: "The creating session's row (rank 30) by SELECT … FOR UPDATE (writeSystemLine), alone: the created session is read before, unlocked, and its own transaction has committed. Then either one conversation_turn INSERT (the `notice` turn, seq max+1 read under that lock) or one run_event INSERT at max(seq)+1 read under the same lock (rank 60), then one UPDATE of the same session's listed_at.",
+    identity: 'The notice key — its kind with the created session and the file or card it is about — which is the notice turn’s client_turn_id and is looked up in the session’s stored system events under the lock, so a session refused again by the same file, or an event batch sent again, writes no second line.',
+    isolation: '',
+    attempts: 4,
+    replay: "The stored lines, the session's state, its runner's capability and max(seq) are read inside the closure under the session lock, so a re-run decides afresh.",
+    effects: 'None inside. After commit the event is published, or the runner hinted that a notice waits in the inbox, and the session row announced.',
+    answer: 'Logged and swallowed: the caller (an event batch, a filed card) has committed its own work, and the created session still says what stopped it.',
+  },
   // The main checkout relay (migration 0534, docs/main-checkout-git-contract.md §10): an outcome and its line.
   {
     at: 'workspaces/main-checkout.service.ts#act',
@@ -4676,7 +4710,10 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'sessions/sessions.service.ts#linkAttachments', under: 'sessions.createTurn, .resume' },
   { at: 'sessions/sessions.service.ts#queueMerge', under: "sessions.mergeToMain, .checkAfterRepairTurn, .mergeAfterOwnTurn — mergeToMain's queueing half: the session FOR UPDATE (rank 30), which checkAfterRepairTurn and mergeAfterOwnTurn already hold, plain reads of the session, its runner and the §7 gate's facts, then one UPDATE of that session row that queues the operation, carrying the caller's own column change in the same statement (I3) — or, for a session merging itself while its turn runs, one UPDATE of that row keeping the request for the turn's end and nothing queued — or, for the owner's Done (`confirm-landed`), no queued operation at all: confirmLanded's write instead" },
   { at: 'sessions/sessions.service.ts#confirmLanded', under: "sessions.mergeToMain through queueMerge — the owner's Done on an ALREADY_LANDED merge recovery (S3 of the merge-recovery repair loop), under the session FOR UPDATE (rank 30) that unit already holds and after every refusal it makes. One UPDATE of that session row (I3) recording it merged at the recovery's source and clearing the recovery, a plain read of its task's project, then one session_merge_receipt INSERT (rank 60, MATCHED_BY_CONTENT) whose foreign keys take user, task and project FOR KEY SHARE, and a read of that row back by (session, idempotency key). The key is derived from the session, source sha and target, so a re-run writes the same row: createMany with skipDuplicates, and a second Done of the same source answers with the first receipt. Nothing is sent to a runner" },
-  { at: 'sessions/sessions.service.ts#moveToWorkspaceLocked', under: "sessions.move — a move to another workspace, under the rank-15 workspace, rank-25 folder and rank-30 session locks that unit already holds: plain reads of the locked session and of what it is judged by, then the move's one UPDATE of that session row, and, for its project's current coordinator, moveCoordinationWith after it. It takes no lock of its own" },
+  { at: 'sessions/session-machine-move.ts#recordMovePush', under: 'runnerApi.finalize under the lease lock, or the heartbeat of an already released runner. One CAS by session, runner, phase, operation and expiry.' },
+  { at: 'sessions/session-machine-move.ts#sessionMoveHeartbeat', under: 'Runner heartbeat. Each result independently advances one matching, unexpired attempt by CAS. No other lock is held.' },
+  { at: 'sessions/sessions.service.ts#lockMoveRows', under: 'sessions.move and sessions.switchMachine take the workspace (15), folder (25) and session (30) in the same order before changing assignment.' },
+  { at: 'sessions/sessions.service.ts#moveToWorkspaceLocked', under: "sessions.move or sessions.switchMachine — a move to another workspace or machine, under the rank-15 workspace, rank-25 folder and rank-30 session locks that unit already holds: plain reads of the locked session and of what it is judged by, then the move's one UPDATE of that session row, and, for its project's current coordinator, moveCoordinationWith after it. It takes no lock of its own" },
   { at: 'sessions/sessions.service.ts#moveCoordinationWith', under: "sessions.move through moveToWorkspaceLocked — after the moved session row is written, under the locks that unit holds. One UPDATE of the project row the session coordinates, conditional on its pointer still naming that session: coordinator_workspace_id set to the workspace the session moved to. It takes that project row (rank 40, above the session at 30 it already holds) and nothing else, and project_coordinator_pointer_guard (0126) reads the pair as it now stands" },
   { at: 'sessions/sessions.service.ts#assertLinkableAttachments', under: "sessions.createTurn, .interrupt, .resume — after the receipt lookup and under the Session lock those units already hold. One INSERT ... SELECT, and only when the request names a file an earlier turn of the session carries: the copy of it that the new turn is linked to. The copy's id is derived from the request's clientTurnId, so a unit re-run after a conflict writes the same row it rolled back, and a replay of a committed request is answered from the receipt before reaching here" },
   { at: 'sessions/sessions.service.ts#taskWorkRefusalFor', under: 'sessions.resume, queue.buildSession' },
@@ -4942,7 +4979,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // `session_request` has none to the asker.
   { at: 'sessions/session-message.ts#chargeSessionMessage', under: "sessions.createTurn and sessions.resume (its revive) through participateSendTransaction, and sessions.interrupt through participateFollowUpTransaction, for the three session-to-session doors (runnerSessions.sendMessage, runnerSessions.interruptSession, projects.sendToCoordinator) — under the rank-30 Session lock of the RECIPIENT those transactions already hold, before the turn row is written. A DELETE of this pair's session_message_charge rows whose 5-minute window is over, a count of the rest, and one INSERT when the message is admitted (rank 60, its one foreign key that same session row), so it takes no lock outside the one its caller holds; a replay of a committed clientTurnId never reaches it, and a refusal after it rolls it back with the turn" },
   // Test-only, and reachable only from the harness's own transaction.
-  { at: 'workspaces/main-checkout.service.ts#writeLine', under: 'workspaces/main-checkout.service.ts#finish, #finishNew, #actionResult and #act — the initiating session row FOR UPDATE, then its notice turn or its run_event at max(seq)+1, after the request row its caller already wrote' },
+  { at: 'sessions/session-system-line.ts#writeSystemLine', under: "workspaces/main-checkout.service.ts#finish, #finishNew, #actionResult and #act (through writeLine, after the request row its caller already wrote) and sessions/agy-refusal-notice.ts#tellParent — the named session's row FOR UPDATE, then its notice turn or its run_event at max(seq)+1" },
   { at: 'drive/drive-chat-change-record.ts#groupFor', under: "drive.createFolder, drive.createFile, drive.rename, drive.moveToTrash, drive.commit (finishCommit) and drive.setMtime, last of every row they lock: for the owner's Apply the group it names FOR UPDATE, else collectingGroup for the Drive-chat turn of the writer" },
   { at: 'drive/drive-chat-change-record.ts#collectingGroup', under: "groupFor, inside a drive.service.ts unit: the turn's collecting drive_chat_change_group INSERTed ON CONFLICT (drive_chat_change_group_collecting_key) DO NOTHING, its foreign keys taking the user and the session FOR KEY SHARE, then FOR UPDATE; a concurrent write of the same turn waits here for the first to commit" },
   { at: 'drive/drive-chat-change-record.ts#insertChange', under: 'recordDriveChatChange and followDriveChatChange, under the group row FOR UPDATE that groupFor holds: one drive_chat_change INSERT, its foreign keys taking that group and the user FOR KEY SHARE' },
@@ -4967,6 +5004,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'drive/drive.service.ts#deleteTrashLeaves', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH leaf entries in scope, folders first. Recheck for children on a fresh snapshot, then delete the leaves, cascading their versions, chunk rows, commit answers, stagings and share links. Read affected entry and version group ids from the deletion snapshot and call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteTrashVersions', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH replaced versions in scope and delete them, cascading their chunk rows and share links, then call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteEmptyGroups', under: 'drive.restoreVersion, drive.restoreGroup, drive.restoreItem, drive.deleteGroup, drive.deleteVersion, deleteTrashLeaves and deleteTrashVersions: a drive_trash_group DELETE of the named groups nothing is in, and an UPDATE of the counts of the rest' },
+  { at: 'sessions/agy-hook-trust.ts#recordAgyHookTrust', under: "sessions/sessions.service.ts#decideApproval, after its UPDATE took a PENDING orbit_agy_hooks_trust card to ALLOWED: one agy_hook_trust upsert by (owner_id, runner_id, path) carrying the card's SHA-256 and pinned programs (migration 2315), its foreign key taking the runner row FOR KEY SHARE; no trigger" },
 ];
 
 /** The recurring shapes an autocommit write takes. */

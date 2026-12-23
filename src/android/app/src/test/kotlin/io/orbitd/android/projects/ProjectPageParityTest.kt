@@ -194,14 +194,14 @@ class ProjectPageParityTest {
         assertSays(graph, "if (!view || !elements || elements.nodes.length === 0) { return <Empty description={t('projects.projectGraphEmpty')} />; }",
             "ProjectDependencyGraph.tsx")
         assertKey(graph, "ProjectDependencyGraph.tsx", "projects.projectGraphEmpty")
-        assertEquals("No tasks to draw yet", ProjectGraphLayout.empty)
+        assertEquals("No task dependencies to draw yet", ProjectGraphLayout.empty)
         // Drawn for every project, with no condition on its tasks.
         assertSays(source("src/web/src/pages/ProjectsPage.tsx"),
             "<ProjectPageBlock name=\"task-graph\"> <ProjectTasksGraph projectId={id} /> </ProjectPageBlock>", "ProjectsPage.tsx")
         val tasksGraph = source("src/web/src/components/ProjectTasksGraph.tsx")
         assertSays(tasksGraph, "{t('projects.projectTaskGraph')} </h4>", "ProjectTasksGraph.tsx")
         assertKey(tasksGraph, "ProjectTasksGraph.tsx", "projects.projectTaskGraph")
-        assertChinese("No tasks to draw yet", zh.t(Projects.projectGraphEmpty), Projects.projectGraphEmpty)
+        assertChinese("No task dependencies to draw yet", zh.t(Projects.projectGraphEmpty), Projects.projectGraphEmpty)
     }
 
     // MARK: - Goal, Status line, Coordinator row, Open items, Details, Header ⋯ menu

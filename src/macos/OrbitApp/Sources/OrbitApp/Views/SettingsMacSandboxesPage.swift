@@ -52,6 +52,14 @@ struct SettingsMacSandboxesPage: View {
 
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 16) {
+                // The types of sandbox this server runs (docs/mocks/sandbox-os-label); nothing from an apiserver that does not say.
+                let types = SandboxTypeTiles.types(usage)
+                if !types.isEmpty {
+                    SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesTypesHeader)) {
+                        SandboxTypeTiles(types: types, card: OrbitTokens.Palette.bgBase, border: OrbitTokens.Palette.border)
+                    }
+                }
+
                 enableCard(enabled: enabled)
 
                 if let store, !hasLoaded, store.activeLoadState.lastLoadFailed, let error = store.activeErrorText {
@@ -275,11 +283,25 @@ struct SettingsMacSandboxesPage: View {
         hoveredDay = nil
     }
 
+    private func osMark(_ row: AccountSandbox) -> some View {
+        SandboxOSMark(kind: row.kind, card: OrbitTokens.Palette.bgBase) {
+            MacSandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
+        }
+        .foregroundStyle(row.deleted ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+        .padding(.top, 2)
+    }
+
+    /// What it runs, before what it is doing. Empty on a row with no purpose: the machine heads that one already.
+    private func machineLead(_ row: AccountSandbox) -> Text {
+        guard AccountSandboxes.purposeLine(row) != nil else { return Text(verbatim: "") }
+        return sandboxMachineLead(kind: row.kind, detail: AccountSandboxes.machineDetail(row),
+                                  strong: row.deleted ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1, l10n: l10n)
+    }
+
     // MARK: - Running and pending row
 
     private func billRow(_ item: AccountSandboxes.ActiveRow, largest: Double, first: Bool) -> some View {
         let row = item.row
-        let android = AccountSandboxes.machineLabel(row)
         let live = row.state == "RUNNING"
         let metered = AccountSandboxes.meteredStates.contains(row.state)
         let stateText: String = {
@@ -296,15 +318,14 @@ struct SettingsMacSandboxesPage: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                MacSandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
-                    .padding(.top, 6)
+                osMark(row)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AccountSandboxes.billName(row, l10n: l10n))
                         .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
-                    billFactsLine(androidPrefix: (android != nil && AccountSandboxes.purposeLine(row) != nil) ? android : nil,
+                    billFactsLine(machine: machineLead(row),
                                   stateText: stateText,
                                   sessionID: row.runsForSessionId,
                                   sessionTitle: row.runsForSessionTitle)
@@ -332,7 +353,7 @@ struct SettingsMacSandboxesPage: View {
 
             if metered {
                 resourceMetersStrip(for: row)
-                    .padding(.leading, 20)
+                    .padding(.leading, 46)
                     .padding(.top, 10)
             }
         }
@@ -344,18 +365,17 @@ struct SettingsMacSandboxesPage: View {
     }
 
     @ViewBuilder
-    private func billFactsLine(androidPrefix: String?, stateText: String,
+    private func billFactsLine(machine: Text, stateText: String,
                                sessionID: String?, sessionTitle: String?) -> some View {
-        let lead = [androidPrefix, stateText].compactMap { $0 }.joined(separator: " · ")
         if sessionID == nil {
-            Text("\(lead) · \(l10n.t(OrbitL10n.Settings.sandboxesForOwnTerminal))")
+            (machine + Text("\(stateText) · \(l10n.t(OrbitL10n.Settings.sandboxesForOwnTerminal))"))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .lineLimit(1)
         } else if let sessionID, let title = sessionTitle {
             let label = title.isEmpty ? l10n.t(OrbitL10n.Settings.sandboxesUntitledConversation) : title
             HStack(spacing: 0) {
-                Text("\(lead) · \(l10n.t(OrbitL10n.Settings.sandboxesForPrefix))")
+                (machine + Text("\(stateText) · \(l10n.t(OrbitL10n.Settings.sandboxesForPrefix))"))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .lineLimit(1)
@@ -370,7 +390,7 @@ struct SettingsMacSandboxesPage: View {
                 .buttonStyle(.plain)
             }
         } else {
-            Text(lead)
+            (machine + Text(stateText))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .lineLimit(1)
@@ -508,19 +528,10 @@ struct SettingsMacSandboxesPage: View {
     }
 
     private func historyRow(_ row: AccountSandbox, totalOf: [String: Double], hasUsage: Bool) -> some View {
-        let android = AccountSandboxes.machineLabel(row)
-        let purpose = AccountSandboxes.purposeLine(row)
-        let parts = AccountSandboxes.imageParts(row)
         let gone = row.deleted
         let isFailed = row.state == "FAILED"
         let isQueued = row.state == "QUEUED"
-        let headline = purpose ?? android ?? parts.image
-        let suffix: String = {
-            if let android {
-                return purpose != nil ? " · \(android)" : ""
-            }
-            return " · \(AccountSandboxes.imageLine(row))"
-        }()
+        let headline = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.machineLabel(row, l10n: l10n)
         // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
         // docs/mocks/sandbox-run-start-native/history-rows.png).
         let factsText: String = {
@@ -533,8 +544,7 @@ struct SettingsMacSandboxesPage: View {
         let coreHours: Double? = row.coreHours ?? (hasUsage ? (totalOf[row.id] ?? 0) : nil)
 
         return HStack(alignment: .top, spacing: 12) {
-            MacSandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
-                .padding(.top, 6)
+            osMark(row)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(headline)
@@ -542,12 +552,13 @@ struct SettingsMacSandboxesPage: View {
                     .foregroundStyle(gone ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
                     .lineLimit(1)
                 if isFailed {
-                    (Text(AccountSandboxes.failureLine(row, l10n: l10n)).foregroundStyle(OrbitTokens.Palette.errorSolid)
-                     + Text(suffix).foregroundStyle(OrbitTokens.Palette.text2))
+                    (machineLead(row)
+                     + Text(AccountSandboxes.failureLine(row, l10n: l10n)).foregroundStyle(OrbitTokens.Palette.errorSolid))
                         .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
                         .lineLimit(1)
                 } else {
-                    Text(factsText + suffix)
+                    (machineLead(row) + Text(factsText))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .lineLimit(1)

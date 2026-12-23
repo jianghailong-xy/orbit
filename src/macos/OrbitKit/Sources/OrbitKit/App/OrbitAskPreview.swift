@@ -802,3 +802,131 @@ public extension Approvals {
                                     fields: fields, models: models)
     }
 }
+
+/// An Antigravity `.agents/hooks.json` trust card (`orbit_agy_hooks_trust`): the hooks the file
+/// runs before the session's tool calls, the programs pinned by sha256, and the raw file content.
+/// Mirrors `src/shared/src/agyHookTrust.ts`.
+public struct AgyHooksTrustPreview: Equatable, Sendable {
+    public struct Hook: Equatable, Sendable, Identifiable {
+        public let id: Int
+        public let group: String
+        public let matcher: String
+        public let command: String
+        public let timeoutSeconds: Int?
+
+        public init(id: Int, group: String, matcher: String, command: String, timeoutSeconds: Int? = nil) {
+            self.id = id
+            self.group = group
+            self.matcher = matcher
+            self.command = command
+            self.timeoutSeconds = timeoutSeconds
+        }
+
+        /// "Before delegate and session_create calls · timeout 10s", or without timeout when omitted.
+        public var caption: String {
+            let head = Approvals.agyHooksTrustBefore(matcher)
+            guard let timeoutSeconds else { return head }
+            return "\(head) · \(Approvals.agyHooksTrustTimeout(timeoutSeconds))"
+        }
+    }
+
+    public struct Executable: Equatable, Sendable, Identifiable {
+        public let id: Int
+        public let path: String
+        public let sha256: String
+
+        public init(id: Int, path: String, sha256: String) {
+            self.id = id
+            self.path = path
+            self.sha256 = sha256
+        }
+
+        public var shortSha: String { Approvals.shortSha256(sha256) }
+    }
+
+    public let path: String
+    public let sha256: String
+    public let content: String
+    public let hooks: [Hook]
+    public let executables: [Executable]
+    public let runnerId: String?
+    public let runnerName: String?
+    public let bypassUnavailable: Bool
+
+    public var shortSha: String { Approvals.shortSha256(sha256) }
+    public var lead: String { Approvals.agyHooksTrustLead(path) }
+    public var fileCaption: String { "\(path) · sha256 \(shortSha)" }
+}
+
+public extension Approvals {
+    /// Copy and helpers for the Antigravity hooks-trust card (`src/shared/src/agyHookTrust.ts`,
+    /// pinned by `AgyHooksTrustCardCopyParityTests`). English from the shared catalog; a drawn card
+    /// reads `ApprovalWords` instead.
+    static let agyHooksTrustToolName = "orbit_agy_hooks_trust"
+    private static var agyHooksTrustWords: ApprovalWords { ApprovalWords(OrbitL10n(.en)) }
+    static var agyHooksTrustTitle: String { agyHooksTrustWords.agyHooksTrustTitle }
+    static func agyHooksTrustLead(_ path: String) -> String { agyHooksTrustWords.agyHooksTrustLead(path) }
+    static func agyHooksTrustBefore(_ matcher: String) -> String { agyHooksTrustWords.agyHooksTrustBefore(matcher) }
+    static func agyHooksTrustTimeout(_ seconds: Int) -> String { agyHooksTrustWords.agyHooksTrustTimeout(seconds) }
+    static var agyHooksTrustPinned: String { agyHooksTrustWords.agyHooksTrustPinned }
+    static var agyHooksTrustTrust: String { agyHooksTrustWords.agyHooksTrustTrust }
+    static var agyHooksTrustOpenFile: String { agyHooksTrustWords.agyHooksTrustOpenFile }
+    static var agyHooksTrustHideFile: String { agyHooksTrustWords.agyHooksTrustHideFile }
+    static var agyHooksTrustUseBypass: String { agyHooksTrustWords.agyHooksTrustUseBypass }
+    static var agyHooksTrustUseBypassHint: String { agyHooksTrustWords.agyHooksTrustUseBypassHint }
+    static var agyHooksTrustBypassUnavailable: String { agyHooksTrustWords.agyHooksTrustBypassUnavailable }
+    static var agyHooksTrustFootnote: String { agyHooksTrustWords.agyHooksTrustFootnote }
+    static var agyHooksTrustWaiting: String { agyHooksTrustWords.agyHooksTrustWaiting }
+
+    /// What "Use Bypass for this session" sends: deny trust and carry `useBypass: true`.
+    static let agyHooksTrustUseBypassRequest = ApprovalDecisionRequest(behavior: .deny, useBypass: true)
+
+    /// First 4 and last 4 characters separated by an ellipsis when longer than 12 characters.
+    static func shortSha256(_ sha256: String) -> String {
+        sha256.count > 12 ? "\(sha256.prefix(4))…\(sha256.suffix(4))" : sha256
+    }
+
+    /// Plain-English description of a hook's tool-name matcher. Mirrors `agyHookMatcherWords` in
+    /// `src/shared/src/agyHookTrust.ts`.
+    static func agyHookMatcherWords(_ matcher: String) -> String {
+        agyHooksTrustWords.agyHookMatcherWords(matcher)
+    }
+
+    /// The hooks-trust facts carried on an `orbit_agy_hooks_trust` approval, or nil for any other tool.
+    static func agyHooksTrustPreview(toolName: String, from input: JSONValue) -> AgyHooksTrustPreview? {
+        guard isAgyHooksTrust(toolName: toolName) else { return nil }
+        func text(_ value: JSONValue?) -> String? {
+            guard let string = value?.stringValue, !string.isEmpty else { return nil }
+            return string
+        }
+        var hooks: [AgyHooksTrustPreview.Hook] = []
+        if case .array(let raw)? = input["hooks"] {
+            hooks = raw.enumerated().map { index, row in
+                AgyHooksTrustPreview.Hook(
+                    id: index,
+                    group: row["group"]?.stringValue ?? "",
+                    matcher: row["matcher"]?.stringValue ?? "",
+                    command: row["command"]?.stringValue ?? "",
+                    timeoutSeconds: row["timeoutSeconds"]?.intValue)
+            }
+        }
+        var executables: [AgyHooksTrustPreview.Executable] = []
+        if case .array(let raw)? = input["executables"] {
+            executables = raw.enumerated().map { index, row in
+                AgyHooksTrustPreview.Executable(
+                    id: index,
+                    path: row["path"]?.stringValue ?? "",
+                    sha256: row["sha256"]?.stringValue ?? "")
+            }
+        }
+        return AgyHooksTrustPreview(
+            path: input["path"]?.stringValue ?? "",
+            sha256: input["sha256"]?.stringValue ?? "",
+            content: input["content"]?.stringValue ?? "",
+            hooks: hooks,
+            executables: executables,
+            runnerId: text(input["runnerId"]),
+            runnerName: text(input["runnerName"]),
+            bypassUnavailable: input["bypassUnavailable"]?.boolValue == true)
+    }
+}

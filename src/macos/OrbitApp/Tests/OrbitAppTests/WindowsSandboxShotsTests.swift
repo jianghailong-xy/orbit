@@ -96,7 +96,9 @@ final class WindowsSandboxShotsTests: XCTestCase {
         app.selectedSection = .settings
         let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
         store.seedForTests(active: scene.active.items, total: scene.all.items.count, history: scene.all.items,
-                           usage: scene.usage)
+                           usage: SandboxUsage(asOf: scene.usage.asOf, months: scene.usage.months,
+                                               sandboxes: scene.usage.sandboxes, days: scene.usage.days,
+                                               kinds: ["LINUX", "WINDOWS", "ANDROID"]))
         app.installSandboxesForTests(store)
         return app
     }

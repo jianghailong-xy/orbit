@@ -171,12 +171,52 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let months: [SandboxMonthUsage]
     public let sandboxes: [SandboxShare]
     public let days: [SandboxDayUsage]?
+    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); nil from an older apiserver.
+    public let kinds: [String]?
 
-    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil) {
+    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
+                kinds: [String]? = nil) {
         self.asOf = asOf
         self.months = months
         self.sandboxes = sandboxes
         self.days = days
+        self.kinds = kinds
+    }
+}
+
+/// A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label).
+public enum SandboxOS: String, CaseIterable, Sendable {
+    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID"
+
+    /// A payload from before kinds is Linux; nil for a kind this build does not know.
+    public init?(kind: String?) {
+        self.init(rawValue: kind ?? "LINUX")
+    }
+
+    /// Its name's catalog key ("Linux", "Windows", "Android" — the system's own name in every language).
+    public var titleKey: String {
+        switch self {
+        case .linux: return OrbitL10n.Settings.sandboxesOsLinuxName
+        case .windows: return OrbitL10n.Settings.sandboxesOsWindowsName
+        case .android: return OrbitL10n.Settings.sandboxesOsAndroidName
+        }
+    }
+
+    /// What it is for's catalog key ("Any container image").
+    public var useKey: String {
+        switch self {
+        case .linux: return OrbitL10n.Settings.sandboxesOsLinuxUse
+        case .windows: return OrbitL10n.Settings.sandboxesOsWindowsUse
+        case .android: return OrbitL10n.Settings.sandboxesOsAndroidUse
+        }
+    }
+
+    public func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(titleKey) }
+    public func use(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(useKey) }
+
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`).
+    static func label(kind: String?, detail: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [SandboxOS(kind: kind)?.title(l10n), detail].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -186,6 +226,7 @@ public enum AccountSandboxes {
 
     // MARK: - Copy (backed by shared `OrbitL10n.Settings` catalog keys)
 
+    public static var sandboxTypesHeader: String { en.t(OrbitL10n.Settings.sandboxesTypesHeader) }
     public static var pageDescription: String { en.t(OrbitL10n.Settings.sandboxesPageDescription) }
     public static var enableTitle: String { en.t(OrbitL10n.Settings.sandboxesEnableTitle) }
     public static var enableDescription: String { en.t(OrbitL10n.Settings.sandboxesDescription) }
@@ -335,40 +376,25 @@ public enum AccountSandboxes {
         return line
     }
 
-    public static func imageParts(_ row: AccountSandbox) -> (image: String, digest: String?) {
-        let parts = row.imageRef.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
-        let named = String(parts[0])
-        let pinned = parts.count > 1 ? String(parts[1]) : nil
-        let short = named.split(separator: "/").last.map(String.init) ?? ""
-        let image = short.isEmpty ? row.imageRef : short
-        let full = row.imageDigest ?? pinned
-        let digest: String? = full.flatMap { raw in
-            guard !raw.isEmpty else { return nil }
-            let trimmed = raw.hasPrefix("sha256:") ? String(raw.dropFirst(7)) : raw
-            return String(trimmed.prefix(12))
-        }
-        return (image, digest)
+    /// The image's short name: its last path component with its tag, without the registry or a digest it carries.
+    public static func imageName(_ imageRef: String) -> String {
+        let named = imageRef.components(separatedBy: "@")[0]
+        let short = named.components(separatedBy: "/").last ?? ""
+        return short.isEmpty ? imageRef : short
     }
 
-    public static func imageLine(_ row: AccountSandbox) -> String {
-        let parts = imageParts(row)
-        return parts.digest.map { "\(parts.image) @\($0)" } ?? parts.image
+    /// What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image.
+    public static func machineDetail(_ row: AccountSandbox) -> String? {
+        guard row.isEphemeral else { return imageName(row.imageRef) }
+        return row.profile.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    public static func androidLabel(_ row: AccountSandbox) -> String? {
-        guard row.isAndroid else { return nil }
-        if let profile = row.profile, !profile.isEmpty {
-            return "Android · \(profile)"
-        }
-        return "Android"
+    public static func machineLabel(_ row: AccountSandbox) -> String {
+        machineLabel(row, l10n: en)
     }
 
-    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its
-    /// image (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
-    public static func machineLabel(_ row: AccountSandbox) -> String? {
-        guard row.isWindows else { return androidLabel(row) }
-        if let profile = row.profile, !profile.isEmpty { return "Windows · \(profile)" }
-        return "Windows"
+    public static func machineLabel(_ row: AccountSandbox, l10n: OrbitL10n) -> String {
+        SandboxOS.label(kind: row.kind, detail: machineDetail(row), l10n: l10n)
     }
 
     public static func billName(_ row: AccountSandbox, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -380,7 +406,7 @@ public enum AccountSandboxes {
             day = ""
         }
         return l10n.t(OrbitL10n.Settings.sandboxesBillMade, [
-            "name": .text(machineLabel(row) ?? imageParts(row).image),
+            "name": .text(machineLabel(row, l10n: l10n)),
             "date": .text(day),
         ])
     }
@@ -681,7 +707,7 @@ public enum AccountSandboxes {
     }
 
     public static func deleteQuestion(_ row: AccountSandbox, l10n: OrbitL10n) -> (title: String, description: String) {
-        let image = imageParts(row).image
+        let image = imageName(row.imageRef)
         let used = row.diskUsedBytes == nil
             ? l10n.t(OrbitL10n.Settings.sandboxesDeleteDiskSize, ["gb": .number(row.diskGiB)])
             : l10n.t(OrbitL10n.Settings.sandboxesDeleteDiskUsed, ["disk": .text(diskLine(row, l10n: l10n))])

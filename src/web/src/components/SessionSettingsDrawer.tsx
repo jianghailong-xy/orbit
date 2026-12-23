@@ -1,10 +1,12 @@
 import { SidePanel, type PanelWidth } from './ui/SidePanel';
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { CloseOutlined, CopyOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, DownOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatUiDate, type SessionNotifyOverride, type SessionSettings, type SessionSettingsPatch, type UiLanguage } from '@orbit/shared';
 import {
+  getSessionMoveTargets,
   getShareLink,
+  moveSessionMachine,
   patchSessionSettings,
   putShareLink,
   restartSession,
@@ -13,7 +15,7 @@ import {
 } from '../api';
 import { copyText } from '../lib/clipboard';
 import { decodeId } from '../lib/idCodec';
-import { useLocale } from '../lib/locale';
+import { useLocale, renderSegments } from '../lib/locale';
 import { meQuery, sessionQuery } from '../lib/queries';
 import type { SessionTagRef } from '../lib/sessionGrouping';
 import { publicLinkUrl } from '../lib/shareLinks';
@@ -21,6 +23,7 @@ import { useToast } from '../lib/toast';
 import { AUTO_COMPACT_SIZES, AUTO_COMPACT_VARIABLE } from './AutoCompactSelect';
 import { shareLinkQueryKey } from './ShareModal';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { Drawer } from './ui/Drawer';
 import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
@@ -42,6 +45,10 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
       <div className="ss-row-control">{children}</div>
     </div>
   );
+}
+
+function MachineDot({ online }: { online?: boolean }) {
+  return online === undefined ? null : <span className="ss-machine-dot" data-online={online} aria-hidden />;
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -228,11 +235,46 @@ export function SessionSettingsDrawer({
   open, onClose, sessionId, sessionTags, tagLibrary, onToggleTag, tagsSaving, engineName, runnerName, accountLabel,
   title, onRename, focusNameRequest = 0, variant = 'drawer', width, resize, overlay = false,
 }: SessionSettingsDrawerProps) {
-  const { t, resolved } = useLocale();
+  const { t, resolved, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const detailKey = sessionQuery(sessionId).queryKey;
   const session = useQuery({ ...sessionQuery(sessionId), enabled: open }).data as SessionDetail | undefined;
+
+  const targets = useQuery({
+    queryKey: ['session', sessionId, 'move-targets'],
+    meta: { entities: ['project', 'session'] },
+    queryFn: () => getSessionMoveTargets(sessionId),
+    enabled: open,
+    staleTime: 0,
+  }).data;
+  const machines = targets?.machines ?? [];
+  const currentMachine = machines.find((machine) => machine.current);
+  const machineName = currentMachine?.runnerName ?? runnerName ?? '—';
+  const [destination, setDestination] = useState<{ sessionId: string; machineId: string } | null>(null);
+  const chosen = destination?.sessionId === sessionId && !targets?.machineReason
+    ? machines.find((m) => m.machineId === destination.machineId && m.available && !m.current)
+    : null;
+  const machineButton = useRef<HTMLButtonElement>(null);
+  const moveButton = useRef<HTMLButtonElement>(null);
+  const moveMut = useMutation({
+    mutationFn: ({ id, machineId }: { id: string; machineId: string; name: string; from: string }) =>
+      moveSessionMachine(id, machineId),
+    onSuccess: async (_result, { id }) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: sessionQuery(id).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: ['session', id, 'move-targets'], exact: true }),
+        qc.invalidateQueries({ queryKey: ['sessions'] }),
+      ]);
+    },
+    onError: (error: Error, { id }) => {
+      message.error(error.message);
+      void qc.invalidateQueries({ queryKey: ['session', id, 'move-targets'], exact: true });
+    },
+  });
+  const move = moveMut.variables?.id === sessionId ? moveMut.variables : undefined;
+  const moving = !!move && moveMut.isPending;
+  const moved = !!move && moveMut.isSuccess && currentMachine?.machineId === move.machineId;
   const prefs = useQuery({ ...meQuery(), enabled: open }).data?.preferences;
   const shareKey = shareLinkQueryKey('SESSION', sessionId);
   const shareQ = useQuery({ queryKey: shareKey, queryFn: () => getShareLink('SESSION', sessionId), enabled: open });
@@ -248,6 +290,7 @@ export function SessionSettingsDrawer({
   }, [pending]);
   useEffect(() => {
     if (!open) {
+      setDestination(null);
       setAdding(false);
       setChangedKeys([]);
     }
@@ -373,14 +416,15 @@ export function SessionSettingsDrawer({
   const addable = tagLibrary.filter((tag) => !sessionTags.some((s) => s.id === tag.id));
 
   // The runner names a session's worktree folder by its UUID.
+  const folderMachine = currentMachine?.runnerName ?? runnerName;
   const workDir = session?.branch
     ? {
         path: `~/.orbit/worktrees/${decodeId(session.id)}`,
-        hint: runnerName ? t('sessions.consoleSettingsWorktreeOn', { runner: runnerName }) : t('sessions.consoleSettingsWorktree'),
+        hint: folderMachine ? t('sessions.consoleSettingsWorktreeOn', { runner: folderMachine }) : t('sessions.consoleSettingsWorktree'),
       }
     : {
-        path: (session as { workspace?: { workDir?: string | null } } | undefined)?.workspace?.workDir ?? '—',
-        hint: runnerName ? t('sessions.consoleSettingsFolderOn', { runner: runnerName }) : t('sessions.consoleSettingsFolder'),
+        path: currentMachine?.workDir ?? session?.workspace?.workDir ?? '—',
+        hint: folderMachine ? t('sessions.consoleSettingsFolderOn', { runner: folderMachine }) : t('sessions.consoleSettingsFolder'),
       };
   const usage = session?.usage;
   // As the board reads it: "in" is every input token, cached ones included, and cache is the part of it that was.
@@ -447,6 +491,69 @@ export function SessionSettingsDrawer({
         </Section>
 
         <Section title={t('sessions.consoleSettingsEnvironment')} note={t('sessions.consoleSettingsEnvironmentNote')}>
+          <Row label={t('sessions.consoleSettingsMachine')} hint={
+            moving ? t('sessions.consoleSettingsMachineMovingTo', { name: move.name })
+              : moved ? t('sessions.consoleSettingsMachineMovedFrom', { name: move.from })
+              : machines.length === 1 ? t('sessions.consoleSettingsMachineOnly') : t('sessions.consoleSettingsMachineWhere')
+          }>
+            {moving ? <Button size="small" disabled loading>{t('sessions.consoleSettingsMachineMoving')}</Button> : machines.length > 1 ? (
+              <Menu
+                align="end"
+                popupClassName="ss-machine-menu"
+                header={<>
+                  {session?.workspace?.name && <div className="ss-section-title">{t('sessions.consoleSettingsMachinesIn', { workspace: session.workspace.name })}</div>}
+                  {targets?.machineReason && <div className="ss-row-hint">{targets.machineReason}</div>}
+                </>}
+                items={machines.map((machine) => ({
+                  key: machine.machineId,
+                  textValue: machine.runnerName,
+                  disabled: machine.current || !machine.available || !!targets?.machineReason,
+                  checked: machine.current ? true : undefined,
+                  label: (
+                    <span className="ss-machine-option">
+                      <MachineDot online={machine.runnerOnline} />
+                      <span className="ss-machine-option-text">
+                        <span>{machine.runnerName}</span>
+                        <small>{machine.runnerOnline ? t('settings.runnerOnline') : t('settings.runnerOffline')}{machine.current && ` · ${turnRunning ? t('sessions.consoleSettingsMachineThisSessionRunning') : t('sessions.consoleSettingsMachineThisSession')}`}</small>
+                        {!machine.current && !targets?.machineReason && machine.reason && <small>{machine.reason}</small>}
+                      </span>
+                      {machine.current && <CheckOutlined aria-hidden />}
+                    </span>
+                  ),
+                  onSelect: () => setDestination({ sessionId, machineId: machine.machineId }),
+                }))}
+                trigger={<Button ref={machineButton} className="ss-machine-value" size="small" aria-label={t('sessions.consoleSettingsMachineAria', { name: machineName })}>
+                  <MachineDot online={currentMachine?.runnerOnline} />
+                  {machineName} <DownOutlined aria-hidden />
+                </Button>}
+              />
+            ) : <span className="ss-value ss-machine-value"><MachineDot online={currentMachine?.runnerOnline} />{machineName}</span>}
+          </Row>
+          <Dialog open={open && !!chosen} onClose={() => setDestination(null)}
+            title={t('sessions.consoleSettingsMoveTitle', { name: chosen?.runnerName ?? '' })} width={480}
+            closable={false} closeOnOutsideClick={false} initialFocus={moveButton} returnFocus={machineButton}
+            description={<div className="ss-machine-confirm">
+              <p>{renderSegments(
+                segments('sessions.consoleSettingsMoveDesc', {
+                  branch: targets?.branch ?? session?.branch ?? '',
+                  machine: machineName,
+                  name: chosen?.runnerName ?? '',
+                }),
+                { 0: (children) => <span className="ss-mono">{children}</span> },
+              )}</p>
+              {session?.engine === 'claude' && currentMachine?.runnerId !== chosen?.runnerId &&
+                <p>{t('sessions.consoleSettingsMoveSummarized')}</p>}
+              <p>{t('sessions.consoleSettingsMoveCache')}</p>
+            </div>}
+            footer={<>
+              <Button onClick={() => setDestination(null)}>{t('common.cancel')}</Button>
+              <Button ref={moveButton} variant="primary" onClick={() => {
+                if (!chosen) return;
+                setDestination(null);
+                moveMut.mutate({ id: sessionId, machineId: chosen.machineId, name: chosen.runnerName, from: machineName });
+              }}>{t('sessions.consoleSettingsMove')}</Button>
+            </>}
+          />
           <Row label={t('sessions.listFormWorkDir')} hint={workDir.hint}>
             <Tooltip content={workDir.path} truncatedOnly mono align="end">
               <span className="ss-mono ss-value ss-path">{workDir.path}</span>
@@ -525,7 +632,6 @@ export function SessionSettingsDrawer({
           <dl className="ss-info">
             <dt>{t('sessions.listEngine')}</dt>
             <dd>{[engineName ?? session?.engine ?? '—', session?.engineVersion].filter(Boolean).join(' ')}</dd>
-            <dt>{t('sessions.approvalWorkspaceRunner')}</dt><dd>{runnerName ?? '—'}</dd>
             <dt>{t('common.account')}</dt><dd>{accountLabel ?? '—'}</dd>
             <dt>{t('settings.machineSetupBranch')}</dt><dd className="ss-mono">{session?.branch ?? '—'}</dd>
             <dt>{t('settings.accessTokensColCreated')}</dt><dd>{session?.createdAt ? createdLabel(session.createdAt, resolved) : '—'}</dd>

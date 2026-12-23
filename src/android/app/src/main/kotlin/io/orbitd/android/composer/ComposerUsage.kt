@@ -247,6 +247,8 @@ internal fun ComposerUsageSheetContent(
                 // read off the runner as the card last re-read it — and not drawn for an account with none (A07-9).
                 val runner = state.catalog?.runner
                 val reset = runner?.text("id")?.let { id -> remember(id) { CodexResetModel(ManagementApi(model.auth, model.handle), id).also { it.runner = runner } } }
+                // The sheet's own reads bring newer rows too: the card takes each, so a failed read of its own doesn't hold it to the first.
+                if (reset != null) LaunchedEffect(reset, runner) { reset.runner = runner }
                 val resetBlock = CodexReset.block(detail, state.catalog?.copy(runner = reset?.runner ?: runner ?: JsonObject(emptyMap()))?.usage(detail))
                 if (reset != null && resetBlock != null && CodexReset.visible(resetBlock)) {
                     SheetDivider()

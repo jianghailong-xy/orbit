@@ -90,6 +90,10 @@ public enum Approvals {
         toolName == "orbit_provider_create" || toolName == "orbit_provider_update"
             || toolName == "orbit_provider_delete"
     }
+    /// Antigravity found `.agents/hooks.json` in this session's folder: the owner reviews and trusts
+    /// this exact file (and the programs it runs) or switches the session to Bypass instead. Never
+    /// waived with a standing rule and never answered through the composer-decline flow.
+    public static func isAgyHooksTrust(toolName: String) -> Bool { toolName == "orbit_agy_hooks_trust" }
 
     /// Classify an approval into the card it renders as. Keyed on `toolName` — the reliable
     /// signal the control plane always sends — because the question/plan data is nested under
@@ -246,7 +250,8 @@ public enum Approvals {
         // after it a formality. (The blocker ask could not have worked with a rule anyway — it
         // comes from the runner's own gate, which asks every time whatever the engine holds.)
         if isQuestion(toolName: toolName) || isPlan(toolName: toolName)
-            || isOrbitAsk(toolName: toolName) || isProviderWrite(toolName: toolName) { return [] }
+            || isOrbitAsk(toolName: toolName) || isProviderWrite(toolName: toolName)
+            || isAgyHooksTrust(toolName: toolName) { return [] }
         if toolName == "Bash" {
             guard let cmd = input["command"]?.stringValue else { return [] }
             if input["orbitScheduleCheckOnly"]?.boolValue == true {

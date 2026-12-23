@@ -22,6 +22,26 @@ class ProjectGraphLayoutTest {
         return DependencyGraph(marks, edges, 13, false, null)
     }
 
+    @Test fun aTaskNoDependencyTiesToAnythingIsLeftOut() {
+        val linked = ProjectGraphLayout.linked(realShape)
+        assertTrue(linked.marks.none { it.id == "t12" }); assertEquals(12, linked.marks.size); assertEquals(12, linked.taskCount)
+        assertTrue(ProjectGraphLayout.linked(DependencyGraph(listOf(ready("a"), ready("b")), emptyList(), 2, false, null)).marks.isEmpty())
+    }
+
+    @Test fun aParentAndItsSubtasksStayOrGoTogether() {
+        val marks = listOf(ready("p"), task("p1", parent = "p"), task("p2", parent = "p"), ready("q"), task("q1", parent = "q"), ready("z"))
+        val linked = ProjectGraphLayout.linked(DependencyGraph(marks, listOf(edge("p1", "z")), 6, false, null))
+        assertEquals(listOf("p", "p1", "p2", "z"), linked.marks.map { it.id })
+    }
+
+    @Test fun aFoldThatHoldsDependenciesStaysWithoutAnEdge() {
+        val run = GraphMark(MarkKind.RUN, "run:1", "3 steps", taskCount = 3)
+        val loose = GraphMark(MarkKind.MOTIF, "motif:1", "Sync", taskCount = 6, instanceCount = 6)
+        val chained = GraphMark(MarkKind.MOTIF, "motif:2", "Step", taskCount = 6, instanceCount = 3)
+        val linked = ProjectGraphLayout.linked(DependencyGraph(listOf(run, loose, chained), emptyList(), 15, false, null))
+        assertEquals(listOf("run:1", "motif:2"), linked.marks.map { it.id }); assertEquals(9, linked.taskCount)
+    }
+
     @Test fun aConnectedBlockOfFinishedWorkFoldsIntoOneMark() {
         val (marks, edges) = ProjectGraphLayout.prepare(realShape, emptySet())
         val fold = marks.first { it.kind == MarkKind.SETTLED }

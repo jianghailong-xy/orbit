@@ -113,7 +113,7 @@ func TestBuildClaudeAttachmentContentPDFDispatch(t *testing.T) {
 		if err != nil || string(gotBytes) != string(pdfBytes) {
 			t.Fatalf("written PDF mismatch: err=%v len=%d", err, len(gotBytes))
 		}
-		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs)
+		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs, res.WrittenLargePDFs)
 		if !strings.Contains(note, "do not use the Read tool on PDF files") || !strings.Contains(note, "pdftotext") {
 			t.Fatalf("unexpected PDF upload note: %q", note)
 		}
@@ -126,16 +126,16 @@ func TestBuildClaudeAttachmentContentPDFDispatch(t *testing.T) {
 		res := buildClaudeAttachmentContent("sess-deepseek-txt", []TurnAttachment{
 			{ID: "att-txt", MimeType: "text/plain", FileName: "notes.txt"},
 		}, false, fetch)
-		if res.WrittenPDFs {
-			t.Fatalf("expected WrittenPDFs=false for plain text")
+		if res.WrittenPDFs || res.WrittenLargePDFs {
+			t.Fatalf("expected WrittenPDFs=false and WrittenLargePDFs=false for plain text")
 		}
-		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs)
+		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs, res.WrittenLargePDFs)
 		if strings.Contains(note, "do not use the Read tool") || !strings.Contains(note, "read or process them with your tools") {
 			t.Fatalf("unexpected plain-text upload note: %q", note)
 		}
 	})
 
-	t.Run("PDF size cap at 4 MiB inlines exact limit and spills +1 byte without Read warning", func(t *testing.T) {
+	t.Run("PDF size cap at 4 MiB inlines exact limit and spills +1 byte with paged-Read guidance", func(t *testing.T) {
 		exactPDF := make([]byte, claudeMaxInlinePDFBytes)
 		overPDF := make([]byte, claudeMaxInlinePDFBytes+1)
 		sizeFetch := func(id string) ([]byte, error) {
@@ -159,8 +159,11 @@ func TestBuildClaudeAttachmentContentPDFDispatch(t *testing.T) {
 		if res.WrittenPDFs {
 			t.Fatalf("expected WrittenPDFs=false for size-spilled PDF on inlinePDF=true")
 		}
-		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs)
-		if strings.Contains(note, "do not use the Read tool") || !strings.Contains(note, "read or process them with your tools") {
+		if !res.WrittenLargePDFs {
+			t.Fatalf("expected WrittenLargePDFs=true for >4 MiB PDF on inlinePDF=true")
+		}
+		note := claudeUploadNote(res.WrittenPaths, res.WrittenPDFs, res.WrittenLargePDFs)
+		if strings.Contains(note, "does not support inline base64 PDF documents") || !strings.Contains(note, "pages") || !strings.Contains(note, "pdftoppm") {
 			t.Fatalf("unexpected upload note for size-spilled PDF: %q", note)
 		}
 	})
@@ -208,13 +211,13 @@ func TestBuildClaudeAttachmentContentPDFDispatch(t *testing.T) {
 		if len(res.WrittenPaths) != 1 || filepath.Base(res.WrittenPaths[0]) != "three.pdf" {
 			t.Fatalf("expected three.pdf spilled to disk, got %v", res.WrittenPaths)
 		}
-		if res.WrittenPDFs {
-			t.Fatalf("expected WrittenPDFs=false on inlinePDF=true")
+		if res.WrittenPDFs || res.WrittenLargePDFs {
+			t.Fatalf("expected WrittenPDFs=false and WrittenLargePDFs=false for <=4 MiB PDF spilled by turn cap, got writtenPDFs=%v writtenLargePDFs=%v", res.WrittenPDFs, res.WrittenLargePDFs)
 		}
 	})
 }
 
-func TestClaudeCommandArgsReadHookOnlyOnNonAnthropicEndpoints(t *testing.T) {
+func TestClaudeCommandArgsAlwaysInstallsReadHook(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "")
 	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "")
 	t.Setenv("CLAUDE_CODE_USE_VERTEX", "")
@@ -244,14 +247,14 @@ func TestClaudeCommandArgsReadHookOnlyOnNonAnthropicEndpoints(t *testing.T) {
 	}
 
 	anthropicJob := claudeSpawnJob(t)
-	if hasReadMatcher(t, claudeCommandArgs(anthropicJob, t.TempDir(), true)) {
-		t.Fatalf("Anthropic session should not install a Read PreToolUse hook")
+	if !hasReadMatcher(t, claudeCommandArgs(anthropicJob, t.TempDir(), true)) {
+		t.Fatalf("Anthropic session must install a Read PreToolUse hook to guard oversized unpaged PDF reads")
 	}
 
 	bedrockJob := claudeSpawnJob(t)
 	bedrockJob.Agent.Env = map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_BASE_URL": "https://bedrock.internal"}
-	if hasReadMatcher(t, claudeCommandArgs(bedrockJob, t.TempDir(), true)) {
-		t.Fatalf("Bedrock session should not install a Read PreToolUse hook")
+	if !hasReadMatcher(t, claudeCommandArgs(bedrockJob, t.TempDir(), true)) {
+		t.Fatalf("Bedrock session must install a Read PreToolUse hook to guard oversized unpaged PDF reads")
 	}
 
 	deepseekJob := claudeSpawnJob(t)
@@ -300,16 +303,53 @@ func TestBgGuardReadPDFDecisions(t *testing.T) {
 		}
 	})
 
-	t.Run("Anthropic endpoint leaves PDF Read untouched", func(t *testing.T) {
+	t.Run("Anthropic endpoint denies unpaged PDF Read over 4 MiB and leaves small, paged, or non-PDF Reads untouched", func(t *testing.T) {
 		t.Setenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
+		dir := t.TempDir()
+		smallPDF := filepath.Join(dir, "small.pdf")
+		exactPDF := filepath.Join(dir, "exact.pdf")
+		largePDF := filepath.Join(dir, "large.PDF")
+		largeTxt := filepath.Join(dir, "large.txt")
+		if err := os.WriteFile(smallPDF, make([]byte, 1024), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(exactPDF, make([]byte, claudeMaxInlinePDFBytes), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(largePDF, make([]byte, claudeMaxInlinePDFBytes+1), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(largeTxt, make([]byte, claudeMaxInlinePDFBytes+1), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
 		for _, mode := range everyMode {
-			out := bgGuardDecision(hookInput{
-				ToolName:       "Read",
-				PermissionMode: mode,
-				ToolInput:      map[string]interface{}{"file_path": "/tmp/Resume.pdf"},
-			})
-			if len(out) != 0 {
-				t.Fatalf("mode=%q: Anthropic PDF Read got %v, want empty (no verdict)", mode, out)
+			// Unpaged Read on >4 MiB PDF (absolute and relative via cwd) must be denied.
+			for _, tc := range []hookInput{
+				{ToolName: "Read", PermissionMode: mode, ToolInput: map[string]interface{}{"file_path": largePDF}},
+				{ToolName: "Read", PermissionMode: mode, Cwd: dir, ToolInput: map[string]interface{}{"file_path": "large.PDF"}},
+			} {
+				out := bgGuardDecision(tc)
+				hso, _ := out["hookSpecificOutput"].(map[string]interface{})
+				if hso == nil || hso["permissionDecision"] != "deny" || hso["permissionDecisionReason"] != bgGuardLargePDFReadReason {
+					t.Fatalf("mode=%q input=%v: got %v, want deny with bgGuardLargePDFReadReason", mode, tc.ToolInput, out)
+				}
+			}
+
+			// Paged Read on >4 MiB PDF, unpaged Read on <=4 MiB PDF, missing PDF, and >4 MiB non-PDF
+			// must all return no verdict ({}) so permissions stay untouched.
+			untouched := []map[string]interface{}{
+				{"file_path": largePDF, "pages": "1-5"},
+				{"file_path": smallPDF},
+				{"file_path": exactPDF},
+				{"file_path": filepath.Join(dir, "missing.pdf")},
+				{"file_path": largeTxt},
+			}
+			for _, input := range untouched {
+				out := bgGuardDecision(hookInput{ToolName: "Read", PermissionMode: mode, ToolInput: input})
+				if len(out) != 0 {
+					t.Fatalf("mode=%q input=%v: got %v, want empty (no verdict)", mode, input, out)
+				}
 			}
 		}
 	})

@@ -141,9 +141,10 @@ internal object CodexReset {
         }
     }
 
-    /** Why the press isn't offered, in the order the server would refuse it; null when it is. */
+    /** Why the press isn't offered, in the order the server would refuse it; null when it is. With [readFailed] this device couldn't
+     * read Orbit, so an old snapshot is not said to be the runner's delay. */
     fun eligibilityReason(block: JsonObject, runner: JsonObject?, override: Boolean, operation: JsonObject?, operations: JsonObject?,
-        nowMs: Long, l10n: OrbitL10n = ENGLISH): String? {
+        nowMs: Long, l10n: OrbitL10n = ENGLISH, readFailed: Boolean = false): String? {
         if (override) return l10n.t(Sessions.composerResetNotOwnSignIn)
         if (isActive(operation) || isActive(operations?.get("active") as? JsonObject)) return l10n.t(Sessions.composerResetInProgress)
         if (runner?.get("online")?.jsonPrimitive?.booleanOrNull != true) return l10n.t(Sessions.composerResetRunnerOffline)
@@ -153,7 +154,7 @@ internal object CodexReset {
         if (block.text("support") !in identified) return l10n.t(Sessions.composerResetUnsupported)
         val fingerprint = block.text("accountFingerprint")
         if (fingerprint.isNullOrEmpty()) return l10n.t(Sessions.composerResetUnidentified)
-        if (!fresh(block, nowMs)) return l10n.t(Sessions.composerResetStale)
+        if (!fresh(block, nowMs)) return l10n.t(if (readFailed) Sessions.composerResetStaleReadFailed else Sessions.composerResetStale)
         val latest = operations?.get("latest") as? JsonObject
         if (latest != null && latest.text("accountFingerprint") == fingerprint && latest.text("completedAt") != null &&
             (latest.text("consumeState") == "UNRESOLVED" || (latest.text("consumeState") == "CONFIRMED" && latest.text("refreshState") == "FAILED"))) {
@@ -214,6 +215,8 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
     var operation by mutableStateOf<JsonObject?>(null); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
+    /** The last [load] got no answer: what is on screen may be older than what Orbit has. */
+    var readFailed by mutableStateOf(false); private set
     private var requestId: String? = null
     /** The card's language, which the card sets: what [error] is said in. */
     var l10n: OrbitL10n = ENGLISH
@@ -228,6 +231,7 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
     suspend fun load() {
         try {
             val read = api.get("runners/$runnerId/codex-rate-limit-reset") as? JsonObject ?: return
+            readFailed = false
             operations = read
             val active = read["active"] as? JsonObject
             if (active != null) { operation = active; follow(active.text("id") ?: return) }
@@ -237,7 +241,7 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
                 refreshRunner()
             }
             error = null
-        } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error = directoryError(e, l10n) }
+        } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { readFailed = true; error = directoryError(e, l10n) }
     }
 
     private suspend fun follow(id: String) {
@@ -288,7 +292,7 @@ internal fun CodexResetCreditCard(model: CodexResetModel, block: JsonObject, ove
     var confirming by remember { mutableStateOf(false) }
     // Read as the sheet opens, and again every 30 seconds while it stays.
     LaunchedEffect(model) { model.load(); while (true) { delay(30_000); now = System.currentTimeMillis(); model.load() } }
-    val reason = CodexReset.eligibilityReason(block, model.runner, override, model.operation, model.operations, now, l10n)
+    val reason = CodexReset.eligibilityReason(block, model.runner, override, model.operation, model.operations, now, l10n, model.readFailed)
     val eligible = reason == null
     val brand = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().testTag("codex-reset-credit"), verticalArrangement = Arrangement.spacedBy(12.dp)) {

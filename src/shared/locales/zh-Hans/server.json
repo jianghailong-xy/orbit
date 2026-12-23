@@ -325,6 +325,7 @@
   "feishuOrbitCardAgentDelete": "删除工作区",
   "feishuOrbitCardRunnerDelete": "删除运行节点",
   "feishuOrbitCardBrowserClearLogins": "清除已保存的登录状态",
+  "feishuOrbitCardAgyHooksTrust": "信任文件夹中的钩子",
   "feishuOrbitCardDagChange": "调整依赖关系",
   "feishuOrbitCardBlockerResolve": "解决阻塞项",
   "feishuOrbitCardSkipMergeCheck": "跳过合并检查直接合入",

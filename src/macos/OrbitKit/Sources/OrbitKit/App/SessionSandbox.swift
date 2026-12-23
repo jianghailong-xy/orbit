@@ -66,33 +66,16 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         guard let line = purpose?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty else { return nil }
         return line
     }
-    public var image: String {
-        let named = imageRef.components(separatedBy: "@")[0]
-        let short = named.components(separatedBy: "/").last ?? ""
-        return short.isEmpty ? imageRef : short
-    }
-    public var imageLine: String {
-        guard let full = imageDigest ?? imageRef.components(separatedBy: "@").dropFirst().first,
-              !full.isEmpty else { return image }
-        let digest = full.hasPrefix("sha256:") ? full.dropFirst(7) : full[...]
-        return "\(image) @\(digest.prefix(12))"
+    public var image: String { AccountSandboxes.imageName(imageRef) }
+
+    /// What it runs, after its system's name: an Android or Windows machine's profile, else its image.
+    public var machineDetail: String? {
+        guard isEphemeral else { return image }
+        return profile.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-    /// (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
-    public var machineLabel: String? {
-        let name: String
-        switch kind {
-        case "WINDOWS": name = "Windows"
-        case "ANDROID": name = "Android"
-        default: return nil
-        }
-        guard let profile, !profile.isEmpty else { return name }
-        return "\(name) · \(profile)"
-    }
-
-    /// The machine said once: its label for Android and Windows, else the image with its digest.
-    public var machineLine: String { machineLabel ?? imageLine }
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`).
+    public var machineLabel: String { SandboxOS.label(kind: kind, detail: machineDetail) }
 
     /// What Stop's question says it does (web `SessionSandboxesStrip`): Android and Windows machines are discarded.
     public var stopMessage: String {
@@ -107,7 +90,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
 
     public static func fold(_ rows: [Self]) -> BackgroundRowRule.Row? {
         let inputs = rows.map { row in
-            BackgroundRowRule.Input(shellId: row.id, command: row.machineLabel ?? row.image, description: row.purposeLine,
+            BackgroundRowRule.Input(shellId: row.id, command: row.machineLabel, description: row.purposeLine,
                                     startedSeq: Int(((RelativeTime.parse(row.createdAt)?.timeIntervalSince1970 ?? 0) * 1000).rounded()),
                                     status: row.rank == 0 ? "running" : row.state == "FAILED" ? "failed" : "killed",
                                     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt)

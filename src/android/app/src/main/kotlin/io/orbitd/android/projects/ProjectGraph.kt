@@ -59,8 +59,7 @@ import kotlin.math.sin
 /** The project page's graph: the summary line, the plan scaled to fit (never under 0.5, at most 520
  * tall), a full-screen view with pinch and zoom, and the notice when the server read less than all. */
 @Composable
-fun ProjectGraph(graph: JsonObject, openTask: (String) -> Unit) {
-    val parsed = remember(graph) { DependencyGraph.of(graph) }
+fun ProjectGraph(parsed: DependencyGraph, openTask: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val (marks, edges) = remember(parsed, expanded) { ProjectGraphLayout.prepare(parsed, expanded.toSet()) }

@@ -29,7 +29,7 @@ data class CardQuestion(val question: String, val header: String? = null,
 @Serializable
 data class ApprovalDecision(val behavior: String, val message: String? = null,
     val answers: Map<String, List<String>>? = null, val rememberRules: List<PermissionRule>? = null,
-    val startAfterCreate: Boolean? = null, val sendAsWritten: Boolean? = null)
+    val startAfterCreate: Boolean? = null, val sendAsWritten: Boolean? = null, val useBypass: Boolean? = null)
 @Serializable
 data class EvidenceDecision(val decidingSessionId: String, val evidenceRevision: String, val decision: String, val note: String? = null,
     val sendAsWritten: Boolean? = null)
@@ -50,7 +50,7 @@ data class ProjectStartSettings(val line: String? = null, val maxConcurrentTasks
     val landingPolicy: io.orbitd.android.core.landing.ProjectLandingPolicyInput? = null)
 
 enum class CardFamily {
-    TOOL, QUESTION, PLAN, CREATE, BATCH, DAG, BLOCKER, PROVIDER, DELETE, WORKSPACE_WRITE,
+    TOOL, QUESTION, PLAN, CREATE, BATCH, DAG, BLOCKER, PROVIDER, DELETE, AGY_HOOKS_TRUST, WORKSPACE_WRITE,
     EVIDENCE, OWNER_CONFIRMATION, REVIEW, CRITERIA_CHANGE, ACCEPTANCE, START,
     OWNER_QUESTION, EXCEPTION, PROMOTION, WIKI, SESSION_REQUEST, BACKGROUND,
     /** Evidence handed to the coordinator (`CoordinatorQueue`). */
@@ -61,6 +61,7 @@ enum class CardFamily {
 
 enum class CardVerb(val label: String) {
     ALLOW("Allow"), DENY("Deny"), REMEMBER("Allow & remember"), ANSWER("Submit"),
+    USE_BYPASS(AgyHooksTrust.useBypass),
     APPROVE_PLAN("Approve & run"), KEEP_PLANNING("Keep planning"), CREATE_TASK("Create task"),
     CREATE_PROJECT("Create project"), CREATE_BATCH("Create tasks"), CHANGE_DAG("Apply changes"),
     RESOLVE_BLOCKER("Resolve blocker"), DELETE_IT("Delete it"), SAVE_CHANGES("Save changes"), CREATE_WORKSPACE("Create it"), ADD_PROVIDER("Add it"), CHAT("Chat about this"), CONFIRM_EVIDENCE("Confirm done"),
@@ -146,6 +147,7 @@ fun approvalFamily(tool: String): CardFamily = when (tool) {
     "orbit_blocker_resolve" -> CardFamily.BLOCKER
     ProviderWriteCards.createTool, ProviderWriteCards.updateTool, ProviderWriteCards.deleteTool -> CardFamily.PROVIDER
     DeleteCards.runnerTool, DeleteCards.workspaceTool -> CardFamily.DELETE
+    AgyHooksTrust.tool -> CardFamily.AGY_HOOKS_TRUST
     WorkspaceWriteCards.createTool, WorkspaceWriteCards.updateTool -> CardFamily.WORKSPACE_WRITE
     else -> CardFamily.TOOL
 }
@@ -181,6 +183,8 @@ object CardCatalog {
                 CardFamily.DAG -> listOf(CardVerb.CHANGE_DAG, CardVerb.CHAT)
                 CardFamily.BLOCKER -> listOf(CardVerb.RESOLVE_BLOCKER, CardVerb.CHAT)
                 CardFamily.DELETE -> listOf(CardVerb.DELETE_IT, CardVerb.CHAT)
+                CardFamily.AGY_HOOKS_TRUST -> listOfNotNull(CardVerb.ALLOW,
+                    CardVerb.USE_BYPASS.takeUnless { AgyHooksTrust.read(approval.input).bypassUnavailable })
                 CardFamily.WORKSPACE_WRITE -> listOf(if (approval.toolName == WorkspaceWriteCards.createTool) CardVerb.CREATE_WORKSPACE else CardVerb.SAVE_CHANGES, CardVerb.CHAT)
                 // The yes says what it does; the no stays a plain Deny, as on iOS, and there is no standing yes.
                 CardFamily.PROVIDER -> listOf(ProviderWriteCards.verb(approval.toolName), CardVerb.DENY)
@@ -206,6 +210,7 @@ object CardCatalog {
                 CardFamily.DAG -> "Change dependencies?"
                 CardFamily.BLOCKER -> "Resolve this blocker?"
                 CardFamily.DELETE -> DeleteCards.title(approval.toolName)
+                CardFamily.AGY_HOOKS_TRUST -> AgyHooksTrust.title
                 CardFamily.WORKSPACE_WRITE -> WorkspaceWriteCards.title(approval.toolName)
                 CardFamily.PROVIDER -> ProviderWriteCards.title(approval.toolName)
                 else -> if (approval.toolName == ApprovalRules.mergeCheckChange) LandingCheckCopy.confirmTitle

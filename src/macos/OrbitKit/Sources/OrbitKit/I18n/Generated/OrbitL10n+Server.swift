@@ -327,6 +327,7 @@ extension OrbitL10n {
         public static let feishuOrbitCardAgentDelete = "server.feishuOrbitCardAgentDelete"
         public static let feishuOrbitCardRunnerDelete = "server.feishuOrbitCardRunnerDelete"
         public static let feishuOrbitCardBrowserClearLogins = "server.feishuOrbitCardBrowserClearLogins"
+        public static let feishuOrbitCardAgyHooksTrust = "server.feishuOrbitCardAgyHooksTrust"
         public static let feishuOrbitCardDagChange = "server.feishuOrbitCardDagChange"
         public static let feishuOrbitCardBlockerResolve = "server.feishuOrbitCardBlockerResolve"
         public static let feishuOrbitCardSkipMergeCheck = "server.feishuOrbitCardSkipMergeCheck"
@@ -452,7 +453,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 448)
+        var m = [String: [Node]](minimumCapacity: 449)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -797,6 +798,7 @@ extension OrbitL10n {
         m["server.feishuOrbitCardAgentDelete"] = [.text("Delete a workspace")]
         m["server.feishuOrbitCardRunnerDelete"] = [.text("Delete a runner")]
         m["server.feishuOrbitCardBrowserClearLogins"] = [.text("Clear saved logins")]
+        m["server.feishuOrbitCardAgyHooksTrust"] = [.text("Trust hooks in a folder")]
         m["server.feishuOrbitCardDagChange"] = [.text("Restructure dependencies")]
         m["server.feishuOrbitCardBlockerResolve"] = [.text("Resolve a blocker")]
         m["server.feishuOrbitCardSkipMergeCheck"] = [.text("Land without the merge check")]
@@ -870,10 +872,10 @@ extension OrbitL10n {
         m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("You've started "), .arg("count"), .text(" session today, the most this bot allows one person. Try again after midnight UTC.")], "other": [.text("You've started "), .arg("count"), .text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")]])]
         m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
-        m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
         m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
         m["server.feishuGroupStrangerConnect"] = [.text("Only the owner of this bot can connect this group.")]
         m["server.feishuGroupExternal"] = [.text("This bot works only in groups inside your organization. This group has members from other organizations.")]
@@ -925,7 +927,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 448)
+        var m = [String: [Node]](minimumCapacity: 449)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1270,6 +1272,7 @@ extension OrbitL10n {
         m["server.feishuOrbitCardAgentDelete"] = [.text("删除工作区")]
         m["server.feishuOrbitCardRunnerDelete"] = [.text("删除运行节点")]
         m["server.feishuOrbitCardBrowserClearLogins"] = [.text("清除已保存的登录状态")]
+        m["server.feishuOrbitCardAgyHooksTrust"] = [.text("信任文件夹中的钩子")]
         m["server.feishuOrbitCardDagChange"] = [.text("调整依赖关系")]
         m["server.feishuOrbitCardBlockerResolve"] = [.text("解决阻塞项")]
         m["server.feishuOrbitCardSkipMergeCheck"] = [.text("跳过合并检查直接合入")]
@@ -1343,10 +1346,10 @@ extension OrbitL10n {
         m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")], "other": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")]])]
         m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
-        m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
         m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
         m["server.feishuGroupStrangerConnect"] = [.text("只有此机器人的所有者才能连接此群聊。")]
         m["server.feishuGroupExternal"] = [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")]

@@ -56,7 +56,7 @@ function checkLazyChineseCatalog(): Plugin {
 // Dev proxies /api (REST + SSE) to the control plane, so the browser stays same-origin.
 export default defineConfig(({ command }) => ({
   plugins: [react(), checkLazyChineseCatalog()],
-  // Public origin shown in the "Add a runner" install commands. Baked in at build time
+  // Public origin in the prerendered homepage's install commands (a page in a browser names its own). Baked in at build time
   // from PUBLIC_ORIGIN (the web image's build arg, sourced from .env); falls back to the
   // local gateway when unset. Build-time so the static image carries no runtime config.
   define: {

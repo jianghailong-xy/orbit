@@ -7,7 +7,7 @@ import OrbitKit
 // column beside the conversation, as the web does (docs/mocks/session-settings-column). Every change saves
 // at once (`SessionSettingsModel`); nothing the composer already offers is here.
 
-private enum SessionSettingsRoute: Hashable { case variables }
+private enum SessionSettingsRoute: Hashable { case variables, machine }
 
 struct SessionSettingsSheet: View {
     @Environment(\.l10n) private var l10n
@@ -36,8 +36,11 @@ struct SessionSettingsSheet: View {
                         Button(words.done) { dismiss() }
                     }
                 }
-                .navigationDestination(for: SessionSettingsRoute.self) { _ in
-                    SessionVariablesPage(model: model)
+                .navigationDestination(for: SessionSettingsRoute.self) { route in
+                    switch route {
+                    case .variables: SessionVariablesPage(model: model)
+                    case .machine: SessionMachinePicker(model: model, column: false)
+                    }
                 }
         }
         #if os(macOS)
@@ -110,6 +113,7 @@ struct SessionSettingsForm: View {
     @State private var tagging: Session?
     @State private var confirmTurnOff = false
     @State private var addingVariable = false
+    @State private var showingMachines = false
 
     private var sessionID: String { model.sessionID }
     private var session: Session? { app.session(id: sessionID) }
@@ -255,8 +259,9 @@ struct SessionSettingsForm: View {
 
     private var environmentSection: some View {
         Section {
+            machineRow
             if let dir = SessionSettingsPanel.workingDirectory(sessionID: sessionID, branch: session?.branch,
-                                                               workspaceDir: model.detail?.workspace?.workDir,
+                                                               workspaceDir: model.currentMachine?.workDir ?? model.detail?.workspace?.workDir,
                                                                machine: runnerName, l10n: l10n) {
                 LabeledContent {
                     Text(dir.path)
@@ -266,7 +271,7 @@ struct SessionSettingsForm: View {
                         .help(dir.path)
                 } label: {
                     Text(words.workingDirectory)
-                    if column { Text(dir.hint) }
+                    Text(dir.hint)
                 }
                 .contextMenu { copyButton(dir.path) }
             }
@@ -378,11 +383,68 @@ struct SessionSettingsForm: View {
         }
     }
 
+    @ViewBuilder private var machineRow: some View {
+        if let runnerName {
+            if model.offersMachinePicker && !model.moving && !column {
+                NavigationLink(value: SessionSettingsRoute.machine) {
+                    LabeledContent {
+                        machineValue(runnerName)
+                    } label: {
+                        machineLabel
+                    }
+                }
+            } else {
+                LabeledContent {
+                    if model.moving {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text(words.moving)
+                        }
+                    } else if model.offersMachinePicker {
+                        Button { showingMachines = true } label: {
+                            machineValue(runnerName, chevron: "chevron.down")
+                        }
+                        .popover(isPresented: $showingMachines, arrowEdge: .bottom) {
+                            SessionMachinePicker(model: model, column: true)
+                                .frame(width: 300)
+                        }
+                    } else {
+                        machineValue(runnerName)
+                    }
+                } label: {
+                    machineLabel
+                }
+            }
+            if let error = model.moveError {
+                Text(error).foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder private var machineLabel: some View {
+        Text(words.machine)
+        if let destination = model.movingTo {
+            Text(words.movingTo(destination))
+        } else if let source = model.movedFrom {
+            Text(words.movedFrom(source))
+        } else {
+            Text(model.moveTargets?.machines.count == 1
+                 ? words.onlyMachine : words.machineHint)
+        }
+    }
+
+    private func machineValue(_ name: String, chevron: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            MachineStatusDot(online: model.currentMachine?.runnerOnline)
+            Text(name)
+            if let chevron { Image(systemName: chevron).font(.orbitLabel) }
+        }
+    }
+
     // MARK: Info
 
-    /// The machine the session itself runs on, which Runner and the Working directory hint both name.
-    /// The managed runner is Orbit Cloud, by id (RunnerPageFormat.displayName).
     private var runnerName: String? {
+        if let current = model.currentMachine { return current.runnerName }
         guard let ref = model.detail?.assignedRunner, let name = ref.name else { return nil }
         return RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
             ? RunnerPageCopy.managedRunnerLabel(l10n) : name
@@ -393,9 +455,6 @@ struct SessionSettingsForm: View {
             let engine = session?.engine
             if let label = SessionSettingsPanel.engineLabel(engine, version: model.detail?.engineVersion) {
                 LabeledContent(words.engine, value: label)
-            }
-            if let runner = runnerName {
-                LabeledContent(words.runner, value: runner)
             }
             if let account = accountLabel {
                 LabeledContent(words.account, value: account)
@@ -823,3 +882,120 @@ private struct SessionNameField: View {
     }
 }
 #endif
+
+private struct MachineStatusDot: View {
+    let online: Bool?
+
+    var body: some View {
+        if let online {
+            Circle()
+                .fill(online ? Color.green : Color.secondary)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+struct SessionMachinePicker: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
+    let model: SessionSettingsModel
+    let column: Bool
+    @State private var destination: SessionMoveMachine?
+
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
+
+    var body: some View {
+        Group {
+            if column {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) { choices }
+                        .padding()
+                }
+                .frame(maxHeight: 420)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                List {
+                    Section {
+                        choices
+                    } header: {
+                        if let name = model.detail?.workspace?.name {
+                            Text(l10n.t(OrbitL10n.Sessions.consoleSettingsMachinesIn, ["workspace": .text(name)]))
+                        }
+                    } footer: {
+                        Text(words.machinePickerFooter)
+                    }
+                }
+                #if os(iOS)
+                .listStyle(.insetGrouped)
+                #endif
+                .navigationTitle(words.machine)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+            }
+        }
+        .task { await model.refreshMachineTargets() }
+        .alert(destination.map { words.moveTitle($0.runnerName) } ?? "",
+               isPresented: Binding(get: { destination != nil }, set: { if !$0 { destination = nil } }),
+               presenting: destination) { machine in
+            Button(words.cancel, role: .cancel) {}
+            Button(words.move) { Task { await model.move(to: machine) } }
+                .keyboardShortcut(.defaultAction)
+        } message: { machine in
+            let session = app.session(id: model.sessionID)
+            Text(words.moveMessage(from: model.currentMachine?.runnerName ?? "",
+                                   to: machine.runnerName, branch: model.moveTargets?.branch ?? session?.branch,
+                                   claude: session?.engine == "claude"
+                                       && model.currentMachine?.runnerId != machine.runnerId))
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        if let reason = model.moveTargets?.machineReason {
+            Text(reason).font(.orbitLabel).foregroundStyle(.secondary)
+        }
+        if let error = model.moveError {
+            Text(error).foregroundStyle(.red)
+        }
+        if model.moving {
+            ProgressView(words.moving)
+        }
+        ForEach(model.moveTargets?.machines ?? []) { machine in
+            machineRow(machine)
+        }
+    }
+
+    @ViewBuilder private func machineRow(_ machine: SessionMoveMachine) -> some View {
+        if machine.current {
+            machineLabel(machine)
+        } else {
+            Button { destination = machine } label: { machineLabel(machine) }
+                .buttonStyle(.plain)
+                .disabled(!model.canMove(to: machine))
+        }
+    }
+
+    private func machineLabel(_ machine: SessionMoveMachine) -> some View {
+        HStack(spacing: 10) {
+            MachineStatusDot(online: machine.runnerOnline)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(machine.runnerName)
+                if let status = words.machineStatus(machine) {
+                    Text(status).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if !machine.current, model.moveTargets?.machineReason == nil, let reason = machine.reason {
+                    Text(reason).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if machine.current {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .foregroundStyle(machine.current || model.canMove(to: machine) ? Color.primary : Color.secondary)
+    }
+}
