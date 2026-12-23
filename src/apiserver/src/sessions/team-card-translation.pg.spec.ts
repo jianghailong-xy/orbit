@@ -203,7 +203,7 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
   const asking = await session(m, 'filing conversation');
   await t.test('two members opening an approval together keep both translations', async () => {
     const card = await db.approval.create({ data: { sessionId: asking, toolName: 'Bash', input: { description: 'Check' } } });
-    const read = async (person: string) => (await sessions.listApprovals(ownerId, asking, undefined, undefined, person))
+    const read = async (person: string) => (await sessions.listApprovals(ownerId, asking, undefined, undefined, undefined, person))
       .find((row) => row.id === card.id)?.translation;
     await Promise.all([read(m), read(o)]);
     await replyTranslationsSettled();
