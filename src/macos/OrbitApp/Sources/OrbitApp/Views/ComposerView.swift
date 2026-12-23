@@ -1676,7 +1676,10 @@ struct ComposerView: View {
                     ) {}
                 }
             }
-            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
+            // A lone sign-in is left out; a lone key is named, since nothing else here says which key the
+            // session spends (DeepSeek Harness has no sign-in, so one DeepSeek key is all it lists).
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered
+                                         || console.providerSwitchChoices.first?.kind == .key) {
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
                         "Provider",
