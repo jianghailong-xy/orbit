@@ -1,0 +1,151 @@
+/* Team accounts (docs/mocks/team-accounts). `--team` is the team's own colour, set where one is drawn (AccountMark
+   `teamVars`), and `--team-on-dark` stands in for it as text on a dark background. */
+.account-square {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 27%;
+  background: var(--team);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+.account-own.orbit-avatar:not(.orbit-avatar-image) {
+  background: var(--brand-tint-hover);
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+.account-chip {
+  --chip-text: var(--team, var(--brand-strong));
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--team, var(--brand)) 12%, transparent);
+  color: var(--chip-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+:root[data-theme='dark'] .account-chip {
+  --chip-text: var(--team-on-dark, var(--brand-strong));
+  background: color-mix(in srgb, var(--team, var(--brand)) 22%, transparent);
+}
+.account-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The account row, and the 3px line a team draws along the top of the sidebar. */
+.app-nav[data-team]::before {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--team);
+  content: '';
+}
+.account-row {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-row:disabled {
+  cursor: default;
+}
+.account-row:hover:not(:disabled),
+.account-row.open {
+  background: var(--bg-hover);
+}
+.account-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.account-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.account-name,
+.account-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-name {
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+.account-kind {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.account-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.account-caret {
+  flex: none;
+  color: var(--text-3);
+  font-size: 10px;
+}
+.account-row[data-collapsed] {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.account-row[data-collapsed] .account-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--bg-sunken);
+}
+.account-menu.orbit-menu {
+  width: 280px;
+  max-width: calc(100vw - 16px);
+}
+.account-menu .orbit-menu-item.account-menu-row {
+  min-height: 48px;
+}
+.account-menu-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.account-menu-check {
+  color: var(--brand);
+}
+.account-dialog-lead {
+  margin: 0 0 16px;
+  color: var(--text-2);
+}

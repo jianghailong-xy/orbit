@@ -12,10 +12,10 @@ import { taskStatusLabel } from './TaskStatusPill';
 import { Button } from './ui/Button';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
+import { appUrl } from '../lib/accounts';
 
 /** The signed-in address of a project — what Copy link hands its owner, never the public one. */
-export const projectAppUrl = (projectId: string): string =>
-  `${window.location.origin}/projects/${encodeId(projectId)}`;
+export const projectAppUrl = (projectId: string): string => appUrl(`/projects/${encodeId(projectId)}`);
 
 /** What the Markdown reads off the project document the page already holds. */
 export interface ProjectMarkdownSource {

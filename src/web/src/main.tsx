@@ -13,8 +13,6 @@ import './index.css';
 import './components/ui/foundation.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AppBoundary, BootGate } from './components/BootGate';
 import { ThemeProvider } from './lib/theme';
@@ -23,7 +21,7 @@ import { installPaneSlideOnPopState } from './lib/paneTransition';
 import { installScrollbarAutohide } from './lib/scrollbarAutohide';
 import { ToastViewport } from './components/ToastViewport';
 import { AppRoot } from './components/ui/AppRoot';
-import { createAppQueryClient } from './lib/queryClient';
+import { AccountRoot } from './components/accounts/AccountRoot';
 import { AnalyticsPageViews } from './lib/AnalyticsPageViews';
 import { initAnalytics } from './lib/analytics';
 
@@ -42,8 +40,6 @@ installScrollbarAutohide();
 // Google Analytics, when the build carries a measurement ID (lib/analytics.ts); otherwise nothing loads.
 initAnalytics();
 
-const queryClient = createAppQueryClient();
-
 // lib/toast.tsx posts toasts into one feed and <ToastViewport /> draws it (docs/mocks/toast-system),
 // inside the router so a toast that names a session can open it. How long one stays is picked by
 // what it asks of you rather than by which component renders it — 3s for a confirmation, 6s for a
@@ -52,21 +48,22 @@ const queryClient = createAppQueryClient();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        {/* The text and links every page inherits (components/ui/root.css). The theme is <html data-theme>. */}
-        <AppRoot>
-          <BrowserRouter>
+    {/* The account this tab is in, with the router and the query cache that are that account's own. */}
+    <AccountRoot>
+      {(opening) => (
+        <ThemeProvider>
+          {/* The text and links every page inherits (components/ui/root.css). The theme is <html data-theme>. */}
+          <AppRoot>
             <AnalyticsPageViews />
             <AppBoundary>
-              <BootGate>
+              <BootGate opening={opening}>
                 <App />
               </BootGate>
             </AppBoundary>
             <ToastViewport />
-          </BrowserRouter>
-        </AppRoot>
-      </ThemeProvider>
-    </QueryClientProvider>
+          </AppRoot>
+        </ThemeProvider>
+      )}
+    </AccountRoot>
   </React.StrictMode>,
 );

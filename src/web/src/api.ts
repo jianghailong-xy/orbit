@@ -90,6 +90,7 @@ import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
+import { accountHeaders, accountQuery } from './lib/accounts';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -198,6 +199,12 @@ function jwtSubject(token: string): string | null {
   return typeof sub === 'string' ? sub : null;
 }
 
+/** Whose session this browser holds: the user the stored token names, or null signed out. */
+export function tokenUserId(): string | null {
+  const token = getToken();
+  return token ? jwtSubject(token) : null;
+}
+
 /** The user `token` views Orbit as, when it is an administrator's token for looking at another user:
  *  their email, and when the look ends (seconds since epoch). Null for every other token. */
 function lookOf(token: string | null): { email: string; expiresAt: number } | null {
@@ -291,9 +298,13 @@ export function readSignedOut(pathname: string): boolean {
  *  unrecoverable 401 clear the session and bounce to /login. Every token-bearing call goes through
  *  here (the JSON `api()` helper, uploads, and the attachment/artifact blob fetches). */
 export async function authedFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  // The account the tab is in as the call is made, on its retry too. A caller that names another in its own headers is
+  // asking that one.
+  const account = accountHeaders();
   const withAuth = (token: string | null): RequestInit => ({
     ...init,
     headers: {
+      ...account,
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
       ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -415,7 +426,7 @@ export const MAX_EVENT_PAYLOAD = 2048;
 export const sessionEventsUrl = (sessionId: string, sinceSeq?: number): string => {
   const tok = encodeURIComponent(getToken() ?? '');
   const since = sinceSeq && sinceSeq > 0 ? `&sinceSeq=${sinceSeq}` : '';
-  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}`;
+  return `/api/sessions/${sessionId}/events?access_token=${tok}${since}&maxPayload=${MAX_EVENT_PAYLOAD}${accountQuery()}`;
 };
 
 export interface EventPageEvent {

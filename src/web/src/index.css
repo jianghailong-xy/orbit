@@ -762,10 +762,11 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: 56px;
   flex: none;
-  padding: 0 16px;
+  padding: 0 12px 0 8px;
 }
+/* The Mac's brand row still takes its sizes from these two (scripts/gen-mac-tokens.mjs); nothing here draws them. */
 .tp-brand-logo {
   font-size: 22px;
   line-height: 1;
@@ -1495,6 +1496,12 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+.tp-user-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-1);
+}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1815,8 +1822,6 @@ button.toast--pill:focus-visible {
   }
   .app-nav.collapsed .tp-scroll,
   .app-nav.collapsed .tp-resizer,
-  .app-nav.collapsed .tp-brand-logo,
-  .app-nav.collapsed .tp-brand-name,
   .app-nav.collapsed .tp-user-name {
     display: none;
   }
@@ -1833,9 +1838,13 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-rail::-webkit-scrollbar {
     display: none;
   }
+  /* The account's mark over the button: its shape and colour still say whose account this is. */
   .app-nav.collapsed .tp-brand {
+    flex-direction: column;
     justify-content: center;
-    padding: 0;
+    gap: 2px;
+    height: auto;
+    padding: 6px 0 0;
   }
   .app-nav.collapsed .tp-collapse-btn {
     margin-left: 0;

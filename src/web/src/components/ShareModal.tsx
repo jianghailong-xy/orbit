@@ -22,6 +22,7 @@ import { Popconfirm } from './ui/Popconfirm';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
 import { SessionGuestsSection } from './SessionGuests';
+import { appUrl } from '../lib/accounts';
 
 /** One row of Includes. `layer: null` is the root's own content, which a link always includes.
  *  `warn` marks the row whose detail is a risk, said in amber once the layer is on. `under` names
@@ -392,7 +393,7 @@ export function ShareModal({
             </span>
             <Button
               icon={<LinkOutlined />}
-              onClick={() => copy(`${window.location.origin}${appPath ?? spec.appPath(rootId)}`, 'Link copied')}
+              onClick={() => copy(appUrl(appPath ?? spec.appPath(rootId)), 'Link copied')}
             >
               Copy link
             </Button>

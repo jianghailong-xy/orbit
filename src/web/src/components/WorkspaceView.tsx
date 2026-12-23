@@ -889,6 +889,7 @@ import {
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
 import { useProjectIntegration } from '../lib/pollOwner';
+import { appUrl, inAccount, pagePath } from '../lib/accounts';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
 // and tests that import them from here still can.
@@ -979,7 +980,7 @@ interface ComposerSendVars {
 /** Navigation state for opening a project's page from here: its "← Back" comes back to this
  *  page (read off the browser's own URL — useLocation() trails it by a render) instead of the list. */
 function returnHereState(): { returnTo: string } {
-  return { returnTo: window.location.pathname + window.location.search };
+  return { returnTo: pagePath() + window.location.search };
 }
 
 /** A send's files, as a pending bubble draws them and as Put back stages them again. */
@@ -3042,7 +3043,7 @@ export function RunnerUpdatingQueued({
           ) : (
             <a
               key={i}
-              href={`/sessions/${encodeId(part.id)}`}
+              href={inAccount(`/sessions/${encodeId(part.id)}`)}
               onClick={(e) => {
                 e.preventDefault();
                 onOpenSession(part.id);
@@ -3645,7 +3646,7 @@ export function WorkspaceView({
   // useLocation() trails the real entry by a render: long enough for a stamp to be written from the
   // route we just left, and for the ← to misread the entry it is standing on.
   const stampFromList = (): { paneFromList: true } | undefined =>
-    showsConversation(window.location.pathname) ? undefined : { paneFromList: true };
+    showsConversation(pagePath()) ? undefined : { paneFromList: true };
   const arrivedFromList = (): boolean =>
     (window.history.state?.usr as { paneFromList?: boolean } | null)?.paneFromList === true;
   // Where the project page draws the project's sessions page (owner 2026-11-11,
@@ -9239,7 +9240,7 @@ export function WorkspaceView({
   };
   // Copy link: the signed-in address, for the owner's own use — never the public one (§8).
   const copySessionLink = (session: any): void => {
-    void copyText(`${window.location.origin}/sessions/${encodeId(session.id)}`).then((ok) =>
+    void copyText(appUrl(`/sessions/${encodeId(session.id)}`)).then((ok) =>
       ok ? message.success('Link copied') : message.error("Couldn't copy the link"),
     );
   };
@@ -17558,7 +17559,7 @@ function modelRows(
     {
       key: 'connect-own-model',
       label: <span className="model-connect-link">{CONNECT_OWN_MODEL_LABEL}</span>,
-      onSelect: connectModel ?? (() => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener')),
+      onSelect: connectModel ?? (() => window.open(inAccount(CONNECT_OWN_MODEL_HREF), '_blank', 'noopener')),
     },
   ];
 }

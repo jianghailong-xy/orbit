@@ -124,6 +124,7 @@ import {
 import { UNDER_REVIEW } from './OwnerConfirmationReview';
 import { useMachineName } from '../lib/managedRunner';
 import { taskDocumentReach, taskGraphReach, type SessionReachDeclaration } from '../lib/sessionReach';
+import { appUrl } from '../lib/accounts';
 
 // Graph rendering pulls in React Flow + dagre. Keep that weight out of the initial task-list
 // bundle; it is fetched only when someone opens a task with dependencies and selects Graph.
@@ -330,7 +331,7 @@ export function evidenceCheckText(check: { kind: string; ref: string; command?: 
 }
 
 /** The signed-in address of a task — what Copy link hands its owner, never the public one. */
-export const taskAppUrl = (taskId: string): string => `${window.location.origin}/tasks/${encodeId(taskId)}`;
+export const taskAppUrl = (taskId: string): string => appUrl(`/tasks/${encodeId(taskId)}`);
 
 /** How many runs the Markdown lists one by one before it only counts the rest. */
 const MARKDOWN_RUNS = 10;

@@ -16,6 +16,7 @@ import {
 import type { ProjectPlacement } from './queries';
 import { listingRows, patchListingRows } from './sessionListingData';
 import { refreshDriveSyncs } from './driveSyncs';
+import { accountQuery } from './accounts';
 
 // Coalesce a burst of control events (a turn end fires status + approval back-to-back) into a
 // single refetch per list. A second, as the list budget asks (docs/list-freshness-design.md R1): a
@@ -985,7 +986,7 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       // `list_changed` opts into Open-list hints (§4.8), and `list_scopes` adds their workspace scopes.
       // The other opt-ins enable notifications for owner requests, schedule cards and committed drive writes.
       es = new EventSource(
-        `/api/events?access_token=${encodeURIComponent(getToken() ?? '')}&hints=list_changed,owner_requests,schedule_cards,${CONTROL_HINT_LIST_SCOPES},${CONTROL_HINT_DRIVE_CHANGED},${CONTROL_HINT_DRIVE_SYNCS}`,
+        `/api/events?access_token=${encodeURIComponent(getToken() ?? '')}&hints=list_changed,owner_requests,schedule_cards,${CONTROL_HINT_LIST_SCOPES},${CONTROL_HINT_DRIVE_CHANGED},${CONTROL_HINT_DRIVE_SYNCS}${accountQuery()}`,
       );
       es.onopen = () => {
         lastMsgAt = Date.now();
