@@ -305,6 +305,11 @@ function boot(): Promise<Harness> {
     const sql = new Client({ connectionString: URL_, connectionTimeoutMillis: 5_000 });
     await sql.connect();
     await verifyCoordinatorPgIdentity(sql);
+    // No commit of this spec waits for the disk: its cases make thousands of them, one waits 6 to 65 ms on a busy host, and
+    // the database is thrown away at the end, no case stopping its server. What a transaction sees or locks is unchanged.
+    const { rows: [{ db }] } = await sql.query<{ db: string }>('SELECT quote_ident(current_database()) AS "db"');
+    await sql.query(`ALTER DATABASE ${db} SET synchronous_commit = off`);
+    await sql.query('SET synchronous_commit = off');
     const prisma = prismaClientFor(URL_ as string);
     const model = await fakeModel();
     const hub = { publishWikiChanged: () => undefined } as unknown as RealtimeService;
