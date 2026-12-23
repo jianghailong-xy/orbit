@@ -78,6 +78,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/settings/AdminLayout.tsx#1': "the admin user list; no control-plane event announces account creation",
   'src/components/settings/MachineResources.tsx#1': "a runner's resource readings are polled; no control-plane event announces them",
   'src/components/settings/MachineSettingsPage.tsx#1': "runner state is polled; no control-plane event announces a runner change",
+  'src/components/settings/RunnerTeamsSection.tsx#1': "which teams one's own runner is added to is written from this page; no control-plane event announces it",
   'src/lib/deepseekBalance.ts#1': "reads a provider key's upstream balance; no control-plane event announces it",
   'src/lib/githubIntegration.ts#2': "the repositories the GitHub App reaches, read from GitHub; no control-plane event announces them",
   'src/lib/githubIntegration.ts#3': "a repository's branches, read from GitHub; no control-plane event announces them",

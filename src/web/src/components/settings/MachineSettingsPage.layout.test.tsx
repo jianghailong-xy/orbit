@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { MACHINE_RESOURCES_CAPABILITY, type RunnerResourcesAnswer } from '@orbit/shared';
+import { MACHINE_RESOURCES_CAPABILITY, type RunnerResourcesAnswer, type RunnerTeamsAnswer } from '@orbit/shared';
 import type { Runner } from '../TasksSidePanel';
 import type { RunnerAttentionInput } from '../../lib/runnerAttention';
 import cases from '../../lib/runnerAttention.cases.json';
@@ -74,6 +74,9 @@ let scrolledTo: Element[] = [];
 let published: string | null = null;
 /** What GET /runners/:id/resources answers. */
 let resourcesAnswer: RunnerResourcesAnswer | null = null;
+/** What GET /runners/:id/teams answers: its person is in no team unless a case puts them in one. */
+const NO_TEAMS: RunnerTeamsAnswer = { teams: [], card: { files: '', own: '', open: '', openHint: '', takeBack: '' } };
+let teamsAnswer = NO_TEAMS;
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -128,6 +131,7 @@ afterEach(() => {
   scrolledTo = [];
   published = null;
   resourcesAnswer = null;
+  teamsAnswer = NO_TEAMS;
   document.body.innerHTML = '';
 });
 
@@ -149,6 +153,7 @@ async function mount(m: Machine, counts: Array<{ workspaceId: string; running: n
     }
     if (path === '/runners') return [m.runner];
     if (path === `/runners/${RUNNER_ID}/resources`) return resourcesAnswer ?? { at: null, latest: null, samples: [] };
+    if (path === `/runners/${RUNNER_ID}/teams`) return teamsAnswer;
     if (path === '/workspaces') return m.workspaces;
     if (path === '/sessions/counts') {
       return counts.map((count) => ({ ...count, active: count.running, needsYou: 0 }));
@@ -311,6 +316,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($('[data-testid="machine-status"]').className).toContain('machine-pill--attention');
     expect(text($('.machine-metaline'))).toBe('vmi3129740 · v0.1.197 · Last Check-in just now');
     expect(document.body.textContent).not.toContain('Details');
+  });
+
+  it('says under its name that other members’ agents run on it too, and names its teams above About', async () => {
+    teamsAnswer = { ...NO_TEAMS, teams: [{ id: 'acme', name: 'Acme', addedAt: null, opened: true, line: 'Open to the whole team' }] };
+    await mount(machine('real wikova', { sharedNotice: 'Other members’ agents also run on this machine.' }));
+    expect($('.machine-head').nextElementSibling?.textContent).toBe('Other members’ agents also run on this machine.');
+    expect(sectionTitles().slice(-4)).toEqual(['Workspaces on this machine', 'Teams', 'About This Runner', 'Danger Zone']);
   });
 
   it('puts the country its IP is in first on the header line, with when it was checked on hover', async () => {

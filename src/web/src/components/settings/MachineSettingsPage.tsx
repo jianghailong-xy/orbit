@@ -29,6 +29,7 @@ import { machineDraftPath, machineName } from '../../lib/machineSetup';
 import { formatResetTime } from '../../lib/providerPools';
 import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
+import { RunnerTeamsSection } from './RunnerTeamsSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { ManagedUpdateCard } from '../ManagedUpdateCard';
 import { BetaHeldCard } from '../BetaHeldCard';
@@ -821,6 +822,9 @@ export function MachineSettingsPage() {
         )}
       </header>
 
+      {/* Other members' agents run on this machine too, and what that means for a private session. */}
+      {runner.sharedNotice && <p className="machine-shared-notice">{runner.sharedNotice}</p>}
+
       {/* The managed runner's own state, Retry and the way to a model included; none while it is ready. */}
       {managed && managed.display.kind !== 'available' && (
         <ManagedRunnerNotice managed={managed} className="machine-managed-notice" />
@@ -1139,6 +1143,8 @@ export function MachineSettingsPage() {
           </SettingsCard>
         )}
       </SettingsSection>
+
+      <RunnerTeamsSection runnerId={runner.id} />
 
       <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
         <SettingsCard>
