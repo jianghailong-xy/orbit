@@ -159,8 +159,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
   };
   const card = async (sessionId: string, asks: object = {}): Promise<string> =>
     (await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' }, ...asks } })).id;
-  const schedule = async (accessLevel = 'CHECK_ONLY'): Promise<TenantRequest> => ({ body: {}, params: { id: (await db.scheduleChangeRequest.create({ data: {
-    ownerId: teamId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: await newSession('asks for a schedule'),
+  const schedule = async (accessLevel = 'CHECK_ONLY', askedBySessionId?: string): Promise<TenantRequest> => ({ body: {}, params: { id: (await db.scheduleChangeRequest.create({ data: {
+    ownerId: teamId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: askedBySessionId ?? await newSession('asks for a schedule'),
     proposed: {
       workspaceId: of.workspaceId, intent: 'x', title: 'x', prompt: 'x', readBack: null, rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel, startAt: null, endAt: null, baseline: null,
     },
@@ -314,17 +314,20 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     'POST /schedule-requests/:id/allow': { stored: 'schedule_change_request.decided_by_user_id', asked: await schedule('LAND') },
   };
 
-  /** A permission prompt in a session of M's, asked on a turn of N's. */
-  const PROMPT = 'POST /sessions/:id/approvals/:approvalId/decision';
-  const promptOfN = async (): Promise<TenantRequest> => {
-    const id = await newSession('N asks in it');
+  // A turn on a machine that went quiet is taken back (realtime/reaper.service.ts), and nobody is asked what it asked.
+  await db.runner.update({ where: { id: of.runnerId }, data: { status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() + 2 * 3_600_000) } });
+  /** A session of `person`'s, running a turn of N's. */
+  const onTurnOfN = async (person: CensusAccount, title: string) => {
+    const id = await session(teamId, of.workspaceId, of.runnerId, title, person.userId);
     const { id: turnId } = await db.conversationTurn.create({ data: {
       sessionId: id, seq: 2, clientTurnId: randomUUID(), content: 'x', sentById: n.userId, status: 'IN_FLIGHT', deliveredAt: now, leaseDeadlineAt: new Date(Date.now() + 3_600_000),
     } });
     await db.session.update({ where: { id }, data: { turnState: 'IN_FLIGHT' } });
-    return { params: { id, approvalId: await card(id, { turnId }) }, body: { behavior: 'allow' } };
+    return { id, turnId };
   };
-  const prompt = await promptOfN();
+  const PROMPT = 'POST /sessions/:id/approvals/:approvalId/decision';
+  const { id: joinedId, turnId } = await onTurnOfN(m, 'N asks in it');
+  const prompt: TenantRequest = { params: { id: joinedId, approvalId: await card(joinedId, { turnId }) }, body: { behavior: 'allow' } };
 
   /** What of a project is M's to change: what it is judged by, how it runs, and whether it is over. */
   const EDIT = 'PATCH /projects/:id';
@@ -337,6 +340,15 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
   /** A question in a project of M's that the team does not see yet. */
   const RESOLVE = 'POST /projects/:id/open-items/:itemId/resolve';
   const handed = await ASKED[RESOLVE]();
+  /** What N asks in a conversation private to them: three cards about the team's resources, and a task for a project of M's. */
+  const alone = await onTurnOfN(n, 'N alone');
+  const inIt = { turnId: alone.turnId };
+  const PRIVATELY: Readonly<Record<string, string>> = {
+    provider: await card(alone.id, { ...inIt, toolName: 'orbit_provider_create', input: { label: 'x' } }),
+    secret: String((await request('SECRET', { askedBySessionId: alone.id, secretSpec: { name: 'Another', runnerId: of.runnerId, envVar: 'DECISIONS_OTHER' } })).params.id),
+    schedule: String((await schedule('LAND', alone.id)).params.id),
+    task: await card(alone.id, { ...inIt, toolName: 'orbit_task_create', input: { projectId: uuidToBase62(editedId), title: 'x' } }),
+  };
 
   // ── asking, and what is written while it is answered ─────────────────────────────────────────
 
@@ -414,6 +426,34 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
 
   await t.test("a permission prompt is answered by the member whose turn it is on, in M's session too", async () => {
     assert.equal(await answer(n, PROMPT, prompt, IN_CHARGE[PROMPT]), null);
+  });
+
+  await t.test('a card asked in a private conversation is shown to the one who answers it, with who asks and nothing of the conversation', async () => {
+    const DECIDE = 'POST /account/approvals/:approvalId/decision';
+    /** The cards of N's that this member is shown as waiting on them, wherever a client lists such cards. */
+    const waitingOn = async (who: CensusAccount) => {
+      const [approvals, requests, schedules] = (await Promise.all(['account/approvals', 'owner-requests', 'schedule-requests'].map((at) => api(who, 'GET', `/api/${at}`)))).map(({ json }) => json);
+      return Object.entries(PRIVATELY).flatMap(([what, id]) => [...approvals, ...requests.requests, ...schedules.requests]
+        .filter((one) => toUuid(one.id) === id && one.decider.you)
+        .map((one) => [what, toUuid(one.requestedById), one.sessionTitle ?? null]));
+    };
+    assert.deepEqual(await waitingOn(p), ['provider', 'secret', 'schedule'].map((what) => [what, n.userId, null]));
+    assert.deepEqual(await waitingOn(m), [['task', n.userId, null]]);
+    for (const who of [p, m]) assert.equal((await api(who, 'GET', `/api/sessions/${alone.id}`)).status, 404);
+    // The card's id opens the card: not the conversation named beside it, and not to a member it does not wait for.
+    const decide = (id: string, behavior = 'deny'): TenantRequest => ({ params: { approvalId: id }, body: { behavior } });
+    assert.equal((await send(p, PROMPT, { ...decide(PRIVATELY.provider), params: { id: alone.id, approvalId: PRIVATELY.provider } })).status, 404);
+    for (const [who, what] of [[m, 'provider'], [p, 'task']] as const) assert.equal((await send(who, DECIDE, decide(PRIVATELY[what]))).status, 404);
+
+    assert.equal(await answer(p, DECIDE, decide(PRIVATELY.provider), IN_CHARGE[DECIDE]), null);
+    assert.equal(await answer(m, DECIDE, decide(PRIVATELY.task, 'allow'), IN_CHARGE[DECIDE]), null);
+    const typed = { params: { id: PRIVATELY.secret }, body: { value: 'another-secret-value' } };
+    assert.equal(await answer(p, 'POST /owner-requests/:id/secret', typed, 'owner_request_secret.entered_by_id'), null);
+    const allowed = { params: { id: PRIVATELY.schedule }, body: {} };
+    assert.equal(await answer(p, 'POST /schedule-requests/:id/allow', allowed, 'schedule_change_request.decided_by_user_id'), null);
+    const { scheduleId } = await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id: PRIVATELY.schedule } });
+    const { requestedById, responsibleId } = await db.schedule.findUniqueOrThrow({ where: { id: scheduleId! } });
+    assert.deepEqual([requestedById, responsibleId], [n.userId, n.userId], 'what an admin allows is still of the member who asked for it');
   });
 
   await t.test("the rest of a project is any member's to edit", async () => {
