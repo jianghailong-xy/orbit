@@ -16,6 +16,8 @@ struct WikiContentsColumn: View {
     @State private var sharing = false
     /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
     @State private var shareRead: ShareLinkRead?
+    /// The search panel, from the line under the name.
+    @State private var searching = false
     #endif
 
     var body: some View {
@@ -33,6 +35,9 @@ struct WikiContentsColumn: View {
                         .padding(.trailing, 16)
                         .padding(.top, 25 + 5)
                         .padding(.bottom, 7)
+                    MacWikiSearchButton { searching = true }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
                 }
                 ScrollView {
                     // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
@@ -58,6 +63,12 @@ struct WikiContentsColumn: View {
                         shareRead = $0
                     }
                 }
+            }
+            .sheet(isPresented: $searching) {
+                MacWikiSearchView(wikiName: wiki.currentSpace.map { WikiSpaceLogic.names(wiki.spaces)[$0.id] ?? $0.title ?? $0.slug } ?? "",
+                                  search: { await wiki.search($0) },
+                                  openEntry: { open(.wikiEntry(entryID: $0)) },
+                                  openSection: { open(.wikiDoc(slug: $0, section: $1)) })
             }
             .task(id: wiki.currentSpace?.id) {
                 shareRead = await readShareLink(wiki.currentSpace?.id)

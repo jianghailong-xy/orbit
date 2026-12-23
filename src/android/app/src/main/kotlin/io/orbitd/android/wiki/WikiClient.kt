@@ -71,7 +71,7 @@ internal class WikiClient(private val api: OrbitApi, private val handle: Session
     suspend fun entry(id: String): WikiEntryDetail =
         WikiEntryDetail.decode(json(listOf("wiki", "entries", id), listOf("include" to "sources,history,exposure")))
     suspend fun search(query: String, spaceId: String?): WikiSearchResponse = get(listOf("wiki", "search"), WikiSearchResponse.serializer(),
-        listOf("q" to query, "include" to "topics") + spaceId?.let { listOf("space" to it) }.orEmpty())
+        listOf("q" to query, "include" to "topics,docs") + spaceId?.let { listOf("space" to it) }.orEmpty())
 
     /** `POST /wiki/changesets/:id/decide`: one owner answer to one pending op. */
     suspend fun decide(changesetId: String, opId: String, action: String, edited: JsonObject? = null,

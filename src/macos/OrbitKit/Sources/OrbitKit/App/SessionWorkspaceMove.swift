@@ -98,7 +98,10 @@ public extension SessionMoveCopy {
             sentences.append("Same runner\(runner). The conversation carries over as it is.")
         case .rebuilt:
             sentences.append("Another runner\(runner). The conversation is rebuilt from Orbit’s record, "
-                             + "its earlier parts summarized for the agent.")
+                             + "its earlier parts summarized if it is long.")
+        case .handedOver:
+            if let name = target.runnerName { sentences.append("It runs on \(name).") }
+            sentences.append("The agent starts a new conversation with Orbit’s record of this one.")
         case nil:
             if let name = target.runnerName { sentences.append("It runs on \(name).") }
         }
@@ -127,16 +130,23 @@ public extension SessionMoveCopy {
         answer?.coordinates == nil ? "Move to \(target.name)?" : "Move the coordinator to \(target.name)?"
     }
 
-    /// The confirmation's body, put together as §5.3 says: the conversation goes, the agent's memory
-    /// of it is summarized when another runner rebuilds it, the changes stay on their branch in the
+    /// What the agent keeps when another runner rebuilds Claude's own conversation (web `MOVE_REBUILT`).
+    static let rebuilt = "The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized."
+    /// What the agent keeps when its engine starts a new conversation led by Orbit's handoff (web `MOVE_HANDED_OVER`).
+    static let handedOver = "The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized."
+
+    /// The confirmation's body, put together as §5.3 says: the conversation goes, what the agent keeps
+    /// of it when it is rebuilt or handed over, the changes stay on their branch in the
     /// old workspace — named with how many aren't merged yet when some aren't — and, for a project's
     /// coordinator still held, where Orbit's updates wait once the move has let it go. The server
     /// releasing a held session before it moves it (`POST /sessions/:id/move`) is not the person's to see.
     static func confirmMessage(_ answer: SessionMoveTargets, to target: SessionMoveTarget,
                                from workspace: String) -> String {
         var paragraphs = ["The conversation moves with it. Your next message continues it in \(target.name)."]
-        if target.conversation == .rebuilt {
-            paragraphs.append("Earlier parts of the conversation are summarized for the agent.")
+        switch target.conversation {
+        case .rebuilt: paragraphs.append(rebuilt)
+        case .handedOver: paragraphs.append(handedOver)
+        case .continues, nil: break
         }
         // A project's coordinator takes its project along (the server writes both together).
         if let coordinates = answer.coordinates {

@@ -42,10 +42,12 @@ import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
   builtinSessionEngine,
+  credentialHoldMessage,
   engineBaseEnv,
   engineIncompatibleMessage,
   isBuiltinProvider,
   keyCredential,
+  keyHasNoModelFor,
   keyRowEngine,
   openCodeKeyRows,
   resolveProviderExec,
@@ -57,6 +59,7 @@ import {
 } from '../providers/custom-provider';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
 import { dispatchKeyRow, keyRowForSlug } from '../providers/engine-provider';
+import { noModelsRefusal } from '../providers/preset-overlay';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
 import { isPoolCandidate, poolUnavailableReason } from '../providers/pool-admission';
 import { keyCanRun, keyRunsAgainAt, poolKeysResumeAt } from '../providers/pool-key-select';
@@ -124,6 +127,7 @@ import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
 import { branchName } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
@@ -370,6 +374,9 @@ export class QueueService {
                 ownLogin: poolEngine === AgentProvider.CODEX && (await isOwnCodexLoginPool(this.prisma, session.ownerId, slug)),
               }, poolTableOptions());
           if (!engines.includes(engine)) incompatible = engineIncompatibleMessage(slug, engine, engines);
+          // A key whose model list is empty holds it too, until its owner adds one: the build after the claim
+          // would refuse it (PROVIDER_NO_MODELS).
+          else if (provider && keyHasNoModelFor(engine, provider)) incompatible = noModelsRefusal(provider.slug);
         }
         const key = `${session.ownerId}:${slug}`;
         if (!poolPauses.has(key)) poolPauses.set(key, await this.accountPoolPausedUntil(session.ownerId, slug, now));
@@ -902,14 +909,17 @@ export class QueueService {
         return await this.buildSession(rows[0].id, runner.residentEngines?.includes(rows[0].id) ?? false);
       } catch (error: any) {
         const refusal = error?.getResponse?.();
-        if (refusal?.code !== 'POOL_ACCOUNT_PAUSED' && refusal?.code !== 'PROVIDER_ENGINE_INCOMPATIBLE') throw error;
-        // A credential that stopped being one the session's engine can run between the hold above and
+        const held = refusal?.code === 'POOL_ACCOUNT_PAUSED'
+          ? `Account paused until ${refusal.pausedUntil}`
+          : credentialHoldMessage(refusal);
+        if (!held) throw error;
+        // A credential that stopped being one the session can run on between the hold above and
         // this build — a key edited in that window — puts it back to wait, as a pause does.
         await this.prisma.session.updateMany({
           where: { id: rows[0].id, ...turnStateFilter(['IN_FLIGHT']) },
           data: {
             turnState: 'QUEUED',
-            error: refusal.code === 'POOL_ACCOUNT_PAUSED' ? `Account paused until ${refusal.pausedUntil}` : refusal.message,
+            error: held,
           },
         });
         this.realtime.publishSessionUpdated(rows[0].id);
@@ -1360,6 +1370,10 @@ export class QueueService {
       sessionId: session.id,
       provider,
       runtimeSessionId,
+      // A session moved by handoff whose new conversation has not taken it yet (migration 2377): the runner starts the
+      // engine's new-session path and seeds it from Orbit's record (runner session_handoff.go). Only when set, so every
+      // other claim keeps the shape it had.
+      ...(session.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(session.seedFromRecord) } : {}),
       leaseOwner: session.inboxLeaseOwner ?? undefined,
       title: session.title,
       prompt: session.prompt,
@@ -1376,6 +1390,7 @@ export class QueueService {
       // Per-session worktree branch (generated at creation); the runner isolates the
       // session in a `git worktree` on this branch when workDir is a git repo.
       branch: session.branch ?? undefined,
+      ...(session.moveSyncRef ? { moveSyncRef: session.moveSyncRef, moveSyncSha: session.moveSyncSha! } : {}),
       // The folder below workDir a no-worktree session runs in (POST /sessions `workSubdir`); the runner refuses
       // one that is missing or leaves workDir. Only when set, so every other claim keeps the shape it had.
       ...(session.workSubdir ? { workSubdir: session.workSubdir } : {}),

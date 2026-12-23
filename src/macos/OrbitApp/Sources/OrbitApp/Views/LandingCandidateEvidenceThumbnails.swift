@@ -45,6 +45,8 @@ struct LandingEvidenceThumbnailGrid: View {
     @State private var pictures: [String: Picture] = [:]
     @State private var resolvedFileIds: Set<String> = []
     @State private var selected: Item?
+    @State private var previewTarget: ImagePreviewTarget?
+    @Namespace private var previewNS
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 8)]
@@ -85,6 +87,10 @@ struct LandingEvidenceThumbnailGrid: View {
                                     .scaledToFit()
                                     .frame(maxWidth: .infinity)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .imageTap({ openPreview(fileId, in: item) }, sourceID: fileId, ns: previewNS)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityLabel(item.title ?? picture.name ?? InlineLandingCopy.screenshotLink)
+                                    .accessibilityIdentifier("landing-evidence-image-\(fileId)")
                                 if let name = item.title ?? picture.name {
                                     Text(name).font(.orbitSubtext.weight(.semibold))
                                 }
@@ -106,7 +112,20 @@ struct LandingEvidenceThumbnailGrid: View {
             #if os(macOS)
             .frame(minWidth: 520, minHeight: 420)
             #endif
+            // On the sheet's content: the viewer has to open above the sheet, not behind it.
+            .imagePreview($previewTarget, images: previewImages(item), ns: previewNS)
         }
+    }
+
+    private func previewImages(_ item: Item) -> [PreviewImage] {
+        item.fileIds.compactMap { fileId in
+            pictures[fileId].map { .inline(id: fileId, image: $0.image, title: item.title ?? $0.name) }
+        }
+    }
+
+    private func openPreview(_ fileId: String, in item: Item) {
+        guard let index = previewImages(item).firstIndex(where: { $0.id == fileId }) else { return }
+        previewTarget = ImagePreviewTarget(index: index, id: fileId)
     }
 
     private func thumbnailCard(_ item: Item, cover: Picture, count: Int) -> some View {

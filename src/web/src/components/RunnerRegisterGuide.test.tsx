@@ -230,17 +230,17 @@ describe('Add a machine, as it opens', () => {
     expect(said(page.querySelector('.runner-way-agent + .runner-ways-or'))).toBe('or');
     expect(page.querySelector('.runner-ways-or + .runner-way-command')).not.toBeNull();
     expect(said(ways[0].querySelector('.runner-prompt-text'))).toBe(
-      'Add this machine to my Orbit at http://localhost:2086. Follow http://localhost:2086/runner-setup.md and tell me ' +
+      `Add this machine to my Orbit at ${window.location.origin}. Follow ${window.location.origin}/runner-setup.md and tell me ` +
         'when it needs my approval.',
     );
-    expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe('$curl -fsSL http://localhost:2086/install.sh | bash');
+    expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe(`$curl -fsSL ${window.location.origin}/install.sh | bash`);
     expect(ways[1].querySelector('.runner-os')).not.toBeNull();
     // Windows: a visible note outside the command box; the box holds the PowerShell command.
     await click([...ways[1].querySelectorAll('.runner-os .orbit-segmented-item')].find((b) => b.textContent === 'Windows') as HTMLElement);
     expect(said(ways[1].querySelector('.runner-os + .runner-way-help'))).toBe(
       'Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.',
     );
-    expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe('$irm http://localhost:2086/install.ps1 | iex');
+    expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe(`$irm ${window.location.origin}/install.ps1 | iex`);
     expect(ways[1].querySelector('.runner-cmd')?.textContent).not.toContain('Git for Windows');
 
     expect(said(page.querySelector('.runner-step[data-step="2"] .runner-step-sub'))).toBe(
@@ -257,8 +257,8 @@ describe('Add a machine, as it opens', () => {
     const page = await open(qc, true);
     await click(buttonNamed(page, 'Having trouble?'));
     expect(said(page.querySelector('.runner-trouble .runner-prompt-text'))).toBe(
-      "Adding this machine to my Orbit at http://localhost:2086 isn't working. Follow " +
-        'http://localhost:2086/runner-setup.md#troubleshooting and fix it.',
+      `Adding this machine to my Orbit at ${window.location.origin} isn't working. Follow ` +
+        `${window.location.origin}/runner-setup.md#troubleshooting and fix it.`,
     );
   });
 });
@@ -397,7 +397,7 @@ describe('Add a machine, as the welcome card’s first step', () => {
       'Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:',
     );
     expect(said(step.querySelector('.runner-prompt-text'))).toBe(
-      'Add this machine to my Orbit at http://localhost:2086. Follow http://localhost:2086/runner-setup.md and tell me ' +
+      `Add this machine to my Orbit at ${window.location.origin}. Follow ${window.location.origin}/runner-setup.md and tell me ` +
         'when it needs my approval.',
     );
     expect(said(step.querySelector('.welcome-run-yourself'))).toBe('Or run this there yourself:');
