@@ -15,6 +15,8 @@ const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
 const { AccountSwitcher } = await import('./AccountSwitcher');
 const { TaskAccess } = await import('./MoveTask');
 const { TeamMachineSetup } = await import('./TeamAdminOnly');
+const { judgmentChip } = await import('../TaskDetailPanel');
+const { taskStartJudgedHow } = await import('../../lib/taskStartCard');
 const { ToastViewport } = await import('../ToastViewport');
 const { registerFeedbackLayer } = await import('../ui/feedbackPortal');
 const { PushAsMeCard } = await import('./PushAsMe');
@@ -287,5 +289,17 @@ describe('the toasts of an account just switched to', () => {
     await drawIn(acme(), [OWN, acme()], <ToastViewport />);
     expect(document.querySelector('.toast-layer')?.parentElement).toBe(document.body);
     gone();
+  });
+});
+
+describe('who a task confirmed by a person waits for', () => {
+  it('is the person in charge in a team, and the account owner in a personal account', async () => {
+    const chip = () => judgmentChip({ completionCriterion: 'OWNER_CONFIRMED' } as never)?.text;
+    await drawIn(acme(), [OWN, acme()], null);
+    expect(chip()).toBe('Judged by · the person in charge');
+    expect(taskStartJudgedHow({ completionCriterion: 'OWNER_CONFIRMED' } as never)).toMatch(/^The person in charge confirms it/);
+    await clear();
+    await drawIn(OWN, [OWN, acme()], null);
+    expect(chip()).toBe('Judged by · the account owner');
   });
 });

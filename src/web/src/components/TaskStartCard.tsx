@@ -8,12 +8,12 @@ import {
   TASK_START_HIDE_COMMAND,
   TASK_START_HIDE_DETAILS,
   TASK_START_INSTRUCTIONS_HEADING,
-  TASK_START_JUDGED_BY,
   TASK_START_LABEL,
   TASK_START_OPEN_TASK,
   TASK_START_RAW_SUMMARY,
   TASK_START_SHOW_COMMAND,
   TASK_START_SHOW_DETAILS,
+  taskJudgedBy,
   taskStartFoldsDescription,
   taskStartHasDetails,
   taskStartJudgedHow,
@@ -62,7 +62,7 @@ export function TaskStartCard({
   const [shown, setShown] = useState(false);
   const [wholeCommand, setWholeCommand] = useState(false);
   const open = shown || exporting;
-  const judged = card.completionCriterion ? TASK_START_JUDGED_BY[card.completionCriterion] : null;
+  const judged = taskJudgedBy(card.completionCriterion);
   const how = taskStartJudgedHow(card);
   const command = card.completionCriterion === 'EXECUTABLE' ? card.acceptanceCommand : null;
   const taskPublic = routeId(card.taskId);

@@ -1,4 +1,5 @@
 import type { TaskStartCard, TaskStartCriterion } from '@orbit/shared';
+import { currentAccount } from './accounts';
 
 /**
  * The turn that starts a task's run, as the control plane recorded it beside the echo — the reading
@@ -76,13 +77,23 @@ export const TASK_START_JUDGED_BY: Record<TaskStartCriterion, string> = {
   OWNER_CONFIRMED: 'Judged by · the account owner',
 };
 
+const inTeam = () => currentAccount()?.kind === 'TEAM';
+
+/** The same for the account on screen: in a team it is the person in charge who confirms, whoever owns the team. */
+export const taskJudgedBy = (criterion: string | null | undefined): string | undefined =>
+  criterion === 'OWNER_CONFIRMED' && inTeam()
+    ? 'Judged by · the person in charge'
+    : TASK_START_JUDGED_BY[criterion as TaskStartCriterion];
+
 /** What the declared judgment means for this run, in one line. */
 export function taskStartJudgedHow(card: TaskStartCard): string | null {
   switch (card.completionCriterion) {
     case 'EXECUTABLE':
       return `Runs after each turn: exit ${card.acceptanceExpectedExitCode ?? 0} → Done, else Failed.`;
     case 'OWNER_CONFIRMED':
-      return 'You confirm it in Orbit once the run says it is done — or send it back.';
+      return inTeam()
+        ? 'The person in charge confirms it in Orbit once the run says it is done, or sends it back.'
+        : 'You confirm it in Orbit once the run says it is done — or send it back.';
     case 'EVIDENCE_JUDGMENT':
       return 'The run submits evidence; an independent session confirms it.';
     case 'VERIFICATION':

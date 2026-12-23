@@ -29,6 +29,7 @@ import { AnsweredBy, answersToMe, useDeciderOf, type WorkRef } from './accounts/
 import { TaskAccess, type MovableTask } from './accounts/MoveTask';
 import type { WorkAccess } from '../lib/teamAccount';
 import { useMayWork } from '../lib/accounts';
+import { taskJudgedBy } from '../lib/taskStartCard';
 import { TaskInputs } from './TaskInputs';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -347,7 +348,7 @@ const MARKDOWN_RUNS = 10;
  * owner's own read, for the owner's own use: nothing is made public by copying it.
  */
 export function taskMarkdown(task: any, link: string): string {
-  const judged = COMPLETION_CRITERION_CHIP[task.completionCriterion ?? ''];
+  const judged = taskJudgedBy(task.completionCriterion);
   const status = [taskOutcomeChip(task).label, judged?.replace(' · ', ' ')].filter(Boolean).join(' · ');
   const supersession = supersessionNote(task);
   const out = [`# ${task.title}`, '', `**Status:** ${status}`];
@@ -497,7 +498,7 @@ export const COMPLETION_CRITERION_CHIP: Record<string, string> = {
 /** The chip under a row's title, or null on a row that declares no judgment method. */
 export function judgmentChip(task: FilterableTask): { icon: 'gate' | 'judged'; text: string } | null {
   if (taskStartOwnedByCompletionDeclaration(task)) return { icon: 'gate', text: GATE_CHIP };
-  const text = COMPLETION_CRITERION_CHIP[task.completionCriterion ?? ''];
+  const text = taskJudgedBy(task.completionCriterion);
   return text ? { icon: 'judged', text } : null;
 }
 
