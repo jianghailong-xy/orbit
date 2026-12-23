@@ -119,9 +119,6 @@ struct AccountPauseSheet: View {
     @State private var failure: String?
 
     private var minutes: Int? { custom ? AccountPause.minutes(hours: customHours) : hours * 60 }
-    private var confirmTitle: String {
-        custom ? "Pause Account" : "Pause for \(hours) Hour\(hours == 1 ? "" : "s")"
-    }
 
     var body: some View {
         NavigationStack {
@@ -156,22 +153,6 @@ struct AccountPauseSheet: View {
                     }
                     Text("Skip this account for new turns. Any running turn will finish normally.")
                         .font(.orbitListSubtitle).foregroundStyle(.secondary)
-                    if let failure {
-                        Text(failure).font(.orbitLabel).foregroundStyle(Color.red)
-                    }
-                    Button(saving ? "Saving…" : confirmTitle) {
-                        guard let minutes else { return }
-                        saving = true
-                        failure = nil
-                        Task {
-                            failure = await save(minutes)
-                            saving = false
-                            if failure == nil { dismiss() }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .disabled(minutes == nil || saving)
                 }
             }
             .formStyle(.grouped)
@@ -183,7 +164,15 @@ struct AccountPauseSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
                 }
+                // In the bar, not the form: at half height the form's last row is below the fold.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Pause", action: pause)
+                        .disabled(minutes == nil || saving)
+                }
             }
+            .alert("Couldn’t Pause Account", isPresented: failed, presenting: failure) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { Text($0) }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
         }
@@ -191,5 +180,20 @@ struct AccountPauseSheet: View {
         .frame(minWidth: 440, minHeight: 440)
         #endif
         .presentationDetents([.medium, .large])
+    }
+
+    private var failed: Binding<Bool> {
+        Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+    }
+
+    private func pause() {
+        guard let minutes else { return }
+        saving = true
+        failure = nil
+        Task {
+            failure = await save(minutes)
+            saving = false
+            if failure == nil { dismiss() }
+        }
     }
 }
