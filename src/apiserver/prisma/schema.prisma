@@ -402,6 +402,8 @@ model User {
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
 
+  /// The account's own DingTalk app, when it connected one (migration 2412).
+  dingtalkApp      DingTalkApp?
   /// The account's own Feishu (Lark) app, when it connected one (migration 0489).
   feishuApp        FeishuApp?
   /// The GitHub account connected through the deployment's App, and connections in flight (migration 0820).
@@ -10866,6 +10868,106 @@ model WikiRepoFile {
   @@unique([spaceId, sha, path], map: "wiki_repo_file_space_sha_path_key")
   @@index([spaceId, sha], map: "wiki_repo_file_space_sha_idx")
   @@map("wiki_repo_file")
+}
+
+/// An account's own DingTalk internal app (docs/design/dingtalk-bot.md §3.3, migration 2412): at most one per account, and a
+/// Client ID reaches at most one account of this deployment, because DingTalk serves one Stream service per Client ID.
+/// Written by dingtalk/dingtalk-app.service.ts, and only after DingTalk traded these credentials for an access token.
+/// The Client Secret is kept encrypted (providers/provider-crypto.ts), and no response carries it in either form. Another
+/// Client ID is another app, so it replaces the row, and the owner's identity and the status go with the old one.
+model DingTalkApp {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  ownerId         String    @unique(map: "dingtalk_app_owner_id_key") @map("owner_id") @db.Uuid
+  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "dingtalk_app_owner_id_fkey")
+  clientId        String    @unique(map: "dingtalk_app_client_id_key") @map("client_id")
+  /// AES-256-GCM ciphertext of the Client Secret ("iv:tag:ct", each base64).
+  clientSecretEnc String    @map("client_secret_enc")
+  /// The bot's robotCode, learned from the messages it receives; until the first one, the Client ID stands in for it.
+  robotCode       String?   @map("robot_code")
+  /// The app's own switch: off, Orbit neither connects it nor sends through it.
+  enabled         Boolean   @default(true)
+  /// The owner's userId in the app's organization (senderStaffId), once they bound it (§4).
+  ownerStaffId    String?   @map("owner_staff_id")
+  ownerName       String?   @map("owner_name")
+  lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
+  lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
+  /// DingTalk's error code and message, never a credential.
+  lastError       String?   @map("last_error")
+  /// When DingTalk last said the organization is over its monthly quota (§6); null once a call or a message shows it is not.
+  quotaExceededAt DateTime? @map("quota_exceeded_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  link            DingTalkLink?
+  inboundEvents   DingTalkInboundEvent[]
+
+  @@map("dingtalk_app")
+}
+
+/// An app's one Stream connection (docs/design/dingtalk-bot.md §3.2, migration 2412), written by the control-plane leader that
+/// holds it (dingtalk/dingtalk-link.service.ts). A row whose heartbeat stopped counts as not connected.
+model DingTalkLink {
+  appId         String      @id(map: "dingtalk_link_pkey") @map("app_id") @db.Uuid
+  app           DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_link_app_id_fkey")
+  /// ControlPlaneLeader.processId of the apiserver holding it.
+  holderId      String      @map("holder_id")
+  /// `CONNECTING` | `CONNECTED` | `RETRYING` (waiting for `nextAttemptAt`).
+  state         String
+  /// Failures in a row.
+  failures      Int         @default(0)
+  nextAttemptAt DateTime?   @map("next_attempt_at") @db.Timestamptz(3)
+  heartbeatAt   DateTime    @default(now()) @map("heartbeat_at") @db.Timestamptz(3)
+
+  @@map("dingtalk_link")
+}
+
+/// A message an app's connection delivered (docs/design/dingtalk-bot.md §3.3, migration 2412): written before it is
+/// acknowledged, once per (app, data.msgId), then processed by a worker on any replica (dingtalk/dingtalk-inbox.service.ts).
+/// Rows go 7 days after they were processed or given up on.
+model DingTalkInboundEvent {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  appId       String      @map("app_id") @db.Uuid
+  app         DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_inbound_event_app_id_fkey")
+  /// `data.msgId`, the same on a redelivery; the frame's `headers.messageId` is not.
+  msgId       String      @map("msg_id")
+  /// The frame's `data`, parsed, as DingTalk sent it.
+  payload     Json        @db.JsonB
+  receivedAt  DateTime    @default(now()) @map("received_at") @db.Timestamptz(3)
+  receivedBy  String      @map("received_by")
+  processedAt DateTime?   @map("processed_at") @db.Timestamptz(3)
+  processedBy String?     @map("processed_by")
+  /// Claims so far, the one in flight included.
+  attempts    Int         @default(0)
+  /// Until when the claim in flight holds it; a retry waits for it too.
+  leaseUntil  DateTime?   @map("lease_until") @db.Timestamptz(3)
+  /// Why the last attempt failed.
+  error       String?
+
+  @@unique([appId, msgId], map: "dingtalk_inbound_event_app_id_msg_id_key")
+  @@map("dingtalk_inbound_event")
+}
+
+/// The administrators' switch "Allow accounts to connect DingTalk bots" (migration 2412): at most one row, id 1. No row is
+/// the same as a row that does not allow it. `dingtalk_deployment_setting_one_row_chk` lives only in the migration.
+model DingTalkDeploymentSetting {
+  id          Int      @id @default(1) @db.SmallInt
+  allowed     Boolean
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who switched it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById String?  @map("updated_by_id") @db.Uuid
+
+  @@map("dingtalk_deployment_setting")
+}
+
+/// Calls to DingTalk in the current second (docs/design/dingtalk-bot.md §6, migration 2412), counted across every apiserver:
+/// `*` for the deployment, and one row per Client ID. On `*`, `blockedUntil` is the breaker: until then DingTalk refuses
+/// this server's address and nothing calls it. Written by dingtalk/dingtalk-limiter.ts alone.
+model DingTalkCallLimit {
+  scope        String    @id(map: "dingtalk_call_limit_pkey")
+  windowStart  DateTime  @map("window_start") @db.Timestamptz(3)
+  calls        Int
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(3)
+
+  @@map("dingtalk_call_limit")
 }
 
 /// An account's own Feishu (Lark) self-built app (docs/feishu-bot-design.md §4.1, migration 0489): at most one per

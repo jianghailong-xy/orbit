@@ -66,6 +66,7 @@ export interface AccountPurgeResult {
 const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
   ['approval', 'decided_by_id'],
   ['attachment', 'uploaded_by_guest_id'],
+  ['dingtalk_deployment_setting', 'updated_by_id'],
   ['dispatch_pause', 'updated_by_id'],
   ['drive_direct_grant', 'owner_id'],
   ['email_outbox', 'created_by_id'],
