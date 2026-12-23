@@ -361,12 +361,12 @@ func TestTakeoverCarriesStableRunnerLeaseOwnerAndExpectedPredecessor(t *testing.
 	defer srv.Close()
 	transport.baseURL = srv.URL
 
-	status, err := transport.takeoverTurnLeases(context.Background(), "s1", predecessor)
+	response, err := transport.takeoverTurnLeases(context.Background(), "s1", predecessor)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != stRunning {
-		t.Fatalf("takeover status = %q, want %q", status, stRunning)
+	if response.Status != stRunning {
+		t.Fatalf("takeover status = %q, want %q", response.Status, stRunning)
 	}
 }
 

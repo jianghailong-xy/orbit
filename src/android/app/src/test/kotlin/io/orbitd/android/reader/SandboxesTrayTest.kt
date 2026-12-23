@@ -121,8 +121,8 @@ class SandboxesTrayTest {
         compose.onNodeWithText("1 running").assertExists()
         // Running first, then stopped, each headed by its purpose or its image line.
         compose.onNodeWithText("Run the apiserver pg specs for the canary fix").assertExists()
-        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
-        compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
+        compose.onNodeWithText("Linux · postgres:17").assertExists()
+        compose.onNodeWithText("Linux · orbit-sandbox · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
         compose.onNodeWithText("4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
@@ -161,9 +161,9 @@ class SandboxesTrayTest {
         val deleted = afterDelete.filter { it["state"]!!.jsonPrimitive.content == "PURGED" }
         val purgedAt = Instant.parse(deleted.single()["purgedAt"]!!.jsonPrimitive.content)
         setTray(FakeDoor(deleted), clock = { purgedAt.plusSeconds(60) })
-        assertEquals("postgres:17", shown())
+        assertEquals("Linux · postgres:17", shown())
         spinner().assertCountEquals(0)
-        compose.onNodeWithContentDescription("Sandboxes, postgres:17").assertExists()
+        compose.onNodeWithContentDescription("Sandboxes, Linux · postgres:17").assertExists()
         row().performClick(); settle()
         // A deleted row is muted, says "Deleted <ago>" and has no actions.
         compose.onNodeWithText("Deleted 1m ago").assertExists()
@@ -182,7 +182,7 @@ class SandboxesTrayTest {
         row().performClick(); settle()
         compose.onNodeWithText("Build the web client").assertDoesNotExist()
         compose.onNodeWithText("Try the release build on Ubuntu 24.04").assertDoesNotExist()
-        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
+        compose.onNodeWithText("Linux · postgres:17").assertExists()
     }
 
     @Test fun a404SaysSandboxesAreOffAndNothingIsDrawnOrRetried() {

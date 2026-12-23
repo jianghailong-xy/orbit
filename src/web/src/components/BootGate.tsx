@@ -165,7 +165,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const agentsMatch = useMatch('/agents/:id/*');
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const hasToken = !!getToken();
-  // The hosted service's front page is one more page that waits on nothing: it has users, so no setup to ask about.
+  // The public homepage, where the deployment has it on, is one more page that waits on nothing.
   const onBypass = isBypass(loc.pathname) || (!hasToken && loc.pathname === '/' && servesPublicHome());
   // Signed-out boot on a real route: the deployment may have zero users (fresh install),
   // in which case every path must funnel to /setup. The client can't know that locally,

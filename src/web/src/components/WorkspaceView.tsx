@@ -6297,7 +6297,10 @@ export function WorkspaceView({
     ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
-  const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
+  // Not while a card is waiting on the owner: a turn held behind one (the hooks trust card) has not started for
+  // that reason, and the card says so itself, as the session's row already does.
+  const selectedHeldByCard = ((selectedStartingSession as { pendingApprovals?: number } | null)?.pendingApprovals ?? 0) > 0;
+  const selectedWaiting = selected && !selectedHeldByCard ? waitingNoticeFor(selectedStartingSession) : null;
   // A normal cold start is only a few seconds. Preserve its honest state everywhere else, but
   // keep this explanatory transcript notice out of the common fast path so sending a message does
   // not immediately make a large banner flash below it. Scoped per run (waitingNoticeScope), so
@@ -7044,7 +7047,9 @@ export function WorkspaceView({
   const answerableApprovalIds = new Set(
     approvals
       .filter((a) =>
-        a.subagentRunId
+        // A card of a session this one created is read there, whatever this one is doing; the server lists it only
+        // while it can be answered.
+        a.childSession ? true : a.subagentRunId
           ? (turnStillGenerating || subagentsStillRunning) && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))
           : readByLiveJob(a) ||
             (turnStillGenerating && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))),
@@ -8883,6 +8888,22 @@ export function WorkspaceView({
     }
     return undefined;
   };
+  // A project row on the list, or inside a folder expanded on it: those rows are the folder's own
+  // listing, which `folderListing` does not hold.
+  const findProjectRow = (match: (project: SessionProjectRow<SessionListItem>) => boolean): SessionProjectRow<SessionListItem> | undefined => {
+    const listed = folderListing.projects.find(match);
+    if (listed) return listed;
+    for (const folderId of openFolders.ids) {
+      const cached = qc.getQueryData(
+        sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+      );
+      if (!cached?.pages.length) continue;
+      for (const entry of folderListingEntries(folderId, cached.pages)) {
+        if (entry.kind === 'project' && match(entry)) return entry;
+      }
+    }
+    return undefined;
+  };
   // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
   // sessions in preview order (needs-you first, then listing order — including loaded rows past
   // the preview cap so completing the last previewed row advances to the row sliding into view).
@@ -9099,7 +9120,7 @@ export function WorkspaceView({
       }
       // A finished project's row completes as its menu's Complete does: the coordinator and the
       // members still open, together. Its menu is keyed by the project's id, not a session's.
-      const completeFinishedProject = (project: (typeof folderListing.projects)[number] | undefined): boolean => {
+      const completeFinishedProject = (project: SessionProjectRow<SessionListItem> | undefined): boolean => {
         if (!project || projectStateAction(project, effectiveView) !== 'complete') return false;
         completeProjectMut.mutate({ projectId: project.projectId, memberIds: project.members.map((m: any) => m.id) });
         return true;
@@ -9107,7 +9128,7 @@ export function WorkspaceView({
       if (menuOpenId) {
         e.preventDefault();
         e.stopPropagation();
-        const project = folderListing.projects.find((p) => p.id === menuOpenId);
+        const project = findProjectRow((p) => p.id === menuOpenId);
         if (project) {
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
@@ -9126,7 +9147,7 @@ export function WorkspaceView({
       // The coordinator stands for its project's row, which may stay in Open after the coordinator
       // itself is completed, while members are still open.
       const coordinated = selectedSession?.projectMembership?.role === 'COORDINATOR'
-        ? folderListing.projects.find((p) => p.coordinator?.id === selectedSession.id)
+        ? findProjectRow((p) => p.coordinator?.id === selectedSession.id)
         : undefined;
       if (coordinated && projectStateAction(coordinated, effectiveView) === 'complete') {
         e.preventDefault();
@@ -9150,7 +9171,7 @@ export function WorkspaceView({
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
       !inOpenFolder(menuOpenId) &&
-      !folderListing.projects.some((p) => p.id === menuOpenId) &&
+      !findProjectRow((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
   }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({

@@ -1,9 +1,11 @@
-/* ---- Home (signed out at orbitd.io's root): the public front page. Drawn with the app's own tokens, so it
+/* ---- Home (signed out at the root, with ORBIT_HOMEPAGE on): the public front page. Drawn with the app's own tokens, so it
    follows the theme; the product pictures on it are drawn here too, not screenshots. ---- */
 .home-page {
   height: var(--app-vh);
   overflow-x: hidden;
   overflow-y: auto;
+  /* Kept whether or not the page scrolls, so the top bar stays put from one public page to the next. */
+  scrollbar-gutter: stable;
   background: var(--bg-base);
   color: var(--text-1);
   font-size: 15px;

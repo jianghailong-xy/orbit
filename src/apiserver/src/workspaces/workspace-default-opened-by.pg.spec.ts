@@ -229,7 +229,7 @@ test('only a conversation a person opened moves the workspace default, its model
         ownerOpenId: ALICE, ownerName: 'Alice', botName: 'Orbit bot', defaultWorkspaceId: workspaceId,
       },
     });
-    const direct = new FeishuDirectService(db, silent() as never, outbound as never, sessions, silent() as never);
+    const direct = new FeishuDirectService(db, silent() as never, outbound as never, { keep: async () => [], discard: async () => undefined } as never, sessions, silent() as never);
     const messageId = `om_${randomBytes(8).toString('hex')}`;
     await direct.handleMessage(
       { ownerId, appId: feishuApp.appId, platform: feishuApp.platform, appSecretEnc: encryptSecret(feishuApp.appSecret), ownerOpenId: ALICE, defaultWorkspaceId: workspaceId, showOrbit: true },
@@ -249,13 +249,13 @@ test('only a conversation a person opened moves the workspace default, its model
         allowedOpenIds: [], maxConcurrentSessions: 5, sessionsPerDay: 50, enabled: true, confirmedAt: new Date(),
       },
     });
-    const group = new FeishuGroupService(db, outbound as never, sessions);
+    const group = new FeishuGroupService(db, outbound as never, { keep: async () => [], discard: async () => undefined } as never, sessions);
     const messageId = `om_${randomBytes(8).toString('hex')}`;
     await group.handleMention(
       { ownerId, appId: feishuApp.appId, platform: feishuApp.platform, appSecretEnc: encryptSecret(feishuApp.appSecret), ownerOpenId: ALICE, botName: 'Orbit bot' },
       { userId: ownerId, credential: { kind: 'FEISHU', appId: feishuApp.appId, openId: ALICE, messageId } },
       { ownerId, chatId, workspaceId, permissionMode: 'acceptEdits', allowedOpenIds: [] },
-      { eventId: `ev_${randomUUID()}`, chatId, messageId, openId: ALICE, text: 'review the branch' },
+      { eventId: `ev_${randomUUID()}`, chatId, messageId, openId: ALICE, text: 'review the branch', files: [] },
     );
     const made = await prisma.session.findFirstOrThrow({ where: { ownerId, prompt: 'review the branch' }, select: { id: true } });
     await orbitDoor(made.id, 'Feishu group mention', 'FEISHU');

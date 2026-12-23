@@ -97,30 +97,37 @@ export function purposeLine(row: SandboxView): string | null {
 }
 
 /**
- * The image's short name and the start of its digest ("sha256:" left off), said once: the reference's last path
- * component with its tag, without the registry, the path before it or an `@sha256:…` the reference itself carries.
- * `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox" and "5653ad480628".
+ * The image's short name: the reference's last path component with its tag, without the registry, the path before it or
+ * an `@sha256:…` it carries. `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…` reads "orbit-sandbox".
  */
-export function imageLine(row: SandboxView): { image: string; digest: string | null } {
-  const [named, pinned] = row.imageRef.split('@');
-  const image = named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
-  const full = row.imageDigest ?? pinned ?? null;
-  return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
+export function imageName(row: SandboxView): string {
+  const named = row.imageRef.split('@')[0];
+  return named.slice(named.lastIndexOf('/') + 1) || row.imageRef;
 }
+
+/** Each type of sandbox, and what it is for in a few words (docs/mocks/sandbox-os-label). */
+export const SANDBOX_OS: Partial<Record<string, { name: string; use: string }>> = {
+  LINUX: { name: 'Linux', use: 'Any container image' },
+  WINDOWS: { name: 'Windows', use: 'Installers and apps' },
+  ANDROID: { name: 'Android', use: 'Phone or tablet' },
+};
 
 /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken. */
 export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS';
 
-export function androidLabel(row: SandboxView): string | null {
-  if (row.kind !== 'ANDROID') return null;
-  return row.profile ? `Android · ${row.profile}` : 'Android';
+/** The operating system a sandbox runs. A payload from before kinds is Linux; null for a kind this build does not know. */
+export function osName(row: Pick<SandboxView, 'kind'>): string | null {
+  return SANDBOX_OS[row.kind ?? 'LINUX']?.name ?? null;
 }
 
-/** "Android · api36-phone", "Windows · win11-dev": what an Android or Windows machine is called in place of its image.
- *  Null for Linux, and for a payload from before kinds, which is Linux. */
-export function machineLabel(row: SandboxView): string | null {
-  if (row.kind === 'WINDOWS') return row.profile ? `Windows · ${row.profile}` : 'Windows';
-  return androidLabel(row);
+/** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+export function machineDetail(row: SandboxView): string | null {
+  return isEphemeral(row) ? row.profile || null : imageName(row);
+}
+
+/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone". */
+export function machineLabel(row: SandboxView): string {
+  return [osName(row), machineDetail(row)].filter(Boolean).join(' · ');
 }
 
 export const ANDROID_STOP_COPY = 'The Android device and its data are discarded. It cannot be woken.';
@@ -213,7 +220,7 @@ export function historyResources(row: SandboxView): { cpu: string; memory: strin
 
 /** The confirmation's words: what is deleted, and that it cannot be undone. */
 export function deleteQuestion(row: SandboxView): { title: string; description: string } {
-  const { image } = imageLine(row);
+  const image = imageName(row);
   const used = row.diskUsedBytes === null ? `its ${row.diskGiB} GB disk` : `its disk (${diskLine(row)} used)`;
   return {
     title: `Delete this sandbox (${image})?`,
@@ -375,7 +382,7 @@ export function billName(row: SandboxView): string {
   const purpose = purposeLine(row);
   if (purpose) return purpose;
   const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${machineLabel(row) ?? imageLine(row).image}, made ${day}`;
+  return `${machineLabel(row)}, made ${day}`;
 }
 
 /** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running
