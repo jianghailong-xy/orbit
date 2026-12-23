@@ -29,6 +29,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
   const grants: Array<{ userId: string; body: unknown }> = [];
   const authorizeInputs: unknown[] = [];
   const redeems: unknown[] = [];
+  const reports: unknown[] = [];
   const service = {
     authorize: async (input: unknown) => { authorizeInputs.push(input); return authorization; },
     grant: async (userId: string, body: unknown) => {
@@ -37,6 +38,10 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     },
     redeem: async (...args: unknown[]) => { redeems.push(args); return redemption; },
     stoppedPage: async () => stopped,
+    publicAck: async () => ({ location: '/next?x=1', cookie: '__Host-orbit_public_ack=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400' }),
+    reportPage: async () => ({ html: '<html><form action="/.orbit/report">Report abuse</form></html>' }),
+    report: async (...args: unknown[]) => { reports.push(args); return { accepted: true as const }; },
+    reportReceivedPage: () => ({ html: '<html><h1>Report received</h1></html>' }),
   };
   const impersonation = new Impersonation(createImpersonationJwt(new ConfigService({ JWT_SECRET: SECRET })));
   const pats = {
@@ -109,13 +114,13 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
 
   await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is a nonce cookie plus 302', async () => {
     authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two' };
-    const allowed = await call('GET', '/api/preview/authorize?rt=%2Fapp', { headers: { accept: '*/*', cookie: 'ignored by the fake' } });
+    const allowed = await call('GET', '/api/preview/authorize?rt=%2Fapp', { headers: { accept: '*/*', cookie: 'ignored by the fake', 'x-real-ip': '203.0.113.9' } });
     assert.equal(allowed.status, 200, allowed.text);
     assert.equal(allowed.headers.get('x-orbit-preview-target'), 'signed.target');
     assert.equal(allowed.headers.get('cookie'), 'tenant=one; other=two');
     assert.equal(allowed.headers.get('cache-control'), 'no-store');
     assert.deepEqual(authorizeInputs.at(-1), {
-      host: HOST, method: 'GET', accept: '*/*', cookie: 'ignored by the fake', upgrade: undefined, origin: undefined, rt: '/app',
+      host: HOST, method: 'GET', accept: '*/*', cookie: 'ignored by the fake', upgrade: undefined, origin: undefined, rt: '/app', ip: '203.0.113.9',
     });
 
     authorization = { kind: 'CHALLENGE', location: `https://orbit.example.test/preview/open?host=${HOST}&state=signed`, cookie: '__Host-orbit_preview_nonce=n; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300' };
@@ -137,6 +142,39 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     const fetched = await call('GET', '/api/preview/authorize', { headers: { accept: 'application/json' } });
     assert.equal(fetched.status, 503);
     assert.deepEqual(fetched.json, { code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: stopped.sessionUrl });
+  });
+
+  await t.test('a public first-visit warning is HTML with no routing target', async () => {
+    authorization = { kind: 'PUBLIC_WARNING', html: '<html><h1>User-hosted content on Orbit Cloud</h1><a href="/.orbit/public-ack?rt=%2F">Continue</a></html>' };
+    const warning = await call('GET', '/api/preview/authorize?rt=%2F', { headers: { accept: 'text/html' } });
+    assert.equal(warning.status, 200, warning.text);
+    assert.match(warning.headers.get('content-type') ?? '', /^text\/html/);
+    assert.match(warning.text, /Never enter|User-hosted content/);
+    assert.equal(warning.headers.get('x-orbit-preview-target'), null);
+    assert.equal(warning.headers.get('cache-control'), 'no-store');
+  });
+
+  await t.test('/.orbit/public-ack sets the 24-hour cookie and /.orbit/report accepts JSON and HTML reports', async () => {
+    const ack = await call('GET', '/.orbit/public-ack?rt=%2Fnext%3Fx%3D1');
+    assert.equal(ack.status, 302, ack.text);
+    assert.equal(ack.headers.get('location'), '/next?x=1');
+    assert.match(ack.headers.get('set-cookie') ?? '', /^__Host-orbit_public_ack=1;.*Max-Age=86400$/);
+
+    const page = await call('GET', '/.orbit/report');
+    assert.equal(page.status, 200);
+    assert.match(page.text, /Report abuse/);
+    assert.match(page.headers.get('content-security-policy') ?? '', /form-action 'self'/);
+
+    const posted = await call('POST', '/.orbit/report', { body: { reason: 'phishing', details: 'asks for a password' }, headers: { accept: 'application/json', 'x-real-ip': '203.0.113.10' } });
+    assert.equal(posted.status, 202, posted.text);
+    assert.deepEqual(posted.json, { accepted: true });
+    assert.deepEqual(reports.at(-1), [HOST, 'phishing', 'asks for a password', '203.0.113.10']);
+
+    const browser = await call('POST', '/.orbit/report', { body: { reason: 'malware' }, headers: { accept: 'text/html' } });
+    assert.equal(browser.status, 202, browser.text);
+    assert.match(browser.text, /Report received/);
+    assert.equal((await call('GET', '/api/.orbit/public-ack')).status, 404);
+    assert.equal((await call('POST', '/api/.orbit/report', { body: { reason: 'spam' } })).status, 404);
   });
 
   await t.test('/.orbit/auth is outside /api and redeems to a relative path with an eight-hour cookie and nonce removal', async () => {

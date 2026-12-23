@@ -26,6 +26,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
   // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/apply-landing-policy',
+  // The owner's Confirm on a PUBLIC_PREVIEW card: the only door that writes PUBLIC and publicUntil.
+  'POST /owner-requests/:id/confirm-public-preview',
   // The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6): asking a machine to collect, sending what it
   // collected to the guide's model, and discarding it are the person's own presses. Each also refuses an acting
   // session, GUIDE_OWNER_CHANNEL_ONLY.

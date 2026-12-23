@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 639 |
-| `admin` | 50 |
+| `user` | 640 |
+| `admin` | 53 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1035** |
+| **Total** | **1039** |
 
 ## Public routes
 
@@ -342,6 +342,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/apply` | body `ApplyOwnerRequestChangeDto`; path `id` | `OwnerRequestsController.applyChange` |
 | `POST` | `/api/owner-requests/:id/apply-landing-policy` | path `id` | `OwnerRequestsController.applyLandingPolicy` |
 | `POST` | `/api/owner-requests/:id/apply-settings` | path `id` | `OwnerRequestsController.applySettings` |
+| `POST` | `/api/owner-requests/:id/confirm-public-preview` | path `id` | `OwnerRequestsController.confirmPublicPreview` |
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
 | `POST` | `/api/owner-requests/:id/done` | body `CompleteOwnerRequestDto`; path `id` | `OwnerRequestsController.complete` |
@@ -823,7 +824,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
 | `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
-| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
+| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.set` |
+| `POST` | `/api/admin/sandboxes/accounts/:userId/previews/revoke` | path `userId` | `SandboxAdminController.revokeAccountPreviews` |
+| `GET` | `/api/admin/sandboxes/previews` | — | `SandboxAdminController.publicPreviews` |
+| `POST` | `/api/admin/sandboxes/previews/:id/revoke` | path `id` | `SandboxAdminController.revokePreview` |
 | `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |

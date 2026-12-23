@@ -25,9 +25,13 @@ import {
   PREVIEW_COOKIE,
   PREVIEW_COOKIE_SECONDS,
   PREVIEW_NONCE_COOKIE,
+  PREVIEW_PUBLIC_ACK_COOKIE,
   signPreviewCookie,
 } from './preview-auth';
 import { PreviewService } from './preview.service';
+import { PreviewRateLimiter } from './preview-rate-limiter';
+import { SandboxAdminController } from '../managed-runners/sandbox-admin.controller';
+import { AdminController } from '../users/admin.controller';
 
 const PG_URL = process.env.COORDINATOR_PG_URL;
 const ORIGIN = 'https://orbit.example.test';
@@ -79,6 +83,19 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const answer = await service.grant(ownerId, { host, state });
     const target = new URL(answer.authorizationUrl);
     return { ...answer, code: target.searchParams.get('code')!, returnedState: target.searchParams.get('state')! };
+  };
+
+  const makePublic = async (f: Awaited<ReturnType<typeof fixture>>, minutes = 60) => {
+    await db.sandboxDeploymentSetting.upsert({
+      where: { id: 1 }, create: { id: 1, publicPreviews: true }, update: { publicPreviews: true },
+    });
+    await db.managedSandboxRoute.update({
+      where: { id: f.route.id },
+      data: {
+        visibility: 'PUBLIC', pendingPublicApproval: false,
+        publicUntil: new Date(f.w.clock.now.getTime() + minutes * 60_000),
+      },
+    });
   };
 
   await t.test('a missing, foreign, or session guest route is the same 404 and writes no code; the owner gets a 45-second hashed code', async () => {
@@ -216,16 +233,114 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     wWithoutPodAddress(f.w, f.sandbox.id);
     await refused(f.service.authorize({ host: f.host, method: 'GET', accept: '*/*', cookie: opened.cookie.split(';')[0] }), 503, 'PREVIEW_NOT_READY');
   });
+
+  await t.test('public HTML first visits warn, acknowledgement lasts 24 hours, and webhook POST and JSON requests pass', async () => {
+    const f = await fixture();
+    await makePublic(f);
+    const warning = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined, rt: '/welcome?x=1' });
+    if (warning.kind !== 'PUBLIC_WARNING') assert.fail(`expected a public warning, got ${warning.kind}`);
+    assert.match(warning.html, /User-hosted content on Orbit Cloud — not affiliated with Orbit\. Never enter your Orbit credentials here\./);
+    assert.match(warning.html, /Continue/);
+    assert.match(warning.html, /\/.orbit\/report/);
+
+    const ack = await f.service.publicAck(f.host, '/welcome?x=1');
+    assert.equal(ack.location, '/welcome?x=1');
+    assert.match(ack.cookie, new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400$`));
+    const opened = await f.service.authorize({
+      host: f.host, method: 'GET', accept: 'text/html', cookie: `tenant=one; ${ack.cookie.split(';')[0]}`,
+    });
+    if (opened.kind !== 'ALLOW') assert.fail(`expected a public target, got ${opened.kind}`);
+    assert.equal(opened.cookie, 'tenant=one');
+    const target = JSON.parse(Buffer.from(opened.target.split('.')[0], 'base64url').toString('utf8'));
+    assert.equal(target.auth, 'public');
+
+    for (const input of [
+      { method: 'POST', accept: 'text/html', cookie: undefined },
+      { method: 'POST', accept: 'application/json', cookie: undefined },
+      { method: 'GET', accept: 'application/json', cookie: undefined },
+    ]) {
+      const answer = await f.service.authorize({ host: f.host, ...input });
+      assert.equal(answer.kind, 'ALLOW', `${input.method} ${input.accept}`);
+    }
+  });
+
+  await t.test('expiry and the administrator switch return a public route to owner-only refusal', async () => {
+    const f = await fixture();
+    await makePublic(f, 1);
+    f.w.later(60_001);
+    await refused(f.service.authorize({ host: f.host, method: 'GET', accept: 'application/json', cookie: undefined }), 401, 'PREVIEW_AUTH_REQUIRED');
+
+    await db.managedSandboxRoute.update({ where: { id: f.route.id }, data: { publicUntil: new Date(f.w.clock.now.getTime() + 60_000) } });
+    assert.equal((await f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined })).kind, 'ALLOW');
+    await db.sandboxDeploymentSetting.update({ where: { id: 1 }, data: { publicPreviews: false } });
+    await refused(f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined }), 401, 'PREVIEW_AUTH_REQUIRED');
+  });
+
+  await t.test('an administrator revokes one route or every route of an account, and serving refuses it', async () => {
+    const one = await fixture();
+    await makePublic(one);
+    const admin = new SandboxAdminController(undefined as never, undefined as never, db as unknown as PrismaService);
+    assert.deepEqual(await admin.revokePreview(one.route.id), { id: one.route.id, revoked: true });
+    assert.ok((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: one.route.id } })).revokedAt);
+    await refused(one.service.authorize({ host: one.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
+
+    const account = await fixture();
+    await makePublic(account);
+    assert.deepEqual(await admin.revokeAccountPreviews(account.ownerId), { userId: account.ownerId, revoked: 1 });
+    await refused(account.service.authorize({ host: account.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
+  });
+
+  await t.test('the real account-disable transaction revokes public routes immediately', async () => {
+    const f = await fixture();
+    await makePublic(f);
+    const adminId = await f.w.account();
+    await db.user.update({ where: { id: adminId }, data: { role: 'ADMIN' } });
+    const admin = new AdminController(db as unknown as PrismaService, undefined as never, undefined as never);
+    await admin.setDisabled({ userId: adminId, email: 'admin@preview.invalid', credential: { kind: 'LOGIN' } }, f.ownerId, { disabled: true });
+    assert.ok((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: f.route.id } })).revokedAt);
+    await refused(f.service.authorize({ host: f.host, method: 'POST', accept: '*/*', cookie: undefined }), 404);
+  });
+
+  await t.test('per-host and per-IP SharedRateLimiter budgets both return 429', async () => {
+    const byHost = await fixture();
+    byHost.service = serviceFor(byHost.w, new PreviewRateLimiter({ max: 2, windowMs: 60_000 }, { max: 100, windowMs: 60_000 }));
+    await makePublic(byHost);
+    for (let i = 0; i < 2; i += 1) {
+      assert.equal((await byHost.service.authorize({ host: byHost.host, method: 'POST', accept: '*/*', cookie: undefined, ip: '203.0.113.1' })).kind, 'ALLOW');
+    }
+    await refused(byHost.service.authorize({ host: byHost.host, method: 'POST', accept: '*/*', cookie: undefined, ip: '203.0.113.2' }), 429);
+
+    const byIp = await fixture();
+    byIp.service = serviceFor(byIp.w, new PreviewRateLimiter({ max: 100, windowMs: 60_000 }, { max: 1, windowMs: 60_000 }));
+    await makePublic(byIp);
+    assert.equal((await byIp.service.authorize({ host: byIp.host, method: 'POST', accept: '*/*', cookie: undefined, ip: '203.0.113.3' })).kind, 'ALLOW');
+    await refused(byIp.service.authorize({ host: byIp.host, method: 'POST', accept: '*/*', cookie: undefined, ip: '203.0.113.3' }), 429);
+  });
+
+  await t.test('/.orbit/report stores an anonymous abuse report with a hashed visitor address', async () => {
+    const f = await fixture();
+    await makePublic(f);
+    assert.match((await f.service.reportPage(f.host)).html, /<form method="post" action="\/.orbit\/report"/);
+    assert.deepEqual(await f.service.report(f.host, 'phishing', 'asks for Orbit credentials', '203.0.113.4'), { accepted: true });
+    const report = await db.activity.findFirstOrThrow({ where: { type: 'preview.abuse_report' }, orderBy: { createdAt: 'desc' } });
+    assert.equal(report.actorId, null);
+    const payload = report.payload as { routeId?: string; host?: string; reason?: string; details?: string; reporterIpHash?: string };
+    assert.deepEqual([payload.routeId, payload.host, payload.reason, payload.details, payload.reporterIpHash], [f.route.id, f.host, 'phishing', 'asks for Orbit credentials', sha256('203.0.113.4')]);
+    assert.match(f.service.reportReceivedPage().html, /Report received/);
+  });
 });
 
-function serviceFor(w: SandboxWorld): PreviewService {
+function serviceFor(w: SandboxWorld, limits = new PreviewRateLimiter()): PreviewService {
   const runtime = { enabled: true, lifecycle: w.lifecycle } as unknown as SandboxRuntime;
-  return new PreviewService(
+  const service = new PreviewService(
     w.db as unknown as PrismaService,
     new ConfigService({ PUBLIC_ORIGIN: ORIGIN }),
     runtime,
     { enabled: true, problem: null },
+    limits,
   );
+  service.now = () => w.clock.now;
+  return service;
 }
 
 function wWithoutPodAddress(w: SandboxWorld, sandboxId: string): void {

@@ -283,6 +283,7 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     // The owner's Reopen on a PROJECT_REOPEN card; project-reopen-request.pg.spec.ts (5) presses it for real.
     { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
+    { route: 'POST /owner-requests/:id/confirm-public-preview', path: `/owner-requests/${nobody()}/confirm-public-preview`, login: 404 },
     // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
     { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
     // The guide's machine checks; help-ask-probes.pg.spec.ts presses each for real, with a token and for a session.

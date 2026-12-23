@@ -9310,7 +9310,9 @@ model OwnerRequest {
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
   /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
-  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
+  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card.
+  /// PUBLIC_PREVIEW (migration 2381): `{ routeId, host, publicMinutes }`, written by the server;
+  /// `owner_request_public_preview_pending_key` holds a route to one PENDING card. NULL for every other kind.
   payload             Json?
   /// BROWSER_SIGN_IN (migration 1393): the site the agent asked the owner to sign in to, and the Orbit Cloud runner
   /// whose browser they sign in on. Nothing else of the browser is stored. History, no FK.
@@ -12314,6 +12316,8 @@ model SandboxDeploymentSetting {
   id               Int      @id @default(1) @db.SmallInt
   /// The most CPU one sandbox may ask for, in millicores; null: no limit.
   largestCpuMillis Int?     @map("largest_cpu_millis")
+  /// Whether the administrator allows owners to make previews public; false, including when no row exists.
+  publicPreviews    Boolean  @default(false) @map("public_previews")
   updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
   updatedById      String?  @map("updated_by_id") @db.Uuid

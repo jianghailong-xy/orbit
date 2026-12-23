@@ -313,6 +313,12 @@ export class SandboxSweep {
   }
 
   private async stop(row: Pick<ManagedSandbox, 'id' | 'accountId'>, reason: ManagedSandboxStopReason, report: SandboxSweepReport): Promise<void> {
+    if (reason === 'ACCOUNT_DISABLED') {
+      await this.prisma.managedSandboxRoute.updateMany({
+        where: { sandbox: { accountId: row.accountId }, revokedAt: null },
+        data: { revokedAt: this.now(), pendingPublicApproval: false },
+      });
+    }
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });

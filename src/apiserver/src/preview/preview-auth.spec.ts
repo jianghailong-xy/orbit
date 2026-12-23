@@ -5,12 +5,15 @@ import { test } from 'node:test';
 import {
   PREVIEW_COOKIE,
   PREVIEW_NONCE_COOKIE,
+  PREVIEW_PUBLIC_ACK_COOKIE,
   isPreviewHtmlNavigation,
   normalizePreviewHost,
   previewCookieMatches,
   previewNonceCookie,
+  previewPublicAckCookie,
   previewReturnPath,
   previewSessionCookie,
+  publicPreviewWarningHtml,
   readPreviewState,
   sanitizedPreviewCookie,
   signPreviewCookie,
@@ -51,10 +54,11 @@ test('the owner cookie is bound to route, account and host, and expires after ei
   assert.match(previewSessionCookie(signed), new RegExp(`^${PREVIEW_COOKIE}=.*; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=28800$`));
   assert.match(previewNonceCookie('n'.repeat(43)), new RegExp(`^${PREVIEW_NONCE_COOKIE}=.*; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300$`));
   assert.match(previewNonceCookie(null), /Max-Age=0$/);
+  assert.match(previewPublicAckCookie(), new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400$`));
 });
 
 test('only Orbit cookies are stripped, all of their copies, while application cookies survive in order', () => {
-  const header = `app=one; ${PREVIEW_COOKIE}=first; theme=dark; ${PREVIEW_NONCE_COOKIE}=nonce; ${PREVIEW_COOKIE}=second; empty=`;
+  const header = `app=one; ${PREVIEW_COOKIE}=first; theme=dark; ${PREVIEW_NONCE_COOKIE}=nonce; ${PREVIEW_PUBLIC_ACK_COOKIE}=1; ${PREVIEW_COOKIE}=second; empty=`;
   assert.equal(sanitizedPreviewCookie(header), 'app=one; theme=dark; empty=');
   assert.equal(sanitizedPreviewCookie(undefined), '');
   assert.equal(normalizePreviewHost(` ${STATE.host.toUpperCase()}.:443 `), STATE.host);
@@ -77,4 +81,8 @@ test('HTML navigation and the stopped page have their own explicit behavior', ()
   assert.match(html, /This preview is stopped/);
   assert.ok(html.includes('https://orbit.invalid/sessions/a?x=&lt;bad&gt;&amp;y=&quot;quoted&quot;'));
   assert.doesNotMatch(html, /<bad>/);
+  const warning = publicPreviewWarningHtml('/app?x=1');
+  assert.match(warning, /Never enter your Orbit credentials here/);
+  assert.match(warning, /rt=%2Fapp%3Fx%3D1/);
+  assert.match(warning, /\/.orbit\/report/);
 });

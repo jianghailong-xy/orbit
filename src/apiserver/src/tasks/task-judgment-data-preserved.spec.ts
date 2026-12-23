@@ -4113,6 +4113,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2379_managed_sandbox_route',
       // 2380 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
       '2380_managed_sandbox_route_peer_key',
+      // 2381 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2381_public_preview_controls',
       // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
       // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never

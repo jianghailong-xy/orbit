@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { ManagedSandboxKind, Runner } from '@prisma/client';
+import { ModuleRef } from '@nestjs/core';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -23,6 +24,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
+import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import {
   SandboxControl,
   SandboxCreateDto,
@@ -76,7 +78,7 @@ export class SandboxesAvailableGuard implements CanActivate {
 @UseGuards(SandboxesAvailableGuard, RunnerAuthGuard)
 @Controller('runner/sandboxes')
 export class RunnerSandboxController {
-  constructor(private readonly control: SandboxControl) {}
+  constructor(private readonly control: SandboxControl, private readonly modules: ModuleRef) {}
 
   private sandboxCaller(runner: Runner, sessionHeader: string | undefined): SandboxCaller {
     return { accountId: runner.ownerId, runnerId: runner.id, sessionHeader };
@@ -130,13 +132,18 @@ export class RunnerSandboxController {
 
   @Post(':id/expose')
   @HttpCode(200)
-  expose(
+  async expose(
     @CurrentRunner() runner: Runner,
     @Headers('x-orbit-session-id') session: string | undefined,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxExposeDto,
   ): Promise<{ preview: SandboxPreviewView }> {
-    return this.control.expose(this.sandboxCaller(runner, session), id, dto);
+    const answer = await this.control.expose(this.sandboxCaller(runner, session), id, dto);
+    if (dto.visibility === 'public' && answer.preview.pendingPublicApproval) {
+      const requests = this.modules.get(OwnerRequestsService, { strict: false });
+      await requests.requestPublicPreview(runner.ownerId, session!, answer.preview.id, dto.publicMinutes);
+    }
+    return answer;
   }
 
   @Post(':id/unexpose')

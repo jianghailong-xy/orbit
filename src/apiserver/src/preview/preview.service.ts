@@ -15,7 +15,7 @@ import { uuidToBase62 } from '@orbit/shared';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
-import { accountPreviewsEnabled, previewIsLive, previewView } from '../managed-runners/sandbox-preview';
+import { accountPreviewsEnabled, previewIsLive, previewView, publicPreviewActive, publicPreviewsEnabled } from '../managed-runners/sandbox-preview';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -24,6 +24,7 @@ import {
   PREVIEW_COOKIE_SECONDS,
   PREVIEW_NONCE_SECONDS,
   PREVIEW_NONCE_COOKIE,
+  PREVIEW_PUBLIC_ACK_COOKIE,
   PREVIEW_TARGET_SECONDS,
   isPreviewHtmlNavigation,
   isPreviewWebSocket,
@@ -31,8 +32,12 @@ import {
   previewCookieMatches,
   previewCookieValues,
   previewNonceCookie,
+  previewPublicAckCookie,
+  previewReportHtml,
+  previewReportReceivedHtml,
   previewReturnPath,
   previewSessionCookie,
+  publicPreviewWarningHtml,
   readPreviewState,
   sanitizedPreviewCookie,
   signPreviewCookie,
@@ -41,9 +46,10 @@ import {
   stoppedPreviewHtml,
   type PreviewState,
 } from './preview-auth';
+import { PreviewRateLimiter } from './preview-rate-limiter';
 
 const ROUTE_INCLUDE = {
-  sandbox: { include: { account: { select: { preferences: true } } } },
+  sandbox: { include: { account: { select: { preferences: true, disabledAt: true } } } },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
 
@@ -58,6 +64,7 @@ export interface PreviewGrantInput {
 export type PreviewAuthorization =
   | { kind: 'ALLOW'; target: string; cookie: string }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
+  | { kind: 'PUBLIC_WARNING'; html: string }
   | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
 
 export type PreviewRedemption =
@@ -79,6 +86,7 @@ export class PreviewService {
     private readonly config: ConfigService,
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly runtime: SandboxRuntime | null,
     @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly gate: ManagedRunnerPreviewGate = MANAGED_RUNNER_PREVIEW_OFF,
+    @Optional() private readonly limits: PreviewRateLimiter = new PreviewRateLimiter(),
   ) {}
 
   /** The owner's LOGIN has already been authenticated at the controller. A foreign route is the same 404 as none. */
@@ -119,7 +127,7 @@ export class PreviewService {
     return { authorizationUrl: previewAuthUrl(host, code, signedState) };
   }
 
-  /** The gateway's auth_request: only a valid cookie of this route's owner reaches the live run Pod. */
+  /** The gateway's auth_request: a live public grant or the route owner's cookie may reach the run Pod. */
   async authorize(input: {
     host: unknown;
     method: unknown;
@@ -128,43 +136,56 @@ export class PreviewService {
     upgrade?: unknown;
     origin?: unknown;
     rt?: unknown;
+    ip?: unknown;
   }): Promise<PreviewAuthorization> {
     const { runtime, key } = this.environment();
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
     const route = await this.route(host);
-    if (!route) throw notFound();
+    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    const now = this.now();
     const navigation = isPreviewHtmlNavigation(input.method, input.accept);
-    const view = previewView(route, route.sandbox);
+    const view = previewView(route, route.sandbox, now);
     if (view.state === 'REVOKED') throw notFound();
     if (view.state === 'STOPPED') return this.stopped(route, navigation);
     if (!previewIsLive(route, route.sandbox)) throw notReady();
 
-    const cookies = previewCookieValues(input.cookie, PREVIEW_COOKIE);
-    const authenticated = cookies.length === 1 && previewCookieMatches(key, cookies[0], {
-      routeId: route.id, userId: route.sandbox.accountId, host,
-    }, this.now());
-    if (!authenticated) {
-      if (!navigation || isPreviewWebSocket(input.upgrade)) throw authRequired();
-      const nonce = generateToken(32);
-      const state = signPreviewState(key, {
-        v: 1, host, rt: previewReturnPath(input.rt), nonceHash: sha256(nonce),
-        exp: Math.floor(this.now().getTime() / 1000) + PREVIEW_NONCE_SECONDS,
-      });
-      const query = new URLSearchParams({ host, state });
-      return { kind: 'CHALLENGE', location: `${this.publicOrigin()}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
+    const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
+    if (isPublic) {
+      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', now.getTime());
+      const acknowledged = previewCookieValues(input.cookie, PREVIEW_PUBLIC_ACK_COOKIE);
+      if (navigation && (acknowledged.length !== 1 || acknowledged[0] !== '1')) {
+        return { kind: 'PUBLIC_WARNING', html: publicPreviewWarningHtml(previewReturnPath(input.rt)) };
+      }
+    } else {
+      const cookies = previewCookieValues(input.cookie, PREVIEW_COOKIE);
+      const authenticated = cookies.length === 1 && previewCookieMatches(key, cookies[0], {
+        routeId: route.id, userId: route.sandbox.accountId, host,
+      }, now);
+      if (!authenticated) {
+        if (!navigation || isPreviewWebSocket(input.upgrade)) throw authRequired();
+        const nonce = generateToken(32);
+        const state = signPreviewState(key, {
+          v: 1, host, rt: previewReturnPath(input.rt), nonceHash: sha256(nonce),
+          exp: Math.floor(now.getTime() / 1000) + PREVIEW_NONCE_SECONDS,
+        });
+        const query = new URLSearchParams({ host, state });
+        return { kind: 'CHALLENGE', location: `${this.publicOrigin()}/preview/open?${query}`, cookie: previewNonceCookie(nonce) };
+      }
     }
     if (isPreviewWebSocket(input.upgrade) && input.origin !== undefined && input.origin !== `https://${host}`) {
-      throw new UnauthorizedException({ code: 'PREVIEW_ORIGIN_REFUSED', message: 'This WebSocket origin cannot use the preview owner cookie.' });
+      throw new UnauthorizedException({ code: 'PREVIEW_ORIGIN_REFUSED', message: 'This WebSocket origin cannot use preview credentials.' });
     }
 
     if (!route.sandbox.podName) throw notReady();
     const pod = await runtime.lifecycle.kube.pods.get(route.sandbox.podName);
     const podIP = pod?.status?.podIP;
     if (!podIP || !route.peerPublicKey) throw notReady();
+    const targetSeconds = Math.floor(now.getTime() / 1000) + PREVIEW_TARGET_SECONDS;
+    const exp = isPublic ? Math.min(targetSeconds, Math.floor(route.publicUntil!.getTime() / 1000)) : targetSeconds;
     const target = signPreviewTarget(key, {
       namespace: runtime.lifecycle.kube.namespace, podIP, port: route.port, peerPubKey: route.peerPublicKey,
-      routeId: route.id, exp: Math.floor(this.now().getTime() / 1000) + PREVIEW_TARGET_SECONDS, auth: 'owner',
+      routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
     return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie) };
   }
@@ -205,6 +226,48 @@ export class PreviewService {
       exp: Math.floor(now.getTime() / 1000) + PREVIEW_COOKIE_SECONDS,
     });
     return { kind: 'OPEN', location: state.rt, cookie: previewSessionCookie(cookie), clearNonce: previewNonceCookie(null) };
+  }
+
+  async publicAck(hostInput: unknown, rt: unknown): Promise<{ location: string; cookie: string }> {
+    this.environment();
+    const host = normalizePreviewHost(hostInput);
+    const route = host ? await this.route(host) : null;
+    if (!route || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
+      || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
+    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie() };
+  }
+
+  async reportPage(hostInput: unknown): Promise<{ html: string }> {
+    this.environment();
+    const host = normalizePreviewHost(hostInput);
+    const route = host ? await this.route(host) : null;
+    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    return { html: previewReportHtml(host!) };
+  }
+
+  async report(hostInput: unknown, reasonInput: unknown, detailsInput: unknown, ip: string): Promise<{ accepted: true }> {
+    this.environment();
+    const host = normalizePreviewHost(hostInput);
+    const route = host ? await this.route(host) : null;
+    const reason = typeof reasonInput === 'string' ? reasonInput.trim() : '';
+    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    if (!reason || reason.length > 200) throw new BadRequestException('reason is required and may be at most 200 characters');
+    const details = typeof detailsInput === 'string' ? detailsInput.trim() : '';
+    if (details.length > 4_000) throw new BadRequestException('details may be at most 4000 characters');
+    this.limits.report(ip);
+    await this.prisma.activity.create({
+      data: {
+        type: 'preview.abuse_report',
+        payload: {
+          routeId: route.id, host: route.host, reason, ...(details ? { details } : {}), reporterIpHash: sha256(ip),
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return { accepted: true };
+  }
+
+  reportReceivedPage(): { html: string } {
+    return { html: previewReportReceivedHtml() };
   }
 
   /** The gateway's stopped error page is resolved by Host, never by a caller-supplied session address. */

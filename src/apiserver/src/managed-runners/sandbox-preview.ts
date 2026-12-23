@@ -40,6 +40,9 @@ const EXPOSE_PREFIX = 'expose-';
 export const SANDBOX_PREVIEWS_OFF = 'SANDBOX_PREVIEWS_OFF';
 export const PREVIEW_PORT_INVALID = 'PREVIEW_PORT_INVALID';
 export const PREVIEW_PUBLIC_OFF = 'PREVIEW_PUBLIC_OFF';
+export const PREVIEW_PUBLIC_MINUTES_INVALID = 'PREVIEW_PUBLIC_MINUTES_INVALID';
+export const PUBLIC_PREVIEW_DEFAULT_MINUTES = 24 * 60;
+export const PUBLIC_PREVIEW_MAX_MINUTES = 7 * 24 * 60;
 export const PREVIEW_BASE_IMAGE_TOO_OLD = 'PREVIEW_BASE_IMAGE_TOO_OLD';
 /** An administrator revoked the route: neither expose nor unexpose brings it back. */
 export const PREVIEW_REVOKED = 'PREVIEW_REVOKED';
@@ -139,18 +142,40 @@ export interface SandboxPreviewView {
   pendingPublicApproval: boolean;
 }
 
-export function previewView(route: ManagedSandboxRoute, sandbox: RunOf): SandboxPreviewView {
+export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date()): SandboxPreviewView {
   const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
+  const isPublic = publicPreviewActive(route, now);
   return {
     id: route.id,
     sandboxId: route.sandboxId,
     url: `https://${route.host}`,
     port: route.port,
-    visibility: route.visibility === 'PUBLIC' ? 'public' : 'owner',
+    visibility: isPublic ? 'public' : 'owner',
     state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : stopped ? 'STOPPED' : 'STARTING',
-    publicUntil: route.publicUntil?.toISOString() ?? null,
+    publicUntil: isPublic ? route.publicUntil!.toISOString() : null,
     pendingPublicApproval: route.pendingPublicApproval,
   };
+}
+
+/** Public access is a time-boxed grant, never a permanent property of the route. */
+export function publicPreviewActive(route: Pick<ManagedSandboxRoute, 'visibility' | 'publicUntil' | 'revokedAt'>, now: Date): boolean {
+  return route.visibility === 'PUBLIC' && route.revokedAt === null && route.publicUntil !== null && route.publicUntil.getTime() > now.getTime();
+}
+
+export async function publicPreviewsEnabled(db: Pick<PrismaClient, 'sandboxDeploymentSetting'>): Promise<boolean> {
+  const row = await db.sandboxDeploymentSetting.findUnique({ where: { id: 1 }, select: { publicPreviews: true } });
+  return row?.publicPreviews ?? false;
+}
+
+export function checkedPublicPreviewMinutes(value: unknown): number {
+  const minutes = value ?? PUBLIC_PREVIEW_DEFAULT_MINUTES;
+  if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > PUBLIC_PREVIEW_MAX_MINUTES) {
+    throw new BadRequestException({
+      code: PREVIEW_PUBLIC_MINUTES_INVALID,
+      message: `publicMinutes is an integer from 1 to ${PUBLIC_PREVIEW_MAX_MINUTES} (seven days).`,
+    });
+  }
+  return minutes as number;
 }
 
 /** What expose is asked, once the door has settled who asks and in what mode (sandbox-control.ts). */
@@ -163,17 +188,14 @@ export interface ExposeRequest {
   visibility?: 'owner' | 'public';
 }
 
-type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute'>;
+type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
 
 const WITH_ROUTES = { routes: true, account: { select: { preferences: true } } } as const;
 type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; account: { preferences: unknown } };
 
 export class SandboxPreviews {
-  /**
-   * The administrators' "Public previews" switch (§3.2), off by default. Until it exists (milestone P4c, which sets
-   * this) every request for public access is refused.
-   */
-  publicPreviews: () => Promise<boolean> = async () => false;
+  /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
+  publicPreviews: () => Promise<boolean> = async () => publicPreviewsEnabled(this.prisma as PrismaClient);
 
   constructor(
     private readonly prisma: Db,
@@ -209,6 +231,12 @@ export class SandboxPreviews {
     if (request.visibility === 'public' && !(await this.publicPreviews())) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server. Expose the port without public access: only the owner can open it.' });
     }
+    if (request.visibility === 'public' && !request.sessionId) {
+      throw new ForbiddenException({
+        code: 'PREVIEW_PUBLIC_SESSION_REQUIRED',
+        message: 'Public access must be requested by an Orbit session so the owner can answer its confirmation card.',
+      });
+    }
     const { row, route, created } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
       // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
       const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
@@ -223,7 +251,9 @@ export class SandboxPreviews {
       }
       const change = request.visibility === 'owner'
         ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: false }
-        : request.visibility === 'public' && existing.visibility !== 'PUBLIC' ? { pendingPublicApproval: true } : {};
+        : request.visibility === 'public' && !publicPreviewActive(existing, new Date())
+          ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
+          : {};
       return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change } }), created: false };
     });
     if (row.state !== 'RUNNING') return previewView(route, row);

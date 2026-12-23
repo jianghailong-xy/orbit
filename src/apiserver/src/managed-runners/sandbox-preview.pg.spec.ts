@@ -77,8 +77,8 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     assert.equal(await w.readiness?.refusal(), null, 'ready');
     return w;
   };
-  const expose = (w: SandboxWorld, accountId: string, sandboxId: string, port: number, visibility?: 'owner' | 'public') =>
-    w.lifecycle.previews.expose({ accountId, sandboxId, sessionId: null, port, visibility });
+  const expose = (w: SandboxWorld, accountId: string, sandboxId: string, port: number, visibility?: 'owner' | 'public', sessionId: string | null = null) =>
+    w.lifecycle.previews.expose({ accountId, sandboxId, sessionId, port, visibility });
   const unexpose = (w: SandboxWorld, accountId: string, sandboxId: string, port: number) => w.lifecycle.previews.unexpose({ accountId, sandboxId, port });
   const routes = (sandboxId: string) => db.managedSandboxRoute.findMany({ where: { sandboxId }, orderBy: { port: 'asc' } });
   const policy = (w: SandboxWorld, id: string) => w.cluster.object<NetworkPolicy>('networkpolicies', `expose-${id}`);
@@ -175,17 +175,27 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     const w = await world();
     const accountId = await w.account();
     const { id } = await w.running(accountId, null);
+    const sessionId = await w.session(accountId);
     w.lifecycle.previews.publicPreviews = async () => true;
     const row = async () => (await routes(id)).map((r) => [r.visibility, r.pendingPublicApproval, r.publicUntil]);
-    const asked = await expose(w, accountId, id, 3000, 'public');
+    await refused(expose(w, accountId, id, 3000, 'public'), 403, 'PREVIEW_PUBLIC_SESSION_REQUIRED');
+    assert.deepEqual(await routes(id), [], 'a terminal request has no session card to file');
+    const asked = await expose(w, accountId, id, 3000, 'public', sessionId);
     assert.deepEqual([asked.visibility, asked.pendingPublicApproval, asked.state], ['owner', true, 'LIVE']);
     assert.deepEqual(await row(), [['OWNER', true, null]], 'a new route');
-    await expose(w, accountId, id, 3000);
+    await expose(w, accountId, id, 3000, undefined, sessionId);
     assert.deepEqual(await row(), [['OWNER', true, null]], 'the question stays');
-    await expose(w, accountId, id, 3000, 'owner');
+    await expose(w, accountId, id, 3000, 'owner', sessionId);
     assert.deepEqual(await row(), [['OWNER', false, null]], 'taken back');
-    await expose(w, accountId, id, 3000, 'public');
+    await expose(w, accountId, id, 3000, 'public', sessionId);
     assert.deepEqual(await row(), [['OWNER', true, null]], 'a route that was there');
+
+    await db.managedSandboxRoute.update({
+      where: { id: asked.id },
+      data: { visibility: 'PUBLIC', publicUntil: new Date(Date.now() - 1_000), pendingPublicApproval: false },
+    });
+    const renewed = await expose(w, accountId, id, 3000, 'public', sessionId);
+    assert.deepEqual([renewed.visibility, renewed.pendingPublicApproval, renewed.publicUntil], ['owner', true, null], 'an expired grant asks for a fresh card');
   });
 
   await t.test('(4) the webhook refuses a forged or unbacked expose policy, an update, and any touch of sandbox-egress', async () => {

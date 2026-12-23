@@ -23,7 +23,7 @@ import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from 
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
-import type { SandboxPreviewView } from './sandbox-preview';
+import { PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
 import {
   fetchGroupedSandboxPage,
   parseAccountSandboxPageQuery,
@@ -147,6 +147,8 @@ export class SandboxExposeDto {
   @IsNumber() port!: number;
   /** `public` asks the owner for public access; it never grants it. */
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
+  /** The public grant's lifetime once the owner confirms: 24 hours by default, at most seven days. */
+  @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
 }
 
 export class SandboxUnexposeDto {

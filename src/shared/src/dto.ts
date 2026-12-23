@@ -6052,11 +6052,14 @@ export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
+  /** Whether owners may make a preview public. Off until an administrator turns it on. */
+  publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+/** `PUT /api/admin/sandboxes`'s body: the CPU limit, the public-preview switch, or both. */
 export interface SandboxAdminChange {
-  largestCpu: number | null;
+  largestCpu?: number | null;
+  publicPreviews?: boolean;
 }
 
 /**

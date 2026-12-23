@@ -181,6 +181,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
       select: { id: true },
     })).id;
   const sAuto = await session(a, r1.id, { permissionMode: 'auto', actualPermissionMode: 'auto' });
+  const sBypass = await session(a, r1.id, { permissionMode: 'bypassPermissions', actualPermissionMode: 'bypassPermissions' });
   const sAuto2 = await session(a, r1.id, { permissionMode: 'auto', actualPermissionMode: 'auto' });
   const sPlan = await session(a, r1.id, { permissionMode: 'plan', actualPermissionMode: 'plan' });
   const sDontAsk = await session(a, r1.id, { permissionMode: 'dontAsk' });
@@ -660,7 +661,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Nothing set: 16 cores, and the server's ratio beside it.
     const first = await acall(on, adminToken, 'GET');
-    assert.deepEqual([first.status, first.json], [200, { largestCpu: 16, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], first.text);
+    assert.deepEqual([first.status, first.json], [200, { largestCpu: 16, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false }], first.text);
     assert.deepEqual(await setting(), [], 'the default is no row');
     await admitted(16);
     await refused(16.5, '16 cores');
@@ -690,7 +691,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Lowered to 4: the next create and the next wake, in the server that has been running since case 1, are held to it.
     const lowered = await acall(on, adminToken, 'PUT', { largestCpu: 4 });
-    assert.deepEqual([lowered.status, lowered.json], [200, { largestCpu: 4, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], lowered.text);
+    assert.deepEqual([lowered.status, lowered.json], [200, { largestCpu: 4, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false }], lowered.text);
     assert.deepEqual(await setting(), [{ largest_cpu_millis: 4000, updated_by_id: admin.id }]);
     await admitted(4);
     await refused(4.5, '4 cores');
@@ -709,7 +710,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Raised to 32.
     const raised = await acall(on, adminToken, 'PUT', { largestCpu: 32 });
-    assert.deepEqual([raised.status, raised.json], [200, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], raised.text);
+    assert.deepEqual([raised.status, raised.json], [200, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false }], raised.text);
     await admitted(32);
     await refused(32.5, '32 cores');
 
@@ -719,7 +720,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     invalid.push(await acall(on, adminToken, 'PUT', {}));
     for (const reply of invalid) assert.equal(reply.status, 400, reply.text);
     assert.equal(invalid[2].json.message, 'The largest sandbox is a positive number of CPU cores in steps of 0.5, or empty for no limit.');
-    assert.deepEqual((await acall(on, adminToken, 'GET')).json, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10 });
+    assert.deepEqual((await acall(on, adminToken, 'GET')).json, { largestCpu: 32, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false });
     // Asking for what it is writes nothing: the row keeps its time.
     const [{ updated_at: writtenAt }] = (await sql.query(`SELECT updated_at FROM sandbox_deployment_setting`)).rows;
     await acall(on, adminToken, 'PUT', { largestCpu: 32 });
@@ -727,12 +728,12 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
 
     // Cleared: no limit of Orbit's, so any cpu is admitted (whether the cluster has room is its quota's to say).
     const cleared = await acall(on, adminToken, 'PUT', { largestCpu: null });
-    assert.deepEqual([cleared.status, cleared.json], [200, { largestCpu: null, memoryGiBPerCore: 4, diskGiBPerCore: 10 }], cleared.text);
+    assert.deepEqual([cleared.status, cleared.json], [200, { largestCpu: null, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false }], cleared.text);
     assert.deepEqual(await setting(), [{ largest_cpu_millis: null, updated_by_id: admin.id }]);
     await admitted(64);
     await admitted(500);
     const halfStep = await acall(on, adminToken, 'PUT', { largestCpu: 2.5 });
-    assert.deepEqual(halfStep.json, { largestCpu: 2.5, memoryGiBPerCore: 4, diskGiBPerCore: 10 });
+    assert.deepEqual(halfStep.json, { largestCpu: 2.5, memoryGiBPerCore: 4, diskGiBPerCore: 10, publicPreviews: false });
     await admitted(2.5);
     await refused(3, '2.5 cores');
 
@@ -839,5 +840,85 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.deepEqual([again.status, code(again)], [404, 'PREVIEW_NOT_FOUND'], again.text);
     assert.equal((await ocall(on, ownerA, 'POST', `/${spelled(target)}/unexpose`, { port: 8080 })).status, 200);
     assert.deepEqual(await routes(), []);
+  });
+
+  await t.test('15. public previews always need the owner LOGIN card in Auto and Bypass', async () => {
+    const admin = await account('public-preview-admin');
+    await sql.query(`UPDATE "user" SET role = 'ADMIN' WHERE id = $1`, [admin.id]);
+    const adminToken = await login(on, admin);
+    const enabled = await call(on, 'PUT', '/api/admin/sandboxes', adminToken, { publicPreviews: true });
+    assert.equal(enabled.status, 200, enabled.text);
+    assert.equal(enabled.json.publicPreviews, true);
+
+    const target = await made(r1, sAuto);
+    await stopped(target);
+    const path = (route: string) => `/api/owner-requests/${route}`;
+    const confirmPath = (id: string) => path(`${spelled(id)}/confirm-public-preview`);
+    const cards = () => prisma.ownerRequest.findMany({ where: { kind: 'PUBLIC_PREVIEW' }, orderBy: { createdAt: 'asc' } });
+    const cardFor = async (routeId: string) => prisma.ownerRequest.findFirstOrThrow({
+      where: { kind: 'PUBLIC_PREVIEW', state: 'PENDING', payload: { path: ['routeId'], equals: routeId } },
+    });
+    const route = (port: number) => prisma.managedSandboxRoute.findUniqueOrThrow({ where: { sandboxId_port: { sandboxId: target, port } } });
+
+    for (const [mode, sessionId] of [['Plan', sPlan], ["Don't Ask", sDontAsk], ['actual Plan', sActualPlan], ["actual Don't Ask", sActualDontAsk]] as const) {
+      const answer = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sessionId), { port: 3000, visibility: 'public' });
+      assert.deepEqual([answer.status, code(answer)], [403, 'SANDBOX_REFUSED_IN_MODE'], `${mode}: ${answer.text}`);
+    }
+    assert.equal((await cards()).length, 0);
+    const noSession = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, undefined, { port: 3000, visibility: 'public' });
+    assert.deepEqual([noSession.status, code(noSession)], [403, 'PREVIEW_PUBLIC_SESSION_REQUIRED'], noSession.text);
+    assert.equal((await cards()).length, 0);
+
+    const askedAt = Date.now();
+    const auto = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, visibility: 'public', publicUntil: '2099-01-01T00:00:00Z' });
+    assert.equal(auto.status, 200, auto.text);
+    assert.deepEqual([auto.json.preview.visibility, auto.json.preview.pendingPublicApproval, auto.json.preview.publicUntil], ['owner', true, null]);
+    const autoRoute = await route(3000);
+    assert.deepEqual([autoRoute.visibility, autoRoute.pendingPublicApproval, autoRoute.publicUntil], ['OWNER', true, null]);
+    const autoCard = await cardFor(autoRoute.id);
+    assert.equal(autoCard.askedBySessionId, sAuto);
+    assert.deepEqual((autoCard.payload as { publicMinutes: number }).publicMinutes, 1440);
+    const repeated = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3000, visibility: 'public' });
+    assert.equal(repeated.status, 200, repeated.text);
+    assert.equal((await cards()).length, 1, 'a repeated request reuses the pending card');
+
+    const byPat = await call(on, 'POST', confirmPath(autoCard.id), pat, {});
+    assert.equal(byPat.status, 403, byPat.text);
+    assert.equal(byPat.json.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
+    const byActingSession = await call(on, 'POST', confirmPath(autoCard.id), ownerA, {}, { 'x-orbit-session-id': spelled(sAuto) });
+    assert.deepEqual([byActingSession.status, code(byActingSession)], [403, 'PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED'], byActingSession.text);
+    const genericDone = await call(on, 'POST', path(`${spelled(autoCard.id)}/done`), ownerA, { text: 'approved' });
+    assert.equal(genericDone.status, 400, genericDone.text);
+    assert.equal((await route(3000)).visibility, 'OWNER');
+
+    const confirmed = await call(on, 'POST', confirmPath(autoCard.id), ownerA, {});
+    assert.equal(confirmed.status, 200, confirmed.text);
+    assert.equal(confirmed.json.state, 'DONE');
+    const granted = await route(3000);
+    assert.deepEqual([granted.visibility, granted.pendingPublicApproval], ['PUBLIC', false]);
+    assert.ok(granted.publicUntil);
+    assert.ok(granted.publicUntil!.getTime() >= askedAt + 24 * 60 * 60_000);
+    assert.ok(granted.publicUntil!.getTime() <= Date.now() + 24 * 60 * 60_000);
+    const again = await call(on, 'POST', confirmPath(autoCard.id), ownerA, {});
+    assert.equal(again.status, 409, again.text);
+    assert.equal((await route(3000)).publicUntil!.getTime(), granted.publicUntil!.getTime(), 'a replay cannot extend the grant');
+
+    const bypass = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sBypass), { port: 3001, visibility: 'public', publicMinutes: 10080 });
+    assert.equal(bypass.status, 200, bypass.text);
+    assert.equal(bypass.json.preview.pendingPublicApproval, true);
+    const bypassCard = await cardFor((await route(3001)).id);
+    assert.equal(bypassCard.askedBySessionId, sBypass);
+    const bypassConfirmed = await call(on, 'POST', confirmPath(bypassCard.id), ownerA, {});
+    assert.equal(bypassConfirmed.status, 200, bypassConfirmed.text);
+    const sevenDays = (await route(3001)).publicUntil!;
+    assert.equal(sevenDays.getTime() - new Date(bypassConfirmed.json.resolvedAt).getTime(), 7 * 24 * 60 * 60_000);
+
+    const beforeInvalid = (await cards()).length;
+    for (const publicMinutes of [0, -1, 1.5, 10081, '1440']) {
+      const invalid = await rcall(on, r1, 'POST', `/${spelled(target)}/expose`, spelled(sAuto), { port: 3002, visibility: 'public', publicMinutes });
+      assert.equal(invalid.status, 400, `${JSON.stringify(publicMinutes)}: ${invalid.text}`);
+    }
+    assert.equal((await cards()).length, beforeInvalid);
+    assert.equal(await prisma.managedSandboxRoute.count({ where: { sandboxId: target, port: 3002 } }), 0);
   });
 });

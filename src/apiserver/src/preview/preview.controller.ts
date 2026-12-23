@@ -12,12 +12,13 @@ import {
   RequestMethod,
   UseGuards,
 } from '@nestjs/common';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { CurrentUser, type AuthUser } from '../common/current-user.decorator';
+import { visitorAddress } from '../shared/public-surface.guard';
 import { actingSession } from '../wiki/wiki.controller';
 import { PreviewService, type PreviewGrantInput } from './preview.service';
 
@@ -27,10 +28,18 @@ export class PreviewGrantDto implements PreviewGrantInput {
   @IsOptional() @IsString() @MaxLength(4096) rt?: string;
 }
 
+export class PreviewReportDto {
+  @IsString() @MinLength(1) @MaxLength(200) reason!: string;
+  @IsOptional() @IsString() @MaxLength(4_000) details?: string;
+}
+
 /** These preview-host handlers sit outside the control plane's /api prefix. */
 export const PREVIEW_PREFIX_EXCLUSIONS = [
   { path: '.orbit/auth', method: RequestMethod.GET },
   { path: '.orbit/stopped', method: RequestMethod.GET },
+  { path: '.orbit/public-ack', method: RequestMethod.GET },
+  { path: '.orbit/report', method: RequestMethod.GET },
+  { path: '.orbit/report', method: RequestMethod.POST },
 ];
 
 @Controller()
@@ -41,7 +50,7 @@ export class PreviewController {
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
     const answer = await this.previews.authorize({
       host: req.headers.host, method: req.method, accept: req.headers.accept, cookie: req.headers.cookie,
-      upgrade: req.headers.upgrade, origin: req.headers.origin, rt,
+      upgrade: req.headers.upgrade, origin: req.headers.origin, rt, ip: visitorAddress(req),
     });
     previewResponseHeaders(res);
     if (answer.kind === 'ALLOW') {
@@ -53,6 +62,10 @@ export class PreviewController {
     if (answer.kind === 'CHALLENGE') {
       res.setHeader('Set-Cookie', answer.cookie);
       res.redirect(302, answer.location);
+      return;
+    }
+    if (answer.kind === 'PUBLIC_WARNING') {
+      res.status(200).type('html').send(answer.html);
       return;
     }
     if (answer.navigation) {
@@ -93,6 +106,34 @@ export class PreviewController {
     }
     res.setHeader('Set-Cookie', [answer.clearNonce, answer.cookie]);
     res.redirect(302, answer.location);
+  }
+
+  @Get('.orbit/public-ack')
+  async publicAck(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
+    const answer = await this.previews.publicAck(req.headers.host, rt);
+    previewResponseHeaders(res);
+    res.setHeader('Set-Cookie', answer.cookie);
+    res.redirect(302, answer.location);
+  }
+
+  @Get('.orbit/report')
+  async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const answer = await this.previews.reportPage(req.headers.host);
+    previewResponseHeaders(res);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.status(200).type('html').send(answer.html);
+  }
+
+  @Post('.orbit/report')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async report(@Req() req: Request, @Res() res: Response, @Body() dto: PreviewReportDto): Promise<void> {
+    const answer = await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
+    previewResponseHeaders(res);
+    if (typeof req.headers.accept === 'string' && req.headers.accept.includes('text/html')) {
+      res.status(202).type('html').send(this.previews.reportReceivedPage().html);
+      return;
+    }
+    res.status(202).json(answer);
   }
 
   @Get('.orbit/stopped')
