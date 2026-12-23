@@ -38,7 +38,7 @@ const AUTHORIZATION_URL = 'https://accounts.google.com/o/oauth2/v2/auth?client_i
 const GOOGLE_EMAIL = 'ada@gmail.com';
 
 /** What the stand-in server holds, and every request it was sent. `google` null: /auth/methods never answers. */
-let server: { me: Me; google: boolean | null; confirm?: () => Promise<unknown> };
+let server: { me: Me; google: boolean | null; wechatLink?: boolean; confirm?: () => Promise<unknown> };
 let requests: Array<{ path: string; method: string; body?: unknown }>;
 let sentTo: string[];
 let address: string;
@@ -105,7 +105,7 @@ async function click(element: Element | null | undefined, what: string): Promise
 const cards = () => [...container.querySelectorAll<HTMLElement>('section[aria-labelledby]')];
 const titleOf = (section: HTMLElement) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent;
 const card = () => cards().find((section) => titleOf(section) === SIGN_IN_METHODS_TITLE);
-const row = (method: 'password' | 'google') => card()?.querySelector<HTMLElement>(`[data-method="${method}"]`);
+const row = (method: 'password' | 'google' | 'wechat') => card()?.querySelector<HTMLElement>(`[data-method="${method}"]`);
 const buttonIn = (within: ParentNode | null | undefined, label: string) =>
   [...(within?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === label);
 const cardTitles = () => cards().map(titleOf);
@@ -140,7 +140,15 @@ beforeEach(() => {
     if (path === '/users/me' && method === 'GET') return structuredClone(server.me);
     if (path === '/auth/methods') {
       if (server.google === null) return new Promise(() => {});
-      return { password: true, google: server.google, googleSignup: false };
+      return { password: true, google: server.google, googleSignup: false, wechatLink: server.wechatLink };
+    }
+    if (path === '/auth/wechat/link' && method === 'POST') {
+      return { authorizationUrl: 'https://orbitd.work/api/auth/wechat/authorize?handoff=one' };
+    }
+    if ((path === '/auth/wechat/link/confirm' && method === 'POST') || (path === '/auth/wechat/link' && method === 'DELETE')) {
+      if (server.confirm) return server.confirm();
+      server.me.signInMethods = { ...server.me.signInMethods!, wechat: method === 'POST' };
+      return { signInMethods: server.me.signInMethods };
     }
     if (path === '/auth/google/link' && method === 'POST') return { authorizationUrl: AUTHORIZATION_URL };
     if (path === '/auth/google/link/confirm' && method === 'POST') {
@@ -167,6 +175,62 @@ afterEach(async () => {
 });
 
 describe('Profile · Sign-in methods', () => {
+  it('links through the .work handoff, consumes the profile ticket once and confirms disconnect', async () => {
+    server = { me: account({ password: true, google: null }), google: true, wechatLink: true };
+    await open();
+    await click(buttonIn(row('wechat'), 'Connect WeChat'), 'Connect WeChat');
+    await act(() => vi.waitFor(() => expect(sentTo).toEqual(['https://orbitd.work/api/auth/wechat/authorize?handoff=one'])));
+    const { codeVerifier, link } = JSON.parse(sessionStorage.getItem('orbit_wechat_flow')!);
+    expect(link).toBe(true);
+    expect(sent('/auth/wechat/link', 'POST')[0].body).toEqual({
+      codeChallenge: createHash('sha256').update(codeVerifier).digest('base64url'),
+    });
+    await act(async () => root!.unmount());
+    await open('/settings/profile?wechat_ticket=T&tab=keep');
+    expect(address).toBe('/settings/profile?tab=keep');
+    expect(sessionStorage.getItem('orbit_wechat_flow')).toBeNull();
+    expect(sent('/auth/wechat/link/confirm', 'POST')).toEqual([
+      { path: '/auth/wechat/link/confirm', method: 'POST', body: { ticket: 'T', codeVerifier } },
+    ]);
+    expect(sent('/auth/wechat/exchange', 'POST')).toHaveLength(0);
+    expect(row('wechat')?.textContent).toContain('Connected');
+    await click(buttonIn(row('wechat'), 'Disconnect'), 'Disconnect');
+    expect(confirmDialog()?.textContent).toContain('Disconnect WeChat?');
+    expect(sent('/auth/wechat/link', 'DELETE')).toHaveLength(0);
+    await click(buttonIn(confirmDialog(), 'Disconnect'), 'Confirm disconnect');
+    expect(sent('/auth/wechat/link', 'DELETE')).toHaveLength(1);
+    expect(buttonIn(row('wechat'), 'Connect WeChat')).toBeTruthy();
+  });
+
+  it.each(['cancelled', 'failed'])('clears a %s WeChat return without submitting a ticket', async failure => {
+    server = { me: account({ password: true, google: null }), google: false, wechatLink: true };
+    sessionStorage.setItem('orbit_wechat_flow', JSON.stringify({ codeVerifier: 'v'.repeat(43), link: true }));
+    await open('/settings/profile?wechat_error=' + failure);
+    expect(address).toBe('/settings/profile');
+    expect(sessionStorage.getItem('orbit_wechat_flow')).toBeNull();
+    expect(sent('/auth/wechat/link/confirm', 'POST')).toHaveLength(0);
+    expect(toast.error).toHaveBeenCalledWith("Couldn't connect WeChat",
+      expect.stringMatching(failure === 'cancelled' ? /cancelled/ : /could not verify/));
+  });
+
+  it('keeps the profile unchanged when the identity belongs to another account', async () => {
+    server = {
+      me: account({ password: true, google: null }), google: false, wechatLink: true,
+      confirm: async () => { throw new ApiError('Already connected', 409); },
+    };
+    sessionStorage.setItem('orbit_wechat_flow', JSON.stringify({ codeVerifier: 'v'.repeat(43), link: true }));
+    await open('/settings/profile?wechat_ticket=T');
+    expect(toast.error).toHaveBeenCalledWith("Couldn't connect WeChat", 'Already connected');
+    expect(buttonIn(row('wechat'), 'Connect WeChat')).toBeTruthy();
+  });
+
+  it('disables Disconnect and explains why on a WeChat-only profile', async () => {
+    server = { me: account({ password: false, google: null, wechat: true }), google: false, wechatLink: true };
+    await open();
+    expect(buttonIn(row('wechat'), 'Disconnect')?.disabled).toBe(true);
+    expect(row('wechat')?.textContent).toContain('Connect another sign-in method');
+  });
+
   it('Connect Google keeps a verifier in this tab, opens the link with its S256 challenge, and sends the browser to Google', async () => {
     server = { me: account({ password: true, google: null }), google: true };
     await open();

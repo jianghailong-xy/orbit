@@ -351,6 +351,11 @@
   text-wrap: balance;
 }
 
+.login-signup a {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
 /* ---- Larger displays: mirrors HomePage's edge-anchored top bar and proportional scale ---- */
 @media (min-width: 1680px) {
   .login-bar > .login-wrap {

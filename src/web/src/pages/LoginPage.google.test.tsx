@@ -506,6 +506,9 @@ describe('WeChat on the same login page', () => {
     await open('/login?next=' + encodeURIComponent(NEXT));
     expect(googleButton()).toBeUndefined();
     expect(signupLine()?.textContent).toContain('WeChat');
+    const profile = container.querySelector('a[href="https://orbitd.io/settings/profile"]');
+    expect(profile?.parentElement?.textContent).toContain('Connect WeChat');
+    expect(profile?.compareDocumentPosition(button()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(button()?.type).toBe('button');
     await act(async () => button()!.click());
     await until(() => sent.assigned.length > 0, 'QR navigation');

@@ -370,11 +370,15 @@ export function LoginPage() {
                 <div className="login-or">or</div>
                 {methods?.wechat && (
                   <>
+                    <p className="login-signup">
+                      Already use Orbit? Before your first WeChat sign-in, open your{' '}
+                      <a href="https://orbitd.io/settings/profile">orbitd.io profile</a> and choose Connect WeChat
+                      to keep your existing workspaces.
+                    </p>
                     <Button className="login-google" size="large" loading={wechatBusy}
                       disabled={busy || googleBusy || appleBusy} onClick={continueWithWechat}>
                       Continue with WeChat
                     </Button>
-                    <p className="login-signup">Already have an Orbit account? Sign in to it first and connect WeChat from your profile.</p>
                   </>
                 )}
                 {appleOffered && (
