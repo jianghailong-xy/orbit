@@ -439,13 +439,14 @@ struct SettingsMacSandboxesPage: View {
     private func historyMetersStrip(for row: AccountSandbox) -> some View {
         let ran = AccountSandboxes.runWhen(row, now: now)
         let res = AccountSandboxes.historyResources(row)
+        // Room for "Started Dec 16, 22:40" and for "Disk 18.4 / 20 GB" with its bar; CPU and memory share the rest.
+        let ranWidth: CGFloat = 150, diskWidth: CGFloat = 185
         return HStack(spacing: 16) {
             if let ran {
-                // Room for "Started Dec 16, 22:40". A layout priority here took the whole strip from the other cells.
                 meterCell(label: ran.label, value: ran.value)
-                    .frame(minWidth: 150)
+                    .frame(width: ranWidth)
             } else {
-                Color.clear.frame(minWidth: 150, maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+                Color.clear.frame(width: ranWidth, height: 1).accessibilityHidden(true)
             }
             meterCell(label: "CPU", value: res.cpu)
             if let memory = res.memory {
@@ -467,9 +468,9 @@ struct SettingsMacSandboxesPage: View {
                         MacSandboxDiskMeterTrack(percent: percent, warn: disk.warn)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: diskWidth, alignment: .leading)
             } else {
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+                Color.clear.frame(width: diskWidth, height: 1).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 12)
