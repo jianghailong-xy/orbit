@@ -76,7 +76,8 @@ button.evidence-report-head:focus-visible { outline: var(--orbit-focus-width) so
 .evidence-files-group { margin-top: 16px; }
 .evidence-files-group-head { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); overflow-wrap: anywhere; }
 .evidence-files-group-head span { font-weight: 400; color: var(--text-3); }
-.evidence-files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+/* The dialog widens with the window (EvidenceFiles.tsx), and its tiles grow with it as well as adding columns. */
+.evidence-files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(120px, 10vw, 200px), 1fr)); gap: 8px; }
 .evidence-page-tile { position: relative; min-width: 0; }
 .evidence-tile-caption { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--text-3); }
 .evidence-tile-name { overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }

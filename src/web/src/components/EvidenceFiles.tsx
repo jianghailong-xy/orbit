@@ -348,7 +348,8 @@ function EvidenceFilesSheet({ open, onClose, ...page }: EvidenceFilesPageProps &
       {body}
     </Drawer>
   ) : (
-    <Dialog open={open} onClose={onClose} title={EVIDENCE_FILES_TITLE} width={720} className="evidence-files-dialog">
+    <Dialog open={open} onClose={onClose} title={EVIDENCE_FILES_TITLE} width="clamp(720px, 80vw, 1600px)"
+      className="evidence-files-dialog">
       {body}
     </Dialog>
   );
