@@ -398,7 +398,7 @@ model User {
   managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
-  /// Single-use preview auth codes granted to it (migration 2378; docs/cloud-services-design.md §3.1).
+  /// Single-use preview auth codes granted to it (migration 2379; docs/cloud-services-design.md §3.1).
   managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
@@ -3036,7 +3036,7 @@ model Session {
   runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
   managedSandboxExecs      ManagedSandboxExec[]
   managedSandboxEvents     ManagedSandboxEvent[]
-  /// Preview routes this session created (migration 2378; docs/cloud-services-design.md §4.1).
+  /// Preview routes this session created (migration 2379; docs/cloud-services-design.md §4.1).
   createdManagedSandboxRoutes ManagedSandboxRoute[] @relation("ManagedSandboxRouteCreatedBy")
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
@@ -12275,7 +12275,7 @@ model ManagedSandbox {
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
-  /// Preview routes exposing its ports (migration 2378; docs/cloud-services-design.md §4.1).
+  /// Preview routes exposing its ports (migration 2379; docs/cloud-services-design.md §4.1).
   routes                ManagedSandboxRoute[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
@@ -12408,14 +12408,16 @@ model ManagedSandboxRun {
 
 /// Who a preview route serves (docs/cloud-services-design.md §3): the owner behind Orbit auth by
 /// default, or anyone while a time-boxed public grant is in force (gated by an owner card, never
-/// written by a runner route). Migration 2378.
+/// written by a runner route). Migration 2379.
 enum ManagedSandboxRouteVisibility {
   OWNER
   PUBLIC
+
+  @@map("managed_sandbox_route_visibility")
 }
 
 /// One HTTPS preview route exposing a port of a running Linux sandbox (docs/cloud-services-design.md
-/// §4.1; migration 2378). The row lives while its sandbox is kept and serves traffic only while the
+/// §4.1; migration 2379). The row lives while its sandbox is kept and serves traffic only while the
 /// sandbox is RUNNING; purging or deleting the sandbox cascades. `host` is the single-label
 /// hostname under PREVIEW_DOMAIN. `pendingPublicApproval` marks a runner-requested PUBLIC route
 /// waiting on the owner's card; `revokedAt` ends serving at once.
@@ -12442,7 +12444,7 @@ model ManagedSandboxRoute {
 }
 
 /// A single-use owner-auth handshake code for a preview route (docs/cloud-services-design.md §3.1;
-/// migration 2378). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
+/// migration 2379). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
 /// redeemed, and expired rows are swept.
 model ManagedSandboxRouteAuthCode {
   id         String              @id @default(uuid(7)) @db.Uuid

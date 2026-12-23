@@ -4107,7 +4107,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2377_session_seed_from_record',
       // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2378_feishu_quoted_message'],
+      '2378_feishu_quoted_message',
+      // 2379 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2379_managed_sandbox_route'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
