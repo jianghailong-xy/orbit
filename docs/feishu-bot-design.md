@@ -235,18 +235,18 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 账号停用（`disabledAt`）：连接断开，不再受理任何事件。
 - 主人离开租户、被移出可用范围或屏蔽了机器人：发送失败时把原因记进 `lastError`，设置页提示。
 
-### 5.3 团队账号：每个成员连接自己（docs/team-design.md §8.2）
+### 5.3 Team accounts: each member connects themselves (docs/team-design.md §8.2)
 
-团队的应用没有「主人」。每个成员在设置里生成自己的绑定码，用自己的飞书发给机器人，得到一行 `feishu_member`（appId + openId → userId，
-迁移 2370）；`feishu_app.owner_open_id` 只属于个人账号。
+A team's app has no "owner". Each member generates their own binding code in Settings and sends it to the bot from their own Feishu, which yields one `feishu_member` row (appId + openId → userId,
+migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 
-- **先认人，再做事**：事件进路由后先把 openId 映射成成员。映射不到任何人的，除了一个有效的绑定码，什么都不能做，收到一句拒绝；
-  已离开团队、被停用或降为 VIEWER 的成员，每次都现查，按映射不到处理。
-- **以本人身份行动**：开会话、回复、答复审批、写 activity 都记在这个成员名下，不记在团队或其他人名下。默认 workspace 各选各的。
-- **卡片发给在等的那个人**：只有收到卡片的人能按它的按钮。
-- **连接群**要 ADMIN；群里能派活的仍是路由上允许的人，并且必须是已连接的成员。
-- 团队不开放 §14 的 `AVAILABILITY_SCOPE`（400 `FEISHU_TEAM_MEMBERS_ONLY`）：那是让不是成员的人动团队的东西。
-- 绑定、解除、测试消息是每个成员（MEMBER 起）自己的；应用本身的设置要 ADMIN。
+- **Identify the person first, then act**: once an event is routed, the openId is mapped to a member first. Someone who maps to nobody can do nothing except present a valid binding code, and gets a one-line refusal;
+  a member who has left the team, is disabled or has been lowered to VIEWER is looked up every time and treated as unmapped.
+- **Act as that person**: starting a session, replying, answering an approval and writing activity are all recorded under that member, not under the team or anyone else. Each member chooses their own default workspace.
+- **The card goes to the person being waited on**: only the person who received a card can press its buttons.
+- **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
+- A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
+- Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.
 
 ## 6. 出站：提醒发到主人的飞书私聊
 
