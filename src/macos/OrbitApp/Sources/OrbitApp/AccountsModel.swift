@@ -85,7 +85,11 @@ final class AccountsModel {
     func load() async -> Bool {
         guard let api else { return false }
         readNotBefore = Date().addingTimeInterval(60)
-        guard let read = try? await api.accounts(), self.api === api else { return false }
+        guard let read = try? await api.accounts(), self.api === api else {
+            // Without the list there is no account row and no way to a team, so a miss is not left for the minute.
+            readNotBefore = min(readNotBefore, Date().addingTimeInterval(10))
+            return false
+        }
         if all != read { all = read }
         if team != nil { await loadTeam() }
         return true
