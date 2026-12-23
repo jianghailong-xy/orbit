@@ -183,6 +183,29 @@ public struct OpenItemHandling: Codable, Equatable, Sendable {
     }
 }
 
+/// How the coordinator's handling of an item ended (§4.7 H2–H4): `HANDLED`, or `RETRIED` when its
+/// rerun failed again and a new item took this one's place.
+public struct OpenItemOutcome: Codable, Equatable, Sendable {
+    public let resolution: String
+    public let resolvedAt: String?
+    /// The reason the coordinator gave.
+    public let note: String?
+    /// Nil when the coordinator closed the item by hand.
+    public let jobId: String?
+    public let supersededByItemId: String?
+
+    public init(resolution: String, resolvedAt: String? = nil, note: String? = nil,
+                jobId: String? = nil, supersededByItemId: String? = nil) {
+        self.resolution = resolution
+        self.resolvedAt = resolvedAt
+        self.note = note
+        self.jobId = jobId
+        self.supersededByItemId = supersededByItemId
+    }
+
+    public var superseded: Bool { resolution == "RETRIED" }
+}
+
 /// One exception item as `GET /projects/:id/open-items` serves it (§4.8).
 public struct OpenItemBaseline: Codable, Equatable, Sendable {
     public let upstreamSha: String
@@ -359,6 +382,8 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     public let baseline: OpenItemBaseline?
     public let heldTaskIds: [String]
     public let handling: OpenItemHandling?
+    /// How its handling ended, on a row of `ProjectOpenItemsView.settled`; nil on every open one.
+    public let outcome: OpenItemOutcome?
     /// Whether the project's coordinator can be neither asked again nor messaged right now, as the
     /// server read it with the list. An escalated card's heading says so instead of "no one acted on
     /// this" (`ExceptionCards.heading`). False from a server that predates it.
@@ -421,7 +446,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
                 coordinatorUnreachable: Bool = false, handoverNote: String? = nil,
                 chat: Chat? = nil, translation: OwnerCardTranslation? = nil,
                 baseline: OpenItemBaseline? = nil, heldTaskIds: [String] = [],
-                workSession: OpenItemWorkSession? = nil) {
+                workSession: OpenItemWorkSession? = nil, outcome: OpenItemOutcome? = nil) {
         self.itemId = itemId
         self.kind = kind
         self.title = title
@@ -456,6 +481,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         self.chat = chat
         self.translation = translation
         self.workSession = workSession
+        self.outcome = outcome
     }
 
     public init(from decoder: Decoder) throws {
@@ -501,6 +527,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         chat = (try? c.decodeIfPresent(Chat.self, forKey: .chat)) ?? nil
         translation = (try? c.decodeIfPresent(OwnerCardTranslation.self, forKey: .translation)) ?? nil
         workSession = (try? c.decodeIfPresent(OpenItemWorkSession.self, forKey: .workSession)) ?? nil
+        outcome = (try? c.decodeIfPresent(OpenItemOutcome.self, forKey: .outcome)) ?? nil
     }
 }
 
@@ -736,6 +763,8 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     /// own work session, kept out of `needsYou` and `withCoordinator`. Each row carries its
     /// `workSession`. Empty from a server that predates it.
     public let withWorkSession: [ProjectOpenItemRow]
+    /// Exceptions whose handling has ended, each with its `outcome`: records, counted by nothing.
+    public let settled: [ProjectOpenItemRow]
     /// The coordinator's questions that have ended, newest first — answered or withdrawn. Drawn as
     /// records at the moment each ended, and counted by nothing. Empty from a server that predates
     /// the group.
@@ -769,10 +798,12 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
                 recordAsDone: RecordAsDoneEscalation? = nil,
                 latestDoneRequestSuperseded: ProjectDoneRequestSuperseded? = nil,
                 latestDoneRequestDecline: ProjectDoneRequestDecline? = nil,
-                awaitingLandingCandidate: ProjectLandingCandidate? = nil) {
+                awaitingLandingCandidate: ProjectLandingCandidate? = nil,
+                settled: [ProjectOpenItemRow] = []) {
         self.needsYou = needsYou
         self.withCoordinator = withCoordinator
         self.withWorkSession = withWorkSession
+        self.settled = settled
         self.closedQuestions = closedQuestions
         self.startRequest = startRequest
         self.latestDoneRequestDecline = latestDoneRequestDecline
@@ -787,6 +818,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         needsYou = try c.decodeIfPresent([ProjectOpenItemRow].self, forKey: .needsYou) ?? []
         withCoordinator = try c.decodeIfPresent([ProjectOpenItemRow].self, forKey: .withCoordinator) ?? []
         withWorkSession = (try? c.decodeIfPresent([ProjectOpenItemRow].self, forKey: .withWorkSession)) ?? []
+        settled = (try? c.decodeIfPresent([ProjectOpenItemRow].self, forKey: .settled)) ?? []
         // Read with `try?` for the reason the two requests are: records this build cannot read are
         // records it does not draw, never an open-items read that fails and takes the open
         // questions down with it.

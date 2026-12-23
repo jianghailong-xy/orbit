@@ -37,12 +37,15 @@ import {
   engineIncompatibleMessage,
   isBuiltinProvider,
   keyCredential,
+  keyHasNoModelFor,
+  noModelsConfigured,
   usableProviderScope,
 } from './custom-provider';
 import { engineTableOptions } from './key-gateway';
 import { isOwnCodexLoginPool, poolTableOptions } from './codex-login-claude';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import { codexPoolModelRefusal } from './codex-pool-models';
+import { noModelsRefusal } from './preset-overlay';
 import { SESSION_ENGINE_UNKNOWN_MESSAGE, sessionEngine, type SessionEngineFacts } from './session-engine';
 
 /** A configured key's row. */
@@ -283,13 +286,14 @@ export async function defaultDeepSeekKey(db: Prisma.TransactionClient, ownerId: 
   return rows.find((row) => isEngineCompatible(AgentProvider.DSH, keyCredential(row))) ?? null;
 }
 
-/** The owner's first enabled key Pi can run, in the order /providers lists them, or null. */
+/** The owner's first enabled key with a model Pi can run, in the order /providers lists them, or null. */
 async function defaultPiKey(db: Prisma.TransactionClient, ownerId: string): Promise<KeyRow | null> {
   const rows = await db.modelProvider.findMany({
     where: { enabled: true, ...(await usableProviderScope(db, ownerId)) },
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
   });
-  return rows.find((row) => resolvedCredentialEngines({ kind: 'key', row, slug: row.slug, alias: null }).includes(AgentProvider.PI)) ?? null;
+  return rows.find((row) => !keyHasNoModelFor(AgentProvider.PI, row)
+    && resolvedCredentialEngines({ kind: 'key', row, slug: row.slug, alias: null }).includes(AgentProvider.PI)) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -383,6 +387,16 @@ export function assertCompatible(engine: AgentProvider, credential: ResolvedCred
   if (!engines.includes(engine)) throw engineIncompatible(slug, engine, engines);
 }
 
+/** Whether `credential` is a key with no model for a session on `engine` to run. */
+function hasNoModelFor(engine: AgentProvider, credential: ResolvedCredential): boolean {
+  return credential.kind === 'key' && keyHasNoModelFor(engine, credential.row);
+}
+
+/** Refuse, at the door, a key dispatch would refuse for having no model (PROVIDER_NO_MODELS). */
+function assertHasModels(engine: AgentProvider, credential: ResolvedCredential, slug: string): void {
+  if (hasNoModelFor(engine, credential)) throw noModelsConfigured(slug);
+}
+
 /**
  * Resolve a door's (engine?, provider?, model?) to the engine, the credential and the model it writes.
  *
@@ -435,6 +449,7 @@ async function resolveEngineProviderPair(
     model = encoded.model;
     slug = encoded.slug;
     assertCompatible(AgentProvider.OPENCODE, credential, slug);
+    assertHasModels(AgentProvider.OPENCODE, credential, slug);
     return { engine: AgentProvider.OPENCODE, ...storedSlug(credential), credential, model };
   }
   if (slug) {
@@ -445,6 +460,7 @@ async function resolveEngineProviderPair(
       return dshOnDefaultKey(deps.db, ownerId, model);
     }
     assertCompatible(engine, credential, slug);
+    assertHasModels(engine, credential, slug);
     return { engine, ...storedSlug(credential), credential, model };
   }
   if (named) return engineOnly(deps.db, ownerId, named, model);
@@ -506,6 +522,7 @@ async function fromSeed(
   if (credential.kind === 'legacy-dsh') return dshOnDefaultKey(deps.db, ownerId, model);
   const engines = resolvedCredentialEngines(credential);
   const engine = seed.engine && engines.includes(seed.engine) ? seed.engine : defaultEngine(credential, seed.provider);
+  assertHasModels(engine, credential, seed.provider);
   return { engine, ...storedSlug(credential), credential, model };
 }
 
@@ -543,6 +560,7 @@ async function fromAnchor(
     throw refuse(engineIncompatibleMessage(seed.provider, seed.engine, engines));
   }
   const engine = seed.engine ?? defaultEngine(credential, seed.provider);
+  if (hasNoModelFor(engine, credential)) throw refuse(noModelsRefusal(seed.provider));
   return { engine, ...storedSlug(credential), credential, model: resolvedModel };
 }
 
@@ -804,6 +822,7 @@ export async function resolveTaskPin(
     }
     const credential = await openCodeEncodedKey(deps, ownerId, encoded.slug);
     assertCompatible(AgentProvider.OPENCODE, credential, encoded.slug);
+    assertHasModels(AgentProvider.OPENCODE, credential, encoded.slug);
     return { engine: AgentProvider.OPENCODE, provider: storedSlug(credential).provider, model: encoded.model };
   }
   if (model !== undefined) out.model = model;
@@ -818,6 +837,7 @@ export async function resolveTaskPin(
     }
     const resolved = engine ?? (engine === null ? null : defaultEngine(credential, provider));
     if (resolved) assertCompatible(resolved, credential, provider);
+    if (resolved) assertHasModels(resolved, credential, provider);
     if (credential.kind === 'pool' && credential.engine === AgentProvider.CODEX && resolved !== AgentProvider.CLAUDE) {
       await assertPoolOffersModel(deps.db, ownerId, provider, model);
     }

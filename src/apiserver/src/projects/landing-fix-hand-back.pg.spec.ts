@@ -42,10 +42,13 @@ import { CriterionReadyProducer } from './criterion-ready.producer';
 import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { landingFixTurnId } from './landing-fix-turn';
 import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
+import { readOwnerItemSessionIds } from './owner-decision-signal';
 import { canonicalRepoUrl } from './project-integration-line';
+import { readPendingAddressees } from './pending-addressees';
 import { openItemTurnId } from './project-open-item';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectPromotionService } from './project-promotion.service';
+import { readTaskIntegrationViews } from './project-task-integration';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { SessionAttemptService } from './session-attempt.service';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
@@ -792,6 +795,106 @@ test('W-T5 TASK_MOVED_ON: the task is reopened while its session holds the item 
     await stack.db.$disconnect();
   }
 });
+
+/** The task sent back after its work session had ended with its DONE, as on 2026-12-23. */
+async function sendBack(stack: Stack, w: World, t: Finished): Promise<void> {
+  await stack.db.session.update({
+    where: { id: t.sessionId }, data: { turnState: null, finishedAt: new Date(), endReason: 'task_done' },
+  });
+  await stack.tasks.update(w.ownerId, t.taskId, {
+    status: TaskStatus.OPEN, supersededByTaskId: null, terminalReason: null,
+  } as never);
+}
+
+/** The run a sent-back task is redone in: a work session of its own, still open. */
+async function redoRun(stack: Stack, w: World, t: Finished): Promise<string> {
+  const id = randomUUID();
+  await stack.db.session.create({
+    data: {
+      id, ownerId: w.ownerId, creatorId: w.ownerId, taskId: t.taskId, workspaceId: w.workspaceId,
+      assignedRunnerId: w.runnerId, title: 'redo', prompt: 'redo', provider: 'claude', turnState: null,
+      dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true, startedAt: new Date(),
+      branch: `${t.branch}-redo`, isolationStatus: 'worktree', changedFiles: [{ path: 'src/a.ts', additions: 1, deletions: 0 }],
+    },
+  });
+  return id;
+}
+
+/** Everywhere the item could be put in front of somebody: the two lists, the owner's badge, the sweep and the task row. */
+async function whoIsAsked(stack: Stack, w: World, taskId: string, itemId: string) {
+  const list = await stack.openItems.list(w.ownerId, w.projectId);
+  const pending = await readPendingAddressees(stack.db as never, w.ownerId, w.projectId);
+  const badges = await readOwnerItemSessionIds(stack.db as never, w.ownerId);
+  const row = (await readTaskIntegrationViews(stack.prisma, w.ownerId, w.projectId, [taskId])).get(taskId);
+  return {
+    listed: [...list.needsYou, ...list.withCoordinator].some((one) => one.itemId === itemId),
+    pending: pending!.items.some((one) => one.subjectId === itemId),
+    badge: badges.includes(w.coordinatorSessionId),
+    row: row?.state,
+    rowSession: row?.workSessionId ?? null,
+    fixedBy: list.withWorkSession.find((one) => one.itemId === itemId)?.workSession?.sessionId ?? null,
+  };
+}
+
+test('a sent-back task\'s conflict asks nobody while it is redone, whoever holds it, and is not handed to the owner; '
+  + 'a redo that stops puts it back in front of its holder', { skip, timeout: 240_000 }, async () => {
+  const stack = await connect();
+  try {
+    const { w, t, item } = await handedOff(stack, 'redone');
+    await sendBack(stack, w, t);
+    const quiet = { listed: false, pending: false, badge: false };
+    assert.deepEqual(await whoIsAsked(stack, w, t.taskId, item.id), { ...quiet, row: 'NOT_APPLICABLE', rowSession: null, fixedBy: null },
+      'waiting for its redo to start');
+
+    const redo = await redoRun(stack, w, t);
+    const redoing = { ...quiet, row: 'FIXING', rowSession: redo, fixedBy: redo };
+    assert.deepEqual(await whoIsAsked(stack, w, t.taskId, item.id), redoing, 'its redo is running');
+    await assert.rejects(
+      stack.openItems.handOver(w.ownerId, w.projectId, item.id, { note: 'nothing to decide yet' },
+        { kind: 'SESSION', sessionId: w.coordinatorSessionId }),
+      (error: { getResponse?: () => { code?: string } }) => error.getResponse?.().code === 'OPEN_ITEM_BEING_REDONE');
+
+    // One handed over before this rule existed: the owner is not asked either.
+    await stack.db.projectOpenItem.update({
+      where: { id: item.id },
+      data: {
+        assignee: 'OWNER', assigneeReason: 'HANDED_OVER', handoverNote: 'earlier', handedOverAt: new Date(),
+        handedOverBySessionId: w.coordinatorSessionId,
+      },
+    });
+    assert.deepEqual(await whoIsAsked(stack, w, t.taskId, item.id), redoing, 'owner-held, its redo is running');
+    await stack.db.session.update({ where: { id: redo }, data: { finishedAt: new Date(), endReason: 'ended' } });
+    const stopped = await whoIsAsked(stack, w, t.taskId, item.id);
+    assert.deepEqual([stopped.listed, stopped.pending, stopped.badge, stopped.row], [true, true, true, 'CONFLICT'],
+      'a stopped redo is the holder\'s again');
+  } finally {
+    await stack.db.$disconnect();
+  }
+});
+
+for (const how of ['stops', 'fails'] as const) {
+  test(`a redo that ${how} delivers the conflict to the coordinator as an exception item`,
+    { skip, timeout: 240_000 }, async () => {
+      const stack = await connect();
+      try {
+        const { w, t, first } = await handedOff(stack, `redo-${how}`);
+        await sendBack(stack, w, t);
+        const redo = await redoRun(stack, w, t);
+        await stack.openItems.deliverOwed(w.projectId);
+        const held = await coordinatorDelivery(stack, w, await itemOf(stack, first.jobId));
+        assert.equal(held.delivery, null, 'delivered while it is being redone');
+
+        await stack.db.session.update({ where: { id: redo }, data: { finishedAt: new Date(), endReason: 'ended' } });
+        if (how === 'fails') await stack.db.task.update({ where: { id: t.taskId }, data: { status: TaskStatus.FAILED } });
+        await stack.openItems.deliverOwed(w.projectId);
+        const { delivery, turn } = await coordinatorDelivery(stack, w, await itemOf(stack, first.jobId));
+        assert.ok(delivery, 'the conflict was not delivered');
+        assert.match(turn?.content ?? '', /exception item/);
+      } finally {
+        await stack.db.$disconnect();
+      }
+    });
+}
 
 test('W-T5 TASK_MOVED_ON: the task is cancelled — handed back, closed by §4.2 as TASK_CLOSED, and never delivered',
   { skip, timeout: 240_000 }, async () => {

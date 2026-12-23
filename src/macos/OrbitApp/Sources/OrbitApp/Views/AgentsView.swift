@@ -32,6 +32,9 @@ import QuartzCore
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
+    /// The Mac's running mark, the web sidebar's: a blue dot on the corner. The caller leaves it off under the
+    /// offline and low-disk badges, which win the corner; the iPhone and iPad rows never pass it.
+    var running: Bool = false
     var diskHeld: Bool = false
     var waiting: Int = 0
     /// The waiting clock's words (`QueuedCapacity.waitingMarkHint`).
@@ -94,10 +97,27 @@ struct WorkspaceFolderIcon: View {
 
     var body: some View {
         Image(systemName: cloud ? "cloud" : "folder")
+            #if os(macOS)
+            // The Mac sidebar's other icons (`SidebarIcon`, the web's `.tp-ico`): 16pt grey in a 20pt column.
+            .font(.orbitSidebarIcon)
+            .frame(width: OrbitTextScale.points(20))
+            .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            #else
             .frame(width: 24)
             .foregroundStyle(selected ? Color.accentColor : .primary)
+            #endif
             .overlay(alignment: .bottomTrailing) {
-                if let managed, managed.kind != .available {
+                if running {
+                    #if os(macOS)
+                    // `.tp-workspace-icon-running`, as the Scheduled row's.
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 6, height: 6)
+                        .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
+                        .offset(x: 3, y: 2)
+                        .help("Running")
+                    #endif
+                } else if let managed, managed.kind != .available {
                     if managed.tone == .progress {
                         explained(ProgressView()
                             .controlSize(.mini)
@@ -139,15 +159,15 @@ struct WorkspaceFolderIcon: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
-            .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
+            .accessibilityLabel(running ? "Session running" : managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
+            .accessibilityHidden(!running && managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
 
 /// The shared first-level Workspace row used by iPhone, iPad and Mac navigation. Runner is
 /// descriptive metadata, never a disclosure parent; the trailing slot carries at most one live
-/// state, with user attention taking precedence over background work. On the Mac a row with no
-/// state shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
+/// state, with user attention taking precedence over background work. On the Mac running is a dot
+/// on the icon instead, as on the web, and a row with nothing in that slot shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
 /// An empty `runnerLabel` leaves the runner off the row. With `runnerOnHover` it shows only while
 /// the pointer is on the row, and whole, the name giving way (the Mac's sidebar, board
 /// docs/mocks/workspace-runner-label E1); off the Mac nothing hovers, so such a row never names it.
@@ -173,6 +193,19 @@ struct WorkspaceNavigationRow: View {
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
+    #if os(macOS)
+    /// The web's `.tp-item` gap, `.tp-workspace-runner` ink and `.tp-workspace-shortcut` size.
+    private static var iconGap: CGFloat { OrbitTokens.Space.sidebarRowGap }
+    private static var machineFont: Font { .orbitSidebarLabel }
+    private static let machineInk = OrbitTokens.Palette.text3
+    private static var shortcutFont: Font { .orbitShortcutHint }
+    #else
+    private static let iconGap: CGFloat = 12
+    private static let machineFont: Font = .orbitMeta
+    private static let machineInk = Color.secondary
+    private static let shortcutFont: Font = .orbitMeta
+    #endif
+
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
@@ -186,8 +219,15 @@ struct WorkspaceNavigationRow: View {
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
-        HStack(spacing: 12) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+        #if os(macOS)
+        let runningDot = running && !offlineNow && !diskHeld
+        let runningSpinner = false
+        #else
+        let runningDot = false
+        let runningSpinner = status == .running
+        #endif
+        HStack(spacing: Self.iconGap) {
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, running: runningDot, diskHeld: diskHeld,
                                 waiting: running ? 0 : capacityHeld,
                                 waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
@@ -206,13 +246,15 @@ struct WorkspaceNavigationRow: View {
                 }
                 if showsMachineCount, let count = agent.machineCountLabel {
                     Text(" · \(count)")
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
+                        .font(Self.machineFont)
+                        .foregroundStyle(Self.machineInk)
+                        // One line, and it gives way before the name does, as the web's runner label.
+                        .lineLimit(1)
                         .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Self.machineInk)
                         .layoutPriority(runnerOnHover ? 3 : 0)
                         .help(hint ?? "")
                 }
@@ -220,12 +262,12 @@ struct WorkspaceNavigationRow: View {
             Spacer(minLength: 6)
             if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
-            } else if status == .running {
+            } else if runningSpinner {
                 // Same reading as the session row's cue: background work stays neutral so the
                 // amber count above is the only thing in this column asking for you.
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
-            } else if let managedRow, managedRow.kind != .available {
+            } else if let managedRow, managedRow.kind != .available, !running {
                 Text(managedRow.label)
                     .font(.orbitMeta)
                     .foregroundStyle(managedRow.ink)
@@ -233,7 +275,7 @@ struct WorkspaceNavigationRow: View {
                     .accessibilityLabel(managedRow.detail.map { "\(managedRow.label) — \($0)" } ?? managedRow.label)
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
-                    .font(.orbitMeta).monospacedDigit()
+                    .font(Self.shortcutFont).monospacedDigit()
                     #if os(macOS)
                     // Bare text, like a menu's key equivalent: nine filled pills outshout the names.
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
@@ -273,14 +315,25 @@ struct WorkspaceNavigationRow: View {
 struct NeedsYouCountCapsule: View {
     let count: Int
 
+    #if os(macOS)
+    /// The web's `.tp-count.needs-you`: 12 semibold, `--warning` on `--warning-bg`.
+    private static var font: Font { .orbitShortcutHint }
+    private static let ink = OrbitTokens.Palette.warning
+    private static let fill = OrbitTokens.Palette.warningBg
+    #else
+    private static let font: Font = .orbitMeta
+    private static let ink = Color.orange
+    private static let fill = Color.orange.opacity(0.15)
+    #endif
+
     var body: some View {
         Text("\(count)")
-            .font(.orbitMeta.weight(.semibold))
+            .font(Self.font.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(.orange)
+            .foregroundStyle(Self.ink)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.15), in: Capsule())
+            .background(Self.fill, in: Capsule())
             // Its ideal width, always: a row's long preview line otherwise squeezes the digit
             // out and leaves an empty amber disc.
             .fixedSize()

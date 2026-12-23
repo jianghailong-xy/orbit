@@ -215,8 +215,9 @@ final class ExceptionCardsWiringTests: XCTestCase {
                        "the handoff must not take text: the composer does")
         XCTAssertEqual(card.components(separatedBy: "TextField").count - 1, 1,
                        "one field on this card, and it is the ending's reason (§4.7)")
-        XCTAssertFalse(card.contains("confirmationDialog") || card.contains("orbitConfirmation"),
-                       "and nothing to confirm: the ending asks for a reason, not for a yes")
+        XCTAssertEqual(card.components(separatedBy: "orbitConfirmation").count - 1, 1,
+                       "one question, Cancel task's: the ending asks for a reason, not for a yes")
+        XCTAssertTrue(card.contains(".orbitConfirmation({ _ in ExceptionCards.cancelTaskTitle }"))
     }
 
     // MARK: the payload is what is drawn
@@ -319,9 +320,9 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "a primary press is the one prominent control on the card")
         // A door this client has no press for draws nothing — and its consequence line goes with
         // it, since the line is inside the same branch the press is (`cardPressDoor`'s guard).
-        XCTAssertFalse(card.contains("ExceptionCards.cancelTask"),
-                       "`Cancel task` is still a door this console has no press for: a control that "
-                          + "goes nowhere is worse than no control")
+        XCTAssertTrue(card.contains("#if os(macOS)\n        case .cancelTask:"),
+                      "the Mac asks and cancels, as the browser does; the phone still has no press for it")
+        XCTAssertTrue(card.contains("await console.cancelItemTask(row)"))
         let door = try section(card, from: "private func cardPressDoor(",
                                to: "/// What one door's press does")
         XCTAssertTrue(door.contains("if let make = makePress(cardPress, row: row) {"),
@@ -338,7 +339,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "offered where the item is the owner's and its kind is one the door closes by "
                           + "hand — the pause, the question and the merge have doors of their own")
         let row = try section(card, from: "// The owner's own ending, drawn last and quietest",
-                              to: "            }\n        }\n        .padding(.horizontal, 10)")
+                              to: "/// The washed panel what has to happen next")
         XCTAssertTrue(row.contains("markHandledButton()"),
                       "and it comes after the handoff, at the end of the action row")
         XCTAssertTrue(row.contains("doorRow(ExceptionCards.markHandledConsequence)"),
@@ -532,8 +533,8 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "Details is folded")
         XCTAssertTrue(body.contains("Text(ExceptionCards.alreadySettled)")
                       && body.contains("doorRow(ExceptionCards.markHandledSettledConsequence)"))
-        XCTAssertFalse(body.contains(".cancelTask)") || body.contains("Cancel task"),
-                       "this client still draws no Cancel task")
+        XCTAssertTrue(body.contains("doorRow(ExceptionCards.cancelTaskSettledConsequence)"),
+                      "Cancel task, under Already settled?, where the host card makes the press")
     }
 
     /// D1 = A: the repairs repair the coordinator only, through what the project page does — the

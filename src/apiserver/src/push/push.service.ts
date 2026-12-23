@@ -29,6 +29,7 @@ import {
   SESSION_ENDING_SELECT,
   conversationIsOver,
   coordinatorUnreachable,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
   readCoordinatorReach,
   type SessionEnding,
@@ -1118,6 +1119,7 @@ export class PushService {
       // candidate or task has moved on, which nothing closed yet (`openItemOwed`).
       if (!item || item.state !== 'OPEN') return;
       if ((await openItemsNoLongerOwed(this.prisma, [itemId])).size > 0) return;
+      if ((await openItemsBeingRedone(this.prisma, [itemId])).size > 0) return;
       const input = {
         ...item,
         projectTitle: item.project?.title ?? null,

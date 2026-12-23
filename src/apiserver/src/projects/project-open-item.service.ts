@@ -109,6 +109,7 @@ import {
   OPEN_ITEM_WITH_WORK_SESSION_MESSAGE,
   openItemVisible,
   openItemTurnId,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
   ownerAnswerMessage,
   ownerAnswerTurnId,
@@ -256,6 +257,8 @@ export const OPEN_ITEM_COORDINATOR_ONLY = 'OPEN_ITEM_COORDINATOR_ONLY';
 /** This kind is decided by a press of its own — confirming a merge, or resuming a paused project
  *  (§4.2, §4.7). */
 export const OPEN_ITEM_HAS_ITS_OWN_DOOR = 'OPEN_ITEM_HAS_ITS_OWN_DOOR';
+/** The task was sent back and is being redone: its next landing answers the item, so nobody is handed it. */
+export const OPEN_ITEM_BEING_REDONE = 'OPEN_ITEM_BEING_REDONE';
 /** The explanation on a deliberate coordinator-to-owner hand-over is required. */
 export const OPEN_ITEM_HAND_OVER_NOTE_REQUIRED = 'OPEN_ITEM_HAND_OVER_NOTE_REQUIRED';
 /** A deliberate hand-over explanation is bounded like the other open-item prose. */
@@ -1280,9 +1283,18 @@ export class ProjectOpenItemService {
       },
     });
     if (!item || item.state !== 'OPEN') return;
-    // W7: handed back because its task moved on — reopened, cancelled or replaced. §4.2's facts answer it, and nobody
-    // is told about it in the meantime.
-    if (item.workSessionReturnReason === 'TASK_MOVED_ON') return;
+    // W7: handed back because its task moved on. §4.2's facts answer a cancel or a replacement, and the next landing
+    // answers a send-back, so nobody is told in the meantime. A redo that failed, stopped short, or whose landing ended
+    // without answering the item leaves it to the coordinator, as any other.
+    if (item.workSessionReturnReason === 'TASK_MOVED_ON') {
+      if ((await openItemsNoLongerOwed(this.prisma, [itemId])).size > 0) return;
+      if ((await openItemsBeingRedone(this.prisma, [itemId])).size > 0) return;
+      const task = item.taskId
+        ? await this.prisma.task.findUnique({ where: { id: item.taskId }, select: { status: true } })
+        : null;
+      // DONE and its landing not queued yet: the enqueue is what comes next.
+      if (!task || (task.status === 'DONE' && !item.handlingJobId)) return;
+    }
     // Revision 42 (§12.5 W5, X-D4): an item in its task's own work session's hands is that session's,
     // not the coordinator's, until it is handed back (W7) — whoever asks, and whichever assignee the
     // item will have once it is handed back (W10).
@@ -2570,6 +2582,14 @@ export class ProjectOpenItemService {
         code: OPEN_ITEM_COORDINATOR_ONLY,
         message:
           'only the conversation coordinating this project may hand an item to the account owner.',
+      });
+    }
+    if ((await openItemsBeingRedone(this.prisma, [item.id])).size > 0) {
+      throw new ConflictException({
+        code: OPEN_ITEM_BEING_REDONE,
+        message:
+          'this item\'s task was sent back and is being redone, so there is nothing for the account owner to '
+          + 'decide: its next landing answers the item. If the redo fails or stops, the item is delivered to you.',
       });
     }
 
@@ -4312,7 +4332,19 @@ export class ProjectOpenItemService {
              -- the coordinator, and the coordinator and the owner still see it here, with Chat about this.
              AND NOT (item."work_session_offered_at" IS NOT NULL AND item."work_session_returned_at" IS NULL)`)).map((row) => row.id))
       : new Set<string>();
-    const rows = open.filter((row) => !settled.has(row.id) && !hidden.has(row.id));
+    // An item being redone is with the run redoing it, and in no list while that run has not started.
+    const redone = await openItemsBeingRedone(this.prisma, open.map((row) => row.id));
+    const rows = open.flatMap((row) => {
+      if (settled.has(row.id)) return [];
+      if (!redone.has(row.id)) return hidden.has(row.id) ? [] : [row];
+      const redoSessionId = redone.get(row.id);
+      return redoSessionId
+        ? [{
+            ...row, workSessionId: redoSessionId, workSessionOfferedAt: row.workSessionReturnedAt,
+            workSessionReturnedAt: null, workSessionReturnReason: null,
+          }]
+        : [];
+    });
     const keys = rows.flatMap((row) => row.deliveries);
     await this.guarded('translateUntranslatedItems', async () => {
       await this.translateUntranslatedItems(ownerId, projectId, rows);

@@ -294,7 +294,7 @@ import {
 } from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
-import { INTEGRATION_ITEM_KINDS, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
+import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
 import { landingContainerStatus, readSourceLanding } from '../projects/landing-session';
 import { readLandingIntegrationLog, type IntegrationLogSelectors } from '../projects/project-integration-log';
 import {
@@ -5709,6 +5709,7 @@ export class SessionsService {
                    AND ${openItemOwed('oi')}
                    AND ${openItemVisible('oi')}
                    AND NOT ${openItemInWorkSessionHands('oi')}
+                   AND NOT ${openItemBeingRedone('oi')}
                    AND (oi.task_id = l.task_id
                         OR oi.promotion_id = l.promotion_id
                         OR EXISTS (
@@ -5730,7 +5731,7 @@ export class SessionsService {
                    AND oi.project_id = l.project_id
                    AND oi.kind IN (${Prisma.join(INTEGRATION_ITEM_KINDS)})
                    AND ${openItemOwed('oi')}
-                   AND ${openItemInWorkSessionHands('oi')}
+                   AND (${openItemInWorkSessionHands('oi')} OR ${openItemBeingRedone('oi')})
                    AND (oi.task_id = l.task_id
                         OR EXISTS (
                           SELECT 1 FROM project_integration_job j
