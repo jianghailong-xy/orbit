@@ -114,6 +114,9 @@ const sandboxMacosAdvice = "For macOS, create with kind macos (profile " + macos
 	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG, and orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
 	"macOS takes no mount, wake or adb, and stopping it discards it."
 
+// sandboxMacosGuide is the same macOS facts, short enough for the sandbox guide topic's graded-answer budget.
+const sandboxMacosGuide = "macOS: kind macos, profile macos26-dev. bg_run {sandbox} runs bash -lc in /Users/orbit/work. exec with no command is a login shell. POSIX cp paths. No mount, wake or adb."
+
 // sandboxPurposeMax is the longest purpose the server keeps, in characters.
 const sandboxPurposeMax = 200
 
