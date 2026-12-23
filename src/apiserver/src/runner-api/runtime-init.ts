@@ -26,3 +26,24 @@ export function runtimeInitSessionId(events: EventLike[]): string | null {
   }
   return null;
 }
+
+/** The system event a runner emits once the engine took the first prompt of a conversation it seeded from Orbit's
+ *  record, for a session moved by handoff (runner session_handoff.go). */
+export const SESSION_HANDOFF_SUBTYPE = 'session_handoff';
+
+/**
+ * The conversation a session moved by handoff was seeded into, when this batch says the engine took the handoff: the
+ * `sessionId` of its `session_handoff` event, the last one's if there are several. Null otherwise, and for one that
+ * names no conversation: clearing the flag without the id would leave the next claim neither resuming nor seeding.
+ */
+export function sessionHandoffSeeded(events: EventLike[]): string | null {
+  let seeded: string | null = null;
+  for (const e of events) {
+    if (e.type !== RunEventType.SYSTEM) continue;
+    const p = e.payload as { subtype?: unknown; sessionId?: unknown } | null;
+    if (p && p.subtype === SESSION_HANDOFF_SUBTYPE && typeof p.sessionId === 'string' && p.sessionId.length > 0) {
+      seeded = p.sessionId;
+    }
+  }
+  return seeded;
+}

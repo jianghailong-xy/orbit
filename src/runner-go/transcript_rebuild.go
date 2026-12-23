@@ -44,9 +44,17 @@ const (
 	transcriptFetchPageSize = 300
 	// Backstop so a runaway log can't make a rebuild page forever.
 	transcriptFetchMaxEvents = 20000
-	// Per-tool-result cap. Claude's own tools truncate their output long before this; the cap
-	// only stops one pathological result from crowding out the rest of the replay.
+	// Per-tool-result cap where results are kept verbatim: the unslimmed replay an import checks
+	// its round trip against (transcript_import.go). A rebuild keeps no successful output at all.
 	transcriptToolResultMaxRunes = 20000
+	// What a rebuild keeps of past tool traffic, which would otherwise fill the replay budget and
+	// push the conversation itself behind the summary. A call keeps what says what it did (a
+	// path, a command, a pattern) within replayToolInputMaxRunes; an Edit's strings and a failed
+	// call's error, the two things later turns reason from, get replayToolDetailMaxRunes; a
+	// successful result is replaced by replayToolOutputOmitted.
+	replayToolInputMaxRunes  = 300
+	replayToolDetailMaxRunes = 1500
+	replayToolOutputOmitted  = "[output not carried over]"
 	// How far into an existing transcript to look for a conversation record before calling it
 	// empty. A real one opens on a user turn within the first few lines; this is only a bound on
 	// how much bookkeeping a degenerate file can make us read.
@@ -264,10 +272,27 @@ func newReplayMessage(role string, blocks []map[string]interface{}, ts time.Time
 // `signature`, and they cost context without saying anything the assistant text and the tool
 // calls don't already carry.
 //
+// Tool calls stay paired with their results but are hollowed out (slimToolInput,
+// replayToolOutputOmitted): the agent keeps the record of what it did and re-reads what it needs.
+// The slimming happens here, before newReplayMessage estimates tokens, so the replay budget is
+// spent on conversation rather than on tool output.
+//
 // Tool pairing is repaired on the way through. The API rejects a tool_use with no matching
 // tool_result — which is exactly what a session killed mid-tool leaves behind — so an unanswered
 // call gets a synthetic result, and a result whose call never reached the log is dropped.
 func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, storedSummary string, storedCut int) {
+	return messagesFromEvents(events, true)
+}
+
+// verbatimMessagesFromEvents is replayMessagesFromEvents with tool inputs whole and results
+// clipped only at transcriptToolResultMaxRunes. Nothing is rebuilt from it: an import compares
+// it with the transcript it read, which a slimmed replay could not vouch for.
+func verbatimMessagesFromEvents(events []StoredEvent) []replayMessage {
+	msgs, _, _ := messagesFromEvents(events, false)
+	return msgs
+}
+
+func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, storedSummary string, storedCut int) {
 	var out []replayMessage
 	called := map[string]bool{} // tool_use ids that made it into the replay
 	var pending []string        // emitted but not yet answered, in call order
@@ -292,6 +317,14 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 	}
 
 	for _, e := range events {
+		// A subagent's own text and tool calls (stamped with the launching call's id, see
+		// claude.go's withParent) were never part of the main conversation: Claude keeps them
+		// out of the session's transcript, and replaying them here would interleave them with
+		// the still-open parent call. The parent's Task/Agent call and its result carry no
+		// parentToolUseId and stay, slimmed like any other call.
+		if asString(e.Payload["parentToolUseId"]) != "" {
+			continue
+		}
 		switch e.Type {
 		case evSystem:
 			// Claude compacted here: everything up to this point is what its summary replaced.
@@ -328,7 +361,9 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 				name = "tool" // Codex records some calls without one; the API needs something
 			}
 			input := e.Payload["input"]
-			if input == nil {
+			if slim {
+				input = slimToolInput(name, input)
+			} else if input == nil {
 				input = map[string]interface{}{}
 			}
 			called[id] = true
@@ -343,10 +378,17 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 			}
 			pending = removeString(pending, id)
 			isErr, _ := e.Payload["isError"].(bool)
+			content := replayToolOutputOmitted
+			if !slim {
+				content = clip(toolResultText(e.Payload["content"]), transcriptToolResultMaxRunes)
+			} else if isErr {
+				// Why a call failed is what the turns after it were about.
+				content = clip(toolResultText(e.Payload["content"]), replayToolDetailMaxRunes)
+			}
 			out = append(out, newReplayMessage("user", []map[string]interface{}{{
 				"type":        "tool_result",
 				"tool_use_id": id,
-				"content":     clip(toolResultText(e.Payload["content"]), transcriptToolResultMaxRunes),
+				"content":     content,
 				"is_error":    isErr,
 			}}, e.Ts))
 		}
@@ -363,6 +405,68 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 		}
 	}
 	return nil, "", 0
+}
+
+// slimToolInput is what a rebuilt transcript keeps of a past tool call's input: the fields that say
+// what the call did, each clipped, and never the payload it carried. A file written is a path and
+// a line count, since the file itself is on disk to be read again. A tool not listed keeps its
+// input when that is short and the opening of it otherwise.
+func slimToolInput(name string, input interface{}) map[string]interface{} {
+	in := mapValue(input)
+	slim := map[string]interface{}{}
+	keep := func(limit int, keys ...string) {
+		for _, k := range keys {
+			if s, ok := in[k].(string); ok {
+				slim[k] = clip(s, limit)
+			}
+		}
+	}
+	switch name {
+	case "Read":
+		keep(replayToolInputMaxRunes, "file_path")
+	case "Grep", "Glob":
+		keep(replayToolInputMaxRunes, "pattern", "path")
+	case "Bash":
+		keep(replayToolInputMaxRunes, "command")
+	case "Edit":
+		keep(replayToolInputMaxRunes, "file_path")
+		keep(replayToolDetailMaxRunes, "old_string", "new_string")
+	case "Write":
+		keep(replayToolInputMaxRunes, "file_path")
+		if s, ok := in["content"].(string); ok {
+			lines := 0
+			if s != "" {
+				lines = strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
+			}
+			slim["content"] = fmt.Sprintf("[%d lines]", lines)
+		}
+	default:
+		if input == nil {
+			break
+		}
+		b, _ := json.Marshal(input)
+		if in != nil && len([]rune(string(b))) <= replayToolInputMaxRunes {
+			return in
+		}
+		slim["input"] = clip(string(b), replayToolInputMaxRunes)
+	}
+	return slim
+}
+
+// replayToolTrace is the one line a replayed tool block comes to wherever the history is shown as
+// text: the call with its slimmed input, or the error it came back with. A successful result has
+// no line of its own (""), because nothing of it was carried over.
+func replayToolTrace(blk map[string]interface{}) string {
+	switch blk["type"] {
+	case "tool_use":
+		in, _ := json.Marshal(blk["input"])
+		return fmt.Sprintf("assistant called %s(%s)", asString(blk["name"]), in)
+	case "tool_result":
+		if isErr, _ := blk["is_error"].(bool); isErr {
+			return "tool error: " + strings.Join(strings.Fields(asString(blk["content"])), " ")
+		}
+	}
+	return ""
 }
 
 // toolResultText flattens a tool result to text. Content is usually already a string; the block
@@ -397,11 +501,16 @@ func removeString(xs []string, want string) []string {
 }
 
 // planReplay decides where the verbatim replay starts and what stands in for the history before
-// it. Claude's own compaction summary wins when the runner captured one and what follows it still
-// fits the budget: it costs nothing, and it is the very text the live session was running on.
-// Otherwise the budget picks the cut and `summarize` writes the stand-in — passed in so the
-// decision can be tested without spending a model call on it.
+// it. When the whole history fits the budget it is replayed verbatim with no stand-in at all: a
+// summary would only throw away context that could have been kept. Otherwise Claude's own
+// compaction summary wins when the runner captured one and what follows it still fits the budget:
+// it costs nothing, and it is the very text the live session was running on. Failing that, the
+// budget picks the cut and `summarize` writes the stand-in — passed in so the decision can be
+// tested without spending a model call on it.
 func planReplay(msgs []replayMessage, storedSummary string, storedCut int, summarize func([]replayMessage) string) (int, string) {
+	if splitForReplay(msgs, transcriptReplayTokenBudget) == 0 {
+		return 0, ""
+	}
 	if storedSummary != "" && storedCut > 0 && storedCut <= len(msgs) {
 		tail := 0
 		for _, m := range msgs[storedCut:] {
@@ -525,11 +634,10 @@ func replayDigest(msgs []replayMessage, budget int) string {
 			switch blk["type"] {
 			case "text":
 				fmt.Fprintf(&b, "%s: %s\n\n", m.role, asString(blk["text"]))
-			case "tool_use":
-				in, _ := json.Marshal(blk["input"])
-				fmt.Fprintf(&b, "assistant called %s(%s)\n\n", asString(blk["name"]), clip(string(in), 500))
-			case "tool_result":
-				fmt.Fprintf(&b, "tool result: %s\n\n", clip(asString(blk["content"]), 1000))
+			case "tool_use", "tool_result":
+				if line := replayToolTrace(blk); line != "" {
+					fmt.Fprintf(&b, "%s\n\n", line)
+				}
 			}
 		}
 	}
@@ -553,6 +661,23 @@ func withCompactPreamble(summary string) string {
 	return rebuiltSummaryPreamble + s
 }
 
+// movedSessionNote tells the agent of a rebuilt conversation that the session is not where that
+// conversation happened: what it read there may not be what is on disk here. "" when this machine's
+// record of the session shows no change of directory.
+func movedSessionNote(job *ClaimedSession, cwd string) string {
+	meta := readSessionMeta(filepath.Join(runDir(job.SessionID), "meta.json"))
+	if meta == nil || !meta.ArrivedWithHistory && (meta.PreviousWorkDir == "" || meta.PreviousWorkDir == cwd) {
+		return ""
+	}
+	earlier := "Changes you made earlier were left in the previous workspace"
+	if job.Branch != "" {
+		earlier = "Changes you made earlier are on branch " + job.Branch + " in the previous workspace"
+	}
+	return "Note from Orbit: the working directory of this session has changed. It is now " + cwd + ". " +
+		earlier + " and may not be present here. File contents shown earlier in this conversation may be " +
+		"stale, so re-read files before relying on their contents."
+}
+
 // renderTranscriptJSONL writes the replay as Claude Code's transcript format: one JSON record per
 // line, each pointing at its predecessor through parentUuid. When `cut` > 0 the records before it
 // are still written — the transcript UI shows the whole history — but a compact boundary sits
@@ -562,6 +687,13 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 	compacting := cut > 0 && strings.TrimSpace(summary) != ""
 	if !compacting {
 		cut = 0
+	}
+	// The note goes where the model starts reading: after the summary when there is one, else ahead
+	// of the first replayed message.
+	note := movedSessionNote(job, cwd)
+	if note != "" && !compacting {
+		msgs = append([]replayMessage(nil), msgs...)
+		msgs[0].blocks = append([]map[string]interface{}{{"type": "text", "text": note}}, msgs[0].blocks...)
 	}
 	base := map[string]interface{}{
 		"isSidechain": false,
@@ -609,6 +741,10 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 		for _, m := range msgs[:cut] {
 			headTokens += m.tokens
 		}
+		content := withCompactPreamble(summary)
+		if note != "" {
+			content += "\n\n" + note
+		}
 		boundaryID, summaryID := nextUUID(), nextUUID()
 		// cut == len(msgs) when the session compacted and then ended: a summary with no tail.
 		boundaryAt := msgs[len(msgs)-1]
@@ -642,7 +778,7 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 			"timestamp":                 ts,
 			"message": map[string]interface{}{
 				"role":    "user",
-				"content": withCompactPreamble(summary),
+				"content": content,
 			},
 		}))
 		parent = summaryID
