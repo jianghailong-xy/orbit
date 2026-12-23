@@ -1107,13 +1107,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:301)',
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:310)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:332)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:332)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:335)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:344)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:366)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:366)',
 
-  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:260)',
-  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:273)',
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:261)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:307)',
 
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':

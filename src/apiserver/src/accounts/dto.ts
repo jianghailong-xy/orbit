@@ -1,4 +1,4 @@
-import type { AccountRole, WorkVisibility } from '@prisma/client';
+import type { AccountRole, PushAsMeAnswer, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
@@ -47,4 +47,9 @@ export class HandOverDto {
 export class WorkVisibilityDto {
   @IsIn(['PRIVATE', 'TEAM'])
   visibility!: WorkVisibility;
+}
+
+export class PushAsMeAnswerDto {
+  @IsIn(['ALLOWED', 'REFUSED'])
+  answer!: PushAsMeAnswer;
 }

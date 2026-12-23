@@ -2244,8 +2244,23 @@ export class ManagedRunnerManager {
     if (state) throw refuse(state.check, state.detail);
     const { terms } = this.backend;
     // A stopped instance still recorded (FAILED after it stopped): only on the proof the gate would need.
-    const proof = mapping.podUid ? stopProofFor(mapping.fencingReceipt, this.predecessorOf(mapping)) : null;
-    if (mapping.podUid && !proof) {
+    // When no stop proof is recorded on the mapping yet (e.g. a node reboot left the mapping FAILED and the
+    // volume is already being replaced), also accept a valid operator fencing receipt bound to that predecessor.
+    const predecessor = mapping.podUid ? this.predecessorOf(mapping) : null;
+    let proof = predecessor ? stopProofFor(mapping.fencingReceipt, predecessor) : null;
+    if (predecessor && !proof) {
+      const receipt = await this.backend.readFencingReceipt(mapping, predecessor, null, this.now());
+      if (receipt) {
+        if (!receipt.verdict.ok) {
+          throw refuse(
+            'RECORDED_VOLUME_IN_USE',
+            `fencing receipt ${receipt.source} for ${terms.instance} ${mapping.podUid} of generation ${mapping.generation} is not valid: ${receipt.verdict.problems.join('; ')}`,
+          );
+        }
+        proof = receipt.verdict.proof;
+      }
+    }
+    if (predecessor && !proof) {
       throw refuse('RECORDED_VOLUME_IN_USE', `nothing proves ${terms.instance} ${mapping.podUid} of generation ${mapping.generation} stopped`);
     }
 

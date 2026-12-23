@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, HandOverDto, InviteMemberDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -92,6 +92,20 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   setVisibilityDefault(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: WorkVisibilityDto) {
     return this.accounts.setVisibilityDefault(user.ownerId, user.actorId, userId, dto.visibility);
+  }
+
+  /** The caller's own answer to whether Push as me may use their GitHub connection in this team, and whether to ask now. */
+  @Get('push-as-me')
+  @Reads('actorId', 'ownerId')
+  pushAsMe(@CurrentUser() user: AuthUser) {
+    return this.accounts.pushAsMe(user.ownerId, user.actorId);
+  }
+
+  @Put('push-as-me')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  answerPushAsMe(@CurrentUser() user: AuthUser, @Body() dto: PushAsMeAnswerDto) {
+    return this.accounts.answerPushAsMe(user.ownerId, user.actorId, dto.answer);
   }
 
   @Patch('work/:kind/:id/visibility')

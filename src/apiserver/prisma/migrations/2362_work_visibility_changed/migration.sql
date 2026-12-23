@@ -6,7 +6,7 @@
 -- Triggers that announce, on the channel orbit_work_visibility, the account whose work changed hands or scope: its
 -- visibility or its people, or the parent it follows (a task's project, a session's task, a project's coordinator
 -- session). Every apiserver then asks again, for each stream it has open in that account, whether its reader still sees
--- what it shows, and ends the ones that do not (auth/work-visibility-watch.ts). In the database, as 2343's are, so no
+-- what it shows, and ends the ones that do not (auth/work-visibility-watch.ts). In the database, as 2357's are, so no
 -- path that changes it can forget. pg_notify is transactional, and one transaction announces an account once however
 -- many rows it writes.
 --

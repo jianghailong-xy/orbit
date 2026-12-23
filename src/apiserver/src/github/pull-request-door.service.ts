@@ -25,7 +25,7 @@ import { followWikiDocsAfterSessionMerge } from '../wiki/wiki-docs-follow';
 import { GithubCallError, GithubClient, type GithubPullRequestCheck, type GithubPullRequestReading } from './github-api.client';
 import { type GithubAppCredentials, GithubAppConfigService } from './github-app-config.service';
 import { GithubInstallationGrants } from './github-installation-grants';
-import { githubConnected, landingPerson } from './landing-person';
+import { canPushAsMe, landingPerson } from './landing-person';
 import { landingCommandFields, landingModeOf } from '../projects/pull-request-landing';
 import { decidePullRequest, mergeMethodFor, mergeMethodRefused, mergeRefusedForMovedBase, type PullRequestSubject } from './pull-request-door';
 import { githubCheckResult } from '../projects/pull-request-landing';
@@ -129,7 +129,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
    * this target is open updates it. A merge recovery's operation keeps its own path, and so does every command handed
    * to a runner without the capability. A workspace whose owner chose Push as me lands as the owner (§3 rule 4) on a
    * runner that declared `push-as-me/v1`, while the owner's GitHub connection is live; in a team that is
-   * the member the session answers to (landing-person.ts).
+   * the member the session answers to, once they have allowed it (landing-person.ts).
    */
   async withMergeLanding(commands: MergeCommand[], runnerDeclares: boolean, pushAsMeDeclared = false): Promise<MergeCommand[]> {
     if (!runnerDeclares || commands.length === 0) return commands;
@@ -165,7 +165,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         landingKey: command.sessionId,
         openPullRequest: pr ? { headSha: pr.headSha } : null,
         pushAsMe: pushAsMeDeclared && !!session && workspace?.landingMode === 'PUSH_AS_ME'
-          && await githubConnected(this.prisma, await landingPerson(this.prisma, session.ownerId, { sessionId: session.id })),
+          && await canPushAsMe(this.prisma, session.ownerId, { sessionId: session.id }),
       });
       return { ...command, ...landingCommandFields(mode, runnerDeclares) };
     }));

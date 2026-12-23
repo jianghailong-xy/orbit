@@ -175,7 +175,8 @@ test('the canonical lock order holds from both directions', { skip: !URL, timeou
       // The claim 0132 makes, read out of `pg_locks` rather than argued: at the moment the runner
       // pair contended, the dependency transaction was open, had written its Task and its edge,
       // and held no `session` lock of any kind. Under 0122 this list contained `session`, taken
-      // by the dispatch touch's UPDATE through `task_creator_session_id_fkey`.
+      // by the dispatch touch's UPDATE through `task_creator_session_id_fkey`. It still holds with
+      // 0132's revision gone (2341): the edge write's triggers reach no Session either way.
       const held = [...new Set(
         outcome.waitEdges[0].locks
           .filter((l) => l.pid === outcome.pids.dependency && l.locktype === 'relation'
@@ -184,20 +185,19 @@ test('the canonical lock order holds from both directions', { skip: !URL, timeou
       )].sort();
       assert.equal(held.includes('session'), false,
         `the dependency transaction took a Session lock (held: ${held.join(', ')})`);
-      assert.ok(held.includes('task_dependency_revision'),
-        `the edge write did not advance the revision (held: ${held.join(', ')})`);
+      // And the observation is of the transaction after its edge write, not before it: the edge
+      // INSERT holds the edge table and has advanced the dependent's dispatch epoch (rank 70).
+      assert.ok(held.includes('task_dependency') && held.includes('task_dispatch_epoch'),
+        `the observation does not show the edge write (held: ${held.join(', ')})`);
 
-      const { rows } = await admin.query<{ status: string; n: string; revision: string }>(
+      const { rows } = await admin.query<{ status: string; n: string }>(
         `SELECT t."status"::text AS status,
-                (SELECT count(*) FROM "task_dependency" d WHERE d."id" = $2::uuid)::text AS n,
-                (SELECT r."revision"::text FROM "task_dependency_revision" r
-                  WHERE r."task_id" = t."id") AS revision
+                (SELECT count(*) FROM "task_dependency" d WHERE d."id" = $2::uuid)::text AS n
            FROM "task" t WHERE t."id" = $1::uuid`,
         [ids.dependentTaskId, ids.dependencyId],
       );
       assert.equal(rows[0].status, 'IN_PROGRESS', 'the dependency transaction committed its status write');
       assert.equal(Number(rows[0].n), 1, 'and its edge');
-      assert.equal(rows[0].revision, '1', 'and the revision the edge advanced');
     });
 
     await t.test(`the Project admission fence still serializes admission (${arrival})`, async () => {

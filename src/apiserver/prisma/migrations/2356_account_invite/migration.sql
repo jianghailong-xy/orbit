@@ -22,7 +22,7 @@
 -- LOCKS
 -- -----
 -- The foreign keys take SHARE ROW EXCLUSIVE on "user" (rank 10, common/lock-order.ts) and "account" (12), asked for in
--- that order, 2 s at a time, 1 s apart, up to 45 tries (as 2343). Then email_outbox, a small table, for catalog changes
+-- that order, 2 s at a time, 1 s apart, up to 45 tries (as 2357). Then email_outbox, a small table, for catalog changes
 -- and one index. No row is rewritten. prisma migrate deploy sends the file whole, as one transaction.
 --
 -- NUMBERING

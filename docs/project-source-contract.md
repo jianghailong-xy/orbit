@@ -487,7 +487,7 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 | SR3 | 对同一 task 用两个不同 workspace 各解析一次，selector 九列全等 | `source-selector.spec.ts` |
 | SR4 / SR11 | 冻结集合划分：两集合交集为空，并集等于声明的列集 | `project-source-contract.spec.ts` |
 | SR5 / SR27 | 无 codebase 的 Project、`codeless` 任务、`codeless` 前置：解析返回 `UNBOUND`，无拒绝 | `source-selector.spec.ts` |
-| SR6 | 全仓 grep：schema / DTO / 契约文档中不存在裸 `revision` 标识符（白名单：`configRevision`、`pinnedRevision`、`scopeRevision`、`verdictRevision`、`scopeRevisions`、`TaskDependencyRevision`、`TaskListRevision`） | `project-source-contract.spec.ts` |
+| SR6 | 全仓 grep：schema / DTO / 契约文档中不存在裸 `revision` 标识符（白名单：`configRevision`、`pinnedRevision`、`scopeRevision`、`verdictRevision`、`scopeRevisions`、`TaskListRevision`） | `project-source-contract.spec.ts` |
 | SR7 / SR8 / SR9 / SR10 | PostgreSQL：唯一约束、`configRevision` 触发器单调、短名 ref 被拒、禁列名缺席 | `project-codebase-schema.pg.spec.ts` |
 | SR12 / SR29 / 恢复表 | pin 后改配置 / 推 `configRevision` / 前移 tip / resume / reclaim / takeover，`sourceBaseSha` 与九列不变 | `source-freeze.pg.spec.ts` |
 | SR13 / SR14 | worktree 建成时 `baseSha == sourceBaseSha`；治愈跨越 `sourceBaseSha` 时失败 | `worktree_source_test.go` |

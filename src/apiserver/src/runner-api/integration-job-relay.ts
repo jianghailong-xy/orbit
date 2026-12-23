@@ -32,7 +32,7 @@ import {
   candidateIdOfOpenItem,
   createNextCandidateGenerationAfterStageInTx,
 } from '../projects/landing-fix-handoff';
-import { githubConnected, landingPerson } from '../github/landing-person';
+import { canPushAsMe } from '../github/landing-person';
 import { assertInCharge } from '../auth/work-decisions';
 import { baselineHoldSql } from '../projects/baseline-hold';
 import { lineSyncDedupeKey, lineSyncHoldSql } from '../projects/line-sync-hold';
@@ -856,7 +856,7 @@ async function landingModeAtHandOut(
     pushAsMe: landing.pushAsMeDeclared === true
       && row.progressProtocol === INTEGRATION_PROGRESS_V2_PROTOCOL
       && row.workspaceLandingMode === 'PUSH_AS_ME'
-      && await githubConnected(prisma, await landingPerson(prisma, row.ownerId, { projectId: row.projectId })),
+      && await canPushAsMe(prisma, row.ownerId, { projectId: row.projectId }),
   });
   const recorded = await prisma.projectIntegrationJob.updateMany({
     where: { id: row.id, state: 'RUNNING', claimGeneration: row.claimGeneration },

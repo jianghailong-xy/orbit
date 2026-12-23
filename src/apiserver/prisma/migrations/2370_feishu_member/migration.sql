@@ -21,7 +21,7 @@
 -- LOCKS
 -- -----
 -- The foreign keys take SHARE ROW EXCLUSIVE on "user" (rank 10, common/lock-order.ts), "workspace" (15) and feishu_app,
--- asked for in that order, 2 s at a time, 1 s apart, up to 45 tries (as 2343). feishu_connect_code holds only live
+-- asked for in that order, 2 s at a time, 1 s apart, up to 45 tries (as 2357). feishu_connect_code holds only live
 -- codes. No row is rewritten. prisma migrate deploy sends the file whole, as one transaction.
 --
 -- NUMBERING

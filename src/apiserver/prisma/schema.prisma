@@ -330,7 +330,7 @@ model User {
   poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
-  accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2343)
+  accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
@@ -393,8 +393,8 @@ model PersonalAccessToken {
   id                String    @id @default(uuid(7)) @db.Uuid
   ownerId           String    @map("owner_id") @db.Uuid
   owner             Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  /// The person it was issued to and acts as, while they are in the account (docs/team-design.md §3.1, migration 2343).
-  /// NULL for one issued before 2343: the account is that person's own.
+  /// The person it was issued to and acts as, while they are in the account (docs/team-design.md §3.1, migration 2357).
+  /// NULL for one issued before 2357: the account is that person's own.
   createdById       String?   @map("created_by_id") @db.Uuid
   createdBy         User?     @relation("PersonalAccessTokenCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   /// The user's name for it. Required; unique among their tokens that are not revoked.
@@ -453,7 +453,7 @@ model PatDeviceLogin {
   /// Who approved or denied it: the person the token acts as.
   decidedById    String?   @map("decided_by_id") @db.Uuid
   decidedBy      User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade)
-  /// The account it was approved in, which owns the token (migration 2343). NULL: the approver's own, or not approved.
+  /// The account it was approved in, which owns the token (migration 2357). NULL: the approver's own, or not approved.
   accountId      String?   @map("account_id") @db.Uuid
   account        Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
@@ -621,6 +621,14 @@ enum WorkVisibility {
   @@map("work_visibility")
 }
 
+/// A member's answer to whether Push as me may use their GitHub connection in this team (docs/team-design.md §8.2).
+enum PushAsMeAnswer {
+  ALLOWED
+  REFUSED
+
+  @@map("push_as_me_answer")
+}
+
 /// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
 /// exactly one PERSONAL account, whose id is the user's id: triggers on `user` make it, keep its name the user's and
 /// delete it with the user, so no code creates one. `account_plan_chk` and `account_drive_quota_chk` live only in the
@@ -646,7 +654,7 @@ model Account {
   members         AccountMember[]
   invites         AccountInvite[]
   workMoveRequests WorkMoveRequest[]
-  patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2343)
+  patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
   // database, which could not hold for a team: the triggers of 2342 keep the pair. `account.create` and `upsert` must be
   // given an `id`: it is this relation's field, so Prisma writes NULL for one left out, not the default.
@@ -770,6 +778,9 @@ model AccountMember {
   addedBy   User?       @relation("AccountMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
   removedAt DateTime?   @map("removed_at") @db.Timestamptz(3)
   newWorkVisibility WorkVisibility @default(PRIVATE) @map("new_work_visibility")
+  // Both null until the member answers, and again once they leave (2391).
+  pushAsMeAnswer     PushAsMeAnswer? @map("push_as_me_answer")
+  pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
 
   @@id([accountId, userId])
   @@index([userId])
@@ -7634,8 +7645,6 @@ model Task {
   dependsOn    TaskDependency[] @relation("DependencyFromTask")
   // Dependency edges where THIS task is the prerequisite: tasks blocked until it's DONE.
   dependedOnBy TaskDependency[] @relation("DependencyToTask")
-  /// The dispatch version of this task's prerequisite set (0132). Always present.
-  dependencyRevision TaskDependencyRevision?
   /// The automatic doors' request identity (0137). Always present.
   dispatchEpoch      TaskDispatchEpoch?
   /// Structured progress and the lifecycle epoch it belongs to (0271). Absent until the task first
@@ -8810,22 +8819,6 @@ model TaskDependency {
   @@unique([taskId, dependsOnTaskId])
   @@index([dependsOnTaskId])
   @@map("task_dependency")
-}
-
-/// The dispatch version boundary for one task's prerequisite set (migration 0132).
-///
-/// An edge carries no version and an empty edge set has no row to lock, so a dispatch decision
-/// had nothing to hold while it read the prerequisites — 0122 borrowed the dependent Task's row
-/// for that, at the cost of an unrelated `updated_at` write, its creator-session FK re-check and
-/// every Task trigger. This row is the thing to hold instead: one per task, created with the task
-/// and advanced once per statement that changes any of its edges, entirely in the database
-/// (`task_dependency_revision_advance`). No application code writes it.
-model TaskDependencyRevision {
-  taskId   String @id @map("task_id") @db.Uuid
-  task     Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  revision BigInt @default(0)
-
-  @@map("task_dependency_revision")
 }
 
 // A control-plane-configured model provider (e.g. DeepSeek) that borrows a built-in

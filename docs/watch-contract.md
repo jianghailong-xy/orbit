@@ -17,7 +17,7 @@
 | Session 运行态与生命周期 | `src/shared/src/enums.ts`（`deriveSessionRunState` / `deriveSessionLifecycleState`）、[`session-lifecycle-design.md`](./session-lifecycle-design.md) |
 | 「turn settled」的既有定义 | `src/apiserver/src/common/session-scheduling.ts` `UNSETTLED_SESSION_STATUSES` |
 | Task 完成语义 | [`task-completion-criteria.md`](./task-completion-criteria.md) |
-| 依赖闸 | `src/apiserver/src/tasks/task-dependencies.ts`、[`task-dependency-revision.md`](./task-dependency-revision.md) |
+| 依赖闸 | `src/apiserver/src/tasks/task-dependencies.ts`、`session_dispatch_dependency_check` (0132); [`task-dependency-revision.md`](./task-dependency-revision.md) is HISTORY (its revision table was dropped by 2341) |
 | 唤醒载体 | `model ConversationTurn`（`src/apiserver/prisma/schema.prisma`）、`RunnerApiController.dequeueTurn` |
 | 事件面 | `src/shared/src/realtime.ts`、`0133_session_event_source_update_scope`、[`realtime-control-plane-stream.md`](./realtime-control-plane-stream.md) |
 

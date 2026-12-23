@@ -125,6 +125,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /account/work/task/:id/move-out',
     'POST /owner-requests/:id/apply-settings',
     'PATCH /account/members/:userId/visibility-default',
+    'PUT /account/push-as-me',
     'PATCH /account/work/:kind/:id/visibility',
     'POST /access-tokens',
     'DELETE /access-tokens/:id',

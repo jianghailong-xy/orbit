@@ -181,10 +181,10 @@ async function main(): Promise<void> {
       }
       const held = (party: string) => describe(locksOf(party, true));
       const dependencyHeld = held('dependency');
-      // D1's explicit FOR UPDATE, and the rows the victim has already written — including the
-      // outbox signal its event-source triggers enqueued. It has something to lose.
+      // D1's explicit FOR UPDATE, and the rows the victim has already written. It has something
+      // to lose.
       for (const lock of ['"user"/RowShareLock', 'task/RowExclusiveLock',
-                          'task_dependency/RowExclusiveLock', 'project_event/RowExclusiveLock']) {
+                          'task_dependency/RowExclusiveLock']) {
         assert.ok(dependencyHeld.includes(lock), `dependency was not holding ${lock}: ${dependencyHeld}`);
       }
       const inboxHeld = held('runner-inbox');
@@ -215,18 +215,12 @@ async function main(): Promise<void> {
         runEvents: 1,
         telemetryLastTurnAt: ids.inboxTurnAt.toISOString(),
         telemetryPreview: `${ids.label}-telemetry-preview`,
-        // project_session_event_source ran on both Session writes and enqueued nothing: a
-        // telemetry-only write changes no status and no merge status. So every project_event
-        // this round could leave behind is the dependency transaction's, which is what makes
-        // the rollback count below exact.
-        sessionProjectEvents: 0,
       });
 
-      // 6. The victim rolled back whole: no edge, no status write, no dispatch touch, no outbox.
+      // 6. The victim rolled back whole: no edge, no status write, no dispatch touch.
       const rollback = await inspectThreePartyRollback(admin, ids);
       assert.deepEqual(rollback, {
         dependencies: 0,
-        projectEvents: 0,
         dependentTaskStatus: 'OPEN',
         dependentTaskTouched: false,
         dependentTaskDispatchAttempt: '0',

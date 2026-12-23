@@ -610,7 +610,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   private onNotify(channel: string, payload?: string): void {
     if (!payload) return;
-    // From a trigger (migration 2343), so it names no apiserver and every one takes it.
+    // From a trigger (migration 2357), so it names no apiserver and every one takes it.
     if (channel === ACCOUNT_MEMBER_CHANNEL) {
       this.memberships?.changed(payload);
       return;

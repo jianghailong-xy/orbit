@@ -10,7 +10,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { type AccountRole, type WorkVisibility, Prisma } from '@prisma/client';
+import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { roleCovers, teamRoleRefusal } from '../auth/team-role';
@@ -20,6 +20,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { accountInviteLink } from '../email/account-invite-email.template';
 import { enqueueAccountInvite } from '../email/email-outbox';
 import { publicOrigin } from '../email/email-settings.service';
+import { githubConnected, PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
@@ -216,7 +217,7 @@ export class AccountsService {
         await tx.accountInvite.update({ where: { id: invite.id }, data: { acceptedAt: now, acceptedById: userId } });
         // Somebody already in the team keeps the role they have.
         if (!held) {
-          const joined = { role: invite.role, addedAt: now, addedById: invite.invitedById, removedAt: null };
+          const joined = { role: invite.role, addedAt: now, addedById: invite.invitedById, removedAt: null, ...PUSH_AS_ME_UNANSWERED };
           await tx.accountMember.upsert({
             where: { accountId_userId: { accountId: invite.accountId, userId } },
             create: { accountId: invite.accountId, userId, ...joined },
@@ -268,6 +269,39 @@ export class AccountsService {
       await record(tx, actorId, 'team.visibility_default_changed', { accountId, visibility });
       return { visibility };
     }, loggedRetry(this.log, 'accounts.setVisibilityDefault'));
+  }
+
+  /**
+   * The caller's own answer to whether Push as me may use their GitHub connection in this team (§8.2), and whether to ask
+   * them now: unanswered, with a live connection, in a team with a workspace that lands that way. A VIEWER lands nothing.
+   */
+  async pushAsMe(accountId: string, actorId: string) {
+    const member = await this.prisma.accountMember.findFirst({
+      where: { accountId, userId: actorId, ...LIVE },
+      select: { role: true, pushAsMeAnswer: true, pushAsMeAnsweredAt: true },
+    });
+    if (!member) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
+    const ask = accountId !== actorId && member.role !== 'VIEWER' && member.pushAsMeAnswer === null
+      && (await githubConnected(this.prisma, actorId))
+      && (await this.prisma.workspace.findFirst({
+        where: { ownerId: accountId, deletedAt: null, githubRepoId: { not: null }, landingMode: 'PUSH_AS_ME' },
+        select: { id: true },
+      })) !== null;
+    return { answer: member.pushAsMeAnswer, answeredAt: member.pushAsMeAnsweredAt, ask };
+  }
+
+  /** Only ever the caller's own answer. It is read at each hand-out and at each token, so it applies from the next push. */
+  async answerPushAsMe(accountId: string, actorId: string, answer: PushAsMeAnswer) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'MEMBER');
+      const answeredAt = new Date();
+      await tx.accountMember.update({
+        where: { accountId_userId: { accountId, userId: actorId } },
+        data: { pushAsMeAnswer: answer, pushAsMeAnsweredAt: answeredAt },
+      });
+      await record(tx, actorId, 'team.push_as_me_answered', { accountId, answer });
+      return { answer, answeredAt, ask: false };
+    }, loggedRetry(this.log, 'accounts.answerPushAsMe'));
   }
 
   async setWorkVisibility(accountId: string, actorId: string, kind: WorkKind, id: string, visibility: WorkVisibility) {
@@ -437,7 +471,7 @@ export class AccountsService {
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
     assertAnOwnerStays(members, userId);
     await handoverMemberWork(tx, accountId, userId);
-    await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date() } });
+    await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
   }
 
   /**

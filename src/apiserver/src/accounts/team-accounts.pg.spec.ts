@@ -280,6 +280,92 @@ test('a team: made, its people invited by email, and each role held to what it m
     ok(await change(member, member, 'PRIVATE'), 'restore default');
   });
 
+  await t.test('each member is asked once per team before Push as me uses their GitHub connection, and answers for themselves alone', async () => {
+    const boss = inTeam(alex, await newTeam(alex, `Push ${RUN}`));
+    const [mina, lead, watcher] = [await joined('mina', 'MEMBER', boss), await joined('lead', 'ADMIN', boss), await joined('watcher', 'VIEWER', boss)];
+    const PATH = '/api/account/push-as-me';
+    const read = async (who: CensusAccount) => ok(await api(who, 'GET', PATH), 'the answer').json;
+    const answer = (who: CensusAccount, given: unknown, more: object = {}) => api(who, 'PUT', PATH, { answer: given, ...more });
+    const stored = async (who: CensusAccount) => {
+      const row = await db.accountMember.findUniqueOrThrow({ where: { accountId_userId: { accountId: who.accountId!, userId: who.userId } } });
+      return [row.pushAsMeAnswer, row.pushAsMeAnsweredAt?.toISOString() ?? null];
+    };
+    const connect = (who: CensusAccount) => db.githubConnection.create({ data: {
+      ownerId: who.userId, githubUserId: BigInt(Math.floor(Math.random() * 1e12)), login: 'login', accessTokenEnc: 'x', refreshTokenEnc: 'x',
+      accessExpiresAt: new Date(Date.now() + 3_600_000), refreshExpiresAt: new Date(Date.now() + 86_400_000),
+    } });
+    const [UNASKED, ASKED] = [{ answer: null, answeredAt: null, ask: false }, { answer: null, answeredAt: null, ask: true }];
+    const runnerId = await runner(boss.accountId!, 'push-runner');
+    const workspaceId = await workspace(boss.accountId!, runnerId, 'push-workspace');
+    const change = (data: Parameters<typeof db.workspace.update>[0]['data']) => db.workspace.update({ where: { id: workspaceId }, data });
+
+    // Asked only with a live connection and a workspace of the team that lands this way.
+    await change({ source: 'GITHUB', githubRepoId: 77n, githubInstallationId: 78n, landingMode: 'PUSH_AS_ME' });
+    assert.deepEqual(await read(mina), UNASKED, 'not connected');
+    for (const who of [mina, watcher]) await connect(who);
+    assert.deepEqual(await read(mina), ASKED);
+    await change({ landingMode: 'PULL_REQUEST' });
+    assert.deepEqual(await read(mina), UNASKED, 'no workspace pushes as anybody');
+    await change({ landingMode: 'PUSH_AS_ME', deletedAt: new Date() });
+    assert.deepEqual(await read(mina), UNASKED, 'the workspace is deleted');
+    await change({ deletedAt: null });
+    assert.deepEqual(await read(watcher), UNASKED, 'a VIEWER is not asked');
+    refusedAs(await answer(watcher, 'ALLOWED'), 403, TEAM_ROLE_REQUIRED, 'nor answers');
+    for (const reply of [await api(inTeam(operator, boss.accountId!), 'GET', PATH), await answer(inTeam(operator, boss.accountId!), 'ALLOWED')]) {
+      refusedAs(reply, 404, ACCOUNT_NOT_FOUND, 'somebody not in the team');
+    }
+    const home = { ...mina, accountId: undefined };
+    assert.deepEqual(await read(home), UNASKED, 'a personal account asks nothing');
+    refusedAs(await answer(home, 'ALLOWED'), 409, ACCOUNT_IS_PERSONAL);
+
+    // Nobody else answers for her: what an OWNER or an ADMIN sends is their own answer, whoever it names.
+    for (const who of [boss, lead]) {
+      ok(await answer(who, 'ALLOWED', { userId: mina.userId, actorId: mina.userId }), 'their own answer');
+      assert.equal((await stored(who))[0], 'ALLOWED');
+      assert.equal((await api(who, 'PUT', `/api/account/members/${mina.userId}/push-as-me`, { answer: 'ALLOWED' })).status, 404);
+      ok(await api(who, 'PATCH', `/api/account/members/${mina.userId}`, { role: 'MEMBER', pushAsMeAnswer: 'ALLOWED' }), 'the role alone');
+    }
+    const sessionId = await session(boss.accountId!, workspaceId, runnerId, 'an agent of hers', mina.userId);
+    const agents = await call(server!, 'PUT', PATH, runnerTokenOf(runnerId, RUN), { answer: 'ALLOWED' }, { 'x-orbit-session-id': sessionId });
+    assert.equal(agents.status, 401, "an agent's session");
+    const token = ok(await api(mina, 'POST', '/api/access-tokens', { name: 'script', scopes: ['tasks:write', 'tasks:read'] }), 'a token').json.token as string;
+    refusedAs(await call(server!, 'PUT', PATH, undefined, { answer: 'ALLOWED' }, { authorization: `Bearer ${token}` }), 403, 'PAT_FORBIDDEN', 'an access token');
+    assert.deepEqual(await stored(mina), [null, null]);
+    assert.deepEqual(await read(mina), ASKED, 'she is still the one to ask');
+
+    // Her own answer, and then another one; asked again after neither, and each on record as hers.
+    for (const bad of ['MAYBE', null, undefined]) assert.equal((await answer(mina, bad)).status, 400);
+    for (const given of ['REFUSED', 'ALLOWED', 'REFUSED', 'ALLOWED']) {
+      const reply = ok(await answer(mina, given), given).json;
+      assert.deepEqual([reply.answer, reply.ask], [given, false]);
+      assert.deepEqual(await read(mina), reply);
+      assert.deepEqual(await stored(mina), [given, reply.answeredAt]);
+    }
+    const recorded = await db.activity.findMany({
+      where: { type: 'team.push_as_me_answered', payload: { path: ['accountId'], equals: boss.accountId } }, orderBy: { createdAt: 'asc' },
+    });
+    const by = (who: CensusAccount) => recorded.filter((row) => row.actorId === who.userId).map((row) => (row.payload as { answer: string }).answer);
+    assert.deepEqual([by(boss), by(lead), by(mina)], [['ALLOWED'], ['ALLOWED'], ['REFUSED', 'ALLOWED', 'REFUSED', 'ALLOWED']]);
+
+    // In another team she is asked for that team.
+    const other = inTeam(mina, await newTeam(mina, `Other ${RUN}`));
+    const otherWorkspace = await workspace(other.accountId!, await runner(other.accountId!, 'other-runner'), 'other-workspace');
+    await db.workspace.update({ where: { id: otherWorkspace }, data: { source: 'GITHUB', githubRepoId: 79n, githubInstallationId: 78n, landingMode: 'PUSH_AS_ME' } });
+    assert.deepEqual(await read(other), ASKED);
+
+    // Whoever leaves or is removed is asked again if they join again, and closing an account ends the answer too.
+    for (const end of [() => leave(mina), () => remove(boss, mina)]) {
+      ok(await end(), 'the end of the membership');
+      assert.deepEqual(await stored(mina), [null, null]);
+      ok(await accept(mina, tokenOf(await invite(boss, mina.email, 'MEMBER'))), 'joining again');
+      assert.deepEqual(await read(mina), ASKED);
+      ok(await answer(mina, 'ALLOWED'), 'answering again');
+    }
+    ok(await answer(lead, 'REFUSED'), 'an answer');
+    ok(await api({ ...lead, accountId: undefined }, 'DELETE', '/api/users/me'), 'closing');
+    assert.deepEqual(await stored(lead), [null, null]);
+  });
+
   await t.test('sessions and schedules take the member default, and an unattended agent takes its session visibility', async () => {
     const runnerId = await runner(teamId, 'visibility-runner');
     const workspaceId = await workspace(teamId, runnerId, 'visibility-workspace');
