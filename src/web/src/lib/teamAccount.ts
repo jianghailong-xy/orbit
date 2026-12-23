@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, ApiError, tokenUserId } from '../api';
-import { useTeam, type AccountRole } from './accounts';
+import { api, ApiError, tokenUserId, type ApprovalInfo, type SessionListItem } from '../api';
+import { ACCOUNT_HEADER, useTeam, type Account, type AccountRole } from './accounts';
 import { routeId } from './idCodec';
+import type { OpenListAnswer } from './openListDelta';
+import { sessionNeedsOwner } from './sessionGrouping';
 
 /** The team a tab is in: its people, who may see new work of mine in it, and whether it may push under my name. */
 
@@ -51,6 +53,39 @@ export const visibilityDefaultQuery = () => ({
 export const pushAsMeQuery = () => ({
   queryKey: ['account', 'push-as-me'] as const,
   queryFn: () => api<PushAsMe>('/account/push-as-me'),
+});
+
+/** A task its person asks to take out of the team, as an admin sees it: who asks, and not what is in it. */
+export interface MoveRequest {
+  id: string;
+  kind: string;
+  requestedById: string;
+  createdAt: string;
+}
+export const moveRequestsQuery = () => ({
+  queryKey: ['account', 'move-requests'] as const,
+  queryFn: () => api<MoveRequest[]>('/account/move-requests'),
+});
+
+/** The approvals that wait on this person in the account on screen, whether or not they see the conversation. */
+export const waitingApprovalsQuery = () => ({
+  queryKey: ['account', 'approvals'] as const,
+  // Asked or answered, one is an event of its session.
+  meta: { entities: ['session'] },
+  queryFn: () => api<ApprovalInfo[]>('/account/approvals'),
+  // One in a conversation this person does not see sends them no event.
+  refetchInterval: 20_000,
+});
+
+/** The conversations that wait on this person in another of their accounts, for its rows in "Waiting on you". */
+export const waitingInQuery = (account: Pick<Account, 'id'>) => ({
+  queryKey: ['account', 'waiting-in', account.id] as const,
+  queryFn: async () => {
+    const answer = await api<OpenListAnswer<SessionListItem>>('/sessions?view=open', { headers: { [ACCOUNT_HEADER]: account.id } });
+    const sessions = Array.isArray(answer) ? answer : answer.full ? answer.sessions : [];
+    return sessions.filter(sessionNeedsOwner);
+  },
+  refetchInterval: 60_000,
 });
 
 /** The signed-in person's id, in the spelling every id here is compared in. */

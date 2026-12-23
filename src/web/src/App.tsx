@@ -50,9 +50,11 @@ import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
+import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
+import { TeamInvitePage } from './pages/TeamInvitePage';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -368,6 +370,9 @@ export function App() {
           )
         }
       />
+      {/* The link in a team invitation, whose token is after the `#`: the page says itself when to sign in, and keeps the
+          token through it. */}
+      <Route path="/team-invite" element={<TeamInvitePage />} />
       {/* The browser half of `orbit login`, signed in like /enroll: approving issues the terminal a
           personal access token for this account. */}
       <Route
@@ -526,6 +531,15 @@ export function App() {
             <Route path="files/*" element={<FilesRedirect />} />
             {/* The Waiting on you inbox is gone; its old address opens the session that filed the request. */}
             <Route path="waiting" element={<OwnerRequestRedirect />} />
+            {/* What waits on a person in several accounts, from the account menu (docs/mocks/team-accounts ⑦). */}
+            <Route
+              path="account/waiting"
+              element={
+                <DocView>
+                  <AccountWaitingPage />
+                </DocView>
+              }
+            />
             {/* The Following page is gone; its old address opens home. */}
             <Route path="following" element={<Navigate to="/" replace />} />
             <Route

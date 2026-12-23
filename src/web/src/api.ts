@@ -1251,6 +1251,20 @@ export const decideApproval = (
     },
   });
 
+/** The same by the approval's own id, for one listed as waiting on this person (`GET /account/approvals`): its
+ *  conversation may be one they do not see. */
+export const decideWaitingApproval = (
+  approvalId: string,
+  decision: {
+    behavior: 'allow' | 'deny';
+    message?: string;
+    answers?: Record<string, string[]>;
+    rememberRules?: PermissionRule[];
+    startAfterCreate?: boolean;
+    sendAsWritten?: boolean;
+  },
+) => api<ApprovalInfo>(`/account/approvals/${encodeURIComponent(approvalId)}/decision`, { method: 'POST', body: decision });
+
 /** Change a live session's model, permission mode, effort, fast mode and/or provider — mid-turn
  *  included. Model, permission mode and effort are handed to the running engine over its control
  *  channel and take effect where the turn stands; a provider is spawn-only (it IS the process's

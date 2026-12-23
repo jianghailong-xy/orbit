@@ -913,6 +913,8 @@ interface ApprovalPanelProps {
   /** Arm the composer to decline one of Orbit's own asks with the reason beside it; absent, the
    *  press falls back to denying where it stands. See `decliningPrefix`. */
   onDecline?: (id: string, toolName: string, subject: string) => void;
+  /** False where this person does not see the conversation that asked: there is nowhere to talk about it. */
+  talkable?: boolean;
 }
 
 /** This card says itself whose answer it waits for, so the conversation around it does not. */
@@ -932,6 +934,7 @@ function ApprovalCard({
   untranslated,
   work = null,
   onHandedOver,
+  talkable = true,
 }: ApprovalPanelProps): JSX.Element {
   const isQuestion = approval.toolName === 'AskUserQuestion';
   const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
@@ -1212,7 +1215,7 @@ function ApprovalCard({
           {/* Orbit's own asks say what the question card says, because the press does what the
               question card's press does. A plan and a plain tool call keep their own words: both
               are refused where they stand, with nothing to discuss. */}
-          {isPlan(approval) ? 'Keep planning' : declineSubject !== null ? '💬 Chat about this' : 'Reject'}
+          {isPlan(approval) ? 'Keep planning' : declineSubject !== null && talkable ? '💬 Chat about this' : 'Reject'}
         </CardActionButton>
       </CardActions>
       {rules.length > 0 && (
