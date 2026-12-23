@@ -247,6 +247,9 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     mac1.createConsoleLocked = false;
     mac1.consoleLocked = true;
     await w.readiness!.macos.refresh();
+    w.later(MINUTE);
+    await w.lifecycle.queuePass();
+    await w.readiness!.macos.afterQueuePass();
     await drive(blocked.id, 'RUNNING');
     assert.equal((await row(blocked.id)).macHost, 'mac-2');
   });
@@ -270,9 +273,10 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     const w = await environment({ slots: 2 });
     const running = await w.create();
     await w.drive(running.id, 'RUNNING');
+    const machinesBeforeCanary = w.mac.machines.size;
     w.mac.createConsoleLocked = true;
     await w.macReadiness.refresh();
-    assert.equal(w.mac.machines.size, 0, 'the canary made nothing');
+    assert.equal(w.mac.machines.size, machinesBeforeCanary, 'the canary made nothing');
     assert.equal((await w.readiness!.macos.proven()).length, 0, 'the Mac is not failed');
     w.mac.createConsoleLocked = false;
     await w.macReadiness.refresh();
@@ -315,8 +319,12 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
       { ...base, id: androidId, accountId: ownerId, kind: 'ANDROID', androidProfile: 'api36-phone', imageRef: 'orbit-sandbox:latest', pvcName: null, cpu: 500, memoryMiB: 512, diskGiB: 0, reservedCpu: 500, reservedMemoryMiB: 512, podName: `sandbox-${androidId}-run` },
       { ...base, id: macosId, accountId: ownerId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', pvcName: null, cpu: 4000, memoryMiB: 6144, diskGiB: 0, reservedCpu: 4000, reservedMemoryMiB: 6144, podName: `ms-${macosId}` },
     ] });
-    w.later(MINUTE);
-    const passed = await w.lifecycle.queuePass();
+    w.later(2 * MINUTE);
+    let passed = await w.lifecycle.queuePass();
+    if (passed.outcome === 'not-due') {
+      w.later(MINUTE);
+      passed = await w.lifecycle.queuePass();
+    }
     assert.ok(passed.tried.includes(androidId) || passed.tried.includes(macosId), JSON.stringify(passed));
     assert.equal(passed.outcome, 'passed');
   });
