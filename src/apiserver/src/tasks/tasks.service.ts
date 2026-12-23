@@ -14341,7 +14341,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // attempt rather than retried into the same answer three more times.
       await withTransactionRetry(this.prisma, async (tx) => {
         await this.lockDependencyGraph(tx, ownerId);
-        // Rank 10 only. Since 0132 the edge write touches no `task` row, so there is no second
+        // The mutex only (ranks 10 and 12). Since 0132 the edge write touches no `task` row, so there is no second
         // write to re-check `task_creator_session_id_fkey` against and no creator Session to
         // pre-lock (common/lock-order.ts, I2); the INSERT's statement trigger advances the
         // dependent's `task_dispatch_epoch` row at rank 70.
