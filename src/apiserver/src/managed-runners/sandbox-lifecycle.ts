@@ -1786,6 +1786,12 @@ export class SandboxLifecycle {
       let macsFull = false;
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
         if (row.kind === 'MACOS') {
+          if (this.readiness?.macos?.allLocked()) {
+            if (!(await this.renewPassLease())) break;
+            pass.tried.push(row.id);
+            await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+            continue;
+          }
           if (macsFull || !(await this.readiness?.macos?.proven())?.length) continue;
           if (!(await this.renewPassLease())) break;
           pass.tried.push(row.id);
