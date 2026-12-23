@@ -803,6 +803,12 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
+    /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
+    private(set) var feishu: FeishuModel?
+
+    func installFeishuForTests(_ store: FeishuModel) {
+        feishu = store
+    }
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -923,6 +929,7 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
+        feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
