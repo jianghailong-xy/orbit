@@ -8407,6 +8407,15 @@ final class ConsoleModel {
     }
 
     /// The same for one delivered exception card, from the same read.
+    #if DEBUG
+    /// Test-only: what the project's read would have published, so a card can be drawn without a server.
+    func seedOpenItemsForTesting(_ items: ProjectOpenItemsView, projectID: String, title: String) {
+        self.projectID = projectID
+        projectDocumentTitle = title
+        openItems = items
+    }
+    #endif
+
     func ownerItemStanding(_ itemID: String) -> OwnerItemStanding {
         ExceptionCards.standing(items: openItems, itemId: itemID)
     }
