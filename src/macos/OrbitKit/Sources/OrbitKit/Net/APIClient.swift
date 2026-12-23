@@ -2548,6 +2548,17 @@ public final class APIClient: @unchecked Sendable {
     }
     public func rotateRunnerToken(_ id: String) async throws -> RotateTokenResponse { try await postEmpty("runners/\(id)/rotate-token") }
     public func deleteRunner(_ id: String) async throws { try await deleteRaw("runners/\(id)") }
+    /// What a runner of the person's own does for each team they are in. Any other runner answers 404.
+    public func runnerTeams(_ id: String) async throws -> RunnerTeamsAnswer { try await get("runners/\(id)/teams") }
+    /// Add the runner to a team, or open it to the rest of the team or close it again.
+    public func putRunnerTeam(_ id: String, team: String, opened: Bool) async throws -> RunnerTeamView {
+        struct Request: Encodable { let opened: Bool }
+        return try await put("runners/\(id)/teams/\(team)", body: Request(opened: opened))
+    }
+    /// Take the runner back from a team.
+    public func takeRunnerBack(_ id: String, team: String) async throws -> RunnerTeamView {
+        try await delete("runners/\(id)/teams/\(team)")
+    }
     public func createEnrollmentToken(_ req: CreateEnrollmentTokenRequest) async throws -> EnrollmentTokenInfo { try await post("runners/enrollment-tokens", body: req) }
     public func enrollmentTokens() async throws -> [EnrollmentTokenInfo] { try await get("runners/enrollment-tokens") }
 
