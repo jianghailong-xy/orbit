@@ -3542,6 +3542,8 @@ export class RunnerApiController {
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).
     if (after?.pullRequestIds?.length) await this.pullRequestDoor?.advance(after.pullRequestIds);
+    // §4.8: an attempt stopped after it pushed its landing branch leaves the branch to no pull request.
+    if (after?.abandonedLandingRef) await this.pullRequestDoor?.deleteAbandonedBranch(after.abandonedLandingRef);
   }
 
   /** The repository-operation queue, or the reason a request about one cannot be answered without it. */
