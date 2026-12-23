@@ -18,6 +18,7 @@
 import { PermissionMode } from '@orbit/shared';
 import type { Prisma, Schedule } from '@prisma/client';
 
+import { personOf } from '../auth/work-people';
 import { isWiderThanStarter, resolvePermissionMode } from '../common/permission-mode';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
@@ -124,7 +125,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
   }
   // A condition run on Codex or DeepSeek Harness is held to its diagnostic commands only by a runner that closes what
   // only it can (CONDITION_RUN_HELD_CAPABILITY); on an older one a command would run without the approval door.
-  const machine = await primaryAutoMachine(db, schedule.workspaceId);
+  const machine = await primaryAutoMachine(db, schedule.workspaceId, personOf(schedule));
   const runner = machine && await db.runner.findUnique({
     where: { id: machine.runnerId },
     select: { capabilities: true, status: true, ...RUNNER_BEATS, managedRunner: { select: { id: true } } },

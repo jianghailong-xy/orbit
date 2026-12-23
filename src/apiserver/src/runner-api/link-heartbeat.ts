@@ -232,7 +232,8 @@ export const HEARTBEAT_DELIVERIES = {
     writers: [
       'workspaces/workspaces.service.ts#create', 'workspaces/workspaces.service.ts#update', 'workspaces/workspaces.service.ts#remove',
       'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch', 'workspaces/workspace-machines.service.ts#detach',
-      'sessions/sessions.service.ts#createInNewWorkspace',
+      'sessions/sessions.service.ts#createInNewWorkspace', 'runners/added-runners.service.ts#takeBack',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
     ],
   },
   repoCleanupRequest: { how: 'MARKED', writers: ['workspaces/workspaces.service.ts#requestRepoCleanup'], pending: 'a clean-up pending' },
@@ -240,7 +241,8 @@ export const HEARTBEAT_DELIVERIES = {
     how: 'MARKED',
     writers: ['sessions/sessions.service.ts#createInNewWorkspace', 'github/github-workspace.service.ts#retryClone',
       'workspaces/workspaces.service.ts#create', 'workspaces/workspace-machines.service.ts#attach', 'workspaces/workspace-machines.service.ts#patch',
-      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach'],
+      'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach',
+      'runners/added-runners.service.ts#takeBack', 'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave'],
     pending: 'a GitHub workspace of the runner PENDING or CLONING: every full answer lists it until a report ends its clone',
   },
   sessionMoveRequests: {

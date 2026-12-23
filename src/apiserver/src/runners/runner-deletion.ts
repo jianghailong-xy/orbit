@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { refuseManagedRunnerDeletion } from '../managed-runners/managed-runner-delete';
 import type { PrismaService } from '../prisma/prisma.service';
+import { repointWorkspace } from '../workspaces/workspace-machine';
 
 const logger = new Logger('RunnerDeletion');
 
@@ -16,6 +17,8 @@ export async function deleteRunnerWithWorkspaces(prisma: PrismaService, id: stri
     }
     await refuseManagedRunnerDeletion(tx, id);
 
+    // The teams it is added to (13), whose rows go with it, before their workspaces.
+    await tx.$queryRaw`SELECT account_id FROM added_runner WHERE runner_id = ${id}::uuid ORDER BY account_id FOR UPDATE`;
     // Workspace (15) before workspace_machine (18), including rows a local-folder delete
     // will cascade into. Both sets are locked in id order before deletes reach sessions.
     const workspaces = await tx.$queryRaw<Array<{ id: string; source: 'MACHINE' | 'GITHUB' }>>`
@@ -34,31 +37,7 @@ export async function deleteRunnerWithWorkspaces(prisma: PrismaService, id: stri
     const githubIds = workspaces.filter((w) => w.source === 'GITHUB').map((w) => w.id);
     await tx.workspace.deleteMany({ where: { id: { in: localIds } } });
     await tx.workspaceMachine.deleteMany({ where: { workspaceId: { in: githubIds }, runnerId: id } });
-    for (const workspaceId of githubIds) {
-      const next = await tx.workspaceMachine.findFirst({
-        where: { workspaceId, deletedAt: null },
-        orderBy: [{ position: 'asc' }, { id: 'asc' }],
-      });
-      await tx.workspace.update({
-        where: { id: workspaceId },
-        data: {
-          runnerId: next?.runnerId ?? null,
-          workDir: next?.workDir ?? null,
-          autoCreateWorkDir: next?.autoCreateWorkDir ?? false,
-          autoInitGit: next?.autoInitGit ?? false,
-          cloneState: next?.cloneState ?? null,
-          cloneError: next?.cloneError ?? null,
-          cloneStartedAt: next?.cloneStartedAt ?? null,
-          cloneFinishedAt: next?.cloneFinishedAt ?? null,
-          cloneCredential: next?.cloneCredential ?? null,
-          workDirExists: next?.workDirExists ?? null,
-          workDirIsGit: next?.workDirIsGit ?? null,
-          workDirProbedAt: next?.workDirProbedAt ?? null,
-          workDirFreeBytes: next?.workDirFreeBytes ?? null,
-          workDirTotalBytes: next?.workDirTotalBytes ?? null,
-        },
-      });
-    }
+    for (const workspaceId of githubIds) await repointWorkspace(tx, workspaceId);
     await tx.runner.delete({ where: { id } });
   }, loggedRetry(logger, 'runner.deleteWithWorkspaces', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } }));
 }

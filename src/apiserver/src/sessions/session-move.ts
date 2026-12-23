@@ -8,6 +8,7 @@
 import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed, type SessionMoveTarget } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
+import { type MachineAdded, machineRefusal } from '../runners/added-runner';
 import { SESSION_MACHINE_MOVE_V1 } from './session-machine-move';
 import { makeBranchName } from './naming';
 import { branchName } from '../projects/project-criterion-landing';
@@ -160,19 +161,24 @@ export interface MoveTargetFacts {
   enabled: boolean;
   runnerId: string | null;
   runner: { name: string; displayName: string | null; capabilities: string[]; engines: unknown } | null;
+  /** Why the machine does not take this session's work: a member's own that is not open to them (runners/added-runner.ts). */
+  notTaken?: string;
 }
 
+/** The machine `machineId` names, or the first that takes the work of `person`, whose session it is. */
 export function moveTargetOf<R extends NonNullable<MoveTargetFacts['runner']>>(
-  workspace: { enabled: boolean; machines: { id: string; runnerId: string; workDir: string; runner: R; schedulingMode?: string }[] },
+  workspace: { enabled: boolean; machines: (MachineAdded & { id: string; runnerId: string; workDir: string; runner: R; schedulingMode?: string })[] },
+  person: string | null,
   machineId?: string,
 ) {
-  const machine = workspace.machines.find(m => machineId ? m.id === machineId : m.schedulingMode !== 'MANUAL');
+  const machine = workspace.machines.find(m => machineId ? m.id === machineId : m.schedulingMode !== 'MANUAL' && !machineRefusal(m, person));
   return {
     enabled: workspace.enabled,
     machineId: machine?.id ?? null,
     runnerId: machine?.runnerId ?? null,
     workDir: machine?.workDir ?? null,
     runner: machine?.runner ?? null,
+    notTaken: machine && machineRefusal(machine, person)?.message,
   };
 }
 
@@ -193,6 +199,7 @@ export function moveTargetRefusal(
   if (!target.enabled) return 'This workspace is disabled.';
   if (!target.runnerId || !target.runner) return 'This workspace has no runner.';
   if (session.runtime === null) return MOVE_REFUSAL.ENGINE_UNKNOWN;
+  if (target.notTaken) return target.notTaken;
   const runner = runnerLabel(target.runner);
   if (machine) {
     if (target.runnerId === session.assignedRunnerId) return 'This session is already on this machine.';

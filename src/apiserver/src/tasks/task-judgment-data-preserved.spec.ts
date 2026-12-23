@@ -4139,10 +4139,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
-      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
-      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
-      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
-      '2376_member_work_visibility',
       // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
@@ -4157,6 +4153,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2380_owner_account_help_ask_probe',
+      // 2385 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2385_member_work_visibility',
       // 2390 adds nullable columns naming who decided, on `project` and three tables of a project's decisions, and
       // replaces the CHECK on `task_owner_decision` that held its decider to the account. No `task`, evidence or
       // preserved trigger/function is named, and no row is written.
@@ -4171,7 +4171,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2401 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
       // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
       // `provider_pool_person` rows only; no `task` or ledger table is touched.
-      '2401_team_pool_people'],
+      '2401_team_pool_people',
+      // 2410 makes `added_runner`, a member's own runner added to a team, adds `person_id` and the generated
+      // `runner_owner_id` to `workspace_machine`, and re-points the runner keys of that table and of
+      // `owner_request_secret`. No trigger or function is added, and no `task`, evidence or preserved ledger table is
+      // touched.
+      '2410_added_runner',
+      // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
+      '2411_session_requester_claimed_idx',
+      // 2412 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
+      // `main_checkout_request` is none of the preserved relations.
+      '2412_main_checkout_asked_by',
+      // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
+      // comparison of the runner's account. No trigger is added or dropped, and no row is written.
+      '2413_engine_guards_added_runner'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -38,6 +38,7 @@ import { worktreeNeedsGit } from './worktree-needs-git';
 import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
 import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
+import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
 import { githubConnected } from '../github/landing-person';
@@ -81,7 +82,7 @@ export class WorkspacesService {
   /** Resolve each machine on the server so changing the chosen runner never guesses at credentials. */
   private async withAntigravityKeys<T extends { env?: unknown }>(ownerId: string, workspaces: T[]) {
     const runners = await this.prisma.runner.findMany({
-      where: { ownerId },
+      where: runnersIn(ownerId),
       select: { id: true, engines: true, defaultRemoved: true },
     });
     // Read as the runner list reads them: a Default removed from Orbit is no credential Orbit runs on.
@@ -313,7 +314,8 @@ export class WorkspacesService {
     if (!workspace.enabled) throw new ForbiddenException('workspace is disabled');
     const person = await this.prisma.user.findUnique({ where: { id: actorId }, select: { preferences: true } });
     const input: SessionStartInput = {
-      ownerId, workspace, dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
+      ownerId, requestedById: actorId, workspace,
+      dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
       freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(person),
     };
     const deps = this.sessions.engineProviderDeps();
@@ -330,10 +332,10 @@ export class WorkspacesService {
       ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [] };
   }
 
-  private async recommendedMachineId(ownerId: string, workspace: PlacementWorkspace) {
+  private async recommendedMachineId(ownerId: string, workspace: PlacementWorkspace, actorId = ownerId) {
     if (!workspace.enabled || !workspace.machines?.length) return null;
     try {
-      return (await this.machinePlacement(ownerId, workspace, {}, false)).machineId;
+      return (await this.machinePlacement(ownerId, workspace, {}, false, actorId)).machineId;
     } catch (error) {
       // A workspace with no eligible start still belongs in both workspace reads.
       if (error instanceof HttpException && [400, 409].includes(error.getStatus())) return null;
@@ -343,7 +345,7 @@ export class WorkspacesService {
 
   /** `only`: the workspaces a token confined to them may see (`workspaceConfinement`). */
   async list(reader: WorkReader, only?: readonly string[]) {
-    const { ownerId } = viewerFrom(reader);
+    const { ownerId, people } = viewerFrom(reader);
     const workspaces = await this.prisma.workspace.findMany({
       // Never the owner's Drive-chat workspace (visible-workspace.ts): it is no workspace a person picks.
       where: { ownerId, ...VISIBLE_WORKSPACE, ...(only ? { id: { in: [...only] } } : {}) },
@@ -362,7 +364,7 @@ export class WorkspacesService {
       await Promise.all(seeded.map(async (workspace) => ({
         ...this.withRepoHealth(workspace),
         lastActiveAt: lastActive.get(workspace.id) ?? null,
-        recommendedMachineId: await this.recommendedMachineId(ownerId, workspace),
+        recommendedMachineId: await this.recommendedMachineId(ownerId, workspace, people[0]),
       }))),
     );
   }
@@ -450,7 +452,7 @@ export class WorkspacesService {
       workspaceSessionCount(this.prisma, reader, workspace.id),
       // The reader's own connection: in a team each member pushes as themselves (docs/team-design.md §8.2).
       githubConnected(this.prisma, people[0]!),
-      this.recommendedMachineId(ownerId, workspace),
+      this.recommendedMachineId(ownerId, workspace, people[0]),
     ]);
     return {
       ...workspace,
@@ -502,7 +504,7 @@ export class WorkspacesService {
     const runnerId = multiMachineReads() ? machine?.runnerId : workspace.runnerId;
     const health = multiMachineReads()
       ? repoHealthForWorkspace(readRunnerRepoHealth((runnerId ? await this.prisma.runner.findFirst({
-        where: { id: runnerId, ownerId },
+        where: { id: runnerId, ...runnersIn(ownerId) },
         select: { repoHealth: true },
       }) : null)?.repoHealth), id)
       : workspace.repoHealth;
@@ -516,7 +518,7 @@ export class WorkspacesService {
       // row, and a write keyed only by id would be a cross-tenant write if the two ever disagreed.
       where: {
         id: runnerId,
-        ownerId,
+        AND: runnersIn(ownerId),
         // Null-safe on purpose. `NOT (status = 'pending')` evaluates to NULL — not true — for a
         // runner that has never been asked, which is every runner's initial state, so the plain
         // NOT matched no rows and the very first repair on a machine silently did nothing while
@@ -600,7 +602,8 @@ export class WorkspacesService {
         if (machine) {
           if (machine.runnerId !== (dto.runnerId ?? machine.runnerId) || machine.workDir !== (dto.workDir ?? machine.workDir)) {
             await tx.workspaceMachine.update({ where: { id: machine.id }, data: {
-              runnerId: dto.runnerId, workDir: dto.workDir, cloneState: 'PENDING',
+              // The runner named is the account's own (assertOwnedRunner), so no member's any more.
+              runnerId: dto.runnerId, personId: dto.runnerId ? null : undefined, workDir: dto.workDir, cloneState: 'PENDING',
               cloneError: null, cloneStartedAt: null, cloneFinishedAt: null, cloneCredential: null,
               workDirIsGit: null, workDirExists: null, workDirProbedAt: null, workDirFreeBytes: null, workDirTotalBytes: null,
             } });

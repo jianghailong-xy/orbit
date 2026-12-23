@@ -25,9 +25,15 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  * names nothing is, and write nothing that names anything of A's.
  */
 
-/** Routes a member acting in a team is refused on the team's own objects, and why: each a 403 the pg spec holds. */
-export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = {
-  'GET /providers/mine/:id/key': "nobody reads a team's key back (docs/team-design.md §6.2; providers/providers.service.ts, revealKey)",
+/**
+ * Routes a member acting in a team is refused on the team's own objects, and why: each the 403, or the 404 where they are
+ * told nothing of it, that the pg spec holds.
+ */
+export const REFUSED_IN_A_TEAM: Readonly<Record<string, { status: 403 | 404; why: string }>> = {
+  'GET /providers/mine/:id/key': { status: 403, why: "nobody reads a team's key back (docs/team-design.md §6.2; providers/providers.service.ts, revealKey)" },
+  ...Object.fromEntries(['GET /runners/:id/teams', 'PUT /runners/:id/teams/:teamId', 'DELETE /runners/:id/teams/:teamId'].map((route) => [route, {
+    status: 404, why: "only a person's own runner is added to a team, by them; a team's is its own already (docs/team-design.md §6.1; runners/added-runners.service.ts, theirs)",
+  }])),
 };
 
 /**
@@ -131,6 +137,8 @@ export interface Tenant {
   teamMemberId: string;
   /** An invitation to the account that nobody has answered. */
   teamInviteId: string;
+  /** A team the person is a member of, which is not the account: one they can add a runner of their own to. */
+  joinedTeamId: string;
   sharedPoolKeyId: string;
   /** Somebody else in the shared pool (neither A nor B). */
   sharedPoolPersonId: string;
@@ -711,6 +719,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /runners/:id': { request: (of) => ({ params: { id: of.spare.runnerId } }) },
   // A machine's CPU, memory and disk: A's runner is not B's to read.
   'GET /runners/:id/resources': { request: (of) => ({ params: { id: of.runnerId } }) },
+  'GET /runners/:id/teams': { request: (of) => ({ params: { id: of.runnerId } }) },
+  'PUT /runners/:id/teams/:teamId': {
+    request: (of) => ({ params: { id: of.runnerId, teamId: of.joinedTeamId }, body: { opened: false } }), nested: ['teamId'],
+  },
+  'DELETE /runners/:id/teams/:teamId': {
+    request: (of) => ({ params: { id: of.runnerId, teamId: of.joinedTeamId } }), nested: ['teamId'],
+  },
   'GET /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId } }) },
   'POST /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId }, body: { engine: 'claude' } }) },
   'POST /runners/:id/login/code': { request: (of) => ({ params: { id: of.runnerId }, body: { code: 'census-code' } }) },

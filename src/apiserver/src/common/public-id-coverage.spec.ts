@@ -23,6 +23,7 @@ import { AdminModelTiersController } from '../providers/admin-model-tiers.contro
 import { AdminProvidersController } from '../providers/admin-providers.controller';
 import { ProvidersController } from '../providers/providers.controller';
 import { SharedPoolsController } from '../providers/shared-pools.controller';
+import { AddedRunnersController } from '../runners/added-runners.controller';
 import { RunnersController } from '../runners/runners.controller';
 import { SessionTagsController } from '../session-tags/session-tags.controller';
 import { SessionFoldersController } from '../session-folders/session-folders.controller';
@@ -121,6 +122,8 @@ const CONTROLLERS = [
   // Shared Codex pools (migration 0321): the pool, a person and a key, each addressed by its public id.
   SharedPoolsController,
   RunnersController,
+  // A person's own runner in a team (migration 2410): the runner and the team, each by its public id.
+  AddedRunnersController,
   SessionTagsController,
   // Session folders (migration 0348): a folder is addressed by its public id on rename and delete.
   SessionFoldersController,

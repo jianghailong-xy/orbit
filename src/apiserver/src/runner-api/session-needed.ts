@@ -98,13 +98,13 @@ export const ATTACH_SESSION_IDS_MAX = 200;
  */
 export async function readAttachSessionIds(
   prisma: Pick<PrismaService, '$queryRaw'>,
-  runner: { id: string; ownerId: string },
+  runnerId: string,
   supervised: readonly string[],
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT s."id"::text AS "id"
     FROM "session" s
-    WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+    WHERE s."assigned_runner_id" = ${runnerId}::uuid
       AND s."kind" = 'CONVERSATION'
       AND ${sessionNeededSql('s', { queuedTurnIsNoReason: true })}
       AND s."id" <> ALL(${[...supervised]}::uuid[])
@@ -143,7 +143,7 @@ export const TAKEOVER_COLUMNS: Record<string, { inP: string } | { outside: strin
   },
 
   'session.id': { outside: 'identity' },
-  'session.owner_id': { outside: 'identity: the reclaim reads the runner owner\'s sessions alone' },
+  'session.owner_id': { outside: 'identity: whose session it is, which on a runner added to a team is not always the runner owner\'s' },
   'session.assigned_runner_id': { outside: 'scope: the reclaim reads the calling runner\'s sessions alone' },
   'session.provider_builtin': { outside: 'which engine runs the session, not work for one' },
   'session.inbox_lease_owner': {

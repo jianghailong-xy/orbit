@@ -1,4 +1,5 @@
 import { createParamDecorator, type ExecutionContext, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountMemberships } from './account-memberships';
@@ -10,6 +11,19 @@ import { NOBODY, readersOf, viewerFrom, type WorkViewer } from './work-visibilit
  * callerSessionHeader). A call that acts for its session names it in X-Orbit-Session-Id, which says the same here.
  */
 export const CALLER_SESSION_HEADER = 'x-orbit-caller-session';
+
+/** The session a runner's process says it runs in, if this runner hosts it or runs a SubAgent for it (docs/subagent-design.md §10). */
+export function sessionHosted(runnerId: string, caller: unknown): Prisma.SessionWhereInput | null {
+  if (typeof caller !== 'string' || caller === '') return null;
+  try {
+    return {
+      id: toUuid(caller),
+      OR: [{ assignedRunnerId: runnerId }, { subagentRuns: { some: { targetRunnerId: runnerId, status: 'RUNNING' } } }],
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Who an agent reads for (docs/team-design.md §7.1). An agent answers in a session, so what it may read of a team's
@@ -62,22 +76,10 @@ export class AgentViewers {
     return { ownerId, people: await Promise.all([...new Set(senders)].map((person) => this.asMember(person, ownerId))) };
   }
 
-  /** The session, if this runner hosts it or runs a SubAgent for it (docs/subagent-design.md §10). */
   private async sessionOn(runner: { id: string; ownerId: string }, caller: unknown) {
-    if (typeof caller !== 'string' || caller === '') return null;
-    let id: string;
-    try {
-      id = toUuid(caller);
-    } catch {
-      return null;
-    }
-    return this.prisma.session.findFirst({
-      where: {
-        id,
-        ownerId: runner.ownerId,
-        OR: [{ assignedRunnerId: runner.id }, { subagentRuns: { some: { targetRunnerId: runner.id, status: 'RUNNING' } } }],
-      },
-      select: { id: true, ...SESSION_ASKER },
+    const hosted = sessionHosted(runner.id, caller);
+    return hosted && this.prisma.session.findFirst({
+      where: { ...hosted, ownerId: runner.ownerId }, select: { id: true, ...SESSION_ASKER },
     });
   }
 

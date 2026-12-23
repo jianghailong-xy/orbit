@@ -150,6 +150,17 @@ internal class RunnersModel(private val api: ManagementApi) {
     suspend fun loadSessionCounts() {
         try { counts = providerObjects(api.get("sessions/counts")) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
+    /** GET runners/:id/teams, by runner: a runner page's Teams. None for a runner that is not the person's own, which answers 404. */
+    var teams by mutableStateOf<Map<String, JsonObject>>(emptyMap()); private set
+    suspend fun loadTeams(id: String) {
+        try { teams = teams + (id to api.get("runners/$id/teams").jsonObject) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+    /** Teams' card: add the runner to a team, or open it to the rest of the team or close it; null takes it back. */
+    suspend fun setTeam(id: String, team: String, opened: Boolean?): String? = press {
+        val path = "runners/$id/teams/$team"
+        if (opened != null) api.put(path, buildJsonObject { put("opened", opened) }) else api.delete(path)
+        loadTeams(id)
+    }
     /** Each press answers null once it went through (then reads again), else why not. */
     suspend fun press(op: suspend () -> Unit): String? = try { op(); load(); null }
         catch (e: CancellationException) { throw e } catch (e: Exception) { personalFailure(e) }
@@ -270,7 +281,7 @@ internal fun Dot(colour: Color, size: Int = 8, ringed: Boolean = false) {
 
 @Composable
 /** A row's "opens a page" mark: drawn, not read (TalkBack would say the character's name). */
-private fun Chevron() = Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleLarge, color = Ink.muted.copy(alpha = .6f))
+internal fun Chevron() = Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleLarge, color = Ink.muted.copy(alpha = .6f))
 
 /** A sentence with the workspace names it names set bold and the command it quotes in monospace. */
 private fun styled(text: String, strong: List<String> = emptyList(), code: List<String> = emptyList()): AnnotatedString = buildAnnotatedString {
@@ -488,6 +499,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         // A machine checks in every 30s: read it again while its page is up.
         while (true) { delay(15_000); model.load(); model.loadSessionCounts() }
     }
+    LaunchedEffect(model, id, resumed) { if (resumed) model.loadTeams(id) }
     // The account's managed runner: its state's label in the head and the banner at the top; nothing is read without the capability.
     val managedReader = rememberManagedRunner(api, ask = true)
     FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
@@ -538,6 +550,10 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             RunnerHead(runner, now, managedRow)
+            // Other members' agents run on the machine too: what that means for a private session here.
+            runner.str("sharedNotice")?.let { FormSection {
+                Text(it, Modifier.padding(vertical = 6.dp).testTag("runner-shared-notice"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            } }
             managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
             if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show, open = open)
@@ -677,6 +693,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     }
                 }
             }
+            RunnerTeamsSection(model.teams[id]) { team, opened -> model.setTeam(id, team, opened) }
             FormSection(RunnerCopy.ABOUT, footer = if (runner.bool("runsAsRoot") == true) RunnerCopy.ROOT_NO_BYPASS else null) {
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {

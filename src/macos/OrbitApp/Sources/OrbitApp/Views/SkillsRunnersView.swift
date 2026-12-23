@@ -766,6 +766,7 @@ struct RunnerDetailContent: View {
             .filter { !(managed != nil && $0.kind == .offline) }
         TeamForm {
             head(now: now)
+            sharedSection
             if let managedDisplay, managedDisplay.kind != .available {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
@@ -813,6 +814,7 @@ struct RunnerDetailContent: View {
             }
             #endif
             workspacesSection(workspaces)
+            teamsSection
             aboutSection(now: now)
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
             if !RunnerPageFormat.isManaged(runner) {
@@ -848,6 +850,7 @@ struct RunnerDetailContent: View {
         // A machine checks in every 30s: read it again while its page is up, so the page moves with it
         // — while the app can be seen (`ViewPoll`).
         .task(id: runner.id) {
+            await runners.loadTeams(runner.id)
             await ViewPoll.run(model, every: 15, inFlight: { 15 }) {
                 await runners.load()
                 await runners.loadSessionCounts()
@@ -957,6 +960,25 @@ struct RunnerDetailContent: View {
             #endif
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
+    }
+
+    /// Under the head where other members' agents run on the machine too: what that means for a private session here.
+    @ViewBuilder private var sharedSection: some View {
+        if let notice = runner.sharedNotice {
+            Section {
+                Text(notice)
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(Color.secondary)
+            }
+            .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
+        }
+    }
+
+    /// The teams its person is in, on a machine of their own. Nothing for somebody in no team.
+    @ViewBuilder private var teamsSection: some View {
+        if let answer = runners.teams[runner.id], !answer.teams.isEmpty {
+            RunnerTeamsSection(runnerID: runner.id, answer: answer, runners: runners)
+        }
     }
 
     /// This machine as the managed runner's row, when it is the account's managed runner (D4): nil for

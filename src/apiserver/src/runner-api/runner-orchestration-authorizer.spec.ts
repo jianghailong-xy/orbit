@@ -181,10 +181,11 @@ test('reissue signs only after the runner still owns an eligible live session', 
   const { authorizer, events, lookups, signCalls } = makeAuthorizer();
   assert.equal(await authorizer.reissue(RUNNER, SESSION_ID), CREDENTIAL);
   assert.deepEqual(events, ['database', 'sign']);
+  // Of any account: a member's own runner runs the sessions of a team it is added to.
   assert.deepEqual(lookups, [
     {
       id: SESSION_ID,
-      ownerId: 'owner-1',
+      ownerId: undefined,
       assignedRunnerId: 'runner-1',
       deletedAt: null,
       cancelRequestedAt: null,

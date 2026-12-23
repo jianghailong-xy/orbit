@@ -472,6 +472,9 @@ import {
   PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
+import {
+  MACHINE_ADDED, type MachineAdded, machineRefusal, machinesTaking, onlyPersonOf, runnerRefusal, runnersIn,
+} from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   accountLabel,
@@ -1371,9 +1374,11 @@ export class SessionsService {
    * this a user could pin a session to another tenant's runner and have Claude
    * Code execute on a machine they don't own (cross-tenant RCE).
    */
-  private async assertOwnedRunner(ownerId: string, runnerId: string): Promise<void> {
-    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: { id: true } });
+  private async assertOwnedRunner(ownerId: string, runnerId: string, person: string): Promise<void> {
+    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ...runnersIn(ownerId) }, select: { id: true } });
     if (!runner) throw new ForbiddenException('runner not found');
+    const refusal = await runnerRefusal(this.prisma, runnerId, ownerId, person);
+    if (refusal) throw refusal;
   }
 
   // `source` is retained as internal provenance for backwards compatibility. Current clients
@@ -1807,7 +1812,7 @@ export class SessionsService {
     const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;
     if (!selectMachine) {
       if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
-      await this.assertOwnedRunner(ownerId, legacyRunnerId);
+      await this.assertOwnedRunner(ownerId, legacyRunnerId, person);
     }
     const sourceRemote = source.columns.sourceState !== 'UNBOUND' && source.columns.sourceRefAuthority === 'REMOTE'
       ? (source.columns.sourceCodebaseId
@@ -1818,7 +1823,7 @@ export class SessionsService {
           : 'origin')
       : undefined;
     const input: SessionStartInput = {
-      ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
+      ownerId, requestedById: person, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
@@ -2448,7 +2453,7 @@ export class SessionsService {
     const select = {
       id: true, name: true, enableWorktree: true, enabled: true,
       machines: {
-        ...(runnerId ? { where: { runnerId, deletedAt: null } } : PRIMARY_AUTO_MACHINE),
+        ...(runnerId ? { where: { runnerId, deletedAt: null, ...machinesTaking(person) } } : PRIMARY_AUTO_MACHINE),
         take: 1,
         select: { id: true, runnerId: true, workDir: true },
       },
@@ -7468,7 +7473,7 @@ export class SessionsService {
     const namesMachine = (row: (typeof rows)[number]) => !!row.workspaceId && severalMachines.has(row.workspaceId);
     const syncTargets = [...new Set(rows.flatMap(row => row.targetRunnerId && (row.syncBaseSha || namesMachine(row)) ? [row.targetRunnerId] : []))];
     const targets = syncTargets.length ? await this.prisma.runner.findMany({
-      where: { ownerId: userId, id: { in: syncTargets } },
+      where: { ...runnersIn(userId), id: { in: syncTargets } },
       select: { id: true, name: true, displayName: true },
     }) : [];
     const targetNames = new Map(targets.map(r => [r.id, r.displayName?.trim() || r.name]));
@@ -7787,6 +7792,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     filePath: string | undefined,
+    readerId: string = ownerId,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -7804,7 +7810,7 @@ export class SessionsService {
     if (!session.assignedRunner || !runnerIsOnline(session.assignedRunner)) {
       throw new HttpException('The runner is offline. Try again when it is online.', HttpStatus.SERVICE_UNAVAILABLE);
     }
-    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id);
+    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id, readerId);
   }
 
   /** The bytes of one file in the session's checkout, read by its runner. The caller has already
@@ -7815,7 +7821,9 @@ export class SessionsService {
     id: string,
     filePath: string,
     runnerId: string,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
+    await this.assertRunnerReadsFor(ownerId, id, readerId);
     // A new request always reads fresh bytes, including two files with the same basename.
     const content = { source: 'worktree' as const, path: filePath };
     const turn = await this.insertTurn(id, {
@@ -7879,24 +7887,33 @@ export class SessionsService {
     }
   }
 
+  /** A file is read off the session's machine for whoever opens it, so by the rule of what that machine takes. */
+  private async assertRunnerReadsFor(ownerId: string, id: string, readerId: string): Promise<void> {
+    if (readerId === ownerId) return;
+    await this.assertRunnerTakes(this.prisma, await this.prisma.session.findUniqueOrThrow({
+      where: { id }, select: { ownerId: true, assignedRunnerId: true, requestedById: true, responsibleId: true },
+    }), readerId);
+  }
+
   async getLegacyArtifactForOwner(
     ownerId: string,
     id: string,
     rawPath: string | undefined,
+    readerId: string = ownerId,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     // A reply can name a file the way an agent works with one — relative to the checkout it is in
     // (`docs/mocks/x.png`). The runner rewrites such a link to an attachment when its upload lands,
     // but a reply that lost that upload still holds the path in the transcript; this is what reads
     // it back. The legacy branch below only knows absolute paths into the two `.orbit` directories.
     if (isWorktreeArtifactPath(rawPath)) {
-      return this.getWorktreeArtifactForTranscript(ownerId, id, rawPath);
+      return this.getWorktreeArtifactForTranscript(ownerId, id, rawPath, readerId);
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
-    return this.getLegacyArtifact(session.id, rawPath);
+    return this.getLegacyArtifact(ownerId, session.id, rawPath, readerId);
   }
 
   /** A relative path from a transcript, read out of the session's checkout by its runner. Unlike
@@ -7907,6 +7924,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     filePath: string,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -7919,7 +7937,7 @@ export class SessionsService {
     if (!session.assignedRunner || !runnerIsOnline(session.assignedRunner)) {
       throw new HttpException('The runner is offline. Try again when it is online.', HttpStatus.SERVICE_UNAVAILABLE);
     }
-    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id);
+    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id, readerId);
   }
 
   /**
@@ -7939,8 +7957,10 @@ export class SessionsService {
   }
 
   private async getLegacyArtifact(
+    ownerId: string,
     sessionId: string,
     rawPath: string | undefined,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const resolved = await this.resolveLegacyArtifactPath(sessionId, rawPath);
     const mentioned = await runEventPayloadMentions(this.prisma, sessionId, resolved.original);
@@ -7950,17 +7970,21 @@ export class SessionsService {
     const attached = await this.getLegacyArtifactAttachment(sessionId, filename);
     if (attached) return attached;
 
+    const request = async () => {
+      await this.assertRunnerReadsFor(ownerId, sessionId, readerId);
+      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+    };
     const localFile = await this.resolveExistingLocalArtifactFile(resolved.root, resolved.file);
-    if (!localFile) return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+    if (!localFile) return request();
 
     let st: Awaited<ReturnType<typeof fs.stat>>;
     try {
       st = await fs.stat(localFile);
     } catch {
-      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+      return request();
     }
     if (!st.isFile() || st.size <= 0 || st.size > MAX_UPLOAD_BYTES) {
-      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+      return request();
     }
     const data = await fs.readFile(localFile);
     const local = {
@@ -8466,6 +8490,34 @@ export class SessionsService {
       (await sessionEngine(tx, session)) ?? '',
       runner?.capabilities,
     );
+  }
+
+  /**
+   * A member's own runner takes no message of another member's until it is open to the team, and none of the team's once it
+   * was taken back (runners/added-runner.ts). Whoever sends one is told so, rather than left waiting for a start that does
+   * not come. A turn nobody sent is Orbit's own: that one waits in the queue, which says why.
+   */
+  private async assertRunnerTakesFrom(
+    tx: Prisma.TransactionClient,
+    session: Pick<Session, 'ownerId' | 'assignedRunnerId' | 'requestedById' | 'responsibleId'>,
+    sender: { sentById?: string; senderSessionId?: string } | undefined,
+  ): Promise<void> {
+    if (!session.assignedRunnerId || session.requestedById === session.ownerId) return;
+    const person = sender?.sentById ?? await askerInSession(tx, sender?.senderSessionId);
+    if (person) await this.assertRunnerTakes(tx, session, person);
+  }
+
+  /** The same for what `person` asks the session's machine to do: merge its branch, commit its checkout, read a file of it. */
+  private async assertRunnerTakes(
+    db: Prisma.TransactionClient | PrismaService,
+    session: Pick<Session, 'ownerId' | 'assignedRunnerId' | 'requestedById' | 'responsibleId'>,
+    person: string | null,
+  ): Promise<void> {
+    if (!session.assignedRunnerId || session.requestedById === session.ownerId) return;
+    const refusal = await runnerRefusal(
+      db, session.assignedRunnerId, session.ownerId, person === onlyPersonOf(session) ? person : null,
+    );
+    if (refusal) throw refusal;
   }
 
   /**
@@ -9014,6 +9066,7 @@ export class SessionsService {
       if (isReleased(session) || session.cancelRequestedAt) {
         throw SessionNotSendable.ended(session.id);
       }
+      await this.assertRunnerTakesFrom(tx, session, opts);
       // Settings › Translation: written HELD, routed and woken only once translated (releaseHeldTurn).
       if (translateFrom && dto.content) {
         return {
@@ -10964,6 +11017,7 @@ export class SessionsService {
       };
     }
 
+    await this.assertRunnerTakes(tx, session, onlyPersonOf(session));
     const operationId = randomUUID();
     await tx.session.update({
       where: { id },
@@ -11448,7 +11502,7 @@ export class SessionsService {
    * is the whole precondition, and a session that really did commit everything reports false and
    * is refused exactly as before.
    */
-  async commitWorktree(ownerId: string, id: string) {
+  async commitWorktree(ownerId: string, id: string, personId?: string) {
     const session = await this.prisma.session.findFirst({ where: { id, ownerId } });
     if (!session) throw new NotFoundException('session not found');
     assertEngineSessionRow(session);
@@ -11475,6 +11529,7 @@ export class SessionsService {
     if (session.mergeStatus === 'pending') {
       throw new ConflictException('wait for the pending branch merge to finish');
     }
+    await this.assertRunnerTakes(this.prisma, session, personId ?? onlyPersonOf(session));
 
     // Close the read→write race with a turn starting (or background work being recorded)
     // after the checks above. A plain update would still queue a commit against the now-active
@@ -13117,6 +13172,7 @@ export class SessionsService {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
       }
       if (existing) return { turn: existing, wasCompleted: false, wasRevived: false };
+      await this.assertRunnerTakesFrom(tx, current, opts);
       if (capabilities.resumeBlockedReason && !(capabilities.resumeBlockedReason === 'RUNNER_OFFLINE' && managedComingBack)) {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
       }
@@ -14475,9 +14531,12 @@ export class SessionsService {
    * A reload already queued that will carry the env is the restart: nothing more is queued.
    *
    * An ended engine is refused 409 ENGINE_NOT_RUNNING: there is nothing to reload, and the claim that
-   * starts the next one builds it with the env as it is then.
+   * starts the next one builds it with the env as it is then. So is `person`'s on a member's own runner
+   * that does not take their work (assertRunnerTakes).
    */
-  async restart(ownerId: string, id: string, senderClient?: TurnSenderClient): Promise<SessionRestartResponse> {
+  async restart(
+    ownerId: string, id: string, senderClient?: TurnSenderClient, person: string = ownerId,
+  ): Promise<SessionRestartResponse> {
     const { afterTurn, queued } = await withTransactionRetry(this.prisma, async (tx) => {
       // Serialized with the settings PATCH and other restarts, so two restarts cannot both queue one.
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -14497,6 +14556,7 @@ export class SessionsService {
           message: 'The session has ended, so there is no engine to restart. Its next message starts one with the new env.',
         });
       }
+      await this.assertRunnerTakes(tx, session, person);
       const inFlight = await tx.conversationTurn.findFirst({
         where: { sessionId: id, kind: { in: ['message', 'shell'] }, status: 'IN_FLIGHT' },
         select: { id: true },
@@ -14724,7 +14784,8 @@ export class SessionsService {
    * `POST /sessions/:id/move` (docs/session-folders-move-design.md §5.4): file a session in a
    * folder, or move it to another machine or workspace.
    *
-   * A machineId in its own workspace carries the branch through switchMachine.
+   * A machineId in its own workspace carries the branch through switchMachine, asked of both machines by `person`:
+   * without one, by nobody in particular.
    *
    * Without a machine choice, a move within its own workspace files it in one of that workspace's
    * folders, or in none. Any session outside Trash may be filed, a running one included: a folder
@@ -14741,7 +14802,7 @@ export class SessionsService {
    * is the lock the UPDATE's foreign-key check takes anyway, taken earlier rather than added. Then
    * the session FOR NO KEY UPDATE (30), written once.
    */
-  async move(ownerId: string, id: string, dto: MoveSessionDto) {
+  async move(ownerId: string, id: string, dto: MoveSessionDto, person: string = ownerId) {
     const folderId = dto.folderId ?? null;
     const workspaceId = dto.workspaceId ?? null;
     if (dto.machineId) {
@@ -14749,7 +14810,7 @@ export class SessionsService {
       if (!current) throw new NotFoundException('session not found');
       if (!workspaceId || workspaceId === current.workspaceId) {
         if (!current.workspaceId) throw new ConflictException('The session has no workspace.');
-        return this.switchMachine(ownerId, id, current.workspaceId, dto);
+        return this.switchMachine(ownerId, id, current.workspaceId, dto, person);
       }
     }
     if (workspaceId) await this.releaseForMove(ownerId, id, workspaceId, folderId, dto.machineId);
@@ -14826,7 +14887,7 @@ export class SessionsService {
 
   /** The attempt is committed with the end intent. Neither runner waits on an open transaction.
    * A released source (including a retry) pushes through the heartbeat instead of ending again. */
-  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto) {
+  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto, person: string) {
     const operationId = randomUUID();
     const expiresAt = new Date(Date.now() + SessionsService.moveReleaseWaitMs);
     const attempt = await withTransactionRetry(this.prisma, async tx => {
@@ -14840,7 +14901,7 @@ export class SessionsService {
         select: { enabled: true, machines: SessionsService.MOVE_MACHINES },
       });
       if (!workspace || session.workspaceId !== workspaceId) throw new ConflictException('Workspace not found.');
-      const { machines, source, reason } = this.machineChoices(subject, workspace);
+      const { machines, source, reason } = this.machineChoices(subject, workspace, person);
       const target = machines.find(m => m.machineId === dto.machineId);
       if (reason) throw new ConflictException(reason);
       if (!source || !target) throw new ConflictException('Machine not found in this workspace.');
@@ -14902,7 +14963,7 @@ export class SessionsService {
         await this.moveToWorkspaceLocked(tx, ownerId, id, {
           workspaceId, held: !!workspace, machineId: target.machineId,
           sync: {
-            ...tip, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            ...tip, person, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
             runnerId: target.runnerId, workDir: target.workDir,
           },
         }, folder, folderId);
@@ -14968,7 +15029,7 @@ export class SessionsService {
     });
     // A workspace that is gone: the transaction says which way.
     if (!workspace) return;
-    const target = moveTargetOf(workspace, machineId);
+    const target = moveTargetOf(workspace, onlyPersonOf(session), machineId);
     if (machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
@@ -15033,7 +15094,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+      person: string; updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -15059,11 +15120,11 @@ export class SessionsService {
       where: { id: to.workspaceId },
       select: { enabled: true, enableWorktree: true, machines: SessionsService.MOVE_MACHINES },
     });
-    const target = moveTargetOf(workspace, to.machineId);
+    const target = moveTargetOf(workspace, onlyPersonOf(session), to.machineId);
     if (to.machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     if (to.sync) {
-      const choices = this.machineChoices(subject, workspace);
+      const choices = this.machineChoices(subject, workspace, to.sync.person);
       const choice = choices.machines.find(m => m.machineId === to.machineId);
       const refusal = choices.reason ?? choice?.reason;
       if (refusal) throw new ConflictException(refusal);
@@ -15138,7 +15199,7 @@ export class SessionsService {
     orderBy: PRIMARY_AUTO_MACHINE.orderBy,
     where: { deletedAt: null },
     select: {
-      id: true, runnerId: true, workDir: true, schedulingMode: true, workDirIsGit: true, workDirExists: true,
+      id: true, runnerId: true, workDir: true, schedulingMode: true, workDirIsGit: true, workDirExists: true, ...MACHINE_ADDED,
       runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
     },
   } as const;
@@ -15147,6 +15208,7 @@ export class SessionsService {
   private static readonly MOVE_SUBJECT = {
     id: true,
     ownerId: true,
+    ...WORK_PEOPLE,
     title: true,
     // The turn state (session-move.ts), with the release column below.
     ...TURN_STATE_SELECT,
@@ -15259,10 +15321,14 @@ export class SessionsService {
     return { session, runtime, verdict, regionHeld };
   }
 
+  /** Both machines work for `person`, who switches: one pushes the branch, the other fetches it. So a member's own that is not
+   *  open to the team does so only for its person, in a session of theirs (assertRunnerTakes). */
   private machineChoices(
     { session, runtime, verdict }: NonNullable<Awaited<ReturnType<SessionsService['readMoveSubject']>>>,
     workspace: { enabled: boolean; machines: Prisma.WorkspaceMachineGetPayload<typeof SessionsService.MOVE_MACHINES>[] },
+    person: string,
   ) {
+    const notTaken = (m: MachineAdded) => machineRefusal(m, person === onlyPersonOf(session) ? person : null)?.message;
     const runner = session.assignedRunner;
     const runnerName = runner ? runnerLabel(runner) : 'its runner';
     const source = workspace.machines.find(m => session.workspaceMachineId
@@ -15273,6 +15339,7 @@ export class SessionsService {
     else if (!reason) {
       if (!runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) reason = `Update ${runnerName} to move sessions from here`;
       else if (!source) reason = 'The session’s machine is no longer in this workspace.';
+      else if (notTaken(source)) reason = notTaken(source)!;
       else if (!session.branch || source.workDirIsGit === false || source.workDirExists === false) {
         reason = 'This session needs a Git branch and a shared remote to switch machines.';
       } else if (isHeld(session) && (!verdict.needsEnd || session.cancelRequestedAt)) reason = MOVE_REFUSAL.STOP;
@@ -15282,7 +15349,7 @@ export class SessionsService {
       const current = source?.id === m.id;
       const refusal = moveTargetRefusal(
         { runtime, assignedRunnerId: session.assignedRunnerId },
-        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner },
+        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner, notTaken: notTaken(m) },
         { online: runnerOnline, git: m.workDirIsGit !== false && m.workDirExists !== false },
       );
       return {
@@ -15302,7 +15369,7 @@ export class SessionsService {
    * asks them again on locked rows.
    */
   async moveTargets(reader: WorkReader, id: string): Promise<SessionMoveTargets> {
-    const { ownerId } = viewerFrom(reader);
+    const { ownerId, people: [person] } = viewerFrom(reader);
     const subject = await this.readMoveSubject(this.prisma, ownerId, id);
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
@@ -15346,7 +15413,7 @@ export class SessionsService {
     const seeds = await lastProviderByWorkspace(this.prisma, others.map((w) => w.id));
     const changedFiles = changedFileCount(session.changedFiles);
     const own = workspaces.find(w => w.id === session.workspaceId);
-    const choices = own && this.machineChoices(subject, own);
+    const choices = own && this.machineChoices(subject, own, person);
     return {
       machineReason: choices?.reason ?? null,
       machines: choices?.machines ?? [],
@@ -15369,7 +15436,7 @@ export class SessionsService {
           )
         : null,
       targets: others.map((workspace): SessionMoveTarget => {
-        const w = { ...workspace, ...moveTargetOf(workspace) };
+        const w = { ...workspace, ...moveTargetOf(workspace, onlyPersonOf(session)) };
         const sameRunner = w.runnerId != null && w.runnerId === session.assignedRunnerId;
         return {
           workspaceId: w.id,

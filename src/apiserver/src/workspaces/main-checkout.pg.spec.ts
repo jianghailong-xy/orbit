@@ -234,6 +234,21 @@ test('a commit read: `commit` reaches the runner, a 30-commit answer comes back 
   assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } }), before, 'nothing queued');
 });
 
+test('a read and an action say who asked: a member\'s own runner that is not open is handed only what they did', { skip }, async (t) => {
+  const w = await world(t);
+  const controller = new WorkspacesController(w.workspaces, w.service);
+  const member = { ownerId: w.ownerId, actorId: randomUUID() } as never;
+  const requestId = randomUUID();
+  await controller.mainCheckoutAct(member, w.workspaceId, { kind: 'push', root: ROOT, fingerprint: FINGERPRINT, requestId } as never);
+  const reading = controller.mainCheckoutRead(member, w.workspaceId).catch(() => undefined);
+  const asked = () => w.prisma.mainCheckoutRequest.findMany({ where: { ownerId: w.ownerId }, orderBy: { op: 'asc' }, select: { op: true, askedById: true } });
+  for (let i = 0; i < 100 && (await asked()).length < 2; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const { actorId } = member as { actorId: string };
+  assert.deepEqual(await asked(), [{ op: 'action', askedById: actorId }, { op: 'snapshot', askedById: actorId }]);
+  for (const { id } of await handOut(w)) await w.service.snapshotAnswer(w.runnerId, id, { error: 'gone' } as never).catch(() => undefined);
+  await reading;
+});
+
 test('actions are the owner\'s: another owner, or another owner\'s session, is refused', { skip }, async (t) => {
   const w = await world(t);
   const other = await world(t);

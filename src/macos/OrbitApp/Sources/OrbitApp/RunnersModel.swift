@@ -29,8 +29,8 @@ final class RunnersModel {
     /// and the app's tick do not each read `/runners` (`AppModel.adoptRunnerRows`).
     @ObservationIgnored var onRead: (([Runner]) -> Void)?
 
-    init(baseURL: URL, tokenStore: TokenStore) {
-        api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+        api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
     }
 
     /// The server's address, where a row opens a web form (DeepSeek Harness's + Add key).
@@ -89,7 +89,27 @@ final class RunnersModel {
         if let answer = try? await api.runnerResources(id) { resources[id] = answer }
     }
 
+    /// GET /runners/:id/teams, by runner: a runner page's Teams. None for a runner that is not the person's own.
+    private(set) var teams: [String: RunnerTeamsAnswer] = [:]
+
+    func loadTeams(_ id: String) async {
+        if let answer = try? await api.runnerTeams(id) { teams[id] = answer }
+    }
+
     // MARK: presses — each answers nil once it went through, else why not, in a sentence
+
+    /// Teams' card: add the runner to a team, or open it to the rest of the team or close it; nil takes it back.
+    @discardableResult
+    func setTeam(_ id: String, team: String, opened: Bool?) async -> String? {
+        await press {
+            if let opened {
+                _ = try await self.api.putRunnerTeam(id, team: team, opened: opened)
+            } else {
+                _ = try await self.api.takeRunnerBack(id, team: team)
+            }
+            await self.loadTeams(id)
+        }
+    }
 
     @discardableResult
     func setMaxConcurrent(_ id: String, _ n: Int) async -> String? {

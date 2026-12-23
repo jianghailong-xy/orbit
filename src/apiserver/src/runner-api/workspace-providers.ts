@@ -2,6 +2,7 @@ import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-m
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { AgentProvider, toUuid } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { subagentCandidateRefusal, subagentPairVerdicts } from '../tasks/model-routing';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
@@ -78,7 +79,7 @@ export async function workspaceProviderView(
   const runnerId = multiMachineReads() ? (await primaryAutoMachine(db, workspace.id))?.runnerId : workspace.runnerId;
   const runner = runnerId
     ? await db.runner.findFirst({
-      where: { id: runnerId, ownerId: args.ownerId },
+      where: { id: runnerId, ...runnersIn(args.ownerId) },
       select: { name: true, displayName: true, status: true, ...RUNNER_BEATS },
     })
     : null;

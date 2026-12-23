@@ -105,7 +105,6 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     return { projectId, codebaseId, targetRef };
   };
   /** The landing of a task done in a worktree, on a line of its own. */
-  const ofDone: string[] = [];
   const landing = async (title: string, data: object = {}) => {
     const { projectId, codebaseId, targetRef } = await line(title);
     const [taskId, sessionId] = [await task(title, { projectId }), await newSession(title)];
@@ -114,7 +113,6 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     await sql.query('SET session_replication_role = replica');
     await sql.query(`UPDATE "task" SET status = 'DONE' WHERE id = $1`, [taskId]);
     await sql.query('RESET session_replication_role');
-    ofDone.push(sessionId);
     const { id: landingId } = await db.projectLanding.create({ data: {
       id: randomUUID(), projectId, ownerId: teamId, codebaseId, subject: 'TASK', taskId, sessionId: await newSession(`${title}, landing`),
     } });
@@ -386,12 +384,7 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
 
   /** Each of these is told whose it is (`by`: a member, or null for the team's admins), and nothing is written. */
   const refused = async (asks: Array<[who: CensusAccount, route: string, asked: TenantRequest, by: string | null]>) => {
-    // The server ends the session of a task that is done on its next sweep, up to 30 seconds on: those are over first.
-    for (let tries = 0; (await db.session.count({ where: { id: { in: ofDone }, endReason: null } })) > 0; tries += 1) {
-      assert.ok(tries < 120, 'the sessions of the done tasks were never ended');
-      await sleep(1_000);
-    }
-    // Its other timers write as well: until what was set going before this has been quiet for three seconds.
+    // The server's own timers write as well: until what was set going before this has been quiet for three seconds.
     let since = await mark();
     for (let quiet = 0; quiet < 3;) {
       await sleep(1_000);

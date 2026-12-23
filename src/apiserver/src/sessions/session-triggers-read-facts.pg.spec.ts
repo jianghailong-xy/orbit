@@ -252,7 +252,9 @@ test('the session triggers and functions read the facts and answer as before (16
           assert.ok(def.includes(from), `${name} (${functionBefore(name).migration}) has no ${JSON.stringify(from)}`);
           def = def.split(from).join(to);
         }
-        assert.equal(now.functions[name], def, `${name}: 1641 changes more than the word reads`);
+        // 2413 stopped the Cursor and DSH guards comparing the runner's account (docs/team-design.md §6.1), and nothing else.
+        def = def.replace('              AND r."owner_id" = NEW."owner_id"\n', '');
+        assert.equal(now.functions[name], def, `${name}: 1641 and 2413 change more than the word reads and that line`);
         assert.doesNotMatch(now.functions[name], /\b(new|old|s)\s*\.\s*"?status\b/i, `${name} still reads the word`);
       }
       for (const [name, replacements] of Object.entries(TRIGGER_REPLACEMENTS)) {

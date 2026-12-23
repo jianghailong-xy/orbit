@@ -815,10 +815,10 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
         assert.ok(taskPeople, 'migration 2360 no longer has its task section');
         await sql.query(`CREATE TYPE "work_visibility" AS ENUM ('PRIVATE', 'TEAM');
           ${taskPeople[0].replaceAll(' NOT VALID', '')}`);
-        // 2376 marks what passed to the owners on the same tables, so again only its line about the task.
+        // 2385 marks what passed to the owners on the same tables, so again only its line about the task.
         const taskHandedOver = /^ *ALTER TABLE task [^;]*;/m.exec(
-          readFileSync(path.join(MIGRATIONS, '2376_member_work_visibility', 'migration.sql'), 'utf8'));
-        assert.ok(taskHandedOver, 'migration 2376 no longer adds its column to the task');
+          readFileSync(path.join(MIGRATIONS, '2385_member_work_visibility', 'migration.sql'), 'utf8'));
+        assert.ok(taskHandedOver, 'migration 2385 no longer adds its column to the task');
         await sql.query(taskHandedOver[0]);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,

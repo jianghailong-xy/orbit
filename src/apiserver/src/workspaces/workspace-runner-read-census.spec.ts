@@ -8,7 +8,7 @@ const SRC = path.resolve(__dirname, '../../src');
 // Exact source expressions and occurrence counts, not whole-file exemptions. A moved or deleted
 // exception must be reviewed too. This is a syntactic guard, not general TypeScript data-flow analysis.
 const ALLOWED: Readonly<Record<string, [count: number, reason: string]>> = {
-  "projects/projects.service.ts: if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;": [1, "Flag-off coordinator availability preserves the single-machine rollout contract."],
+  "projects/projects.service.ts: if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!, personOf(project)) : workspace.runnerId)) return;": [1, "Flag-off coordinator availability preserves the single-machine rollout contract."],
   "projects/projects.service.ts: : workspace.runnerId);": [1, "Flag-off coordinator availability preserves the single-machine rollout contract."],
   "realtime/realtime.service.ts: : s.workspace?.workDir;": [1, "Flag-off merge delivery uses the old single-machine checkout."],
   "runner-api/runner-agents.controller.ts: workDir: workspace.workDir,": [1, "Legacy agent wire projection alongside the machine list, not a placement decision."],
@@ -17,7 +17,7 @@ const ALLOWED: Readonly<Record<string, [count: number, reason: string]>> = {
   "runner-api/runner-delete-approval.ts: return { agentId: workspace.id, name: workspace.name, workDir: workspace.workDir, runner: workspace.runner };": [1, "Snapshot of the mirror directory in the legacy runner-deletion approval payload."],
   "runner-api/runner-subagents.controller.ts: if (!machine && (workspace.runnerId !== original.targetRunnerId || !workspace.runner)) {": [1, "Historical subagent with no pinned machine id falls back to its original single-machine checkout."],
   "runner-api/runner-subagents.controller.ts: workspace: { id: workspace.id, name: workspace.name, runnerId: original.targetRunnerId, workDir: machine?.workDir ?? workspace.workDir, inPlace, machineId: machine?.id },": [1, "Historical subagent with no pinned machine id falls back to its original single-machine checkout."],
-  "runner-api/runner-subagents.controller.ts: where: { ownerId: session.ownerId, id: { in: [session.assignedRunnerId!, pick.workspace.runnerId] } },": [1, "Resolved subagent target, not a Workspace row."],
+  "runner-api/runner-subagents.controller.ts: where: { ...runnersIn(session.ownerId), id: { in: [session.assignedRunnerId!, pick.workspace.runnerId] } },": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/runner-subagents.controller.ts: targetRunnerId: pick.workspace.runnerId,": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/runner-subagents.controller.ts: this.realtime?.markRunnerChanged(pick.workspace.runnerId);": [1, "Resolved subagent target, not a Workspace row."],
   "runner-api/runner-subagents.controller.ts: workDir: built.workDir ?? workspace?.workDir ?? null,": [1, "Historical subagent with no pinned machine id falls back to its original single-machine checkout."],

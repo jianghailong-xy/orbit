@@ -25,6 +25,7 @@ import { automaticAccount, runAccount, type AccountWorkspace } from '../provider
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
+import { MACHINE_ADDED, machineRefusal, runnersTaking } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
 import { claudeRunAutoRefusal } from '../tasks/task-run-auto';
@@ -50,12 +51,15 @@ const RUNNER = {
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
   cloneState: true, workDir: true, workDirExists: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
+  ...MACHINE_ADDED,
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
 
 export interface SessionStartInput {
   ownerId: string;
+  /** Whom the session is for: a member's own runner takes nobody else's work until they open it (docs/team-design.md §6.1). */
+  requestedById: string | null;
   dto: CreateSessionDto;
   workspace?: AccountWorkspace;
   anchor?: () => Promise<AnchorSeed | null>;
@@ -175,7 +179,8 @@ export async function resolveSessionMachineStart(
   const model = resolved.model ?? trialSeed?.model ?? undefined;
   const onFreeTrial = !!freeTrial || (!!trialSeed && provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
   const recordTrialConsent = freeTrial && (await assertFreeTrialOffered(db, ownerId, runnerId, workspace && { env }, freeTrial)).recordConsent;
-  const runner = machine?.runner ?? await db.runner.findFirst({ where: { id: runnerId, ownerId }, select: RUNNER });
+  const runner = machine?.runner
+    ?? await db.runner.findFirst({ where: { id: runnerId, ...runnersTaking(ownerId, input.requestedById) }, select: RUNNER });
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
@@ -325,7 +330,12 @@ export async function resolveWorkspaceMachineStart(
     where: { workspaceId, ownerId: input.ownerId, deletedAt: null },
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
-  const candidates = workspaceMachineCandidates(active, placement);
+  // The machines this session may not start on, each with why.
+  const excluded: Array<{ machine: Machine; refusal: HttpException }> = active.flatMap(machine => {
+    const refusal = machineRefusal(machine, input.requestedById);
+    return refusal ? [{ machine, refusal }] : [];
+  });
+  const candidates = workspaceMachineCandidates(active, placement, excluded);
   const assessed: MachineAssessment<Start>[] = [];
   const assess = async (machine: Machine) => {
     try {
@@ -342,18 +352,19 @@ export async function resolveWorkspaceMachineStart(
     if ('pass' in entry && entry.pass === 1 && !explain) break;
   }
   const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId);
-  const excludedManual = automatic ? active.filter(m => m.schedulingMode === 'MANUAL') : [];
-  const selected = selectWorkspaceMachine(assessed, excludedManual);
+  if (automatic) {
+    excluded.push(...active.filter(m => m.schedulingMode === 'MANUAL' && !excluded.some(row => row.machine === m))
+      .map(machine => ({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })));
+  }
+  const selected = selectWorkspaceMachine(assessed, automatic ? excluded : []);
   const behind = automatic ? await behindFullMachine(db, candidates, assessed, assess, selected) : null;
   const start = behind?.start ?? selected;
   // Only automatic placement passes over higher-priority attachments. Explicit and fork picks
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
   const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
-    const entry = assessed.find(row => row.machine.id === machine.id);
-    if (!entry) return excludedManual.includes(machine)
-      ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
-      : null;
+    const entry = assessed.find(row => row.machine.id === machine.id) ?? excluded.find(row => row.machine === machine);
+    if (!entry) return null;
     if ('refusal' in entry) return refusalDetail(entry);
     return {
       machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,

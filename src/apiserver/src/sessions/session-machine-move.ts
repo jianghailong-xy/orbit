@@ -1,6 +1,9 @@
 import { uuidToBase62, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse, type SessionMoveReport } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 
+import { WORK_PEOPLE } from '../auth/work-people';
+import { onlyPersonOf, runnerRefusal } from '../runners/added-runner';
+
 export const SESSION_MACHINE_MOVE_V1 = 'session-machine-move/v1';
 
 /** The lease-fenced release and the heartbeat of an already released source report the same tip.
@@ -27,6 +30,7 @@ export async function sessionMoveHeartbeat(
   const requests: NonNullable<RunnerHeartbeatResponse['sessionMoveRequests']> = [];
   const pending = await db.sessionMachineMove.findMany({
     where: { runnerId, phase: { in: ['push', 'fetch'] }, expiresAt: { gt: new Date() } },
+    include: { session: { select: { ownerId: true, ...WORK_PEOPLE } } },
   });
   for (const row of pending) {
     const { sessionId, operationId, branch, workDir, ref, sha } = row;
@@ -42,6 +46,12 @@ export async function sessionMoveHeartbeat(
       && result.moveSyncRef === ref && result.moveSyncSha === sha && !result.moveSyncError) {
       await db.sessionMachineMove.updateMany({ where, data: { phase: 'fetched' } });
     } else if (!draining) {
+      // Asked of it only while it takes the session's work: a member's own may have been closed or taken back since.
+      const refusal = await runnerRefusal(db, runnerId, row.session.ownerId, onlyPersonOf(row.session));
+      if (refusal) {
+        await db.sessionMachineMove.updateMany({ where, data: { phase: 'failed', error: refusal.message } });
+        continue;
+      }
       requests.push({
         moveSyncId: operationId, sessionId, leaseOwner, workDir, branch,
         ...(row.phase === 'fetch'

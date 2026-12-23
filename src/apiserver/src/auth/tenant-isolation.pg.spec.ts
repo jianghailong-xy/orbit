@@ -34,7 +34,7 @@
  *        403 TEAM_ROLE_REQUIRED and writes nothing; every GET, and every POST that only reads, writes nothing of the
  *        team's; what a VIEWER may write is their comment on shared work, and otherwise nothing of the team's;
  *   (5)  every case, by M acting in the team, on the team's objects: NOT answered 401, 403 or 404, except the few
- *        REFUSED_IN_A_TEAM lists, which are 403 to everybody in a team, and what FAILS_IN_A_TEAM lists;
+ *        REFUSED_IN_A_TEAM lists, with the status it names, and what FAILS_IN_A_TEAM lists;
  *   (6)  O's private set in the team, h (§7.1), to M, an OWNER, to N, a MEMBER, and to V (private-work-cases.ts). Every
  *        request that names a piece of it or a row under one is 404 or 403 and writes nothing, and O is answered it. No
  *        route that reads tells any of them a word of it; and what M is told changes when O shares it on the routes the
@@ -499,7 +499,7 @@ test('tenant isolation: every route that names something by path refuses another
     // (5) the same, by a member, in the team. Not the delete of a model tier: the row is the server's, and A has just deleted it.
     if (route in REFUSED_IN_A_TEAM || route in FAILS_IN_A_TEAM) {
       await t.test(`${route}: M acting in the team is still refused, or failed`, async () => {
-        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, route in FAILS_IN_A_TEAM ? 500 : 403, FAILS_IN_A_TEAM[route] ?? REFUSED_IN_A_TEAM[route]);
+        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, route in FAILS_IN_A_TEAM ? 500 : REFUSED_IN_A_TEAM[route].status, FAILS_IN_A_TEAM[route] ?? REFUSED_IN_A_TEAM[route].why);
       });
     } else if (route !== 'DELETE /admin/model-tiers/:id') {
       controls.push(["M acting in the team, on the team's own", mInTeam, kase.request(teams, teams)]);

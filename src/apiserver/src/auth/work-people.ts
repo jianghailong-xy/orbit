@@ -19,6 +19,9 @@ export function personOf(work: { requestedById: string | null; responsibleId: st
   return work?.responsibleId ?? work?.requestedById ?? undefined;
 }
 
+/** `personOf` in SQL, for the row `alias`. */
+export const personSql = (alias: string): string => `COALESCE(${alias}."responsible_id", ${alias}."requested_by_id")`;
+
 /** What `spenderOf` reads of a session, a task or a schedule. */
 export interface SpendingWork {
   ownerId: string;

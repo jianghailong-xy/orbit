@@ -33,6 +33,11 @@ export class UpdateRunnerDto {
   @IsOptional() @IsInt() @Min(1) minFreeDiskMb?: number | null;
 }
 
+/** The card's second switch: whether the runner takes every member's work, or only its own person's. */
+export class AddedRunnerDto {
+  @IsBoolean() opened!: boolean;
+}
+
 // The requested runner order, in the public ids GET /runners hands out — decoded to the UUIDs the
 // service compares, so uniqueness holds across both spellings. The service filters this list against
 // the caller's current runners and appends omitted runners, so stale clients cannot drop rows.

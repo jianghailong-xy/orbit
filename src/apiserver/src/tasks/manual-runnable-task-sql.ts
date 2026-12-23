@@ -1,3 +1,4 @@
+import { personSql } from '../auth/work-people';
 import { taskCarriedSql } from '../sessions/task-work-carrier';
 import { projectNotCancelledSql } from './project-cancelled-dispatch';
 import { dependenciesSatisfiedSql } from './task-dependencies';
@@ -40,7 +41,7 @@ export function manualRunnableTaskSql(
   AND ${projectNotCancelledSql(alias)}
   AND EXISTS (
     SELECT 1 FROM workspace a
-    WHERE a.id = ${alias}.assignee_id AND ${taskWorkspaceHasMachineSql('a')} AND a.enabled = true
+    WHERE a.id = ${alias}.assignee_id AND ${taskWorkspaceHasMachineSql('a', personSql(alias))} AND a.enabled = true
   )
   AND NOT ${taskCarriedSql(alias, 'runnable_carrier')}
   AND ${dependenciesSatisfiedSql(alias)}

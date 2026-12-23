@@ -19,6 +19,7 @@ async function claimSql(): Promise<string> {
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
   };

@@ -15,7 +15,7 @@
 -- LOCKS
 -- -----
 -- ACCESS EXCLUSIVE on account_member. The columns are nullable with no default, so no row is rewritten; the CHECK reads
--- the table once, one small row per membership. As in 2376, try for 100 ms at a time, 1 s apart, up to 100 tries.
+-- the table once, one small row per membership. As in 2385, try for 100 ms at a time, 1 s apart, up to 100 tries.
 -- prisma migrate deploy sends the file whole, as one transaction. Nothing in it COMMITs.
 --
 -- NUMBERING

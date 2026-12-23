@@ -365,7 +365,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     // MARK: a runner's page (ios-detail.png)
 
     /// The questions in the order they come: head → Needs Attention (only when there is something)
-    /// → Resources → Capacity → Engines → Workspaces → About → Rotate Token… → Remove Runner.
+    /// → Resources → Capacity → Engines → Workspaces → Teams → About → Rotate Token… → Remove Runner.
     func testTheSectionsComeInTheMocksOrder() throws {
         let page = try detail()
         let wholeBody = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
@@ -374,9 +374,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
                                      "capacitySection(now: now)"], "the Mac's sections")
         let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
-        try assertInOrder(body, ["head(now: now)", "if !items.isEmpty {", "attentionSection(items, now: now)",
+        try assertInOrder(body, ["head(now: now)", "sharedSection", "if !items.isEmpty {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
-                                 "workspacesSection(workspaces)", "aboutSection(now: now)", "rotateSection",
+                                 "workspacesSection(workspaces)", "teamsSection", "aboutSection(now: now)", "rotateSection",
                                  "removeSection"], "the page's sections")
         let sections = try slice(page, from: "private func head(now: Date) -> some View {", to: "private func statusLine(")
         try assertInOrder(sections, ["RunnerSectionHeader(RunnerPageCopy.RUNNER_NEEDS_ATTENTION)",
@@ -407,6 +407,30 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Text(statusLine(now: now))", "Text(host)"] {
             XCTAssertTrue(macHead.contains(piece), "the Mac's head lost \(piece)")
         }
+    }
+
+    /// Teams (docs/mocks/team-accounts, board 8): only for somebody in a team, each row the team and what the server says the
+    /// machine does for it, and its card in the server's words, with Take back once the machine is added. The notice about other
+    /// members' agents is the server's too.
+    func testATeamsRowOpensTheCardThatAddsTheMachineAndTakesItBack() throws {
+        let page = try detail()
+        let shared = try slice(page, from: "private var sharedSection: some View {", to: "private var teamsSection: some View {")
+        try assertInOrder(shared, ["if let notice = runner.sharedNotice {", "Text(notice)"], "the notice")
+        XCTAssertTrue(page.contains("if let answer = runners.teams[runner.id], !answer.teams.isEmpty {"))
+        XCTAssertTrue(page.contains("await runners.loadTeams(runner.id)"))
+        let teams = code(try appSource("Views/RunnerTeamsSection.swift"))
+        try assertInOrder(teams, ["ForEach(answer.teams)", "RunnerSectionHeader(RunnerPageCopy.RUNNER_TEAMS)", "Text(team.name)", "Text(team.line)",
+                                  "RunnerPageCopy.runnerTeamAddTitle(team: team.name)", "Text(card.files)", "if !opened {", "Text(card.own)",
+                                  "Toggle(isOn: $opened)", "Text(card.open)", "Text(card.openHint)", "Text(card.takeBack)", "Text(failure)"],
+                          "a team's row and card")
+        for actions in teams.components(separatedBy: "private var actions: some View {").dropFirst() {
+            try assertInOrder(actions, ["press("], "the card's presses")
+            XCTAssertTrue(actions.contains("RunnerPageCopy.RUNNER_TEAM_TAKE_BACK"))
+            XCTAssertTrue(actions.contains("press(opened)") && actions.contains("press(nil)"))
+        }
+        let model = code(try appSource("RunnersModel.swift"))
+        try assertInOrder(model, ["func setTeam(", "self.api.putRunnerTeam(id, team: team, opened: opened)",
+                                  "self.api.takeRunnerBack(id, team: team)", "await self.loadTeams(id)"], "the card's write")
     }
 
     /// ② Needs Attention is `RunnerAttention`'s list, and each item's action is on it.

@@ -37,8 +37,13 @@ function priority(a: Machine, b: Machine): number {
   return a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id, 'en');
 }
 
-/** Constrain the active rows of one owned workspace before reading any machine-specific seed, route or account. */
-export function workspaceMachineCandidates<M extends Machine>(active: readonly M[], placement: MachinePlacement): M[] {
+/**
+ * Constrain the active rows of one owned workspace before reading any machine-specific seed, route or account.
+ * `excluded` are those among them that take no work of this person's, each with why.
+ */
+export function workspaceMachineCandidates<M extends Machine>(
+  active: readonly M[], placement: MachinePlacement, excluded: readonly { machine: M; refusal: HttpException }[] = [],
+): M[] {
   const { machineId, assignedRunnerId, forkRunnerId } = placement;
   const explicit = machineId || assignedRunnerId;
   const target = explicit && active.find(m => (!machineId || m.id === machineId) && (!assignedRunnerId || m.runnerId === assignedRunnerId));
@@ -46,6 +51,8 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
     throw forkRunnerNotAttached();
   }
   if (explicit && !target) throw runnerNotAttached();
+  const barred = excluded.find(row => (target ? row.machine === target : row.machine.runnerId === forkRunnerId));
+  if (barred) throw barred.refusal;
   if (target) {
     if (forkRunnerId && target.runnerId !== forkRunnerId) {
       throw new ConflictException(forkRefusalBody(
@@ -60,8 +67,10 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
     }
     return [target];
   }
-  const candidates = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId));
+  const candidates = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId)
+    && !excluded.some(row => row.machine === m));
   if (!candidates.length) {
+    if (excluded.length) throw excluded[0].refusal;
     throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no machine available for automatic selection.' });
   }
   return candidates.sort(priority);
@@ -110,8 +119,10 @@ export function refusalDetail({ machine, refusal }: { machine: Machine; refusal:
   };
 }
 
-/** Choose among resolved machines by pass, then by the workspace's stable priority. */
-export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T>[], excludedManual: readonly Machine[] = []): T {
+/** Choose among resolved machines by pass, then by the workspace's stable priority. `excluded` were never candidates. */
+export function selectWorkspaceMachine<T>(
+  assessed: readonly MachineAssessment<T>[], excluded: readonly { machine: Machine; refusal: HttpException }[] = [],
+): T {
   let queued: { pass: 2 | 3; start: T } | undefined;
   const hard = [];
   for (const entry of [...assessed].sort((a, b) => priority(a.machine, b.machine))) {
@@ -120,13 +131,11 @@ export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T
     else if (!queued || entry.pass < queued.pass) queued = { pass: entry.pass, start: entry.start };
   }
   if (queued) return queued.start;
-  if (hard.length === 1 && !excludedManual.length) throw hard[0].refusal;
+  if (hard.length === 1 && !excluded.length) throw hard[0].refusal;
   if (!hard.length) throw new Error('machine selection requires an assessed candidate');
   const first = hard[0].refusal.getResponse();
   const primary = refusalDetail(hard[0]);
-  const machines = hard.concat(excludedManual.map(machine => ({
-    machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name),
-  }))).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
+  const machines = hard.concat(excluded).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
   throw new ConflictException({
     ...(typeof first === 'object' ? first : { message: first }),
     statusCode: 409, error: 'NO_MATCHING_MACHINE', code: primary.code,

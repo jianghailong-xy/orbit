@@ -65,8 +65,8 @@ test('dequeue row-locks runner ownership and stamps the engine generation with t
   // The word and the turn state read with the lock: the projector's SQL twin and the turn state (task T8).
   assert.match(lockSQL, /"inbox_lease_owner" AS "inboxLeaseOwner", session_legacy_status\("session"\."finished_at", "session"\."turn_state"/);
   assert.match(lockSQL, /AS "status", \(CASE WHEN "session"\."finished_at" IS NULL THEN "session"\."turn_state" END\) AS "turnState"/);
-  // The values it binds once composed: the dispatch pause it reads beside the lock binds none.
-  assert.deepEqual(renderRawQuery(h.rawCalls[0]).values, [SESSION_ID, RUNNER_ID]);
+  // The row it locks. Before these it binds only this runner, to say whether it takes the work (runners/added-runner.ts).
+  assert.deepEqual(renderRawQuery(h.rawCalls[0]).values.slice(-2), [SESSION_ID, RUNNER_ID]);
 
   const activeSQL = renderRawQuery(h.rawCalls[1]).text;
   assert.match(activeSQL, /FROM "inbox_lease_generation"/);

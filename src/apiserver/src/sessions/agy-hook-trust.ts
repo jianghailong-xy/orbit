@@ -14,6 +14,7 @@ import {
 import { createHash } from 'node:crypto';
 
 import type { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 
 /**
  * The server's half of trusting a checkout's own `.agents/hooks.json` (@orbit/shared agyHookTrust.ts, runner-go
@@ -93,7 +94,7 @@ export async function agyHooksTrustCardInput(
   const hooks = parseTrustableAgyHooks(input.content)
     ?? refuse('it is not only PreToolUse command hooks, which is all that can be trusted');
   const runner = await prisma.runner.findFirst({
-    where: { id: asker.runnerId, ownerId: asker.ownerId },
+    where: { id: asker.runnerId, ...runnersIn(asker.ownerId) },
     select: { id: true, name: true, displayName: true, runsAsRoot: true },
   });
   if (!runner) return refuse('its runner is not this account’s');

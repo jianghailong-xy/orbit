@@ -1,4 +1,5 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { machineTakesSql } from '../runners/added-runner';
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -470,6 +471,7 @@ export function observationSourcesSql(jobAlias: string): Prisma.Sql {
         FROM "task" pending_task
         LEFT JOIN "session" source_session ON source_session."id" = pending_task."delivered_session_id"
         LEFT JOIN "workspace_machine" source_machine ON source_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`source_session`)}
+          AND ${machineTakesSql('source_machine', Prisma.sql`source_session."requested_by_id"`)}
         LEFT JOIN "runner" source_runner ON source_runner."id" = source_machine."runner_id"
        WHERE pending_task."project_id" = ${job}."project_id"
          AND ${Prisma.raw(landingPendingObservationSql('pending_task'))}
@@ -482,7 +484,8 @@ export function observationSourcesSql(jobAlias: string): Prisma.Sql {
  * job owner's workspaces on that runner, with a working directory, whose repository is the binding's
  * through SR36 — or a source session's own workspace that names no repository, since the work in it
  * is this line's (O-L7). A source workspace first, because it holds the tasks' commits. No row is a
- * runner that cannot reach the repository, and it is not handed the job.
+ * runner that cannot reach the repository, and it is not handed the job. Nor is a member's own runner that is not open to
+ * the team, except for a source session of theirs (runners/added-runner.ts).
  */
 export function observationWorkspaceSql(
   runnerId: string,
@@ -501,6 +504,7 @@ export function observationWorkspaceSql(
          AND w."owner_id" = ${job}."owner_id"
          AND w."deleted_at" IS NULL
          AND wm."work_dir" <> ''
+         AND (${machineTakesSql('wm')} OR ${sourceMachine})
          AND (${Prisma.raw(canonicalRepoUrlSql('w."repo_url"'))}
                 = ${Prisma.raw(canonicalRepoUrlSql(`${codebaseAlias}."canonical_repo_url"`))}
               OR (w."repo_url" IS NULL AND ${sourceMachine}))

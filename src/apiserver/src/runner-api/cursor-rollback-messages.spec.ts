@@ -268,6 +268,7 @@ test('Rollback messages: a claim clears the install notice once a runner takes t
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
   } as never;

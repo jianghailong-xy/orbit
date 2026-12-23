@@ -412,10 +412,60 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// The newer beta the account's Beta updates holds this self-managed runner back from
     /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
     public var betaHeld: RunnerBetaHeld? = nil
+    /// What the page says where other members' agents run on the machine too (docs/team-design.md §6.1): a team's own runner,
+    /// or one of the person's own that is open to a team. Nil on any other, and from an older server.
+    public var sharedNotice: String? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// What a runner of the person's own does for one team they are in (@orbit/shared `RunnerTeamView`). `line` says it, as the
+/// server words it; `addedAt` is nil while the runner is not added, and `opened` whether it takes every member's work.
+public struct RunnerTeamView: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let addedAt: String?
+    public let opened: Bool
+    public let line: String
+
+    public init(id: String, name: String, addedAt: String?, opened: Bool, line: String) {
+        self.id = id
+        self.name = name
+        self.addedAt = addedAt
+        self.opened = opened
+        self.line = line
+    }
+}
+
+/// GET /runners/:id/teams (@orbit/shared `RunnerTeamsAnswer`): a row for each team, and what the card that changes one says.
+public struct RunnerTeamsAnswer: Codable, Equatable, Sendable {
+    public let teams: [RunnerTeamView]
+    public let card: Card
+
+    public struct Card: Codable, Equatable, Sendable {
+        public let files: String
+        /// Said while the switch is off.
+        public let own: String
+        /// The switch, and what turning it on gives the other members.
+        public let open: String
+        public let openHint: String
+        public let takeBack: String
+
+        public init(files: String, own: String, open: String, openHint: String, takeBack: String) {
+            self.files = files
+            self.own = own
+            self.open = open
+            self.openHint = openHint
+            self.takeBack = takeBack
+        }
+    }
+
+    public init(teams: [RunnerTeamView], card: Card) {
+        self.teams = teams
+        self.card = card
     }
 }
 

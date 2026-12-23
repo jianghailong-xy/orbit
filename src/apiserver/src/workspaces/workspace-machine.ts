@@ -20,6 +20,7 @@ import { ConflictException, Logger } from '@nestjs/common';
 import { Prisma, type PrismaClient, type WorkspaceMachine } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { machinesTaking, machineTakesSql } from '../runners/added-runner';
 import { VISIBLE_WORKSPACE } from './visible-workspace';
 
 const logger = new Logger('WorkspaceMachine');
@@ -61,22 +62,28 @@ export function mirrorMachine(db: MachineReader, workspaceId: string): Promise<W
 /**
  * The machine every single-runner automatic feature (R9: wiki repo ops, conditions, schedule start checks, main
  * checkout, …) runs on: the lowest-position active `AUTO` row. A `MANUAL` machine is never returned, even when it is
- * the first one; with no `AUTO` machine the answer is null and the feature waits.
+ * the first one; with no `AUTO` machine the answer is null and the feature waits. Nor is one on a member's own runner
+ * that is not open to the team (runners/added-runner.ts), unless `person`, whom the work is for, is that member.
  */
-export const PRIMARY_AUTO_MACHINE = {
-  where: { deletedAt: null, schedulingMode: 'AUTO' },
-  orderBy: MIRROR_ORDER,
-} as const;
+export function primaryAutoOf(person?: string | null) {
+  return {
+    where: { deletedAt: null, schedulingMode: 'AUTO', ...machinesTaking(person) },
+    orderBy: MIRROR_ORDER,
+  } satisfies Prisma.WorkspaceMachineFindManyArgs;
+}
+export const PRIMARY_AUTO_MACHINE = primaryAutoOf();
 
-export function primaryAutoMachine(db: MachineReader, workspaceId: string): Promise<WorkspaceMachine | null> {
-  return db.workspaceMachine.findFirst({ ...PRIMARY_AUTO_MACHINE, where: { workspaceId, ...PRIMARY_AUTO_MACHINE.where } });
+export function primaryAutoMachine(db: MachineReader, workspaceId: string, person?: string | null): Promise<WorkspaceMachine | null> {
+  const primary = primaryAutoOf(person);
+  return db.workspaceMachine.findFirst({ ...primary, where: { workspaceId, ...primary.where } });
 }
 
 /** The same primary AUTO selection for set-based SQL, including atomic queue claims. */
-export function primaryAutoMachineSql(workspaceId: Prisma.Sql): Prisma.Sql {
+export function primaryAutoMachineSql(workspaceId: Prisma.Sql, person?: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`
     SELECT m.* FROM "workspace_machine" m
      WHERE m."workspace_id" = ${workspaceId} AND m."deleted_at" IS NULL AND m."scheduling_mode" = 'AUTO'
+       AND ${machineTakesSql('m', person)}
      ORDER BY m."position", m."created_at", m."id"
      LIMIT 1
   `;
@@ -198,7 +205,7 @@ export async function reconcileMachineFromWorkspace(tx: Prisma.TransactionClient
 /**
  * Copy the workspace's mirror machine onto its legacy `Workspace` columns, inside the caller's transaction, after a
  * write to a machine row. Writes only the columns that differ, and nothing when the workspace has no active machine:
- * re-pointing a workspace whose last machine went away is runner deletion's (§3.2), not this layer's.
+ * re-pointing a workspace whose machine went away with its runner is `repointWorkspace` (§3.2).
  */
 export async function mirrorOntoWorkspace(tx: Prisma.TransactionClient, workspaceId: string): Promise<void> {
   const machine = await mirrorMachine(tx, workspaceId);
@@ -217,6 +224,33 @@ export async function mirrorOntoWorkspace(tx: Prisma.TransactionClient, workspac
   if ('workDir' in data) data.workDir = want.workDir === '' ? null : want.workDir;
   if (current.runnerId !== machine.runnerId) data.runnerId = machine.runnerId;
   if (Object.keys(data).length > 0) await tx.workspace.updateMany({ where: { id: workspaceId }, data });
+}
+
+/**
+ * Point the workspace's legacy columns at its first active machine, or at nothing where none is left: after rows of its
+ * pool are gone with a runner (runners/runner-deletion.ts) or with one its person took back (runners/added-runners.service.ts).
+ */
+export async function repointWorkspace(tx: Prisma.TransactionClient, workspaceId: string): Promise<void> {
+  const next = await mirrorMachine(tx, workspaceId);
+  await tx.workspace.update({
+    where: { id: workspaceId },
+    data: {
+      runnerId: next?.runnerId ?? null,
+      workDir: next?.workDir ?? null,
+      autoCreateWorkDir: next?.autoCreateWorkDir ?? false,
+      autoInitGit: next?.autoInitGit ?? false,
+      cloneState: next?.cloneState ?? null,
+      cloneError: next?.cloneError ?? null,
+      cloneStartedAt: next?.cloneStartedAt ?? null,
+      cloneFinishedAt: next?.cloneFinishedAt ?? null,
+      cloneCredential: next?.cloneCredential ?? null,
+      workDirExists: next?.workDirExists ?? null,
+      workDirIsGit: next?.workDirIsGit ?? null,
+      workDirProbedAt: next?.workDirProbedAt ?? null,
+      workDirFreeBytes: next?.workDirFreeBytes ?? null,
+      workDirTotalBytes: next?.workDirTotalBytes ?? null,
+    },
+  });
 }
 
 /**

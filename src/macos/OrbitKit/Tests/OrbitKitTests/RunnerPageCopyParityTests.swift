@@ -108,6 +108,10 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_ENGINES", RunnerPageCopy.RUNNER_ENGINES),
         ("RUNNER_WORKSPACES", RunnerPageCopy.RUNNER_WORKSPACES),
         ("RUNNER_ABOUT", RunnerPageCopy.RUNNER_ABOUT),
+        ("RUNNER_TEAMS", RunnerPageCopy.RUNNER_TEAMS),
+        ("RUNNER_TEAM_ADD", RunnerPageCopy.RUNNER_TEAM_ADD),
+        ("RUNNER_TEAM_SAVE", RunnerPageCopy.RUNNER_TEAM_SAVE),
+        ("RUNNER_TEAM_TAKE_BACK", RunnerPageCopy.RUNNER_TEAM_TAKE_BACK),
         ("RUNNER_RESOURCES", RunnerPageCopy.RUNNER_RESOURCES),
         ("MANAGED_RUNNER_NOT_REPORTED", RunnerPageCopy.MANAGED_RUNNER_NOT_REPORTED),
         ("RUNNER_RESOURCES_CPU", RunnerPageCopy.RUNNER_RESOURCES_CPU),
@@ -325,6 +329,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// afterwards — so the whole sentence is compared, and not only the words around a value.
     private static let templates: [(name: String, rendered: String)] = [
         ("runnerOfflineLastSeen", RunnerPageCopy.runnerOfflineLastSeen(when: "${when}")),
+        ("runnerTeamAddTitle", RunnerPageCopy.runnerTeamAddTitle(team: "${team}")),
         ("runnerEngineQuotaTried", RunnerPageCopy.runnerEngineQuotaTried(when: "${when}")),
         ("runnerLocation", RunnerPageCopy.runnerLocation(place: "${place}")),
         ("runnerLocationViaProxy", RunnerPageCopy.runnerLocationViaProxy(place: "${place}")),

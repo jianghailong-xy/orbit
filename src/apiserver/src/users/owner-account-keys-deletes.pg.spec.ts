@@ -112,7 +112,9 @@ test('deleting a user and purging an account do what they did with the owner_id 
     const answers = await deleteEach(now);
     assert.deepEqual(answers, await deleteEach(before));
     assert.match(answers[full.userId], /still owns/);
-    assert.ok(users.length > 5 && users.every(({ id }) => id === full.userId || answers[id] === 'deleted: true'), JSON.stringify(answers));
+    // The rest go, but for the one owner of the team the closed account was a member of (accounts/last-team-owner.ts).
+    assert.ok(users.length > 5 && users.every(({ id }) =>
+      id === full.userId || /^deleted: true$|only owner of Team a-joined\./.test(answers[id])), JSON.stringify(answers));
     assert.deepEqual(await databaseContents(now.sql), await databaseContents(before.sql));
   });
 

@@ -334,6 +334,9 @@ export interface Runner {
    *  (docs/claude-region-check-contract.md §6). null/undefined for a runner that does not check, one
    *  no check has decided yet, or an older control plane: never gated, drawn as before. */
   region?: RunnerRegionView | null;
+  /** What the runner's page says where other members' agents run on the machine too; null where only its person's do.
+   *  Absent from an older server. */
+  sharedNotice?: string | null;
 }
 
 interface Workspace {

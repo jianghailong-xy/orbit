@@ -56,6 +56,10 @@ test("a member's session, task, project and schedule outlive their account", { s
     } })).id,
   };
   await db.conversationTurn.create({ data: { sessionId: made.session, seq: 1, clientTurnId: randomUUID(), content: 'what they said', sentById: o } });
+  // One that ran on a machine of their own, which they had added to the team (§6.1).
+  const { id: theirRunner } = await db.runner.create({ data: { ownerId: o, name: 'their machine', tokenHash: randomUUID(), status: 'OFFLINE' } });
+  await db.addedRunner.create({ data: { runnerId: theirRunner, accountId: ownerId, personId: o } });
+  const there = await session(o, 'session there', { assignedRunnerId: theirRunner });
 
   await new AccountClosure(prisma).close(o);
   await sql.query(EIGHT_DAYS_AGO, [o]);
@@ -70,6 +74,9 @@ test("a member's session, task, project and schedule outlive their account", { s
     (await sql.query('SELECT content, sent_by_id FROM conversation_turn WHERE session_id = $1', [made.session])).rows,
     [{ content: 'what they said', sent_by_id: null }],
   );
+  assert.equal(await db.runner.count({ where: { id: theirRunner } }), 0);
+  assert.deepEqual((await sql.query('SELECT owner_id, assigned_runner_id FROM session WHERE id = $1', [there])).rows,
+    [{ owner_id: ownerId, assigned_runner_id: null }], 'their machine is gone, the session on it is not');
 });
 
 /** What goes of the rows that name the team: the person's place in it, their ways in, and the sign-ins they answered. */

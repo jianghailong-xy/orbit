@@ -357,7 +357,13 @@ final class RunnerPageAPIClientTests: XCTestCase {
             #"{"userCode":"ABCD-1234","name":"mac-mini","hostname":"longdeMac-mini","labels":["mac"],"maxConcurrent":4,"status":"PENDING","nameConflict":true,"createdAt":"2026-09-29T09:00:00.000Z"}"#,
         "POST /api/workspaces/W1/repo-cleanup":
             #"{"id":"W1","name":"orbit","repoHealth":{"root":"/root/orbit","state":"merge"},"repoCleanup":{"status":"pending","branch":null,"message":null}}"#,
-        "PATCH /api/runners/R1": #"{"id":"R1","name":"a","displayName":null,"maxConcurrent":4,"minFreeDiskMb":null}"#,
+        "PATCH /api/runners/R1":
+            #"{"id":"R1","name":"a","displayName":null,"maxConcurrent":4,"minFreeDiskMb":null,"sharedNotice":"Other members' agents also run here."}"#,
+        "GET /api/runners/R1/teams":
+            #"{"teams":[{"id":"T1","name":"Acme","addedAt":null,"opened":false,"line":"Not added."}],"card":{"files":"f","own":"o","open":"s","openHint":"h","takeBack":"t"}}"#,
+        "PUT /api/runners/R1/teams/T1":
+            #"{"id":"T1","name":"Acme","addedAt":"2026-12-23T05:00:00.000Z","opened":true,"line":"Open to the whole team"}"#,
+        "DELETE /api/runners/R1/teams/T1": #"{"id":"T1","name":"Acme","addedAt":null,"opened":false,"line":"Not added."}"#,
     ]
 
     func testEveryRunnerPageControlHitsItsRoute() async throws {
@@ -379,6 +385,9 @@ final class RunnerPageAPIClientTests: XCTestCase {
         let device = try await api.deviceEnrollment(userCode: "ABCD-1234")
         let workspace = try await api.repoCleanup(workspaceId: "W1")
         let patched = try await api.updateRunner("R1", UpdateRunnerRequest(minFreeDiskMb: .clear))
+        let teams = try await api.runnerTeams("R1")
+        let opened = try await api.putRunnerTeam("R1", team: "T1", opened: true)
+        let back = try await api.takeRunnerBack("R1", team: "T1")
 
         XCTAssertEqual(counts.map(\.workspaceId), ["W1"])
         XCTAssertEqual(counts.first?.needsYou, 1)
@@ -397,6 +406,13 @@ final class RunnerPageAPIClientTests: XCTestCase {
         XCTAssertEqual(device.nameConflict, true)
         XCTAssertEqual(workspace.repoCleanup?.status, "pending")
         XCTAssertNil(patched.minFreeDiskMb)
+        XCTAssertEqual(patched.sharedNotice, "Other members' agents also run here.")
+        XCTAssertNil(order.first?.sharedNotice)
+        XCTAssertEqual(teams.teams.map(\.name), ["Acme"])
+        XCTAssertNil(teams.teams.first?.addedAt)
+        XCTAssertEqual(teams.card, .init(files: "f", own: "o", open: "s", openHint: "h", takeBack: "t"))
+        XCTAssertEqual([opened.opened, back.opened], [true, false])
+        XCTAssertEqual(opened.addedAt, "2026-12-23T05:00:00.000Z")
 
         XCTAssertEqual(log.sent, [
             .init(line: "GET /api/sessions/counts", body: nil),
@@ -409,6 +425,9 @@ final class RunnerPageAPIClientTests: XCTestCase {
             .init(line: "GET /api/runners/device/ABCD-1234", body: nil),
             .init(line: "POST /api/workspaces/W1/repo-cleanup", body: nil),
             .init(line: "PATCH /api/runners/R1", body: ["minFreeDiskMb": .null]),
+            .init(line: "GET /api/runners/R1/teams", body: nil),
+            .init(line: "PUT /api/runners/R1/teams/T1", body: ["opened": .bool(true)]),
+            .init(line: "DELETE /api/runners/R1/teams/T1", body: nil),
         ])
     }
 

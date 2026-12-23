@@ -116,10 +116,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'DELETE /workspaces/:id',
     'PATCH /workspaces/:id',
     'POST /workspaces/:id/clone/retry',
-    'POST /workspaces/:id/machines',
-    'DELETE /workspaces/:id/machines/:machineId',
-    'PATCH /workspaces/:id/machines/:machineId',
-    'POST /workspaces/:id/machines/:machineId/clone/retry',
     'POST /workspaces/:id/machines/reorder',
     'POST /workspaces/:id/main-checkout/actions',
     'POST /workspaces/:id/main-checkout/actions/:requestId/cancel',
@@ -127,7 +123,10 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /workspaces/:id/repo-cleanup',
     'POST /workspaces/reorder',
   ],
-  /** Everything else that writes. A scheduled task given LAND access needs an ADMIN (schedules/schedules.service.ts). */
+  /**
+   * Everything else that writes. A scheduled task given LAND access needs an ADMIN (schedules/schedules.service.ts), and so
+   * does an agent's machine that is not on the member's own runner (workspaces/workspace-machines.service.ts).
+   */
   MEMBER: [
     'POST /account/work/task/:id/move-in',
     'POST /account/work/task/:id/move-out',
@@ -402,6 +401,10 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /wiki/spaces/:id/verifications/reopen',
     'POST /wiki/spaces/:id/workspaces',
     'DELETE /wiki/spaces/:id/workspaces/:workspaceId',
+    'POST /workspaces/:id/machines',
+    'DELETE /workspaces/:id/machines/:machineId',
+    'PATCH /workspaces/:id/machines/:machineId',
+    'POST /workspaces/:id/machines/:machineId/clone/retry',
   ],
 };
 
@@ -423,6 +426,13 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
     why: 'any member can leave a team, whatever their role; the last OWNER cannot',
     routes: [
       'POST /account/leave',
+    ],
+  },
+  {
+    why: "the person's own runner, lent to a team they are in and taken back whichever account they act in; the service reads their role in that team, and a viewer lends nothing",
+    routes: [
+      'PUT /runners/:id/teams/:teamId',
+      'DELETE /runners/:id/teams/:teamId',
     ],
   },
   {

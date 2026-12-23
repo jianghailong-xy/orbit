@@ -28,6 +28,15 @@ public enum RunnerPageCopy {
     public static let RUNNER_WORKSPACES = "Workspaces"
     public static let RUNNER_ABOUT = "About This Runner"
 
+    // MARK: Teams
+
+    public static let RUNNER_TEAMS = "Teams"
+    /// The card's title while the runner is not in the team yet; the team's name once it is.
+    public static func runnerTeamAddTitle(team: String) -> String { "Add to \(team)" }
+    public static let RUNNER_TEAM_ADD = "Add"
+    public static let RUNNER_TEAM_SAVE = "Save"
+    public static let RUNNER_TEAM_TAKE_BACK = "Take back"
+
     // MARK: Resources
 
     public static let RUNNER_RESOURCES = "Resources"

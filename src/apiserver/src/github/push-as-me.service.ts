@@ -82,7 +82,7 @@ export class PushAsMeService {
     const leaseOwner = (input.leaseOwner ?? '').trim();
     if (!UUID.test(leaseOwner)) throw refused('A Push as me request names the lease it holds.');
     const attachment = await this.prisma.workspaceMachine.findFirst({
-      where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
+      where: { workspaceId: input.workspaceId, runnerId: runner.id, deletedAt: null, workspace: { deletedAt: null } },
       select: { workspace: { select: { ...GITHUB_REPOSITORY_OF, id: true, source: true, landingMode: true } } },
     });
     const workspace = attachment?.workspace;
@@ -94,16 +94,18 @@ export class PushAsMeService {
     if (forJob === (input.sessionId !== undefined)) throw refused('A Push as me request names one landing: a job or a session\'s Merge.');
     // The attempt first, so a request for no live attempt says so before GitHub is asked anything.
     const target = forJob
-      ? await this.jobAttempt(runner, workspace.id, leaseOwner, input)
-      : await this.mergeAttempt(runner, workspace, leaseOwner, input);
+      ? await this.jobAttempt(runner, workspace, leaseOwner, input)
+      : await this.mergeAttempt(workspace, leaseOwner, input);
     const fullName = await this.workspaces.repositoryFullName(workspace);
     if (githubRepoPath(input.path) !== fullName.toLowerCase()) throw refused('That path is not this workspace\'s repository.');
     // Once per attempt: the compare-and-set comes before the token is read, so two racing requests cannot both get it.
-    const personId = await pushAsMePerson(this.prisma, workspace.ownerId, target.work);
-    if (personId === null) throw refused('The member this landing answers to has not allowed this team to push with their GitHub connection.');
+    const personId = await pushAsMePerson(this.prisma, workspace.ownerId, target.work, runner.id);
+    if (personId === null) {
+      throw refused('The member this landing answers to has not allowed this team to push with their GitHub connection, or this runner is another member\'s own.');
+    }
     const won = forJob ? await this.takeJob(target.id, leaseOwner, target.generation as bigint) : await this.takeMerge(target.id, leaseOwner, target.operation as string);
     if (!won) {
-      await this.secondRequest(runner.ownerId, personId, forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`);
+      await this.secondRequest(workspace.ownerId, personId, forJob ? `integration job ${target.id} claim ${target.generation}` : `session ${target.id} merge ${target.operation}`);
       throw new ConflictException({
         code: PUSH_AS_ME_ALREADY_ANSWERED,
         message: 'Orbit already answered your GitHub token for this landing, so it refused a second request.',
@@ -119,7 +121,7 @@ export class PushAsMeService {
   }
 
   /** The integration job a request names, as §5.2 requires it to stand. */
-  private async jobAttempt(runner: { id: string; ownerId: string }, workspaceId: string, leaseOwner: string, input: PushAsMeRequest) {
+  private async jobAttempt(runner: { id: string }, workspace: { id: string; ownerId: string }, leaseOwner: string, input: PushAsMeRequest) {
     const jobId = input.jobId ?? '';
     const generation = input.claimGeneration ?? '';
     if (!UUID.test(jobId) || !GENERATION.test(generation)) throw refused('A Push as me request names its job and claim generation.');
@@ -132,9 +134,9 @@ export class PushAsMeService {
              j."push_reported_generation" AS "pushReportedGeneration", s."workspace_id" AS "workspaceId", j."project_id" AS "projectId"
         FROM "project_integration_job" j
         LEFT JOIN "session" s ON s."id" = j."session_id"
-       WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${runner.ownerId}::uuid`);
+       WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${workspace.ownerId}::uuid`);
     const gen = BigInt(generation);
-    if (!job || job.workspaceId !== workspaceId) throw refused('That landing is not one of this workspace\'s.');
+    if (!job || job.workspaceId !== workspace.id) throw refused('That landing is not one of this workspace\'s.');
     if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION' && job.kind !== 'LAND_CANDIDATE') throw refused('Only a landing pushes as you.');
     if (job.state !== 'RUNNING' || job.runnerId !== runner.id || job.leaseOwner !== leaseOwner || job.claimGeneration !== gen) {
       throw refused('This runner does not hold that landing\'s claim.');
@@ -146,8 +148,7 @@ export class PushAsMeService {
 
   /** The session Merge a request names, as §5.2 requires it to stand. */
   private async mergeAttempt(
-    runner: { id: string; ownerId: string },
-    workspace: { id: string; landingMode: string | null },
+    workspace: { id: string; ownerId: string; landingMode: string | null },
     leaseOwner: string,
     input: PushAsMeRequest,
   ) {
@@ -155,7 +156,7 @@ export class PushAsMeService {
     const operation = input.mergeOperationId ?? '';
     if (!UUID.test(sessionId) || !UUID.test(operation)) throw refused('A Push as me request names its session and merge operation.');
     const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, ownerId: runner.ownerId },
+      where: { id: sessionId, ownerId: workspace.ownerId },
       select: { id: true, workspaceId: true, mergeStatus: true, mergeOperationId: true, mergeOperationOwner: true, mergeRecoveryAction: true },
     });
     if (!session || session.workspaceId !== workspace.id) throw refused('That Merge is not one of this workspace\'s.');

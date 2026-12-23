@@ -779,6 +779,8 @@ model AccountMember {
   // Both null until the member answers, and again once they leave (2391).
   pushAsMeAnswer     PushAsMeAnswer? @map("push_as_me_answer")
   pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
+  /// Their own runners they added to this team (2410).
+  addedRunners AddedRunner[]
 
   @@id([accountId, userId])
   @@index([userId])
@@ -1414,6 +1416,8 @@ model Runner {
   workspaces Workspace[]
   // Workspace machine attachments on this runner (migration 2276, docs/workspace-machines-design.md §3.1).
   workspaceMachines WorkspaceMachine[]
+  /// The teams its person added it to (2410). Always empty for a team's runner.
+  addedTo AddedRunner[]
   // Narrow, revocable credentials minted for headless processes on this machine.
   serviceTokens ServiceToken[]
   /// Code lines whose ref resolution is authoritative only on THIS machine (`refAuthority =
@@ -1914,9 +1918,33 @@ model Workspace {
   @@map("workspace")
 }
 
+/// A member's own runner that does a team's work (migration 2410, docs/team-design.md §6.1). The row is its person's yes,
+/// given behind a card, and exists only while the runner is added: taking it back deletes it, and the team's machines on
+/// that runner (`WorkspaceMachine.personId`) with it. Which work it takes is runners/added-runner.ts's to answer.
+model AddedRunner {
+  runnerId  String   @map("runner_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  /// Whose runner it is. Both keys below name them, so a runner is only ever added by its own person, to their team.
+  personId  String   @map("person_id") @db.Uuid
+  /// false: only the work its person asked for. true: any member's.
+  opened    Boolean  @default(false)
+  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+
+  runner   Runner             @relation(fields: [runnerId, personId], references: [id, ownerId], onDelete: Cascade, map: "added_runner_runner_fkey")
+  member   AccountMember      @relation(fields: [accountId, personId], references: [accountId, userId], onDelete: Cascade, map: "added_runner_member_fkey")
+  machines WorkspaceMachine[]
+
+  @@id([runnerId, accountId])
+  /// What a machine row's key names.
+  @@unique([runnerId, accountId, personId])
+  @@index([accountId, personId])
+  @@map("added_runner")
+}
+
 /// One compute resource (Runner + local checkout directory) attached to a Workspace (migration 2276,
-/// docs/workspace-machines-design.md §3.1). Both parent foreign keys are composite with `owner_id`,
-/// matching `WikiSpaceWorkspace`, so an attachment can never link a workspace to another owner's runner.
+/// docs/workspace-machines-design.md §3.1). The workspace key is composite with `owner_id`, matching `WikiSpaceWorkspace`.
+/// The runner's is held in the database to `runner_owner_id`, a generated column this model leaves out: `personId`, or
+/// `ownerId` without one (2410). So a machine is on the account's own runner, or on one a member added to the team.
 /// Partial unique index `workspace_machine_active_pair_key` on `(workspace_id, runner_id) WHERE deleted_at IS NULL`
 /// and CHECK constraints `workspace_machine_clone_state_chk` / `workspace_machine_clone_cred_chk` live in the migration.
 model WorkspaceMachine {
@@ -1924,8 +1952,11 @@ model WorkspaceMachine {
   workspaceId         String                         @map("workspace_id") @db.Uuid
   workspace           Workspace                      @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "workspace_machine_workspace_fkey")
   runnerId            String                         @map("runner_id") @db.Uuid
-  runner              Runner                         @relation(fields: [runnerId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "workspace_machine_runner_fkey")
+  runner              Runner                         @relation(fields: [runnerId], references: [id], onDelete: Cascade, map: "workspace_machine_runner_fkey")
   ownerId             String                         @map("owner_id") @db.Uuid
+  /// Whose own runner this is, added to the team. Null: the account's own.
+  personId            String?                        @map("person_id") @db.Uuid
+  added               AddedRunner?                   @relation(fields: [runnerId, ownerId, personId], references: [runnerId, accountId, personId], onDelete: Cascade, map: "workspace_machine_added_runner_fkey")
 
   /// Priority order within the workspace (0, 1, 2...). Lower = preferred on session create, tasks, and delegate(needs).
   position            Int                            @default(0)
@@ -11552,6 +11583,8 @@ model MainCheckoutRequest {
   workspace   Workspace @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "main_checkout_request_workspace_fkey")
   /// No foreign key, as wiki_repo_op's: the runner is who it was handed to, not what it belongs to.
   runnerId    String    @map("runner_id") @db.Uuid
+  /// Who asked, which a member's own runner is handed it by until it is open (migration 2412). No foreign key either.
+  askedById   String?   @map("asked_by_id") @db.Uuid
   /// realpath of the checkout the runner reported (RunnerRepoHealth.root).
   root        String
   /// 'snapshot' | 'action'.

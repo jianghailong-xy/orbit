@@ -57,6 +57,7 @@ import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff'
 import { readSessionProjectMembership } from '../sessions/session-project-membership';
 import { readConfirmationsUnderReview } from '../tasks/owner-confirmation-read';
 import { WORKTREE_OPERATION_STALE_MS } from '../common/session-inbox-fence';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { latestAcceptedCheckpoint } from '../projects/task-checkpoint.service';
 import { ACCOUNT_MEMBER_CHANNEL, AccountMemberships } from '../auth/account-memberships';
 import { idsIn } from '../auth/work-redaction';
@@ -83,6 +84,7 @@ import {
   eventAsSeen,
   isUserScopedType,
 } from './control-events';
+import { endUnclaimed, sessionsWorkedFor } from '../runners/added-runner';
 import { APISERVER_PROCESS_QUIET_AFTER_MS, markRunnersChanged, RUNNER_BEATS } from '../runners/runner-presence';
 
 const EVENT_CHANNEL = 'orbit_event';
@@ -2157,6 +2159,25 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Of these merges or commits, the ones the runner is told of: those of the sessions it works for, and what it picked up
+   * while it did, until it reports. What was asked for in the moment its person closed it or took it back is done by nobody
+   * there, so it ends and says so, as what waited there did with their press (runners/added-runners.service.ts).
+   */
+  private async operationsOf<T extends { id: string }>(
+    runnerId: string, sessions: T[], ownerOf: (session: T) => string | null,
+  ): Promise<T[]> {
+    const worked = await sessionsWorkedFor(this.prisma, runnerId, sessions.map((s) => s.id));
+    const theirs = sessions.filter((s) => worked.has(s.id) || ownerOf(s));
+    if (theirs.length < sessions.length) {
+      const ended = await withTransactionRetry(
+        this.prisma, (tx) => endUnclaimed(tx, runnerId), loggedRetry(this.log, 'realtime.endUnclaimed'),
+      );
+      for (const id of ended) this.publishSessionUpdated(id);
+    }
+    return theirs;
+  }
+
+  /**
    * Branch merges this runner should perform: sessions it ran (assignedRunnerId) that the
    * user asked to merge into main (mergeStatus='pending'). At-least-once — redelivered each
    * heartbeat until the runner reports an outcome that flips mergeStatus off 'pending'. The
@@ -2201,8 +2222,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         workspace: !multiMachineReads() && { select: { workDir: true } },
       },
     });
+    const theirs = await this.operationsOf(runnerId, sessions, (s) => s.mergeOperationOwner);
     const claimed = await Promise.all(
-      sessions
+      theirs
         .filter((s) => s.branch && s.mergeOperationId)
         .map(async (s): Promise<MergeCommand | null> => {
           const workDir = multiMachineReads()
@@ -2318,11 +2340,13 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         id: true,
         branch: true,
         commitOperationId: true,
+        commitOperationOwner: true,
         finishedAt: true,
       },
     });
+    const theirs = await this.operationsOf(runnerId, sessions, (s) => s.commitOperationOwner);
     const claimed = await Promise.all(
-      sessions
+      theirs
         .filter((s) => s.branch && s.commitOperationId)
         .map(async (s): Promise<CommitCommand | null> => {
           const claim = await this.prisma.session.updateMany({
@@ -2376,8 +2400,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'asc' },
       take: 20,
     });
+    const worked = await sessionsWorkedFor(this.prisma, runnerId, turns.map((t) => t.sessionId));
     return turns
-      .filter((t) => t.content)
+      .filter((t) => t.content && worked.has(t.sessionId))
       .map((t) => {
         const request = readWorktreeArtifactRequest(t.content);
         return {

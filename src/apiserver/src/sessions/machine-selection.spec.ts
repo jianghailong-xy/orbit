@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
 import {
-  assessMachineReadiness, selectWorkspaceMachine, workspaceMachineCandidates,
+  assessMachineReadiness, machineManualOnly, selectWorkspaceMachine, workspaceMachineCandidates,
   type MachineAssessment, type MachinePlacement, type MachineReadiness,
 } from './machine-selection';
 
@@ -21,7 +21,8 @@ function select(rows: ReturnType<typeof machine>[], placement: MachinePlacement 
   return selectWorkspaceMachine(candidates.map((m): MachineAssessment<string> => m.refusal
     ? { machine: m, refusal: m.refusal }
     : { machine: m, pass: assessMachineReadiness(m.facts).pass, start: m.id }),
-    placement.machineId || placement.assignedRunnerId || placement.forkRunnerId ? [] : rows.filter(m => m.schedulingMode === 'MANUAL'));
+    placement.machineId || placement.assignedRunnerId || placement.forkRunnerId ? [] : rows.filter(m => m.schedulingMode === 'MANUAL')
+      .map(m => ({ machine: m, refusal: machineManualOnly(m.runner.name) })));
 }
 
 const later = machine('B', 1);
