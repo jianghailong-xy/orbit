@@ -129,6 +129,7 @@ class SandboxesSettingsTest {
         assertTrue(page.contains("const ENABLE_TITLE = '${AccountSandboxes.ENABLE_TITLE}';"))
         assertTrue(index.contains("'${AccountSandboxes.ENABLE_DESCRIPTION}'"))
         assertTrue(page.contains(AccountSandboxes.HERO_NOTE))
+        assertTrue(page.contains("title=\"${AccountSandboxes.SANDBOX_TYPES_HEADER}\""))
         assertTrue(page.contains("title=\"${AccountSandboxes.RUNNING_AND_PENDING_HEADER}\""))
         assertTrue(page.contains("'${AccountSandboxes.EMPTY_RUNNING}'"))
         assertTrue(page.contains("aria-label=\"${AccountSandboxes.PREVIOUS_MONTH}\""))
@@ -237,9 +238,9 @@ class SandboxesSettingsTest {
         // Expanding History → All sandboxes shows all 6 captured sandboxes and loads event timeline on demand
         compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
         compose.waitUntil(60_000) {
-            compose.onAllNodesWithText("Cancelled: stopped by an agent").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Cancelled: stopped by an agent", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB").assertExists()
+        compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB", substring = true).assertExists()
         // When each was made is in its strip under the first line (docs/mocks/sandbox-run-start-native/history-rows.png).
         for (state in listOf("CANCELLED", "FAILED")) {
             val row = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!).first { it.state == state }
@@ -257,7 +258,7 @@ class SandboxesSettingsTest {
         val scene = (Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxWindowsPayloads.json").readText()) as JsonObject)["runningAndQueued"] as JsonObject
         val cap = buildJsonObject {
             put("sandboxes", (scene["all"] as JsonObject)["items"]!!)
-            put("usageOff", scene["usage"]!!)
+            put("usageOff", JsonObject((scene["usage"] as JsonObject) + ("kinds" to Wire.json.parseToJsonElement("""["LINUX","WINDOWS"]"""))))
             put("history", buildJsonObject {})
         }
         val api = StubApi(cap, available = true)
@@ -266,6 +267,11 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
+        // The types this server has turned on lead the page: Android is off here.
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("sandbox-types").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Any container image", substring = true).assertExists()
+        compose.onNodeWithText("Installers and apps", substring = true).assertExists()
+        compose.onNodeWithText("Phone or tablet", substring = true).assertDoesNotExist()
         // Queued sandboxes appear in Running and pending even without core-hours this month, with no Stop (web `active`, 7a5451d20b).
         val queued = AccountSandboxes.decodeSandboxes((scene["all"] as JsonObject)["items"]!!).single { it.state == "QUEUED" }
         compose.onNode(hasText("Windows · win11-dev · Queued · position 2", substring = true) and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))

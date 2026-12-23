@@ -52,6 +52,12 @@ class DirectoryApi(private val api: OrbitApi, private val handle: SessionHandle)
         api.request(handle, ApiRequest(listOf("sessions", id, "move"), HttpMethod.POST, body = body.toString().encodeToByteArray(),
             readTimeoutSeconds = 60, callTimeoutSeconds = 75))
     }
+    /** Switch machines in the same workspace. The server confirms the branch on both runners first. */
+    suspend fun moveToMachine(id: String, machineId: String) {
+        val body = buildJsonObject { put("machineId", machineId) }
+        api.request(handle, ApiRequest(listOf("sessions", id, "move"), HttpMethod.POST, body = body.toString().encodeToByteArray(),
+            readTimeoutSeconds = 60, callTimeoutSeconds = 75))
+    }
     suspend fun createFolder(workspace: String, name: String) {
         mutate(listOf("session-folders"), body = buildJsonObject { put("workspaceId", workspace); put("name", name.trim()) })
     }

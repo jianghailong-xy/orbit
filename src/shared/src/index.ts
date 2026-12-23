@@ -74,6 +74,7 @@ export * from './help';
 export * from './clients';
 export * from './prompt-optimizer';
 export * from './beta-updates';
+export * from './agyHookTrust';
 
 /** Hard cap on a single user prompt / turn message, in characters. An oversized input
  *  freezes the web and macOS clients — one giant text node lays out synchronously on the

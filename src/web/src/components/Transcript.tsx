@@ -152,7 +152,7 @@ import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
 import { SANDBOX_REVEAL_EVENT } from '../lib/sandboxRows';
 import { useNow } from './WatchParts';
-import { routeId } from '../lib/idCodec';
+import { encodeId, routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
 import { InlineLandingCard } from './InlineLandingCard';
@@ -1060,6 +1060,10 @@ type NoticeNode = {
   mainCheckout?: MainCheckoutChangedNotice | MainCheckoutResultNotice;
   /** An account switch the session has since moved past (see `settleAccountSwitches`). */
   settled?: boolean;
+  /** The owner's own yes, reported back (a trusted .agents/hooks.json): drawn with a check, not a warning. */
+  confirmed?: boolean;
+  /** A session this one created, which the line is about: linked after it (@orbit/shared AGY_REFUSAL_NOTICE_KINDS). */
+  childSessionId?: string;
 };
 // A failure that fixes itself, so the card carries a pending retry rather than a remedy: the
 // account's quota spent, or the provider briefly unable to answer. `stale` marks every such
@@ -2125,6 +2129,8 @@ function buildTranscript(
             seq: ev.seq,
             message: String(p.notice),
             ...(isMainCheckoutChanged(p) || isMainCheckoutResult(p) ? { mainCheckout: p } : {}),
+            ...(p.subtype === 'agy_hooks_trusted' ? { confirmed: true } : {}),
+            ...(typeof p.childSessionId === 'string' ? { childSessionId: p.childSessionId } : {}),
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
@@ -3424,8 +3430,14 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return <MainCheckoutResultRow notice={node.mainCheckout} seq={node.seq} />;
       }
       return (
-        <div className={node.settled ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
-          ⚠ {node.message}
+        <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
+          {node.confirmed ? '✓' : '⚠'} {node.message}
+          {node.childSessionId && (
+            <>
+              {' '}
+              <SameOriginLink href={`/sessions/${encodeId(node.childSessionId)}`}>Open session</SameOriginLink>
+            </>
+          )}
         </div>
       );
     case 'freeModel':

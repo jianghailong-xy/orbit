@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import type { AccountSandboxView } from '@orbit/shared';
 import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
 import { AppLink } from '../../components/AppLink';
+import { SandboxOsIcon } from '../../components/SandboxOsIcon';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
 import { Popconfirm } from '../../components/ui/Popconfirm';
@@ -17,15 +18,18 @@ import {
   ephemeralStopCopy,
   failureLine,
   groupRank,
-  imageLine,
+  isEphemeral,
+  machineDetail,
   machineLabel,
   monthLabel,
+  osName,
   purposeLine,
   queuedLine,
   queuedPlaceLine,
   historyResources,
   runWhen,
   runningNowLine,
+  SANDBOX_OS,
   sandboxResourceStrip,
   sandboxSizeLine,
   shiftMonth,
@@ -55,6 +59,30 @@ const HISTORY_PAGE_SIZE = 50;
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
   return <AppLink to={`/sessions/${linkId(id)}`}>{title || 'Untitled conversation'}</AppLink>;
+}
+
+/** The sandbox's system as its logo, with its state on the corner. */
+function OsMark({ row }: { row: AccountSandboxView }) {
+  return (
+    <span className="sandbox-os-mark" aria-hidden>
+      <SandboxOsIcon kind={row.kind} />
+      <span className="sandbox-state-mark" data-state={row.state} />
+    </span>
+  );
+}
+
+/** What it runs, its system's name first and strongest: "Linux · orbit-sandbox · ". */
+function MachineLead({ row }: { row: AccountSandboxView }) {
+  const os = osName(row);
+  const detail = machineDetail(row);
+  return (
+    <>
+      {os && <b className="sandbox-os-name">{os}</b>}
+      {os && detail && ' · '}
+      {detail}
+      {' · '}
+    </>
+  );
 }
 
 /**
@@ -139,6 +167,8 @@ export function SandboxesSettingsPage() {
   })();
   const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
 
+  // The types this server has turned on; none from an apiserver that does not say.
+  const kinds = (usage.data?.kinds ?? []).filter((kind) => SANDBOX_OS[kind]);
   const current = usage.data?.months[0];
   const isCurrentMonth = monthsBack === 0;
   const viewedMonth = current ? shiftMonth(current.month, -monthsBack) : null;
@@ -196,7 +226,21 @@ export function SandboxesSettingsPage() {
     <div className="settings-page sandboxes-page">
       <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
 
-      {/* The switch first, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+      {kinds.length > 0 && (
+        <SettingsSection title="Sandbox types">
+          <ul className="sandbox-types">
+            {kinds.map((kind) => (
+              <li key={kind} className="sandbox-type" data-kind={kind}>
+                <SandboxOsIcon kind={kind} />
+                <span className="sandbox-type-name">{SANDBOX_OS[kind]!.name}</span>
+                <span className="sandbox-type-use">{SANDBOX_OS[kind]!.use}</span>
+              </li>
+            ))}
+          </ul>
+        </SettingsSection>
+      )}
+
+      {/* Then the switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
       <SettingsCard>
         <SettingsRow
           anchor={S.sandboxesEnabled.anchor}
@@ -365,7 +409,6 @@ function BillRow({
   largest: number;
   onStop: () => unknown;
 }) {
-  const machine = machineLabel(row);
   const stopCopy = ephemeralStopCopy(row);
   const live = row.state === 'RUNNING';
   const metered = METERED.has(row.state);
@@ -380,11 +423,11 @@ function BillRow({
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <div className="sandbox-bill-top">
-        <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+        <OsMark row={row} />
         <div className="settings-row-text">
           <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
           <div className="settings-row-description sandbox-account-facts">
-            {machine && purposeLine(row) && `${machine} · `}
+            {purposeLine(row) && <MachineLead row={row} />}
             {state}
             {row.runsForSessionId === null ? (
               ' · for your own terminal'
@@ -423,7 +466,7 @@ function BillRow({
             <span className="sandbox-meter-label">Memory</span>
             <span className="sandbox-meter-value">{res.memory}</span>
           </div>
-          {!machine && (
+          {!isEphemeral(row) && (
             <div className={`sandbox-meter${res.disk.warn ? ' warn' : ''}`} data-resource="disk">
               <span className="sandbox-meter-label">Disk</span>
               <span className="sandbox-meter-value">{res.disk.detail}</span>
@@ -440,7 +483,7 @@ function BillRow({
   );
 }
 
-/** One sandbox under All sandboxes: its state with its reason, its disk and image, and its total core-hours. */
+/** One sandbox under All sandboxes: its system and image, its state with its reason, its disk, and its total core-hours. */
 function SandboxRow({
   row,
   now,
@@ -450,8 +493,6 @@ function SandboxRow({
   now: number;
   coreHours: number | null;
 }) {
-  const machine = machineLabel(row);
-  const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
@@ -464,14 +505,14 @@ function SandboxRow({
   const res = historyResources(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
-      <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+      <OsMark row={row} />
       <div className="settings-row-text">
-        <div className="settings-row-title sandbox-account-name">{purpose ?? machine ?? image}</div>
+        <div className="settings-row-title sandbox-account-name">{purpose ?? machineLabel(row)}</div>
         <div className="settings-row-description sandbox-account-facts">
+          {purpose && <MachineLead row={row} />}
           {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
-          {machine ? (purpose && ` · ${machine}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
         </div>
-        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machine ?? image}`}>
+        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machineLabel(row)}`}>
           <div className="sandbox-meter" data-resource="when">
             {ran && (
               <>

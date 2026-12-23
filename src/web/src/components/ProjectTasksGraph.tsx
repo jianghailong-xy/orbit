@@ -14,6 +14,9 @@ import './ui/Typography.css';
  * mesh legible. Both are worth having, one after the other, and neither is a mode the reader has
  * to select to see.
  *
+ * Only tasks tied to another by a dependency are drawn (`linkedProjectGraph`): a scattered task has no
+ * place in an ordering, and the list has it.
+ *
  * ## No node count is too many to draw
  *
  * This section used to refuse a project over 30 tasks and print the reason instead of the picture.
@@ -68,7 +71,7 @@ export function ProjectTasksGraph({
         }
         failed={null}
       >
-        <LazyProjectDependencyGraph projectId={projectId} data={data} />
+        <LazyProjectDependencyGraph projectId={projectId} data={data} linkedOnly />
       </LazyBoundary>
       {footnote ? <div className="pdg-footnote">{footnote}</div> : null}
     </div>

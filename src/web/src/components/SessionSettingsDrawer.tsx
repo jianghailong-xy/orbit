@@ -1,10 +1,12 @@
 import { SidePanel, type PanelWidth } from './ui/SidePanel';
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { CloseOutlined, CopyOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, DownOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionNotifyOverride, SessionSettings, SessionSettingsPatch } from '@orbit/shared';
 import {
+  getSessionMoveTargets,
   getShareLink,
+  moveSessionMachine,
   patchSessionSettings,
   putShareLink,
   restartSession,
@@ -20,6 +22,7 @@ import { useToast } from '../lib/toast';
 import { AUTO_COMPACT_SIZES, AUTO_COMPACT_VARIABLE } from './AutoCompactSelect';
 import { shareLinkQueryKey } from './ShareModal';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { Drawer } from './ui/Drawer';
 import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
@@ -41,6 +44,10 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
       <div className="ss-row-control">{children}</div>
     </div>
   );
+}
+
+function MachineDot({ online }: { online?: boolean }) {
+  return online === undefined ? null : <span className="ss-machine-dot" data-online={online} aria-hidden />;
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -228,6 +235,41 @@ export function SessionSettingsDrawer({
   const qc = useQueryClient();
   const detailKey = sessionQuery(sessionId).queryKey;
   const session = useQuery({ ...sessionQuery(sessionId), enabled: open }).data as SessionDetail | undefined;
+
+  const targets = useQuery({
+    queryKey: ['session', sessionId, 'move-targets'],
+    meta: { entities: ['project', 'session'] },
+    queryFn: () => getSessionMoveTargets(sessionId),
+    enabled: open,
+    staleTime: 0,
+  }).data;
+  const machines = targets?.machines ?? [];
+  const currentMachine = machines.find((machine) => machine.current);
+  const machineName = currentMachine?.runnerName ?? runnerName ?? '—';
+  const [destination, setDestination] = useState<{ sessionId: string; machineId: string } | null>(null);
+  const chosen = destination?.sessionId === sessionId && !targets?.machineReason
+    ? machines.find((m) => m.machineId === destination.machineId && m.available && !m.current)
+    : null;
+  const machineButton = useRef<HTMLButtonElement>(null);
+  const moveButton = useRef<HTMLButtonElement>(null);
+  const moveMut = useMutation({
+    mutationFn: ({ id, machineId }: { id: string; machineId: string; name: string; from: string }) =>
+      moveSessionMachine(id, machineId),
+    onSuccess: async (_result, { id }) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: sessionQuery(id).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: ['session', id, 'move-targets'], exact: true }),
+        qc.invalidateQueries({ queryKey: ['sessions'] }),
+      ]);
+    },
+    onError: (error: Error, { id }) => {
+      message.error(error.message);
+      void qc.invalidateQueries({ queryKey: ['session', id, 'move-targets'], exact: true });
+    },
+  });
+  const move = moveMut.variables?.id === sessionId ? moveMut.variables : undefined;
+  const moving = !!move && moveMut.isPending;
+  const moved = !!move && moveMut.isSuccess && currentMachine?.machineId === move.machineId;
   const prefs = useQuery({ ...meQuery(), enabled: open }).data?.preferences;
   const shareKey = shareLinkQueryKey('SESSION', sessionId);
   const shareQ = useQuery({ queryKey: shareKey, queryFn: () => getShareLink('SESSION', sessionId), enabled: open });
@@ -243,6 +285,7 @@ export function SessionSettingsDrawer({
   }, [pending]);
   useEffect(() => {
     if (!open) {
+      setDestination(null);
       setAdding(false);
       setChangedKeys([]);
     }
@@ -361,7 +404,7 @@ export function SessionSettingsDrawer({
   // The runner names a session's worktree folder by its UUID.
   const workDir = session?.branch
     ? { path: `~/.orbit/worktrees/${decodeId(session.id)}`, hint: "This session's worktree" }
-    : { path: (session as { workspace?: { workDir?: string | null } } | undefined)?.workspace?.workDir ?? '—', hint: "The workspace's folder" };
+    : { path: currentMachine?.workDir ?? session?.workspace?.workDir ?? '—', hint: "The workspace's folder" };
   const usage = session?.usage;
   // As the board reads it: "in" is every input token, cached ones included, and cache is the part of it that was.
   const cacheTokens = usage ? usage.cacheReadTokens + usage.cacheCreationTokens : 0;
@@ -427,7 +470,63 @@ export function SessionSettingsDrawer({
         </Section>
 
         <Section title="Environment" note="Applies when the engine next starts">
-          <Row label="Working directory" hint={runnerName ? `${workDir.hint} on ${runnerName}` : workDir.hint}>
+          <Row label="Machine" hint={
+            moving ? `Moving to ${move.name}…`
+              : moved ? `Moved from ${move.from} just now`
+              : machines.length === 1 ? 'The only machine in this workspace' : 'Where this session runs'
+          }>
+            {moving ? <Button size="small" disabled loading>Moving…</Button> : machines.length > 1 ? (
+              <Menu
+                align="end"
+                popupClassName="ss-machine-menu"
+                header={<>
+                  {session?.workspace?.name && <div className="ss-section-title">Machines in {session.workspace.name}</div>}
+                  {targets?.machineReason && <div className="ss-row-hint">{targets.machineReason}</div>}
+                </>}
+                items={machines.map((machine) => ({
+                  key: machine.machineId,
+                  textValue: machine.runnerName,
+                  disabled: machine.current || !machine.available || !!targets?.machineReason,
+                  checked: machine.current ? true : undefined,
+                  label: (
+                    <span className="ss-machine-option">
+                      <MachineDot online={machine.runnerOnline} />
+                      <span className="ss-machine-option-text">
+                        <span>{machine.runnerName}</span>
+                        <small>{machine.runnerOnline ? 'Online' : 'Offline'}{machine.current && (turnRunning ? ' · this session · running' : ' · this session')}</small>
+                        {!machine.current && !targets?.machineReason && machine.reason && <small>{machine.reason}</small>}
+                      </span>
+                      {machine.current && <CheckOutlined aria-hidden />}
+                    </span>
+                  ),
+                  onSelect: () => setDestination({ sessionId, machineId: machine.machineId }),
+                }))}
+                trigger={<Button ref={machineButton} className="ss-machine-value" size="small" aria-label={`Machine: ${machineName}`}>
+                  <MachineDot online={currentMachine?.runnerOnline} />
+                  {machineName} <DownOutlined aria-hidden />
+                </Button>}
+              />
+            ) : <span className="ss-value ss-machine-value"><MachineDot online={currentMachine?.runnerOnline} />{machineName}</span>}
+          </Row>
+          <Dialog open={open && !!chosen} onClose={() => setDestination(null)}
+            title={`Move to ${chosen?.runnerName}?`} width={480}
+            closable={false} closeOnOutsideClick={false} initialFocus={moveButton} returnFocus={machineButton}
+            description={<div className="ss-machine-confirm">
+              <p>The conversation and the code on branch <span className="ss-mono">{targets?.branch ?? session?.branch}</span> go with it. {machineName} pushes the branch and {chosen?.runnerName} checks it out.</p>
+              {session?.engine === 'claude' && currentMachine?.runnerId !== chosen?.runnerId &&
+                <p>Earlier parts of the conversation are summarized for the agent.</p>}
+              <p>The next reply starts without the engine's cache, so it uses more tokens.</p>
+            </div>}
+            footer={<>
+              <Button onClick={() => setDestination(null)}>Cancel</Button>
+              <Button ref={moveButton} variant="primary" onClick={() => {
+                if (!chosen) return;
+                setDestination(null);
+                moveMut.mutate({ id: sessionId, machineId: chosen.machineId, name: chosen.runnerName, from: machineName });
+              }}>Move</Button>
+            </>}
+          />
+          <Row label="Working directory" hint={workDir.hint}>
             <Tooltip content={workDir.path} truncatedOnly mono align="end">
               <span className="ss-mono ss-value ss-path">{workDir.path}</span>
             </Tooltip>
@@ -507,7 +606,6 @@ export function SessionSettingsDrawer({
           <dl className="ss-info">
             <dt>Engine</dt>
             <dd>{[engineName ?? session?.engine ?? '—', session?.engineVersion].filter(Boolean).join(' ')}</dd>
-            <dt>Runner</dt><dd>{runnerName ?? '—'}</dd>
             <dt>Account</dt><dd>{accountLabel ?? '—'}</dd>
             <dt>Branch</dt><dd className="ss-mono">{session?.branch ?? '—'}</dd>
             <dt>Created</dt><dd>{session?.createdAt ? createdLabel(session.createdAt) : '—'}</dd>

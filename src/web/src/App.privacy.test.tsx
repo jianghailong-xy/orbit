@@ -63,15 +63,13 @@ let requests: string[] = [];
 let sentTo: string[] = [];
 /** Whether the stored session still signs in: no, and the account read and the refresh answer 401. */
 let sessionAlive = true;
-/** Hostname seen by window.location.hostname (orbitd.io serves hosted Pricing/Privacy links). */
-let currentHostname = 'localhost';
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear(); // signed out
   requests = [];
   sessionAlive = true;
-  currentHostname = 'localhost';
+  document.documentElement.removeAttribute('data-homepage');
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -109,7 +107,6 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
-        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -189,8 +186,8 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, inside the homepage header frame without a footer on orbitd.io', async () => {
-    currentHostname = 'orbitd.io';
+  it('says what the task gives, word for word, inside the homepage header frame without a footer with the homepage on', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/privacy');
 
     const article = container.querySelector('article');
@@ -219,7 +216,7 @@ describe('the privacy policy at /privacy', () => {
     expect(container.querySelector('footer')).toBeNull();
   });
 
-  it('omits Pricing nav link off orbitd.io', async () => {
+  it('omits Pricing nav link with the homepage off', async () => {
     await visit('/privacy');
 
     expect(
@@ -287,7 +284,7 @@ describe('the account deletion page at /delete-account', () => {
   });
 
   it('gives the steps, what is deleted and what is kept, as Google Play asks of an account deletion URL', async () => {
-    currentHostname = 'orbitd.io';
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/delete-account');
 
     const article = container.querySelector('article')!;
@@ -320,7 +317,7 @@ describe('the data deletion page at /delete-data', () => {
   });
 
   it('says how to delete data while keeping the account, as Google Play asks of a delete data URL', async () => {
-    currentHostname = 'orbitd.io';
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/delete-data');
 
     const article = container.querySelector('article')!;
@@ -340,8 +337,8 @@ describe('the data deletion page at /delete-data', () => {
 });
 
 describe('the login page', () => {
-  it('links Pricing on orbitd.io and renders without a footer', async () => {
-    currentHostname = 'orbitd.io';
+  it('links Pricing with the homepage on and renders without a footer', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/login');
     expect(
       [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
