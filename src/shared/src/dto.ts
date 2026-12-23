@@ -4239,9 +4239,27 @@ export interface RunEventBatch {
  *  tells it apart from a `DENIED` somebody actually chose. */
 export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 
+/**
+ * Whose answer something waits for in a team (docs/team-design.md §5): one member's, or any admin's where it is about the
+ * team's own resources. Sent in a team only: in a personal account every answer is its one person's.
+ */
+export interface Decider {
+  /** The member who answers. Null where an admin does, and where nobody is in charge of the work any more. */
+  userId: string | null;
+  admins: boolean;
+  /** Whether the reader is one who may answer. */
+  you: boolean;
+}
+
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Whose answer this card waits for. Only on a pending card, and only in a team. */
+  decider?: Decider;
+  /** The conversation it was asked in, null for one the reader does not see, and the member who asks. Only in the list
+   *  of what waits on the reader (`GET /account/approvals`). */
+  sessionTitle?: string | null;
+  requestedById?: string | null;
   /** Live destination for a settled project spin-off card. */
   createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;

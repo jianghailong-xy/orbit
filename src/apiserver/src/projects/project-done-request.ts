@@ -735,7 +735,8 @@ export async function projectsReadyToClose(
 export async function answerDoneRequests(
   tx: Prisma.TransactionClient,
   answer: {
-    ownerId: string;
+    /** The person whose answer it is. */
+    userId: string;
     projectId: string;
     requestId: string | null;
     at: Date;
@@ -754,7 +755,7 @@ export async function answerDoneRequests(
       resolution: 'APPROVED',
       resolvedAt: answer.at,
       resolvedBy: 'USER',
-      resolvedByUserId: answer.ownerId,
+      resolvedByUserId: answer.userId,
       answer: answer.acceptedGaps as unknown as Prisma.InputJsonValue,
     },
   });

@@ -5,7 +5,7 @@ import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { landingStepSandboxForClaim } from './landing-step-sandbox';
 import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from '../sessions/run-question';
-import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
+import { DRAIN_SKIPS_HELD, replyLanguages, workTranslation, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
@@ -47,7 +47,7 @@ import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
-import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
+import { toolCallInSession, toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -311,6 +311,7 @@ import {
   reapApprovalsOfReturnedCalls,
   reapApprovalsOfReturnedCallsIn,
 } from '../sessions/abandoned-approvals';
+import { answersToAsker, assertOneDecider, cardDeciders } from '../sessions/card-deciders';
 import { WORKSPACE_UPDATE_APPROVAL_TOOL_NAME, WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, withoutEnvValuesInToolUse } from '../sessions/workspace-write-card-values';
 import {
   CURRENT_WORK_INTERRUPTED,
@@ -704,6 +705,8 @@ import {
   pauseForGitIdentity,
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -790,6 +793,7 @@ const EVENTS_INGEST_TRANSACTION_TIMEOUT_MS = 120_000;
  * every session of a merged link call at once (ingestLinkEventCall).
  */
 const INGEST_SESSION_SELECT = {
+  requestedById: true,
   // Whose rows a control-plane turn's card may be read from (project-started.ts).
   ownerId: true,
   // The release column: a released session's events are refused (common/session-release.ts).
@@ -1693,6 +1697,7 @@ export type UsageLimitTransaction = TransactionSurface<{ workspace: ['findUnique
 @MachineProtocol()
 @UseInterceptors(RunnerLinkRequiredInterceptor)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerApiController {
   private readonly logger = new Logger(RunnerApiController.name);
 
@@ -4994,7 +4999,7 @@ export class RunnerApiController {
         },
         // The account-level permission default and orchestration switch, which replaced the
         // per-workspace ones.
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
       },
     });
     // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
@@ -5215,7 +5220,7 @@ export class RunnerApiController {
       const provider = exec.provider;
       // The model as the runner is handed it (an OpenCode session on a key names it OpenCode's way).
       const runnerModel = exec.runnerModel ?? exec.model;
-      const permissionMode = resolvePermissionMode(s.permissionMode, s.owner);
+      const permissionMode = resolvePermissionMode(s.permissionMode, preferencesHolderOf(s));
       const runtime = reclaimRuntimeIds({
         provider,
         sessionId: s.id,
@@ -5278,7 +5283,7 @@ export class RunnerApiController {
           fastModeAvailable(provider, runnerModel, s.assignedRunner?.modelCatalog as RunnerModelCatalog | null),
         // cf. the claim path: a reclaimed engine is spawned again, so it is asked again.
         promptSuggestions: claimPromptSuggestions({
-          owner: s.owner,
+          owner: preferencesHolderOf(s),
           provider,
           runSource: s.runSource,
           spawnDepth: s.spawnDepth,
@@ -5308,7 +5313,7 @@ export class RunnerApiController {
         s.cancelRequestedAt === null &&
         isHeld(s) &&
         workspace?.deletedAt === null &&
-        orchestrationEnabled(s.owner);
+        orchestrationEnabled(preferencesHolderOf(s));
       // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
       const status = legacySessionStatus(s);
       out.push({
@@ -6913,7 +6918,7 @@ export class RunnerApiController {
             // instruction text is delivered, and so is part of the context key — read here and in
             // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, owner: { select: { preferences: true } } },
+              select: { id: true, ...WORK_PREFERENCES },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -7027,6 +7032,7 @@ export class RunnerApiController {
               (await this.references.expand(sessionContext.ownerId, content, {
                 byOwner,
                 sessionId,
+                turnId: t.id,
                 runnerId: sessionContext.assignedRunnerId,
               })) ?? content;
           }
@@ -7178,11 +7184,13 @@ export class RunnerApiController {
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
-              modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              modelRoutingEnabled(
+                sessionContext.coordinatorForProject && preferencesHolderOf(sessionContext.coordinatorForProject),
+              ),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
-            const { id: projectId, owner } = sessionContext.coordinatorForProject;
-            const modelRouting = modelRoutingEnabled(owner);
+            const { id: projectId } = sessionContext.coordinatorForProject;
+            const modelRouting = modelRoutingEnabled(preferencesHolderOf(sessionContext.coordinatorForProject));
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
@@ -7366,7 +7374,7 @@ export class RunnerApiController {
   }
 
   /** The SubAgent run a card names, when it is one of this session's; 404 for any other id. */
-  private async subagentRunOfSession(sessionId: string, raw: string | undefined): Promise<string | null> {
+  private async subagentRunOfSession(sessionId: string, raw: string | undefined): Promise<{ id: string; toolUseId: string } | null> {
     const given = stripNul(raw ?? '').trim();
     if (given === '') return null;
     // The route's pipe has decoded a base62 id already; a caller that skips it (a spec) may hand either spelling.
@@ -7377,10 +7385,10 @@ export class RunnerApiController {
       runId = null;
     }
     const run = runId
-      ? await this.prisma.subagentRun.findFirst({ where: { id: runId, sessionId }, select: { id: true } })
+      ? await this.prisma.subagentRun.findFirst({ where: { id: runId, sessionId }, select: { id: true, toolUseId: true } })
       : null;
     if (!run) throw new NotFoundException('SubAgent run not found');
-    return run.id;
+    return run;
   }
 
   /**
@@ -7434,6 +7442,10 @@ export class RunnerApiController {
       : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
     const alreadyTrusted = trustCard !== null && !refused && !conditionRun
       && await agyHooksAlreadyTrusted(this.prisma, session.ownerId, trustCard);
+    // In a team one member answers a card, so one that would need several is not filed (card-deciders.ts).
+    const inTeam = !!session.requestedById && session.requestedById !== session.ownerId;
+    const asked = { sessionId, toolName: stripNul(dto.toolName), input: dto.input };
+    if (inTeam && !refused) await assertOneDecider(this.prisma, session.ownerId, asked);
     const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
     const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
     const context = projectCard
@@ -7481,8 +7493,11 @@ export class RunnerApiController {
       : existing || refused || conditionRun
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
-          // And any session's first few creates (`session-create-allowance.ts`).
-          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
+          // And any session's first few creates (`session-create-allowance.ts`), in a team only those that answer to
+          // the session's own person: how many go without a card is that person's choice, about their own work.
+          (inTeam && !(await answersToAsker(this.prisma, session.ownerId, asked))
+            ? null
+            : await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
     // Which turn is asking. Derived here rather than sent by the runner: the MCP server knows only
     // its session, and the server already knows which turn it leased to that session — the runner
     // has been polling inside it since the dequeue. It is what makes an abandoned call provable
@@ -7505,7 +7520,11 @@ export class RunnerApiController {
     // The third reader: a SubAgent's child engine, asking under its parent's session (docs/subagent-design.md
     // §5.3). It outlives the parent's turn and calls, so the card names its run, which has to be one of this
     // session's: anything else names nothing here.
-    const subagentRunId = await this.subagentRunOfSession(sessionId, dto.subagentRunId);
+    const subagentRun = await this.subagentRunOfSession(sessionId, dto.subagentRunId);
+    // Either may ask long after the turn that started it, in a team while another member's runs, and it is on the
+    // starting turn that a permission prompt is answered (docs/team-design.md §5.1). That turn is on the call's event.
+    const startedBy = subagentRun?.toolUseId ?? backgroundJobId;
+    const started = !inTeam || !startedBy ? null : await toolCallInSession(this.prisma, sessionId, startedBy);
     const approvalData = {
       sessionId,
       // Stripped for the same reason the event batch is (see strip-nul): a tool argument is
@@ -7526,9 +7545,9 @@ export class RunnerApiController {
       // card would fail on approval_session_id_tool_use_id_key, and the runner answers a card it
       // could not file with a refusal nobody gave.
       toolUseId: toolUseId || null,
-      turnId: openingTurn?.id ?? null,
+      turnId: started ? started.turnId : openingTurn?.id ?? null,
       backgroundJobId: backgroundJobId === '' ? null : backgroundJobId,
-      subagentRunId,
+      subagentRunId: subagentRun?.id ?? null,
       ...(allowedMessage
         ? { status: 'ALLOWED', decidedAt: new Date(), message: allowedMessage }
         : {}),
@@ -7608,8 +7627,13 @@ export class RunnerApiController {
       // Settings › Translation (3A, reply-translation.ts): the card goes out in the agent's words at once, and again in
       // the owner's language once it is translated.
       if (cardHasText(approval.input, approval.toolName)) {
-        const langs = await translationLanguages(this.prisma, session.ownerId).catch(() => null);
-        translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, langs, approval.toolName);
+        const target = await (inTeam
+          ? cardDeciders(this.prisma, session.ownerId, [approval]).then((deciders) => {
+            const by = deciders.get(approval.id);
+            return workTranslation(this.prisma, session.ownerId, { sessionId }, by === 'ADMINS' ? undefined : by?.personId ?? undefined);
+          })
+          : replyLanguages(this.prisma, session, sessionId, approval.turnId)).catch(() => null);
+        translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, target?.langs ?? null, approval.toolName, target?.inTeam);
       }
     }
     return { id: approval.id, status: approval.status as ApprovalStatus, supportsNewCoordinator: true };
@@ -7669,7 +7693,7 @@ export class RunnerApiController {
       const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
         ? sanitizeMachineWrite(input.machineAction, input, input.machineId)
         : sanitizeWorkspaceWrite(PublicIdPipe.forFields('runnerId').transform(input, { type: 'body' }));
-      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, runnerId: asker.runnerId }, toolName, input.agentId, write);
+      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, ...asker }, toolName, input.agentId, write);
       return writing as unknown as Prisma.InputJsonValue;
     }
     if (toolName !== RunnerApiController.taskCreateApprovalToolName) return input as Prisma.InputJsonValue;
@@ -8216,7 +8240,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, owner: { select: { preferences: true } } },
+            select: { id: true, ...WORK_PREFERENCES },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -8238,6 +8262,7 @@ export class RunnerApiController {
           // Which shared pool's key, or login pool's account, a failed turn may have ended on — see
           // `keyRetryAt` below.
           provider: true,
+          ...WORK_PEOPLE,
           providerBuiltin: true,
           engine: true,
           poolKeyId: true,
@@ -8292,6 +8317,7 @@ export class RunnerApiController {
           leaseGeneration: true,
           coordinatorContextKey: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
@@ -8304,7 +8330,7 @@ export class RunnerApiController {
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              modelRoutingEnabled(current.coordinatorForProject.owner),
+              modelRoutingEnabled(preferencesHolderOf(current.coordinatorForProject)),
             )
           : null;
       const acknowledgedCoordinatorContextKey =
@@ -8646,7 +8672,7 @@ export class RunnerApiController {
         } else {
           // Recorded, not written yet. This transaction gets one write of the Session row
           // (common/lock-order.ts, I3): a second one re-runs every Session foreign key and takes
-          // FOR KEY SHARE on `user`, `workspace`, `runner` and `task` while holding the Session
+          // FOR KEY SHARE on `user`, `account`, `workspace`, `runner` and `task` while holding the Session
           // FOR UPDATE — the reverse of the order a Task write takes them in. The CAS this used
           // to carry (`mergeStatus = 'merged'` at this exact `mergedSourceSha`, for this runner)
           // is the state just read under that lock and cannot move underneath it, so evaluating
@@ -10467,7 +10493,7 @@ export class RunnerApiController {
       // transaction held the Session FOR UPDATE, which is the exact reverse of the order a Task
       // write takes them in, and it is the third edge of the 2026-08-21 05:47:43 cycle. Written
       // once, this transaction's lock set is the Session row and its own child rows, and nothing
-      // else. `lock-order.pg.spec.ts` reads those four locks out of pg_locks to keep it that way.
+      // else. `lock-order.pg.spec.ts` reads those locks, and `account`'s, out of pg_locks to keep it that way.
       const sessionData: Prisma.SessionUpdateInput = {};
       const coordinatorContextBoundarySeq = durable.reduce((latest, event) => {
         if (event.type !== RunEventType.SYSTEM) return latest;
@@ -11262,9 +11288,10 @@ export class RunnerApiController {
     // Settings › Translation (reply-translation.ts): a reply or suggestion this batch stored whole is translated
     // for an owner with translation on, in the background. The owner's switch is read only for a batch that holds
     // something to translate — most hold none.
-    if (durable.some((e) => translatableText(e.type, e.payload) !== null)) {
-      const langs = await translationLanguages(this.prisma, eventOutcome.session.ownerId).catch(() => null);
-      translateStoredEvents(this.translationDeps(), sessionId, langs, durable);
+    const replies = durable.filter((e) => translatableText(e.type, e.payload) !== null);
+    for (const turnId of new Set(replies.map((e) => e.turnId))) {
+      const target = await replyLanguages(this.prisma, eventOutcome.session, sessionId, turnId).catch(() => null);
+      if (target) translateStoredEvents(this.translationDeps(), sessionId, target.langs, replies.filter((e) => e.turnId === turnId));
     }
     // Two of the three facts the spend fuse is read on (contract §6.1 F5): this batch committed a
     // turn nobody delivered, or a call that opened a session. Decided from the batch already in
@@ -12278,6 +12305,7 @@ export class RunnerApiController {
           mergeRecoveryAction: string | null;
           mergeRecovery: unknown;
           mergeRequestedBy: string | null;
+          mergeRequestedById: string | null;
           mergeOwnerTokenFor: string | null;
         }>
       >`
@@ -12291,6 +12319,7 @@ export class RunnerApiController {
                "merge_recovery_action" AS "mergeRecoveryAction",
                "merge_recovery" AS "mergeRecovery",
                "merge_requested_by" AS "mergeRequestedBy",
+               "merge_requested_by_id" AS "mergeRequestedById",
                "merge_owner_token_for" AS "mergeOwnerTokenFor"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
@@ -12402,6 +12431,7 @@ export class RunnerApiController {
             kind: 'MERGE', sessionId, taskId: current.taskId, projectId,
             mergeTarget: current.mergeTarget,
             requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT' ? current.mergeRequestedBy : null,
+            ...(current.mergeRequestedById ? { requestedById: current.mergeRequestedById } : {}),
           },
         });
       }
@@ -12498,6 +12528,7 @@ export class RunnerApiController {
           requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT'
             ? current.mergeRequestedBy
             : null,
+          requestedById: current.mergeRequestedById,
           // CP4: which verified point this landing is about, when there is one. Null for every
           // merge not under convergence management, which is almost all of them.
           // The checkpoint the SERVER authorised, for a landing it has just proved is that
@@ -13043,6 +13074,7 @@ export class RunnerApiController {
         poolSwitchNotice: true,
         poolCodexAccountId: true,
         poolKeyId: true,
+        ...WORK_PEOPLE,
         // A completed or trashed session is out of the auto-retry sweep: an arm written now could never fire.
         completedAt: true,
         archivedAt: true,
@@ -13204,8 +13236,7 @@ export class RunnerApiController {
     tx: UsageLimitTransaction,
     runnerId: string,
     engine: 'codex' | 'antigravity' | 'kimi' | 'cursor',
-    session: {
-      ownerId: string;
+    session: SpendingWork & {
       provider: string;
       model?: string | null;
       codexAccount: string | null;
@@ -13291,8 +13322,7 @@ export class RunnerApiController {
   private async quotaRetryAt(
     tx: QuotaRetryTransaction,
     runnerId: string,
-    session: {
-      ownerId: string;
+    session: SpendingWork & {
       provider: string;
       providerBuiltin?: boolean;
       model?: string | null;
@@ -13318,7 +13348,7 @@ export class RunnerApiController {
     );
     const pool = builtin
       ? null
-      : await this.queue.accountPoolResumesAt(session.ownerId, session.provider, now);
+      : await this.queue.accountPoolResumesAt(session.ownerId, session.provider, now, spenderOf(session));
     // The runner's report is about its own sign-ins: it says when a session on one of them can run
     // again, and nothing about a key, whose quota is the key's (docs/provider-engine-contract.md §4.5).
     const onRunnerLogin = builtin && isAccountEngine(session.provider);

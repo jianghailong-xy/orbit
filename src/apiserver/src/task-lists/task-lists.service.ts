@@ -7,6 +7,10 @@ import {
   TaskStatus as SharedTaskStatus,
   uuidToBase62,
 } from '@orbit/shared';
+import {
+  hiddenWork, seenWhere, seesAll, viewerFrom, viewerKey, visibleSql, visibleWhere, type WorkReader, type WorkViewer,
+} from '../auth/work-visibility';
+import { askerInSession } from '../auth/work-people';
 import { lockOwnerTaskGraph } from '../common/lock-order';
 import { heldFilter, releaseWasFailureFilter } from '../common/session-release';
 import { SingleFlight } from '../common/single-flight';
@@ -88,17 +92,33 @@ export class TaskListsService {
     return list;
   }
 
-  list(ownerId: string) {
+  list(reader: WorkReader) {
+    const viewer = viewerFrom(reader);
     // The shipped native refresh path asks for this index on every task event. Only concurrent
-    // reads for the same owner are shared, and settlement removes the promise immediately.
-    return this.listSingleFlight.run(ownerId, () => this.loadList(ownerId));
+    // reads for the same reader are shared, and settlement removes the promise immediately.
+    return this.listSingleFlight.run(viewerKey(viewer), () => this.loadList(viewer));
   }
 
-  private async loadList(ownerId: string) {
+  /** The two counts a list's row keeps, over the tasks this reader sees; null when that is all of them, and the row says. */
+  private async seenCounts(viewer: WorkViewer, listIds: string[]): Promise<Map<string, { taskCount: number; taskDoneCount: number }> | null> {
+    if (seesAll(viewer)) return null;
+    const groups = await this.prisma.task.groupBy({
+      by: ['listId', 'status'], where: { ...seenWhere(viewer, 'task'), listId: { in: listIds } }, _count: { _all: true },
+    });
+    const counts = new Map(listIds.map((id) => [id, { taskCount: 0, taskDoneCount: 0 }]));
+    for (const { listId, status, _count } of groups) {
+      const count = counts.get(listId!)!;
+      count.taskCount += _count._all;
+      if (status === 'DONE') count.taskDoneCount += _count._all;
+    }
+    return counts;
+  }
+
+  private async loadList(viewer: WorkViewer) {
     const lists = await this.prisma.taskList.findMany({
       // A hidden list — a wiki space's «Wiki maintenance» list (migration 0315) — is not in the index;
       // its tasks are reachable by id, and `GET task-lists/:id` still answers for it.
-      where: { ownerId, hidden: false },
+      where: { ownerId: viewer.ownerId, hidden: false },
       orderBy: { createdAt: 'desc' },
       // Explicit projection, and `instructions` is deliberately not in it. A list's standing
       // instructions run to kilobytes of prose — on this deployment four lists carry 13KB of the
@@ -143,12 +163,13 @@ export class TaskListsService {
     // its 执行中 state — IN_PROGRESS is just a label, not a live run. One grouped query keeps this
     // O(1) regardless of list count.
     const listIds = lists.map((l) => l.id);
-    const [grouped, outside] = await Promise.all([
+    const [grouped, outside, seen] = await Promise.all([
       this.prisma.$queryRaw<Array<{ listId: string; count: number }>>(Prisma.sql`
         SELECT t."list_id" AS "listId", count(*)::int AS "count"
           FROM "task" t
          WHERE t."list_id" = ANY(${listIds}::uuid[])
            AND ${Prisma.raw(taskCarriedSql('t'))}
+           AND ${visibleSql(viewer, 'task', 't')}
          GROUP BY t."list_id"`),
       // How many of each list's tasks are filed under no project. The Tasks page lists only those,
       // so a list whose every task is some project's belongs on that project's page instead. Read
@@ -156,9 +177,10 @@ export class TaskListsService {
       // hundred thousand a project's lists can hold.
       this.prisma.task.groupBy({
         by: ['listId'],
-        where: { listId: { in: listIds }, projectId: null },
+        where: { ...visibleWhere(viewer, 'task'), listId: { in: listIds }, projectId: null },
         _count: { _all: true },
       }),
+      this.seenCounts(viewer, listIds),
     ]);
     const running = new Map(grouped.map((g) => [g.listId, g.count]));
     const outsideProjects = new Map(outside.map((g) => [g.listId, g._count._all]));
@@ -166,7 +188,8 @@ export class TaskListsService {
     // task is DONE. Both numbers are maintained columns on the list row, so the
     // comparison is free and exact — the same expression as before, with the
     // DONE count read instead of recounted.
-    return lists.map(({ taskCount, taskDoneCount, ...l }) => {
+    return lists.map(({ taskCount: all, taskDoneCount: allDone, ...l }) => {
+      const { taskCount, taskDoneCount } = seen?.get(l.id) ?? { taskCount: all, taskDoneCount: allDone };
       const total = taskCount ?? 0;
       return {
         ...l,
@@ -190,24 +213,27 @@ export class TaskListsService {
    * macOS client's `TaskListDetail`, so omitting it unasked would not make that client fast — it
    * would make it fail to decode. Same trap `counts=none` had to step around on the task page.
    */
-  async getHeader(ownerId: string, id: string) {
-    const list = await this.prisma.taskList.findFirst({ where: { id, ownerId } });
+  async getHeader(reader: WorkReader, id: string) {
+    const viewer = viewerFrom(reader);
+    const list = await this.prisma.taskList.findFirst({ where: { id, ownerId: viewer.ownerId } });
     if (!list) throw new NotFoundException('task list not found');
-    return list;
+    return { ...list, ...(await this.seenCounts(viewer, [id]))?.get(id) };
   }
 
-  get(ownerId: string, id: string) {
+  get(reader: WorkReader, id: string) {
+    const viewer = viewerFrom(reader);
     // Old native clients reload the selected named list (including all embedded task rows) on each
-    // task event. Collapse only concurrent reads of that same owner/list; never retain the result.
-    return this.getSingleFlight.run(`${ownerId}:${id}`, () => this.loadGet(ownerId, id));
+    // task event. Collapse only concurrent reads of that same reader/list; never retain the result.
+    return this.getSingleFlight.run(`${viewerKey(viewer)}:${id}`, () => this.loadGet(viewer, id));
   }
 
-  private async loadGet(ownerId: string, id: string) {
+  private async loadGet(viewer: WorkViewer, id: string) {
+    const { ownerId } = viewer;
     const list = await this.prisma.taskList.findFirst({
       where: { id, ownerId },
       include: {
         // Mirror TasksService.listPage()'s row shape so the frontend can reuse the row.
-        tasks: { orderBy: { createdAt: 'desc' }, select: TASK_LIST_SELECT },
+        tasks: { where: visibleWhere(viewer, 'task'), orderBy: { createdAt: 'desc' }, select: TASK_LIST_SELECT },
       },
     });
     if (!list) throw new NotFoundException('task list not found');
@@ -251,6 +277,7 @@ export class TaskListsService {
     }
     return {
       ...list,
+      ...(await this.seenCounts(viewer, [id]))?.get(id),
       tasks: tasks.map((t) => {
         const dependencyState = computeDependencyState(prerequisites.get(t.id) ?? []);
         return {
@@ -428,6 +455,9 @@ export class TaskListsService {
         WHERE id = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
         FOR UPDATE`;
       if (locked.length === 0) throw new NotFoundException('task list not found');
+      // Who made this change: the author, or the person whose session an agent made it in.
+      const person = recordAs
+        && ((recordAs.author?.type === CreatorType.USER ? recordAs.author.id : await askerInSession(tx, recordAs.authorSessionId)) ?? ownerId);
       if (recordAs) {
         // A list edited for the first time has no history, so its pre-change state is recorded
         // as v1 before the new one lands. That is what makes "restore" reach back past the
@@ -453,7 +483,7 @@ export class TaskListsService {
               ...before,
               note: 'Recorded automatically as the state before the first tracked change',
               authorType: CreatorType.USER,
-              authorId: ownerId,
+              authorId: person!,
             },
           });
         }
@@ -538,7 +568,7 @@ export class TaskListsService {
             verifyOnDone: list.verifyOnDone,
             note: recordAs.note ?? null,
             authorType: recordAs.author?.type ?? CreatorType.USER,
-            authorId: recordAs.author?.id ?? ownerId,
+            authorId: recordAs.author?.id ?? person!,
             authorSessionId: recordAs.authorSessionId ?? null,
           },
         });
@@ -556,7 +586,10 @@ export class TaskListsService {
    * the list, not its contents — and at this size the contents do not fit in a context window
    * anyway (the deployment's task descriptions total ~11 MB).
    */
-  async summary(ownerId: string, id: string) {
+  async summary(reader: WorkReader, id: string) {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    const inIt = { ...visibleWhere(viewer, 'task'), listId: id };
     const list = await this.prisma.taskList.findFirst({
       where: { id, ownerId },
       select: {
@@ -576,16 +609,16 @@ export class TaskListsService {
     const [byStatus, live, lastRunAt, latestRevision, failures, conditions] = await Promise.all([
       this.prisma.task.groupBy({
         by: ['status'],
-        where: { listId: id },
+        where: inIt,
         _count: { _all: true },
       }),
       countTaskWorkCarriers(
         this.prisma,
         Prisma.sql`carrier."task_id" IN (
-          SELECT list_task."id" FROM "task" list_task WHERE list_task."list_id" = ${id}::uuid)`,
+          SELECT list_task."id" FROM "task" list_task WHERE list_task."list_id" = ${id}::uuid AND ${visibleSql(viewer, 'task', 'list_task')})`,
       ),
       this.prisma.session.aggregate({
-        where: { task: { listId: id } },
+        where: { task: inIt },
         _max: { createdAt: true },
       }),
       this.prisma.taskListRevision.aggregate({
@@ -595,7 +628,7 @@ export class TaskListsService {
       // Error text only — the classifier reads nothing else, and a list can have thousands of
       // failed runs whose bodies are of no use here.
       this.prisma.session.findMany({
-        where: { task: { listId: id }, ...releaseWasFailureFilter() },
+        where: { task: inIt, ...releaseWasFailureFilter() },
         select: { error: true },
       }),
       // Bounded by kinds, not by occurrences: one row per condition, bumped in place.
@@ -655,6 +688,8 @@ export class TaskListsService {
     ownerId: string,
     id: string,
     workspaceId?: string,
+    /** The member who opens it. */
+    actorId = ownerId,
   ): Promise<{ sessionId: string; created: boolean }> {
     const list = await this.prisma.taskList.findFirst({
       where: { id, ownerId },
@@ -668,8 +703,10 @@ export class TaskListsService {
     });
     if (!list) throw new NotFoundException('task list not found');
     // Trashed, not merely ended. Reviving a session out of Trash behind the user's back would
-    // undo a deletion they performed deliberately.
-    if (list.ownerSession && !list.ownerSession.deletedAt) {
+    // undo a deletion they performed deliberately. One made private to another member is gone for whoever does not see
+    // it: the list gets one they can both read.
+    if (list.ownerSession && !list.ownerSession.deletedAt
+      && (await hiddenWork(this.prisma, { ownerId, people: [actorId] }, [list.ownerSession.id])).size === 0) {
       return { sessionId: list.ownerSession.id, created: false };
     }
     // The foreman's workspace is the sensible default: it is already the one this list's
@@ -691,7 +728,11 @@ export class TaskListsService {
         prompt: this.buildConsoleOpening(list.title, list.id),
       },
       // The opening is the platform's own words, not the owner's (0493, design §3.5).
-      { source: 'user', promptByOrbit: true, openedBy: 'TASK_LIST_CONSOLE' },
+      {
+        source: 'user', promptByOrbit: true, openedBy: 'TASK_LIST_CONSOLE', requestedById: actorId,
+        // A list is the account's, and it has this one conversation: every member of a team who opens the list lands in it.
+        ...(actorId !== ownerId ? { visibility: 'TEAM' as const } : {}),
+      },
     );
     // Written after the session exists, so a failed create leaves no dangling pointer — and as a
     // compare-and-swap against the pointer this call read, not an unconditional write. Two people

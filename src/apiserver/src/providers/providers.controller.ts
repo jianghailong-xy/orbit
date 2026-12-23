@@ -19,6 +19,9 @@ import { subagentTierView } from '../runner-api/subagent-route';
 import { CodexLoginService } from './codex-login.service';
 import { DeepSeekBalanceService } from './deepseek-balance.service';
 import { ProvidersService } from './providers.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * Model providers for signed-in users. GET / is the de-sensitized picker catalog (shared +
@@ -27,6 +30,7 @@ import { ProvidersService } from './providers.service';
  * admin-only AdminProvidersController.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('providers')
 export class ProvidersController {
   constructor(
@@ -38,22 +42,27 @@ export class ProvidersController {
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser) {
-    return this.providers.listPublic(user.userId);
+    return this.providers.listPublic(user.ownerId);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('mine')
+  @Reads('ownerId')
   listMine(@CurrentUser() user: AuthUser) {
-    return this.providers.listMine(user.userId);
+    return this.providers.listMine(user.ownerId);
   }
 
   // The stored key of one of the caller's own providers, in the clear — what the edit form fills
-  // its key field from. Owner-scoped: there is no route here that reveals a shared provider's key.
+  // its key field from. Owner-scoped: there is no route here that reveals a shared provider's key, and
+  // nobody reads a team's back (docs/team-design.md §6.2).
   @PatForbidden('SECRET_REVEAL')
   @Get('mine/:id/key')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
   revealMineKey(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.revealKey(user.userId, id);
+    return this.providers.revealKey(user.ownerId, id, user.actorId);
   }
 
   // The DeepSeek account balance behind one of the caller's own DeepSeek keys. This server asks
@@ -61,12 +70,13 @@ export class ProvidersController {
   // read, and `?refresh=1` asks again (at most once per 10 s for a key).
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('mine/:id/balance')
+  @Reads('ownerId')
   balanceMine(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('refresh') refresh?: string,
   ) {
-    return this.balances.balance(user.userId, id, refresh === '1');
+    return this.balances.balance(user.ownerId, id, refresh === '1');
   }
 
   // What uses one of the caller's own keys, per engine: its open sessions and the task pins naming it
@@ -75,8 +85,9 @@ export class ProvidersController {
   // row, or another user's, reads as not-found.
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('mine/:id/usage')
+  @Reads('ownerId')
   usageMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.usage(user.userId, id);
+    return this.providers.usage(user.ownerId, id);
   }
 
   // The vendor presets' current model lists, for the connect form. Public catalogue data (no key,
@@ -84,6 +95,7 @@ export class ProvidersController {
   // this one carries the latest models.dev refresh.
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('presets')
+  @ReadsNeither()
   presets() {
     return this.providers.presetModels();
   }
@@ -92,63 +104,72 @@ export class ProvidersController {
   // key is checked by one of the caller's runners instead (ProvidersService.checkCursorKey).
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('test')
+  @Reads('ownerId')
   test(@CurrentUser() user: AuthUser, @Body() dto: TestModelProviderDto) {
-    return this.providers.testConnection(dto, user.userId);
+    return this.providers.testConnection(dto, user.ownerId);
   }
 
   // Test one of the caller's own saved keys with the key it holds, turned off or not (Test and enable;
   // docs/mocks/provider-connect-fix-with-agent). Owner-scoped like every write; changes nothing.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('mine/:id/test')
+  @Reads('ownerId')
   testMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: TestStoredProviderDto) {
-    return this.providers.testStored(user.userId, id, dto?.model);
+    return this.providers.testStored(user.ownerId, id, dto?.model);
   }
 
   // Check one of the caller's own Cursor keys again on a runner of theirs, and keep what Cursor answered
   // on the key. Owner-scoped: a shared row, or another user's, reads as not-found.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('mine/:id/key-check')
+  @Reads('ownerId')
   recheckMineKey(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.recheckCursorKey(user.userId, id);
+    return this.providers.recheckCursorKey(user.ownerId, id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('mine')
+  @Reads('ownerId')
   createMine(@CurrentUser() user: AuthUser, @Body() dto: CreateModelProviderDto) {
-    return this.providers.create(user.userId, dto);
+    return this.providers.create(user.ownerId, dto);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch('mine/:id')
+  @Reads('ownerId')
   updateMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateModelProviderDto) {
-    return this.providers.update(user.userId, id, dto);
+    return this.providers.update(user.ownerId, id, dto);
   }
 
   // The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7).
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('subagent-tiers')
+  @Reads('actorId', 'ownerId')
   subagentTiers(@CurrentUser() user: AuthUser) {
-    return subagentTierView(this.prisma, user.userId, new Date(), (sightings) => void learnModelIdentities(this.prisma, sightings));
+    return subagentTierView(this.prisma, viewerOf(user), new Date(), (sightings) => void learnModelIdentities(this.prisma, sightings));
   }
 
   // The owner's tier for a model the catalogue gives none. Human-only: the runner's provider doors take no tier.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch('mine/:id/model-tier')
+  @Reads('ownerId')
   setModelTier(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateProviderModelTierDto) {
-    return this.providers.setModelTier(user.userId, id, dto.model, dto.tier ?? null);
+    return this.providers.setModelTier(user.ownerId, id, dto.model, dto.tier ?? null);
   }
 
   // The owner's tier for a model of a built-in engine's catalogue (Claude Code, Cursor, …), set or cleared (null).
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch('builtin/:engine/model-tier')
+  @Reads('ownerId')
   setBuiltinModelTier(@CurrentUser() user: AuthUser, @Param('engine') engine: string, @Body() dto: UpdateProviderModelTierDto) {
-    return this.providers.setBuiltinModelTier(user.userId, engine, dto.model, dto.tier ?? null);
+    return this.providers.setBuiltinModelTier(user.ownerId, engine, dto.model, dto.tier ?? null);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('mine/:id')
+  @Reads('ownerId')
   removeMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.remove(user.userId, id);
+    return this.providers.remove(user.ownerId, id);
   }
 
   // Account pools: several of the caller's own subscription providers dispatched under one slug.
@@ -156,51 +177,57 @@ export class ProvidersController {
   // reason, not accepted.
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('pools')
+  @Reads('ownerId')
   listPools(@CurrentUser() user: AuthUser) {
-    return this.providers.listPools(user.userId);
+    return this.providers.listPools(user.ownerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools')
+  @Reads('ownerId', 'actorId')
   createPool(@CurrentUser() user: AuthUser, @Body() dto: CreateProviderPoolDto) {
-    return this.providers.createPool(user.userId, dto);
+    return this.providers.createPool(user.ownerId, dto, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id')
+  @Reads('ownerId')
   removePool(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.removePool(user.userId, id);
+    return this.providers.removePool(user.ownerId, id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/members')
+  @Reads('ownerId')
   addPoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: AddProviderPoolMemberDto,
   ) {
-    return this.providers.addPoolMember(user.userId, id, dto.providerId);
+    return this.providers.addPoolMember(user.ownerId, id, dto.providerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/members/:memberId/pause')
+  @Reads('ownerId')
   pausePoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('memberId', PublicIdPipe.allowingPrefixed('login:')) memberId: string,
     @Body() dto: PauseAccountDto,
   ) {
-    return this.providers.pausePoolMember(user.userId, id, memberId, dto.durationMinutes);
+    return this.providers.pausePoolMember(user.ownerId, id, memberId, dto.durationMinutes);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/members/:providerId')
+  @Reads('ownerId')
   removePoolMember(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('providerId', PublicIdPipe) providerId: string,
   ) {
-    return this.providers.removePoolMember(user.userId, id, providerId);
+    return this.providers.removePoolMember(user.ownerId, id, providerId);
   }
 
   // One of the caller's pools, as its page reads it: the members it holds and — for a Codex pool of
@@ -208,8 +235,9 @@ export class ProvidersController {
   // owner's pool answers 404, as it does on every route here.
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('pools/:id')
+  @Reads('ownerId')
   getPool(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.providers.getPool(user.userId, id);
+    return this.providers.getPool(user.ownerId, id);
   }
 
   // The ChatGPT login of one of the caller's own Codex pools: the OFFICIAL codex CLI's device flow, run
@@ -218,24 +246,28 @@ export class ProvidersController {
   // credential, encrypted, and answers with the account; DELETE gives the attempt up. Nothing any of them
   // returns carries a token: an account is named by its email and `…AB12`.
   //
-  // Only the owner of the pool reaches any of this — another user's pool is not found, and an account
-  // can be signed in, polled, cancelled or signed out by nobody else.
+  // Only the people of the pool reach any of this, a team's acting in the team: any other pool is not found.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools/:id/codex-login')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
   startCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.start(user.userId, id);
+    return this.codexLogin.start(user.actorId, id, user.ownerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Get('pools/:id/codex-login')
+  @Reads('actorId', 'ownerId')
   pollCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.poll(user.userId, id);
+    return this.codexLogin.poll(user.actorId, id, user.ownerId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
   cancelCodexLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.codexLogin.cancel(user.userId, id);
+    return this.codexLogin.cancel(user.actorId, id, user.ownerId);
   }
 
   // One account out of the pool, named by its fingerprint (`?fingerprint=…AB12`, as every response names
@@ -244,11 +276,13 @@ export class ProvidersController {
   // account back.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete('pools/:id/codex-login/account')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
   signOutCodexLogin(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('fingerprint') fingerprint?: string,
   ) {
-    return this.codexLogin.signOut(user.userId, id, fingerprint);
+    return this.codexLogin.signOut(user.actorId, id, fingerprint, user.ownerId);
   }
 }

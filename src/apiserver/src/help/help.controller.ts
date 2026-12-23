@@ -23,6 +23,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { HelpLibrary } from './help-library';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The help doors are open to everyone (board 03: an article reads signed out, so the sign-in page's "Can't sign
@@ -56,7 +57,7 @@ export class HelpController {
 
   /** Whether the reader is an administrator, read per request as AdminRoleGuard does. Signed out is not. */
   private async admin(req: { user?: AuthUser }): Promise<boolean> {
-    const userId = req.user?.userId;
+    const userId = req.user?.actorId;
     if (!userId) return false;
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     return user?.role === 'ADMIN';
@@ -70,11 +71,13 @@ export class HelpController {
   }
 
   @Get()
+  @Reads('actorId')
   async index(@Req() req: { user?: AuthUser }, @Query('lang') lang: unknown): Promise<HelpIndex> {
     return this.library.index(await this.admin(req), this.language(lang));
   }
 
   @Get('articles/:slug')
+  @Reads('actorId')
   async article(
     @Req() req: { user?: AuthUser },
     @Param('slug') slug: string,
@@ -86,6 +89,7 @@ export class HelpController {
   }
 
   @Get('search')
+  @Reads('actorId')
   async search(
     @Req() req: { user?: AuthUser },
     @Query('q') q: unknown,

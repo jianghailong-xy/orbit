@@ -121,6 +121,7 @@ struct RunnersListView: View {
     var rowNavigation: SessionRowNavigation = .selection
     /// Which of the page's halves it shows.
     var part: Part = .all
+    @Environment(\.teamReadOnly) private var readOnly
     @State private var addingRunner = false
     @State private var pendingRemoval: Runner?
 
@@ -151,6 +152,7 @@ struct RunnersListView: View {
                     if !attention.isEmpty {
                         MachinesAndModelsNeedsYouSection(
                             items: attention, opensPools: opensPools, open: openAttention)
+                            .disabled(readOnly)
                     }
                 }
                 if part != .providers {
@@ -179,14 +181,17 @@ struct RunnersListView: View {
                     } footer: {
                         Text(MachinesAndModels.machinesDetail)
                     }
-                    RunnerAddSection { addingRunner = true }
+                    if model.accounts.manages { RunnerAddSection { addingRunner = true } }
                 }
                 MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
                                            open: opensPools ? push : nil)
+                    .disabled(readOnly)
                 MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                           cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                           open: opensPools ? push : nil, health: AccountHealthRows(runners))
+                    .disabled(readOnly)
                 modelRoutingSection
+                    .disabled(readOnly)
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
             .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
@@ -759,7 +764,7 @@ struct RunnerDetailContent: View {
                                                     managed: managed != nil)
             // The managed runner's heartbeat "offline" card is not repeated beside its shared state.
             .filter { !(managed != nil && $0.kind == .offline) }
-        Form {
+        TeamForm {
             head(now: now)
             if let managedDisplay, managedDisplay.kind != .available {
                 Section {
@@ -1292,7 +1297,7 @@ struct RunnerDetailContent: View {
             }
             // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet,
             // Start a session above is the way to its first.
-            if !workspaces.isEmpty {
+            if !workspaces.isEmpty, model.accounts.manages {
                 Button { newWorkspace() } label: {
                     Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus.circle")
                         .foregroundStyle(Color.accentColor)
@@ -1305,7 +1310,7 @@ struct RunnerDetailContent: View {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_WORKSPACES,
                                 trailing: workspaces.isEmpty ? nil : "\(workspaces.count)")
         } footer: {
-            if !workspaces.isEmpty {
+            if !workspaces.isEmpty, model.accounts.manages {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
         }

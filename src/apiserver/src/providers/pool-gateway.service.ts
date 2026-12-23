@@ -320,8 +320,8 @@ export class PoolGatewayService {
    * A person's token's (pool, person, session) and what the session runs on, when the token may still be
    * used; ACCOUNT_DISABLED when it may but for its person's account, which an administrator disabled
    * (docs/google-sign-in-design.md §5.5); null for every other way it may not. The pool is a Codex pool the
-   * person is one of the people of — the token's own key says so — whether a shared one or one of somebody's
-   * own (migration 0358).
+   * person is one of the people of — the token's own key says so — whether a shared one, one of somebody's
+   * own (migration 0358) or a team's (2401).
    */
   async caller(token: string | undefined): Promise<GatewayCaller | typeof ACCOUNT_DISABLED | null> {
     if (!token || !token.startsWith('orbit-gw-')) return null;
@@ -333,11 +333,16 @@ export class PoolGatewayService {
         sessionId: true,
         expiresAt: true,
         revokedAt: true,
-        person: { select: { pool: { select: { slug: true, label: true, engine: true, ownerId: true } } } },
+        person: {
+          select: {
+            user: { select: { disabledAt: true } },
+            pool: { select: { slug: true, label: true, engine: true, ownerId: true, owner: { select: { kind: true } } } },
+          },
+        },
         session: {
           select: {
             finishedAt: true, ownerId: true, provider: true, poolKeyId: true, poolCodexAccountId: true,
-            completedAt: true, deletedAt: true, owner: { select: { disabledAt: true } },
+            completedAt: true, deletedAt: true,
           },
         },
       },
@@ -349,15 +354,16 @@ export class PoolGatewayService {
     const current =
       pool.engine === AgentProvider.CODEX &&
       !session.deletedAt &&
-      session.ownerId === row.userId &&
+      // A team's pool runs that team's sessions, whichever member the token names; any other, its person's own.
+      session.ownerId === (pool.owner.kind === 'TEAM' ? pool.ownerId : row.userId) &&
       // A session moved onto another provider since: its old tokens name a pool it no longer runs on.
       session.provider === pool.slug;
     if (!current) return null;
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
-    // The session's owner is the token's person (above). Asked last, as the runner credential asks it:
-    // the token itself is good, and works again once the account is enabled.
-    if (session.owner.disabledAt) return ACCOUNT_DISABLED;
+    // Asked last, as the runner credential asks it: the token itself is good, and works again once its
+    // person's account is enabled.
+    if (row.person.user.disabledAt) return ACCOUNT_DISABLED;
     return {
       poolId: row.poolId,
       poolLabel: pool.label,

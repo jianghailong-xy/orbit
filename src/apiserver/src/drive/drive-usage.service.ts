@@ -196,7 +196,7 @@ export class DriveUsageStore {
    */
   async recompute(ownerId: string): Promise<StoredDriveUsage> {
     await this.prisma.$executeRaw`
-      INSERT INTO "drive_usage" ("owner_id") SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid ON CONFLICT DO NOTHING`;
+      INSERT INTO "drive_usage" ("owner_id") SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid ON CONFLICT DO NOTHING`;
     const [before] = await this.prisma.$queryRaw<Array<{ computed_at: Date | null }>>`
       SELECT "computed_at" FROM "drive_usage" WHERE "owner_id" = ${ownerId}::uuid`;
     const { drive, trash, other } = await this.compute(ownerId);

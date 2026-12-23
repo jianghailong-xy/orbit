@@ -89,7 +89,7 @@ function historyFixture(
 ) {
   const now = new Date();
   const session = {
-    id: sessionId, ownerId, provider: 'deepseek', providerBuiltin: false,
+    id: sessionId, ownerId, owner: { user: { preferences: {} } }, provider: 'deepseek', providerBuiltin: false,
     model: 'deepseek-flash', permissionMode: 'default', usesRuntimeDefaultModel: true,
     runtimeSessionId: historicalId, numTurns: 3, startedAt: now,
     status: RunStatus.FAILED, assignedRunnerId: 'runner-1',

@@ -26,6 +26,8 @@ import io.orbitd.android.core.cards.SettingPlace
 import io.orbitd.android.core.cards.SettingsChangeCopy
 import io.orbitd.android.core.cards.SettingsChangeEntry
 import io.orbitd.android.core.cards.SettingsFromConversation
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,6 +50,7 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     fun decline(why: String) {
         busy = true; failure = null
@@ -70,11 +73,12 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
         Text(SettingsChangeCopy.foot, Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelMedium, color = secondary)
         failure?.let { Text("${OwnerRequests.notRecorded}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
                 placeholder = { Text(SettingsChangeCopy.declinePlaceholder) }, minLines = 2, maxLines = 6)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) {
+                Button(onClick = { decline(reason.trim()) }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy && answersHere) {
                     Text(SettingsChangeCopy.decline)
                 }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(SettingsChangeCopy.keep) }
@@ -89,8 +93,8 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
                     else failure = OwnerRequestStore.message(error)
                     busy = false
                 }
-            }, Modifier.testTag("$tag:primary"), enabled = !busy) { Text(SettingsChangeCopy.save, fontWeight = FontWeight.Bold) }
-            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy) { Text(SettingsChangeCopy.chat) }
+            }, Modifier.testTag("$tag:primary"), enabled = !busy && answersHere) { Text(SettingsChangeCopy.save, fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = { declining = true }, Modifier.testTag("$tag:chat"), enabled = !busy && answersHere) { Text(SettingsChangeCopy.chat) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }

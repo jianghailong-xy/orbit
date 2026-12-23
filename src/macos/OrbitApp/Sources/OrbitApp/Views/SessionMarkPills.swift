@@ -94,6 +94,9 @@ struct SessionAccessIconsView: View {
     static let guestsTip = "People you invited can reply"
 
     var body: some View {
+        // In a team: only its own people see it, or somebody else is in charge of what everybody sees.
+        if session.standing?.visibility == .onlyMe { icon("lock.fill", "Only you") }
+        else if AccountReader.isAnother(session.standing) { TeamRowMark(standing: session.standing, size: 16) }
         if session.shared == true { icon("globe", Self.sharedTip) }
         if session.hasGuests == true { icon("person.2", Self.guestsTip) }
     }

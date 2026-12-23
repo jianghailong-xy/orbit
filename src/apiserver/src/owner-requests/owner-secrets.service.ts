@@ -12,8 +12,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { visibleUnderSql } from '../auth/work-places';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { RealtimeService } from '../realtime/realtime.service';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
+import { translationInto } from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import {
@@ -274,7 +277,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * `keys`, one entry per key it asks for, and makes one grant per key in the same transaction: all of them or, on any
    * refusal, none.
    */
-  async submit(ownerId: string, requestId: string, given: SecretSubmission): Promise<void> {
+  async submit(ownerId: string, requestId: string, given: SecretSubmission, actorId = ownerId): Promise<void> {
     if (!ownerSecretStoreAvailable()) {
       throw new ConflictException({ code: SECRET_STORE_UNAVAILABLE, message: 'this Orbit server cannot keep a secret' });
     }
@@ -382,6 +385,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
             state: 'PENDING_DELIVERY',
             expiresAt,
             savedSecretId: savedSecretId ?? null,
+            enteredById: actorId,
             runnerName: runner?.name ?? null,
           },
           select: { id: true },
@@ -724,8 +728,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     message: string | undefined,
   ): Promise<{ state: string }> {
     const result = await withTransactionRetry(this.prisma, async (tx) => {
-      const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string }>>`
-        SELECT g."request_id"::text AS request_id, g."state" FROM "owner_request_secret" g
+      const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string; entered_by_id: string | null }>>`
+        SELECT g."request_id"::text AS request_id, g."state", g."entered_by_id" FROM "owner_request_secret" g
          WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid AND g."owner_id" = ${runner.ownerId}::uuid`;
       if (!grant || grant.state === 'REMOVING' || grant.state === 'REMOVED') return null;
       if (grant.state === 'ACTIVE' && outcome === 'DELIVERED') return { state: 'ACTIVE', resolved: false };
@@ -780,7 +784,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       });
       const done = await tx.ownerRequest.updateMany({
         where: { id: grant.request_id, state: 'PENDING' },
-        data: { state: 'DONE', resolvedAt: now, resolvedByUserId: runner.ownerId },
+        data: { state: 'DONE', resolvedAt: now, resolvedByUserId: grant.entered_by_id ?? runner.ownerId },
       });
       if (done.count === 1) await enqueueResolutions(tx, [grant.request_id]);
       // The keys that waited are acknowledged again on the runner's next full reconcile: bring it forward.
@@ -916,7 +920,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
    * derived from it. A grant still PENDING_DELIVERY or ACTIVE whose scope `LIVE` says has ended is read with the
    * `END_REASON` the sweep will give it; a live one waiting for delivery says why (`deliveryHint`).
    */
-  async listGrants(ownerId: string, withRemoved: boolean): Promise<{ grants: OwnerSecretGrantRow[] }> {
+  async listGrants(reader: WorkReader, withRemoved: boolean): Promise<{ grants: OwnerSecretGrantRow[] }> {
+    const { ownerId } = viewerFrom(reader);
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; request_id: string; title: string; translation: unknown; exposure: string; name: string | null;
       file_path: string | null; runner_id: string | null; runner_name: string | null; runner_status: string | null;
@@ -944,10 +949,11 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
         LEFT JOIN "session" s ON s."id" = g."session_id" AND s."owner_id" = g."owner_id"
         LEFT JOIN "task" t ON t."id" = g."task_id" AND t."owner_id" = g."owner_id"
        WHERE g."owner_id" = ${ownerId}::uuid
+         AND ${visibleUnderSql(reader, 'owner_request_secret', 'g')}
          AND (g."state" IN ('PENDING_DELIVERY', 'ACTIVE', 'REMOVING')
               OR (${withRemoved} AND g."state" = 'REMOVED' AND g."removed_at" > now() - interval '30 days'))
        ORDER BY g."created_at" DESC, g."id" DESC`;
-    const langs = rows.some((row) => row.translation) ? await translationLanguages(this.prisma, ownerId) : null;
+    const langs = rows.some((row) => row.translation) ? await translationLanguages(this.prisma, readerOf(viewerFrom(reader))) : null;
     const now = Date.now();
     return {
       grants: rows.map((row) => {
@@ -1044,7 +1050,7 @@ export function deliveryHintOf(
  * language and not failed; the title as filed otherwise.
  */
 export function ownerFacingTitle(title: string, translation: unknown, langs: TranslationLanguages | null): string {
-  const t = translation as { lang?: unknown; failed?: unknown; title?: unknown } | null | undefined;
+  const t = translationInto(translation, langs?.owner) as { lang?: unknown; failed?: unknown; title?: unknown } | null | undefined;
   if (!langs || !t || t.failed || t.lang !== langs.owner) return title;
   return typeof t.title === 'string' && t.title.trim() !== '' ? t.title : title;
 }

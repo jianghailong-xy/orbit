@@ -5,6 +5,7 @@ import { UpdateGoogleSignInDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
 import { SignInProvidersService } from './sign-in-providers.service';
+import { Reads, ReadsNeither } from './owner-actor-reads.decorator';
 
 /**
  * The admin area's Sign-in settings (docs/google-sign-in-design.md §7.1): the Google OAuth client
@@ -19,13 +20,15 @@ export class AdminSignInController {
   constructor(private readonly signIn: SignInProvidersService) {}
 
   @Get('google')
+  @ReadsNeither()
   google() {
     return this.signIn.googleSettings();
   }
 
   /** Saves the whole setting. A body without `clientSecret` keeps the saved one. */
   @Put('google')
+  @Reads('actorId')
   updateGoogle(@CurrentUser() admin: AuthUser, @Body() dto: UpdateGoogleSignInDto) {
-    return this.signIn.updateGoogle(admin.userId, dto);
+    return this.signIn.updateGoogle(admin.actorId, dto);
   }
 }

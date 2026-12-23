@@ -131,7 +131,7 @@ test('reclaim enables orchestration only when every live guard matches', async (
     workspaceId: `workspace-${id}`,
     taskId: null,
     // The owner's Session orchestration switch: absent means on, only turning it off is written.
-    owner: { preferences: orchestrationOn ? {} : { enableOrchestration: false } },
+    owner: { user: { preferences: orchestrationOn ? {} : { enableOrchestration: false } } },
     workspace: {
       provider: 'codex',
       model: null,

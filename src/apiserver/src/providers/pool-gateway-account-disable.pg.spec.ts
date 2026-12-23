@@ -279,7 +279,7 @@ suite("a disabled account's pool gateway tokens, end to end on real PostgreSQL",
 
   const root = await person(db, 'Root');
   await db.user.update({ where: { id: root.id }, data: { role: 'ADMIN' } });
-  const administrator: AuthUser = { userId: root.id, email: root.email };
+  const administrator: AuthUser = { ownerId: root.id, actorId: root.id, email: root.email };
   /** An administrator disabling `who`'s account, or enabling it again, as PATCH /admin/users/:id/disabled does. */
   async function setDisabled(who: Person, disabled: boolean): Promise<void> {
     const user = await admin.setDisabled(administrator, who.id, { disabled });

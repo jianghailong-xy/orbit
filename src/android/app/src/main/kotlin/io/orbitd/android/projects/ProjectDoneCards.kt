@@ -1,5 +1,6 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,10 @@ import io.orbitd.android.cards.CardPreviewView
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.translation.AnswerNotTranslated
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.taskprojects.canWrite
@@ -95,6 +100,7 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
     var sending by remember { mutableStateOf(false) }
     var criteriaOpen by remember { mutableStateOf((counts?.number("criteria") ?: 0) <= DONE_WHEN_OPEN_UP_TO) }
     val scope = rememberCoroutineScope()
+    val answersHere = LocalCardAnswerer.current == null
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val recordLabel = ProjectDone.recordLabel(counts, asked != null, doneCheck)
@@ -148,7 +154,7 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
                     sending = true
                     scope.launch { try { onAskCoordinatorToLand() } finally { sending = false } }
                 }
-            }) else null, landBusy = sending || recording)
+            }) else null, landBusy = sending || recording || !answersHere)
         else if (asked != null) Text(ProjectDone.recordingExplanation, style = MaterialTheme.typography.bodyMedium)
         error?.let { Text(it, Modifier.testTag("$tag-error"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
         if (notYetOpen && onNotYet != null) {
@@ -159,6 +165,7 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
         }
     }
     val answers: @Composable ColumnScope.() -> Unit = {
+        AnswersToStrip()
         if (notYetOpen && onNotYet != null) {
             fun send(asWritten: Boolean) {
                 val text = ProjectDone.declineNote(note) ?: if (noteRequired) return else ""
@@ -183,16 +190,16 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
             }
             if (escalated && isOverride && canNotYet) {
                 Button(onClick = { notYetOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-not-yet"),
-                    enabled = enabled && !recording && !sending) { Text(ProjectDone.notYet) }
+                    enabled = enabled && answersHere && !recording && !sending) { Text(ProjectDone.notYet) }
                 OutlinedButton(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
-                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+                    enabled = enabled && answersHere && sealRead && !recording) { Text(recordLabel) }
             } else {
                 if (isOverride) OutlinedButton(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
-                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+                    enabled = enabled && answersHere && sealRead && !recording) { Text(recordLabel) }
                 else Button(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
-                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+                    enabled = enabled && answersHere && sealRead && !recording) { Text(recordLabel) }
                 if (canNotYet) OutlinedButton(onClick = { notYetOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-not-yet"),
-                    enabled = !recording && !sending) { Text(ProjectDone.notYet) }
+                    enabled = answersHere && !recording && !sending) { Text(ProjectDone.notYet) }
                 else if (manualMode && onCancel != null) OutlinedButton(onClick = onCancel, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-cancel"),
                     enabled = !recording && !sending) { Text(ProjectDone.cancel) }
             }
@@ -405,7 +412,9 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
     // whole where it arrived: it is the answer left in the conversation.
     // The preview names the project in the owner's language; the card it opens offers Show original.
     val title = (OwnerCardTranslation.project(doc, LocalTranslation.current.cardLanguage) ?: doc).text("title").orEmpty()
-    if (asking) CardPreviewView(tag, CardPreview(ProjectDone.heading,
+    // A receipt answers to nobody: only the question waits for whoever is in charge.
+    val work = WorkRef.of(detail)
+    AnsweredBy(whoeverIsInCharge(work?.standing).takeIf { asking }, work) { if (asking) CardPreviewView(tag, CardPreview(ProjectDone.heading,
         "$title · ${ProjectDone.cardTally(ProjectDone.counts(doc), ProjectDone.mainBranch(doc),
             DoneFollowUps.waitingConfirmation(doc))}", PreviewTone.BLUE), icon = R.drawable.ic_check_circle) { review(true) }
     else Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
@@ -427,7 +436,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
             HorizontalDivider()
             card(inReview = true)
         }
-    }
+    } }
     actions?.let { CriteriaDialogs(it) }
 }
 

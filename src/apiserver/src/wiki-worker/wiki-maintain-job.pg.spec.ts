@@ -305,6 +305,11 @@ function boot(): Promise<Harness> {
     const sql = new Client({ connectionString: URL_, connectionTimeoutMillis: 5_000 });
     await sql.connect();
     await verifyCoordinatorPgIdentity(sql);
+    // No commit of this spec waits for the disk: its cases make thousands of them, one waits 6 to 65 ms on a busy host, and
+    // the database is thrown away at the end, no case stopping its server. What a transaction sees or locks is unchanged.
+    const { rows: [{ db }] } = await sql.query<{ db: string }>('SELECT quote_ident(current_database()) AS "db"');
+    await sql.query(`ALTER DATABASE ${db} SET synchronous_commit = off`);
+    await sql.query('SET synchronous_commit = off');
     const prisma = prismaClientFor(URL_ as string);
     const model = await fakeModel();
     const hub = { publishWikiChanged: () => undefined } as unknown as RealtimeService;
@@ -540,7 +545,8 @@ const HARNESS_RENEW_MS = WIKI_JOB.renewSeconds * 1000;
 
 /**
  * What the runner this spec plays announces as it settles an operation, as the `wiki_repo_op` channel's NOTIFY does:
- * a worker made with `wake` hears it, and its wait for an operation ends at once instead of at the next 2-second poll.
+ * the worker hears it, as the deployment's does, and its wait for an operation ends at once. A worker made with
+ * `wake: false` finds the answer at its next 2-second poll, which for most cases was longer than the rest of the run.
  */
 const settledListeners = new Set<(opId: string) => void>();
 const REPO_WAKE: WikiRepoOpWake = {
@@ -577,7 +583,7 @@ function worker(h: Harness, over: { triageChallengesMax?: number; stalenessSweep
     repoWaitMs: over.repoWaitMs ?? 5_000,
     triageChallengesMax: over.triageChallengesMax,
     stalenessSweepMax: over.stalenessSweepMax,
-    ...(over.wake === true ? { repoWake: REPO_WAKE } : {}),
+    ...(over.wake === false ? {} : { repoWake: REPO_WAKE }),
   };
   const maintain = wikiMaintainJobRunner(deps);
   const runners: Record<string, WikiJobRunner> = {
@@ -666,6 +672,7 @@ async function runRepoOps(h: Harness, over: RunnerPlay = {}): Promise<number> {
     if (over.holdAnchors === true && row.kind === 'anchors') continue;
     if (over.failSnapshot === true && row.kind === 'snapshot') {
       await h.sql.query(`UPDATE "wiki_repo_op" SET "state"='failed', "error"='the machine went away', "ended_at"=now() WHERE "id"=$1`, [row.id]);
+      for (const listener of [...settledListeners]) listener(row.id);
       continue;
     }
     if (over.holdSnapshots === true && row.kind === 'snapshot') continue;
@@ -789,15 +796,23 @@ async function readItems(h: Harness, spaceId: string, input: Record<string, unkn
   return items;
 }
 
+/**
+ * How long `pass` waits for its work. It is a time and not a number of rounds: a round takes as long as its own few
+ * statements, whatever the job does beside it, so 400 rounds were 15 to 22 seconds and cut off a healthy job still
+ * writing its 400 entries, a transaction each. Below the 120 s a case that names a timeout gives itself, so what is
+ * reported is where the work stood.
+ */
+const PASS_LIMIT_MS = 90_000;
+
 /** Run the workers and the runner until `done`, or fail the case: a job left queued here is the next case's flake. */
 async function pass(
   h: Harness,
   which: { queue: WikiModelRequestQueue; executor: WikiJobExecutor },
   done: () => Promise<boolean>,
   over: RunnerPlay = {},
-  rounds = 400,
 ): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
+  const deadline = Date.now() + PASS_LIMIT_MS;
+  while (Date.now() < deadline) {
     await which.executor.runOnce();
     await which.queue.runOnce();
     await runRepoOps(h, over);
@@ -1147,7 +1162,7 @@ async function assertSessionsRun(
       await h.sql.query(`UPDATE "wiki_job" SET "next_attempt_at" = now() WHERE "id" = $1`, [fx.jobId]);
     }
     return ['succeeded', 'failed'].includes(row.state);
-  }, play, 2_000);
+  }, play);
   const job = await jobOf(h, fx.jobId);
   assert.equal(job.state, 'succeeded', job.error ?? '');
 
@@ -2042,7 +2057,7 @@ async function runComparison(h: Harness, which: ComparisonCase): Promise<Compari
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
       filesAt: { ...which.at, [REPO.sha]: which.head },
       diffs: which.diffs,
-    }, 2_000);
+    });
   } finally {
     h.docs.withdrawPaths = withdrawPaths;
   }
@@ -4260,8 +4275,7 @@ test('an anchor check whose write waits six seconds is recorded: its transaction
   const ids = await anchoredEntries(h, fx.spaceId, '0b5e5000', THREE_PATHS);
   const hold = await holdEntryWrite(ids[1]!, 6_000);
   try {
-    // Rounds enough for the hold and the run around it on a fast host, where a round is a few tens of milliseconds.
-    await pass(h, worker(h), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), { checkAnchor: checkAnchorAgainstRepo }, 2_000);
+    await pass(h, worker(h), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), { checkAnchor: checkAnchorAgainstRepo });
   } finally {
     await hold.release();
   }
@@ -5758,9 +5772,9 @@ for (const { name, times } of [
       return SERVER_ERROR;
     };
     h.model.answer = (hit) => (secondReading(hit) ? confirmed(hit) : researched('retire'));
-    // A persistent one spends its tries on the queue's backoff (0, then 10 s): more rounds than a run of answers needs.
+    // A persistent one spends its tries on the queue's backoff (0, then 10 s).
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
-      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) }, 2_000);
+      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
     const job = await jobOf(h, fx.jobId);
     assert.equal(job.state, 'succeeded', `the run is not ended by the model server: ${job.error ?? ''}`);
     const rows = await h.sql.query<{ unit: string; state: string; attempts: number; error_kind: string | null; error: string | null }>(
@@ -5820,7 +5834,7 @@ test('a challenge, a spot check and a swept entry whose answers fall into a loop
     diff: { files: [{ status: 'M', path: 'src/app.go' }], docs: [] },
     filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP }, [OLD_SHA]: { 'src/app.go': `${FOLDER_APP}// before\n` } },
     checkAnchor: runnerAt([]),
-  }, 2_000);
+  });
   const job = await jobOf(h, fx.jobId);
   assert.equal(job.state, 'succeeded', job.error ?? '');
   assert.equal((await runRow(h, fx.runId)).attempts, 1, 'in one attempt');

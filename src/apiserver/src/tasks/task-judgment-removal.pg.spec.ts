@@ -222,15 +222,19 @@ suite('(m)(q)(w) VERIFICATION and the core task triggers are intact; 0229 took t
     // nothing. 37 since 1060 added `condition_ended_with_task`, which ends a task's condition when the
     // task is cancelled, done or failed and writes only `condition`. 36 since 2341 dropped 0132's
     // `task_dependency_revision_seed` with the revision table nothing read, a later and separate
-    // removal, named below so the one subtraction is accounted for too.
-    assert.equal(taskTriggers.length, 36,
+    // removal, named below so the one subtraction is accounted for too. 38 since 2360 added
+    // `task_people_default`, which fills in who asked for a new task and who answers for it, and 2362
+    // `task_visibility_changed`, which announces that who sees a team's task changed. Neither writes
+    // another relation — named below as well.
+    assert.equal(taskTriggers.length, 38,
       `task carries ${taskTriggers.length} triggers: ${taskTriggers.join(', ')}`);
     for (const added of ['task_progress_epoch_advance', 'task_list_task_count_insert',
       'task_list_task_count_delete', 'task_list_task_count_relist',
       'project_task_status_count_insert', 'project_task_status_count_delete',
       'project_task_status_count_move', 'project_rollup_candidate_task_insert',
       'project_rollup_candidate_task_update', 'task_open_list_epoch_insert',
-      'task_open_list_epoch_update', 'task_open_list_epoch_delete', 'task_fork_guard']) {
+      'task_open_list_epoch_update', 'task_open_list_epoch_delete', 'task_fork_guard',
+      'task_people_default', 'task_visibility_changed']) {
       assert.ok(taskTriggers.includes(added), `the count no longer includes ${added}`);
     }
     assert.ok(!taskTriggers.includes('task_dispatch_authority_derive'),

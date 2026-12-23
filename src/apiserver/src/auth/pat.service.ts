@@ -5,10 +5,11 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type AccountRole, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { sha256 } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountMemberships } from './account-memberships';
 import { DisabledAccounts, accountDisabled } from './disabled-accounts';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
@@ -110,7 +111,12 @@ const LISTED = {
 /** Who a verified token acts as, and what it was granted. */
 export interface PatGrant {
   tokenId: string;
+  /** The person it was issued to. */
   userId: string;
+  /** The account it was issued in, when that is not the person's own (docs/team-design.md §3.1). */
+  accountId?: string;
+  /** With `accountId`: the person's role there now, not the one they held when the token was issued. */
+  role?: AccountRole;
   email: string;
   scopes: string[];
   workspaceIds: string[];
@@ -129,13 +135,15 @@ export class PatService {
     private readonly prisma: PrismaService,
     // AuthModule provides it. Without it (a test harness) no account is disabled.
     @Optional() private readonly disabled?: DisabledAccounts,
+    // AuthModule provides it. Without it a token issued in a team's account does not work.
+    @Optional() private readonly memberships?: AccountMemberships,
   ) {}
 
   /**
-   * Issue a token to `ownerId`. The answer is the only place the token ever appears: a caller that
-   * loses it issues another and revokes this one. `expiresInDays: null` is a token that never
-   * expires. Refused 409 when the name is taken by another of the user's live tokens, or when the
-   * user already has PAT_MAX_ACTIVE_PER_USER of them.
+   * Issue a token of `ownerId`'s account to `createdById`, a member of it: the account's own person when left out. The
+   * answer is the only place the token ever appears: a caller that loses it issues another and revokes this one.
+   * `expiresInDays: null` is a token that never expires. Refused 409 when the name is taken by another of the
+   * account's live tokens, or when it already has PAT_MAX_ACTIVE_PER_USER of them.
    */
   async issue(
     ownerId: string,
@@ -145,6 +153,7 @@ export class PatService {
       workspaceIds?: string[];
       expiresInDays: number | null;
       createdVia: PatCreatedVia;
+      createdById?: string;
     },
   ) {
     const name = patNameOf(input.name);
@@ -164,6 +173,7 @@ export class PatService {
       const row = await this.prisma.personalAccessToken.create({
         data: {
           ownerId,
+          createdById: input.createdById ?? ownerId,
           name,
           tokenHash: sha256(token),
           tokenHint: token.slice(-4),
@@ -213,6 +223,7 @@ export class PatService {
    * Resolve a presented token to its grant, or null. Null alike for a token that does not exist,
    * was revoked or has expired (`expires_at` NULL never does): which one it was is not the caller's
    * to learn (§6.1). The user is there whenever the row is — the row cascades away with its user.
+   * Null too for a token issued in a team's account to a person who is no longer in it (docs/team-design.md §3.1).
    * A live token of an account an administrator disabled is refused 403 ACCOUNT_DISABLED
    * (docs/google-sign-in-design.md §5.5), as JwtAuthGuard's view of the disabled accounts has it, and
    * its use is not recorded: the token is kept, and works again once the account is enabled.
@@ -223,19 +234,23 @@ export class PatService {
     if (!token.startsWith(PAT_PREFIX)) return null;
     const row = await this.prisma.personalAccessToken.findUnique({
       where: { tokenHash: sha256(token) },
-      include: { owner: { select: { email: true } } },
+      include: { owner: { select: { user: { select: { email: true } } } }, createdBy: { select: { email: true } } },
     });
     const now = new Date();
     if (!row || row.revokedAt) return null;
     if (row.expiresAt && row.expiresAt.getTime() <= now.getTime()) return null;
-    if (this.disabled?.has(row.ownerId)) throw accountDisabled();
+    const userId = row.createdById ?? row.ownerId;
+    if (this.disabled?.has(userId)) throw accountDisabled();
+    const role = userId === row.ownerId ? undefined : await this.memberships?.role(userId, row.ownerId);
+    if (userId !== row.ownerId && !role) return null;
     if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
       void this.recordUse(row.id, now, seen).catch(() => undefined);
     }
     return {
       tokenId: row.id,
-      userId: row.ownerId,
-      email: row.owner.email,
+      userId,
+      ...(userId !== row.ownerId && { accountId: row.ownerId, role }),
+      email: (row.createdBy ?? row.owner.user!).email,
       scopes: currentScopeNames(row.scopes),
       workspaceIds: row.workspaceIds,
     };

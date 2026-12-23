@@ -124,6 +124,7 @@ function harness(opts: { status?: RunStatus; preferences?: Row; session?: Row; r
       renderRawQuery(args).text.includes('conversation_turn') ? [] : [{ id: SESSION_ID }],
     $executeRaw: async () => 1,
     session: {
+      findMany: async () => [{ ...session, requestedById: OWNER_ID, responsibleId: OWNER_ID }],
       findUniqueOrThrow: async () => ({ ...session }),
       update: async ({ data }: { data: Row }) => {
         sessionWrites.push(data);

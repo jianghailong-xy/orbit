@@ -105,6 +105,9 @@ before(async () => {
   // read return it with the turn, NULL on every case here, as on every turn outside the Scheduled page's chat.
   // `by_person` says a person sent the turn (migration 1490): the claim returns it, so that delivery expands the
   // sessions and projects the owner names in their own words (tasks/reference-expansion.ts), false on every case here.
+  // `sent_by_id` is the member who sent the turn, `requested_by_id` and `responsible_id` the session's people (migration
+  // 2360): a message joins a starting turn only when it is of the one that turn answers (sessions/join-starting-turn.ts).
+  // NULL on every case here.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
   // read it in place of `status` (task T8), IN_FLIGHT on every case here. The lock reads the word through the
   // projector's SQL twin (session_legacy_status, migration 1671, from the migrated public schema), so the row carries
@@ -130,6 +133,8 @@ before(async () => {
     CREATE TABLE steer_dequeue_test."session" (
       id uuid PRIMARY KEY,
       owner_id uuid,
+      requested_by_id uuid,
+      responsible_id uuid,
       assigned_runner_id uuid,
       inbox_lease_generation uuid,
       inbox_lease_owner uuid,
@@ -194,6 +199,7 @@ before(async () => {
       external_sender_name text,
       sender_client text,
       by_person boolean NOT NULL DEFAULT false,
+      sent_by_id uuid,
       created_at timestamptz NOT NULL DEFAULT now()
     );
   `);

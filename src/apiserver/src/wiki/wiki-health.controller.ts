@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { WikiHealth } from './wiki-health';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A space's health, on the user door (contract `maintenance.health`, criterion 5): what the Wiki home's
@@ -21,7 +22,8 @@ export class WikiHealthController {
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/health')
+  @Reads('ownerId')
   read(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.health.read(user.userId, id);
+    return this.health.read(user.ownerId, id);
   }
 }

@@ -1,3 +1,4 @@
+import { askerInSession } from '../auth/work-people';
 import {
   BadRequestException,
   ConflictException,
@@ -13,10 +14,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { decidersFor } from '../auth/work-decisions';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { FILED_BY_A_SESSION, filedBySession } from './owner-request-origin';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { returnSessionsToOpen } from '../sessions/return-to-open';
+import { askersOf } from '../sessions/card-deciders';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { WikiRefusalError, WikiService, normalizeRepoUrl } from '../wiki/wiki.service';
@@ -27,6 +31,7 @@ import {
   SECRET_KEYS_REQUEST_FIELDS,
   queueOwnerCardTranslation,
   translatedInto,
+  translationInto,
 } from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
@@ -51,6 +56,7 @@ import {
   REOPEN_OWNER_CHANNEL_ONLY,
   REOPEN_REQUEST_DECLINED,
   RunEventType,
+  type Decider,
   landingPolicyChangeTitle,
   projectReopenTitle,
   type ProjectReopenAskerView,
@@ -78,6 +84,8 @@ import {
 } from './project-reopen';
 import { runnerSettingsData } from '../runners/runner-settings';
 import { endUndeliveredGrants, enqueueResolutions } from './owner-request-endings';
+import { answerersOf } from '../push/work-recipient';
+import { assertAnswersRequest, requestDeciders, seenOrAnswered, type AskedRequest } from './request-deciders';
 import { OwnerSecretsService, type OwnerSecretGrantView } from './owner-secrets.service';
 import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
 import { normalizeDefaultModels } from '../providers/engine-provider';
@@ -91,9 +99,11 @@ import {
   sameSettingsChanges,
   settingsChangeDeclinedMessage,
   settingsChangeEntries,
+  settingScope,
   validateSettingsChanges,
   wideningKeys,
   type SettingsChangePayload,
+  type SettingsChangeEntry,
 } from './settings-change';
 import {
   BROWSER_SIGN_IN_KIND,
@@ -223,6 +233,10 @@ export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VI
   askedBySessionTitle?: string | null;
   /** PROJECT_REOPEN: every session that asked, oldest first, with its title ("Also asked by …"). */
   askers?: ProjectReopenAskerView[];
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
 };
 
 /** What browser_request_sign_in files (POST /runner/browser/sign-in-requests). */
@@ -385,8 +399,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       void this.push?.notifyOwnerRequest(created.id);
       this.realtime?.publishOwnerSignalChanged(ownerId, [askingSessionId]);
       // And translated for the owner in the background, when their translation is on (decision 1A).
-      void translationLanguages(this.prisma, ownerId)
-        .then((langs) => { if (langs) this.queueTranslation(ownerId, created, langs); })
+      void this.translateFiled(ownerId, created)
         .catch((error: Error) => this.logger.warn(`translating request ${created.id} failed to queue: ${error.message}`));
       return { ...created, created: true };
     }
@@ -534,9 +547,14 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<OwnerRequestView & { created: true; withdrawnRequestIds: string[] }> {
     const why = proposal.why?.trim();
     if (!why) throw new BadRequestException('why is required: say what the person asked for');
+    const visibility = proposal.changes?.newWorkVisibility;
+    const visibilityProposal = Object.hasOwn(proposal.changes ?? {}, 'newWorkVisibility');
+    if (visibilityProposal && (Object.keys(proposal.changes).length !== 1 || (visibility !== 'PRIVATE' && visibility !== 'TEAM'))) {
+      throw new BadRequestException('Propose Visibility of new work separately, with PRIVATE or TEAM');
+    }
     let proposed: Awaited<ReturnType<typeof validateSettingsChanges>>;
     try {
-      proposed = await validateSettingsChanges(proposal.changes ?? {});
+      proposed = visibilityProposal ? {} : await validateSettingsChanges(proposal.changes ?? {});
     } catch (error) {
       if (error instanceof SettingsProposalInvalid) throw new BadRequestException(error.message);
       throw error;
@@ -550,7 +568,29 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       proposed.defaultModels = await normalizeDefaultModels(this.prisma, ownerId, proposed.defaultModels as Record<string, string>);
     }
     const user = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
-    const changes = settingsChangeEntries((user?.preferences ?? {}) as Record<string, unknown>, proposed);
+    let preferences = (user?.preferences ?? {}) as Record<string, unknown>;
+    let scope: SettingsChangePayload['scope'];
+    let visibilityChange: SettingsChangeEntry | undefined;
+    let personId: string | undefined;
+    if (user && visibilityProposal) throw new BadRequestException('Visibility of new work is a team setting');
+    if (!user) {
+      personId = await askerInSession(this.prisma, askingSessionId);
+      const member = personId && await this.prisma.accountMember.findFirst({
+        where: { accountId: ownerId, userId: personId, removedAt: null, role: { not: 'VIEWER' } },
+        select: { newWorkVisibility: true, user: { select: { preferences: true } }, account: { select: { preferences: true } } },
+      });
+      if (!member) throw new ForbiddenException('This session has no member whose settings it can propose');
+      if (visibilityProposal) {
+        scope = 'person';
+        if (member.newWorkVisibility !== visibility) visibilityChange = { key: 'newWorkVisibility', tier: 2, from: member.newWorkVisibility, to: visibility };
+      } else {
+        const scopes = new Set(Object.keys(proposed).map((key) => settingScope(key as keyof typeof proposed)));
+        if (scopes.size !== 1) throw new BadRequestException('Propose person and account settings separately');
+        scope = [...scopes][0];
+      }
+      preferences = (scope === 'person' ? member.user.preferences : member.account.preferences) as Record<string, unknown>;
+    }
+    const changes = visibilityChange ? [visibilityChange] : settingsChangeEntries(preferences, proposed);
     if (changes.length === 0) {
       throw new ConflictException({
         code: SETTINGS_ALREADY_SET,
@@ -575,7 +615,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    const payload: SettingsChangePayload = { changes };
+    const payload: SettingsChangePayload<SettingsChangeEntry['key']> = { changes, ...(scope ? { scope, personId } : {}) };
     // Two filings of one session at once: the second's insert waits on the pending key and fails once the first
     // commits. Filed again, it withdraws the first, as filing after it would have.
     const fileOnce = () => withTransactionRetry(this.prisma, async (tx) => {
@@ -618,8 +658,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     const created = { ...filed.created, askedBySessionId: askingSessionId };
     void this.push?.notifyOwnerRequest(created.id);
     this.realtime?.publishSessionUpdated(askingSessionId);
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => { if (langs) this.queueTranslation(ownerId, created, langs); })
+    void this.translateFiled(ownerId, created)
       .catch((error: Error) => this.logger.warn(`translating request ${created.id} failed to queue: ${error.message}`));
     return { ...created, created: true, withdrawnRequestIds: withdrawn };
   }
@@ -755,8 +794,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     if (filed.created) {
       void this.push?.notifyOwnerRequest(view.id);
-      void translationLanguages(this.prisma, ownerId)
-        .then((langs) => { if (langs) this.queueTranslation(ownerId, view, langs); })
+      void this.translateFiled(ownerId, view)
         .catch((error: Error) => this.logger.warn(`translating request ${view.id} failed to queue: ${error.message}`));
     }
     return { ...view, created: filed.created, alreadyOpen: !filed.created };
@@ -797,6 +835,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -805,6 +844,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== PROJECT_REOPEN) throw new BadRequestException('only a PROJECT_REOPEN request reopens a project');
     const notPending = (state: string) => new ConflictException({
       code: OWNER_REQUEST_NOT_PENDING,
@@ -832,7 +872,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       const settled = await settlePendingProjectReopens(tx, ownerId, projectId, 'DONE', {
-        resolvedByUserId: ownerId,
+        resolvedByUserId: actorId,
         resolvedClient: client,
         resolutionNote: alreadyOpen ? PROJECT_REOPEN_NOTES.alreadyReopened : null,
       }, now);
@@ -989,6 +1029,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -997,6 +1038,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== LANDING_POLICY_CHANGE) {
       throw new BadRequestException('only a LANDING_POLICY_CHANGE request applies a landing policy change');
     }
@@ -1039,7 +1081,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
                 : {}),
               policyRevision: { increment: 1 },
               confirmedAt: now,
-              confirmedByUserId: ownerId,
+              confirmedByUserId: actorId,
             },
             select: { policyRevision: true },
           })
@@ -1052,7 +1094,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
               hardGuardrails: (payload.proposedHardGuardrails ?? []) as unknown as Prisma.InputJsonValue,
               policyRevision: 1,
               confirmedAt: now,
-              confirmedByUserId: ownerId,
+              confirmedByUserId: actorId,
             },
             select: { policyRevision: true },
           });
@@ -1062,7 +1104,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         data: {
           state: 'DONE',
           resolvedAt: now,
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           resolvedClient: client,
           answer: { policyRevision: saved.policyRevision } as unknown as Prisma.InputJsonValue,
         },
@@ -1190,8 +1232,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (created) {
       void this.push?.notifyOwnerRequest(created.id);
       this.realtime?.publishSessionUpdated(created.askedBySessionId);
-      void translationLanguages(this.prisma, ownerId)
-        .then((langs) => { if (langs) this.queueTranslation(ownerId, created, langs); })
+      void this.translateFiled(ownerId, created)
         .catch((error: Error) => this.logger.warn(`translating request ${created.id} failed to queue: ${error.message}`));
       const [view] = await this.withSessionTitles(ownerId, [created]);
       return { ...view, created: true };
@@ -1220,23 +1261,67 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** The owner's requests in one list (`open` unless named), newest first. */
-  async list(ownerId: string, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
+  /** The owner's requests in one list (`open` unless named), newest first, of the sessions this reader sees and those they answer. */
+  async list(reader: WorkReader, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const key = filter ?? 'open';
     if (!(key in OWNER_REQUEST_LIST_FILTERS)) {
       throw new BadRequestException(`state is one of ${Object.keys(OWNER_REQUEST_LIST_FILTERS).join(', ')}`);
     }
     const state = OWNER_REQUEST_LIST_FILTERS[key];
     await this.settleMadeWikis(ownerId);
+    const seen = await seenOrAnswered(this.prisma, reader, 'owner_request', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.asked_by_help_ask_id IS NULL
+      ${state ? Prisma.sql`AND c.state = ${state}` : Prisma.empty} ORDER BY c.created_at DESC, c.id DESC LIMIT ${LIST_LIMIT}`);
     const requests = (await this.prisma.ownerRequest.findMany({
-      where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}) },
+      where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}), ...seen },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
       select: VIEW,
     })).filter(filedBySession);
-    await this.translateUntranslated(ownerId, requests).catch((error: Error) =>
+    await this.translateUntranslated(ownerId, readerOf(viewer), requests).catch((error: Error) =>
       this.logger.warn(`queueing request translations failed: ${error.message}`));
-    return { requests: await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests)) };
+    return { requests: await this.withDeciders(ownerId, readerOf(viewer), await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests))) };
+  }
+
+  /** In a team, each request with the member it was asked for, who answers it, whether that is the reader, and its words in
+   *  the reader's language. */
+  private async withDeciders(ownerId: string, readerId: string, requests: OwnerRequestView[]): Promise<OwnerRequestView[]> {
+    if (readerId === ownerId) return requests;
+    const [langs, askers, deciders] = await Promise.all([
+      requests.some(({ translation }) => translation) ? translationLanguages(this.prisma, readerId) : null,
+      askersOf(this.prisma, ownerId, requests.map(({ id, askedBySessionId }) => ({ id, sessionId: askedBySessionId, turnId: null }))),
+      requestDeciders(this.prisma, ownerId, requests).then((decided) => decidersFor(this.prisma, ownerId, readerId, decided)),
+    ]);
+    return requests.map((request) => ({
+      ...request,
+      translation: (translationInto(request.translation, langs?.owner) ?? null) as Prisma.JsonValue,
+      requestedById: askers.get(request.id) ?? null,
+      decider: deciders.get(request.id),
+    }));
+  }
+
+  /** Account settings are resource decisions. Administrators receive only the change and its requester. */
+  async accountSettingsProposals(ownerId: string) {
+    const requests = await this.prisma.ownerRequest.findMany({
+      where: { ownerId, kind: SETTINGS_CHANGE, state: 'PENDING', payload: { path: ['scope'], equals: 'account' } },
+      select: { id: true, payload: true, createdAt: true, state: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return requests.map(({ payload, ...request }) => {
+      const { changes, personId } = payload as unknown as SettingsChangePayload;
+      return { ...request, changes, requestedById: personId };
+    });
+  }
+
+  async applyAccountSettings(ownerId: string, actorId: string, id: string, actingSessionId: string | null, client: OwnerRequestClient | null) {
+    const request = await this.prisma.ownerRequest.findFirst({
+      where: { id, ownerId, kind: SETTINGS_CHANGE, payload: { path: ['scope'], equals: 'account' } },
+      select: { id: true },
+    });
+    if (!request) throw new NotFoundException('account settings proposal not found');
+    const applied = await this.applySettings(ownerId, id, actingSessionId, client, actorId);
+    return { id: applied.id, state: applied.state };
   }
 
   /**
@@ -1249,10 +1334,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     request: { id: string; kind: string; askedBySessionId: string },
     langs: TranslationLanguages,
+    inTeam: boolean,
   ): boolean {
     if (isScheduleItemKind(request.kind)) return false;
     return queueOwnerCardTranslation({
       key: `owner-request:${request.id}`,
+      keepsEachLanguage: inTeam,
       read: async () => {
         const row = await this.prisma.ownerRequest.findFirst({
           where: { id: request.id, ownerId, state: 'PENDING' },
@@ -1289,24 +1376,38 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Decision 1A: a PENDING request with no translation in the owner's current language — translation was turned on
+   * The translation of a request just filed, which nobody reads yet: by the settings of the member who answers it, or of
+   * the one its conversation answers to when it is any admin's to answer. A personal account's owner is both.
+   */
+  private async translateFiled(ownerId: string, request: AskedRequest & { askedBySessionId: string }): Promise<void> {
+    const by = (await requestDeciders(this.prisma, ownerId, [request])).get(request.id)!;
+    const personId = (by === 'ADMINS'
+      ? (await answerersOf(this.prisma, ownerId, [{ sessionId: request.askedBySessionId }]))[0]
+      : by.personId) ?? ownerId;
+    const langs = await translationLanguages(this.prisma, personId);
+    if (langs) this.queueTranslation(ownerId, request, langs, personId !== ownerId);
+  }
+
+  /**
+   * Decision 1A: a PENDING request with no translation in the reader's current language — translation was turned on
    * after it was filed, or the language changed — gets one queued as the list is read; one already tried in this
    * language, failed or not, is left, and one queued or running is not queued again.
    */
   private async translateUntranslated(
     ownerId: string,
+    readerId: string,
     requests: ReadonlyArray<{ id: string; kind: string; state: string; askedBySessionId: string; translation: unknown }>,
   ): Promise<void> {
     const pending = requests.filter((r) => r.state === 'PENDING' && !isScheduleItemKind(r.kind));
     if (pending.length === 0) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = await translationLanguages(this.prisma, readerId);
     if (!langs) return;
     for (const request of pending) {
-      if (!translatedInto(request.translation, langs)) this.queueTranslation(ownerId, request, langs);
+      if (!translatedInto(request.translation, langs)) this.queueTranslation(ownerId, request, langs, readerId !== ownerId);
     }
   }
 
-  async get(ownerId: string, id: string): Promise<OwnerRequestView> {
+  async get(ownerId: string, id: string, readerId = ownerId): Promise<OwnerRequestView> {
     // A card the guide filed is not found here: it is read and decided through its Ask (owner-request-origin.ts).
     const read = async () => {
       const row = await this.prisma.ownerRequest.findFirst({ where: { id, ownerId, ...FILED_BY_A_SESSION }, select: VIEW });
@@ -1317,7 +1418,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (request.kind === 'WIKI_CREATE' && request.state === 'PENDING' && (await this.settleMadeWikis(ownerId)).includes(id)) {
       request = (await read())!;
     }
-    const [view] = await this.withSessionTitles(ownerId, await this.withGrants(ownerId, [request]));
+    const [view] = await this.withDeciders(ownerId, readerId, await this.withSessionTitles(ownerId, await this.withGrants(ownerId, [request])));
     return view;
   }
 
@@ -1372,8 +1473,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     given: { option?: number; text?: string; sendAsWritten?: boolean },
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind === 'SECRET') {
       throw new BadRequestException('a SECRET request is done when the runner has the key: enter it with POST /owner-requests/:id/secret');
     }
@@ -1418,13 +1521,13 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     // Settings › Translation: the owner's words reach the asking session in the agent language, or the answer is
     // refused whole (422 TRANSLATION_FAILED) before anything is written. The option goes by index either way.
     const translation = text
-      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, actorId), given.sendAsWritten)
       : null;
     const answer = option !== undefined || text
       ? { ...(option !== undefined ? { option } : {}), ...(text ? { text } : {}), ...(translation ? { translation } : {}) }
       : null;
     return this.settle(ownerId, id, 'DONE', {
-      resolvedByUserId: ownerId,
+      resolvedByUserId: actorId,
       resolvedClient: client,
       answer: json(answer),
     }, stillWaiting
@@ -1448,6 +1551,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
     credential?: AuthCredential,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId) {
       throw new WikiRefusalError({
@@ -1458,6 +1562,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     if (!this.wiki) throw new Error('OwnerRequestsService.createWiki needs WikiService');
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== 'WIKI_CREATE') throw new BadRequestException('only a WIKI_CREATE request creates a wiki');
     if (request.state !== 'PENDING') {
       throw new ConflictException({
@@ -1481,10 +1586,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       },
       null,
       credential,
+      actorId,
     );
     try {
       return await this.settle(ownerId, id, 'DONE', {
-        resolvedByUserId: ownerId,
+        resolvedByUserId: actorId,
         resolvedClient: client,
         answer: json({ spaceId: space.id, name: space.title }),
       });
@@ -1511,6 +1617,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     actingSessionId: string | null,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null) {
       throw new ForbiddenException({
@@ -1519,6 +1626,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind !== SETTINGS_CHANGE) throw new BadRequestException('only a SETTINGS_CHANGE request applies settings');
     if (request.state !== 'PENDING') {
       throw new ConflictException({
@@ -1527,9 +1635,16 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         message: `this request is already ${request.state}; an ended request is final and nothing was written`,
       });
     }
-    const { changes } = request.payload as unknown as SettingsChangePayload;
-    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
-      applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
+    const { changes, scope, personId } = request.payload as unknown as SettingsChangePayload<SettingsChangeEntry['key']>;
+    if (!scope && actorId !== ownerId) throw new ForbiddenException('This proposal has no team settings scope');
+    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, (tx, now) =>
+      applySettingsChanges(tx, {
+        ownerId: scope === 'person' ? actorId : ownerId,
+        account: scope === 'account',
+        teamId: scope ? ownerId : undefined,
+        actorId, personId,
+        requestId: id, askedBySessionId: request.askedBySessionId, changes,
+      }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
     return settled;
@@ -1551,6 +1666,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     maxConcurrent: number,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView & { notice?: string }> {
     const { askedBySessionId, notice } = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
@@ -1605,7 +1721,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         data: {
           state: 'DONE',
           resolvedAt: now,
-          resolvedByUserId: ownerId,
+          resolvedByUserId: actorId,
           resolvedClient: client,
           answer: answer as unknown as Prisma.InputJsonValue,
         },
@@ -1655,10 +1771,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     client: OwnerRequestClient | null = null,
     sendAsWritten?: boolean,
     actingSessionId: string | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     const note = reason?.trim();
     if (!note) throw new BadRequestException('reason is required: say why, so the session asking can act on it');
     const request = await this.get(ownerId, id);
+    await assertAnswersRequest(this.prisma, ownerId, actorId, request);
     if (request.kind === LANDING_POLICY_CHANGE && actingSessionId !== null) {
       throw new ForbiddenException({
         code: LANDING_POLICY_OWNER_CHANNEL_ONLY,
@@ -1668,9 +1786,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     this.refuseAnsweredElsewhere(request.kind);
     // Settings › Translation: the reason reaches the asking session in the agent language, kept in `answer` beside
     // the owner's own words in resolution_note, or the decline is refused whole (422 TRANSLATION_FAILED).
-    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, ownerId), sendAsWritten);
+    const translation = await ownerWordsForAgent(note, await translationLanguages(this.prisma, actorId), sendAsWritten);
     return this.settle(ownerId, id, 'DECLINED', {
-      resolvedByUserId: ownerId,
+      resolvedByUserId: actorId,
       resolvedClient: client,
       resolutionNote: note,
       ...(translation ? { answer: json({ translation }) } : {}),

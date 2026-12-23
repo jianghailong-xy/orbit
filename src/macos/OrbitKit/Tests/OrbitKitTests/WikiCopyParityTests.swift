@@ -463,7 +463,10 @@ final class WikiCopyParityTests: XCTestCase {
         assertOrder(frame, ["<h1 className=\"page-title\">{WIKI_TITLE}</h1>",
                             "<WikiHomeState spaceId={space.id} action={home && !titleRowHidden ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />",
                             "{space && search}",
-                            "<div className={`wk-layout${home ? ' home' : ''}`}>"], "the web's head, line and search")
+                            "<div className={`wk-layout${home ? ' home' : ''}`}>",
+                            // With the title row hidden, Agent is in the corner and Run now stands beside it.
+                            "<div className=\"wk-chat-corner\">", "{home && <WikiHomeRunNow spaceId={space.id} />}"],
+                    "the web's head, line, search and corner")
         XCTAssertFalse(frame.contains("<WikiStatusRow"), "the web's frame draws the status row, which is Activity's alone")
         let home = try source(Self.home)
         let body = try slice(home, from: "export function WikiHome(", to: "export function WikiHomeState(")

@@ -196,7 +196,7 @@ test('a commit read: `commit` reaches the runner, a 30-commit answer comes back 
   const w = await world(t);
   const controller = new WorkspacesController(w.workspaces, w.service);
   const get = (commit: string | string[]) =>
-    controller.mainCheckoutRead({ userId: w.ownerId } as never, w.workspaceId, 'src/a.ts', commit);
+    controller.mainCheckoutRead({ ownerId: w.ownerId, actorId: w.ownerId } as never, w.workspaceId, 'src/a.ts', commit);
   const commits = Array.from({ length: 30 }, (_, i) => ({
     sha: i.toString(16).padStart(40, '0'), subject: `commit ${i}`, committedAt: new Date().toISOString(), files: [],
   }));

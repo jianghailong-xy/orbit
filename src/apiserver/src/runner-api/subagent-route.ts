@@ -18,6 +18,7 @@ import {
   type SubagentRunCreateRequest,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
 import { ACCOUNT_ENGINES, isLoginEngine, usedRunnerEngines } from '../common/runner-engines';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -61,6 +62,7 @@ import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-i
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { modelLabels } from './subagent-run';
+import { usablePoolScope } from '../providers/usable-pools';
 
 /** The account-level preference listing the providers SubAgents may not run on (docs/subagent-design.md §6.2). */
 export function subagentBlockedProviders(preferences: unknown): string[] {
@@ -199,6 +201,8 @@ export async function planSubagentRoute(
 
 export interface SubagentRouteArgs {
   ownerId: string;
+  /** The responsible person of the work it is for, whose preferences route it (auth/work-people.ts). */
+  responsibleId: string | null;
   /** The workspace and runner the SubAgent runs on: the parent's, or a remote SubAgent's target (§10.3). */
   workspaceId: string | null;
   workspaceEnv?: Record<string, string>;
@@ -268,7 +272,7 @@ export async function subagentRouteInput(
 ): Promise<SubagentRoutingInput> {
   const { ownerId, dto } = args;
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
-  const owner = await reads.owner();
+  const owner = await reads.owner(args.responsibleId);
   const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
   const agent = read && {
     ...read,
@@ -457,7 +461,7 @@ async function readConfiguredProviders(
   // keys, read through the same cache dispatch chooses a member by; a Codex pool of one's own its ChatGPT
   // logins, whose readings the pool gateway stores; a shared Codex pool runs on OpenAI API keys, billed per token.
   const pools = await db.providerPool.findMany({
-    where: { OR: [{ ownerId, shared: false }, { engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } }] },
+    where: usablePoolScope(ownerId),
     orderBy: { createdAt: 'asc' },
     select: {
       id: true, slug: true, label: true, shared: true, engine: true,
@@ -742,10 +746,11 @@ export function recentRunnerCatalogue(runners: readonly RunnerCatalogueRow[], no
  */
 export async function subagentTierView(
   db: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   now = new Date(),
   learn?: (sightings: ModelSighting[]) => void,
 ): Promise<SubagentTiersResponse> {
+  const { ownerId } = viewerFrom(reader);
   const owner = await db.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {
@@ -758,7 +763,7 @@ export async function subagentTierView(
   });
   const changes = await readTierChanges(db, catalogInput.modelTiers);
   // Display only (docs/subagent-design.md §7.1): read beside the tiers, never handed to routeSubagent.
-  const tallies = await readModelQuality(db, ownerId, now);
+  const tallies = await readModelQuality(db, reader, now);
   const labels = modelLabels([], catalogInput.modelCatalog);
   const builtins: ConfiguredProvider[] = Object.values(AgentProvider).map((slug) => ({
     label: ENGINE_CLI_NAMES[slug],

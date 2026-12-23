@@ -24,7 +24,7 @@ function makeService(
         workspaceId: 'workspace-1',
         permissionMode: parentMode,
         engine: 'claude',
-        owner: { preferences: accountDefault ? { defaultPermissionMode: accountDefault } : {} },
+        owner: { user: { preferences: accountDefault ? { defaultPermissionMode: accountDefault } : {} } },
       }),
       update: async (write: unknown) => {
         writes.push(write);

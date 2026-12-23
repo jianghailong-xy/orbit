@@ -8,6 +8,7 @@ import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.WorkScope
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -23,8 +24,8 @@ import kotlinx.serialization.json.put
 class ScheduleApi(private val api: OrbitApi, private val handle: SessionHandle) {
     /** The account's schedules, each with its last run, and the runs of the page's window (W2) when the server sends
      * them. [state] is a comma list (`ACTIVE,PAUSED,HELD`). */
-    suspend fun list(state: String? = null, workspaceId: String? = null): ScheduleListResponse =
-        read(get(listOf("schedules"), listOfNotNull(state?.let { "state" to it }, workspaceId?.let { "workspaceId" to it })),
+    suspend fun list(state: String? = null, workspaceId: String? = null, scope: WorkScope = WorkScope.MINE): ScheduleListResponse =
+        read(get(listOf("schedules"), listOfNotNull(state?.let { "state" to it }, workspaceId?.let { "workspaceId" to it }) + scope.query),
             ScheduleListResponse::parse)
 
     /** The inspector: the schedule, its last runs, findings, this month's use, history and pending cards. */

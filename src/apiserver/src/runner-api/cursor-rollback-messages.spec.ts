@@ -80,7 +80,7 @@ function sessions(runnerFacts: { capabilities: string[]; capabilitiesReportedAt:
     startedAt: new Date(), status: options.status ?? RunStatus.FAILED,
     // A terminal row carries its release column (session_release_fact_chk).
     ...(isReleasedStatus(options.status ?? RunStatus.FAILED) ? { finishedAt: new Date() } : {}),
-    assignedRunnerId: runner.id, assignedRunner: runner, owner: { preferences: {} },
+    assignedRunnerId: runner.id, assignedRunner: runner, owner: { user: { preferences: {} } },
     workspace: null, cancelRequestedAt: null, completedAt: null, archivedAt: null,
     deletedAt: null, mergeStatus: null, commitStatus: null,
   };

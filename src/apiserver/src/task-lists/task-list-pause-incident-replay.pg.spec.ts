@@ -114,6 +114,8 @@ interface Stack {
 interface StatementTiming {
   kind: 'chunk' | 'watermark';
   ms: number;
+  /** When it ended, on `performance.now()`'s clock. */
+  at: number;
 }
 
 /**
@@ -177,6 +179,7 @@ function timedProjector(
             timings.push({
               kind: text.includes('"task_list"') ? 'watermark' : 'chunk',
               ms: performance.now() - startedAt,
+              at: performance.now(),
             });
             return written;
           };
@@ -425,16 +428,24 @@ async function converge(
 // The owner scope: the lock the incident was queued behind, driven as a measurement.
 // ---------------------------------------------------------------------------------------------
 
+/** The owner graph mutex, as `lockOwnerTaskGraph` takes it. */
+async function lockOwnerScope(client: Client, ownerId: string): Promise<void> {
+  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR NO KEY UPDATE', [ownerId]);
+  await client.query('SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+}
+
 /**
  * A stream of same-owner requests, each bounded by `lock_timeout`.
  *
- * This is the incident's traffic reduced to what it was: `BEGIN; lock_timeout; SELECT … FOR UPDATE
- * user; COMMIT` is exactly the first thing every same-owner write does (rank 10, I1), so if the
+ * This is the incident's traffic reduced to what it was: `BEGIN; lock_timeout; the owner graph
+ * mutex; COMMIT` is exactly the first thing every same-owner write does (I1), so if the
  * projection ever held the owner scope for a sweep, this loop would be the requests that queued —
  * and each one would fail with 55P03 rather than wait for five minutes.
  */
 function startOwnerScopeProbe(ownerId: string) {
   const waits: number[] = [];
+  /** When each of them had its answer, beside `waits`. */
+  const answeredAt: number[] = [];
   const failures: string[] = [];
   let stopped = false;
   const client = new Client({ connectionString: URL! });
@@ -447,21 +458,22 @@ function startOwnerScopeProbe(ownerId: string) {
         await client.query(`SELECT set_config('lock_timeout', $1, true)`, [
           `${PROBE_LIMIT_MS}ms`,
         ]);
-        await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+        await lockOwnerScope(client, ownerId);
         await client.query('COMMIT');
       } catch (e) {
         failures.push(e instanceof Error ? e.message : String(e));
         await client.query('ROLLBACK').catch(() => undefined);
       }
+      answeredAt.push(performance.now());
       waits.push(performance.now() - startedAt);
     }
     await client.end();
   })();
   return {
-    async stop(): Promise<{ waits: number[]; failures: string[] }> {
+    async stop(): Promise<{ waits: number[]; answeredAt: number[]; failures: string[] }> {
       stopped = true;
       await loop;
-      return { waits, failures };
+      return { waits, answeredAt, failures };
     },
   };
 }
@@ -473,7 +485,7 @@ async function acquireOwnerScope(ownerId: string, label: string): Promise<void> 
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL lock_timeout = '500ms'`);
-    await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+    await lockOwnerScope(client, ownerId);
     await client.query('COMMIT');
   } catch (e) {
     throw new Error(`${label}: the owner scope was not free: ${e instanceof Error ? e.message : e}`);
@@ -487,7 +499,7 @@ async function holdOwnerScope(ownerId: string): Promise<() => Promise<void>> {
   const client = new Client({ connectionString: URL! });
   await client.connect();
   await client.query('BEGIN');
-  await client.query('SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', [ownerId]);
+  await lockOwnerScope(client, ownerId);
   return async () => {
     await client.query('ROLLBACK');
     await client.end();
@@ -805,13 +817,19 @@ test('(A) the incident replayed: a 27,468-task pause returns promptly and no sam
         + `${probes.failures[0]}`,
     );
     assert.ok(
-      probes.waits.length >= 20,
-      `only ${probes.waits.length} same-owner requests were driven during the projection, which `
-        + 'is too few for "none of them queued" to mean anything',
-    );
-    assert.ok(
       chunkTimings.length >= 2,
       'fewer than two chunk statements were timed, so no per-chunk number was measured',
+    );
+    // Counted against the pages and not the clock: a loaded host slows both alike, and a request that
+    // waits for one page is answered before the next. A sweep under one lock lets next to none in between.
+    const chunks = timings.filter((t) => t.kind === 'chunk');
+    const firstChunkEnd = chunks[0].at;
+    const lastChunkStart = chunks[chunks.length - 1].at - chunks[chunks.length - 1].ms;
+    const between = probes.answeredAt.filter((at) => at > firstChunkEnd && at < lastChunkStart).length;
+    assert.ok(
+      between >= chunks.length / 2,
+      `only ${between} same-owner requests were answered between the first and the last of `
+        + `${chunks.length} pages: they queued behind the sweep`,
     );
     const bound = Math.max(2_000, 4 * slowestChunk);
     assert.ok(

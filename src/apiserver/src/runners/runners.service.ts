@@ -19,6 +19,7 @@ import type {
   RunnerAccountRemoveSession,
   RunnerAccountRemoveState,
   RunnerClaudeAccountSwapState,
+  RunnerClaudeHistoryResult,
   RunnerEngineAccount,
   RunnerInstallState,
   RunnerLoginState,
@@ -90,6 +91,8 @@ import {
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
+import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
+import { importForkSessionId } from '../sessions/import-fork';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -138,20 +141,21 @@ export class RunnersService {
     this.deviceLookups.set(userId, recent);
   }
 
-  async listRunners(ownerId: string) {
-    return this.runnerViews({ ownerId });
+  async listRunners(reader: WorkReader) {
+    return this.runnerViews(reader);
   }
 
   /** One of this owner's runners, in exactly the shape the list gives each of them. */
-  async getRunner(ownerId: string, id: string) {
-    const [runner] = await this.runnerViews({ ownerId, id });
+  async getRunner(reader: WorkReader, id: string) {
+    const [runner] = await this.runnerViews(reader, id);
     if (!runner) throw new NotFoundException('runner not found');
     return runner;
   }
 
-  private async runnerViews(where: { ownerId: string; id?: string }) {
+  private async runnerViews(reader: WorkReader, id?: string) {
+    const { ownerId } = viewerFrom(reader);
     const runners = await this.prisma.runner.findMany({
-      where,
+      where: { ownerId, ...(id ? { id } : {}) },
       orderBy: [
         { position: { sort: 'asc', nulls: 'last' } },
         { enrolledAt: 'asc' },
@@ -260,27 +264,27 @@ export class RunnersService {
     const openCodeEntries = used.flatMap(
       (engines) => engines?.filter((entry) => entry.engine === 'opencode' && entry.installed && entry.auth !== 'yes') ?? [],
     );
-    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, where.ownerId)).some(runsOnOpenCode)) {
+    if (openCodeEntries.length && (await openCodeKeyRows(this.prisma, ownerId)).some(runsOnOpenCode)) {
       for (const entry of openCodeEntries) {
         delete entry.openCodeNoKey;
         entry.openCodeOrbitKeys = true;
       }
     }
-    const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
-    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners, now);
+    const updateTurns = await this.updateTurnsOf(ownerId, runners);
+    const drainWaiting = await drainWaitingOf(this.prisma, reader, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
-    const agentFixes = await agentFixesOf(this.prisma, where.ownerId, runners, now);
+    const agentFixes = await agentFixesOf(this.prisma, ownerId, runners, now);
     // The sessions a refused account removal named, by title, for the row that asked.
-    const removalSessions = await accountRemoveSessionsOf(this.prisma, where.ownerId, runners);
+    const removalSessions = await accountRemoveSessionsOf(this.prisma, ownerId, runners);
     // The sessions a pending Set as default waits on, by title.
-    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, where.ownerId, runners);
+    const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, ownerId, runners);
     // Whether the account opts into beta releases, for `betaHeld` on self-managed runners alone
     // (docs/runner-beta-updates-design.md §2; Orbit Cloud is handled by the managed runner status).
     const ownerAcceptsBetas =
       this.releases && runners.some((r) => !r.managedRunner) && this.prisma.user?.findUnique
         ? acceptsBetaUpdates(
-            (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
+            (await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } }))?.preferences,
           )
         : false;
     return runners.map(({
@@ -414,7 +418,8 @@ export class RunnersService {
    * are ignored; owned runners omitted by a stale client retain their current
    * relative order at the end of the submitted list.
    */
-  async reorderRunners(ownerId: string, ids: string[]) {
+  async reorderRunners(reader: WorkReader, ids: string[]) {
+    const { ownerId } = viewerFrom(reader);
     const current = await this.prisma.runner.findMany({
       where: { ownerId },
       orderBy: [
@@ -445,7 +450,7 @@ export class RunnersService {
       .sort((left, right) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );
-    if (ranked.length === 0) return this.listRunners(ownerId);
+    if (ranked.length === 0) return this.listRunners(reader);
     // Retried whole, for the residual conflict the id ordering above cannot rule out: a heartbeat
     // writes these same rows. Safe to re-run because `ranked` is computed once, outside the
     // closure, so every attempt writes exactly the same positions to exactly the same rows.
@@ -458,7 +463,7 @@ export class RunnersService {
       },
       loggedRetry(this.logger, 'runners.reorder'),
     );
-    return this.listRunners(ownerId);
+    return this.listRunners(reader);
   }
 
   async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto) {
@@ -527,14 +532,14 @@ export class RunnersService {
    * never heard from until then, and a re-registered one keeps what its last beat left, which reads
    * as it did a moment ago and ages out if no process comes back with the new credential.
    */
-  async approveDeviceEnrollment(ownerId: string, userCode: string) {
+  async approveDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     const runnerName = s.name;
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'APPROVED');
     const claimed = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: new Date() } },
-      data: { status: 'APPROVED', approvedById: ownerId, approvedAt: new Date() },
+      data: { status: 'APPROVED', approvedById: actorId, accountId: ownerId, approvedAt: new Date() },
     });
     if (claimed.count !== 1) {
       return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'APPROVED');
@@ -575,14 +580,14 @@ export class RunnersService {
    * Deny a device session: its CLI is told so on its next poll and stops, and nothing is minted.
    * Denying one already denied is answered as it stands, as approving is.
    */
-  async denyDeviceEnrollment(ownerId: string, userCode: string) {
+  async denyDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'DENIED');
     const now = new Date();
     const denied = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: now } },
-      data: { status: 'DENIED', approvedById: ownerId, approvedAt: now },
+      data: { status: 'DENIED', approvedById: actorId, accountId: ownerId, approvedAt: now },
     });
     if (denied.count === 1) return { ok: true, name: s.name };
     return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'DENIED');
@@ -1300,6 +1305,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdateNowRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdateNowResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1321,7 +1327,7 @@ export class RunnersService {
     const requestedAt = new Date();
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_NOW_ACTIVITY,
         payload: {
           runnerId: id,
@@ -1354,6 +1360,7 @@ export class RunnersService {
     ownerId: string,
     id: string,
     body: RunnerSelfUpdatePostponeRequest | undefined,
+    actorId = ownerId,
   ): Promise<RunnerSelfUpdatePostponeResponse> {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
@@ -1372,7 +1379,7 @@ export class RunnersService {
     const { until, capped } = postponeUntil(now, body);
     await this.prisma.activity.create({
       data: {
-        actorId: ownerId,
+        actorId,
         type: RUNNER_SELF_UPDATE_POSTPONED_ACTIVITY,
         payload: {
           runnerId: id,
@@ -1460,7 +1467,8 @@ export class RunnersService {
    * an abandoned one must read as nothing-yet rather than as the verdict on what is in the field
    * now — offering to import another project's history would be the worst possible misread.
    */
-  async getClaudeHistory(ownerId: string, id: string, workDir: string) {
+  async getClaudeHistory(reader: WorkReader, id: string, workDir: string) {
+    const { ownerId } = viewerFrom(reader);
     const path = (workDir ?? '').trim();
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
@@ -1473,7 +1481,7 @@ export class RunnersService {
     });
     if (!runner) throw new NotFoundException('runner not found');
     const asked = (runner.claudeHistoryPath ?? '').trim();
-    const stored = runner.claudeHistoryResult as { workDir?: string } | null;
+    const stored = runner.claudeHistoryResult as unknown as RunnerClaudeHistoryResult | null;
     const answers = !!path && asked === path && stored?.workDir === path;
     return {
       workDir: path,
@@ -1481,7 +1489,26 @@ export class RunnersService {
       // rest. A machine that has never been asked reports 'idle' rather than an empty string.
       status: asked === path ? (runner.claudeHistoryStatus ?? 'idle') : 'idle',
       requestedAt: asked === path ? (runner.claudeHistoryAt?.toISOString() ?? null) : null,
-      result: answers ? stored : null,
+      result: answers ? await this.historySeen(reader, stored) : null,
+    };
+  }
+
+  /** A directory's history less the conversations the reader does not see: Orbit's own leave transcripts there too. */
+  private async historySeen(reader: WorkReader, history: RunnerClaudeHistoryResult): Promise<RunnerClaudeHistoryResult> {
+    const viewer = viewerFrom(reader);
+    if (seesAll(viewer)) return history;
+    const idsOf = ({ claudeSessionId }: { claudeSessionId: string }) => [claudeSessionId, importForkSessionId(claudeSessionId)];
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.runtime_session_id AS id FROM session s
+       WHERE s.owner_id = ${viewer.ownerId}::uuid AND s.runtime_session_id = ANY(${history.transcripts.flatMap(idsOf)})
+         AND NOT ${visibleSql(viewer, 'session', 's')}`;
+    const hidden = new Set(rows.map((row) => row.id));
+    const [transcripts, left] = [false, true].map((theirs) =>
+      history.transcripts.filter((transcript) => idsOf(transcript).some((id) => hidden.has(id)) === theirs));
+    return {
+      ...history, transcripts,
+      conversations: history.conversations - left.length,
+      events: history.events - left.reduce((sum, { messages }) => sum + messages, 0),
     };
   }
 
@@ -1691,12 +1718,12 @@ export async function accountRemoveSessionsOf(
 
 /**
  * A device enrollment nobody has decided is open to whoever holds its code — that is the device
- * flow. Once approved or denied it is its decider's (`approvedById` names them either way): to every
- * other account the code is one that names nothing, so its machine's name and host, and whether it
- * exists at all, stay the decider's.
+ * flow. Once approved or denied it is the account's it was decided in, by `approvedById` either way: to
+ * every other account the code is one that names nothing, so its machine's name and host, and whether
+ * it exists at all, stay that account's. One decided before 2390 was in its person's own.
  */
-function decidedByAnother(s: { status: string; approvedById: string | null }, ownerId: string): boolean {
-  return s.status !== 'PENDING' && s.approvedById !== ownerId;
+function decidedByAnother(s: { status: string; approvedById: string | null; accountId: string | null }, ownerId: string): boolean {
+  return s.status !== 'PENDING' && (s.accountId ?? s.approvedById) !== ownerId;
 }
 
 /**

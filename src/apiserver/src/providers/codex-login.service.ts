@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { AgentProvider, RunEventType, type PlanUsageSnapshot } from '@orbit/shared';
+import { RunEventType, type PlanUsageSnapshot } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -25,6 +25,7 @@ import {
   type DeviceChallenge,
 } from './codex-login';
 import { encryptSecret } from './provider-crypto';
+import { poolPageScope, poolReaders } from './usable-pools';
 
 /**
  * The server side of "sign in with ChatGPT" for a personal codex pool (migration 0323): the owner starts
@@ -199,8 +200,8 @@ export class CodexLoginService implements OnModuleDestroy {
    * the directory and the code that is out there all belong to one flow — another person's attempt on the
    * same pool is theirs and is not touched.
    */
-  async start(userId: string, poolId: string): Promise<CodexLoginAttemptView> {
-    const pool = await this.poolOf(userId, poolId);
+  async start(userId: string, poolId: string, accountId = userId): Promise<CodexLoginAttemptView> {
+    const pool = await this.poolOf(userId, poolId, accountId);
     this.assertMayAddAccount(pool);
     const key = this.attemptKey(pool.id, userId);
     const previous = this.attempts.get(key);
@@ -286,8 +287,8 @@ export class CodexLoginService implements OnModuleDestroy {
    * SIGNED_OUT is not a second one for the person who signed it in: it is their re-login, and it takes the
    * row over.
    */
-  async poll(userId: string, poolId: string): Promise<CodexLoginPollView> {
-    const pool = await this.poolOf(userId, poolId);
+  async poll(userId: string, poolId: string, accountId = userId): Promise<CodexLoginPollView> {
+    const pool = await this.poolOf(userId, poolId, accountId);
     this.assertMayAddAccount(pool);
     const attempt = this.attempts.get(this.attemptKey(pool.id, userId));
     if (!attempt) return { status: 'NONE', ...(await this.accounts(pool.id)) };
@@ -326,8 +327,8 @@ export class CodexLoginService implements OnModuleDestroy {
    * of it is stored. A caller with nothing in flight answers NONE rather than claiming to have cancelled
    * something — another person's attempt on the same pool is not theirs to give up.
    */
-  async cancel(userId: string, poolId: string): Promise<CodexLoginPollView> {
-    const pool = await this.poolOf(userId, poolId);
+  async cancel(userId: string, poolId: string, accountId = userId): Promise<CodexLoginPollView> {
+    const pool = await this.poolOf(userId, poolId, accountId);
     this.assertMayAddAccount(pool);
     const key = this.attemptKey(pool.id, userId);
     const attempt = this.attempts.get(key);
@@ -352,8 +353,8 @@ export class CodexLoginService implements OnModuleDestroy {
    * not hold answers { removed: 0 }; a fingerprint two of its accounts share is refused rather than read
    * as either.
    */
-  async signOut(userId: string, poolId: string, fingerprint?: string) {
-    const pool = await this.poolOf(userId, poolId);
+  async signOut(userId: string, poolId: string, fingerprint?: string, accountId = userId) {
+    const pool = await this.poolOf(userId, poolId, accountId);
     const rows = await this.prisma.poolCodexLogin.findMany({
       where: { poolId: pool.id },
       orderBy: [{ createdAt: 'asc' }, { accountId: 'asc' }],
@@ -405,13 +406,7 @@ export class CodexLoginService implements OnModuleDestroy {
    * row (migration 0358), so the owner is reached like the rest.
    */
   private async publishPool(poolId: string): Promise<void> {
-    await this.publish(poolId, await this.peopleOf(poolId));
-  }
-
-  /** The people of the pool, its owner included (migration 0358's row). */
-  private async peopleOf(poolId: string): Promise<string[]> {
-    const people = await this.prisma.providerPoolPerson.findMany({ where: { poolId }, select: { userId: true } });
-    return people.map((person) => person.userId);
+    await this.publish(poolId, await poolReaders(this.prisma, poolId));
   }
 
   /**
@@ -505,18 +500,18 @@ export class CodexLoginService implements OnModuleDestroy {
   /**
    * The pool this caller may sign a ChatGPT account in on: a Codex pool they are one of the people of —
    * one of their own (migration 0358's ADMIN row) or one somebody else made and added them to (migration
-   * 0371) — of either kind, a shared pool included. Anything else is not found: another's pool they are
+   * 0371) — of either kind, a shared pool included — or, acting in a team, one of the team's. Anything else is not found: another's pool they are
    * not in, and a Claude pool, are answered exactly as one that does not exist.
    */
-  private async poolOf(userId: string, poolId: string) {
-    const place = await this.prisma.providerPoolPerson.findUnique({
-      where: { poolId_userId: { poolId, userId } },
+  private async poolOf(userId: string, poolId: string, accountId: string) {
+    const place = await this.prisma.providerPoolPerson.findFirst({
+      where: { poolId, userId, pool: poolPageScope(userId, accountId) },
       select: {
         role: true,
-        pool: { select: { id: true, label: true, engine: true, membersCanAddAccounts: true } },
+        pool: { select: { id: true, label: true, membersCanAddAccounts: true } },
       },
     });
-    if (!place || place.pool.engine !== AgentProvider.CODEX) throw new NotFoundException('pool not found');
+    if (!place) throw new NotFoundException('pool not found');
     return {
       id: place.pool.id,
       label: place.pool.label,

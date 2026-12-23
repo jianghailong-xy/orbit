@@ -78,7 +78,7 @@ export async function queueUpdateNowContinuation(
   tx: Pick<Prisma.TransactionClient, 'managedRunner' | 'conversationTurn' | 'runEvent' | '$queryRaw'>,
   runnerId: string,
   sessionId: string,
-  turn: { id: string; seq: number; kind: string; content: string | null },
+  turn: { id: string; seq: number; kind: string; content: string | null; sentById: string | null },
   /** The runner reported the turn INTERRUPTED. */
   interrupted: boolean,
 ): Promise<boolean> {
@@ -120,6 +120,8 @@ export async function queueUpdateNowContinuation(
       kind: 'message',
       content: buildUpdateResumeContinuation(turn.content, target),
       status: 'PENDING',
+      // Still the message it continues, so still answering who sent that (docs/team-design.md §5.1).
+      sentById: turn.sentById,
     },
   });
   return true;

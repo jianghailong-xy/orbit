@@ -681,6 +681,7 @@ export function derivedDoneRecord(seal: string) {
   return {
     status: ProjectStatus.DONE,
     doneBy: 'DERIVED' satisfies ProjectDoneBy,
+    doneById: null,
     doneAt: new Date(),
     doneCriteriaDigest: seal,
     acceptedGaps: [],
@@ -690,6 +691,7 @@ export function derivedDoneRecord(seal: string) {
 /** The DONE record of a project that is not recorded done (`project.done_*`, migration 0345). */
 export const NO_DONE_RECORD = {
   doneBy: null,
+  doneById: null,
   doneAt: null,
   doneCriteriaDigest: null,
   doneTaskEpochs: Prisma.DbNull,

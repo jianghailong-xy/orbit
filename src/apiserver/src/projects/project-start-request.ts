@@ -353,7 +353,8 @@ export async function supersedeStaleStartRequest(
  */
 export async function answerStartRequests(
   tx: Prisma.TransactionClient,
-  answer: { ownerId: string; projectId: string; at: Date },
+  /** `userId` is the person whose answer it is. */
+  answer: { userId: string; projectId: string; at: Date },
 ): Promise<void> {
   await tx.projectOpenItem.updateMany({
     where: { projectId: answer.projectId, kind: START_REQUEST_KIND, state: 'OPEN' },
@@ -362,7 +363,7 @@ export async function answerStartRequests(
       resolution: 'APPROVED',
       resolvedAt: answer.at,
       resolvedBy: 'USER',
-      resolvedByUserId: answer.ownerId,
+      resolvedByUserId: answer.userId,
     },
   });
 }

@@ -5,6 +5,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountReader
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -92,7 +93,10 @@ internal class RealtimeRest(private val api: OrbitApi, private val background: C
                 query = listOf("view" to "open", "since" to base?.cursor.orEmpty()))).body
             val read = withContext(background) {
                 val known = held.orEmpty().associateBy { it.text("id") }
-                OpenListRead.decode(body) { row -> known[row.text("id")]?.takeIf { it == row } }
+                OpenListRead.decode(body) { sent ->
+                    val row = AccountReader.forReader(sent, handle.account.userId)
+                    known[row.text("id")]?.takeIf { it == row } ?: row.takeIf { it !== sent }
+                }
             }
             val rows = when (read) {
                 is OpenListRead.Full -> read.rows.also { openBase = read.cursor?.let { cursor -> OpenBase(handle, cursor, it) } }

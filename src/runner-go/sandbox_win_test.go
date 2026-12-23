@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -442,6 +443,7 @@ func TestWindowsSandboxLocalRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	awaitCondition(t, 10*time.Second, "no card was filed", func() bool { return len(g.cards.cards()) == 1 })
 	cards := g.cards.cards()
 	if status.Status != bgStatusWaitingForOwner || len(cards) != 1 {
 		t.Fatalf("status %+v, cards %+v", status, cards)

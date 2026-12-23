@@ -19,11 +19,15 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { WorkspacesService } from './workspaces.service';
 import { MainCheckoutService } from './main-checkout.service';
 import { CreateWorkspaceDto, ReorderWorkspacesDto, UpdateWorkspaceDto } from './dto';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
 // shipped client (web build, TestFlight iOS/macOS, field runners) still calls. The alias goes
 // away once those have all rolled over; until then removing it is a hard break, not a cleanup.
+@TeamRole('ADMIN')
 @Controller(['workspaces', 'agents'])
 export class WorkspacesController {
   constructor(
@@ -33,32 +37,37 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post()
+  @Reads('ownerId', 'actorId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWorkspaceDto) {
-    return this.workspaces.create(user.userId, dto);
+    return this.workspaces.create(user.ownerId, dto, user.actorId);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })
   @Get()
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser) {
-    return this.workspaces.list(user.userId, workspaceConfinement(user));
+    return this.workspaces.list(viewerOf(user), workspaceConfinement(user));
   }
 
   // Persist the sidebar drag order. Declared before the `:id` routes; the static
   // path keeps it from being shadowed by a param route.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('reorder')
+  @Reads('actorId', 'ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderWorkspacesDto) {
-    return this.workspaces.reorder(user.userId, dto.ids);
+    return this.workspaces.reorder(viewerOf(user), dto.ids);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.getWithUsage(user.userId, id);
+    return this.workspaces.getWithUsage(viewerOf(user), id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Patch(':id')
+  @Reads('ownerId', 'actorId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWorkspaceDto) {
     // docs/design/protected-branch-landing.md §8, §12: Push as me lends the workspace the owner's GitHub identity, so
     // only the owner signed in to a client chooses it — not a token an agent or a script could hold.
@@ -68,13 +77,14 @@ export class WorkspacesController {
         message: "Only the workspace's owner, signed in to Orbit, can choose how landings reach GitHub.",
       });
     }
-    return this.workspaces.update(user.userId, id, dto);
+    return this.workspaces.update(user.ownerId, id, dto, undefined, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.remove(user.userId, id);
+    return this.workspaces.remove(user.ownerId, id);
   }
 
   /** Ask this workspace's runner to clean up the shared checkout it works in (rescue what's there
@@ -82,8 +92,9 @@ export class WorkspacesController {
    *  the workspace's repoCleanup fields. */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/repo-cleanup')
+  @Reads('ownerId')
   cleanUpRepo(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.requestRepoCleanup(user.userId, id);
+    return this.workspaces.requestRepoCleanup(user.ownerId, id);
   }
 
   /** The main checkout as its runner sees it now (docs/main-checkout-git-contract.md §2), with the patches of the
@@ -91,6 +102,7 @@ export class WorkspacesController {
    *  heartbeat, with `actionsSupported: false`. */
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/main-checkout')
+  @Reads('ownerId')
   mainCheckoutRead(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -98,7 +110,7 @@ export class WorkspacesController {
     @Query('commit') commit?: string | string[],
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
+    return this.mainCheckout.read(user.ownerId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in
@@ -108,44 +120,48 @@ export class WorkspacesController {
   })
   @Post(':id/main-checkout/actions')
   @HttpCode(200)
+  @Reads('ownerId')
   mainCheckoutAct(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('targetSessionId', 'initiatedFromSessionId')) body: MainCheckoutActionPost,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.act(user.userId, id, body, machineId);
+    return this.mainCheckout.act(user.ownerId, id, body, machineId);
   }
 
   /** Cancel an action the runner has not been handed yet (the RUNNER_OFFLINE line's Cancel). */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/main-checkout/actions/:requestId/cancel')
   @HttpCode(200)
+  @Reads('ownerId')
   mainCheckoutCancel(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('requestId') requestId: string,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.cancel(user.userId, id, requestId, machineId);
+    return this.mainCheckout.cancel(user.ownerId, id, requestId, machineId);
   }
 
   /** What this workspace's sessions no longer ask about ("always allow" answers that outlived
    *  the session they were given in). */
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/permission-rules')
+  @Reads('ownerId')
   permissionRules(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.listPermissionRules(user.userId, id);
+    return this.workspaces.listPermissionRules(user.ownerId, id);
   }
 
   /** Revoke one standing grant; this workspace's sessions ask about that call again. */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Delete(':id/permission-rules/:ruleId')
+  @Reads('ownerId')
   removePermissionRule(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('ruleId', PublicIdPipe) ruleId: string,
   ) {
-    return this.workspaces.removePermissionRule(user.userId, id, ruleId);
+    return this.workspaces.removePermissionRule(user.ownerId, id, ruleId);
   }
 }

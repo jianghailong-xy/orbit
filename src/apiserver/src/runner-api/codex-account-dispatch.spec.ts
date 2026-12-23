@@ -115,7 +115,7 @@ function sessionRow(s: Scenario) {
       runsAsRoot: false,
       engines: s.engines === undefined ? ENGINES : s.engines,
     },
-    owner: { preferences: {} },
+    owner: { user: { preferences: {} } },
     workspace: {
       id: WORKSPACE_ID,
       model: null,

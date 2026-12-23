@@ -2,6 +2,7 @@ package io.orbitd.android.tasks
 
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.navigation.ObjectId
@@ -218,6 +219,12 @@ object TaskListLogic {
             TaskTime.local(task.text("runAt"), zone, locale)?.let { return TaskRowPhrase.Starts(it) }
         }
         return null
+    }
+    /** A task's state in a team's row: its word, or what it needs. */
+    fun teamWords(task: JsonObject): Pair<String?, String?> = when (val phrase = rowPhrase(task)) {
+        null -> pill(task).label to null
+        TaskRowPhrase.WaitingForConfirmation -> null to TeamAccounts.NEEDS_YOUR_CONFIRMATION
+        else -> phraseText(task, phrase) to null
     }
     fun phraseText(task: JsonObject, phrase: TaskRowPhrase?): String = when (phrase) {
         TaskRowPhrase.WaitingForConfirmation -> OwnerConfirmationCopy.waitingForConfirmation

@@ -34,8 +34,10 @@ import io.orbitd.android.core.cards.EvidenceFiles
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.AttachmentFolder
 import io.orbitd.android.core.net.attachmentFolder
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
 import io.orbitd.android.reader.ImageSizes
+import io.orbitd.android.teams.LocalAccountsStore
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -303,11 +305,16 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     val latestOpen by rememberUpdatedState(open)
     var file by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    val accounts = LocalAccountsStore.current
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
-    val handler: (String) -> Unit = remember(resources, context) { { raw ->
+    val handler: (String) -> Unit = remember(resources, context, accounts) { { raw ->
         val server = resources.handle.account.server
+        val invite = TeamAccounts.inviteToken(raw)
+        val teamPage = TeamAccounts.page(raw)?.takeIf { OrbitLinks.onServer(raw, server) }
         val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
+            accounts != null && invite != null -> accounts.invite = invite
+            accounts != null && teamPage != null -> accounts.openIn(teamPage.second) { it.isTeam && it.slug == teamPage.first }
             route != null -> latestOpen(route)
             // A Scheduled chat's Run now offer: the card under the answer is the press, the link itself does nothing.
             raw.startsWith("orbit-run-now:") -> Unit

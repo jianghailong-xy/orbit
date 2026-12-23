@@ -113,6 +113,11 @@ export const FEISHU_OPEN_WORKSPACE_REQUIRED = 'FEISHU_OPEN_WORKSPACE_REQUIRED';
 export const FEISHU_OPEN_WORKSPACE_REQUIRED_MESSAGE =
   'Choose the workspace that sessions other people start open in before opening the bot to them.';
 
+/** The 400 an access save answers in a team, whose bot serves its members and nobody else (docs/team-design.md §8.2). */
+export const FEISHU_TEAM_MEMBERS_ONLY = 'FEISHU_TEAM_MEMBERS_ONLY';
+export const FEISHU_TEAM_MEMBERS_ONLY_MESSAGE =
+  "A team's bot serves only the team's members. Invite people to the team to let them use it.";
+
 /** `GET /api/integrations/feishu`, and what `PUT`, `PATCH` and `DELETE` answer. */
 export interface FeishuIntegration {
   /** Whether this server lets accounts connect Feishu bots: the administrators' switch (§4.1). */

@@ -17,6 +17,8 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import type { FileUpload } from '../files/file-upload-storage';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isReleased } from '../common/session-release';
+import { assertInCharge } from '../auth/work-decisions';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
@@ -99,6 +101,8 @@ interface LiveInvitation {
   guestRowId: string;
   sessionId: string;
   ownerId: string;
+  /** The member the session answers to, whom a guest's message is recorded under. */
+  personId: string;
   guestName: string;
   openedAt: Date | null;
 }
@@ -219,17 +223,18 @@ export class SessionGuestsService {
    * email nobody uses — or a disabled account's, which reads the same — is refused and nothing is written. Inviting
    * someone already invited changes nothing. A new invitation queues one email to the person (email/email-outbox.ts
    * enqueueSessionInvite), in the same transaction; a person this session already emailed, removed and invited again
-   * included, gets none.
+   * included, gets none. In a team, who may reply is for the one the session answers to, as is taking them out.
    */
-  async invite(ownerId: string, sessionId: string, email: unknown) {
+  async invite(ownerId: string, sessionId: string, email: unknown, actorId = ownerId) {
     if (typeof email !== 'string' || email.trim() === '') throw new BadRequestException('email is required');
     await this.ownedSession(ownerId, sessionId, { live: true, write: true });
+    await assertInCharge(this.prisma, ownerId, actorId, { sessionId });
     const person = await this.prisma.user.findFirst({
       where: { email: { equals: email.trim(), mode: 'insensitive' }, disabledAt: null },
       select: { id: true, email: true },
     });
     if (!person) throw new NotFoundException(GUEST_NO_ACCOUNT);
-    if (person.id === ownerId) throw new BadRequestException(GUEST_NOT_YOURSELF);
+    if (person.id === actorId) throw new BadRequestException(GUEST_NOT_YOURSELF);
     await withTransactionRetry(this.prisma, async (tx) => {
       const added = await tx.$executeRaw`
         INSERT INTO "session_guest" ("id", "session_id", "owner_id", "user_id")
@@ -244,8 +249,9 @@ export class SessionGuestsService {
    * Take a guest out: their door answers 404 from now on, and every message of theirs still queued, undelivered, is
    * withdrawn with it (§6 rule 6), in the one transaction.
    */
-  async remove(ownerId: string, sessionId: string, userId: string) {
+  async remove(ownerId: string, sessionId: string, userId: string, actorId = ownerId) {
     await this.ownedSession(ownerId, sessionId, { live: false, write: true });
+    await assertInCharge(this.prisma, ownerId, actorId, { sessionId });
     const ended = await this.endInvitation(sessionId, userId, 'REMOVED');
     if (!ended) throw new NotFoundException('guest not found');
     return this.list(ownerId, sessionId);
@@ -338,12 +344,15 @@ export class SessionGuestsService {
       select: {
         id: true,
         openedAt: true,
-        session: { select: { ownerId: true } },
+        session: { select: { ownerId: true, ...WORK_PEOPLE } },
         user: { select: { name: true } },
       },
     });
     if (!row) throw notShared();
-    return { guestRowId: row.id, sessionId, ownerId: row.session.ownerId, guestName: row.user.name, openedAt: row.openedAt };
+    return {
+      guestRowId: row.id, sessionId, ownerId: row.session.ownerId, personId: personOf(row.session) ?? row.session.ownerId,
+      guestName: row.user.name, openedAt: row.openedAt,
+    };
   }
 
   /** Shared with me: every session the caller is a live guest of, newest invitation first. */
@@ -401,11 +410,12 @@ export class SessionGuestsService {
         data: { openedAt: new Date() },
       });
     }
-    const owner = await this.prisma.user.findUniqueOrThrow({ where: { id: invitation.ownerId }, select: { name: true } });
+    const owner = await this.prisma.account.findUniqueOrThrow({ where: { id: invitation.ownerId }, select: { name: true } });
     // The queue before the transcript: a message taken in between is then in both, and the page drops the queued copy
     // by its turn id; read the other way round it could be in neither.
     const queued = await this.sessions.guestQueuedMessages(sessionId);
     const transcript = await this.sessions.getSharedTranscript(sessionId, {
+      guestId,
       limit: num(query.limit),
       maxPayload: parseMaxPayload(query.maxPayload),
     });
@@ -437,7 +447,7 @@ export class SessionGuestsService {
   /** A page of the transcript, as `/shared/:token/events` pages it: after `after`, or before `before`, or the tail. */
   async events(guestId: string, sessionId: string, query: { before?: string; after?: string; limit?: string; maxPayload?: string }) {
     await this.invitation(guestId, sessionId);
-    const opts = { limit: num(query.limit), maxPayload: parseMaxPayload(query.maxPayload) };
+    const opts = { guestId, limit: num(query.limit), maxPayload: parseMaxPayload(query.maxPayload) };
     const after = num(query.after);
     if (after === undefined) return this.sessions.getSharedEventPage(sessionId, { ...opts, before: num(query.before) });
     // The `after` read is also the header a polling page follows, so it carries the queue as the stream's head does,
@@ -505,7 +515,7 @@ export class SessionGuestsService {
     const n = Number(seq);
     if (!Number.isFinite(n)) throw new BadRequestException('seq must be a number');
     await this.invitation(guestId, sessionId);
-    return this.sessions.getSharedEventFull(sessionId, Math.trunc(n));
+    return this.sessions.getSharedEventFull(sessionId, Math.trunc(n), guestId);
   }
 
   /**
@@ -609,7 +619,7 @@ export class SessionGuestsService {
     // Written with the turn, so a replay of this clientTurnId neither counts nor records anything again.
     const onTurnWritten = async (tx: Prisma.TransactionClient, turn: { id: string }) => {
       await this.countGuestTurn(tx, invitation.guestRowId);
-      await this.recordGuestTurn(tx, invitation.ownerId, sessionId, turn.id, guestId);
+      await this.recordGuestTurn(tx, invitation.personId, sessionId, turn.id, guestId);
     };
     // Settings › Translation: a guest's message goes to the agent as the owner's would — held and translated
     // between the owner's languages — and the agent's reply to it is translated for the owner like any other.
@@ -648,11 +658,11 @@ export class SessionGuestsService {
     throw new HttpException(GUEST_DAILY_CAP_REACHED, HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  /** The one `session.guest.turn` activity row of a guest turn (§5 step 6), the owner's, naming the guest. */
-  private async recordGuestTurn(tx: Prisma.TransactionClient, ownerId: string, sessionId: string, turnId: string, guestId: string) {
+  /** The one `session.guest.turn` activity row of a guest turn (§5 step 6), of the person the session answers to, naming the guest. */
+  private async recordGuestTurn(tx: Prisma.TransactionClient, personId: string, sessionId: string, turnId: string, guestId: string) {
     await tx.activity.create({
       data: {
-        actorId: ownerId,
+        actorId: personId,
         type: GUEST_TURN_ACTIVITY,
         payload: { sessionId, turnId, guestUserId: guestId },
         credentialKind: 'GUEST',
@@ -723,7 +733,7 @@ export class SessionGuestsService {
       throw new BadRequestException(`The draft is longer than ${PROMPT_OPTIMIZER_MAX_DRAFT_CHARS} characters.`);
     }
     await this.countOptimizerUse(invitation.guestRowId);
-    const { languages, writeIn } = await guestOptimizerLanguages(this.prisma, invitation.ownerId, guestId);
+    const { languages, writeIn } = await guestOptimizerLanguages(this.prisma, invitation.personId, guestId);
     const framing = { guest: true, ...(writeIn ? { writeIn } : {}) };
     // The turns get what the budget leaves once the instruction and the draft are in, as the owner's do.
     const budget = RECAP_INPUT_TOKEN_BUDGET

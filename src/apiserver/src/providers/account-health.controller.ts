@@ -7,6 +7,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccountHealthService } from './account-health.service';
 import { accountRowLine } from './account-health-copy';
 import { accountSubjectNames } from './account-health-subject';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /** One blocked account as the owner surface reads it (docs/routing-account-health-design.md §8, item 2). */
 export interface AccountHealthBlockView {
@@ -41,14 +43,16 @@ export interface AccountHealthBlockView {
  * Cool-downs and suspect accounts show nothing (§8, item 2), so they are not listed.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('account-health')
 export class AccountHealthController {
   constructor(private readonly health: AccountHealthService, private readonly prisma: PrismaService) {}
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   async list(@CurrentUser() user: AuthUser): Promise<{ blocks: AccountHealthBlockView[] }> {
-    const entries = (await this.health.live(user.userId)).filter((e) => e.state === 'BLOCKED');
+    const entries = (await this.health.live(user.ownerId)).filter((e) => e.state === 'BLOCKED');
     const rows = entries.length
       ? await this.prisma.accountHealth.findMany({
         where: { id: { in: entries.map((e) => e.id) } },
@@ -59,7 +63,7 @@ export class AccountHealthController {
     const blocks: AccountHealthBlockView[] = [];
     for (const entry of entries) {
       const row = parts.get(entry.id);
-      const names = await accountSubjectNames(this.prisma, user.userId, entry.subjectKey);
+      const names = await accountSubjectNames(this.prisma, user.ownerId, entry.subjectKey);
       blocks.push({
         id: entry.id,
         subjectKey: entry.subjectKey,
@@ -88,8 +92,9 @@ export class AccountHealthController {
    */
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/check')
+  @Reads('ownerId')
   async check(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ cleared: number }> {
-    const cleared = await this.health.checkAgain(user.userId, id);
+    const cleared = await this.health.checkAgain(user.ownerId, id);
     if (cleared === 0) throw new NotFoundException('That account is not blocked.');
     return { cleared };
   }

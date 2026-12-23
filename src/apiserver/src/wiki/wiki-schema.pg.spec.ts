@@ -766,7 +766,7 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
       'wiki_entry_supersedes_fkey: wiki_entry -> wiki_entry',
       'wiki_exposure_entry_fkey: wiki_exposure -> wiki_entry',
       'wiki_source_revision_fkey: wiki_source -> wiki_entry_revision',
-      'wiki_space_owner_id_fkey: wiki_space -> user',
+      'wiki_space_owner_id_fkey: wiki_space -> account',
       'wiki_space_workspace_space_fkey: wiki_space_workspace -> wiki_space',
       'wiki_space_workspace_workspace_fkey: wiki_space_workspace -> workspace',
       'wiki_topic_space_fkey: wiki_topic -> wiki_space',

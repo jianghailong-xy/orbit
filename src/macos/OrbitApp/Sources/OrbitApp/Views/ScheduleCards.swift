@@ -60,7 +60,10 @@ struct ScheduleCardFoot: View {
     /// draft panel passes false: Return there belongs to what was just typed.
     var returnAllows = true
 
+    @Environment(\.cardAnswerer) private var answerer
+
     var body: some View {
+        if let answerer { AnswersToStrip(answerer: answerer).padding([.horizontal, .bottom], 14) }
         HStack(spacing: 0) {
             Button(action: onDecline) {
                 Text(decline).font(.orbitControl.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 11)
@@ -86,8 +89,8 @@ struct ScheduleCardFoot: View {
             .keyboardShortcut(returnAllows ? .defaultAction : nil)
             .accessibilityIdentifier("\(idPrefix)-allow")
         }
-        .disabled(busy)
-        .opacity(busy ? 0.6 : 1)
+        .disabled(busy || answerer != nil)
+        .opacity(busy || answerer != nil ? 0.6 : 1)
         .overlay(alignment: .top) { Divider() }
     }
 }
@@ -190,6 +193,7 @@ struct ScheduleCreateCardView: View {
                 // The server words it from what the task finds (S5 `scheduleCreateNotice`); else the plain notice.
                 Text(card.notice ?? ScheduleDisplay.createNotice(findings: nil))
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                if card.isPending { CardWhereLine(decider: card.decider) }
                 if let said {
                     Text(said).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
@@ -607,6 +611,7 @@ struct ScheduleConsoleCard: View {
     @Environment(\.scheduleHeadCard) private var scheduleHeadCard
     let console: ConsoleModel
     let kind: DeliveredDecisionCard.Kind
+    private var work: WorkRef? { appModel.work(of: console.sessionID) }
 
     var body: some View {
         switch kind {
@@ -614,10 +619,12 @@ struct ScheduleConsoleCard: View {
             if let card = console.scheduleCard(requestID) {
                 if card.isCreate {
                     ScheduleCreateCardView(card: card, decide: { await decide(card, $0) })
+                        .answeredBy(card.decider, work: work)
                 } else {
                     let schedule = card.scheduleId.flatMap { appModel.scheduled?.schedule($0) }
                     ScheduleEnvelopeCardView(card: card, scheduleTitle: schedule?.title, ruleNow: schedule?.rule,
                                              decide: { await decide(card, $0) })
+                        .answeredBy(card.decider, work: work)
                         .task { if let id = card.scheduleId, schedule == nil { await appModel.scheduled?.loadDetail(id) } }
                 }
             }

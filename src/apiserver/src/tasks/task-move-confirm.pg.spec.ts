@@ -254,7 +254,7 @@ test('unit L4: the account owner confirms a move, and the task moves', { skip, c
   }
 
   const owner = (w: World) => ({
-    userId: w.ownerId, email: `${w.label}@move.invalid`, credential: { kind: 'LOGIN' as const },
+    ownerId: w.ownerId, actorId: w.ownerId, email: `${w.label}@move.invalid`, credential: { kind: 'LOGIN' as const },
   });
   const confirm = (w: World, id: string) =>
     handoffs.decide(w.ownerId, w.ownerId, id, 'APPROVE', new Date(), { kind: 'LOGIN' });

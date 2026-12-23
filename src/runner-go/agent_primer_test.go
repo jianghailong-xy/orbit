@@ -87,6 +87,9 @@ var agentPrimerHashes = map[string]string{
 	// 1.8.3: the settings paragraph instructs agents to put non-null [title](orbit-settings:key) on its own line
 	// and not to invent a link when null.
 	"1.8.3": "5e42d9973e3457fbb0ded38f0b7f97e69ff3b582e43343063a2dce2ffb67dd5a",
+	// 1.8.4 (Agent Contract 1.17.0): the cards paragraph says who the owner is, the person this work answers to, which
+	// in a team is not always the user; the first line names the contract. No other rule changed.
+	"1.8.4": "83dd624762b9eff6ec18e8d215a6ab2522216b953040209b118b4297031ce1f6",
 }
 
 // The snapshots: the primer exactly as `initialize` sends it, and the four shapes of the instructions
@@ -224,7 +227,7 @@ func TestAgentPrimerSaysEveryRuleOfTheContract(t *testing.T) {
 		"2":  {"Pick the object by the question it answers", "Task list:", "Session:", "Agent:", "the smaller wins"},
 		"3":  {"Use Orbit's MCP tools first", "The Orbit CLI is for pipes, scripts, bulk input"},
 		"4":  {"Start is its own decision", "pass autoRunWhenReady: false", "startNow: true", "runAt"},
-		"5":  {"confirmation card", "writes nothing until they confirm it", "A refusal or a declined card is final on every surface", "a chat or a card still waiting is not a no", "its receipt says what to do next"},
+		"5":  {"confirmation card", "the owner: the person this work answers to", "writes nothing until they confirm it", "A refusal or a declined card is final on every surface", "a chat or a card still waiting is not a no", "its receipt says what to do next"},
 		"6":  {"Only a structured receipt counts", "ok: true and outcome: written", "by its receipt's link, never a bare id", "`[Fix login redirect](orbit-task:<id>)`"},
 		"7":  {"follow its error.retry"},
 		"8":  {"the same server under the same approvals"},

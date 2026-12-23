@@ -11,6 +11,7 @@ import { SandboxAdminSettingsService, SetSandboxAdminDto } from './sandbox-admin
 import { SandboxControl } from './sandbox-control';
 import { SandboxesAvailableGuard } from './sandbox.controller';
 import type { SandboxUsage } from './sandbox-usage';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Admin → Sandboxes (docs/sandbox-design.md §5): "Largest sandbox (CPU cores)". A signed-in ADMIN only, and no
@@ -33,21 +34,25 @@ export class SandboxAdminController {
   ) {}
 
   @Get()
+  @ReadsNeither()
   settings(): Promise<SandboxAdminSettings> {
     return this.settingsService.settings();
   }
 
   @Put()
+  @Reads('actorId')
   setLargest(@CurrentUser() admin: AuthUser, @Body() dto: SetSandboxAdminDto): Promise<SandboxAdminSettings> {
-    return this.settingsService.setLargest(admin.userId, dto.largestCpu);
+    return this.settingsService.setLargest(admin.actorId, dto.largestCpu);
   }
 
   @Get('usage')
+  @ReadsNeither()
   usage() {
     return this.control.monthUsageByAccount();
   }
 
   @Get('usage/:userId')
+  @ReadsNeither()
   async accountUsage(@Param('userId', PublicIdPipe) userId: string): Promise<SandboxUsage> {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
     if (!user) throw new NotFoundException('user not found');

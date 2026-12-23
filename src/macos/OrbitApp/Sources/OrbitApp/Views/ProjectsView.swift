@@ -158,7 +158,7 @@ struct ProjectsListView: View {
         if let store = model.projects {
             // Waits and "no activity" are relative to now: redraw between fetches.
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                let groups = ProjectAttention.sections(filtered(store.projects), now: context.date)
+                let groups = ProjectAttention.sections(filtered(store.listed), now: context.date)
                     .filter { !$0.projects.isEmpty }
                 List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
                     ForEach(groups) { group in
@@ -173,13 +173,20 @@ struct ProjectsListView: View {
                 .listStyle(.plain)
                 .softTopEdgeEffect()
             }
+            .environment(\.workScope, store.workScope)
+            .topInsetClearOfRefresh {
+                if model.accounts.team != nil {
+                    ProjectScopeBar(store: store).padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
+                }
+            }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { PageAccountChip() } }
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search projects")
             .overlay {
                 ProjectsPlaceholder(store: store,
-                                    noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
+                                    noMatch: !query.isEmpty && filtered(store.listed).isEmpty)
             }
             .navigationTitle("Projects")
             .navigationBarTitleDisplayMode(.inline)
@@ -198,6 +205,17 @@ struct ProjectsListView: View {
         }
     }
     #endif
+}
+
+/// Mine | Team over the projects, each with its open ones counted.
+struct ProjectScopeBar: View {
+    let store: ProjectsModel
+
+    var body: some View {
+        WorkScopeBar(scope: store.workScope, mine: open(store.projects), team: open(store.teamProjects)) { store.workScope = $0 }
+    }
+
+    private func open(_ projects: [ProjectSummary]) -> Int { projects.filter { $0.status == .open }.count }
 }
 
 /// One lane of the projects index: its header and, unless crowded shut, its projects. A child view
@@ -265,6 +283,10 @@ struct ProjectRow: View {
     let now: Date
 
     var body: some View {
+        TeamRow(standing: project.standing) { row }
+    }
+
+    private var row: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(project.title)
@@ -275,6 +297,7 @@ struct ProjectRow: View {
                     Text(elapsed).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+            TeamRowLine(standing: project.standing)
             // A done project says who recorded it — the owner, with the gaps they accepted, or Orbit
             // (web's `doneProvenance` on the list).
             if let provenance = project.doneProvenance {
@@ -345,12 +368,13 @@ struct ProjectRow: View {
 
 /// What stands where the rows would be. Only a fetch that succeeded may say there are none.
 private struct ProjectsPlaceholder: View {
+    @Environment(AppModel.self) private var model
     let store: ProjectsModel
     /// A search is on and matched nothing.
     let noMatch: Bool
 
     var body: some View {
-        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
+        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.listed.isEmpty) {
         case .loading:
             ProgressView()
         case .failed:
@@ -362,7 +386,7 @@ private struct ProjectsPlaceholder: View {
                 Button("Retry") { Task { await store.load() } }
             }
         case .empty:
-            ContentUnavailableView("No projects", systemImage: "square.grid.2x2",
+            ContentUnavailableView(model.accounts.nothingShared("project", in: store.workScope) ?? "No projects", systemImage: "square.grid.2x2",
                                    description: Text("Ask an agent in any session to start a project: it files the goal, the criteria and the first tasks, and the project shows up here."))
         case .content:
             if noMatch {
@@ -3385,6 +3409,7 @@ struct OwnerStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the page's own task list, under the sheet.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     /// The owner's edits, once there are any; until then the default rule's settings, as the reads
     /// resolve them.
@@ -3455,6 +3480,7 @@ struct OwnerStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else if store.confirmationUnread || store.integrationUnread {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
@@ -3549,6 +3575,7 @@ private struct ProjectDoneSheet: View {
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: store.doneDeclineRefusedUntranslated,
                 onNotYetAsWritten: (row != nil || escalated) ? notYet(row, sendAsWritten: true) : nil)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }

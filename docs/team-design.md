@@ -123,13 +123,19 @@ to name which one it reads.
 
 The membership check runs on every request, so it reads a cached set per person that is dropped when a membership
 changes, the way `DisabledAccounts` works today. Removing a member takes effect on their next request and closes
-their open streams (§8.2).
+their open streams (§8.2). PostgreSQL announces the change (migration 2357), so every apiserver drops the set at the
+commit, whoever made it, and none is held while a server cannot hear the announcement (`auth/account-memberships.ts`).
+
+A request that names an account its person is not in, or one that does not exist, is a 404 with the code
+`ACCOUNT_NOT_FOUND`. A browser's `EventSource` can set no header, so on the streams that take their token from the URL
+the account is `?account=` beside it.
 
 A runner, a session and an agent already belong to one owner, so the runner side needs no header: an agent working
 for a team task acts in the team account because its session's `ownerId` is the team.
 
 Personal access tokens (PATs) and device logins are issued for one account. A token made in a team account is that
-team's, records its creating member as the actor, and stops working when that member leaves.
+team's, records its creating member as the actor (`created_by_id`), and stops working when that member leaves. The header
+does not switch it.
 
 ## 4. Roles
 
@@ -146,6 +152,12 @@ A role is a team-wide ceiling. Within it, a person's say over one piece of work 
 There are no per-project roles (owner's decision, §10 Q4). A person who should see one project only is a session
 guest or gets their own team.
 
+`JwtAuthGuard` holds each request to its role in the account it acts in, a personal access token's included, by the
+lowest role its route declares (`auth/team-role.ts`); a route that declares none and writes is closed to a VIEWER. The
+roster of every such route is `auth/team-role-cases.ts`, which the tenant-isolation census holds to the routes. A
+VIEWER's comment cannot mention an agent, since a mention starts its work. A role that changes counts from the next
+request.
+
 `User.role` ADMIN stays what it is: the operator of the server. It does not make anyone a member of any team.
 
 ## 5. Who "the owner" is for a piece of work
@@ -157,6 +169,11 @@ addressee. In a team account each piece of work names its people:
   `requestedById` on task, project, session and schedule.
 - **Responsible**: who answers for it now. Defaults to the requester and can be handed to another member. A
   project's responsible person is its decider: they confirm criteria, accept evidence and request done.
+
+What an agent makes is requested by the member whose message it is answering, and on a turn nobody sent by the
+session's own person (`auth/work-people.ts`). How much is done without asking is the choice of the one who would be
+asked, so a piece of work runs with its responsible person's preferences: the default permission mode, orchestration,
+model routing, how many tasks may be created without a card, and when a question left unanswered is brought up again.
 
 Where each kind of decision goes:
 
@@ -177,13 +194,27 @@ That leaves one case to solve: the responsible person is away and a card is wait
 The work is handed over instead. The responsible person hands it to another member themselves, or, for work shared
 with the team, an ADMIN reassigns it. The handover is recorded with its actor and the new person then decides in
 their own name. Private work (§7) cannot be reassigned by an ADMIN while its person is a member, because the ADMIN
-cannot see it.
+cannot see it. The route is `PATCH /account/work/:kind/:id/responsible`, and the record is the Activity
+`team.work_handed_over`, which names who did it, from whom and to whom. What is under the work goes with it where it
+answered to the same person. A task in a project, or a session that works on something, is handed over with what it
+belongs to and not alone. Work that passed to the OWNERs when its person left (§7.4) is decided by the one recorded as
+its responsible person; any OWNER may hand it on, private or not, and it stays theirs together while one of them is in
+charge of it.
 
 Every decision stores `decidedById`. When the responsible person leaves the team, their open work moves to its
-requester, or to the OWNERs when the requester left too, and an open item says so.
+requester, or to the OWNERs when the requester left too or only views the team now. Each person who receives work gets
+one notification per leave, once it is done: the team's name, who left and how many pieces of work passed to them (a
+project and its tasks are one). Nobody else is notified, and the work itself is not named, since it may be private.
 
-The Agent Contract changes in one place: "the owner" becomes "the person this work answers to". Agents never pick
-an addressee themselves. Orbit resolves it, so the tool surface stays the same.
+In the code, `auth/work-decisions.ts` keeps the rule: everybody else is refused with 403 `NOT_IN_CHARGE` and told whose
+the decision is. Whose a card is follows from what it asks (`sessions/card-deciders.ts`,
+`owner-requests/request-deciders.ts`, `schedules/schedule-card-deciders.ts`). `auth/decision-cases.ts` lists every route
+that takes a decision and the column that then names who gave it (older tables call it something else than
+`decidedById`). `auth/decisions.pg.spec.ts` sends each one that is the responsible person's as an ADMIN, as another
+MEMBER and as that person. The census is red for a new route that is not on the list.
+
+The Agent Contract changes in one place: "the owner" becomes "the person this work answers to" (§0 rule 5 there, since
+1.17.0). Agents never pick an addressee themselves. Orbit resolves it, so the tool surface stays the same.
 
 ### 5.1 Several people in one session
 
@@ -191,7 +222,9 @@ A personal session has one human voice. A team session can have several, so:
 
 - Every user turn records the member who sent it, and the transcript shows their name when the session has had more
   than one sender. A turn already tells a person's turn from a session's, and names an outside sender (the
-  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`.
+  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`. It stays
+  theirs when Orbit writes it again (a retry, the continuation after a runner's update) or hands it on (a comment
+  that mentions an agent).
 - A tool permission prompt goes to the member whose turn is running. Nobody else can answer it, whatever their
   role: otherwise one member could approve a command under another member's name.
 - An agent's reply goes to the session, not to a person. Only the member whose turn it answers is notified.
@@ -242,12 +275,29 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   reason each seat's Cloud Machine is assigned to one member.
 - The existing shared pool becomes a team pool: its people are the team's members, and pool ADMIN follows team
   ADMIN. Existing shared pools keep their own people lists until the owner migrates them (§9, phase 4).
+- A team pool is a `provider_pool` whose owner is the team. Its people rows are kept equal to the live members by
+  database triggers (migration 2401), so no route edits them: joining, leaving and changing role are the team's doors.
+  Every member may use the pool, add their own key and sign in their own ChatGPT account; the pool itself, and who
+  is paused in it, are the ADMINs'.
+- Migrating is `GET /account/pools/:id/move-in`, the card, and `POST` to the same path with the card's `confirm`,
+  acting in the team. The one who asks is the pool's owner and an ADMIN of the team. The card names who is not in
+  the team and loses the pool, with the keys they put in; that keys already there will run the team's work; and that
+  ChatGPT accounts are signed out, because a subscription login is never moved into a team. A person or a key that
+  changes after the card was read makes it a new card.
+- A key that belongs to a team is write only: the route that shows a person their own key refuses it for everyone.
+- A key's gateway tokens, a pool's share caps and the record of who used it name a person: the one responsible for
+  the session. When that person leaves, the running session goes on as its new responsible person.
+- What a person leaves in a team's pool: their own keys, with each key's record, and their ChatGPT sign-ins go when
+  their membership ends. What they spent on other members' keys stays, and still counts toward those keys' share caps.
+  Once their account is erased, their id on it names nobody.
 
 ### 6.3 Secrets, wiki, Files, memory
 
 - `AccountSecret` is already per owner, so team secrets follow from §3. ADMINs type them, members' agents use them,
   and nobody reads them back.
-- The wiki and Orbit Files of a team account are the team's. A member's personal wiki and drive stay private.
+- The wiki and Orbit Files of a team account are the team's, with no private part. A member's personal wiki and drive
+  stay private. An entry proposed by a private session says, to the agent and to whoever reviews it, that it becomes
+  visible to everyone in the team once accepted.
 - An agent's engine memory (the per-runner memory directory) lives on the runner, so a team runner's memory is the
   team's. Orbit should say so on the runner's page.
 
@@ -282,15 +332,40 @@ gains a case for it on each such route: a second member of the same team does no
 proof the census has to carry, and it is the main cost of this decision. Search, the realtime stream, counts,
 badges, share links and exports have to use the same helper, since each is a place a private title could leak.
 
+What carries it:
+
+- **The rule** is written once, as SQL and as a Prisma `where`, in `auth/work-visibility.ts`. What is under a piece of
+  work is listed table by table in `auth/work-places.ts`, whose spec fails on a table it does not place.
+- **A door in front of every route** (`auth/work-visibility.interceptor.ts`). A request that names, anywhere in it, work
+  its person does not see or a row under it is a 404. A stream of that work ends once they no longer see it, on every
+  apiserver, by a notification PostgreSQL sends at the commit (migration 2362). An answer about work they do see has
+  its links to work they do not taken out.
+- **A list, a search and a count** name nothing, so each asks the rule in its own query. The amount used of an allowance
+  or a machine's capacity the team shares stays whole.
+- **An agent reads for the people who read its answer**: on a member's message, what that member sees; on a turn nobody
+  sent (a task's prompt, a wake-up), what everybody who can read the session sees. Its runner names the session in
+  `X-Orbit-Caller-Session`, which says who reads, as `X-Orbit-Session-Id` says who acts. A call that names no session
+  sees shared work only, and in a team it cannot make work (403 `WORK_NEEDS_A_PERSON`).
+- **What Orbit writes by itself** names only what every reader of it sees. The team's wiki is made of shared work.
+- **The census** has a line for every route in `auth/private-work-cases.ts`: a request that names another member's
+  private work and is refused, a list or a count that says nothing of it, or why no work is in the answer.
+
 ### 7.2 Setting the scope
 
 - **Settings → Team → Visibility of new work**, per member and per team: "Only me" (the default) or "Team". It
   sets the visibility of what that member creates from then on, and changes nothing that exists.
+- An agent creates work with the effective visibility of the session it works in, including on unattended turns.
+  Work under a project or task continues to follow its parent. Changing a session’s visibility affects future creations.
 - **On one piece of work**, its responsible person changes the scope from its own menu: "Share with team" or "Make
   private". Sharing takes effect at once and is recorded with its actor. Making a project private is refused while
   another member is responsible for a task inside it, because it would take their own work out of their sight.
 - The default is each member's own (owner's decision, §10 Q10). An ADMIN cannot set it for the team or require
   "Team".
+- The server reads the member's default at `GET /account/visibility-default` and saves it at
+  `PATCH /account/members/:userId/visibility-default` with `{ visibility: "PRIVATE" | "TEAM" }`.
+  `PATCH /account/work/:kind/:id/visibility` takes the same body, with kind session, task, project or schedule.
+  A child follows its parent, so its scope is changed on the parent. Responses about work in a team carry its effective
+  visibility and its requester and responsible person.
 
 ### 7.3 What private does not cover
 
@@ -305,27 +380,38 @@ Private is about who can read the work in Orbit. The team's shared things stay s
 - **Wiki, Files, secrets, providers.** These belong to the team and have no private part. An entry a private
   session proposes to the team wiki is visible to the team once it is accepted, and the proposal says so.
 - **Decisions about the team's resources.** A widening card filed from private work goes to the ADMINs like any
-  other (§5). It shows them what is being asked for and by whom, not the session behind it.
+  other (§5). It shows them what is being asked for and by whom, not the session behind it. The same goes for a card
+  that another member answers, such as one for a task in their project. Such a card is listed and answered by its own
+  id (`GET /account/approvals`), and the session behind it stays 404 to whoever answers.
+- **Links already given out.** A share link opens for whoever holds it until it is turned off or expires, and a Files
+  download link until it expires, also after the work it was made from is private.
 
 ### 7.4 Leaving and moving
 
 - The team owns the data, including private work. When a member leaves, their private work is not deleted. It
-  passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it, and the
+  passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it. One remaining OWNER
+  is recorded as the responsible person for routing and notifications. The other OWNERs can see and manage the handed-over work. The
   confirmation the leaving member and the OWNER both see says so before it happens. A member who wants to keep
   something asks to move it out first, under the rule below.
 - Work that should never reach the team belongs in the person's own account. `session_move` already moves a session
-  between owners. Moving work between a personal and a team account is an explicit move, behind a card, and records
+  between workspaces in an account. Moving work between a personal and a team account is an explicit move, behind a card, and records
   who moved it. Moving in is the person's own decision, and the work stays private in the team until they share
   it. Moving out takes work away from the team (owner's decision, 2026-12-21): its responsible person asks and an
   ADMIN approves, as a card about the team's resources (§5). For private work the ADMIN sees what is asked for and
   by whom, not the content.
+- The standalone-task transfer routes are `POST /account/work/task/:id/move-in` and
+  `POST /account/work/task/:id/move-out`, acting in the team. The latter creates a pending move request.
+  ADMINs read `GET /account/move-requests` and decide at `POST /account/move-requests/:id/approve` or
+  `/decline`. The transfer currently requires an unstarted standalone task without account-bound resources or
+  linked work. Moving sessions, projects, schedules and connected work needs migration of their account-bound references.
 
 ### 7.5 Finding your own work in a team
 
 In a team account each list (sessions, tasks, cards, open items) opens on "Mine": what the member requested or is
 responsible for, private or shared. "Team" is one tap away and lists what is shared with the team. Badges and counts
 follow "Mine". A private item carries a small lock wherever it is listed, so a member always knows what the rest of
-the team cannot see.
+the team cannot see. The list endpoints accept `?scope=mine` (the default) or `?scope=team`.
+Standalone badge counts use Mine in a team. A personal account keeps its ordinary list.
 
 ## 8. Attribution, cost and audit
 
@@ -368,18 +454,36 @@ Account.seats  Int                    TEAM only: the seats paid for
 A member is one person in several accounts. These surfaces are per person and have to span accounts:
 
 - **Notifications and badges.** Device tokens are the person's. A push names the account it came from, the app
-  badge adds up the person's accounts, and the switcher shows a count beside each.
+  badge adds up the person's accounts, and the switcher shows a count beside each. Each alert goes to the one
+  person it waits on (§5): a permission prompt to the member whose turn is running, a reply to whoever sent the
+  message, everything else to the one the work answers to. The counts are of the same: another member's work is not
+  counted, shared or not.
 - **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
   of the account it is showing, and the server checks membership at subscribe and closes the stream when the
   membership ends.
 - **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.
+  The settings tool returns each row's scope (`person` or `account`). Person and account changes have separate
+  proposals. A proposal about a member's own settings is answered by that member alone. An account-setting proposal
+  appears to ADMINs among the cards that wait on them (`GET /owner-requests`), a private conversation's too, and at
+  `GET /owner-requests/account-settings`, with its requested values and requester. They approve it at
+  `POST /owner-requests/:id/apply-account-settings`.
 - **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
-  is used only to attribute their landings.
+  is used only to attribute their landings: Push as me pushes with the connection of the member the landing answers
+  to, and opens a pull request when that member has none.
+  Each member is asked once per team before that (owner's decision, 2026-12-22): until they allow it, or once they refuse
+  or withdraw it, their landings open pull requests too, and none waits for the answer. The answer is the member's own,
+  kept on their membership with its time: no ADMIN, OWNER, agent or access token can give it for them. They read it at
+  `GET /account/push-as-me`, whose `ask` says whether to ask them now (unanswered, their connection live, and a GitHub
+  workspace of the team set to Push as me), and give or change it at `PUT /account/push-as-me` with
+  `{ answer: "ALLOWED" | "REFUSED" }`. A change applies from the next push. Leaving the team clears it. A VIEWER is
+  never asked, and a personal account asks nothing.
 - **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In
   a team account `openId` has to map to a member before the action is taken, and an `openId` that maps to nobody
-  is refused. Today every `openId` acts as the app's owner.
+  is refused. The member reaches there what they see in Orbit (§7.1) and nothing more. Each member connects their own
+  Feishu account to the team's app with a code from Settings (`feishu_member`, docs/feishu-bot-design.md §5.3); a
+  personal account's app still acts as its one owner.
 
 ## 9. Delivery, in order
 

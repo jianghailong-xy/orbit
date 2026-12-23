@@ -407,7 +407,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * request was recorded since the read (`updateRequestedAt` unchanged). A press that loses to a concurrent one is
    * answered with the status as it stands, as any press while one is in progress is.
    */
-  async updateNow(ownerId: string, interruptTurns = false): Promise<ManagedRunnerStatus> {
+  async updateNow(ownerId: string, interruptTurns = false, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     const mapping = await this.owned(ownerId);
@@ -464,12 +464,12 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
             generation: mapping.generation,
             updateRequestedAt: mapping.updateRequestedAt,
           },
-          data: { updateRequestedAt: now, updateRequestedBy: ownerId, updateInterruptTurns: busy, revision: { increment: 1 } },
+          data: { updateRequestedAt: now, updateRequestedBy: actorId, updateInterruptTurns: busy, revision: { increment: 1 } },
         });
         if (count === 0) return false;
         await tx.activity.create({
           data: {
-            actorId: ownerId,
+            actorId,
             type: MANAGED_RUNNER_UPDATE_NOW_ACTIVITY,
             payload: payload as unknown as Prisma.InputJsonValue,
             credentialKind: 'LOGIN',

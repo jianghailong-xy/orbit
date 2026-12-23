@@ -118,7 +118,6 @@ test('shared pools (migration 0321) against PostgreSQL', { skip, concurrency: 1,
       { relation: 'pool_gateway_token', name: 'pool_gateway_token_pool_id_user_id_fkey', definition: 'FOREIGN KEY (pool_id, user_id) REFERENCES provider_pool_person(pool_id, user_id) ON DELETE CASCADE' },
       { relation: 'pool_gateway_token', name: 'pool_gateway_token_session_id_fkey', definition: 'FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE' },
       { relation: 'pool_usage', name: 'pool_usage_key_id_pool_id_fkey', definition: 'FOREIGN KEY (key_id, pool_id) REFERENCES pool_api_key(id, pool_id) ON DELETE CASCADE' },
-      { relation: 'pool_usage', name: 'pool_usage_user_id_fkey', definition: 'FOREIGN KEY (user_id) REFERENCES "user"(id) ON DELETE CASCADE' },
       { relation: 'provider_pool_person', name: 'provider_pool_person_pool_id_fkey', definition: 'FOREIGN KEY (pool_id) REFERENCES provider_pool(id) ON DELETE CASCADE' },
       { relation: 'provider_pool_person', name: 'provider_pool_person_user_id_fkey', definition: 'FOREIGN KEY (user_id) REFERENCES "user"(id) ON DELETE CASCADE' },
     ]);

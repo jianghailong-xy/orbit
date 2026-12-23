@@ -51,6 +51,11 @@ import io.orbitd.android.composer.SessionDraftIndex
 import io.orbitd.android.composer.SessionDraftPreview
 import io.orbitd.android.composer.WorkspaceClone
 import io.orbitd.android.core.realtime.OpenListFreshness
+import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.WorkScope
+import io.orbitd.android.core.teams.WorkVisibility
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.TeamRowMark
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.orbitd.android.R
 import io.orbitd.android.management.LocalSessionRecaps
@@ -72,7 +77,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
 
 /* A workspace's session list as iOS draws it on a phone (AgentsView `compactRow`, `sessionOptionsMenu`, the bottom search), and what
  * stands in for it before it has rows: the owner's pick of 2026-11-04, docs/mocks/android-cold-start-landing. */
@@ -172,8 +176,12 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
     val draftPreview = if (deleted) null else draft ?: allDrafts[SessionDraftIndex.keyOf(session.id)]
     val cloneProgress = session.takeIf { QueuedClone.isCloning(it.queuedGate) }?.workspace?.let { heard[WorkspaceClone.keyOf(it)] }
         ?.takeIf { it.state == CloneState.CLONING }?.progress
-    val line = remember(session, deleted, watching, recaps, machine, cloneProgress) {
-        SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress)
+    val reader = LocalAccounts.current.reader
+    val line = remember(session, deleted, watching, recaps, machine, cloneProgress, reader) {
+        // In a team, somebody else's to answer: said, and not asked of the reader.
+        if (!deleted && session.waitsOnAnother == true && reader != null)
+            SessionLine("Waiting on ${reader.name(session.responsibleId) ?: "another member"}", SessionLine.Tone.PREVIEW)
+        else SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress)
     }
     // With the session facts, the row's value is the state and its marks ("Idle, Needs you"); from an older server, today's word.
     val baseWord = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
@@ -188,6 +196,9 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(session.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             SessionRowIcons(rowIcons)
+            // In a team: only its own people see it, or somebody else is in charge of what everybody sees.
+            if (session.standing?.visibility == WorkVisibility.ONLY_ME) Icon(painterResource(R.drawable.ic_lock), "Only you", Modifier.size(14.dp).testTag("session-mark-lock"), tint = muted)
+            else if (TeamAccounts.waitsOnAnother(session.standing, reader)) TeamRowMark(session.standing, size = 16.dp)
             SessionLiveMark(session, watching)
             session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionListTime.format(session)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false) }
@@ -560,36 +571,35 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
  * the account's list, as iOS reads it (`AgentsModel.loadSessions`), because a project's row is worded by a coordinator that may be
  * filed in another workspace. iOS reads it again every 4 s; here it is read when the scope is chosen, on a pull and behind a change
  * this phone asked for ([show]'s `asks`), and held meanwhile, so a session opened over the list comes back to its rows.
+ * In a team it is also what the team shares, in Open as in Completed ([WorkScope.TEAM]).
  */
 @Stable
 internal class SessionScopeList(private val api: DirectoryApi) {
-    private class Read(val view: SessionView, val asks: Long, val rows: List<DirectorySession>)
+    private class Read(val view: SessionView, val scope: WorkScope, val asks: Long, val rows: List<DirectorySession>)
     private var held by mutableStateOf<Read?>(null)
-    private var failed by mutableStateOf<Pair<SessionView, String>?>(null)
+    private var failed by mutableStateOf<Triple<SessionView, WorkScope, String>?>(null)
     // A pull may overlap a poll. Keep their snapshots in read order.
     private val readLock = Mutex()
 
-    fun rows(view: SessionView): List<DirectorySession>? = held?.takeIf { it.view == view }?.rows
-    fun error(view: SessionView): String? = failed?.takeIf { it.first == view }?.second
+    fun rows(view: SessionView, scope: WorkScope = WorkScope.MINE): List<DirectorySession>? = held?.takeIf { it.view == view && it.scope == scope }?.rows
+    fun error(view: SessionView, scope: WorkScope = WorkScope.MINE): String? = failed?.takeIf { it.first == view && it.second == scope }?.third
     /** Whether a row of the list being held has this id, as the row spells it. */
     fun holds(id: String): Boolean = held?.rows?.any { it.id == id } == true
     fun clear() { held = null; failed = null }
 
     /** Reads the list unless [view]'s is held from a read that saw [asks]. */
-    suspend fun show(view: SessionView, asks: Long) {
+    suspend fun show(view: SessionView, asks: Long, scope: WorkScope = WorkScope.MINE) {
         val current = held
-        if (current == null || current.view != view || current.asks != asks) read(view, asks)
+        if (current == null || current.view != view || current.scope != scope || current.asks != asks) read(view, asks, scope)
     }
 
-    suspend fun read(view: SessionView, asks: Long) = readLock.withLock {
+    suspend fun read(view: SessionView, asks: Long, scope: WorkScope = WorkScope.MINE) = readLock.withLock {
         failed = null
         try {
-            val rows = withContext(Dispatchers.Default) {
-                api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view.query))
-            }
-            held = Read(view, asks, rows)
+            val rows = withContext(Dispatchers.Default) { api.sessions(listOf("view" to view.query) + scope.query) }
+            held = Read(view, scope, asks, rows)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { failed = view to directoryError(failure) }
+        catch (failure: Exception) { failed = Triple(view, scope, directoryError(failure)) }
     }
 }
 

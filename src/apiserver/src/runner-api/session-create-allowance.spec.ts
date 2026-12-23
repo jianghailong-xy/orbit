@@ -26,7 +26,7 @@ function ask(
   return sessionCreateAllowedBy(
     {
       session: {
-        findFirst: async () => (session ? { permissionMode: mode, engine: 'claude', owner: { preferences } } : null),
+        findFirst: async () => (session ? { permissionMode: mode, engine: 'claude', owner: { user: { preferences } } } : null),
       },
       task: { count: async ({ where }: { where: unknown }) => (counted?.(where), created) },
       project: { findMany: async () => coordinated },

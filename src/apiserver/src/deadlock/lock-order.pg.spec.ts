@@ -112,14 +112,14 @@ test('the canonical lock order holds from both directions', { skip: !URL, timeou
         [ids.telemetrySessionId, 'preview', ids.telemetryTurnAt],
       );
       const afterSecond = await heldRelations(admin, pid);
-      for (const relation of ['user', 'workspace', 'runner', 'task']) {
+      for (const relation of ['user', 'account', 'workspace', 'runner', 'task']) {
         assert.ok(
           afterSecond.includes(relation),
           `the second write should re-check ${relation} (got ${afterSecond.join(', ')})`,
         );
       }
       // This is the measurement the one-write invariant (lock-order.ts, I3) exists to keep at
-      // zero: four parent relations, locked by a statement that names none of them, from inside
+      // zero: five parent relations, locked by a statement that names none of them, from inside
       // a transaction already holding the Session — the reverse of the order a Task write uses.
     } finally {
       await probe.query('ROLLBACK').catch(() => undefined);
@@ -300,7 +300,7 @@ test('the canonical lock order holds from both directions', { skip: !URL, timeou
       assert.deepEqual(
         await heldRelations(admin, rows[0].pid),
         [OPEN_LIST_COUNTER, 'run_event', 'session'],
-        'both sessions locked, each written once with its event: no user, workspace, runner or task lock (I3)',
+        'both sessions locked, each written once with its event: no user, account, workspace, runner or task lock (I3)',
       );
     } finally {
       await probe.query('ROLLBACK').catch(() => undefined);

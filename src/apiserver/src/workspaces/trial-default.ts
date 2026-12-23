@@ -9,6 +9,7 @@ import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
 import { visibleWorkspaceSql } from './visible-workspace';
 import type { AgentProviderSeed, SeedMachine } from './workspace-provider';
+import { usablePoolScope } from '../providers/usable-pools';
 
 /**
  * The free-model trial's part of the workspace default (project 357kd689yOprR7VGEPNiP, "Default resolution"):
@@ -188,7 +189,7 @@ async function realCredentialSeed(
   }
 
   const pools = await db.providerPool.findMany({
-    where: { OR: [{ ownerId }, { people: { some: { userId: ownerId } } }] },
+    where: usablePoolScope(ownerId),
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { slug: true },
   });

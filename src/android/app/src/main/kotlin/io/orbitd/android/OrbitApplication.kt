@@ -8,7 +8,9 @@ import io.orbitd.android.core.net.OkHttpTransport
 import io.orbitd.android.storage.AndroidCredentialStore
 import io.orbitd.android.storage.AndroidEmailStore
 import io.orbitd.android.storage.AndroidInstanceStore
+import io.orbitd.android.storage.AndroidLastAccountStore
 import io.orbitd.android.storage.AndroidSessionDataStore
+import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.core.realtime.RealtimeStore
 import io.orbitd.android.realtime.RealtimeLifecycle
 import io.orbitd.android.realtime.RealtimeLines
@@ -16,6 +18,8 @@ import io.orbitd.android.realtime.p06ProcessStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
@@ -26,6 +30,7 @@ import io.orbitd.android.attachments.clearAttachmentImports
 import io.orbitd.android.directory.SessionListViews
 import io.orbitd.android.directory.TrashingSessions
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.teams.AccountsStore
 import io.orbitd.android.text.ReaderImageCache
 import io.orbitd.android.toast.OrbitToasts
 
@@ -50,6 +55,8 @@ open class OrbitApplication : Application() {
     val clones = io.orbitd.android.composer.CloneLedger()
     /** Account-scoped live + persisted index of unsent Composer drafts for existing sessions. */
     val sessionDrafts = io.orbitd.android.composer.SessionDraftIndex()
+    /** The accounts the signed-in person is in, and the one the app shows (docs/team-design.md). */
+    val accounts by lazy { AccountsStore(session, processScope, workChanged = { realtime.refreshSession(); realtime.refreshDirectory() }) }
     val push: io.orbitd.android.push.PushController by lazy { createPush() }
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null
@@ -138,6 +145,11 @@ open class OrbitApplication : Application() {
                 OrbitToasts.clear(); clones.clear(); sessionDrafts.clear(); toastsFor = signedIn
                 if (signedIn != null) processScope.launch { runCatching { sessionDrafts.load(session, signedIn) } }
             }
+            when (state) {
+                is AuthState.SignedIn -> accounts.enter(state.handle, state.user)
+                is AuthState.SignedOut -> accounts.clear()
+                else -> Unit
+            }
             if (state is AuthState.SignedOut || composerHandle != null && state is AuthState.SignedIn && state.handle !== composerHandle) {
                 clearAttachmentImports(this@OrbitApplication)
             }
@@ -153,6 +165,9 @@ open class OrbitApplication : Application() {
                 }
             }
         } }
+        processScope.launch { accounts.follow(realtime.state.map { it.handle != null && it.controlConnection != ConnectionState.STOPPED }.distinctUntilChanged()) }
+        // The server says the reader is not in the team this app acts in: they left it, or were removed.
+        processScope.launch { session.lostAccount.collect { it?.let { handle -> accounts.lost(handle) } } }
     }
     /** Google Analytics, when the build carries a measurement ID and an API secret; otherwise nothing is sent. */
     private fun startUsageAnalytics() {
@@ -168,7 +183,7 @@ open class OrbitApplication : Application() {
     protected open fun createSession() = AuthSession(
         OkHttpTransport(), AndroidCredentialStore(this), AndroidInstanceStore(this),
         AndroidSessionDataStore(this), BuildConfig.VERSION_NAME,
-        emails = AndroidEmailStore(this), log = { Log.i("OrbitAuth", it) },
+        emails = AndroidEmailStore(this), lastAccounts = AndroidLastAccountStore(this), log = { Log.i("OrbitAuth", it) },
     )
     protected open fun createPush() = io.orbitd.android.push.PushController(this, session, realtime, processScope)
     protected open fun createUpdates() = io.orbitd.android.update.AppUpdater(this, processScope, io.orbitd.android.update.UpdateConfig.forBuild())

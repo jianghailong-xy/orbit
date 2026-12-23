@@ -21,6 +21,7 @@ import {
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settlePendingLandingPolicyChanges } from '../owner-requests/landing-policy-change';
+import { assertInCharge } from '../auth/work-decisions';
 import type { PrismaService } from '../prisma/prisma.service';
 import { regateWaitingCandidatesInTx, type RegateResult } from './landing-owner-reach';
 import { DEFAULT_UPSTREAM_REF } from './project-integration-line';
@@ -338,6 +339,8 @@ export async function sealProjectLandingPolicyOnStart(
   tx: Prisma.TransactionClient,
   input: {
     ownerId: string;
+    /** The person starting it. */
+    actorId: string;
     projectId: string;
     at: Date;
     asked?: ProjectLandingPolicyInput;
@@ -371,7 +374,7 @@ export async function sealProjectLandingPolicyOnStart(
         hardGuardrails: hardGuardrails as unknown as Prisma.InputJsonValue,
         policyRevision: { increment: 1 },
         confirmedAt: input.at,
-        confirmedByUserId: input.ownerId,
+        confirmedByUserId: input.actorId,
       },
       select: { id: true },
     });
@@ -388,7 +391,7 @@ export async function sealProjectLandingPolicyOnStart(
       hardGuardrails: hardGuardrails as unknown as Prisma.InputJsonValue,
       policyRevision: 1,
       confirmedAt: input.at,
-      confirmedByUserId: input.ownerId,
+      confirmedByUserId: input.actorId,
     },
     select: { id: true },
   });
@@ -413,10 +416,12 @@ export async function updateProjectLandingPolicy(
   rawPatch: unknown,
   actingSessionId: string | undefined,
   logger: Logger,
+  actorId = ownerId,
 ): Promise<{ policy: ProjectLandingPolicyDto; withdrawnRequestAskers: string[]; regated: RegateResult }> {
   if (actingSessionId !== undefined && actingSessionId.trim() !== '') {
     refuseLandingPolicyActingSession(actingSessionId);
   }
+  await assertInCharge(prisma, ownerId, actorId, { projectId });
   const patch = validateLandingPolicyPatch(rawPatch);
 
   return withTransactionRetry(prisma, async (tx) => {
@@ -473,7 +478,7 @@ export async function updateProjectLandingPolicy(
               : {}),
             policyRevision: { increment: 1 },
             confirmedAt: now,
-            confirmedByUserId: ownerId,
+            confirmedByUserId: actorId,
           },
         })
       : await tx.projectLandingPolicy.create({
@@ -486,14 +491,14 @@ export async function updateProjectLandingPolicy(
             hardGuardrails: (patch.hardGuardrails ?? []) as unknown as Prisma.InputJsonValue,
             policyRevision: 1,
             confirmedAt: now,
-            confirmedByUserId: ownerId,
+            confirmedByUserId: actorId,
           },
         });
 
     const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
 
     const withdrawn = await settlePendingLandingPolicyChanges(tx, ownerId, projectId, {
-      resolvedByUserId: ownerId,
+      resolvedByUserId: actorId,
       resolutionNote: LANDING_POLICY_CHANGE_NOTES.editedDirectly,
     }, now);
 

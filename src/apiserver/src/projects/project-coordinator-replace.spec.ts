@@ -88,6 +88,7 @@ function store(
         const session = find(project.coordinatorSessionId);
         return {
           ...project,
+          owner: { user: { preferences: {} } },
           coordinatorSession: session
             ? {
                 id: session.id,

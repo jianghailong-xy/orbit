@@ -9,6 +9,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
+    // The team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
+    case teamMembers, teamVisibility, teamPushing
     var id: String { rawValue }
 
     var title: String {
@@ -28,6 +30,9 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "GitHub"
         case .machines: return "Machines & models"
         case .thisMac: return "This Mac"
+        case .teamMembers: return SettingsHome.title(.teamMembers)
+        case .teamVisibility: return SettingsHome.title(.teamVisibility)
+        case .teamPushing: return SettingsHome.title(.teamPushing)
         }
     }
 
@@ -48,6 +53,9 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
+        case .teamMembers: return SettingsHome.systemImage(.teamMembers)
+        case .teamVisibility: return SettingsHome.systemImage(.teamVisibility)
+        case .teamPushing: return SettingsHome.systemImage(.teamPushing)
         }
     }
 
@@ -57,6 +65,8 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .general: return "How new sessions start, account-wide."
         // The web's Notifications and Appearance pages have a title and no line under it.
         case .notifications, .appearance, .storage: return ""
+        // Their first block says whose they are.
+        case .teamMembers, .teamVisibility, .teamPushing: return ""
         case .sandboxes: return AccountSandboxes.pageDescription
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."

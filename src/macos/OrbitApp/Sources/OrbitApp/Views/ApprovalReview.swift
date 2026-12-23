@@ -84,6 +84,7 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
     @Environment(\.reviewRecord) private var record
     @Environment(\.approvalReviewTarget) private var target
     @Environment(\.openApprovalReview) private var openReview
+    @Environment(\.cardAnswerer) private var answerer
     let title: String
     let subtitle: String?
     let symbol: String
@@ -177,7 +178,7 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
                     if let record {
                         ReviewRecordFooterView(footer: record.footer)
                     } else {
-                        actions
+                        CardAnswer { actions }
                     }
                 }
                 .padding(.horizontal).padding(.bottom)
@@ -210,9 +211,10 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if let answerer { AnswersToStrip(answerer: answerer) }
                     Divider()
                     HStack {
-                        Text(dimmed ? "View details" : "View details & act")
+                        Text(dimmed || answerer != nil ? "View details" : "View details & act")
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
                     }
@@ -227,7 +229,7 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
             VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
                 ApprovalHeader(symbol: symbol, title: title, tone: tone, badge: badge)
                 content
-                actions
+                CardAnswer { actions }
             }
             .approvalChrome(tone, dimmed: dimmed, emphasized: emphasized)
         }

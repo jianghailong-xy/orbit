@@ -7,14 +7,17 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 
 import type { JwtService } from '@nestjs/jwt';
 import { toUuid } from '@orbit/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { AccountRole, PrismaClient } from '@prisma/client';
 import type { Client } from 'pg';
 
 import { hashPassword } from '../common/crypto.util';
+import { grantAad, sealOwnerSecret } from '../owner-requests/owner-secret-crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EMPTY_PROGRESS_VECTOR, scopeHash } from '../projects/convergence-progress';
 import { ConvergenceLedgerService } from '../projects/convergence-ledger.service';
@@ -22,12 +25,14 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-
 import { DONE_REQUEST_DEDUPE_KEY, DONE_REQUEST_KIND, DONE_REQUEST_TITLE } from '../projects/project-done-request';
 import { handoffCrossingKey } from '../projects/project-handoff';
 import { SessionAttemptService } from '../projects/session-attempt.service';
+import { SINGLETON_SWEEPS_LOCK } from '../realtime/control-plane-leader';
 import { SchedulesService } from '../schedules/schedules.service';
 import { DriveChunksService } from '../drive/drive-chunks.service';
 import { DriveService, OWNER_WRITER } from '../drive/drive.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PatService } from './pat.service';
 import { call, type Apiserver, type Reply } from './pat-test-apiserver';
+import { PRIVATE_WORD, type PrivateSet } from './private-work-cases';
 import { evidence, paramsOf, TENANT_ISOLATION_BG_JOB_ID, type Tenant, type TenantRequest } from './tenant-isolation-cases';
 
 /**
@@ -77,6 +82,42 @@ export const WRITE_TRAP = `
     END LOOP;
   END $$;
 `;
+
+/**
+ * Stops the census server's singleton sweeps (realtime/control-plane-leader.ts) for as long as the census's own connection
+ * is open: it asks for their lock, and ends the connection the server holds it on. A sweep writes on a timer, for what
+ * earlier requests left waiting: a card not yet pushed (`owner_card_push`), a mention not yet delivered. Each would be read
+ * as a write of whichever request it fell beside. What a request writes itself is noted as before.
+ */
+export async function takeSingletonSweeps(sql: Client, db: PrismaClient): Promise<void> {
+  const { rows: [{ pid }] } = await sql.query<{ pid: number }>('SELECT pg_backend_pid() AS "pid"');
+  const taken = sql.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [SINGLETON_SWEEPS_LOCK]);
+  await db.$queryRaw`
+    SELECT pg_terminate_backend("pid") FROM "pg_locks"
+     WHERE "locktype" = 'advisory' AND "granted" AND "objsubid" = 1 AND "pid" <> ${pid}::int
+       AND "database" = (SELECT "oid" FROM "pg_database" WHERE "datname" = current_database())
+       AND ("classid"::bigint << 32) | "objid"::bigint = hashtextextended(${SINGLETON_SWEEPS_LOCK}, 0)`;
+  await taken;
+}
+
+/**
+ * A census server's environment with Orbit Cloud's sandboxes and browsers on, which there is no cluster for: the guards
+ * that answer 404 while a switch is off let every request through, and what would change a sandbox is refused 409.
+ */
+export function switchedOn(dir: string): { NODE_OPTIONS: string } {
+  const preload = path.join(dir, 'switches-on.cjs');
+  writeFileSync(preload, `require(${JSON.stringify(require.resolve('reflect-metadata'))});
+const built = ${JSON.stringify(path.resolve(__dirname, '..', 'managed-runners'))};
+const { ConflictException } = require(${JSON.stringify(require.resolve('@nestjs/common'))});
+require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.canActivate = () => true;
+const { SandboxControl } = require(built + '/sandbox-control.js');
+const refuse = async () => { throw new ConflictException('the census runs no sandbox'); };
+const cluster = new Proxy({ deploymentId: 'census' }, { get: (own, name) => own[name] ?? refuse });
+Object.defineProperty(SandboxControl.prototype, 'available', { get: () => true });
+SandboxControl.prototype.lifecycle = () => cluster;
+`);
+  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${preload}`.trim() };
+}
 
 /** The route's path with its parameters filled in, under /api, and its query. */
 export function pathOf(route: string, request: TenantRequest): string {
@@ -155,7 +196,15 @@ export interface CensusAccount {
   userId: string;
   email: string;
   bearer: string;
+  /** The team account its requests name in X-Orbit-Account; its own when absent. */
+  accountId?: string;
 }
+
+/** What `who`'s requests carry: their token, and the account they act in when it is not their own. */
+export const headersOf = (who: CensusAccount): Record<string, string> => ({
+  authorization: `Bearer ${who.bearer}`,
+  ...(who.accountId && { 'x-orbit-account': who.accountId }),
+});
 
 /** What the census stands its accounts up in: the run's tag, the database both ways, the server. */
 export interface CensusWorld {
@@ -169,13 +218,57 @@ export interface CensusWorld {
 /** The token of a runner `runner()` made: its row stores this one's hash. */
 export const runnerTokenOf = (runnerId: string, run: string) => `${runnerId}-${run}`;
 
-export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) {
+/**
+ * The shared work names the private work every way one piece of work names another, and the private work the shared; and
+ * a private task failed. By itself, because integration-enqueue-done-sites.spec.ts and project-status-write-sites.spec.ts
+ * read a top-level function whole: the one below writes DONE of other rows, and would count as a door that completes these.
+ */
+async function nameEachOther({ db, sql }: Pick<CensusWorld, 'db' | 'sql'>, work: string, shared: Tenant, made: Tenant): Promise<void> {
+  const [ownerId, now] = [made.userId, new Date()];
+  // Past the triggers that keep a task's state and where it came from as they were written.
+  await sql.query('SET session_replication_role = replica');
+  for (const [from, to] of [[shared, made], [made, shared]]) {
+    await sql.query(`UPDATE "task" SET source_task_id = $2, source_session_id = $3, discovered_from_project_id = $4 WHERE id = $1`,
+      [from.taskId, to.taskId, to.sessionId, to.projectId]);
+  }
+  await sql.query(`UPDATE "task" SET status = 'FAILED', labels = $2 WHERE id = $1`, [made.spare.taskId, [`${work} label`]]);
+  await sql.query('RESET session_replication_role');
+  for (const [from, to] of [[shared, made], [made, shared]]) {
+    await db.taskDependency.create({ data: { taskId: from.spare.taskId, dependsOnTaskId: to.dependencyTaskId } });
+    await db.task.update({ where: { id: from.taskId }, data: { creatorSessionId: to.sessionId } });
+    await db.task.update({ where: { id: from.dependencyTaskId }, data: { listId: shared.listId } });
+    await db.project.update({ where: { id: from.projectId }, data: { originSessionId: to.sessionId } });
+    await db.session.update({ where: { id: from.spare.sessionId }, data: { parentSessionId: to.sessionId, lastUserFromSessionId: to.sessionId } });
+    await db.taskComment.update({ where: { id: from.commentId }, data: { sessionId: to.sessionId } });
+    const [askingId, payloadDigest] = [randomUUID(), createHash('sha256').update(from.projectId).digest('hex')];
+    await db.projectHandoffApproval.create({ data: {
+      id: randomUUID(), ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', payloadDigest,
+      crossingKey: handoffCrossingKey({ ownerId, fromProjectId: from.projectId, toProjectId: to.projectId, kind: 'FILE_TASK', subjectTaskId: null, payloadDigest }),
+      state: 'PENDING', title: `${work} crossing`, requestedBySessionId: from.sessionId, requestedAt: now,
+    } });
+    await db.sessionRequest.create({ data: {
+      id: askingId, ownerId, fromSessionId: from.sessionId, toSessionId: to.sessionId, turnId: randomUUID(), clientTurnId: `census-request-${askingId}`,
+      requestPreview: `${work} request`, replyBy: new Date(now.getTime() + 3_600_000),
+    } });
+  }
+}
+
+export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: CensusWorld) {
   type Account = CensusAccount;
+  /** The person making each team's objects, whose the work among them is (docs/team-design.md §5): a row written here says so, as the server's own writes do. */
+  const making = new Map<string, string>();
+  const named = <A extends { data: object }, R>({ args, query }: { args: A; query: (args: A) => R }): R => {
+    const person = making.get((args.data as { ownerId?: string }).ownerId ?? '');
+    return query({ ...args, data: { ...(person && { requestedById: person }), ...args.data } });
+  };
+  const db = plain.$extends({ query: {
+    session: { create: named }, task: { create: named }, project: { create: named }, schedule: { create: named },
+  } }) as unknown as PrismaClient;
   const pats = new PatService(db as unknown as PrismaService);
   const attempts = new SessionAttemptService(db as unknown as PrismaService, new ConvergenceLedgerService(db as unknown as PrismaService));
 
   const api = (who: Account, method: string, path: string, body?: unknown): Promise<Reply> =>
-    call(server, method, path, who.bearer, body);
+    call(server, method, path, undefined, body, headersOf(who));
   const ok = (reply: Reply, what: string): Reply => {
     assert.ok(reply.status >= 200 && reply.status < 300, `${what} answered ${reply.status}: ${reply.text}`);
     return reply;
@@ -187,6 +280,17 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const email = `tenant-${name}-${RUN}@tenant-isolation.invalid`;
     await db.user.create({ data: { id: userId, email, name: `Tenant ${name}`, passwordHash: hashPassword(`password-${RUN}`), role } });
     return { userId, email, bearer: await jwt.signAsync({ sub: userId, email }) };
+  }
+
+  /** A TEAM account and its members, straight into the tables, with any role: accounts/team-accounts.pg.spec.ts makes one as a person does. No user row has its id. */
+  async function team(name: string, members: ReadonlyArray<readonly [Account, AccountRole]>): Promise<string> {
+    const { id } = await db.account.create({
+      data: {
+        id: randomUUID(), kind: 'TEAM', name: `Team ${name}`, slug: `${name}-${RUN}`, plan: 'TEAM', seats: 5,
+        members: { create: members.map(([who, role]) => ({ userId: who.userId, role })) },
+      },
+    });
+    return id;
   }
 
   /** A runner row, as an approved machine leaves one; offline, so nothing is dispatched to it. */
@@ -218,8 +322,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return id;
   }
 
-  /** A session that has run and waits for its next message, as a runner leaves one. */
-  async function session(ownerId: string, workspaceId: string, runnerId: string, title: string): Promise<string> {
+  /** A session that has run and waits for its next message, as a runner leaves one. In a team, name the person who made it. */
+  async function session(ownerId: string, workspaceId: string, runnerId: string, title: string, creatorId = ownerId): Promise<string> {
     const id = randomUUID();
     const machine = await db.workspaceMachine.findFirst({
       where: { workspaceId, runnerId, deletedAt: null },
@@ -231,7 +335,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         title,
         prompt: title,
         ownerId,
-        creatorId: ownerId,
+        creatorId,
+        requestedById: creatorId,
         workspaceId,
         assignedRunnerId: runnerId,
         workspaceMachineId: machine?.id ?? null,
@@ -242,8 +347,14 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return id;
   }
 
-  async function tenant(who: Account, name: string): Promise<Tenant> {
-    const ownerId = who.userId;
+  /** A set of objects. In a team its work is shared with every member, unless it is `private` to the one who makes it. */
+  async function tenant(who: Account, name: string, scope: 'shared' | 'private' = 'shared'): Promise<Tenant> {
+    // What the set's work is called, and what is said in it.
+    const work = scope === 'private' ? `${PRIVATE_WORD} ${name}` : name;
+    // What the account owns, and what is the person's whichever account they act in.
+    const ownerId = who.accountId ?? who.userId;
+    const personId = who.userId;
+    if (who.accountId) making.set(ownerId, personId);
     const as = (method: string, path: string, body?: unknown) => api(who, method, `/api${path}`, body);
 
     const runnerId = await runner(ownerId, `${name}-runner`);
@@ -254,11 +365,20 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       await db.workspacePermissionRule.create({ data: { id, workspaceId, toolName: 'Bash', ruleContent: `census ${id}` } });
     }
 
-    const sessionId = await session(ownerId, workspaceId, runnerId, `${name} session`);
+    // Whom the member routes name: somebody else in a team; in a person's own account, which holds nobody else, the person.
+    const teamMemberId = who.accountId ? (await account(`${name}-member`, 'MEMBER')).userId : personId;
+    if (who.accountId) await db.accountMember.create({ data: { accountId: ownerId, userId: teamMemberId, role: 'MEMBER' } });
+    const { id: teamInviteId } = await db.accountInvite.create({ data: {
+      accountId: ownerId, email: `${name}-${RUN}-invited@tenant-isolation.invalid`, role: 'MEMBER', invitedById: personId,
+      tokenHash: createHash('sha256').update(`${name}-${RUN}`).digest('hex'), tokenEnc: encryptSecret(`${name}-${RUN}`),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    } });
+
+    const sessionId = await session(ownerId, workspaceId, runnerId, `${work} session`, personId);
     const approvalId = randomUUID();
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
     const turnId = randomUUID();
-    await db.conversationTurn.create({ data: { id: turnId, sessionId, seq: 2, clientTurnId: `census-queued-${turnId}`, content: 'queued' } });
+    await db.conversationTurn.create({ data: { id: turnId, sessionId, seq: 2, clientTurnId: `census-queued-${turnId}`, content: `${work} queued` } });
     // A SubAgent run of the session that has ended: what POST /sessions/:id/subagents/:runId/stop names. Ended, so the
     // owner's own stop is answered past the lookup (applied: false) and writes nothing.
     const { id: subagentRunId } = await db.subagentRun.create({ data: {
@@ -270,7 +390,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const eventId = randomUUID();
     await db.runEvent.create({ data: { id: eventId, sessionId, seq: 1, type: 'assistant_text', payload: { text: `wrote ${artifactPath}` } } });
     // A reply of the agent's, which Settings › Translation can translate again (reply-translation.ts).
-    await db.runEvent.create({ data: { sessionId, seq: 2, type: 'assistant', payload: { text: 'the census replied' } } });
+    await db.runEvent.create({ data: { sessionId, seq: 2, type: 'assistant', payload: { text: `the census replied to ${work}` } } });
     // A bg_run job still running, as runner-go background_job.go reports one: the launch pair and its `running` record,
     // so POST /background/jobs/:jobId/stop and GET .../tail name a job the session ran (TENANT_ISOLATION_BG_JOB_ID).
     const bgJob = TENANT_ISOLATION_BG_JOB_ID;
@@ -302,13 +422,13 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         }),
         `task ${title}`,
       );
-    const taskId = await task(`${name} task`);
-    const dependencyTaskId = await task(`${name} prerequisite`);
+    const taskId = await task(`${work} task`);
+    const dependencyTaskId = await task(`${work} prerequisite`);
     ok(await as('POST', `/tasks/${taskId}/dependencies`, { dependsOnTaskId: dependencyTaskId }), 'a dependency');
-    const commentId = idOf(await as('POST', `/tasks/${taskId}/comments`, { body: 'a comment' }), 'a comment');
+    const commentId = idOf(await as('POST', `/tasks/${taskId}/comments`, { body: `${work} comment` }), 'a comment');
     const attachment = async () => {
       const id = randomUUID();
-      await db.attachment.create({ data: { id, ownerId, taskId, mimeType: 'text/plain', sizeBytes: 6, fileName: 'census.txt', data: Buffer.from('census') } });
+      await db.attachment.create({ data: { id, ownerId, taskId, mimeType: 'text/plain', sizeBytes: 6, fileName: `${work} census.txt`, data: Buffer.from('census') } });
       return id;
     };
 
@@ -318,12 +438,12 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
 
     const criterion = { text: 'the census holds', verificationMethod: 'the census' };
     const project = async (title: string) => idOf(await as('POST', '/projects', { title, acceptanceCriteriaItems: [criterion] }), `project ${title}`);
-    const projectId = await project(`${name} project`);
-    const projectTaskId = await task(`${name} project task`, { projectId });
+    const projectId = await project(`${work} project`);
+    const projectTaskId = await task(`${work} project task`, { projectId });
     const projectRead = ok(await as('GET', `/projects/${projectId}`), 'the project').json;
     const projectCriterion = { key: projectRead.acceptanceCriteriaItems[0].key, text: projectRead.acceptanceCriteriaItems[0].text };
     // An attempt at the project's task, opened for a session working on it, as dispatch opens one.
-    const attemptSessionId = await session(ownerId, workspaceId, runnerId, `${name} attempt session`);
+    const attemptSessionId = await session(ownerId, workspaceId, runnerId, `${work} attempt session`, personId);
     await db.session.update({ where: { id: attemptSessionId }, data: { taskId: projectTaskId } });
     const attemptOf = await db.task.findUniqueOrThrow({ where: { id: projectTaskId }, select: { title: true, description: true, acceptanceCriteria: true } });
     const attemptId = (await attempts.open(ownerId, projectTaskId, {
@@ -335,14 +455,14 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     })).attempt.id;
 
     // Evidence on a task judged by it, submitted from the session that did the work.
-    const evidenceTaskId = await task(`${name} evidence task`, {
+    const evidenceTaskId = await task(`${work} evidence task`, {
       projectId,
       completionCriterion: 'EVIDENCE_JUDGMENT',
       criterionKey: projectCriterion.key,
       acceptanceCommand: undefined,
       acceptanceExpectedExitCode: undefined,
     });
-    const evidenceSessionId = await session(ownerId, workspaceId, runnerId, `${name} evidence session`);
+    const evidenceSessionId = await session(ownerId, workspaceId, runnerId, `${work} evidence session`, personId);
     await db.session.update({ where: { id: evidenceSessionId }, data: { taskId: evidenceTaskId } });
     const toolUseId = `toolu_census_${name}_${RUN}`;
     await db.runEvent.createMany({
@@ -354,7 +474,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     ok(
       await as('POST', `/tasks/${evidenceTaskId}/evidence`, {
         sourceSessionId: evidenceSessionId,
-        evidence: { ...evidence('the fixture'), criterion: projectCriterion, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }] },
+        evidence: { ...evidence(`the ${work} fixture`), criterion: projectCriterion, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }] },
       }),
       'evidence',
     );
@@ -371,8 +491,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
           payload, waitingSince: new Date(), assignedAt: new Date(), askedBySessionId: sessionId,
         } as never,
       });
-    const openItemId = (await openItem('COORDINATOR_QUESTION', `CQ:${randomUUID()}`, 'Coordinator asks: ship it?', {
-      question: 'ship it?', options: [], blocksTaskIds: [], ifUnanswered: null,
+    const openItemId = (await openItem('COORDINATOR_QUESTION', `CQ:${randomUUID()}`, `Coordinator asks: ship ${work}?`, {
+      question: `ship ${work}?`, options: [], blocksTaskIds: [], ifUnanswered: null,
     })).id;
     const doneRequestItemId = (await openItem(DONE_REQUEST_KIND, DONE_REQUEST_DEDUPE_KEY, DONE_REQUEST_TITLE, {
       criteriaDigest: '0'.repeat(64), stateDigest: '1'.repeat(64), judgment: 'done', gaps: [], warnings: [],
@@ -392,14 +512,14 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         crossingFact: { kind: 'SELF_STARTED_TURN' },
       },
     })).id;
-    const handoffTargetId = await project(`${name} handoff target`);
+    const handoffTargetId = await project(`${work} handoff target`);
     const handoffId = randomUUID();
     const payloadDigest = 'a'.repeat(64);
     await db.projectHandoffApproval.create({
       data: {
         id: handoffId, ownerId, fromProjectId: projectId, toProjectId: handoffTargetId, kind: 'FILE_TASK', payloadDigest,
         crossingKey: handoffCrossingKey({ ownerId, fromProjectId: projectId, toProjectId: handoffTargetId, kind: 'FILE_TASK', subjectTaskId: null, payloadDigest }),
-        state: 'PENDING', title: 'a crossing', requestedBySessionId: sessionId, requestedAt: new Date(),
+        state: 'PENDING', title: `${work} crossing`, requestedBySessionId: sessionId, requestedAt: new Date(),
       },
     });
     const codebase = await db.projectCodebase.create({
@@ -415,7 +535,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const landingSessionId = randomUUID();
     await db.session.create({
       data: {
-        id: landingSessionId, title: `${name} landing`, ownerId, creatorId: ownerId, workspaceId,
+        id: landingSessionId, title: `${work} landing`, ownerId, creatorId: personId, workspaceId,
         prompt: 'Orbit runs this landing. This conversation is a record, not an engine.',
         sessionKind: 'LANDING', startsTaskWork: false,
         provider: 'orbit', providerBuiltin: true, titleManagedByProject: true,
@@ -433,7 +553,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     // its own: the Apply case delivers the answer to the asking session, which seeds that session's opening turn and
     // so would move the census session's turnless artifact onto it before GET /sessions/:id/artifacts reads it.
     const { maxConcurrent: runnerMax } = await db.runner.findUniqueOrThrow({ where: { id: runnerId }, select: { maxConcurrent: true } });
-    const changeSessionId = await session(ownerId, workspaceId, runnerId, `${name} change session`);
+    const changeSessionId = await session(ownerId, workspaceId, runnerId, `${work} change session`, personId);
     const changeRequestId = (await db.ownerRequest.create({
       data: {
         ownerId, askedBySessionId: changeSessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
@@ -487,13 +607,20 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const sharedPoolId = idOf(await as('POST', '/providers/shared-pools', { label: `${name} shared pool` }), 'a shared pool');
     ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/keys`, { label: `${name} key`, apiKey: `sk-proj-${name}-shared-${RUN}-0123456789` }), 'a shared key');
     const sharedPoolKeyId = (await db.poolApiKey.findFirstOrThrow({ where: { poolId: sharedPoolId } })).id;
-    const person = await account(`${name}-person`, 'MEMBER');
-    ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/people`, { email: person.email }), 'a person');
+    // A team's pool has the team's members in it already, and nobody is added to it or leaves it by itself.
+    let sharedPoolPersonId = teamMemberId;
+    if (!who.accountId) {
+      const person = await account(`${name}-person`, 'MEMBER');
+      ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/people`, { email: person.email }), 'a person');
+      sharedPoolPersonId = person.userId;
+    }
     const invitee = await account(`${name}-invitee`, 'MEMBER');
     // Somebody else's pool this account was added to.
     const host = await account(`${name}-host`, 'MEMBER');
-    const joinedSharedPoolId = idOf(await api(host, 'POST', '/api/providers/shared-pools', { label: `${name} joined pool` }), 'a joined pool');
-    ok(await api(host, 'POST', `/api/providers/shared-pools/${joinedSharedPoolId}/people`, { email: who.email }), 'joining a pool');
+    const joinedSharedPoolId = who.accountId
+      ? sharedPoolId
+      : idOf(await api(host, 'POST', '/api/providers/shared-pools', { label: `${name} joined pool` }), 'a joined pool');
+    if (!who.accountId) ok(await api(host, 'POST', `/api/providers/shared-pools/${joinedSharedPoolId}/people`, { email: who.email }), 'joining a pool');
     const codexPoolId = idOf(await as('POST', '/providers/pools', { label: `${name} codex pool`, engine: 'codex' }), 'a codex pool');
 
     const watchId = idOf(
@@ -508,12 +635,12 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     // Not due again until it expires: the evaluator's own clock writes nothing while the census runs.
     await sql.query(`UPDATE "watch" SET "next_evaluate_at" = "expires_at" WHERE "id" = $1`, [watchId]);
     const schedules = new SchedulesService(db as unknown as PrismaService);
-    const owner = { kind: 'OWNER', ownerId } as const;
+    const owner = { kind: 'OWNER', ownerId, actorId: personId } as const;
     const scheduled = await schedules.create(owner, {
       workspaceId,
       intent: 'run the census every day',
-      title: `${name} schedule`,
-      prompt: 'Run the census.',
+      title: `${work} schedule`,
+      prompt: `Run the ${work} census.`,
       rule: { kind: 'DAILY', time: '10:00' },
       timezone: 'UTC',
       accessLevel: 'CHECK_ONLY',
@@ -580,7 +707,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     );
     await wiki(
       `INSERT INTO "wiki_plan_section"("id","doc_id","owner_id","position","key","title","kind","covers","length","sources")
-       VALUES ($1,$2,$3,0,'census','Census','overview','What the census holds.',100,'{}')`,
+       VALUES ($1,$2,$3,0,'census','Census','overview','What the census holds.',100,'{"docs":[],"code":[],"contracts":[],"sessions":null}')`,
       [wikiPlanSectionId, wikiPlanDocId, ownerId],
     );
     await wiki(
@@ -622,10 +749,10 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     await db.session.create({
       data: {
         id: wikiChatId,
-        title: `${name} wiki chat`,
-        prompt: `${name} wiki chat`,
+        title: `${work} wiki chat`,
+        prompt: `${work} wiki chat`,
         ownerId,
-        creatorId: ownerId,
+        creatorId: personId,
         workspaceId,
         assignedRunnerId: runnerId,
         startedAt: new Date(),
@@ -666,7 +793,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         hostname: `${name}.census.invalid`,
         status: 'APPROVED',
         runnerId,
-        approvedById: ownerId,
+        approvedById: personId,
+        accountId: ownerId,
         approvedAt: new Date(),
         expiresAt: new Date(Date.now() + 3_600_000),
       },
@@ -682,7 +810,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         scopes: ['tasks:read'],
         hostname: `${name}.census.invalid`,
         status: 'APPROVED',
-        decidedById: ownerId,
+        decidedById: personId,
         decidedAt: new Date(),
         expiresAt: new Date(Date.now() + 600_000),
       },
@@ -696,7 +824,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         appId: `cli_${createHash('sha256').update(`feishu-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
         requesterIp: '127.0.0.1',
         status: 'APPROVED',
-        decidedById: ownerId,
+        decidedById: personId,
+        accountId: ownerId,
         decidedAt: new Date(),
         approvalExpiresAt: new Date(Date.now() + 600_000),
         pollExpiresAt: new Date(Date.now() + 1_800_000),
@@ -704,7 +833,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     });
     const device = await db.deviceToken.create({
       data: {
-        userId: ownerId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
+        userId: personId, token: `census-${name}-${RUN}`, platform: 'android', environment: 'production',
         bundleId: 'io.orbitd.android', installationId: randomUUID(),
       },
     });
@@ -713,11 +842,11 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       data: {
         id: sessionRequestId,
         ownerId,
-        fromSessionId: await session(ownerId, workspaceId, runnerId, `${name} asking session`),
+        fromSessionId: await session(ownerId, workspaceId, runnerId, `${work} asking session`, personId),
         toSessionId: sessionId,
         turnId: randomUUID(),
         clientTurnId: `census-request-${sessionRequestId}`,
-        requestPreview: 'a request',
+        requestPreview: `${work} request`,
         replyBy: new Date(Date.now() + 3_600_000),
       },
     });
@@ -763,7 +892,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const driveChatId = randomUUID();
     await db.session.create({
       data: {
-        id: driveChatId, title: `${name} drive chat`, prompt: 'sort my files', ownerId, creatorId: ownerId, workspaceId,
+        id: driveChatId, title: `${work} drive chat`, prompt: 'sort my files', ownerId, creatorId: personId, workspaceId,
         assignedRunnerId: runnerId, openedBy: 'DRIVE_CHAT',
       },
     });
@@ -790,13 +919,15 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const spareDriveAbandonUploadId = await driveUpload(10);
     const spareDriveEntryId = (await drive.createFile(ownerId, { parentId: driveFolder.id, name: 'spare.txt' })).id;
 
-    const shareTaskId = await task(`${name} shared task`);
+    const shareTaskId = await task(`${work} shared task`);
     ok(await as('PUT', `/tasks/${shareTaskId}/share`, {}), 'a share link');
     const shareLinkId = (await db.shareLink.findFirstOrThrow({ where: { ownerId, taskId: shareTaskId } })).id;
 
     // A Feishu app of the account's, switched off so no replica connects it, and two groups connected to it (§8.1).
-    const feishuAppId = `cli_census_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    await db.feishuApp.create({ data: { ownerId, platform: 'FEISHU', appId: feishuAppId, appSecretEnc: 'census:not:a-secret', enabled: false } });
+    const { appId: feishuAppId } = await db.feishuApp.upsert({
+      where: { ownerId }, update: {},
+      create: { ownerId, platform: 'FEISHU', appId: `cli_census_${randomUUID().replace(/-/g, '').slice(0, 16)}`, appSecretEnc: 'census:not:a-secret', enabled: false },
+    });
     const feishuChatRoute = async (chat: string) => (await db.feishuChatRoute.create({
       data: {
         ownerId, appId: feishuAppId, chatId: `oc_${chat}_${randomUUID().slice(0, 8)}`, chatName: `${name} ${chat}`,
@@ -815,7 +946,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const guestEmail = (await guest('guest')).email;
     const spareGuestUserId = (await guest('guest-spare')).userId;
 
-    const purgedSessionId = await session(ownerId, workspaceId, runnerId, `${name} trashed session`);
+    const purgedSessionId = await session(ownerId, workspaceId, runnerId, `${work} trashed session`, personId);
     await db.session.update({ where: { id: purgedSessionId }, data: { deletedAt: new Date() } });
 
     const codexResetOperationId = randomUUID();
@@ -827,8 +958,9 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       [codexResetOperationId, ownerId, runnerId, `cxa1_${'1'.repeat(32)}`],
     );
 
-    return {
+    const made: Tenant = {
       userId: ownerId,
+      personId,
       runnerId,
       runnerAccount: { engine: 'codex', account: 'c0ffee01' },
       codexAccount: 'c0ffee01',
@@ -883,8 +1015,10 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       sharedPoolId,
       joinedSharedPoolId,
       inviteeEmail: invitee.email,
+      teamMemberId,
+      teamInviteId,
       sharedPoolKeyId,
-      sharedPoolPersonId: person.userId,
+      sharedPoolPersonId,
       watchId,
       watchDeliveryId,
       scheduleId,
@@ -927,13 +1061,13 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         attachmentId: await attachment(),
         // Its own, because the owner's delete from Settings → Storage really removes it.
         storedFileId: await attachment(),
-        projectId: await project(`${name} spare project`),
+        projectId: await project(`${work} spare project`),
         providerId: await provider(`${name}-spare-provider`),
         poolId: idOf(await as('POST', '/providers/pools', { label: `${name} spare pool` }), 'a spare pool'),
         sharedPoolId: idOf(await as('POST', '/providers/shared-pools', { label: `${name} spare shared pool` }), 'a spare shared pool'),
         runnerId: await runner(ownerId, `${name}-spare-runner`),
         folderId: idOf(await as('POST', '/session-folders', { workspaceId, name: `${name} spare folder` }), 'a spare folder'),
-        sessionId: await session(ownerId, workspaceId, runnerId, `${name} spare session`),
+        sessionId: await session(ownerId, workspaceId, runnerId, `${work} spare session`, personId),
         purgedSessionId,
         trashedWikiSpaceId: await (async () => {
           const id = idOf(await as('POST', '/wiki/spaces', { title: `${name} spare wiki` }), 'a spare wiki');
@@ -945,7 +1079,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         feishuChatRouteId: spareFeishuChatRouteId,
         guestUserId: spareGuestUserId,
         listId: idOf(await as('POST', '/task-lists', { title: `${name} spare list` }), 'a spare list'),
-        taskId: await task(`${name} spare task`),
+        taskId: await task(`${work} spare task`),
         driveEntryId: spareDriveEntryId,
         driveCompleteUploadId: spareDriveCompleteUploadId,
         driveAbandonUploadId: spareDriveAbandonUploadId,
@@ -956,7 +1090,128 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         driveRestoreItemEntryId: spareDriveRestoreItemEntryId,
       },
     };
+    if (who.accountId && scope === 'shared') {
+      for (const table of ['session', 'task', 'project', 'schedule']) await sql.query(`UPDATE "${table}" SET visibility = 'TEAM' WHERE owner_id = $1`, [ownerId]);
+    }
+    return made;
   }
 
-  return { api, ok, idOf, account, runner, workspace, session, tenant };
+  /**
+   * A member's private set, and what beside a `Tenant`'s objects the private-row census asks about: rows only the routes
+   * read by hand name (`PrivateRows`), and links between its work and `shared`'s, each way, for an answer about the one
+   * to say something of the other by.
+   */
+  async function privateSet(who: Account, name: string, shared: Tenant): Promise<PrivateSet> {
+    const made = await tenant(who, name, 'private');
+    const ownerId = made.userId;
+    const [work, now] = [`${PRIVATE_WORD} ${name}`, new Date()];
+    const id = async (row: Promise<{ id: string }>) => (await row).id;
+
+    const conditionId = await id(db.condition.create({ data: {
+      ownerId, workspaceId: made.workspaceId, taskId: made.dependencyTaskId, probeCommand: 'true', compareOp: 'EXIT_ZERO',
+      text: `${work} condition`, approvedCommandHash: 'census', approvedAt: now, state: 'ENDED', endedAt: now,
+    } }));
+    const scheduleRunId = await id(db.scheduleRun.create({ data: {
+      scheduleId: made.scheduleId, scheduleRevision: 1, plannedAt: now, trigger: 'MANUAL', state: 'NO_CHANGE', startedAt: now, endedAt: now,
+      summary: `${work} run`,
+    } }));
+    // Its session asks to change the schedule, and for another.
+    const schedules = new SchedulesService(db as unknown as PrismaService);
+    const asking = { kind: 'SESSION', ownerId, sessionId: made.sessionId } as const;
+    const changed = await schedules.update(asking, made.scheduleId, { title: `${work} schedule, changed`, rule: { kind: 'EVERY', minutes: 60, time: '00:00', weekdays: ['MON', 'TUE', 'WED'] } });
+    const drafted = await schedules.create(asking, {
+      intent: `${work} draft`, title: `${work} schedule, new`, prompt: work, rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
+    });
+    assert.ok(changed.outcome === 'PENDING' && drafted.outcome === 'PENDING', 'two cards');
+    const [scheduleRequestId, scheduleDraftId] = [changed.request.id, drafted.request.id];
+    const { codebaseId, id: landingId } = await db.projectLanding.findFirstOrThrow({ where: { projectId: made.projectId } });
+    const candidateId = await id(db.projectLandingCandidate.create({ data: {
+      projectId: made.projectId, ownerId, codebaseId, landingId, serialKey: `census:${made.projectId}`, policyRevision: 1,
+      upstreamRef: 'refs/heads/main', state: 'AWAITING_OWNER', ownerBrief: `${work} candidate`,
+    } }));
+    const planId = await id(db.projectLandingPlan.create({ data: {
+      candidateId, ownerId, candidateCommitSha: 'a'.repeat(40), candidateTreeSha: 'b'.repeat(40), riskLevel: 'LOW', rationale: `${work} plan`,
+    } }));
+    const planStepId = await id(db.projectLandingPlanStep.create({ data: { planId, candidateId, ownerId, kind: 'AGENT_CHECK', name: work, why: 'census', spec: {} } }));
+    // Asked in a session of its own, as the CHANGE above is, and for its reason.
+    const askingId = await session(ownerId, made.workspaceId, made.runnerId, `${work} asking session`, who.userId);
+    const askRequestId = await id(db.ownerRequest.create({ data: {
+      ownerId, askedBySessionId: askingId, kind: 'MANUAL_STEP', state: 'PENDING', title: `${work} request`, why: 'census',
+    } }));
+    const secretRequestId = await id(db.ownerRequest.create({ data: {
+      ownerId, askedBySessionId: made.sessionId, kind: 'SECRET', state: 'DONE', resolvedAt: now, title: `${name} key`, why: 'census',
+      secretSpec: { name: `${name} key`, runnerId: made.runnerId, envVar: 'CENSUS_KEY' },
+    } }));
+    const secretGrantId = randomUUID();
+    await db.ownerRequestSecret.create({ data: {
+      id: secretGrantId, ownerId, requestId: secretRequestId, runnerId: made.runnerId, sessionId: made.sessionId, name: 'CENSUS_KEY', exposure: 'ENV',
+      state: 'ACTIVE', valueEnc: sealOwnerSecret(randomUUID(), grantAad(secretGrantId, ownerId, made.runnerId)), deliveredAt: now, expiresAt: new Date(now.getTime() + 86_400_000),
+    } });
+    const matchId = await id(db.watchMatch.create({ data: { watchId: made.watchId, generation: 1, reason: 'census', predicateVersion: 1, perTargetSnapshot: {} } }));
+    const matchDeliveryId = await id(db.watchDelivery.create({ data: { kind: 'MATCH', matchId, action: 'RESUME_SESSION', state: 'DEAD_LETTER', deadLetteredAt: now } }));
+    // The entry waiting on the owner in the set's wiki is what its session proposes there: nobody has accepted it yet.
+    await sql.query(`UPDATE "wiki_changeset" SET session_id = $2 WHERE id = $1`, [made.wikiChangesetId, made.sessionId]);
+    await sql.query(`UPDATE "wiki_changeset_op" SET result_entry_id = $2, result_revision = 1, payload = payload || $3 WHERE id = $1`,
+      [made.wikiChangesetOpId, made.wikiEntryId, { title: `${work} entry`, summary: `${work} entry` }]);
+    await sql.query(`UPDATE "wiki_entry" SET title = $2, summary = $2 WHERE id = $1`, [made.wikiEntryId, `${work} entry`]);
+    // The model its task was given, for the report on that.
+    await db.taskRouteDecision.create({ data: {
+      ownerId, taskId: made.evidenceTaskId, sessionId: made.evidenceSessionId, requestToken: 'census', applied: true, policyVersion: 1, level: 'M',
+      provider: 'census', model: 'census-model', baseline: {}, features: {}, reasons: [],
+    } });
+    // And the model a SubAgent of its session ran on, for what the Providers page says of that one.
+    await db.subagentRun.update({ where: { id: made.subagentRunId }, data: { attempts: [{ engine: 'claude', provider: 'census', model: 'census-model' }] } });
+    // Past the foreign key: managed_sandbox.account_id still names a person.
+    const sandboxId = randomUUID();
+    await sql.query('SET session_replication_role = replica');
+    await sql.query(
+      `INSERT INTO "managed_sandbox"("id","account_id","runs_for_session_id","deployment_id","purpose","image_ref","pvc_name","cpu","memory_mib","disk_gib","state","stopped_at")
+       VALUES ($1::uuid,$2,$3,'census',$4,'census',$1::text,1000,1024,10,'STOPPED',now())`,
+      [sandboxId, ownerId, made.sessionId, `${work} sandbox`],
+    );
+    await sql.query('RESET session_replication_role');
+    await nameEachOther({ db, sql }, work, shared, made);
+
+    // The private work in the team's shared places: its workspace and runner, a folder and a tag, a file and its sync, its wiki.
+    const elsewhereId = await session(ownerId, shared.workspaceId, shared.runnerId, `${work} session elsewhere`, who.userId);
+    await db.session.update({ where: { id: elsewhereId }, data: { folderId: shared.folderId, importedAt: now } });
+    await db.sessionTagLink.create({ data: { sessionId: elsewhereId, tagId: shared.tagId } });
+    await db.driveEntry.update({ where: { id: shared.driveFileId }, data: { lastWriterKind: 'AGENT', lastWriterSessionId: made.sessionId } });
+    await db.driveSync.update({ where: { id: shared.driveSyncId }, data: { sessionId: made.sessionId, destEntryId: shared.driveFolderId, filesDone: 1 } });
+    // Its session read back what it proposed, and doubts an entry the team has accepted. Nobody has answered the doubt.
+    await db.wikiExposure.create({ data: { ownerId, entryId: made.wikiEntryId, revision: 1, sessionId: made.sessionId, channel: 'get' } });
+    const { id: doubtedEntryId } = await db.wikiEntry.create({ data: {
+      ownerId, spaceId: shared.wikiSpaceId, kind: 'concept', status: 'active', trust: 'confirmed', currentRevision: 1, challenged: true, title: 'A doubted census entry',
+      summary: 'From the census.', fields: { definition: 'x', boundaries: 'y' }, topics: [shared.wikiTopicSlug],
+    } });
+    await db.wikiChangeset.create({ data: {
+      ownerId, spaceId: shared.wikiSpaceId, sessionId: made.sessionId, origin: 'agent', status: 'pending', expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+      ops: { create: { seq: 0, op: 'challenge', entryId: doubtedEntryId, payload: { reason: `${work} doubt` } } },
+    } });
+    // What Claude Code kept of it on the shared runner's disk, as the runner last answered for that directory.
+    await db.runner.update({ where: { id: shared.runnerId }, data: {
+      claudeHistoryPath: '/census', claudeHistoryStatus: 'done', claudeHistoryAt: now,
+      claudeHistoryResult: {
+        workDir: '/census', windowDays: 30, conversations: 1, bytes: 1, events: 2,
+        transcripts: [{ claudeSessionId: `runtime-${elsewhereId}`, title: `${work} transcript`, lastActiveAt: now.toISOString(), messages: 2 }],
+      },
+    } });
+    // A runner of the team's that is stopping while it holds the private work. Its last beat is a day ahead, so that it
+    // stays online: nothing marks it lost while the census runs.
+    const stoppingId = await runner(ownerId, `${name}-stopping-runner`);
+    await db.runner.update({ where: { id: stoppingId }, data: { status: 'ONLINE', heartbeatDraining: true, lastHeartbeatAt: new Date(now.getTime() + 86_400_000) } });
+    const waitingId = await session(ownerId, await workspace(ownerId, stoppingId, `${name}-stopping-workspace`), stoppingId, `${work} waiting session`, who.userId);
+    await db.conversationTurn.create({ data: { sessionId: waitingId, seq: 1, clientTurnId: `census-waiting-${waitingId}`, content: `${work} waiting` } });
+    return {
+      ...made,
+      stoppingRunnerId: stoppingId,
+      doubtedEntryId,
+      rows: {
+        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, askRequestId, secretGrantId, secretRequestId,
+        matchDeliveryId, sandboxId,
+      },
+    };
+  }
+
+  return { api, ok, idOf, account, team, runner, workspace, session, tenant, privateSet };
 }

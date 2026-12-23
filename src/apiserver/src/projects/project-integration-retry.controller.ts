@@ -23,6 +23,7 @@ import { INTEGRATION_ABANDON_OWNER_CHANNEL_ONLY } from './project-integration-ab
 import { INTEGRATION_OBSERVE_OWNER_CHANNEL_ONLY } from './landing-observation';
 import { ObserveIntegrationDto, RetryIntegrationDto, SkipMergeCheckAsOwnerDto } from './dto';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The account owner's doors for rerunning a failed integration.
@@ -46,13 +47,14 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/tasks/:taskId/integration/retry')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   retryIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: RetryIntegrationDto,
   ) {
-    return this.openItems.retryIntegrationAsOwner(user.userId, projectId, taskId, dto);
+    return this.openItems.retryIntegrationAsOwner(user.ownerId, projectId, taskId, dto, user.actorId);
   }
 
   /**
@@ -65,13 +67,14 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/tasks/:taskId/integration/skip-merge-check')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   skipIntegrationMergeCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: SkipMergeCheckAsOwnerDto,
   ) {
-    return this.openItems.skipIntegrationMergeCheckAsOwner(user.userId, projectId, taskId, dto);
+    return this.openItems.skipIntegrationMergeCheckAsOwner(user.ownerId, projectId, taskId, dto, user.actorId);
   }
 
   /**
@@ -82,25 +85,27 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/integration/jobs/:jobId/retry')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   retryTimedOutJob(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
     @Param('jobId', PublicIdPipe) jobId: string,
   ) {
-    return this.openItems.retryTimedOutJobAsOwner(user.userId, projectId, jobId);
+    return this.openItems.retryTimedOutJobAsOwner(user.ownerId, projectId, jobId, user.actorId);
   }
 
   /** Rerun a blocked candidate's failed check, leaving its merge decision untouched. */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/promotions/:promotionId/integration/retry')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   retryPromotionCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Body() dto: RetryIntegrationDto,
   ) {
-    return this.openItems.retryPromotionCheckAsOwner(user.userId, projectId, promotionId, dto);
+    return this.openItems.retryPromotionCheckAsOwner(user.ownerId, projectId, promotionId, dto, user.actorId);
   }
 
   /**
@@ -115,6 +120,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/integration/jobs/:jobId/abandon')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   async abandonIntegrationJob(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -138,7 +144,7 @@ export class ProjectIntegrationRetryController {
     }
     try {
       const applied = await this.integrationJobs.abandon({
-        jobId, projectId, ownerId: user.userId, by: 'owner',
+        jobId, projectId, ownerId: user.ownerId, by: 'owner', userId: user.actorId,
       });
       if (applied.after) await this.openItems.deliverForItems(applied.after.openItemIds);
       return applied.abandoned;
@@ -159,6 +165,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/integration/observe')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   observeIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -174,7 +181,7 @@ export class ProjectIntegrationRetryController {
           + 'coordinator conversation.',
       });
     }
-    return this.openItems.observeIntegration(user.userId, projectId, dto, { kind: 'OWNER' });
+    return this.openItems.observeIntegration(user.ownerId, projectId, dto, { kind: 'OWNER', userId: user.actorId });
   }
 
   /**
@@ -186,6 +193,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/tasks/:taskId/integration/stop')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   stopTaskIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -193,7 +201,7 @@ export class ProjectIntegrationRetryController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.openItems.stopTaskIntegrationAsOwner(
-      user.userId, projectId, taskId, actingSessionId,
+      user.ownerId, projectId, taskId, actingSessionId, user.actorId,
     );
   }
 }

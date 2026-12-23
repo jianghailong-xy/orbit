@@ -19,13 +19,17 @@ import {
   scheduleRunsInText,
   scheduleUsageText,
   scheduleWhenLines,
+  type Decider,
   type ScheduleConditionReading,
   type ScheduleRule as SharedRule,
 } from '@orbit/shared';
 import type { Prisma, Schedule, ScheduleChangeRequest, ScheduleFinding, ScheduleRevision, ScheduleRun } from '@prisma/client';
 
+import { decidersFor } from '../auth/work-decisions';
 import { cloudWorkspaceIds } from '../managed-runners/managed-runner-work';
+import { askersOf } from '../sessions/card-deciders';
 import { runReasonText } from './schedule-attention';
+import { scheduleCardDeciders } from './schedule-card-deciders';
 import type { Envelope, EnvelopePart } from './schedule-envelope';
 import { SCHEDULE_RUN_STARTED } from './schedule-start-check';
 import { instantOfLocal, mergeRule, nextDueAt, offsetAt, parseRule, runsPerWeek, suggestedEndAt, type ScheduleRule } from './schedule-time';
@@ -255,7 +259,12 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
   };
 }
 
-export type ScheduleCardView = ReturnType<typeof scheduleCardView>;
+export type ScheduleCardView = ReturnType<typeof scheduleCardView> & {
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
+};
 
 /** Cards for a set of requests, with what they name read in two queries. */
 export async function scheduleCardViews(
@@ -264,7 +273,9 @@ export async function scheduleCardViews(
   requests: ScheduleChangeRequest[],
   now: Date,
   gate?: { enabled: boolean } | null,
-) {
+  /** Who reads them. In a team each says who answers it, and whether that is the reader. */
+  readerId = ownerId,
+): Promise<ScheduleCardView[]> {
   const scheduleIds = requests.map((r) => r.scheduleId).filter((id): id is string => id !== null);
   const schedules = scheduleIds.length
     ? await tx.schedule.findMany({
@@ -288,7 +299,13 @@ export async function scheduleCardViews(
     cloud: await cloudWorkspaceIds(tx, gate, whenWorkspaceIds),
     now,
   };
-  return requests.map((r) => scheduleCardView(r, ctx));
+  const views = requests.map((r) => scheduleCardView(r, ctx));
+  if (readerId === ownerId) return views;
+  const [askers, deciders] = await Promise.all([
+    askersOf(tx, ownerId, requests.flatMap(({ id, askedBySessionId: sessionId }) => (sessionId ? [{ id, sessionId, turnId: null }] : []))),
+    scheduleCardDeciders(tx, ownerId, requests).then((decided) => decidersFor(tx, ownerId, readerId, decided)),
+  ]);
+  return views.map((view) => ({ ...view, requestedById: askers.get(view.id) ?? null, decider: deciders.get(view.id) }));
 }
 
 /**

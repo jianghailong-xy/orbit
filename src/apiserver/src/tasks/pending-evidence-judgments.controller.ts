@@ -7,6 +7,8 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ifNoneMatchHits } from '../sessions/open-list-version';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The read behind the decision rail: what one session is being asked to decide, right now.
@@ -24,6 +26,7 @@ export class PendingEvidenceJudgmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('pending')
+  @Reads('actorId', 'ownerId')
   async pending(
     @CurrentUser() user: AuthUser,
     @Query('decidingSessionId', PublicIdPipe) decidingSessionId: string | undefined,
@@ -33,7 +36,7 @@ export class PendingEvidenceJudgmentsController {
     if (!decidingSessionId) {
       throw new BadRequestException('decidingSessionId names the session these rows are read for');
     }
-    const queue = await this.evidence.pending(user.userId, decidingSessionId);
+    const queue = await this.evidence.pending(viewerOf(user), decidingSessionId);
     if (res) {
       // Conditional, decided here for the reason the Open list's is: the global `Cache-Control:
       // no-cache` makes Express's own freshness check refuse, and its body-hash ETag would differ on

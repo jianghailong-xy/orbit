@@ -25,6 +25,7 @@ struct OwnerRequestView: View {
 
 /// The same, given the model and the request: what a probe draws directly.
 struct OwnerRequestContent: View {
+    @Environment(AppModel.self) private var appModel: AppModel?
     let model: OwnerRequestsModel
     let request: OwnerRequest
     var onChat: ((OwnerRequest) -> Void)? = nil
@@ -40,6 +41,7 @@ struct OwnerRequestContent: View {
             OwnerRequestSnoozedLine(model: model, request: request, until: until)
         } else {
             OwnerRequestCard(model: model, request: request, onChat: onChat)
+                .answeredBy(request.decider, work: appModel?.work(of: request.askedBySessionId))
         }
     }
 }
@@ -84,6 +86,7 @@ struct OwnerRequestCard: View {
     @FocusState private var field: Field?
     /// Closes the review sheet this card may be drawn in, so the composer it arms is in view.
     @Environment(\.dismissApprovalReview) private var dismissReview
+    @Environment(\.cardAnswerer) private var answerer
     @Environment(\.openURL) private var openURL
     @Environment(\.opensPagesOverConsole) private var overConsole
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
@@ -131,7 +134,7 @@ struct OwnerRequestCard: View {
                     showOriginal.toggle()
                 }
                 facts
-                kindContent
+                kindContent.disabled(answerer != nil)
                 if let hint = request.verifyHint {
                     Text(OwnerRequests.verifyHint(hint)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
@@ -146,7 +149,7 @@ struct OwnerRequestCard: View {
                         resend(action == .sendAsWritten)
                     }
                 }
-                if declining { declineForm } else { actions }
+                CardAnswer { if declining { declineForm } else { actions } }
                 if let unanswered = request.ifUnanswered {
                     Text("\(Text(OwnerRequests.ifNobodyAnswers).bold()) \(unanswered)")
                         .font(.orbitLabel).foregroundStyle(.secondary)
@@ -169,7 +172,7 @@ struct OwnerRequestCard: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(Color.ownerRequestAccent).frame(width: 8, height: 8)
-            Text(OwnerRequests.waitingOnYou).font(.orbitLabel.weight(.semibold))
+            Text(answerer?.waitingOn ?? OwnerRequests.waitingOnYou).font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(Color.ownerRequestAccent)
             Spacer(minLength: 8)
             Text(OwnerRequests.askedLine(request)).font(.orbitLabel).foregroundStyle(.secondary)

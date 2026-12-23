@@ -37,6 +37,11 @@ import io.orbitd.android.core.schedule.ScheduleRunView
 import io.orbitd.android.core.schedule.ScheduleView
 import io.orbitd.android.core.schedule.ScheduleWaitingItem
 import io.orbitd.android.core.schedule.scheduleChangeOpeningRows
+import io.orbitd.android.core.teams.WorkRef
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.CardWhereLine
+import io.orbitd.android.teams.LocalCardAnswerer
 import java.time.Instant
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,11 +78,13 @@ internal fun costsText(runsPerWeek: Int): AnnotatedString {
 /** The two buttons at a card's foot: decline in the accent's words, allow filled. */
 @Composable
 private fun CardFoot(decline: String, allow: String, busy: Boolean, tag: String, onDecline: () -> Unit, onAllow: () -> Unit) {
+    val enabled = !busy && LocalCardAnswerer.current == null
+    AnswersToStrip(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        TextButton(onClick = onDecline, Modifier.weight(1f).testTag("$tag-decline"), enabled = !busy, shape = RoundedCornerShape(0.dp),
+        TextButton(onClick = onDecline, Modifier.weight(1f).testTag("$tag-decline"), enabled = enabled, shape = RoundedCornerShape(0.dp),
             contentPadding = PaddingValues(vertical = 11.dp)) { Text(decline, fontWeight = FontWeight.Medium) }
-        Button(onClick = onAllow, Modifier.weight(1f).fillMaxHeight().testTag("$tag-allow"), enabled = !busy, shape = RoundedCornerShape(0.dp),
+        Button(onClick = onAllow, Modifier.weight(1f).fillMaxHeight().testTag("$tag-allow"), enabled = enabled, shape = RoundedCornerShape(0.dp),
             contentPadding = PaddingValues(vertical = 11.dp)) { Text(allow, fontWeight = FontWeight.SemiBold) }
     }
 }
@@ -159,6 +166,7 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                 card.today?.let { t -> FactRow(SC.CreateCard.today) { Text(t.summary ?: t.key, style = MaterialTheme.typography.bodyMedium) } }
             }
             Text(card.notice ?: ScheduleDisplay.createNotice(null), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (card.isPending) CardWhereLine(card.decider)
             press.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }
         }
         if (card.isPending && !press.pressed) CardFoot(SC.Actions.notNow, SC.Actions.create, press.busy, "schedule-create-${card.id}",
@@ -388,7 +396,7 @@ sealed class ScheduleInsert {
 /** One [ScheduleInsert] drawn in its conversation. */
 @Composable
 fun ScheduleConversationInsert(insert: ScheduleInsert, store: ScheduledStore, sessionId: String,
-    openSchedule: (String) -> Unit) {
+    work: WorkRef? = null, openSchedule: (String) -> Unit) {
     val state by store.state.collectAsState()
     when (insert) {
         is ScheduleInsert.Card -> {
@@ -398,12 +406,12 @@ fun ScheduleConversationInsert(insert: ScheduleInsert, store: ScheduledStore, se
                 store.loadSessionNow(sessionId)
                 result
             }
-            if (card.isCreate) ScheduleCreateCard(card, decide = decide)
+            AnsweredBy(card.decider.takeIf { card.isPending }, work) { if (card.isCreate) ScheduleCreateCard(card, decide = decide)
             else {
                 val schedule = card.scheduleId?.let(state::schedule)
                 LaunchedEffect(card.scheduleId, schedule == null) { if (schedule == null) card.scheduleId?.let(store::loadDetail) }
                 ScheduleEnvelopeCard(card, schedule?.title, schedule?.rule, decide)
-            }
+            } }
         }
         is ScheduleInsert.Record -> ScheduleRecordLine(insert.record,
             undo = {

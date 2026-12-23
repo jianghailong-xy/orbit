@@ -8,6 +8,8 @@ import {
   type TurnTranslationState,
 } from '@orbit/shared';
 import { BadRequestException, Logger } from '@nestjs/common';
+import type { PrismaService } from '../prisma/prisma.service';
+import { answerersOf, type WorkRef } from '../push/work-recipient';
 import { AsyncWorkQueue } from '../common/async-work-queue';
 import { TranslationFailed, translationAvailable } from './translation';
 
@@ -87,6 +89,33 @@ export async function translationLanguages(db: PreferencesDb, ownerId: string): 
     : DEFAULT_TRANSLATION_LANGUAGE;
   const agent = agentLanguageOf(preferences);
   return owner === agent ? null : { owner, agent };
+}
+
+/** A reply follows the turn it answers, even after a different member has started another turn. */
+export async function replyLanguages(
+  db: PrismaService,
+  session: { ownerId: string; requestedById: string | null },
+  sessionId: string,
+  turnId?: string | null,
+) {
+  if (!translationAvailable()) return null;
+  const { ownerId, requestedById } = session;
+  if (requestedById === ownerId) return workTranslation(db, ownerId, { sessionId }, ownerId);
+  const turn = turnId && await db.conversationTurn.findFirst({
+    where: { sessionId, id: turnId },
+    select: { sentById: true, targetTurn: { select: { sentById: true } } },
+  });
+  const sender = turn ? turn.sentById ?? turn.targetTurn?.sentById : undefined;
+  return workTranslation(db, ownerId, { sessionId }, sender ?? undefined);
+}
+
+/** With no reader, prepare the text for the member who answers for this work (§5). */
+export async function workTranslation(db: PrismaService, ownerId: string, work: WorkRef, readerId?: string) {
+  if (!translationAvailable()) return null;
+  const person = readerId ?? (await answerersOf(db, ownerId, [work]))[0];
+  if (!person) return null;
+  const langs = await translationLanguages(db, person);
+  return langs && { langs, inTeam: person !== ownerId };
 }
 
 /**

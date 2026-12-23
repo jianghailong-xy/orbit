@@ -8,10 +8,12 @@ import {
   type SubagentRoutingReport,
   type WorkflowReportGroup,
 } from '@orbit/shared';
+import { viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { withPreset } from '../providers/preset-overlay';
 import { modelLabels } from '../runner-api/subagent-run';
 import { reportSince } from './task-model-routing-report.service';
+import { usablePoolScope } from '../providers/usable-pools';
 
 type GroupRow = Omit<SubagentReportGroup, 'providerLabel' | 'modelLabel'>;
 
@@ -28,7 +30,8 @@ type GroupRow = Omit<SubagentReportGroup, 'providerLabel' | 'modelLabel'>;
 export class SubagentRoutingReportService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async read(ownerId: string, since?: string, agentId?: string): Promise<SubagentRoutingReport> {
+  async read(reader: WorkReader, since?: string, agentId?: string): Promise<SubagentRoutingReport> {
+    const { ownerId } = viewerFrom(reader);
     const sinceDate = reportSince(since);
     const agent = agentId ? Prisma.sql`AND s.workspace_id = ${agentId}::uuid` : Prisma.empty;
     const groups = await this.prisma.$queryRaw<GroupRow[]>(Prisma.sql`
@@ -36,7 +39,7 @@ export class SubagentRoutingReportService {
         SELECT r.status, r.cost_usd, r.workflow_run_id, r.decision,
                CASE WHEN jsonb_typeof(r.attempts) = 'array' THEN jsonb_array_length(r.attempts) ELSE 0 END AS attempt_count
           FROM subagent_run r
-          JOIN session s ON s.id = r.session_id AND s.owner_id = ${ownerId}::uuid
+          JOIN session s ON s.id = r.session_id AND s.owner_id = ${ownerId}::uuid AND ${visibleSql(reader, 'session', 's')}
           LEFT JOIN subagent_workflow_run w ON w.id = r.workflow_run_id AND w.owner_id = ${ownerId}::uuid
          WHERE r.owner_id = ${ownerId}::uuid
            ${sinceDate ? Prisma.sql`AND coalesce(w.created_at, r.created_at) >= ${sinceDate}` : Prisma.empty}
@@ -67,7 +70,7 @@ export class SubagentRoutingReportService {
       WITH flows AS (
         SELECT w.id, w.name, w.description, w.status, w.created_at, w.ended_at
           FROM subagent_workflow_run w
-          JOIN session s ON s.id = w.session_id AND s.owner_id = ${ownerId}::uuid
+          JOIN session s ON s.id = w.session_id AND s.owner_id = ${ownerId}::uuid AND ${visibleSql(reader, 'session', 's')}
          WHERE w.owner_id = ${ownerId}::uuid
            ${sinceDate ? Prisma.sql`AND w.created_at >= ${sinceDate}` : Prisma.empty}
            ${agent}
@@ -117,7 +120,7 @@ export class SubagentRoutingReportService {
         select: { slug: true, label: true, runtime: true, presetSlug: true, followsPreset: true, models: true, defaultModel: true },
       }),
       this.prisma.providerPool.findMany({
-        where: { OR: [{ ownerId }, { people: { some: { userId: ownerId } } }] },
+        where: usablePoolScope(ownerId),
         select: { slug: true, label: true },
       }),
       this.prisma.runner.findMany({

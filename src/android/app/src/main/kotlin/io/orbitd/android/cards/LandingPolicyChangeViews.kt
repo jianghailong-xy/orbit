@@ -26,6 +26,8 @@ import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.landing.LandingPolicyChangeFacts
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.LandingPolicyDiff
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -71,6 +73,7 @@ fun LandingPolicyChangeCard(
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     val tone = LocalOrbitColors.current.needsYou
     val accent = MaterialTheme.colorScheme.primary
@@ -171,6 +174,7 @@ fun LandingPolicyChangeCard(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(
                 reason,
@@ -187,7 +191,7 @@ fun LandingPolicyChangeCard(
                         scope.launch { failure = store.act { decline(request.id, reason.trim()) }; busy = false }
                     },
                     Modifier.testTag("$tag:decline-send"),
-                    enabled = reason.isNotBlank() && !busy,
+                    enabled = reason.isNotBlank() && !busy && answersHere,
                 ) { Text(OwnerRequests.decline) }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) {
                     Text(OwnerRequests.keepIt)
@@ -205,19 +209,19 @@ fun LandingPolicyChangeCard(
                         }
                     },
                     Modifier.testTag("$tag:primary"),
-                    enabled = !busy,
+                    enabled = !busy && answersHere,
                 ) { Text(LandingPolicyCopy.changePrimary) }
                 if (discuss != null) {
                     OutlinedButton(
                         onClick = { discuss(OwnerRequests.chatContext(request) + "\n\n") },
                         Modifier.testTag("$tag:chat"),
-                        enabled = !busy,
+                        enabled = !busy && answersHere,
                     ) { Text(OwnerRequests.chatAction) }
                 }
                 TextButton(
                     onClick = { declining = true },
                     Modifier.testTag("$tag:decline"),
-                    enabled = !busy,
+                    enabled = !busy && answersHere,
                 ) { Text(OwnerRequests.declineLabel(request.kind)) }
             }
         }

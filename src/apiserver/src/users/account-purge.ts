@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { EMAIL_FAILED_ACTIVITY, EMAIL_SENT_ACTIVITY } from '../email/email-outbox';
 import { fileGraceMs, offHostPruneAtFor } from '../files/file-retention';
 import { messageOf } from '../files/file-store';
 import { FilesService } from '../files/files.service';
@@ -56,16 +57,20 @@ export interface AccountPurgeResult {
   bytesLeft: number;
 }
 
+/** Whether `owner`, SQL for an account's id, is a team's. */
+const isTeam = (owner: string) => `EXISTS (SELECT 1 FROM account team WHERE team.id = ${owner} AND team.kind = 'TEAM')`;
+
 /**
  * Columns on rows that are not the account's own and can still name it once everything it owned is gone:
- * another account's session approval it answered or image it sent as a guest, the server's settings it changed
+ * another personal account's session approval it answered or image it sent as a guest, the server's settings it changed
  * as an administrator, and a direct-transfer grant of its own that the retention sweep has not settled yet, which
- * stays to point at the bytes its PUT may have left in the bucket. Cleared to NULL. Who decided something on the
+ * stays to point at the bytes its PUT may have left in the bucket. Cleared to NULL, but for the rows of a team, where
+ * `owner`, SQL for the owner of such a row, is one: that is the team's history (see AccountPurge). Who decided something on the
  * account's own projects, wiki or schedules is on rows that go with those objects.
  */
-const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
-  ['approval', 'decided_by_id'],
-  ['attachment', 'uploaded_by_guest_id'],
+const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string, owner?: string]> = [
+  ['approval', 'decided_by_id', '(SELECT s.owner_id FROM session s WHERE s.id = t.session_id)'],
+  ['attachment', 'uploaded_by_guest_id', 't.owner_id'],
   ['dispatch_pause', 'updated_by_id'],
   ['drive_direct_grant', 'owner_id'],
   ['email_outbox', 'created_by_id'],
@@ -79,8 +84,25 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
   ['runner_link_switch', 'updated_by_id'],
   ['sandbox_deployment_setting', 'updated_by_id'],
   ['sign_in_provider', 'updated_by_id'],
-  ['workspace_permission_rule', 'created_by_id'],
+  ['workspace_permission_rule', 'created_by_id', '(SELECT w.owner_id FROM workspace w WHERE w.id = t.workspace_id)'],
 ];
+
+/** What an Activity row's payload names a piece of an account's by, and the table that says whose it is. */
+const ACTIVITY_SUBJECTS: ReadonlyArray<readonly [key: string, table: string]> = [
+  ['sessionId', 'session'], ['taskId', 'task'], ['projectId', 'project'], ['fromProjectId', 'project'], ['runnerId', 'runner'], ['spaceId', 'wiki_space'],
+];
+
+const activityId = (key: string) =>
+  `CASE WHEN a.payload->>'${key}' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN (a.payload->>'${key}')::uuid END`;
+
+/**
+ * An Activity row `a` that is a team's record: it names the team, or something the team owns. Not the record of an email,
+ * which holds the address it went to.
+ */
+const TEAM_ACTIVITY = `(a.type NOT IN ('${EMAIL_SENT_ACTIVITY}', '${EMAIL_FAILED_ACTIVITY}') AND (${[
+  isTeam(activityId('accountId')),
+  ...ACTIVITY_SUBJECTS.map(([key, table]) => isTeam(`(SELECT o.owner_id FROM "${table}" o WHERE o.id = ${activityId(key)})`)),
+].join(' OR ')}))`;
 
 /**
  * Erasing a closed account (users/account-closure.ts closes it; the apps promise the rest is erased within
@@ -89,13 +111,24 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  * nobody; after the commit, the bytes of its attachments and Drive files go from the store unless another
  * row still holds the same content.
  *
+ * What a team owns is not the account's, whoever made it (docs/team-design.md §5, §7.4): it passed to the member who
+ * asked for it or to the owners when the account was closed (auth/work-people.ts#handoverMemberWork), and stays. What
+ * goes is what says who the person was, and their way in: their membership, Feishu connection, tokens, guest seats and the
+ * sign-ins they answered (a runner's, `orbit login`'s, a Feishu app's), which name their machine and address. Where a
+ * foreign key holds a team's row to the person, the column is cleared. A column without one (who decided, wrote,
+ * confirmed or imported something, an Activity row's actor) keeps the id: once the `user` row is gone it names nobody, and
+ * an approval that names no decider would read as one nobody gave.
+ *
  * Before the transaction, because it calls Kubernetes: the account's sandboxes are deleted, their Pods and
  * volumes with them (managed-runners/sandbox-account-deletion.ts). While one of them cannot be, the account is
- * left as it is for the next sweep.
+ * left as it is for the next sweep. And, in a short transaction of its own because a team is working on those rows, what
+ * its teams' work names it by through a foreign key is cleared (`leaveTeamWork`), so that the long one below holds none of
+ * them.
  *
  * The transaction, in order:
- *  1. The `user` row FOR UPDATE (the owner graph mutex, rank 10, as the closure takes it), re-read under the
- *     lock: an account not closed, or closed too recently, is left as it is.
+ *  1. The `user` row FOR UPDATE (rank 10, as the closure takes it), re-read under the lock: an account not
+ *     closed, or closed too recently, is left as it is. Then its PERSONAL `account` row (rank 12), which with the
+ *     first is the owner graph mutex, and which the delete of step 5 takes.
  *  2. `orbit.account_purge` set to the account for this transaction alone: the one door through which a
  *     verification finding may go (1951).
  *  3. The account's rows pre-locked in rank order (common/lock-order.ts): workspaces (15), workspace_machines (18),
@@ -104,13 +137,15 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *     The account has been disabled since it was closed, so its runners' credentials, tokens and links
  *     are already refused; deleting the runners below also revokes their link credentials, which cuts off
  *     a runner still connected to the link gateway.
- *  4. The deletes whose foreign keys do not cascade from `user`, children before parents: managed runners,
+ *  4. The deletes whose foreign keys do not cascade from `user` or `account`, children before parents: managed runners,
  *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
  *     merge receipts, attachments, Drive entries and versions and trash, agents, workspace_machines, workspaces,
  *     runners, enrollment tokens.
- *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE.
+ *  5. The `user` row, and through the trigger user_personal_account_delete (2342) its PERSONAL `account` row. Every
+ *     other row of the account goes with one of the two, through ON DELETE CASCADE.
  *  6. What has no foreign key to cascade through: the account's Activity rows (as actor, or named in a
- *     payload), its Open-list counters and project roll-up candidates (which the deletes' triggers wrote),
+ *     payload) that are no team's record, the record of an email to an invitation that is gone, which the closure deletes
+ *     by the person's address, its Open-list counters and project roll-up candidates (which the deletes' triggers wrote),
  *     the runner enrollments it approved, and PERSON_COLUMNS cleared where they still name it.
  *  7. The `account.purged` row.
  */
@@ -197,6 +232,11 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
       SELECT sha256 FROM attachment WHERE owner_id = ${userId}::uuid AND sha256 IS NOT NULL
       UNION SELECT sha256 FROM drive_version_chunk WHERE owner_id = ${userId}::uuid
       UNION SELECT sha256 FROM drive_staging_chunk WHERE owner_id = ${userId}::uuid`;
+    const left = await withTransactionRetry(
+      this.prisma,
+      (tx) => this.leaveTeamWork(tx, userId, cutoff),
+      loggedRetry(this.log, 'users.purgeAccountTeamWork'),
+    );
     const rows = await withTransactionRetry(
       this.prisma,
       (tx) => this.eraseRows(tx, userId, cutoff, now),
@@ -214,7 +254,45 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
         this.log.warn(`the bytes ${sha256} are left to the retention sweep: ${messageOf(error)}`);
       }
     }
-    return { rows, bytesDeleted, bytesLeft };
+    return { rows: rows + left, bytesDeleted, bytesLeft };
+  }
+
+  /**
+   * Clear the person's id where a foreign key holds a team's work to them, and answer how many rows that was. The keys but
+   * `session.creator_id` would do it themselves when the `user` row goes (ON DELETE SET NULL). Locks in rank order
+   * (common/lock-order.ts): the `user` row (10), the teams (12), then their sessions (30), whose turns go with them,
+   * projects (40), tasks (50) and schedules, each in one statement sorted by id.
+   */
+  private async leaveTeamWork(tx: Prisma.TransactionClient, userId: string, cutoff: Date): Promise<number> {
+    const [held] = await tx.$queryRaw<Array<{ closed_at: Date | null }>>`
+      SELECT closed_at FROM "user" WHERE id = ${userId}::uuid FOR UPDATE`;
+    if (!held?.closed_at || held.closed_at >= cutoff) return 0;
+    const teams = (await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM account
+       WHERE kind = 'TEAM' AND id IN (SELECT account_id FROM account_member WHERE user_id = ${userId}::uuid)
+       ORDER BY id FOR UPDATE`).map(({ id }) => id);
+    if (teams.length === 0) return 0;
+    await tx.$executeRaw`
+      SELECT 1 FROM (SELECT s.id FROM session s
+        WHERE s.owner_id = ANY (${teams}::uuid[])
+          AND (${userId}::uuid IN (s.creator_id, s.requested_by_id, s.responsible_id)
+               OR EXISTS (SELECT 1 FROM conversation_turn c WHERE c.session_id = s.id AND c.sent_by_id = ${userId}::uuid))
+        ORDER BY s.id FOR UPDATE) held`;
+    let rows = await tx.$executeRaw`
+      UPDATE session SET creator_id = NULLIF(creator_id, ${userId}::uuid), requested_by_id = NULLIF(requested_by_id, ${userId}::uuid),
+             responsible_id = NULLIF(responsible_id, ${userId}::uuid)
+       WHERE owner_id = ANY (${teams}::uuid[]) AND ${userId}::uuid IN (creator_id, requested_by_id, responsible_id)`;
+    rows += await tx.$executeRaw`
+      UPDATE conversation_turn SET sent_by_id = NULL
+       WHERE sent_by_id = ${userId}::uuid AND session_id IN (SELECT id FROM session WHERE owner_id = ANY (${teams}::uuid[]))`;
+    for (const table of ['project', 'task', 'schedule']) {
+      const theirs = `owner_id = ANY ($2::uuid[]) AND $1::uuid IN (requested_by_id, responsible_id)`;
+      await tx.$executeRawUnsafe(`SELECT 1 FROM (SELECT id FROM "${table}" WHERE ${theirs} ORDER BY id FOR UPDATE) held`, userId, teams);
+      rows += await tx.$executeRawUnsafe(
+        `UPDATE "${table}" SET requested_by_id = NULLIF(requested_by_id, $1::uuid), responsible_id = NULLIF(responsible_id, $1::uuid) WHERE ${theirs}`,
+        userId, teams);
+    }
+    return rows;
   }
 
   private async eraseRows(tx: Prisma.TransactionClient, userId: string, cutoff: Date, now: Date): Promise<number | null> {
@@ -222,6 +300,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     const [held] = await tx.$queryRaw<Array<{ closed_at: Date | null }>>`
       SELECT closed_at FROM "user" WHERE id = ${userId}::uuid FOR UPDATE`;
     if (!held?.closed_at || held.closed_at >= cutoff) return null;
+    await tx.$executeRaw`SELECT 1 FROM account WHERE id = ${userId}::uuid FOR UPDATE`;
     const closedDaysAgo = Math.floor((now.getTime() - held.closed_at.getTime()) / DAY_MS);
 
     // 2. The one door a verification finding goes through (1951), for this transaction alone.
@@ -232,21 +311,20 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM workspace_machine WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) wm`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM task_list WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) l`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM session_folder WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) f`;
-    await tx.$executeRaw`
-      SELECT 1 FROM (SELECT id FROM session WHERE owner_id = ${userId}::uuid OR creator_id = ${userId}::uuid ORDER BY id FOR UPDATE) s`;
+    await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM session WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) s`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM project WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) p`;
     await tx.$executeRaw`SELECT 1 FROM (SELECT id FROM task WHERE owner_id = ${userId}::uuid ORDER BY id FOR UPDATE) t`;
 
-    // 4. What does not cascade from `user`, children first.
+    // 4. What does not cascade from `user` or `account`, children first.
     let rows = 0;
     rows += await tx.$executeRaw`DELETE FROM managed_runner WHERE owner_id = ${userId}::uuid`;
     rows += await deleteAccountSandboxRows(tx, userId);
-    rows += await tx.$executeRaw`DELETE FROM session WHERE owner_id = ${userId}::uuid OR creator_id = ${userId}::uuid`;
+    rows += await tx.$executeRaw`DELETE FROM session WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM task WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM project WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM task_list WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM session_merge_receipt WHERE owner_id = ${userId}::uuid`;
-    rows += await tx.$executeRaw`DELETE FROM task_legacy_evidence_import WHERE imported_by_id = ${userId}::uuid`;
+    rows += await tx.$executeRaw`DELETE FROM task_legacy_evidence_import WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM attachment WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM drive_entry WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM drive_version WHERE owner_id = ${userId}::uuid`;
@@ -261,13 +339,17 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     rows += await tx.$executeRaw`DELETE FROM "user" WHERE id = ${userId}::uuid`;
 
     // 6. What no foreign key reaches.
-    rows += await tx.$executeRaw`
-      DELETE FROM activity WHERE actor_id = ${userId}::uuid OR strpos(payload::text, ${userId}) > 0`;
+    rows += await tx.$executeRawUnsafe(
+      `DELETE FROM activity a WHERE (a.actor_id = $1::uuid OR strpos(a.payload::text, $1::text) > 0) AND ${TEAM_ACTIVITY} IS NOT TRUE`, userId);
+    rows += await tx.$executeRawUnsafe(
+      `DELETE FROM activity a WHERE a.type IN ('${EMAIL_SENT_ACTIVITY}', '${EMAIL_FAILED_ACTIVITY}') AND a.payload->>'inviteId' IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM account_invite i WHERE i.id = ${activityId('inviteId')})`);
     rows += await tx.$executeRaw`DELETE FROM open_list_epoch WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM project_rollup_candidate WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM device_enrollment WHERE approved_by_id = ${userId}::uuid`;
-    for (const [table, column] of PERSON_COLUMNS) {
-      rows += await tx.$executeRawUnsafe(`UPDATE "${table}" SET "${column}" = NULL WHERE "${column}" = $1::uuid`, userId);
+    for (const [table, column, owner] of PERSON_COLUMNS) {
+      rows += await tx.$executeRawUnsafe(
+        `UPDATE "${table}" t SET "${column}" = NULL WHERE t."${column}" = $1::uuid${owner ? ` AND NOT ${isTeam(owner)}` : ''}`, userId);
     }
 
     // 7. That it happened, and nothing about whom.

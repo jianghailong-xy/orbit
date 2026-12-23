@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.AtomicFile
+import io.orbitd.android.EXTRA_ACCOUNT
 import io.orbitd.android.MainActivity
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.OwnerRequests
@@ -71,7 +72,7 @@ class PushNotifications(private val context: Context) {
         // Without an object route (a headless agent message) the tap still opens Orbit, as on iOS.
         val intent = (link?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it), context, MainActivity::class.java) }
             ?: Intent(Intent.ACTION_MAIN, null, context, MainActivity::class.java).addCategory(Intent.CATEGORY_LAUNCHER))
-            .setIdentifier(tag).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_ACCOUNT, message.payload.accountId).setIdentifier(tag).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val extras = Bundle().apply { putBundle(DATA, bundle(data)) }
         val notification = Notification.Builder(context, channel)
@@ -94,7 +95,7 @@ class PushNotifications(private val context: Context) {
         val link = message.payload.ownerRequestLink ?: return emptyList()
         val primary = message.payload.ownerRequestKind?.let(OwnerRequests::pushAction)?.let { label ->
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link), context, MainActivity::class.java)
-                .setIdentifier("$tag:open").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_ACCOUNT, message.payload.accountId).setIdentifier("$tag:open").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), label,
                 PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
         }

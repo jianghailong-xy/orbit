@@ -61,6 +61,8 @@ import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
 } from './integration-job-relay';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /**
  * A project's durable context, read and written by `orbit project` and the `project_*` MCP tools
@@ -91,6 +93,7 @@ import {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProjectsController {
   constructor(
     private readonly projects: ProjectsService,
@@ -164,6 +167,7 @@ export class RunnerProjectsController {
    * here: `RunnerAuthGuard` takes the machine's own credential and nothing else — a minted token
    * reaches the session routes and only those.
    */
+  @MakesWork()
   @Post('projects')
   async createProject(
     @CurrentRunner() runner: Runner,

@@ -25,6 +25,8 @@ import { FILE_UPLOAD_STORAGE, type FileUpload } from '../files/file-upload-stora
 import { streamable, type FileView, type FolderView, type StorageUsage, type StoredFilesPage, type StoredFilesScope } from '../files/files.service';
 import { AttachmentsService } from './attachments.service';
 import { MAX_UPLOAD_BYTES } from './attachments.media';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('attachments')
@@ -43,6 +45,7 @@ export class AttachmentsController {
     FileUploadCleanupInterceptor,
     FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
+  @Reads('ownerId')
   upload(
     @CurrentUser() user: AuthUser,
     @UploadedFileParam() file: FileUpload | undefined,
@@ -52,7 +55,7 @@ export class AttachmentsController {
     // would be handed to a runner AND listed as the task's input (see migration 0241's CHECK).
     @Query('taskId', PublicIdPipe) taskId?: string,
   ): Promise<{ id: string }> {
-    return this.attachments.create(user.userId, sessionId, file, taskId);
+    return this.attachments.create(user.ownerId, sessionId, file, taskId);
   }
 
   // Task inputs only — see AttachmentsService.removeTaskInput for why a transcript's image is
@@ -60,23 +63,26 @@ export class AttachmentsController {
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id')
   @HttpCode(204)
+  @Reads('ownerId')
   removeTaskInput(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ): Promise<void> {
-    return this.attachments.removeTaskInput(user.userId, id);
+    return this.attachments.removeTaskInput(user.ownerId, id);
   }
 
   // What Settings shows of this account's files. Ahead of `:id`, which would take `usage` for an id.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage')
+  @Reads('actorId', 'ownerId')
   usage(@CurrentUser() user: AuthUser): Promise<StorageUsage> {
-    return this.attachments.usage(user.userId);
+    return this.attachments.usage(viewerOf(user));
   }
 
   // The files one row of Settings → Storage counts (docs/drive-design.md §2.10). Ahead of `:id`, as `usage` is.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/projects/:id/files')
+  @Reads('actorId', 'ownerId')
   projectFiles(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -88,6 +94,7 @@ export class AttachmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/tasks/:id/files')
+  @Reads('actorId', 'ownerId')
   taskFiles(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -99,6 +106,7 @@ export class AttachmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/weeks/:week/files')
+  @Reads('actorId', 'ownerId')
   weekFiles(
     @CurrentUser() user: AuthUser,
     @Param('week') week: string,
@@ -113,7 +121,7 @@ export class AttachmentsController {
 
   private listed(user: AuthUser, scope: StoredFilesScope, order: string | undefined, cursor: string | undefined): Promise<StoredFilesPage> {
     if (order !== undefined && order !== 'size' && order !== 'newest') throw new BadRequestException('order must be size or newest');
-    return this.attachments.storedFiles(user.userId, scope, order ?? 'size', cursor ?? null);
+    return this.attachments.storedFiles(viewerOf(user), scope, order ?? 'size', cursor ?? null);
   }
 
   // Delete a file from Settings → Storage: every row of it this account keeps, as expiry would. 409 FILE_HELD while evidence
@@ -121,37 +129,42 @@ export class AttachmentsController {
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id/everywhere')
   @HttpCode(204)
+  @Reads('actorId', 'ownerId')
   deleteEverywhere(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<void> {
-    return this.attachments.deleteEverywhere(user.userId, id);
+    return this.attachments.deleteEverywhere(viewerOf(user), id);
   }
 
   // A pin keeps a file past its date (docs/drive-design.md §2.8), and brings an expired one back while its bytes remain.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Put(':id/pin')
+  @Reads('ownerId')
   pin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
-    return this.attachments.setPinned(user.userId, id, true);
+    return this.attachments.setPinned(user.ownerId, id, true);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id/pin')
+  @Reads('ownerId')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
-    return this.attachments.setPinned(user.userId, id, false);
+    return this.attachments.setPinned(user.ownerId, id, false);
   }
 
   // Whether a link to a file opens a folder, and what is in it: a transcript draws a folder bundle's pictures.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/folder')
+  @Reads('ownerId')
   folder(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ folder: FolderView | null }> {
-    return this.attachments.folderForOwner(user.userId, id);
+    return this.attachments.folderForOwner(user.ownerId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id')
+  @Reads('ownerId')
   async download(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<StreamableFile> {
-    return streamable(await this.attachments.getForOwner(user.userId, id), res);
+    return streamable(await this.attachments.getForOwner(user.ownerId, id), res);
   }
 }

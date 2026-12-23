@@ -91,7 +91,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     const requests = new OwnerRequestsService(prisma, secrets, push, undefined, undefined, undefined, undefined, control);
     const runnerDoor = new RunnerOwnerRequestsController(prisma, requests);
     const ownerDoor = new OwnerRequestsController(requests, secrets);
-    const auth = (accountId: string) => ({ userId: accountId }) as unknown as AuthUser;
+    const auth = (accountId: string) => ({ ownerId: accountId, actorId: accountId }) as unknown as AuthUser;
     const patch = (accountId: string, body: Record<string, unknown>) => users.updatePreferences(auth(accountId), plainToInstance(UpdatePreferencesDto, body));
     return { w, control, patch, runnerDoor, ownerDoor, auth };
   };
@@ -197,7 +197,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     assert.deepEqual(await history(live.id), [['CREATED', null], ['STOPPED', REASON]], 'and writes no line of history');
 
     // What is there can still be read, and given up, while it is off.
-    assert.deepEqual((await control.list(caller)).map((row) => row.id), [live.id]);
+    assert.deepEqual((await control.list(caller, caller.accountId)).map((row) => row.id), [live.id]);
     assert.equal((await control.stop(caller, live.id)).state, 'STOPPED');
 
     // On again: nothing wakes by itself.

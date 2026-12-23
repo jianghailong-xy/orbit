@@ -4,11 +4,13 @@ import { toUuid } from '@orbit/shared';
 import { PublicIdPipe } from '../common/public-id';
 import { FileOwnerRequestDto, ProposeSettingsDto, WithdrawOwnerRequestDto } from '../owner-requests/dto';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
+import { askerInSession } from '../auth/work-people';
 import { settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { assertOwnerDirectSession } from './owner-direct-session';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A session asking its owner to act: file a request, read it back, withdraw it.
@@ -20,6 +22,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerOwnerRequestsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -65,7 +68,18 @@ export class RunnerOwnerRequestsController {
     const sessionId = await this.callingSession(runner, sessionHeader);
     await assertOwnerDirectSession(this.prisma, runner.ownerId, sessionId);
     const user = await this.prisma.user.findUnique({ where: { id: runner.ownerId }, select: { preferences: true } });
-    return { settings: settingsView((user?.preferences ?? {}) as Record<string, unknown>) };
+    if (user) return { settings: settingsView((user.preferences ?? {}) as Record<string, unknown>) };
+    const personId = await askerInSession(this.prisma, sessionId);
+    const member = personId && await this.prisma.accountMember.findFirst({
+      where: { accountId: runner.ownerId, userId: personId, removedAt: null },
+      select: { newWorkVisibility: true, user: { select: { preferences: true } }, account: { select: { preferences: true } } },
+    });
+    if (!member) throw new ForbiddenException('This session has no member whose settings it can read');
+    return { settings: [
+      ...settingsView(member.user.preferences as Record<string, unknown>).filter((row) => row.scope === 'person'),
+      ...settingsView(member.account.preferences as Record<string, unknown>).filter((row) => row.scope === 'account'),
+      { key: 'newWorkVisibility', scope: 'person', tier: 2, value: member.newWorkVisibility, title: 'Visibility of new work', path: '/settings/team', link: null },
+    ] };
   }
 
   @Get('owner-requests/:id')

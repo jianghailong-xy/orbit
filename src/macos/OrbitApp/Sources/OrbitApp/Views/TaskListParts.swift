@@ -76,7 +76,8 @@ struct TaskScopeNote: View {
 /// selected one filled. Scrolls sideways; the selected chip is brought into view when it changes.
 struct TaskFilterChips: View {
     let filters: [TaskFilter]
-    let overview: TaskOverview
+    /// Nil where the tallies are not of the list on screen.
+    let overview: TaskOverview?
     let selected: TaskFilter
     let select: (TaskFilter) -> Void
 
@@ -99,17 +100,19 @@ struct TaskFilterChips: View {
 
     private func chip(_ filter: TaskFilter) -> some View {
         let on = filter == selected
-        let count = overview.count(for: filter)
+        let count = overview?.count(for: filter)
         let countStyle: AnyShapeStyle
         if on { countStyle = AnyShapeStyle(Color.white.opacity(0.75)) }
-        else if filter == .failed && count > 0 { countStyle = AnyShapeStyle(Color.red) }
+        else if filter == .failed && (count ?? 0) > 0 { countStyle = AnyShapeStyle(Color.red) }
         else { countStyle = AnyShapeStyle(.secondary) }
         return Button { select(filter) } label: {
             HStack(spacing: 6) {
                 Text(filter.title)
-                Text(count.formatted())
-                    .foregroundStyle(countStyle)
-                    .monospacedDigit()
+                if let count {
+                    Text(count.formatted())
+                        .foregroundStyle(countStyle)
+                        .monospacedDigit()
+                }
             }
             .font(.orbitSubtext.weight(.medium))
             .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -118,7 +121,7 @@ struct TaskFilterChips: View {
             .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(filter.title), \(count)")
+        .accessibilityLabel(count.map { "\(filter.title), \($0)" } ?? filter.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

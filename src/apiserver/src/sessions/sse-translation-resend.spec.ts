@@ -48,7 +48,7 @@ function controllerOver(gap: unknown[], translated: unknown[] | Error): { c: Ses
 }
 
 const collect = async (c: SessionsController, sinceSeq: string | undefined, n: number): Promise<any[]> =>
-  firstValueFrom((c.events({ userId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).pipe(take(n), toArray()));
+  firstValueFrom((c.events({ ownerId: 'u1', actorId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).pipe(take(n), toArray()));
 
 test('a cursor\'d connect sends the translations behind its cursor again, after the gap, oldest first', async () => {
   const { c } = controllerOver([gapRow(51), gapRow(52)], TRANSLATED);

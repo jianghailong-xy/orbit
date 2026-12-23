@@ -45,7 +45,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       assert.deepEqual(before.origin, { surface: 'drawer', objectKind: 'machine', objectId: 'm123', failureKind: 'runner.offline' });
       assert.equal(before.stuckRetry + before.stuckGithub + before.stuckAdmin, 0);
       await assert.rejects(ask.recordStuck(other, id, 'retry'), { status: 404 });
-      const user = { userId: owner } as Parameters<typeof controller.recordStuck>[0];
+      const user = { ownerId: owner, actorId: owner } as Parameters<typeof controller.recordStuck>[0];
       await controller.recordStuck(user, id, { choice: 'github' });
       await controller.recordStuck(user, id, { choice: 'retry' });
       await controller.recordStuck(user, id, { choice: 'retry' });

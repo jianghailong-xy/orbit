@@ -326,6 +326,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'evidenceSessionId',
   'evidenceRunId',
   'decidedById',
+  // Who recorded a project done, took a criterion's confirmation back, pressed Merge and entered a request's key
+  // (migration 2390): people, as decidedById is.
+  'doneById',
+  'withdrawnById',
+  'mergeRequestedById',
+  'enteredById',
   // The user or authenticated runner principal recorded on a project criterion-set confirmation.
   // It is returned as audit provenance and is therefore an address just like `decidedById`.
   'confirmedById',
@@ -552,6 +558,13 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // Agent is this now", so it has to survive the round trip in the spelling clients use.
   'legacyWorkspaceId',
   'creatorId',
+  // The people of a piece of work, and the member who sent a turn (docs/team-design.md §5, migration 2360): users, named
+  // the way `creatorId` names one.
+  'requestedById',
+  'responsibleId',
+  // The work named by a cross-account move request.
+  'workId',
+  'sentById',
   'authorId',
   'createdById',
   'approvedById',
@@ -562,6 +575,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'updatedById',
   // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
   'addedById',
+  // An invitation to a team (`account_invite`, migration 2356), and who sent and who accepted it.
+  'inviteId',
+  'invitedById',
+  'acceptedById',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',

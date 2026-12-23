@@ -89,6 +89,7 @@ export async function workspaceProviderView(
   const seed = await agentProviderSeed(db, workspace.id);
   const input = await subagentRouteInput(db, {
     ownerId: args.ownerId,
+    responsibleId: null,
     workspaceId: workspace.id,
     runnerId,
     // Nothing is routed here: only the reads and the pair checks of the input are used.

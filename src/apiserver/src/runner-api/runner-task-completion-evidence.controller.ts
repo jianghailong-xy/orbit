@@ -6,10 +6,12 @@ import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence
 import { TasksService } from '../tasks/tasks.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** The authenticated runner face used by both the task CLI and MCP tools. */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/tasks/:taskId/evidence')
+@ReadsNeither()
 export class RunnerTaskCompletionEvidenceController {
   constructor(
     private readonly evidence: TaskCompletionEvidenceService,

@@ -33,11 +33,11 @@ package main
 // a change to a word is a new agentPrimerVersion, reviewed as a diff.
 
 // agentPrimerVersion is the version of the primer's text. Any change to it is a new version.
-const agentPrimerVersion = "1.8.3"
+const agentPrimerVersion = "1.8.4"
 
 // agentContractVersion is the Agent Contract version the primer was written from: the header of
 // docs/orbit-agent-contract.md and contractVersion in contracts/orbit-agent.contract.json.
-const agentContractVersion = "1.16.0"
+const agentContractVersion = "1.17.0"
 
 // agentPrimerLeadMaxChars is the most the first paragraph may take. It is read on its own: by a
 // client that shows only the beginning of a server's instructions, and by a model skimming them.
@@ -80,9 +80,10 @@ const (
 		"records and starts it on one card, and runAt schedules one start. If the person said nothing should run " +
 		"until they say so, pass autoRunWhenReady: false and do not call task_start."
 
+	// Since 1.8.4 it says who "the owner" is, for every tool's words: in a team that is not always the user.
 	agentPrimerCards = "A create, a batch, a project, a provider or agent change can put a confirmation card in front of " +
-		"the user, which writes nothing until they confirm it, so first say in a sentence or two what you will create " +
-		"and why. A refusal or a declined card is final on every surface; a chat or a card still waiting is not a no, " +
+		"the owner: the person this work answers to, usually the user. It writes nothing until they confirm it, so " +
+		"first say in a sentence or two what you will create and why. A refusal or a declined card is final on every surface; a chat or a card still waiting is not a no, " +
 		"and its receipt says what to do next."
 
 	agentPrimerReceipts = "Only a structured receipt counts: a write happened when it says ok: true and outcome: written; " +

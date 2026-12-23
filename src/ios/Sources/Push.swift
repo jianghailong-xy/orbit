@@ -75,7 +75,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
             return
         }
         let sessions = Set(ids)
-        NotificationManager.removeDeliveredApprovals(where: { sessions.contains($0) })
+        NotificationManager.removeDeliveredApprovals { session, _ in sessions.contains(session) }
         completionHandler(.newData)
     }
 }
@@ -86,7 +86,8 @@ extension AppModel {
     /// Reads `baseURL`/`tokenStore` (both module-visible) so it doesn't need `AppModel`'s private api.
     func enablePush() {
         guard let baseURL else { return }
-        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        // The device is the person's, whichever account it shows: its pushes are of every account they are in.
+        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, account: nil)
         let bundleId = Bundle.main.bundleIdentifier ?? "io.orbitd.app"
         PushRegistrar.shared.setReporter { tokenData in
             let hex = PushRegistrar.hex(tokenData)
@@ -102,7 +103,7 @@ extension AppModel {
     func disablePush() {
         guard let baseURL, let accessToken = tokenStore.token(for: baseURL),
               let token = PushRegistrar.shared.tokenHex else { return }
-        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, account: nil)
         Task { await api.unregisterDeviceToken(token: token, accessToken: accessToken) }
     }
 }

@@ -270,7 +270,8 @@ test('the remaining modules read the facts, and answer as the stored word did', 
     for (const row of [...rows, ...generating]) {
       await db.approval.create({ data: { sessionId: row.id, toolName: 'Bash', input: {}, status: 'PENDING' } });
     }
-    const needs = await PushService.prototype.needsYouSessions.call({ prisma } as never, ids.ownerId);
+    const push: PushService = Object.assign(Object.create(PushService.prototype), { prisma });
+    const needs = await push.needsYouSessions(ids.ownerId);
     assert.deepEqual(
       needs.sort(),
       [...of(rows, RunStatus.RUNNING), ...of(generating, RunStatus.RUNNING, RunStatus.AWAITING_INPUT)].sort(),
@@ -371,7 +372,7 @@ test('the remaining modules read the facts, and answer as the stored word did', 
     const ids = await world(db, 'wiki');
     const rows = await everyRow(db, ids);
     const read = await wikiSessionsOfSpace(db, {
-      ownerId: ids.ownerId, spaceId: randomUUID(), workspaceIds: [ids.workspaceId], projectIds: [], foreignSessionIds: [],
+      ownerId: ids.ownerId, reader: ids.ownerId, spaceId: randomUUID(), workspaceIds: [ids.workspaceId], projectIds: [], foreignSessionIds: [],
       maintenanceListId: null,
     }, rows.map((row) => row.id));
     assert.deepEqual([...read].sort(), notOwed(rows));

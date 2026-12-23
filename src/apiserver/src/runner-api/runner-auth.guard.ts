@@ -39,7 +39,7 @@ import {
 } from './runner-link-token';
 
 /** What the runner a credential names is read with: whether its owner's account is disabled, too. */
-export const RUNNER_OWNER_STATE = { owner: { select: { disabledAt: true } } } as const;
+export const RUNNER_OWNER_STATE = { owner: { select: { user: { select: { disabledAt: true } } } } } as const;
 
 /**
  * The runner a credential named, read with RUNNER_OWNER_STATE, once its owner's account is known not
@@ -47,8 +47,8 @@ export const RUNNER_OWNER_STATE = { owner: { select: { disabledAt: true } } } as
  * ACCOUNT_DISABLED rather than 401: the credential is not wrong, and it works again once the account
  * is enabled.
  */
-export function admitRunner({ owner, ...runner }: Runner & { owner: { disabledAt: Date | null } }): Runner {
-  if (owner.disabledAt) throw accountDisabled();
+export function admitRunner({ owner, ...runner }: Runner & { owner: { user: { disabledAt: Date | null } | null } }): Runner {
+  if (owner.user?.disabledAt) throw accountDisabled();
   return runner;
 }
 

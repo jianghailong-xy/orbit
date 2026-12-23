@@ -19,7 +19,7 @@ export interface FeishuAllowedAction {
 
 export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
   // "What needs me": the sessions waiting on the owner (§7.2, the read-only row).
-  { service: 'PushService', method: 'needsYouSessions', access: 'READ', condition: 'Always: it reads the account’s own sessions.' },
+  { service: 'PushService', method: 'needsYouSessions', access: 'READ', condition: 'Always: it reads the account’s own sessions, in a team those waiting on the member who asks.' },
   // Reply to a session (§7.2, §7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
     service: 'SessionsService',
@@ -107,35 +107,36 @@ export interface FeishuInboundAction {
   handler: string;
   /** `Service.method` of FEISHU_ALLOWED_ACTIONS. */
   calls: readonly string[];
-  /** What the event names, and the account filter that reads it. */
+  /** What the event names, and the account filter that reads it. In a team's app the sender is mapped to a member first
+   *  (feishu-member.ts), and an open_id that maps to nobody reaches only `owner-code`. */
   scope: string;
 }
 
 export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   {
     key: 'owner-code', route: 'DIRECT_MESSAGE', handler: 'feishu-owner.service.ts#handleMessage', calls: [],
-    scope: 'An owner code (also dropped when seen in a group): looked up by its hash and the app’s ownerId; another account’s code is no code.',
+    scope: 'An owner code (also dropped when seen in a group): looked up by its hash and the app’s ownerId; another account’s code is no code. In a team, a member’s code makes the sender that member.',
   },
   {
     key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn'],
-    scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
+    scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account. In a team it is the member’s, in a session they see.',
   },
   {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],
-    scope: 'The app’s defaultWorkspaceId, read only as a workspace of the app’s ownerId (not deleted); otherwise no default.',
+    scope: 'The app’s defaultWorkspaceId (in a team, the member’s own), read only as a workspace of the app’s ownerId (not deleted); otherwise no default.',
   },
   {
     key: 'direct-status', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['PushService.needsYouSessions'],
-    scope: 'Names nothing: the sessions waiting on the app’s ownerId.',
+    scope: 'Names nothing: the sessions waiting on the app’s ownerId, in a team on the member who asks.',
   },
   {
     key: 'direct-workspace-pick', route: 'CARD_ACTION', handler: 'feishu-direct.service.ts#handleCardAction', calls: [],
-    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId, put back in the inbox and routed afresh.',
+    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId that the clicker sent, put back in the inbox and routed afresh.',
   },
   {
     key: 'card-approval', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',
     calls: ['SessionsService.listApprovals', 'SessionsService.decideApproval'],
-    scope: 'The button’s approvalId: an approval whose session is the app’s ownerId’s; the card redrawn only from this appId’s own feishu_message.',
+    scope: 'The button’s approvalId: an approval whose session is the app’s ownerId’s, and in a team a card sent to the member who clicks, of a session they see; the card redrawn only from this appId’s own feishu_message.',
   },
   {
     key: 'card-question', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',
@@ -144,7 +145,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'group-connect', route: 'GROUP_MENTION', handler: 'feishu-chat-route.service.ts#handleGroupMessage', calls: [],
-    scope: 'The chat: the route row keyed (appId, chatId), the app’s own; its ticket is confirmed only by the app’s ownerId.',
+    scope: 'The chat: the route row keyed (appId, chatId), the app’s own; its ticket is confirmed only by the app’s ownerId, in a team by the ADMIN whose open_id asked for it.',
   },
   {
     key: 'group-start', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.create'],
@@ -152,7 +153,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn'],
-    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat.',
+    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat, in a team of a session the sender sees.',
   },
   {
     key: 'bot-removed', route: 'BOT_REMOVED_FROM_CHAT', handler: 'feishu-chat-route.service.ts#botRemoved', calls: [],

@@ -9,6 +9,7 @@ import {
 import { ProjectCriterionConfirmationService } from '../projects/project-criterion-confirmation.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The agent side of a CONFIRMATION criterion (migration 0545).
@@ -20,6 +21,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerCriterionConfirmationController {
   constructor(private readonly confirmations: ProjectCriterionConfirmationService) {}
 

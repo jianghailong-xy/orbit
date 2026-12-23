@@ -1,6 +1,6 @@
 # Orbit Agent Contract v1
 
-> **Status:** frozen at v1.16.0, 2026-12-16 (v1.0.0 review record in §11; the 1.1.0 to 1.16.0 changes
+> **Status:** frozen at v1.17.0, 2026-12-23 (v1.0.0 review record in §11; the 1.1.0 to 1.17.0 changes
 > are in §10). v1.1.0 adds the operation catalogue and changes no routing rule; v1.2.0 closes the
 > card-free task-write door on the runner's machine credential; v1.3.0 makes tool input strict and every
 > write's answer a structured receipt (§5.3, §6.3); v1.4.0 gives the owner's "Chat about this" on a card
@@ -18,7 +18,8 @@
 > `provider_list --workspace`, the receipt's recovery report) with the project line's, and changes no rule;
 > v1.11.0 adds the fifth timer, a **condition**, for "when something outside Orbit becomes true" (§3.3):
 > `task_create`'s `startWhen`, `schedule_create`'s `WHEN` rule, each refused without the baseline the agent read,
-> and the read `condition_get`; v1.16.0 routes a runner's capacity (R1.15) to `request_owner_action` kind `CHANGE`.
+> and the read `condition_get`; v1.16.0 routes a runner's capacity (R1.15) to `request_owner_action` kind `CHANGE`;
+> v1.17.0 says who "the owner" is: the person this work answers to, whom Orbit finds (§0 rule 5, §4.2).
 > This file is the authority for how an
 > in-session Claude or Codex agent uses Orbit: which object an intent belongs to, whether it travels
 > over MCP or the CLI, what a person must approve, how failures and retries are handled, and what
@@ -61,7 +62,9 @@
 5. **A person answers the consequential writes.** A create, a batch, a project, a provider change and
    every owner-only decision are cards. The card is the approval; there is no second door. A declined
    card is a refusal, never a success. A card the owner answers with "Chat about this" is neither: it
-   is their message to answer, and the proposal stays open.
+   is their message to answer, and the proposal stays open. "The owner", here and in every tool's
+   words, is **the person this work answers to** (since v1.17.0). Orbit finds them (§4.2): no tool takes
+   an addressee, and an agent never picks one.
 6. **Success is a receipt with an id.** A write is done when the call returns the entity's id and
    status. Link it for the user as `orbit-<kind>:<id>`; do not paste bare ids.
 7. **Retry only what is safe.** Server-side transient conflicts are retried for you; a caller's retry
@@ -343,7 +346,7 @@ not created again. A declined card stops at the owner, and a CLI call cannot ove
 §0 is also the first thing every agent Orbit runs reads. The text is not one constant: it is a registry of **units**
 composed per **session shape** and **engine profile** (`src/runner-go/instruction_units.go`; design:
 [`agent-instructions-design.md`](./agent-instructions-design.md), §8 is how to extend it). The first unit is the
-**agent primer** (`agent_primer.go`; primer `1.8.3`, written from contract `1.16.0`): its first line names both versions, it
+**agent primer** (`agent_primer.go`; primer `1.8.4`, written from contract `1.17.0`): its first line names both versions, it
 says the rules of §0 in short paragraphs, names tools by their MCP names and carries no engine's spelling of them and
 no path. The units after it are the paragraphs only some sessions need, each with its owner, its kind, the sessions it
 applies to, the Orbit tools it names and the eval scenarios that fail without it.
@@ -404,8 +407,8 @@ What the text is held to (`agent_primer_test.go`, `instruction_units_test.go`, `
   way, and step 7a demoted five units that had no case.
 - **Budgets.** The primer is at most 3,456 bytes, Orbit's instructions to an engine at most 8,192, and no paragraph is
   longer than one Codex value (900 bytes); ASCII. Each shape also has a cap on bytes and on rules equal to what it
-  reached, so a shape cannot grow without a reviewed change. The longest Claude Code shape is 5,499 bytes in 17 rules
-  (7,580 bytes before the project); a SubAgent's is 3,868 to 4,009. Per-shape sizes are in the design doc, §8.7.
+  reached, so a shape cannot grow without a reviewed change. The longest Claude Code shape is 5,616 bytes in 17 rules
+  (7,580 bytes before the project); a SubAgent's is 3,858 to 3,999. Per-shape sizes are in the design doc, §8.7.
 - **Versioned and snapshotted**: the text of the primer and of every canonical shape is a snapshot
   (`testdata/agent-primer/`, `testdata/agent-instructions/`), and the primer's hash is recorded per version, so a
   changed word is a new primer version and a reviewed diff.
@@ -621,16 +624,23 @@ thing another way, whether a background job starts, and, in `plan`, whether Orbi
 
 ### 4.2 The human gates
 
-| Gate | What it covers | Who answers | A "no" means |
+Every gate waits for the person this work answers to, whom Orbit finds. In a person's own account that is always
+them. In a team it is one member, and nobody answers in their place, an admin included; what is about the team's own
+resources is its admins' ([`team-design.md`](./team-design.md) §5). The third column says who that is in a team.
+
+| Gate | What it covers | Who answers in a team | A "no" means |
 | --- | --- | --- | --- |
-| Task create card | one task (and, if chosen, its start) | the account owner, in the session's conversation | nothing is written; do not create it another way |
-| Batch card | up to 50 tasks and their edges | the account owner | no item is written |
-| Project card | a new project and its goal/acceptance | the account owner; a yes binds this conversation as coordinator | do not propose the same body of work twice |
-| Provider create/update card | credentials and defaults | the account owner | nothing changes |
-| Agent write card | `agent_create`, `agent_update`, `agent_delete` (orchestration only) | the account owner | nothing changes |
-| DAG proposal card | a task-list plan | the account owner | nothing is written |
-| Owner-only decisions | `OWNER_CONFIRMED` confirmation, project start/done requests, cross-project moves, go-live, the orchestration switch | **only the account owner**, in the app | it did not happen; no agent can confirm on their behalf |
-| Permission prompt (Claude) | a tool call the engine would otherwise ask about | the account owner | the call is refused |
+| Task create card | one task (and, if chosen, its start) | whoever the project or the parent task it goes into answers to; for a task in neither, whoever the session does | nothing is written; do not create it another way |
+| Batch card | up to 50 tasks and their edges | the same, and one person for the whole card: tasks that answer to several are refused (`CARD_ANSWERS_TO_SEVERAL`), so send one batch for each project | no item is written |
+| Project card | a new project and its goal/acceptance | whoever the session answers to; a yes binds this conversation as coordinator | do not propose the same body of work twice |
+| Provider create/update card | credentials and defaults | an admin | nothing changes |
+| Agent write card | `agent_create`, `agent_update`, `agent_delete` (orchestration only) | an admin | nothing changes |
+| DAG proposal card | a task-list plan | whoever its tasks answer to | nothing is written |
+| Owner-only decisions | `OWNER_CONFIRMED` confirmation, project start/done requests, cross-project moves, go-live, the orchestration switch | **only whoever the task or the project answers to**, in the app | it did not happen; no agent can confirm on their behalf |
+| Permission prompt (Claude) | a tool call the engine would otherwise ask about | the member whose turn is running | the call is refused |
+
+`ask_owner` and `request_owner_action` wait for the same person. A request for a secret, or for a change to a runner,
+a git identity, a setting of the account or a sign-in, is an admin's.
 
 Rules: a card may wait indefinitely — a person may be asleep. Do not treat a pending card as a no,
 do not re-file the same question, and do not sign the person's answer for them.
@@ -1242,6 +1252,7 @@ Code, 6.5 KB on Codex) and a `tools/list` of 253 KB for 80 or 81 tools; Codex re
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.17.0 | 2026-12-23 | Who "the owner" is. In a team a decision waits for one member, so §0 rule 5 says that "the owner", here and in every tool's words, is the person this work answers to, whom Orbit finds, and §4.2 names who that is at each gate (design: [`team-design.md`](./team-design.md) §5). No tool gained a field: none takes an addressee, and an agent never picks one. In a person's own account nothing changes. Primer 1.8.4: the cards paragraph says the same, and its first line names this version. |
 | 1.16.0 | 2026-12-16 | A new intent route, R1.15: changing a runner's capacity (its Max Concurrent) is an owner request, `request_owner_action` kind `CHANGE`, which the owner applies (design: [`design/owner-request-change.md`](./design/owner-request-change.md)). An agent asked for it had told the person it was impossible, because no route, primer line or refusal pointed there. The guide (1.3.0) answers the route with its `owner-request` topic, which gains the CHANGE step; `runner_list`'s description and `settings_propose`'s refusal of a runner-like key name the same request. Primer 1.8.2: the settings paragraph says a runner's own settings are not account Settings and are proposed with kind `CHANGE`, and its first line names this version. No other rule changed. |
 | 1.15.0 | 2026-11-25 | §2.6 is rewritten to describe the always-on instructions as built: a registry of units composed per session shape and engine profile, delivered once per engine, each unit guarded by an eval case, with the admission and sunset rules and the manifest hash in `agent_contract_telemetry` (design: [`agent-instructions-design.md`](./agent-instructions-design.md) §8). The rules read as in 1.14.0 except the two step 6 reworded: rule 4's `autoRunWhenReady` is required on a create from an agent session (the runner refuses one without it), and rule 7's idempotency key is derived by `orbit mcp` when the caller gives none. Primer 1.8.1: its first line names this version. |
 | 1.14.0 | 2026-11-24 | Documents is renamed back to Drive. The six drive tools are `drive_put`, `drive_get`, `drive_list`, `drive_move`, `drive_delete` and `drive_sync`, and `tools/list` names only these; `documents_put`, `documents_get`, `documents_list`, `documents_move`, `documents_delete` and `documents_sync` are still served as the same tools, never listed, so an engine, a saved prompt or an `ORBIT_MCP_TOOLS` list that names them keeps working. The CLI is `orbit drive put\|get\|ls\|mv\|rm\|sync`; `orbit documents` runs the same command and is not listed. `drive_put` answers with an `orbit-drive:<id>` link, and a reply's local Drive path is rewritten to one; every client still reads the `orbit-document:<id>` links stored transcripts carry. The runner reaches Drive at `/runner/drive`, and the server answers `/runner/documents` for runners already deployed; the `DOCUMENTS_DISABLED` code and the claim's `documentsDisabled` field keep their names. The catalogue moves to 1.12.0; the primer to 1.4.7, its first line naming this version; no rule changed. |

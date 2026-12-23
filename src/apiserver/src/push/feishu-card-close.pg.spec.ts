@@ -82,7 +82,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
 
   // ── the account: its own app with its owner bound, no device, and the machine its sessions run on ──────────────────
   const ownerId = randomUUID();
-  const owner = { userId: ownerId } as AuthUser;
+  const owner = { ownerId, actorId: ownerId } as AuthUser;
   await db.user.create({ data: { id: ownerId, email: `owner-${RUN}@feishu-card-close.invalid`, name: 'The owner', passwordHash: 'x' } });
   await db.feishuApp.create({
     data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID, alertsInFeishu: true },

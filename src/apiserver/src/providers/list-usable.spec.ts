@@ -120,9 +120,16 @@ test("the caller's own account pools are listed by name, on Claude, and only the
   ]).listUsable('user-1');
 
   // Their own account pools, and the Codex pools they are one of the people of — a shared pool
-  // (migration 0321), or somebody else's own pool its owner added them to (migration 0358) — nobody else's.
+  // (migration 0321), or somebody else's own pool its owner added them to (migration 0358) — nobody else's, and
+  // no team's: a team's pool runs the team's work alone (migration 2401).
   assert.deepEqual(captured.poolWhere, {
-    OR: [{ ownerId: 'user-1', shared: false }, { engine: 'codex', people: { some: { userId: 'user-1' } } }],
+    OR: [{ ownerId: 'user-1', shared: false }, {
+      engine: 'codex',
+      OR: [
+        { ownerId: 'user-1', shared: true },
+        { ownerId: { not: 'user-1' }, owner: { kind: 'PERSONAL' }, people: { some: { userId: 'user-1' } } },
+      ],
+    }],
   });
   assert.deepEqual(listed.at(-1), {
     slug: 'claude-accounts',

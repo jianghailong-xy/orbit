@@ -1,7 +1,11 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
+import { refuseLastTeamOwner } from '../accounts/last-team-owner';
+import { PushService } from '../push/push.service';
+import { handoverMemberWork } from '../auth/work-people';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 
@@ -34,7 +38,8 @@ const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
  * What it owns — workspaces, sessions, tasks, projects, files — is left, unreachable, for the purge
  * that erases it within ACCOUNT_PURGE_DAYS and finds it by `closed_at`. After the commit, an Apple
  * identity's refresh token is revoked at Apple, as Apple requires; a failure there is logged and the
- * closure stands. Refused for the server's last enabled administrator, who would lock everyone out.
+ * closure stands. Refused for the server's last enabled administrator, who would lock everyone out, and for the last
+ * owner of a team, which has to keep one (docs/team-design.md §4); they leave every other team they are in.
  */
 @Injectable()
 export class AccountClosure {
@@ -44,22 +49,33 @@ export class AccountClosure {
     private readonly prisma: PrismaService,
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
     @Optional() private readonly apple?: AppleSignInClient,
+    /** Tells whoever their work passed to; optional for the specs. */
+    @Optional() private readonly push?: PushService,
   ) {}
 
   async close(userId: string): Promise<{ closed: true; purgeBy: string }> {
     const closedAt = new Date();
-    const appleTokens = await withTransactionRetry(this.prisma, async (tx) => {
-      const held = await tx.$queryRaw<Array<{ role: string; closed: boolean }>>`
-        SELECT "role", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+    const { appleTokens, passed } = await withTransactionRetry(this.prisma, async (tx) => {
+      const held = await tx.$queryRaw<Array<{ role: string; email: string; name: string; closed: boolean }>>`
+        SELECT "role", "email", "name", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (held.length === 0) throw new NotFoundException('user not found');
+      // And its account, which the credentials below name as their owner: one being minted now commits before this and
+      // goes with the others, or waits.
+      // The teams they are in with it, so that no other owner leaves one while this one goes.
+      await tx.$queryRaw`
+        SELECT "id" FROM "account"
+         WHERE "id" = ${userId}::uuid
+            OR "id" IN (SELECT "account_id" FROM "account_member" WHERE "user_id" = ${userId}::uuid AND "removed_at" IS NULL)
+         ORDER BY "id" FOR UPDATE`;
       // Already closed, by a request that got here first: the same answer.
-      if (held[0].closed) return [];
+      if (held[0].closed) return { appleTokens: [], passed: [] };
       if (held[0].role === 'ADMIN' && (await tx.user.count({ where: ENABLED_ADMINS })) <= 1) {
         throw new ConflictException({
           code: 'ACCOUNT_LAST_ADMIN',
           message: "You are this server's only administrator — make someone else an administrator before deleting your account",
         });
       }
+      await refuseLastTeamOwner(tx, userId);
       const sealed = await tx.userIdentity.findMany({
         where: { userId, provider: APPLE, refreshTokenEnc: { not: null } },
         select: { refreshTokenEnc: true },
@@ -87,18 +103,28 @@ export class AccountClosure {
       await tx.userAvatar.deleteMany({ where: { userId } });
       await tx.serviceToken.deleteMany({ where: { ownerId: userId } });
       await tx.enrollmentToken.deleteMany({ where: { ownerId: userId } });
-      await tx.keyGatewayToken.deleteMany({ where: { userId } });
       await tx.modelProvider.deleteMany({ where: { ownerId: userId } });
       await tx.accountSecret.deleteMany({ where: { ownerId: userId } });
       await tx.githubConnection.deleteMany({ where: { ownerId: userId } });
       await tx.driveMountCredential.deleteMany({ where: { ownerId: userId } });
       await tx.shareLink.deleteMany({ where: { ownerId: userId } });
       await tx.sessionGuest.deleteMany({ where: { userId } });
+      const memberOf = await tx.accountMember.findMany({
+        where: { userId, accountId: { not: userId }, removedAt: null }, select: { accountId: true }, orderBy: { accountId: 'asc' },
+      });
+      const passed: Array<{ accountId: string; received: ReadonlyMap<string, number>; leaver: string }> = [];
+      for (const { accountId } of memberOf) passed.push({ accountId, received: await handoverMemberWork(tx, accountId, userId), leaver: held[0].name });
+      await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
+      // The handover above keeps the tokens a team's running sessions spend on, as another member's.
+      await tx.keyGatewayToken.deleteMany({ where: { userId } });
+      // Their address, on the invitations they accepted and the ones still waiting for them.
+      await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({
         data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
       });
-      return sealed.map((row) => row.refreshTokenEnc!);
+      return { appleTokens: sealed.map((row) => row.refreshTokenEnc!), passed };
     }, loggedRetry(this.log, 'users.closeAccount'));
+    for (const each of passed) void this.push?.notifyWorkPassedOn(each);
     // This server refuses the account at once; every other within DISABLED_ACCOUNTS_WITHIN_MS.
     await this.disabledAccounts?.reload();
     await this.revokeAtApple(appleTokens);

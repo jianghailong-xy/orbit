@@ -295,10 +295,6 @@ model User {
   // §5.5, migration 0396). A disabled account cannot sign in, refresh or use any credential it holds,
   // and nothing it owns is deleted: enabling it again lets it back in.
   disabledAt            DateTime? @map("disabled_at")
-  // The account's own Drive quota, set by an administrator (migration 1970). Neither set: the instance default,
-  // ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
-  driveQuotaBytes       BigInt?   @map("drive_quota_bytes")
-  driveQuotaUnlimited   Boolean   @default(false) @map("drive_quota_unlimited")
   // When the account's owner deleted it (migration 1913, users/account-closure.ts); null while it is
   // open. A closed account is also disabled, holds no credential or identity, and has its email, name
   // and photo replaced; what it owns waits for the purge that erases it within 30 days.
@@ -311,128 +307,48 @@ model User {
   claudeOauthTokenEnc   String?   @map("claude_oauth_token_enc")
   claudeOauthTokenSetAt DateTime? @map("claude_oauth_token_set_at")
 
-  workspaces       Workspace[]
-  runners          Runner[]
-  enrollmentTokens EnrollmentToken[]
-  serviceTokens    ServiceToken[]
-  ownedSessions    Session[]         @relation("SessionOwner")
+  /// This user's PERSONAL account, which owns what they own (2342): `ownerId` names it on every owned row.
+  personalAccount  Account?   @relation("PersonalAccountUser")
+  accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
+  accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
+  accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
+  accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
   createdSessions  Session[]         @relation("SessionCreator")
-  ownedTasks       Task[] // tasks this user owns (tenant scope)
-  taskRouteDecisions TaskRouteDecision[]
-  taskLists        TaskList[] // task lists this user owns (tenant scope)
-  projects         Project[] // projects this user owns (tenant scope)
-  attachments      Attachment[] // blobs this user uploaded (tenant scope)
+  // The work this person asked for, and what they answer for (docs/team-design.md §5, migration 2360).
+  requestedSessions   Session[]  @relation("SessionRequestedBy")
+  responsibleSessions Session[]  @relation("SessionResponsible")
+  requestedTasks      Task[]     @relation("TaskRequestedBy")
+  responsibleTasks    Task[]     @relation("TaskResponsible")
+  requestedProjects   Project[]  @relation("ProjectRequestedBy")
+  responsibleProjects Project[]  @relation("ProjectResponsible")
+  requestedSchedules   Schedule[] @relation("ScheduleRequestedBy")
+  responsibleSchedules Schedule[] @relation("ScheduleResponsible")
+  sentTurns           ConversationTurn[] @relation("TurnSentBy")
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
-  modelProviders   ModelProvider[] // personal (BYOK) model providers
-  providerPools    ProviderPool[] // account pools of those providers, each dispatchable by its own slug
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
-  poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
-  sessionTags      SessionTag[] // personal colored session labels (tenant scope)
-  sessionFolders   SessionFolder[] // folders sessions are filed in, each inside one workspace (0348)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
-  personalAccessTokens PersonalAccessToken[] // the user's own API tokens (hashed at rest, 0383)
+  accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
-  helpAskAdminRequests     HelpAskAdminRequest[] @relation("HelpAskAdminRequestOwner") // Asks this user sent to an admin (0890)
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
-  helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
-  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
-  mergeReceipts    SessionMergeReceipt[] // merges recorded against this user's session branches
-  agents           Agent[] // Agent identities this user owns (tenant scope)
   avatar           UserAvatar? // the profile photo, when one is set (0335)
   emailOutbox      EmailOutbox[] // the welcome email of this account (after 0517), and its session invitations (0618)
 
-  /// Presses of Run Now this user made, and the receipts of their requests (0137).
-  runRequests       TaskRunRequest[]
-  createRequests    CreateRequestReceipt[]
 
-  /// Cross-project crossings recorded under this account (unit L4, 0155).
-  handoffApprovals ProjectHandoffApproval[]
-
-  legacyEvidenceImports TaskLegacyEvidenceImport[]
-
-  /// Codex earned rate-limit resets this user confirmed.
-  codexRateLimitResetOperations CodexRateLimitResetOperation[]
-
-  /// Persistent observations this account is keeping (migration 0259).
-  watches          Watch[]
-  ownerRequests    OwnerRequest[]
-  ownerRequestSecrets OwnerRequestSecret[]
-  accountSecrets   AccountSecret[]
-
-  /// Public links this account made, ended ones included (migration 0306).
-  shareLinks       ShareLink[]
-
-  /// This account's wikis, one per codebase (migration 0307). Every other wiki row reaches the
-  /// account through its space.
-  wikiSpaces       WikiSpace[]
-
-  /// The drive's chunk manifest and its writes not committed yet (migration 1283).
-  driveStagings      DriveStaging[]
-  driveVersionChunks DriveVersionChunk[]
-  /// The drive's name layer (migration 1327): folders and files, their versions, Trash, commits and the change feed.
-  driveEntries       DriveEntry[]
-  driveVersions      DriveVersion[]
-  driveTrashGroups   DriveTrashGroup[]
-  driveCommits       DriveCommit[]
-  driveChanges       DriveChange[]
-  driveMoves         DriveMove[]
-  /// Files a replacing rename removed, for a handle still writing one (migration 1438).
-  driveRemovedEntries DriveRemovedEntry[]
-  /// Its Drive chats' change groups, their changes, held writes and overwrite questions (migration 1700).
-  driveChatChangeGroups DriveChatChangeGroup[]
-  driveChatChanges      DriveChatChange[]
-  driveChatHeldChanges  DriveChatHeldChange[]
-  driveChatQuestions    DriveChatQuestion[]
-  /// The mount credentials of its managed runner's generations (migration 1339).
-  driveMountCredentials DriveMountCredential[]
-  /// Its stored Drive usage, recomputed by DriveUsageWorker when flagged (migration 2110).
-  driveUsage            DriveUsage?
-
-  /// The account's one managed runner mapping, when it has one (migration 0399).
-  managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
 
-  /// The cell serving this account's runners, once one asked for a link token (migration 0443).
-  tenantCell       TenantCell?
-
-  /// The account's own Feishu (Lark) app, when it connected one (migration 0489).
-  feishuApp        FeishuApp?
-  /// The GitHub account connected through the deployment's App, and connections in flight (migration 0820).
-  githubConnection GithubConnection?
-  githubOAuthFlows GithubOAuthFlow[]
-  githubPullRequests GithubPullRequest[]
-  /// Owner-identity codes the account generated for its Feishu app and has not used yet (migration 0494).
-  feishuConnectCodes FeishuConnectCode[]
-  /// The Feishu groups the account connected, or is connecting, to Orbit (migration 0496).
-  feishuChatRoutes FeishuChatRoute[]
-  /// The alert cards sent to the owner of the account's Feishu app (migration 0495).
-  feishuMessages   FeishuMessage[]
-  /// The Feishu message chains of its sessions (migration 0499).
-  feishuThreads    FeishuThread[]
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
-  /// Its sessions' replies on their way back to Feishu (migration 0501).
-  feishuOutbox     FeishuOutbox[]
   /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
   feishuSetupSessions FeishuSetupSession[]
-  /// What Orbit has learned about its accounts from the runs it sent there (migration 1494).
-  accountHealth         AccountHealth[]
-  /// Its agents' directory syncs into Drive, as the upload tray shows them (migration 1560).
-  driveSyncs         DriveSync[]
 
   @@map("user")
-  mentionDeliveries TaskCommentMentionDelivery[]
-  /// Scheduled tasks (migration 0790) and the changes to them waiting on this owner.
-  schedules             Schedule[]
-  scheduleChangeRequests ScheduleChangeRequest[]
-  /// Conditions (migration 1030, docs/condition-triggers-design.md §3).
-  conditions            Condition[]
 }
 
 /// A long-lived opaque refresh token a client swaps for a fresh short-lived access JWT via
@@ -474,7 +390,11 @@ model RefreshToken {
 model PersonalAccessToken {
   id                String    @id @default(uuid(7)) @db.Uuid
   ownerId           String    @map("owner_id") @db.Uuid
-  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner             Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// The person it was issued to and acts as, while they are in the account (docs/team-design.md §3.1, migration 2357).
+  /// NULL for one issued before 2357: the account is that person's own.
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdBy         User?     @relation("PersonalAccessTokenCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   /// The user's name for it. Required; unique among their tokens that are not revoked.
   name              String
   /// sha256 hex of the whole token.
@@ -502,6 +422,7 @@ model PersonalAccessToken {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([ownerId])
+  @@index([createdById])
   @@map("personal_access_token")
 }
 
@@ -527,15 +448,19 @@ model PatDeviceLogin {
   hostname       String?
   /// `PENDING` | `APPROVED` | `DENIED` | `DELIVERED` (a poll collected the token).
   status         String    @default("PENDING")
-  /// Who approved or denied it — the token's owner.
+  /// Who approved or denied it: the person the token acts as.
   decidedById    String?   @map("decided_by_id") @db.Uuid
   decidedBy      User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade)
+  /// The account it was approved in, which owns the token (migration 2357). NULL: the approver's own, or not approved.
+  accountId      String?   @map("account_id") @db.Uuid
+  account        Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
   /// The request's own end, ten minutes after it starts; the token's is `expiresInDays`.
   expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([decidedById])
+  @@index([accountId])
   @@map("pat_device_login")
 }
 
@@ -585,20 +510,26 @@ model EmailSettings {
   @@map("email_settings")
 }
 
-/// One email to send (docs/welcome-email-design.md §3.3; migrations 0517, 0618): a WELCOME row written in the
-/// transaction that creates the account, or a SESSION_INVITE row written with a session guest's new invitation.
+/// One email to send (docs/welcome-email-design.md §3.3; migrations 0517, 0618, 2356): a WELCOME row written in the
+/// transaction that creates the account, a SESSION_INVITE row written with a session guest's new invitation, or an
+/// ACCOUNT_INVITE row written with a team's.
 /// Status PENDING | SENT | FAILED | SKIPPED (CHECKs live in the migrations). No body and no secret: the email
 /// is rendered when it is sent.
 ///
-/// 0618 adds the unique index this schema cannot spell — UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id),
-/// one WELCOME per account and one SESSION_INVITE per (account, session) — and the CHECK that session_id is
-/// set exactly when kind is SESSION_INVITE.
+/// The migrations hold the unique index this schema cannot spell, UNIQUE NULLS NOT DISTINCT (kind, user_id, session_id,
+/// invite_id): one WELCOME per account, one SESSION_INVITE per (account, session), one ACCOUNT_INVITE per invitation.
+/// And the CHECKs that session_id is set exactly for a SESSION_INVITE, and invite_id, in place of user_id, exactly for
+/// an ACCOUNT_INVITE.
 model EmailOutbox {
   id                String    @id @default(uuid(7)) @db.Uuid
   kind              String
-  userId            String    @map("user_id") @db.Uuid
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  /// The session a SESSION_INVITE is for; null for a WELCOME (0618).
+  /// Null for an ACCOUNT_INVITE, whose person may have no account yet (2356).
+  userId            String?   @map("user_id") @db.Uuid
+  user              User?     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The team invitation an ACCOUNT_INVITE is for (2356).
+  inviteId          String?   @map("invite_id") @db.Uuid
+  invite            AccountInvite? @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The session a SESSION_INVITE is for (0618).
   sessionId         String?   @map("session_id") @db.Uuid
   session           Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   toAddress         String    @map("to_address")
@@ -618,6 +549,7 @@ model EmailOutbox {
   updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([sessionId], map: "email_outbox_session_id_idx")
+  @@index([inviteId], map: "email_outbox_invite_id_idx")
   @@map("email_outbox")
 }
 
@@ -653,6 +585,253 @@ model RunnerLinkSwitch {
   updatedById String?  @map("updated_by_id") @db.Uuid
 
   @@map("runner_link_switch")
+}
+
+enum AccountKind {
+  PERSONAL
+  TEAM
+
+  @@map("account_kind")
+}
+
+enum AccountPlan {
+  FREE
+  PRO
+  TEAM
+
+  @@map("account_plan")
+}
+
+enum AccountRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+
+  @@map("account_role")
+}
+
+/// Who in a team sees a piece of work (docs/team-design.md §7.1, migration 2360): its people, or every member.
+enum WorkVisibility {
+  PRIVATE
+  TEAM
+
+  @@map("work_visibility")
+}
+
+/// A member's answer to whether Push as me may use their GitHub connection in this team (docs/team-design.md §8.2).
+enum PushAsMeAnswer {
+  ALLOWED
+  REFUSED
+
+  @@map("push_as_me_answer")
+}
+
+/// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
+/// exactly one PERSONAL account, whose id is the user's id: triggers on `user` make it, keep its name the user's and
+/// delete it with the user, so no code creates one. `account_plan_chk` and `account_drive_quota_chk` live only in the
+/// migration.
+model Account {
+  id                  String      @id @default(uuid(7)) @db.Uuid
+  kind                AccountKind
+  name                String
+  // A PERSONAL account's slug is its id.
+  slug                String      @unique
+  // A PERSONAL account is FREE or PRO; a TEAM account is TEAM (§8.1).
+  plan                AccountPlan @default(FREE)
+  // The seats paid for; TEAM only.
+  seats               Int?
+  // The account's own Drive quota, set by an administrator (on `user` from 1970 until 2342). Neither set: the instance
+  // default, ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
+  driveQuotaBytes     BigInt?     @map("drive_quota_bytes")
+  driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  preferences         Json @default("{}")
+
+  members         AccountMember[]
+  invites         AccountInvite[]
+  workMoveRequests WorkMoveRequest[]
+  patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
+  // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
+  // database, which could not hold for a team: the triggers of 2342 keep the pair. `account.create` and `upsert` must be
+  // given an `id`: it is this relation's field, so Prisma writes NULL for one left out, not the default.
+  user    User?           @relation("PersonalAccountUser", fields: [id], references: [id], onDelete: Cascade)
+
+  // What the account owns: every `ownerId` with a foreign key points here (2344 to 2353), and it was the user's before.
+  workspaces       Workspace[]
+  runners          Runner[]
+  enrollmentTokens EnrollmentToken[]
+  serviceTokens    ServiceToken[]
+  ownedSessions    Session[]         @relation("SessionOwner")
+  ownedTasks       Task[] // tasks this account owns (tenant scope)
+  taskRouteDecisions TaskRouteDecision[]
+  taskLists        TaskList[] // task lists this account owns (tenant scope)
+  projects         Project[] // projects this account owns (tenant scope)
+  attachments      Attachment[] // blobs this account uploaded (tenant scope)
+  modelProviders   ModelProvider[] // personal (BYOK) model providers
+  providerPools    ProviderPool[] // account pools of those providers, each dispatchable by its own slug
+  sessionTags      SessionTag[] // personal colored session labels (tenant scope)
+  sessionFolders   SessionFolder[] // folders sessions are filed in, each inside one workspace (0348)
+  personalAccessTokens PersonalAccessToken[] // the account's own API tokens (hashed at rest, 0383)
+  helpAskAdminRequests     HelpAskAdminRequest[] @relation("HelpAskAdminRequestOwner") // Asks this account sent to an admin (0890)
+  helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this account's Asks (1668)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this account's Asks (2329)
+  mergeReceipts    SessionMergeReceipt[] // merges recorded against this account's session branches
+  agents           Agent[] // Agent identities this account owns (tenant scope)
+
+  /// Presses of Run Now this account made, and the receipts of its requests (0137).
+  runRequests       TaskRunRequest[]
+  createRequests    CreateRequestReceipt[]
+
+  /// Cross-project crossings recorded under this account (unit L4, 0155).
+  handoffApprovals ProjectHandoffApproval[]
+
+  /// Codex earned rate-limit resets this account confirmed.
+  codexRateLimitResetOperations CodexRateLimitResetOperation[]
+
+  /// Persistent observations this account is keeping (migration 0259).
+  watches          Watch[]
+  ownerRequests    OwnerRequest[]
+  ownerRequestSecrets OwnerRequestSecret[]
+  accountSecrets   AccountSecret[]
+
+  /// Public links this account made, ended ones included (migration 0306).
+  shareLinks       ShareLink[]
+
+  /// This account's wikis, one per codebase (migration 0307). Every other wiki row reaches the
+  /// account through its space.
+  wikiSpaces       WikiSpace[]
+
+  /// The drive's chunk manifest and its writes not committed yet (migration 1283).
+  driveStagings      DriveStaging[]
+  driveVersionChunks DriveVersionChunk[]
+  /// The drive's name layer (migration 1327): folders and files, their versions, Trash, commits and the change feed.
+  driveEntries       DriveEntry[]
+  driveVersions      DriveVersion[]
+  driveTrashGroups   DriveTrashGroup[]
+  driveCommits       DriveCommit[]
+  driveChanges       DriveChange[]
+  driveMoves         DriveMove[]
+  /// Files a replacing rename removed, for a handle still writing one (migration 1438).
+  driveRemovedEntries DriveRemovedEntry[]
+  /// Its Drive chats' change groups, their changes, held writes and overwrite questions (migration 1700).
+  driveChatChangeGroups DriveChatChangeGroup[]
+  driveChatChanges      DriveChatChange[]
+  driveChatHeldChanges  DriveChatHeldChange[]
+  driveChatQuestions    DriveChatQuestion[]
+  /// The mount credentials of its managed runner's generations (migration 1339).
+  driveMountCredentials DriveMountCredential[]
+  /// Its stored Drive usage, recomputed by DriveUsageWorker when flagged (migration 2110).
+  driveUsage            DriveUsage?
+
+  /// The account's one managed runner mapping, when it has one (migration 0399).
+  managedRunner    ManagedRunner?
+
+  /// The cell serving this account's runners, once one asked for a link token (migration 0443).
+  tenantCell       TenantCell?
+
+  /// The account's own Feishu (Lark) app, when it connected one (migration 0489).
+  feishuApp        FeishuApp?
+  /// The GitHub account connected through the deployment's App, and connections in flight (migration 0820).
+  githubConnection GithubConnection?
+  githubOAuthFlows GithubOAuthFlow[]
+  githubPullRequests GithubPullRequest[]
+  /// Owner-identity codes the account generated for its Feishu app and has not used yet (migration 0494).
+  feishuConnectCodes FeishuConnectCode[]
+  /// The Feishu groups the account connected, or is connecting, to Orbit (migration 0496).
+  feishuChatRoutes FeishuChatRoute[]
+  /// The alert cards sent to the owner of the account's Feishu app (migration 0495).
+  feishuMessages   FeishuMessage[]
+  /// The Feishu message chains of its sessions (migration 0499).
+  feishuThreads    FeishuThread[]
+  /// Its sessions' replies on their way back to Feishu (migration 0501).
+  feishuOutbox     FeishuOutbox[]
+  /// What Orbit has learned about its accounts from the runs it sent there (migration 1494).
+  accountHealth         AccountHealth[]
+  /// Its agents' directory syncs into Drive, as the upload tray shows them (migration 1560).
+  driveSyncs         DriveSync[]
+
+  mentionDeliveries TaskCommentMentionDelivery[]
+  /// Scheduled tasks (migration 0790) and the changes to them waiting on this owner.
+  schedules             Schedule[]
+  scheduleChangeRequests ScheduleChangeRequest[]
+  /// Conditions (migration 1030, docs/condition-triggers-design.md §3).
+  conditions            Condition[]
+
+  @@map("account")
+}
+
+/// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
+/// its user, as OWNER. One row per person and account: someone removed keeps theirs, with `removedAt` set.
+model AccountMember {
+  accountId String      @map("account_id") @db.Uuid
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId    String      @map("user_id") @db.Uuid
+  user      User        @relation("AccountMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  role      AccountRole
+  addedAt   DateTime    @default(now()) @map("added_at") @db.Timestamptz(3)
+  // Null for a PERSONAL account's own user, and once the person who added them is deleted.
+  addedById String?     @map("added_by_id") @db.Uuid
+  addedBy   User?       @relation("AccountMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  removedAt DateTime?   @map("removed_at") @db.Timestamptz(3)
+  newWorkVisibility WorkVisibility @default(PRIVATE) @map("new_work_visibility")
+  // Both null until the member answers, and again once they leave (2391).
+  pushAsMeAnswer     PushAsMeAnswer? @map("push_as_me_answer")
+  pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
+
+  @@id([accountId, userId])
+  @@index([userId])
+  @@index([addedById])
+  @@map("account_member")
+}
+
+/// An explicit request to take work out of a team. The admin view carries only these facts.
+model WorkMoveRequest {
+  id String @id @default(uuid(7)) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  workId String @map("work_id") @db.Uuid
+  kind String
+  requestedById String @map("requested_by_id") @db.Uuid
+  decidedById String? @map("decided_by_id") @db.Uuid
+  state String @default("PENDING")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+
+  @@index([accountId, state])
+  @@map("work_move_request")
+}
+
+/// An invitation to a team by email (docs/team-design.md §4, §9 phase 3; migration 2356). Open until it is accepted,
+/// revoked or past `expiresAt`; the partial unique index `account_invite_open_key` (one unanswered invitation per
+/// team and address) and the CHECK that `email` is in lower case live only in the migration.
+model AccountInvite {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  accountId    String      @map("account_id") @db.Uuid
+  account      Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  email        String
+  role         AccountRole
+  // sha256 of the token in the emailed link.
+  tokenHash    String      @unique @map("token_hash")
+  // The token itself, encrypted (provider-crypto): the outbox worker writes the link when it sends the email.
+  tokenEnc     String      @map("token_enc")
+  // Null once the person who invited is deleted, which ends the invitation.
+  invitedById  String?     @map("invited_by_id") @db.Uuid
+  invitedBy    User?       @relation("AccountInviteInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime    @map("expires_at") @db.Timestamptz(3)
+  acceptedAt   DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  acceptedById String?     @map("accepted_by_id") @db.Uuid
+  acceptedBy   User?       @relation("AccountInviteAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+  revokedAt    DateTime?   @map("revoked_at") @db.Timestamptz(3)
+
+  emails EmailOutbox[]
+
+  @@index([accountId])
+  @@index([invitedById, createdAt])
+  @@index([acceptedById])
+  @@map("account_invite")
 }
 
 /// The Google account an Orbit account signs in with (docs/google-sign-in-design.md §5.1, migration
@@ -759,7 +938,7 @@ model GithubAppConfig {
 model GithubConnection {
   id               String   @id @default(uuid(7)) @db.Uuid
   ownerId          String   @unique(map: "github_connection_owner_id_key") @map("owner_id") @db.Uuid
-  owner            User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_connection_owner_id_fkey")
+  owner            Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_connection_owner_id_fkey")
   githubUserId     BigInt   @unique(map: "github_connection_github_user_id_key") @map("github_user_id")
   login            String
   accessTokenEnc   String   @map("access_token_enc")
@@ -778,7 +957,7 @@ model GithubConnection {
 model GithubOAuthFlow {
   id           String   @id @default(uuid(7)) @db.Uuid
   ownerId      String   @map("owner_id") @db.Uuid
-  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_oauth_flow_owner_id_fkey")
+  owner        Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_oauth_flow_owner_id_fkey")
   stateHash    String   @unique(map: "github_oauth_flow_state_hash_key") @map("state_hash")
   bindingHash  String   @map("binding_hash")
   codeVerifier String   @map("code_verifier")
@@ -801,7 +980,7 @@ model GithubOAuthFlow {
 model GithubPullRequest {
   id             String    @id @default(uuid(7)) @db.Uuid
   ownerId        String    @map("owner_id") @db.Uuid
-  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_pull_request_owner_id_fkey")
+  owner          Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "github_pull_request_owner_id_fkey")
   workspaceId    String    @map("workspace_id") @db.Uuid
   githubRepoId   BigInt    @map("github_repo_id")
   installationId BigInt    @map("installation_id")
@@ -928,7 +1107,7 @@ model Runner {
   displayName       String?      @map("display_name")
   hostname          String?
   ownerId           String       @map("owner_id") @db.Uuid
-  owner             User         @relation(fields: [ownerId], references: [id])
+  owner             Account      @relation(fields: [ownerId], references: [id])
   labels            String[]     @default([])
   status            RunnerStatus @default(OFFLINE)
   maxConcurrent     Int          @default(1) @map("max_concurrent")
@@ -1403,7 +1582,7 @@ model OpenListEpoch {
 model ServiceToken {
   id         String    @id @default(uuid(7)) @db.Uuid
   ownerId    String    @map("owner_id") @db.Uuid
-  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner      Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   // The machine this token acts on. Its reach never crosses to another runner's sessions.
   runnerId   String    @map("runner_id") @db.Uuid
   runner     Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
@@ -1431,7 +1610,7 @@ model EnrollmentToken {
   id        String    @id @default(uuid(7)) @db.Uuid
   tokenHash String    @unique @map("token_hash")
   ownerId   String    @map("owner_id") @db.Uuid
-  owner     User      @relation(fields: [ownerId], references: [id])
+  owner     Account   @relation(fields: [ownerId], references: [id])
   label     String?
   expiresAt DateTime? @map("expires_at")
   usedAt    DateTime? @map("used_at")
@@ -1445,7 +1624,7 @@ model EnrollmentToken {
 /// where it was placed. `cell-1` is the only cell; a CHECK in 0443 holds it.
 model TenantCell {
   ownerId    String   @id @map("owner_id") @db.Uuid
-  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner      Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   cellId     String   @map("cell_id")
   assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
 
@@ -1500,6 +1679,8 @@ model DeviceEnrollment {
   mintedAgents   Json?     @map("runners")
   // Who decided it and when: approved it, or (status DENIED) denied it.
   approvedById   String?   @map("approved_by_id") @db.Uuid
+  // The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId      String?   @map("account_id") @db.Uuid
   approvedAt     DateTime? @map("approved_at")
   expiresAt      DateTime  @map("expires_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -1672,7 +1853,7 @@ model Workspace {
   // Cleared by the next accepted Push as me (§5.5, §11.1).
   pushAsMeRefusal      Json?     @map("push_as_me_refusal")
   ownerId             String    @map("owner_id") @db.Uuid
-  owner               User      @relation(fields: [ownerId], references: [id])
+  owner               Account   @relation(fields: [ownerId], references: [id])
   createdAt           DateTime  @default(now()) @map("created_at")
   // Soft delete: deleting a workspace stamps this instead of removing the row, so its
   // sessions/tasks stay linked (no orphaning) and it can be restored. NULL = live;
@@ -1717,6 +1898,8 @@ model Workspace {
   feishuAppDefaults FeishuApp[] @relation("FeishuAppDefaultWorkspace")
   /// The Feishu app whose sessions other people start open here (migration 1140, docs/feishu-bot-design.md §14).
   feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
+  // The members whose sessions, started in a direct message to their team's bot, open here (2370).
+  feishuMemberDefaults FeishuMember[]
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
   /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
@@ -1825,7 +2008,7 @@ enum ManagedRunnerManagementState {
 model ManagedRunner {
   id                 String                       @id @default(uuid(7)) @db.Uuid
   ownerId            String                       @unique @map("owner_id") @db.Uuid
-  owner              User                         @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  owner              Account                      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   runnerId           String                       @unique @map("runner_id") @db.Uuid
   runner             Runner                       @relation(fields: [runnerId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "managed_runner_runner_fkey")
   defaultWorkspaceId String?                      @unique @map("default_workspace_id") @db.Uuid
@@ -2077,7 +2260,7 @@ model ManagedRunnerCapacity {
 model Agent {
   id                   String    @id @default(uuid(7)) @db.Uuid
   ownerId              String    @map("owner_id") @db.Uuid
-  owner                User      @relation(fields: [ownerId], references: [id])
+  owner                Account   @relation(fields: [ownerId], references: [id])
   /// Display name. Unique per owner among LIVE rows only — the partial unique index
   /// (`agent_owner_id_name_active_key`, `WHERE deleted_at IS NULL`) lives in the migration because
   /// schema.prisma cannot express a partial index, exactly as 0108/0110/0111 do for theirs.
@@ -2234,9 +2417,20 @@ model Session {
   titleBeforeProjectManagement String? @map("title_before_project_management")
   prompt               String // first-turn seed
   ownerId              String    @map("owner_id") @db.Uuid
-  owner                User      @relation("SessionOwner", fields: [ownerId], references: [id])
-  creatorId            String    @map("creator_id") @db.Uuid
-  creator              User      @relation("SessionCreator", fields: [creatorId], references: [id])
+  owner                Account   @relation("SessionOwner", fields: [ownerId], references: [id])
+  /// Null once a team's member was erased (2400, users/account-purge.ts).
+  creatorId            String?   @map("creator_id") @db.Uuid
+  creator              User?     @relation("SessionCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  /// Its people (docs/team-design.md §5, migration 2360): who asked for it, and who answers for it now, the requester
+  /// until it is handed over. A personal account's are always its person; a deleted person leaves them null.
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  requestedBy          User?     @relation("SessionRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId        String?   @map("responsible_id") @db.Uuid
+  responsible          User?     @relation("SessionResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  /// Who in a team sees it (§7.1). Read only on a session that stands alone: one that works for a task, a project or a
+  /// schedule follows that. Every read goes through auth/work-visibility.ts.
+  visibility           WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   assignedRunnerId     String?   @map("assigned_runner_id") @db.Uuid
   assignedRunner       Runner?   @relation(fields: [assignedRunnerId], references: [id])
   workspaceId          String?   @map("workspace_id") @db.Uuid
@@ -2798,6 +2992,8 @@ model Session {
   /// or one queued before the column existed. The merge result copies it into its receipt's
   /// `detail.requestedBy`.
   mergeRequestedBy     String?   @map("merge_requested_by")
+  /// The person who pressed, where that is USER (2390). No foreign key: it is history.
+  mergeRequestedById   String?   @map("merge_requested_by_id") @db.Uuid
   // Fresh for every queued attempt. Runner results must echo this UUID, so a
   // delayed result from an attempt cleared by Resume cannot complete a later one.
   mergeOperationId     String?   @map("merge_operation_id") @db.Uuid
@@ -3051,7 +3247,7 @@ model Session {
 model ShareLink {
   id      String @id @default(uuid(7)) @db.Uuid
   ownerId String @map("owner_id") @db.Uuid
-  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   Account @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   /// 192 random bits, base64url — the shape `session.share_token` had, so 0306 carried those over
   /// unchanged. Unique over every row, ended ones included.
   token   String @unique
@@ -3141,7 +3337,7 @@ model SessionMergeReceipt {
   /// it, and a receipt whose reachability depends on joining a row that may be soft-deleted is a
   /// receipt that can go quiet exactly when somebody is auditing it.
   ownerId   String  @map("owner_id") @db.Uuid
-  owner     User    @relation(fields: [ownerId], references: [id])
+  owner     Account @relation(fields: [ownerId], references: [id])
   sessionId String  @map("session_id") @db.Uuid
   session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   /// The work this merge was FOR. Optional because a session need not be task-bound; SetNull
@@ -3243,7 +3439,7 @@ model SessionTag {
   isSystem  Boolean  @default(false) @map("is_system")
   position  Int      @default(0)
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id])
+  owner     Account  @relation(fields: [ownerId], references: [id])
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -3278,7 +3474,7 @@ model SessionTagLink {
 model SessionFolder {
   id          String    @id @default(uuid(7)) @db.Uuid
   ownerId     String    @map("owner_id") @db.Uuid
-  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner       Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId String    @map("workspace_id") @db.Uuid
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   // Trimmed, 1–60 characters (SessionFoldersService).
@@ -3492,6 +3688,11 @@ model ConversationTurn {
   externalSenderSource String? @map("external_sender_source")
   externalSenderId     String? @map("external_sender_id")
   externalSenderName   String? @map("external_sender_name")
+  /// The member who sent this turn (docs/team-design.md §5.1, migration 2360), from the request's own person and never
+  /// from a body. Null for every other turn (a session's, a guest's, a Feishu sender's, the platform's) and for one
+  /// written before 2360, when only the account's own person could send.
+  sentById        String?   @map("sent_by_id") @db.Uuid
+  sentBy          User?     @relation("TurnSentBy", fields: [sentById], references: [id], onDelete: SetNull)
   status          String    @default("PENDING") // PENDING | IN_FLIGHT | ANSWERED | HELD (being translated, or its translation failed)
   /// Which client sent this turn (migration 0662, sessions/turn-sender-client.ts): web, ios, macos, android,
   /// terminal, feishu or runner, from the credential and the `X-Orbit-Client` / `X-Orbit-Device` headers of the
@@ -3898,7 +4099,7 @@ model UserAvatar {
 model Attachment {
   id        String            @id @default(uuid(7)) @db.Uuid
   ownerId   String            @map("owner_id") @db.Uuid // tenant scope; reads always filter by it
-  owner     User              @relation(fields: [ownerId], references: [id])
+  owner     Account           @relation(fields: [ownerId], references: [id])
   // Optional session scope: set when uploaded inside a session composer so the blob
   // cascade-deletes with the session. Null for uploads made before the session exists.
   sessionId String?           @map("session_id") @db.Uuid
@@ -4004,7 +4205,7 @@ model FileBlob {
 model DriveStaging {
   id           String    @id @default(uuid(7)) @db.Uuid
   ownerId      String    @map("owner_id") @db.Uuid
-  owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_staging_owner_id_fkey")
+  owner        Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_staging_owner_id_fkey")
   /// `OWNER_UPLOAD` | `MOUNT` | `TOOL` (drive_staging_source_chk).
   source       String
   /// For `MOUNT`: the entry the handle is bound to.
@@ -4081,7 +4282,7 @@ model DriveVersionChunk {
   versionId String   @map("version_id") @db.Uuid
   idx       Int
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_version_chunk_owner_id_fkey")
+  owner     Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_version_chunk_owner_id_fkey")
   offset    BigInt
   sizeBytes Int      @map("size_bytes")
   sha256    String
@@ -4102,7 +4303,7 @@ model DriveVersionChunk {
 /// `computedAt` is null for a row flagged and never computed.
 model DriveUsage {
   ownerId    String    @id @map("owner_id") @db.Uuid
-  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
+  owner      Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
   driveBytes BigInt    @default(0) @map("drive_bytes")
   trashBytes BigInt    @default(0) @map("trash_bytes")
   otherBytes BigInt    @default(0) @map("other_bytes")
@@ -4120,7 +4321,7 @@ model DriveUsage {
 model DriveTrashGroup {
   id             String    @id @default(uuid(7)) @db.Uuid
   ownerId        String    @map("owner_id") @db.Uuid
-  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_trash_group_owner_id_fkey")
+  owner          Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_trash_group_owner_id_fkey")
   /// `DELETE` | `VERSION` (drive_trash_group_kind_chk).
   kind           String
   folderId       String?   @map("folder_id") @db.Uuid
@@ -4155,7 +4356,7 @@ model DriveTrashGroup {
 model DriveEntry {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
-  owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_entry_owner_id_fkey")
+  owner               Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_entry_owner_id_fkey")
   parentId            String?   @map("parent_id") @db.Uuid
   parent              DriveEntry?  @relation("DriveEntryParent", fields: [parentId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "drive_entry_parent_fkey")
   children            DriveEntry[] @relation("DriveEntryParent")
@@ -4199,7 +4400,7 @@ model DriveEntry {
 model DriveVersion {
   id              String    @id @default(uuid(7)) @db.Uuid
   ownerId         String    @map("owner_id") @db.Uuid
-  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_version_owner_id_fkey")
+  owner           Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_version_owner_id_fkey")
   entryId         String    @map("entry_id") @db.Uuid
   entry           DriveEntry @relation("DriveVersionEntry", fields: [entryId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "drive_version_entry_fkey")
   sizeBytes       BigInt    @default(0) @map("size_bytes")
@@ -4228,7 +4429,7 @@ model DriveVersion {
 /// and never applied twice (1327, §3.1). The retention sweep's step 0 prunes it.
 model DriveCommit {
   ownerId   String     @map("owner_id") @db.Uuid
-  owner     User       @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_commit_owner_id_fkey")
+  owner     Account    @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_commit_owner_id_fkey")
   commitId  String     @map("commit_id")
   entryId   String     @map("entry_id") @db.Uuid
   entry     DriveEntry @relation(fields: [entryId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "drive_commit_entry_fkey")
@@ -4246,7 +4447,7 @@ model DriveCommit {
 /// key to the entry, the folder or the successor: each is read by id and checked. Pruned after seven days.
 model DriveRemovedEntry {
   ownerId     String    @map("owner_id") @db.Uuid
-  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_removed_entry_owner_id_fkey")
+  owner       Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_removed_entry_owner_id_fkey")
   entryId     String    @map("entry_id") @db.Uuid
   parentId    String    @map("parent_id") @db.Uuid
   name        String
@@ -4265,7 +4466,7 @@ model DriveRemovedEntry {
 model DriveChatChangeGroup {
   id         String    @id @default(uuid(7)) @db.Uuid
   ownerId    String    @map("owner_id") @db.Uuid
-  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_change_group_owner_id_fkey")
+  owner      Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_change_group_owner_id_fkey")
   sessionId  String    @map("session_id") @db.Uuid
   session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade, map: "drive_chat_change_group_session_id_fkey")
   turnId     String    @map("turn_id") @db.Uuid
@@ -4274,6 +4475,8 @@ model DriveChatChangeGroup {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   appliedAt  DateTime? @map("applied_at") @db.Timestamptz(3)
+  /// The person who pressed Apply. A history reference with no foreign key.
+  decidedById String?  @map("decided_by_id") @db.Uuid
   undoneAt   DateTime? @map("undone_at") @db.Timestamptz(3)
   changes    DriveChatChange[]
   heldChanges DriveChatHeldChange[]
@@ -4291,7 +4494,7 @@ model DriveChatChange {
   groupId           String    @map("group_id") @db.Uuid
   group             DriveChatChangeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "drive_chat_change_group_id_fkey")
   ownerId           String    @map("owner_id") @db.Uuid
-  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_change_owner_id_fkey")
+  owner             Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_change_owner_id_fkey")
   kind              String
   entryId           String    @map("entry_id") @db.Uuid
   entryKind         String    @map("entry_kind")
@@ -4322,7 +4525,7 @@ model DriveChatHeldChange {
   groupId   String    @map("group_id") @db.Uuid
   group     DriveChatChangeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "drive_chat_held_change_group_id_fkey")
   ownerId   String    @map("owner_id") @db.Uuid
-  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_held_change_owner_id_fkey")
+  owner     Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_held_change_owner_id_fkey")
   kind      String
   op        Json
   entryId   String?   @map("entry_id") @db.Uuid
@@ -4344,7 +4547,7 @@ model DriveChatHeldChange {
 model DriveChatQuestion {
   id            String    @id @default(uuid(7)) @db.Uuid
   ownerId       String    @map("owner_id") @db.Uuid
-  owner         User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_question_owner_id_fkey")
+  owner         Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_chat_question_owner_id_fkey")
   sessionId     String    @map("session_id") @db.Uuid
   session       Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade, map: "drive_chat_question_session_id_fkey")
   turnId        String    @map("turn_id") @db.Uuid
@@ -4361,6 +4564,8 @@ model DriveChatQuestion {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   answeredAt    DateTime? @map("answered_at") @db.Timestamptz(3)
+  /// The person who answered it. A history reference with no foreign key.
+  decidedById   String?   @map("decided_by_id") @db.Uuid
 
   @@index([sessionId, createdAt], map: "drive_chat_question_session_idx")
   @@map("drive_chat_question")
@@ -4371,7 +4576,7 @@ model DriveChatQuestion {
 model DriveChange {
   seq      BigInt   @id @default(autoincrement())
   ownerId  String   @map("owner_id") @db.Uuid
-  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_change_owner_id_fkey")
+  owner    Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_change_owner_id_fkey")
   entryId  String   @map("entry_id") @db.Uuid
   parentId String?  @map("parent_id") @db.Uuid
   /// `UPSERT` | `REMOVE`.
@@ -4391,7 +4596,7 @@ model DriveChange {
 model DriveMove {
   id             String   @id @default(uuid(7)) @db.Uuid
   ownerId        String   @map("owner_id") @db.Uuid
-  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_move_owner_id_fkey")
+  owner          Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_move_owner_id_fkey")
   entryId        String   @map("entry_id") @db.Uuid
   /// `MOVE` | `RENAME` (drive_move_kind_chk).
   kind           String
@@ -4413,7 +4618,7 @@ model DriveMove {
 model DriveMountCredential {
   id         String    @id @default(uuid(7)) @db.Uuid
   ownerId    String    @map("owner_id") @db.Uuid
-  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_mount_credential_owner_id_fkey")
+  owner      Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_mount_credential_owner_id_fkey")
   runnerId   String    @map("runner_id") @db.Uuid
   runner     Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade, map: "drive_mount_credential_runner_id_fkey")
   generation Int
@@ -4469,7 +4674,15 @@ model Project {
   title   String
   // Tenant scope: list/authorization always filter by this column (like tasks and task lists).
   ownerId String @map("owner_id") @db.Uuid
-  owner   User   @relation(fields: [ownerId], references: [id])
+  owner   Account @relation(fields: [ownerId], references: [id])
+  /// Its people and who in a team sees it, with everything filed in it (docs/team-design.md §5, §7.1, migration 2360),
+  /// as on Session.
+  requestedById String?        @map("requested_by_id") @db.Uuid
+  requestedBy   User?          @relation("ProjectRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId String?        @map("responsible_id") @db.Uuid
+  responsible   User?          @relation("ProjectResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility    WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
 
   /// What this project is trying to achieve, in words. Optional: a project is often filed before
   /// anyone can state the outcome precisely, and refusing to record it until then loses the only
@@ -4493,6 +4706,8 @@ model Project {
   /// writes, merge receipts and confirmations — only the criteria changing, or a task serving one
   /// being reopened, reopens it. Present exactly with `doneAt`.
   doneBy             String?   @map("done_by")
+  /// The person who recorded it done (2390). Null when Orbit derived it, and on one recorded before.
+  doneById           String?   @map("done_by_id") @db.Uuid
   doneAt             DateTime? @map("done_at") @db.Timestamptz(3)
   /// The seal of the criteria the DONE was recorded against.
   doneCriteriaDigest String?   @map("done_criteria_digest") @db.Char(64)
@@ -5241,6 +5456,8 @@ model ProjectLandingCandidate {
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
   /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The person who approved, declined or called it back (2390). Null when nobody was asked. History, with no foreign key.
+  decidedById        String?   @map("decided_by_id") @db.Uuid
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5422,6 +5639,8 @@ model ProjectPromotion {
   /// without putting a number on it.
   upstreamMovedBy   Int?      @map("upstream_moved_by")
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who declined it or called it back (2390). History, with no foreign key.
+  decidedById       String?   @map("decided_by_id") @db.Uuid
 
   mergedSha  String?   @map("merged_sha") @db.Char(40)
   mergedAt   DateTime? @map("merged_at") @db.Timestamptz(3)
@@ -5831,6 +6050,8 @@ model ProjectCriterionConfirmation {
   /// The criterion revision this row is about.
   revision     Int
   confirmerKind CriterionConfirmerKind               @map("confirmer_kind")
+  /// The person who confirmed it (2390). Null for the coordinator and an Agent check. History, with no foreign key.
+  decidedById  String?                               @map("decided_by_id") @db.Uuid
   outcome      CriterionConfirmationOutcome
   /// The coordinator conversation that confirmed, or the Agent check's run. Null for the owner.
   sessionId    String?                               @map("session_id") @db.Uuid
@@ -5849,6 +6070,8 @@ model ProjectCriterionConfirmation {
   settledAt    DateTime?                             @map("settled_at")
   withdrawnAt  DateTime?                             @map("withdrawn_at")
   withdrawnByKind CriterionConfirmerKind?            @map("withdrawn_by_kind")
+  /// The person who took it back (2390). Null when the coordinator did.
+  withdrawnById String?                              @map("withdrawn_by_id") @db.Uuid
 
   @@index([definitionId, createdAt], map: "project_criterion_confirmation_definition_idx")
   @@index([checkTaskId], map: "project_criterion_confirmation_check_task_idx")
@@ -6629,7 +6852,7 @@ model TaskProgress {
 /// instead of creating a second Project or Session; the same id with another payload is refused.
 model CreateRequestReceipt {
   ownerId        String   @map("owner_id") @db.Uuid
-  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner          Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   /// `PROJECT_CREATE` or `SESSION_CREATE`.
   actionKind     String   @map("action_kind")
   /// The caller's X-Orbit-Request-Id.
@@ -6651,7 +6874,7 @@ model CreateRequestReceipt {
 
 model TaskRunRequest {
   ownerId      String   @map("owner_id") @db.Uuid
-  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner        Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   /// `TASK_EXECUTE` or `TASK_BATCH_EXECUTE`: one token used at both doors is two requests.
   actionKind   String   @map("action_kind")
   /// The caller's `triggerId`, or the durable fact an automatic door acted on.
@@ -6737,7 +6960,7 @@ model ProjectMergeEvidence {
 model ProjectHandoffApproval {
   id      String @id @db.Uuid
   ownerId String @map("owner_id") @db.Uuid
-  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   Account @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   /// The two ends. Cascade on both: an answer about a project that no longer exists is not an
   /// answer, and no crossing can name a deleted project, so nothing is loosened by removing it.
@@ -6817,7 +7040,7 @@ model TaskList {
   title     String
   // Tenant scope: list/authorization always filter by this column (like tasks).
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id])
+  owner     Account  @relation(fields: [ownerId], references: [id])
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -7024,10 +7247,18 @@ model Task {
   status           TaskStatus  @default(OPEN)
   // Tenant scope: list/authorization always filter by this column (like agents/sessions).
   ownerId          String      @map("owner_id") @db.Uuid
-  owner            User        @relation(fields: [ownerId], references: [id])
+  owner            Account     @relation(fields: [ownerId], references: [id])
   // Polymorphic creator (no FK, cf. Activity.actorId): who/what authored the task.
   creatorType      CreatorType @map("creator_type")
   creatorId        String      @map("creator_id") @db.Uuid
+  /// Its people and who in a team sees it (docs/team-design.md §5, §7.1, migration 2360), as on Session. A task in a
+  /// project follows the project, and its own visibility is not read.
+  requestedById    String?     @map("requested_by_id") @db.Uuid
+  requestedBy      User?       @relation("TaskRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId    String?     @map("responsible_id") @db.Uuid
+  responsible      User?       @relation("TaskResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility       WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   // The session an in-session agent created this task from (real FK, optional; null for
   // user-created tasks). Deleting the session detaches but keeps the task. Lets the task
   // detail page link back to its origin run.
@@ -7617,7 +7848,7 @@ model TaskReopenIntent {
 model TaskRouteDecision {
   id            String   @id @default(uuid(7)) @db.Uuid
   ownerId       String   @map("owner_id") @db.Uuid
-  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner         Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   taskId        String   @map("task_id") @db.Uuid
   task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   requestToken  String   @map("request_token")
@@ -7971,8 +8202,8 @@ model TaskLegacyEvidenceImport {
   sourceDigest String @map("source_digest") @db.Char(64)
   structuredEvidenceDigest String @map("structured_evidence_digest") @db.Char(64)
 
+  /// History, deliberately not an FK (2400): the row is immutable, and outlives the person in a team.
   importedById String @map("imported_by_id") @db.Uuid
-  importedBy User @relation(fields: [importedById], references: [id], onDelete: Restrict)
   importedAt DateTime @default(now()) @map("imported_at")
   idempotencyKey String @map("idempotency_key")
   reviewNote String @map("review_note")
@@ -8553,7 +8784,7 @@ model TaskCommentMentionDelivery {
   /// them would take the record of an undelivered mention with it (migration 0131).
   workspaceId     String   @map("workspace_id") @db.Uuid
   ownerId         String   @map("owner_id") @db.Uuid
-  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner           Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   status          TaskCommentMentionDeliveryStatus @default(PENDING)
   /// The delivery budget: tries that failed for a reason belonging to this delivery. Availability
@@ -8693,7 +8924,7 @@ model ModelProvider {
   // only its owner's sessions. Slugs stay globally unique either way, so dispatch-by-slug is never
   // ambiguous.
   ownerId       String?  @map("owner_id") @db.Uuid
-  owner         User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner         Account? @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   // The account pools this provider is a member of. Joining one adds a way to dispatch it and
   // takes nothing away: the row keeps its own slug and can still be pinned on its own.
   poolMemberships ProviderPoolMember[]
@@ -8788,10 +9019,11 @@ model ProviderPool {
   id        String               @id @default(uuid(7)) @db.Uuid
   slug      String               @unique
   label     String
-  // Always a person: a pool is personal, like every provider allowed into it. A shared pool's is the
-  // person who created it, who stays one of its admins (SharedPoolsService).
+  // A pool of one person's own is theirs. A shared pool's is the person who created it, who stays one of
+  // its admins (SharedPoolsService), or the team it belongs to (migration 2401): the triggers there keep
+  // a team pool's people equal to the team's members.
   ownerId   String               @map("owner_id") @db.Uuid
-  owner     User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     Account              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   members   ProviderPoolMember[]
   // Migration 0321, widened by 0323. A shared pool is `codex`, runs on the organization/project OpenAI
   // keys its people put in (PoolApiKey), and is reached by its people only. A personal pool is not
@@ -9078,8 +9310,9 @@ model PoolUsage {
   poolId       String     @map("pool_id") @db.Uuid
   keyId        String     @map("key_id") @db.Uuid
   key          PoolApiKey @relation(fields: [keyId, poolId], references: [id, poolId], onDelete: Cascade, onUpdate: NoAction)
+  // Who spent it, deliberately not an FK (2401): the row outlives the person in a team, and the trigger
+  // user_pool_usage_delete takes it with them in a personal account's pool.
   userId       String     @map("user_id") @db.Uuid
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   windowStart  DateTime   @map("window_start") @db.Date
   inputTokens  BigInt     @default(0) @map("input_tokens")
   outputTokens BigInt     @default(0) @map("output_tokens")
@@ -9213,7 +9446,7 @@ model PoolLoginUsage {
 model CodexRateLimitResetOperation {
   id                     String    @id @default(uuid(7)) @db.Uuid
   ownerId                String    @map("owner_id") @db.Uuid
-  owner                  User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner                  Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   runnerId               String    @map("runner_id") @db.Uuid
   runner                 Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade)
   accountFingerprint     String    @map("account_fingerprint")
@@ -9255,7 +9488,7 @@ model CodexRateLimitResetOperation {
 model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
-  owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner               Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2330): exactly one of this
   /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
   askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
@@ -9339,7 +9572,7 @@ model OwnerRequest {
 model OwnerRequestSecret {
   id          String       @id @default(uuid(7)) @db.Uuid
   ownerId     String       @map("owner_id") @db.Uuid
-  owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner       Account      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   requestId   String       @map("request_id") @db.Uuid
   request     OwnerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   /// Which key of its request this grant holds: its index in `secret_spec.keys`, 0 for a single-key request
@@ -9371,6 +9604,8 @@ model OwnerRequestSecret {
   /// Prisma does not model.
   savedSecretId String?        @map("saved_secret_id") @db.Uuid
   savedSecret   AccountSecret? @relation(fields: [savedSecretId], references: [id], onDelete: SetNull)
+  /// Who entered the value (migration 2390): the request's `resolvedByUserId` once the runner has it.
+  enteredById String?      @map("entered_by_id") @db.Uuid
   /// The runner's name when the grant was made, so a copy on a runner deleted since is still named.
   runnerName  String?      @map("runner_name")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -9386,7 +9621,7 @@ model OwnerRequestSecret {
 model AccountSecret {
   id        String   @id @default(uuid(7)) @db.Uuid
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   label     String
   valueEnc  String   @map("value_enc")
   /// When "Use saved" last made a grant from it (migration 1400).
@@ -9403,7 +9638,7 @@ model AccountSecret {
 model Watch {
   id      String @id @default(uuid(7)) @db.Uuid
   ownerId String @map("owner_id") @db.Uuid
-  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   Account @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   /// `USER` | `SESSION`, held to that pair by a CHECK. The two halves agree in both directions:
   /// a SESSION observer names its session, a USER observer names none.
@@ -9609,7 +9844,7 @@ model WatchDelivery {
 model WikiSpace {
   id      String @id @default(uuid(7)) @db.Uuid
   ownerId String @map("owner_id") @db.Uuid
-  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "wiki_space_owner_id_fkey")
+  owner   Account @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "wiki_space_owner_id_fkey")
 
   /// `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 64 characters, unique per owner.
   slug  String
@@ -10597,6 +10832,8 @@ model WikiChatDraft {
   /// `applied` | `edited` | `discarded`, set with `decidedAt`.
   decision       String?
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who pressed it. A history reference with no foreign key.
+  decidedById    String?   @map("decided_by_id") @db.Uuid
   /// The changeset an entry card's Apply or Edit recorded. A history reference with no foreign key.
   changesetId    String?   @map("changeset_id") @db.Uuid
   /// `{ "<entry id>": "<trust>" }`: what each entry an amend of the card changed was trusted as before the press.
@@ -10901,7 +11138,7 @@ model WikiRepoFile {
 model FeishuApp {
   id                 String     @id @default(uuid(7)) @db.Uuid
   ownerId            String     @unique(map: "feishu_app_owner_id_key") @map("owner_id") @db.Uuid
-  owner              User       @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_app_owner_id_fkey")
+  owner              Account    @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_app_owner_id_fkey")
   /// `FEISHU` (open.feishu.cn) | `LARK` (open.larksuite.com).
   platform           String
   /// The app's App ID (`cli_…`).
@@ -10953,9 +11190,34 @@ model FeishuApp {
   messages           FeishuMessage[]
   threads            FeishuThread[]
   outbox             FeishuOutbox[]
+  members            FeishuMember[]
 
   @@index([openWorkspaceId], map: "feishu_app_open_workspace_id_idx")
   @@map("feishu_app")
+}
+
+/// Whose Feishu identity an open_id is in a team's app (docs/team-design.md §8.2, migration 2370): the member an event
+/// from it acts as. Written when the member sends their code to the bot (feishu/feishu-owner.service.ts) and read only
+/// through feishu/feishu-member.ts, which also asks whether they are still in the team. A personal account's app has
+/// none: its one identity is `FeishuApp.ownerOpenId`.
+model FeishuMember {
+  appId              String     @map("app_id")
+  app                FeishuApp  @relation(fields: [appId], references: [appId], onDelete: Cascade, onUpdate: Cascade, map: "feishu_member_app_id_fkey")
+  openId             String     @map("open_id")
+  userId             String     @map("user_id") @db.Uuid
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade, map: "feishu_member_user_id_fkey")
+  /// Read when they connected, for display only.
+  name               String?
+  /// Where a session they start in a direct message opens; NULL is the app's own default.
+  defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
+  defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "feishu_member_default_workspace_id_fkey")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([appId, openId])
+  @@unique([appId, userId], map: "feishu_member_app_id_user_id_key")
+  @@index([userId], map: "feishu_member_user_id_idx")
+  @@index([defaultWorkspaceId], map: "feishu_member_default_workspace_id_idx")
+  @@map("feishu_member")
 }
 
 /// One group chat of an account's Feishu app, connected to Orbit (docs/feishu-bot-design.md §8.1, §8.3, migration 0496):
@@ -10966,7 +11228,7 @@ model FeishuApp {
 model FeishuChatRoute {
   id                    String     @id @default(uuid(7)) @db.Uuid
   ownerId               String     @map("owner_id") @db.Uuid
-  owner                 User       @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_chat_route_owner_id_fkey")
+  owner                 Account    @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_chat_route_owner_id_fkey")
   appId                 String     @map("app_id")
   app                   FeishuApp  @relation(fields: [appId], references: [appId], onDelete: Cascade, map: "feishu_chat_route_app_id_fkey")
   /// Feishu's chat_id (`oc_…`).
@@ -11016,7 +11278,10 @@ model FeishuChatRoute {
 model FeishuConnectCode {
   id        String   @id @default(uuid(7)) @db.Uuid
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_connect_code_owner_id_fkey")
+  owner     Account  @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_connect_code_owner_id_fkey")
+  /// Who generated it: in a team, the member whoever sends it becomes (2370). No foreign key: their place in the team is
+  /// read when the code is used. NULL only from the release before.
+  userId    String?  @map("user_id") @db.Uuid
   /// Hex SHA-256 of the code as typed, upper-cased.
   codeHash  String   @unique(map: "feishu_connect_code_code_hash_key") @map("code_hash")
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
@@ -11036,7 +11301,7 @@ model FeishuConnectCode {
 model FeishuMessage {
   id               String    @id @default(uuid(7)) @db.Uuid
   ownerId          String    @map("owner_id") @db.Uuid
-  owner            User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_message_owner_id_fkey")
+  owner            Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_message_owner_id_fkey")
   appId            String    @map("app_id")
   app              FeishuApp @relation(fields: [appId], references: [appId], onDelete: Cascade, onUpdate: Cascade, map: "feishu_message_app_id_fkey")
   /// `approval-<first approval of the stretch>`, `settled-<session>-<turn seq>`, `owner-item-<item>`, or another
@@ -11085,7 +11350,7 @@ model FeishuMessage {
 model FeishuThread {
   id            String    @id @default(uuid(7)) @db.Uuid
   ownerId       String    @map("owner_id") @db.Uuid
-  owner         User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_thread_owner_id_fkey")
+  owner         Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_thread_owner_id_fkey")
   appId         String    @map("app_id")
   app           FeishuApp @relation(fields: [appId], references: [appId], onDelete: Cascade, onUpdate: Cascade, map: "feishu_thread_app_id_fkey")
   chatId        String    @map("chat_id")
@@ -11115,7 +11380,7 @@ model FeishuThread {
 model FeishuOutbox {
   id            String    @id @default(uuid(7)) @db.Uuid
   ownerId       String    @map("owner_id") @db.Uuid
-  owner         User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_outbox_owner_id_fkey")
+  owner         Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "feishu_outbox_owner_id_fkey")
   appId         String    @map("app_id")
   app           FeishuApp @relation(fields: [appId], references: [appId], onDelete: Cascade, onUpdate: Cascade, map: "feishu_outbox_app_id_fkey")
   sessionId     String    @map("session_id") @db.Uuid
@@ -11164,6 +11429,8 @@ model FeishuSetupSession {
   /// Who approved or denied this setup session.
   decidedById       String?   @map("decided_by_id") @db.Uuid
   decidedBy         User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade, map: "feishu_setup_session_decided_by_id_fkey")
+  /// The account it was decided in. NULL before 2390, when that was its decider's own.
+  accountId         String?   @map("account_id") @db.Uuid
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
   /// Deadline to approve or deny (10 minutes after creation).
   approvalExpiresAt DateTime  @map("approval_expires_at") @db.Timestamptz(3)
@@ -11418,7 +11685,7 @@ enum ScheduleChangeRequestState {
 model Schedule {
   id                       String              @id @default(uuid(7)) @db.Uuid
   ownerId                  String              @map("owner_id") @db.Uuid
-  owner                    User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner                    Account             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId              String              @map("workspace_id") @db.Uuid
   agentId                  String?             @map("agent_id") @db.Uuid
   /// The person's own words, verbatim.
@@ -11458,6 +11725,13 @@ model Schedule {
   nextDueAt                DateTime?           @map("next_due_at") @db.Timestamptz(3)
   consecutiveFailures      Int                 @default(0) @map("consecutive_failures")
   createdFromSessionId     String?             @map("created_from_session_id") @db.Uuid
+  /// Its people and who in a team sees it, with its runs (docs/team-design.md §5, §7.1, migration 2360), as on Session.
+  requestedById            String?             @map("requested_by_id") @db.Uuid
+  requestedBy              User?               @relation("ScheduleRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId            String?             @map("responsible_id") @db.Uuid
+  responsible              User?               @relation("ScheduleResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility               WorkVisibility      @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   endedAt                  DateTime?           @map("ended_at") @db.Timestamptz(3)
@@ -11566,7 +11840,7 @@ model ScheduleFinding {
 model ScheduleChangeRequest {
   id               String                     @id @default(uuid(7)) @db.Uuid
   ownerId          String                     @map("owner_id") @db.Uuid
-  owner            User                       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner            Account                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   scheduleId       String?                    @map("schedule_id") @db.Uuid
   schedule         Schedule?                  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
   kind             ScheduleChangeRequestKind
@@ -11640,7 +11914,7 @@ enum ConditionEventKind {
 model Condition {
   id                   String                  @id @default(uuid(7)) @db.Uuid
   ownerId              String                  @map("owner_id") @db.Uuid
-  owner                User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner                Account                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId          String                  @map("workspace_id") @db.Uuid
   probeCommand         String                  @map("probe_command")
   probeTimeoutSeconds  Int                     @default(20) @map("probe_timeout_seconds")
@@ -11744,7 +12018,7 @@ model HelpAskAdminRequest {
   session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   /// The asker: the tenant this row is read under.
   ownerId   String   @map("owner_id") @db.Uuid
-  owner     User     @relation("HelpAskAdminRequestOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     Account  @relation("HelpAskAdminRequestOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   adminId   String   @map("admin_id") @db.Uuid
   admin     User     @relation("HelpAskAdminRequestAdmin", fields: [adminId], references: [id], onDelete: Cascade)
   /// The admin's task; null once the admin deleted it (the question was still sent).
@@ -11766,7 +12040,7 @@ model HelpAskAdminRequest {
 model HelpAskConversation {
   id            String    @id @default(uuid(7)) @db.Uuid
   ownerId       String    @map("owner_id") @db.Uuid
-  owner         User      @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner         Account   @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
   origin        Json?
@@ -11800,7 +12074,7 @@ model HelpAskConversation {
 model HelpAskProbe {
   id          String              @id @default(uuid(7)) @db.Uuid
   ownerId     String              @map("owner_id") @db.Uuid
-  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner       Account             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   askId       String              @map("ask_id") @db.Uuid
   ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
   runnerId    String              @map("runner_id") @db.Uuid
@@ -11945,7 +12219,7 @@ model ModelTierAdaptiveState {
 model AccountHealth {
   id             String    @id @default(uuid(7)) @db.Uuid
   ownerId        String    @map("owner_id") @db.Uuid
-  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "account_health_owner_id_fkey")
+  owner          Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "account_health_owner_id_fkey")
   // `runner:<runnerId>:<engine>:<account>`, `provider:<providerId>` or `pool-login:<poolId>:<accountId>` (§6.1).
   subjectKey     String    @map("subject_key")
   // '' for the whole account, else the one model the row is about (CAPACITY; ACCESS_DENIED of one model).
@@ -11999,7 +12273,7 @@ model AccountHealth {
 model DriveSync {
   id           String    @id @default(uuid(7)) @db.Uuid
   ownerId      String    @map("owner_id") @db.Uuid
-  owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_sync_owner_id_fkey")
+  owner        Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_sync_owner_id_fkey")
   runnerId     String    @map("runner_id") @db.Uuid
   runner       Runner    @relation(fields: [runnerId], references: [id], onDelete: Cascade, map: "drive_sync_runner_id_fkey")
   /// The session that started it: history read by id, not a key.

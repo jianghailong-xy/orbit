@@ -1,0 +1,189 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { PatForbidden } from '../auth/pat-scope.decorator';
+import { TeamRole } from '../auth/team-role';
+import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
+import type { WorkKind } from '../auth/work-visibility';
+import { AccountsService } from './accounts.service';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
+
+/** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
+@PatForbidden('ACCOUNT')
+@UseGuards(JwtAuthGuard)
+@Controller('accounts')
+export class AccountsController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  /** Every account the caller is in, their own first, with their role, its size and what waits on them there. */
+  @Get()
+  @Reads('actorId')
+  list(@CurrentUser() user: AuthUser) {
+    return this.accounts.list(user.actorId);
+  }
+
+  /** A new team, with the caller as its OWNER. */
+  @Post()
+  @Reads('actorId')
+  create(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
+    return this.accounts.create(user.actorId, dto.name);
+  }
+
+  /** Joins the team an emailed invitation is for. Only the account with the invited address can. */
+  @Post('invites/accept')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  accept(@CurrentUser() user: AuthUser, @Body() dto: AcceptInviteDto) {
+    return this.accounts.accept(user.actorId, dto.token);
+  }
+}
+
+/**
+ * The team a request acts in (X-Orbit-Account): its name and its members. JwtAuthGuard holds each route to its role
+ * (auth/team-role.ts); what an ADMIN may not do to an OWNER depends on the member, and is AccountsService's.
+ */
+@PatForbidden('ACCOUNT')
+@UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
+@Controller('account')
+export class AccountController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Patch()
+  @Reads('actorId', 'ownerId')
+  rename(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
+    return this.accounts.rename(user.ownerId, user.actorId, dto.name);
+  }
+
+  /** Who is in the account, and the invitations nobody has answered. */
+  @Get('members')
+  @Reads('ownerId')
+  members(@CurrentUser() user: AuthUser) {
+    return this.accounts.members(user.ownerId);
+  }
+
+  @Post('invites')
+  @Reads('actorId', 'ownerId')
+  invite(@CurrentUser() user: AuthUser, @Body() dto: InviteMemberDto) {
+    return this.accounts.invite(user.ownerId, user.actorId, dto.email, dto.role);
+  }
+
+  @Delete('invites/:id')
+  @Reads('actorId', 'ownerId')
+  revokeInvite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.revokeInvite(user.ownerId, user.actorId, id);
+  }
+
+  @Patch('members/:userId')
+  @Reads('actorId', 'ownerId')
+  changeRole(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: ChangeRoleDto) {
+    return this.accounts.changeRole(user.ownerId, user.actorId, userId, dto.role);
+  }
+
+  @Get('visibility-default')
+  @Reads('actorId', 'ownerId')
+  visibilityDefault(@CurrentUser() user: AuthUser) {
+    return this.accounts.visibilityDefault(user.ownerId, user.actorId);
+  }
+
+  @Patch('members/:userId/visibility-default')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  setVisibilityDefault(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: WorkVisibilityDto) {
+    return this.accounts.setVisibilityDefault(user.ownerId, user.actorId, userId, dto.visibility);
+  }
+
+  /** The caller's own answer to whether Push as me may use their GitHub connection in this team, and whether to ask now. */
+  @Get('push-as-me')
+  @Reads('actorId', 'ownerId')
+  pushAsMe(@CurrentUser() user: AuthUser) {
+    return this.accounts.pushAsMe(user.ownerId, user.actorId);
+  }
+
+  @Put('push-as-me')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  answerPushAsMe(@CurrentUser() user: AuthUser, @Body() dto: PushAsMeAnswerDto) {
+    return this.accounts.answerPushAsMe(user.ownerId, user.actorId, dto.answer);
+  }
+
+  @Patch('work/:kind/:id/visibility')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  setWorkVisibility(@CurrentUser() user: AuthUser, @Param('kind') kind: WorkKind, @Param('id', PublicIdPipe) id: string, @Body() dto: WorkVisibilityDto) {
+    return this.accounts.setWorkVisibility(user.ownerId, user.actorId, kind, id, dto.visibility);
+  }
+
+  @Post('work/task/:id/move-in')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  moveTaskIn(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.moveTaskIn(user.actorId, user.ownerId, id);
+  }
+
+  @Post('work/task/:id/move-out')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  requestTaskMoveOut(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.requestTaskMoveOut(user.ownerId, user.actorId, id);
+  }
+
+  /** The card for moving a shared pool of the caller's own into the team; the POST sends its `confirm` back. */
+  @Get('pools/:id/move-in')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  poolMoveCard(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.poolMoveCard(user.ownerId, user.actorId, id);
+  }
+
+  @Post('pools/:id/move-in')
+  @Reads('actorId', 'ownerId')
+  movePoolIn(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ConfirmPoolMoveDto) {
+    return this.accounts.movePoolIn(user.ownerId, user.actorId, id, dto.confirm);
+  }
+
+  @Get('move-requests')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  moveRequests(@CurrentUser() user: AuthUser) {
+    return this.accounts.moveRequests(user.ownerId, user.actorId);
+  }
+
+  @Post('move-requests/:id/approve')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  approveMove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.decideTaskMoveOut(user.ownerId, user.actorId, id, true);
+  }
+
+  @Post('move-requests/:id/decline')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  declineMove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.decideTaskMoveOut(user.ownerId, user.actorId, id, false);
+  }
+
+  @Delete('members/:userId')
+  @Reads('actorId', 'ownerId')
+  removeMember(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string) {
+    return this.accounts.removeMember(user.ownerId, user.actorId, userId);
+  }
+
+  /** Another member in charge of a session, a task, a project or a schedule: by the one in charge of it, or an ADMIN where it is shared. */
+  @Patch('work/:kind/:id/responsible')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  handOver(@CurrentUser() user: AuthUser, @Param('kind') kind: WorkKind, @Param('id', PublicIdPipe) id: string, @Body() dto: HandOverDto) {
+    return this.accounts.handOver(user.ownerId, user.actorId, kind, id, dto.userId);
+  }
+
+  /** Any member leaves, whatever their role; the last OWNER cannot. */
+  @Post('leave')
+  @HttpCode(HttpStatus.OK)
+  @TeamRole('VIEWER')
+  @Reads('actorId', 'ownerId')
+  leave(@CurrentUser() user: AuthUser) {
+    return this.accounts.leave(user.ownerId, user.actorId);
+  }
+}

@@ -159,7 +159,7 @@ async function dequeue(sessionId: string): Promise<{ turnId: string; content?: s
 }
 
 const send = (sessionId: string, content = ORIGINAL) =>
-  sessions.createTurn(ownerId, sessionId, { clientTurnId: randomUUID(), content, intent: 'NEXT_TURN' }, { translate: true });
+  sessions.createTurn(ownerId, sessionId, { clientTurnId: randomUUID(), content, intent: 'NEXT_TURN' }, { translate: true, sentById: ownerId });
 
 scenario('a held message is not leased; translated, the runner gets the English and the transcript keeps the original', async () => {
   const sessionId = await liveSession(RunStatus.RUNNING);
@@ -194,6 +194,7 @@ scenario('a held message is not leased; translated, the runner gets the English 
   const row = await prisma.conversationTurn.findUniqueOrThrow({ where: { id: delivered.turnId } });
   assert.equal(row.displayPrompt, ORIGINAL);
   assert.equal(row.translationState, 'DONE');
+  assert.equal(row.sentById, ownerId, 'held, it is still the message of the one who sent it');
 
   // The runner echoes what it delivered; the stored event carries the owner's original beside it.
   await runnerApi.events({ id: runnerId } as never, sessionId, {

@@ -1,4 +1,5 @@
 import { Controller, Get, Header } from '@nestjs/common';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Liveness for the control plane itself: `GET /api/health`.
@@ -20,6 +21,7 @@ import { Controller, Get, Header } from '@nestjs/common';
  * those are served by the proxies themselves and stay 200 while this process is dead.
  */
 @Controller('health')
+@ReadsNeither()
 export class HealthController {
   @Get()
   // A cached 200 is a probe that keeps reporting a dead server as healthy.

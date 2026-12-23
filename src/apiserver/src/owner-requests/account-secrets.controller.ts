@@ -5,6 +5,9 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CreateAccountSecretDto, ReplaceAccountSecretDto } from './dto';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The owner's saved secrets (design docs/design/owner-request-secrets.md §3.4): write-only. The list names labels and
@@ -14,14 +17,16 @@ import { OwnerSecretsService, refuseActingSession } from './owner-secrets.servic
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('OWNER_INTERACTIVE')
+@TeamRole('ADMIN')
 @Controller('account-secrets')
 export class AccountSecretsController {
   constructor(private readonly secrets: OwnerSecretsService) {}
 
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Req() request: { headers: Record<string, string | string[] | undefined> }) {
     refuseActingSession(request.headers);
-    return this.secrets.listSaved(user.userId);
+    return this.secrets.listSaved(user.ownerId);
   }
 
   /**
@@ -29,6 +34,7 @@ export class AccountSecretsController {
    * those removed in the last 30 days. Labels, places, states and dates only.
    */
   @Get('grants')
+  @Reads('actorId', 'ownerId')
   grants(
     @CurrentUser() user: AuthUser,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
@@ -36,33 +42,36 @@ export class AccountSecretsController {
   ) {
     refuseActingSession(request.headers);
     if (removed !== undefined && removed !== '30d') throw new BadRequestException('removed is 30d or absent');
-    return this.secrets.listGrants(user.userId, removed === '30d');
+    return this.secrets.listGrants(viewerOf(user), removed === '30d');
   }
 
   /** Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled. */
   @Post('grants/:id/revoke')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async revokeGrant(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.revokeGrant(user.userId, id);
+    await this.secrets.revokeGrant(user.ownerId, id);
   }
 
   @Post()
+  @Reads('ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateAccountSecretDto,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    return this.secrets.createSaved(user.userId, dto.label, dto.value);
+    return this.secrets.createSaved(user.ownerId, dto.label, dto.value);
   }
 
   @Put(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async replace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -70,11 +79,12 @@ export class AccountSecretsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.replaceSaved(user.userId, id, dto.value);
+    await this.secrets.replaceSaved(user.ownerId, id, dto.value);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -83,6 +93,6 @@ export class AccountSecretsController {
     @Query('revokeCopies') revokeCopies?: string,
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.deleteSaved(user.userId, id, revokeCopies === 'true');
+    await this.secrets.deleteSaved(user.ownerId, id, revokeCopies === 'true');
   }
 }

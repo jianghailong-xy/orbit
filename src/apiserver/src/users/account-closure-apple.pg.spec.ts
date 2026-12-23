@@ -46,6 +46,7 @@ import { TransientDbConflictFilter } from '../common/transient-db-conflict.filte
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { countingPrismaClientFor } from '../test-support/counting-prisma-client';
+import { assertOnePersonalAccountPerUser } from '../test-support/personal-accounts';
 import { ACCOUNT_CLOSED_ACTIVITY, AccountClosure, CLOSED_ACCOUNT_NAME, closedAccountEmail } from './account-closure';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -217,6 +218,7 @@ test('account closure and Sign in with Apple on PostgreSQL', { skip: !URL_, conc
     assert.equal(opened.status, 201, opened.text);
     const [account] = await rows(`SELECT name, password_hash, role FROM "user" WHERE id = $1`, [toUuid(opened.json.user.id)]);
     assert.deepEqual(account, { name: 'Lin Newcomer', password_hash: null, role: 'MEMBER' });
+    await assertOnePersonalAccountPerUser(sql, 'an Apple sign-up');
   });
 
   await t.test('(3) closing an account', async () => {
@@ -235,6 +237,7 @@ test('account closure and Sign in with Apple on PostgreSQL', { skip: !URL_, conc
 
     const [user] = await rows(`SELECT email, name, password_hash, preferences, disabled_at IS NOT NULL AS disabled, closed_at IS NOT NULL AS closed FROM "user" WHERE id = $1`, [ada.id]);
     assert.deepEqual(user, { email: closedAccountEmail(ada.id), name: CLOSED_ACCOUNT_NAME, password_hash: null, preferences: {}, disabled: true, closed: true });
+    await assertOnePersonalAccountPerUser(sql, 'closing one, which takes the name off the account too');
     for (const [table, column] of [['refresh_token', 'user_id'], ['user_identity', 'user_id'], ['device_token', 'user_id'], ['personal_access_token', 'owner_id']]) {
       assert.deepEqual(await rows(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [ada.id]), [], table);
     }

@@ -8,6 +8,8 @@ import {
   type WikiSimilar,
   type WikiTrust,
 } from '@orbit/shared';
+import { visibleUnderSql } from '../auth/work-places';
+import { everybodyIn, seesAll } from '../auth/work-visibility';
 
 /**
  * The near neighbours of a changeset's drafts, read BEFORE its transaction opens (§4.1 step 8).
@@ -70,6 +72,19 @@ export function neighbourText(draft: Record<string, unknown>): string {
   const title = typeof draft.title === 'string' ? draft.title : '';
   const summary = typeof draft.summary === 'string' ? draft.summary : '';
   return `${title} ${summary}`.trim();
+}
+
+/**
+ * Whether a draft of `sessionId`'s is compared with the entry `e`, for a WHERE that names the space: its answer tells the
+ * entry's title, so in a team one that a private session proposed and nobody accepted is compared with that session's
+ * drafts alone.
+ */
+export async function comparedSql(db: Pick<Prisma.TransactionClient, '$queryRaw'>, ownerId: string, sessionId: string | null): Promise<Prisma.Sql> {
+  const everybody = await everybodyIn(db, ownerId);
+  if (seesAll(everybody)) return Prisma.sql`TRUE`;
+  return Prisma.sql`(${visibleUnderSql(everybody, 'wiki_entry', 'e')} OR EXISTS (
+    SELECT 1 FROM "wiki_changeset_op" o JOIN "wiki_changeset" k ON k."id" = o."changeset_id"
+     WHERE o."result_entry_id" = e."id" AND k."session_id" = ${sessionId}::uuid))`;
 }
 
 /**
@@ -148,7 +163,9 @@ export class ChangesetNeighbours {
    * draft's text a column of the outer rows, never a constant the planner would test the index's
    * statistics against — and one for the pairs of drafts that would meet each other.
    */
-  static async read(db: Reader, ownerId: string, spaceId: string, drafts: readonly NeighbourDraft[]): Promise<ChangesetNeighbours> {
+  static async read(
+    db: Reader, ownerId: string, spaceId: string, drafts: readonly NeighbourDraft[], sessionId: string | null,
+  ): Promise<ChangesetNeighbours> {
     // An empty text has no neighbours and asks nothing, as in `nearNeighbours`.
     const asked = drafts.filter((draft) => draft.text !== '');
     const retiredSince = new Date(Date.now() - WIKI_RETIRED_COUNTER_EXAMPLE_DAYS * 86_400_000);
@@ -189,6 +206,7 @@ export class ChangesetNeighbours {
                  AND e."space_id" = ${spaceId}::uuid
                  AND (d."exclude" IS NULL OR e."id" <> d."exclude")
                  AND (e."status" <> 'retired' OR e."retired_at" >= ${retiredSince})
+                 AND ${await comparedSql(db, ownerId, sessionId)}
                  AND wiki_entry_search_text(e."title", e."summary", e."aliases", e."fields") % d."text"
                ORDER BY "score" DESC, e."recorded_at" DESC
                LIMIT 5

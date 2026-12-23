@@ -194,6 +194,9 @@ Read [SECURITY.md](../SECURITY.md) before exposing Orbit or a runner to untruste
 
 - **Accounts** are kept apart by owner. A census test requires every signed-in route that names an object by id to
   have a case that tries it across accounts on a real PostgreSQL (`src/apiserver/src/auth/tenant-isolation-cases.ts`).
+- **Members of a team** see the work that is shared with the team and their own. One rule decides it for every read
+  (`src/apiserver/src/auth/work-visibility.ts`), and the same census requires each route to be tried on another
+  member's private work ([team design](team-design.md), §7).
 - **Personal access tokens** act as their user, limited to chosen scopes and workspaces, and can never make the
   owner's decisions: confirmations, approvals, settings, administration, or managing tokens
   ([Personal access tokens](runner-cli.md#personal-access-tokens)).

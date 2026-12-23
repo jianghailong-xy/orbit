@@ -665,7 +665,7 @@ struct AgentPanes: View {
     /// The list this pane shows in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
         SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,
-                         byTag: tagFilter != nil || groupByTag)
+                         byTag: tagFilter != nil || groupByTag, whose: app.accounts.sessionScope)
     }
     /// Whether the workspace's list has no row to draw. A list read as pages may hold folder rows alone.
     private func isEmptyList(_ listing: SessionFolderListing) -> Bool {
@@ -866,9 +866,12 @@ struct AgentPanes: View {
                     scopePicker
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                    if app.accounts.team != nil { whoseBar.padding(.horizontal, 12).padding(.bottom, 8) }
                     Divider()
                 }
                 .background(.bar)
+            } else if app.accounts.team != nil {
+                whoseBar.padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
         }
         #endif
@@ -896,7 +899,7 @@ struct AgentPanes: View {
             await loadOpenFolders()
             #endif
             await app.projects?.load()
-            guard view != .open else { return }
+            guard !listScope(view).isAppOpen else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(listScope(view))
                 #if os(macOS)
@@ -974,6 +977,7 @@ struct AgentPanes: View {
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip(markOnly: true) }
             ToolbarItem(placement: .topBarTrailing) {
                 sessionOptionsMenu(includesScope: !listPresentation.showsPersistentScope)
             }
@@ -1117,7 +1121,7 @@ struct AgentPanes: View {
     }
 
     private func openFolderScope(_ folderID: String) -> SessionListScope {
-        SessionListScope(agentID: agent.id, view: view, folderID: folderID)
+        SessionListScope(agentID: agent.id, view: view, folderID: folderID, whose: app.accounts.sessionScope)
     }
 
     /// The folder's rows when it is open in place; an empty folder has nothing to open.
@@ -1331,7 +1335,9 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
+            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen
+                ? app.accounts.nothingShared("session", in: app.accounts.sessionScope) ?? "No sessions yet"
+                : "No \(view.title.lowercased()) sessions"),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1347,6 +1353,11 @@ struct AgentPanes: View {
                        retry: { app.retryOpenList() })
     }
     #endif
+
+    /// Whose conversations the list shows, in a team.
+    private var whoseBar: some View {
+        WorkScopeBar(scope: app.accounts.sessionScope) { app.accounts.sessionScope = $0 }
+    }
 
     #if os(macOS)
     /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
@@ -1370,6 +1381,7 @@ struct AgentPanes: View {
                         .accessibilityAddTraits(.isHeader)
                     waitingChip
                     Spacer(minLength: 8)
+                    PageAccountChip(markOnly: true)
                     scopeMenu
                 }
                 // The band at the panel's top edge that the chat's and the right-hand column's heads share.
@@ -1378,6 +1390,7 @@ struct AgentPanes: View {
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
             VStack(alignment: .leading, spacing: 8) {
+                whoseBar
                 Button {
                     if let folder {
                         app.startComposingSession(inFolder: folder.folderID, of: agent.id)
@@ -2445,12 +2458,14 @@ struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle("\(agent.name) settings")
         }
+        .teamAdminOnly { dismiss() }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
         // forcing a 480pt minimum overflows an iPhone (~390pt) — the form then centres wider than
         // the viewport and clips both edges (title/leading labels cut off). Let iOS size natively.
@@ -2796,6 +2811,7 @@ struct NewSessionView: View {
                                 .padding(.top, -4)
                         }
                         #endif
+                        NewSessionAudience(draft: draft)
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2925,13 +2941,17 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
-                #if os(macOS)
-                // The machine pill sits in the toolbar after the mode, as on the web.
-                ComposerView(console: draft, autoFocus: focusesComposer,
-                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
-                #else
-                ComposerView(console: draft, autoFocus: focusesComposer)
-                #endif
+                if let team = app.accounts.team, team.role == .viewer {
+                    ViewerComposer(team: team)
+                } else {
+                    #if os(macOS)
+                    // The machine pill sits in the toolbar after the mode, as on the web.
+                    ComposerView(console: draft, autoFocus: focusesComposer,
+                                 machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                    #else
+                    ComposerView(console: draft, autoFocus: focusesComposer)
+                    #endif
+                }
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
@@ -3384,7 +3404,11 @@ struct AgentSessionRow: View {
     // other preference comes from (absent means on). The whole line is the sentence: no tags beside
     // it and no "Recap · <time>" before it (the owner, 2026-10-22). Tags are filed and filtered by.
     private var line: SessionLine {
-        SessionLine.make(for: session, live: !deleted, watching: watching,
+        // In a team, somebody else's to answer: said, and not asked of the reader.
+        if !deleted, session.waitsOnAnother, let reader = app.accounts.reader(app.user) {
+            return SessionLine(text: "Waiting on \(reader.name(session.standing?.responsibleId) ?? "another member")", tone: .preview)
+        }
+        return SessionLine.make(for: session, live: !deleted, watching: watching,
                          recaps: app.user?.preferences?.showRecaps ?? true, machine: machine,
                          cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId))
     }
@@ -4185,7 +4209,7 @@ struct AgentFormContent: View {
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
         // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
-        Form {
+        TeamForm {
             if inSettings && (subtitle != nil || onOpenWorkspace != nil) {
                 Section {
                     HStack(spacing: 12) {

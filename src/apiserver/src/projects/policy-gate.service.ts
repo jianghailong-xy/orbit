@@ -18,6 +18,7 @@ import {
   type LandingPlanRiskLevel,
   type ShellInspectionStep,
 } from '@orbit/shared';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -424,7 +425,7 @@ export class PolicyGateService {
     const [project, codebase, bundle] = await Promise.all([
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -451,6 +452,7 @@ export class PolicyGateService {
 
     return this.spawnPolicyGateSession({
       ownerId,
+      requestedById: personOf(project),
       workspaceId: project.coordinatorWorkspaceId,
       plannedSessionId,
       title,
@@ -1570,7 +1572,7 @@ export class PolicyGateService {
       readProjectLandingPolicy(this.prisma, ownerId, candidate.projectId),
       this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId },
-        select: { id: true, title: true, coordinatorWorkspaceId: true },
+        select: { id: true, title: true, coordinatorWorkspaceId: true, ...WORK_PEOPLE },
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
@@ -1670,6 +1672,7 @@ export class PolicyGateService {
       const modelSeed = await resolvePolicyGateModelSeed(this.prisma, project.id, project.coordinatorWorkspaceId);
       await this.spawnPolicyGateSession({
         ownerId,
+        requestedById: personOf(project),
         workspaceId: project.coordinatorWorkspaceId,
         plannedSessionId: freshSessionId,
         title: `Policy Gate (Judging) · ${project.title}`.slice(0, 120),
@@ -2063,6 +2066,7 @@ export class PolicyGateService {
             state: 'LANDING',
             gateVerdict: 'PASS',
             gateSummary: summary,
+            ...(passMode.kind === 'INHERITED_OWNER_APPROVAL' ? { decidedById: passMode.approvedById } : {}),
           },
           select: { id: true },
         });
@@ -2105,12 +2109,13 @@ export class PolicyGateService {
         select: { id: true },
       });
 
-      if (inheritedOwnerApproval) {
+      if (passMode.kind === 'INHERITED_OWNER_APPROVAL') {
         await appendIntegrationJobEvent(tx, {
           jobId: landJobId,
           key: 'owner-approved',
           kind: 'ENQUEUED',
-          actor: { type: 'OWNER', userId: candidate.ownerId },
+          // As for the parent's own landing (`enterLandingInTx`): nobody is stored with an approval from before 2390.
+          actor: { type: 'OWNER', userId: passMode.approvedById ?? candidate.ownerId },
           data: {
             cause: 'DECISION',
             approvalSource: 'INHERITED_OWNER_APPROVAL',
@@ -2699,6 +2704,7 @@ export class PolicyGateService {
 
   private async spawnPolicyGateSession(input: {
     ownerId: string;
+    requestedById?: string;
     workspaceId: string;
     plannedSessionId: string;
     title: string;
@@ -2724,6 +2730,7 @@ export class PolicyGateService {
         },
         {
           id: input.plannedSessionId,
+          requestedById: input.requestedById,
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,
@@ -2825,7 +2832,10 @@ export class PolicyGateService {
       childPlan: { riskLevel: plan.riskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors,
     })
-      ? { kind: 'INHERITED_OWNER_APPROVAL', approvedAncestors, childRiskLevel: plan.riskLevel }
+      ? {
+        kind: 'INHERITED_OWNER_APPROVAL', approvedAncestors, childRiskLevel: plan.riskLevel,
+        approvedById: approvedAncestors[0]?.decidedById,
+      }
       : null;
   }
 
@@ -2833,8 +2843,8 @@ export class PolicyGateService {
     tx: Prisma.TransactionClient,
     ownerId: string,
     catchUpFromId: string,
-  ): Promise<Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }>> {
-    const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
+  ): Promise<Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean; decidedById: string | null }>> {
+    const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean; decidedById: string | null }> = [];
     const seen = new Set<string>();
     let cursor: string | null = catchUpFromId;
     for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
@@ -2847,6 +2857,7 @@ export class PolicyGateService {
         gateVerdict: string | null;
         policyRevision: number;
         catchUpFromId: string | null;
+        decidedById: string | null;
       } | null = await tx.projectLandingCandidate.findFirst({
         where: { id: cursor, ownerId },
         select: {
@@ -2856,6 +2867,7 @@ export class PolicyGateService {
           gateVerdict: true,
           policyRevision: true,
           catchUpFromId: true,
+          decidedById: true,
         },
       });
       if (!row) break;
@@ -2881,6 +2893,7 @@ export class PolicyGateService {
           row.state === 'SUPERSEDED'
           && row.gateVerdict === 'PASS'
           && ownerApprovedRows.length > 0,
+        decidedById: row.decidedById,
       });
       cursor = row.catchUpFromId;
     }

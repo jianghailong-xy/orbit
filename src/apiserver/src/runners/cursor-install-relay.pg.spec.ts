@@ -98,10 +98,10 @@ test('Cursor install relay on PostgreSQL', { timeout: 300_000 }, async (t) => {
   /** POST /runners/:id/install as `ownerId`, from the raw JSON body on. */
   async function post(ownerId: string, at: Machine, body: Record<string, unknown>): Promise<RunnerInstallState> {
     const dto = (await pipe.transform(body, { type: 'body', metatype: StartInstallDto })) as StartInstallDto;
-    return runners.startInstall({ userId: ownerId } as AuthUser, at.id, dto);
+    return runners.startInstall({ ownerId, actorId: ownerId } as AuthUser, at.id, dto);
   }
   /** GET /runners/:id/install, as the row polls it. */
-  const state = (at: Machine) => runners.installState({ userId: at.ownerId } as AuthUser, at.id);
+  const state = (at: Machine) => runners.installState({ ownerId: at.ownerId, actorId: at.ownerId } as AuthUser, at.id);
   /** POST /runner/install-result, as the runner sends it. */
   const report = (at: Machine, body: Record<string, unknown>) => api.installResult({ id: at.id }, body as never);
   const stored = (at: Machine) => db.runner.findUniqueOrThrow({ where: { id: at.id } });
@@ -143,7 +143,7 @@ test('Cursor install relay on PostgreSQL', { timeout: 300_000 }, async (t) => {
     const cursor = await cursorOf(at);
     assert.deepEqual([cursor?.installed, cursor?.version, cursor?.installationError], [true, PINNED, undefined]);
     assert.ok((await stored(at)).capabilities.includes('provider:cursor'));
-    const listed = (await runners.list({ userId: owner } as AuthUser) as Array<{ id: string; engines?: Array<{ engine: string; version?: string }> | null }>)
+    const listed = (await runners.list({ ownerId: owner, actorId: owner } as AuthUser) as Array<{ id: string; engines?: Array<{ engine: string; version?: string }> | null }>)
       .find((runner) => runner.id === at.id);
     assert.equal(listed?.engines?.find((engine) => engine.engine === 'cursor')?.version, PINNED);
   });

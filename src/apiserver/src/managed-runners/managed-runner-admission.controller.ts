@@ -50,6 +50,7 @@ import { isWindowsSandboxPath } from './windows-sandbox-path';
 const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WINDOWS_EXEC_REFUSED', message: 'The sandbox does not authorize this command.' };
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -282,6 +283,7 @@ export async function reviewMountPeerPolicyAdmission(
 @MachineProtocol()
 @UseGuards(ManagedRunnerAdmissionGuard)
 @Controller('managed-runner/admission')
+@ReadsNeither()
 export class ManagedRunnerAdmissionController {
   constructor(
     private readonly prisma: PrismaService,

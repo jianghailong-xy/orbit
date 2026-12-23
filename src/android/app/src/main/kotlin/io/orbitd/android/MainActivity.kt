@@ -101,6 +101,10 @@ import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
 import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
+import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.PageAccountChip
+import io.orbitd.android.teams.TeamAccountsHost
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
@@ -125,7 +129,7 @@ import kotlinx.serialization.encodeToString
 
 class MainActivity : ComponentActivity() {
     private lateinit var auth: AuthViewModel
-    private var incoming by mutableStateOf<Pair<Long, String>?>(null)
+    private var incoming by mutableStateOf<IncomingLink?>(null)
     /** What ShareActivity handed over, until the shell has put it in its composer. */
     private var share by mutableStateOf<ShareHandoff?>(null)
     private var linkSequence = 0L
@@ -139,8 +143,10 @@ class MainActivity : ComponentActivity() {
             AccountAppearance(application as OrbitApplication) {
                 UpdatePromptHost((application as OrbitApplication).updates) {
                     PushNoticeHost((application as OrbitApplication).push) {
-                        OrbitShell(auth, application as OrbitApplication, incoming, share, { share = null }) { address ->
-                            auth.continueWithGoogle(address) { url -> openInSignInBrowser(this@MainActivity, url) }
+                        TeamAccountsHost(application as OrbitApplication) {
+                            OrbitShell(auth, application as OrbitApplication, incoming, share, { share = null }) { address ->
+                                auth.continueWithGoogle(address) { url -> openInSignInBrowser(this@MainActivity, url) }
+                            }
                         }
                     }
                 }
@@ -163,20 +169,25 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let {
             // A notification's tap carries the notification's tag as the intent's identifier (PushNotifications.show).
             LastPageMarks.delivered(it, intent.identifier != null)
-            incoming = ++linkSequence to it
+            incoming = IncomingLink(++linkSequence, it, intent.getStringExtra(EXTRA_ACCOUNT))
         }
     }
 }
 
+/** A link as it reached the app; [account] is the account a notification's tap is of. */
+private data class IncomingLink(val sequence: Long, val link: String, val account: String?)
+internal const val EXTRA_ACCOUNT = "io.orbitd.android.ACCOUNT"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pair<Long, String>?, share: ShareHandoff?, shareTaken: () -> Unit,
+private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: IncomingLink?, share: ShareHandoff?, shareTaken: () -> Unit,
     continueWithGoogle: (String) -> Unit) {
     val authState by auth.state.collectAsState()
     val authMessage by auth.message.collectAsState()
     val googleBusy by auth.googleBusy.collectAsState()
     val signedIn = authState as? AuthState.SignedIn
-    val accountKey = signedIn?.handle?.account?.let { "${it.server}|${it.userId}" }
+    val accountKey = signedIn?.handle?.account?.let { "${it.server}|${it.userId}${it.accountId?.let { id -> "|$id" }.orEmpty()}" }
+    val accounts = LocalAccounts.current
     val saver = remember { Saver<OrbitNavigation, String>(save = { Wire.json.encodeToString(it) }, restore = { Wire.json.decodeFromString<OrbitNavigation>(it) }) }
     var navigation by rememberSaveable(stateSaver = saver) { mutableStateOf(OrbitNavigation()) }
     var showBuild by rememberSaveable { mutableStateOf(false) }
@@ -186,28 +197,51 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(authState) {
         if (authState != AuthState.Restoring) {
+            // Another account opens on its own page, not under the drawer it was picked in.
+            val changed = navigation.account != accountKey
             navigation = navigation.bindAccount(accountKey)
-            if (signedIn == null) drawer.close()
+            if (signedIn == null || changed) drawer.close()
         }
     }
     // An owner request's link (its push's action) names the request only: it waits here, through a sign-in, for the read that says
     // which conversation asked, and that conversation opens on its card (iOS 0efaa61e4).
-    var ownerRequestLink by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    var ownerRequestLink by remember { mutableStateOf<String?>(null) }
     // A page link of the site (an App Link, AndroidManifest.xml) is read against the server signed in to, so one that arrives
     // signed out waits for the sign-in.
     var webLink by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(incoming) {
-        incoming?.second?.let { raw ->
-            if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = incoming; return@LaunchedEffect }
-            if (OrbitLinks.isWebLink(raw)) { webLink = raw; return@LaunchedEffect }
-            OrbitLinks.parse(raw, signedIn?.handle?.account?.server, Origin.EXTERNAL)?.let { route ->
-                if (navigation.current != route) LastPageMarks.arrived(route, raw)
-                // The upload notification's Show lands on Drive, its uploads sheet open, whatever was showing.
-                navigation = if (route.isDrive && navigation.account != null) navigation.land(DRIVE_SECTION, route) else navigation.receive(route)
-            }
+    // A link of an account, a notification's or a team's page (`/a/<slug>/…`), waits for the sign-in too, then opens in that account.
+    var accountLink by remember { mutableStateOf<IncomingLink?>(null) }
+    fun receive(raw: String) {
+        if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = raw; return }
+        if (OrbitLinks.isWebLink(raw)) { webLink = raw; return }
+        OrbitLinks.parse(raw, signedIn?.handle?.account?.server, Origin.EXTERNAL)?.let { route ->
+            if (navigation.current != route) LastPageMarks.arrived(route, raw)
+            // The upload notification's Show lands on Drive, its uploads sheet open, whatever was showing.
+            navigation = if (route.isDrive && navigation.account != null) navigation.land(DRIVE_SECTION, route) else navigation.receive(route)
         }
     }
+    LaunchedEffect(incoming) {
+        val arrived = incoming ?: return@LaunchedEffect
+        TeamAccounts.inviteToken(arrived.link)?.let { app.accounts.invite = it; return@LaunchedEffect }
+        if (arrived.account != null || TeamAccounts.page(arrived.link) != null) accountLink = arrived else receive(arrived.link)
+    }
     val context = LocalContext.current
+    LaunchedEffect(accountLink, signedIn?.handle) {
+        val arrived = accountLink ?: return@LaunchedEffect
+        val handle = signedIn?.handle ?: return@LaunchedEffect
+        accountLink = null
+        val (slug, page) = TeamAccounts.page(arrived.link) ?: return@LaunchedEffect app.accounts.openIn(arrived.account!!, arrived.link)
+        if (OrbitLinks.onServer(arrived.link, handle.account.server)) app.accounts.openIn(page) { it.isTeam && it.slug == slug }
+        else runCatching { openInBrowser(context, arrived.link) }
+    }
+    val arrival by app.accounts.arrival.collectAsState()
+    LaunchedEffect(arrival, navigation.account, signedIn?.handle) {
+        val at = arrival ?: return@LaunchedEffect
+        if (signedIn?.handle !== at.handle || navigation.account != accountKey) return@LaunchedEffect
+        app.accounts.arrived(at)
+        at.route?.let { navigation = navigation.receive(it) }
+        at.link?.let(::receive)
+    }
     LaunchedEffect(webLink, signedIn?.handle) {
         val raw = webLink ?: return@LaunchedEffect
         val handle = signedIn?.handle ?: return@LaunchedEffect
@@ -225,11 +259,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
     LaunchedEffect(ownerRequestLink, signedIn?.handle) {
         val link = ownerRequestLink ?: return@LaunchedEffect
         val handle = signedIn?.handle ?: return@LaunchedEffect
-        val id = OrbitLinks.ownerRequest(link.second) ?: return@LaunchedEffect
+        val id = OrbitLinks.ownerRequest(link) ?: return@LaunchedEffect
         val route = OwnerRequestLinks.open(id) { OwnerRequestsApi(app.session, handle).get(it) }
         if (route == null) OrbitToasts.show(OwnerRequestLinks.unreadable, tone = ToastTone.ERROR)
         else {
-            if (navigation.current != route) LastPageMarks.arrived(route, link.second)
+            if (navigation.current != route) LastPageMarks.arrived(route, link)
             navigation = navigation.receive(route)
         }
         ownerRequestLink = null
@@ -374,7 +408,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         val firstOnline = MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = managedStatus)
         // The drawer's Workspaces + (docs/mocks/new-workspace-form/02-apple-entry, owner A): every machine, with what it holds. None until
         // the workspace list has answered, when every machine would read as bare.
-        val newWorkspaceMachines = if (data.ready) MachineSetup.newWorkspaceMachines(data.effectiveRunnerRows, data.effectiveWorkspaceRows,
+        val newWorkspaceMachines = if (data.ready && accounts.manages) MachineSetup.newWorkspaceMachines(data.effectiveRunnerRows, data.effectiveWorkspaceRows,
             managedStatus = managedStatus) else emptyList()
         fun openNewSession(origin: Origin = Origin.LIST) {
             val workspace = route.workspaceId ?: workspaces.firstOrNull()?.id
@@ -459,7 +493,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 DrawerPanel(
-                    header = { DrawerHeader { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
+                    header = { DrawerHeader(accounts.current) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
                     actions = {
                         DrawerActionBar(onNewSession = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) },
                             onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) })
@@ -629,6 +663,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                             }
                                         },
                                         actions = {
+                                            when (pageRoute.destination) {
+                                                Destination.WORKSPACE, Destination.FOLDER -> PageAccountChip(Modifier.padding(horizontal = 6.dp), markOnly = true)
+                                                Destination.TASKS, Destination.PROJECTS, Destination.SCHEDULED, Destination.DRAFT -> PageAccountChip(Modifier.padding(horizontal = 6.dp))
+                                                else -> Unit
+                                            }
                                             PageBar.Actions(pageRoute, this)
                                             // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
                                             // pushed pages keep Back and their own bar actions without a trailing drawer button.
@@ -783,7 +822,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }, modifier = Modifier.align(Alignment.TopCenter)
                         .windowInsetsPadding(if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        .padding(top = toastTopPad).widthIn(max = 560.dp),
+                        // Keyed: another account's first look takes stock of its own list, not of the last one's.
+                        needsYou = { key(signedIn.handle) { NeedsYouToasts(app, signedIn.handle, ::open) } })
             }
         }
     }
@@ -835,8 +876,11 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
     // A new account with no machine at all, on a server that starts none for it, meets the welcome card (docs/mocks/new-user-onboarding,
     // P3): how to connect a computer. Once one comes online the launch's landing takes its setup page.
     val noMachine = data.ready && data.workspaces.isEmpty() && data.effectiveRunnerRows.isEmpty()
-    val managedOffered = rememberManagedOffered(management, noMachine)
-    val welcome = rememberNewAccount(management, noMachine && managedOffered == false) && noMachine && managedOffered == false
+    // A member of a team without a machine is not told to connect one: that is an owner's or admin's to do.
+    val noMachineTeam = LocalAccounts.current.takeIf { noMachine && !it.manages }?.team
+    val asks = noMachine && noMachineTeam == null
+    val managedOffered = rememberManagedOffered(management, asks)
+    val welcome = rememberNewAccount(management, asks && managedOffered == false) && asks && managedOffered == false
     val welcomeName = rememberAccountName(management, welcome)
     var troubled by remember { mutableStateOf(false) }
     if (troubled) AddRunnerDialog(management, onDismiss = { troubled = false }) { troubled = false; retry() }
@@ -849,6 +893,13 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
     }
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         when {
+            data.ready && data.workspaces.isEmpty() && noMachineTeam != null -> {
+                ReportDirectoryDrawn(data, rememberLazyListState()) { false }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(TeamAccounts.noMachine(noMachineTeam.name), style = MaterialTheme.typography.titleMedium)
+                    Text(TeamAccounts.NO_MACHINE_HELP, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             data.ready && data.workspaces.isEmpty() -> {
                 // A launch that lands here has drawn all it is going to.
                 ReportDirectoryDrawn(data, rememberLazyListState()) { false }

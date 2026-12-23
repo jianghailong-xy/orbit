@@ -10,6 +10,7 @@
  */
 
 import { CONDITION_KEEPS_AWAKE_LINE, type ConditionCompareOp, type ConditionState } from './condition';
+import type { Decider } from './dto';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Closed sets (schema.prisma, schedule-envelope.ts, schedule-attention.ts, schedule-runs.service.ts)
@@ -1048,6 +1049,10 @@ interface ScheduleCardBase {
   resultRevision: number | null;
   /** The owner-channel doors; null once decided. */
   decision: ScheduleCardDecision | null;
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
 }
 
 /** The create card (§8.1). */

@@ -93,6 +93,7 @@ import { pullRequestFixTurnId } from '../sessions/pull-request-fix-turn';
 import { GITHUB_API, GITHUB_WEB, GithubClient } from './github-api.client';
 import { GithubAppConfigService } from './github-app-config.service';
 import { GithubConnectionService } from './github-connection.service';
+import { landingPerson } from './landing-person';
 import { FIRST_REFUSAL_ALERT, PushAsMeService, SECOND_REQUEST_ALERT } from './push-as-me.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
@@ -357,11 +358,12 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
   /**
    * A DONE task's landing, queued as design §3's table has it. On a `MAIN` line the task's branch is a candidate: its
    * check comes back clean on main and the owner confirms it, which queues the LAND_PROMOTION into main — the push a
-   * protected main refuses. On a `PROJECT_BRANCH` line, a LAND_TASK onto the project's own branch.
+   * protected main refuses. On a `PROJECT_BRANCH` line, a LAND_TASK onto the project's own branch. In a team, `person`
+   * is the member who answers for the project.
    */
-  async function queuedLanding(ownerId: string, workspace: { runnerId: string; workspaceId: string; fullName: string }, label: string, line: 'MAIN' | 'PROJECT_BRANCH' = 'MAIN') {
+  async function queuedLanding(ownerId: string, workspace: { runnerId: string; workspaceId: string; fullName: string }, label: string, line: 'MAIN' | 'PROJECT_BRANCH' = 'MAIN', person = ownerId) {
     const projectId = randomUUID();
-    await prisma.project.create({ data: { id: projectId, ownerId, title: `The project ${label} lands into` } });
+    await prisma.project.create({ data: { id: projectId, ownerId, title: `The project ${label} lands into`, requestedById: person, responsibleId: person } });
     await prisma.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     await prisma.projectCodebase.create({
       data: {
@@ -372,7 +374,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
     });
     const task = await tasks.create(ownerId, {
       title: label, projectId, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
-    } as never);
+    } as never, { type: 'USER', id: person });
     const done = await sql.query(
       `UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid AND "status" IN ('OPEN', 'IN_PROGRESS')`, [task.id]);
     assert.equal(done.rowCount, 1);
@@ -380,7 +382,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
     const branch = `orbit/work-${randomUUID().slice(0, 8)}`;
     await prisma.session.create({
       data: {
-        id: randomUUID(), ownerId, creatorId: ownerId, taskId: task.id, workspaceId: workspace.workspaceId,
+        id: randomUUID(), ownerId, creatorId: person, taskId: task.id, workspaceId: workspace.workspaceId,
         assignedRunnerId: workspace.runnerId, title: `ran ${label}`, prompt: 'do the work', branch,
         isolationStatus: 'worktree', turnState: null, baseSha: SHA(`base-${label}`), startsTaskWork: true,
         worktreeBranch: branch, worktreeDirty: false,
@@ -411,7 +413,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
       },
     });
     assert.ok(checked.answer.accepted, `the check was refused: ${JSON.stringify(checked.answer)}`);
-    await promotions.confirm({ userId: ownerId }, projectId, queued.promotionId, WORK_TIP);
+    await promotions.confirm({ userId: ownerId, actorId: person }, projectId, queued.promotionId, WORK_TIP);
     const landPromotion = await prisma.projectIntegrationJob.findFirstOrThrow({
       where: { promotionId: queued.promotionId, kind: 'LAND_PROMOTION' }, select: { id: true, landingId: true },
     });
@@ -915,8 +917,8 @@ function beatV2(h: Awaited<ReturnType<typeof harness>>, runnerId: string, pushAs
 function pushAsMeDoor(h: Awaited<ReturnType<typeof harness>>, fullName: string) {
   const config = new GithubAppConfigService(h.prisma as never, h.client);
   const connections = new GithubConnectionService(h.prisma as never, config, h.client);
-  const alerts: Array<{ ownerId: string; title: string; message: string }> = [];
-  const push = { notifyOwner: async (ownerId: string, input: { title: string; message: string }) => { alerts.push({ ownerId, ...input }); return { delivered: true, devices: 1 }; } };
+  const alerts: Array<{ ownerId: string; personId: string; title: string; message: string }> = [];
+  const push = { notifyOwner: async (ownerId: string, input: { title: string; message: string }, personId: string) => { alerts.push({ ownerId, personId, ...input }); return { delivered: true, devices: 1 }; } };
   // The owner's sight of the repository is GitHub's answer to the owner's token; the fake answers it by name.
   const workspaces = { repositoryFullName: async () => fullName };
   return { service: new PushAsMeService(h.prisma as never, workspaces as never, connections, push as never), alerts };
@@ -1214,11 +1216,11 @@ test('(14) the landing setting: GitHub workspaces only, Push as me needs a live 
   ]) {
     // The refusal is thrown before the service is reached, so the call itself throws rather than returning a promise.
     assert.equal(await code(Promise.resolve().then(() =>
-      controller.update({ userId: ownerId, email: 'x', credential } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))),
+      controller.update({ ownerId, actorId: ownerId, email: 'x', credential } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))),
     'LANDING_MODE_OWNER_ONLY');
   }
   assert.equal(await code(Promise.resolve().then(() =>
-    controller.update({ userId: ownerId, email: 'x', credential: { kind: 'LOGIN' } } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))), 'OK');
+    controller.update({ ownerId, actorId: ownerId, email: 'x', credential: { kind: 'LOGIN' } } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))), 'OK');
   assert.equal((await h.prisma.workspace.findUniqueOrThrow({ where: { id: ws.workspaceId } })).landingMode, 'PULL_REQUEST');
   assert.throws(() => sanitizeWorkspaceWrite({ landingMode: 'PUSH_AS_ME' }), (error: { getResponse?: () => { code?: string } }) =>
     error.getResponse?.()?.code === 'HUMAN_ONLY_WORKSPACE_FIELD');
@@ -2080,4 +2082,167 @@ test('(16) every state the web board draws is read, with the pull request block 
     manifest.grants = Object.fromEntries([...h.github.granted.entries()].map(([id, permissions]) => [String(id), permissions]));
     writeJson(out, JSON.stringify(manifest, null, 2));
   }
+});
+
+/** A member's answer that lets the team push with their GitHub connection. */
+const ALLOWED = { pushAsMeAnswer: 'ALLOWED', pushAsMeAnsweredAt: new Date() } as const;
+
+// docs/team-design.md §8.2: in a team the App's installation is the team's, and a member's own GitHub connection is used
+// only to attribute their landings.
+test("a team's landing is pushed with the connection of the member it answers to, and of nobody else", { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const teamId = randomUUID();
+  await h.prisma.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Harbor', slug: `harbor-${teamId.slice(0, 8)}` } });
+  const [olive, mina] = [await h.newOwner('team-olive'), await h.newOwner('team-mina')];
+  await h.prisma.accountMember.create({ data: { accountId: teamId, userId: olive, role: 'OWNER', ...ALLOWED } });
+  await h.prisma.accountMember.create({ data: { accountId: teamId, userId: mina, role: 'MEMBER', ...ALLOWED } });
+  await connectGithub(h, mina);
+  const ws = await h.newWorkspace(teamId, 'team-push-as-me', { github: true });
+  h.github.granted.set(ws.installationId, GRANTED);
+  await h.prisma.workspace.update({ where: { id: ws.workspaceId }, data: { landingMode: 'PUSH_AS_ME' } });
+  const leaseOwner = randomUUID();
+  const mergeOf = async (person: string) => {
+    const [sessionId, operationId] = [randomUUID(), randomUUID()];
+    await h.prisma.session.create({ data: {
+      id: sessionId, ownerId: teamId, creatorId: person, requestedById: person, responsibleId: person, workspaceId: ws.workspaceId, assignedRunnerId: ws.runnerId,
+      title: 'Merge', prompt: 'merge', branch: `orbit/team-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree', turnState: null,
+      finishedAt: new Date(Date.now() - 60_000), mergeStatus: 'pending', mergeOperationId: operationId, mergeOperationOwner: leaseOwner, mergeTarget: 'main',
+    } });
+    return { sessionId, operationId, leaseOwner, branch: 'orbit/team', workDir: '/srv/team-push-as-me', targetBranch: 'main' };
+  };
+  const via = async (merge: Awaited<ReturnType<typeof mergeOf>>) => (await h.door.withMergeLanding([merge], true, true))[0]?.landVia;
+  const { service, alerts } = pushAsMeDoor(h, ws.fullName);
+  const ask = (merge: Awaited<ReturnType<typeof mergeOf>>) => service.ownerCredential({ id: ws.runnerId, ownerId: teamId }, {
+    workspaceId: ws.workspaceId, host: 'github.com', path: ws.fullName, sessionId: merge.sessionId, mergeOperationId: merge.operationId, leaseOwner,
+  });
+
+  const [olives, minas, later] = [await mergeOf(olive), await mergeOf(mina), await mergeOf(mina)];
+  assert.deepEqual([await via(olives), await via(minas)], ['PULL_REQUEST', 'PUSH_AS_ME'], "Olive is not connected, and Mina's connection is not Olive's to land with");
+  assert.match(await refusedWith(ask(olives)), /^PUSH_AS_ME_REFUSED: Your GitHub account is not connected/);
+  assert.equal((await ask(minas)).password, OWNER_TOKEN);
+  assert.match(await refusedWith(ask(minas)), /^PUSH_AS_ME_ALREADY_ANSWERED/);
+  assert.deepEqual(alerts.map(({ ownerId, personId }) => [ownerId, personId]), [[teamId, mina]], 'told to the member, as the team');
+
+  // A project's landing is the one's who answers for the project, whoever asked for it.
+  const { id: projectId } = await h.prisma.project.create({ data: { ownerId: teamId, title: 'Docs', requestedById: olive, responsibleId: mina } });
+  assert.equal(await landingPerson(h.prisma, teamId, { projectId }), mina);
+
+  // Nobody's connection is used for a team they have left.
+  await h.prisma.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data: { removedAt: new Date() } });
+  assert.equal(await via(later), 'PULL_REQUEST');
+  assert.match(await refusedWith(ask(later)), /^PUSH_AS_ME_REFUSED/);
+  assert.equal(await landingPerson(h.prisma, teamId, { projectId }), teamId);
+});
+
+// The owner's decision of 2026-12-22: "Ask each member once per team". The routes that take the answer are
+// accounts/team-accounts.pg.spec.ts's.
+test("a team lands as a member only while that member allows that team to, by a session's Merge and by a project's landing", { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const mina = await h.newOwner('asked-mina');
+  await connectGithub(h, mina);
+  const newTeam = async (label: string) => {
+    const teamId = randomUUID();
+    await h.prisma.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: label, slug: `${label}-${teamId.slice(0, 8)}` } });
+    await h.prisma.accountMember.create({ data: { accountId: teamId, userId: mina, role: 'MEMBER' } });
+    const ws = await h.newWorkspace(teamId, label, { github: true });
+    h.github.granted.set(ws.installationId, GRANTED);
+    await h.prisma.workspace.update({ where: { id: ws.workspaceId }, data: { landingMode: 'PUSH_AS_ME' } });
+    const door = pushAsMeDoor(h, ws.fullName);
+    // Every token the door reads is read here.
+    const { connections } = door.service as unknown as { connections: GithubConnectionService };
+    const read = connections.ownerPushToken.bind(connections);
+    let tokensRead = 0;
+    connections.ownerPushToken = (personId) => { tokensRead += 1; return read(personId); };
+    return { teamId, ws, ...door, tokensRead: () => tokensRead };
+  };
+  type Team = Awaited<ReturnType<typeof newTeam>>;
+  const answer = (team: Team, given: 'ALLOWED' | 'REFUSED') => h.prisma.accountMember.update({
+    where: { accountId_userId: { accountId: team.teamId, userId: mina } }, data: { pushAsMeAnswer: given, pushAsMeAnsweredAt: new Date() },
+  });
+
+  /** A Merge of Mina's session, handed out, and its request for the token. */
+  const merge = async (team: Team) => {
+    const [sessionId, operationId, leaseOwner] = [randomUUID(), randomUUID(), randomUUID()];
+    await h.prisma.session.create({ data: {
+      id: sessionId, ownerId: team.teamId, creatorId: mina, requestedById: mina, responsibleId: mina, workspaceId: team.ws.workspaceId,
+      assignedRunnerId: team.ws.runnerId, title: 'Merge', prompt: 'merge', branch: `orbit/asked-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree',
+      turnState: null, finishedAt: new Date(Date.now() - 60_000), mergeStatus: 'pending', mergeOperationId: operationId, mergeOperationOwner: leaseOwner, mergeTarget: 'main',
+    } });
+    const [command] = await h.door.withMergeLanding(
+      [{ sessionId, operationId, leaseOwner, branch: 'orbit/asked', workDir: '/srv/asked', targetBranch: 'main' }], true, true);
+    return {
+      landVia: command?.landVia,
+      ask: () => team.service.ownerCredential({ id: team.ws.runnerId, ownerId: team.teamId }, {
+        workspaceId: team.ws.workspaceId, host: 'github.com', path: team.ws.fullName, sessionId, mergeOperationId: operationId, leaseOwner,
+      }),
+      taken: async () => (await h.prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).mergeOwnerTokenFor !== null,
+      reportBack: () => team.service.afterMergeResult(sessionId, {
+        operationId, leaseOwner, status: 'merged', targetBranch: 'main', landVia: 'PUSH_AS_ME', pushedAs: 'OWNER',
+      } as never),
+    };
+  };
+  /** The landing of a project Mina answers for, handed out and at its push, and its request for the token. */
+  const land = async (team: Team, label: string) => {
+    const { jobId } = await h.queuedLanding(team.teamId, team.ws, label, 'MAIN', mina);
+    const [command] = await beatV2(h, team.ws.runnerId, true);
+    assert.equal(command?.jobId, jobId);
+    await receiveIntegrationJobProgress(h.prisma as never, team.ws.runnerId, jobId, {
+      claimGeneration: command.claimGeneration, leaseOwner: command.leaseOwner, phase: 'PUSH',
+      testedSha: SHA(`tested-${label}`), testedTreeSha: SHA(`tested-tree-${label}`), sourceSha: WORK_TIP, targetShaBefore: UPSTREAM_TIP,
+    }, team.teamId);
+    return {
+      landVia: command.landVia,
+      ask: () => team.service.ownerCredential({ id: team.ws.runnerId, ownerId: team.teamId }, {
+        workspaceId: team.ws.workspaceId, host: 'github.com', path: team.ws.fullName,
+        jobId, claimGeneration: command.claimGeneration, leaseOwner: command.leaseOwner,
+      }),
+      taken: async () => (await h.job(jobId)).ownerTokenGeneration !== null,
+      reportBack: () => team.service.afterJobResult(jobId),
+      end: () => h.prisma.projectIntegrationJob.update({ where: { id: jobId }, data: { state: 'CANCELLED', finishedAt: new Date() } }),
+    };
+  };
+  const both = async (team: Team, label: string) => {
+    const landing = await land(team, label);
+    await landing.end();
+    return [(await merge(team)).landVia, landing.landVia];
+  };
+  const [harbor, quay] = [await newTeam('harbor'), await newTeam('quay')];
+
+  assert.deepEqual(await both(harbor, 'unanswered'), ['PULL_REQUEST', 'PULL_REQUEST'], 'nobody has asked her');
+  await answer(harbor, 'REFUSED');
+  assert.deepEqual(await both(harbor, 'refused'), ['PULL_REQUEST', 'PULL_REQUEST'], 'she refused');
+  assert.equal(harbor.tokensRead(), 0, 'and no token was read for either');
+
+  await answer(harbor, 'ALLOWED');
+  const [allowedMerge, allowedLanding] = [await merge(harbor), await land(harbor, 'allowed')];
+  for (const allowed of [allowedMerge, allowedLanding]) {
+    assert.equal(allowed.landVia, 'PUSH_AS_ME');
+    assert.equal((await allowed.ask()).password, OWNER_TOKEN, "it is Mina's token");
+  }
+  assert.equal(harbor.tokensRead(), 2);
+  assert.deepEqual(await both(quay, 'another team'), ['PULL_REQUEST', 'PULL_REQUEST'], 'allowing one team allows no other');
+  assert.equal(quay.tokensRead(), 0);
+
+  // Withdrawn with a landing of each kind handed out and not yet pushed: neither gets a token, or spends its one answer.
+  await allowedLanding.end();
+  const [heldMerge, heldLanding] = [await merge(harbor), await land(harbor, 'withdrawn')];
+  assert.deepEqual([heldMerge.landVia, heldLanding.landVia], ['PUSH_AS_ME', 'PUSH_AS_ME']);
+  await answer(harbor, 'REFUSED');
+  for (const held of [heldMerge, heldLanding]) {
+    assert.match(await refusedWith(held.ask()), /^PUSH_AS_ME_REFUSED: The member this landing answers to has not allowed/);
+    assert.equal(await held.taken(), false);
+  }
+  assert.equal(harbor.tokensRead(), 2, 'no token was read');
+
+  // The tokens handed out before it was withdrawn are still retired.
+  h.github.tokenCalls.splice(0);
+  assert.deepEqual(await allowedLanding.reportBack(), { refreshed: true, revoked: 1, failure: null });
+  assert.equal((await allowedMerge.reportBack())?.failure, null);
+  assert.ok(h.github.tokenCalls.some((call) => call.kind === 'REVOKE' && call.accessToken === OWNER_TOKEN));
+
+  // Raised to an answer again, then made a VIEWER: a VIEWER's connection is never used.
+  await answer(harbor, 'ALLOWED');
+  await heldLanding.end();
+  await h.prisma.accountMember.update({ where: { accountId_userId: { accountId: harbor.teamId, userId: mina } }, data: { role: 'VIEWER' } });
+  assert.deepEqual(await both(harbor, 'viewer'), ['PULL_REQUEST', 'PULL_REQUEST']);
 });

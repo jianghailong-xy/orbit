@@ -5,6 +5,7 @@ import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.protocol.Wire
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -102,7 +103,9 @@ class PushRegistration(
         }
         if (blockedHandle === handle) return
         if (activeHandle !== handle) {
-            val restored = binding?.takeIf { canRestoreBinding && matches(it, handle) && it.token == storage.token() }
+            // The device is the person's, whichever account it shows: a change of account keeps its binding and its notifications.
+            val switched = activeHandle?.account?.let { it != handle.account && it.server == handle.account.server && it.userId == handle.account.userId } == true
+            val restored = binding?.takeIf { (canRestoreBinding || switched) && matches(it, handle) && it.token == storage.token() }
             canRestoreBinding = false
             activeHandle = handle
             if (restored == null) invalidate() else binding = restored
@@ -150,6 +153,7 @@ class PushRegistration(
 
     private fun request(operation: String, body: String) = ApiRequest(
         listOf("push", operation), HttpMethod.POST, body = body.encodeToByteArray(), maxResponseBytes = 16_384,
+        account = RequestAccount.Person,
     )
 
     private suspend fun safely(block: suspend () -> Unit) = withContext(dispatcher) {

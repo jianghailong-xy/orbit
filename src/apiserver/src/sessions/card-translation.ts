@@ -1,4 +1,4 @@
-import type { EvidenceTranslation, OwnerCardTranslation } from '@orbit/shared';
+import type { EvidenceTranslation, OwnerCardTranslation, TranslationLanguage } from '@orbit/shared';
 import { cardTranslationSettled } from './card-translation-wait';
 import { mapBounded, queueTranslation } from './reply-translation';
 import { translate } from './translation';
@@ -132,9 +132,21 @@ export async function translateCardFields(
   return { ...out, lang: langs.owner } as CardTranslation;
 }
 
-/** Whether a stored `translation` is one in the owner's current language — a failed one counts: it was tried. */
+/** What a card holds: the last translation written, and in a team those into its other readers' languages (`others`). */
+export function keptTranslations(stored: unknown): CardTranslation[] {
+  if (!stored) return [];
+  const { others = [], ...last } = stored as CardTranslation & { others?: CardTranslation[] };
+  return [last as CardTranslation, ...others];
+}
+
+/** A stored `translation` as a reader of this language is given it; undefined when there is none in it. */
+export function translationInto(stored: unknown, lang: TranslationLanguage | undefined): CardTranslation | undefined {
+  return keptTranslations(stored).find((translation) => translation.lang === lang);
+}
+
+/** Whether a stored `translation` is one in the reader's current language — a failed one counts: it was tried. */
 export function translatedInto(stored: unknown, langs: TranslationLanguages): boolean {
-  return (stored as { lang?: unknown } | null | undefined)?.lang === langs.owner;
+  return translationInto(stored, langs.owner) !== undefined;
 }
 
 /** One card, as the table that holds it reads and writes it. */
@@ -143,6 +155,8 @@ export interface OwnerCardStore {
   key: string;
   /** The card while it is still open: its source and the fields to translate. Null once it has ended. */
   read(): Promise<{ source: unknown; fields: CardFields; translation: unknown } | null>;
+  /** A team's card: one translation for each language its readers use, so two of them do not replace each other's. */
+  keepsEachLanguage?: boolean;
   /** Store `translation` on the card if it is still open; true when it was written. */
   write(translation: CardTranslation): Promise<boolean>;
   /** After a write: tell the owner's clients to read the card again. */
@@ -159,14 +173,19 @@ export async function translateOwnerCardNow(
 ): Promise<CardTranslation | null> {
   const card = await store.read();
   if (!card || !cardFieldsHaveText(card.source, card.fields)) return null;
-  if (translatedInto(card.translation, langs)) return card.translation as CardTranslation;
+  if (translatedInto(card.translation, langs)) return translationInto(card.translation, langs.owner)!;
   let translation: CardTranslation;
   try {
     translation = await translateCardFields(card.source, card.fields, langs);
   } catch {
     translation = { lang: langs.owner, failed: true };
   }
-  if (!(await store.write(translation))) return null;
+  // Read again: another language may have been stored while this one was made.
+  const others = store.keepsEachLanguage
+    ? keptTranslations((await store.read())?.translation).filter(({ lang }) => lang !== langs.owner)
+    : [];
+  const kept = others.length > 0 ? { ...translation, others } : translation;
+  if (!(await store.write(kept))) return null;
   store.published();
   return translation;
 }
@@ -190,6 +209,6 @@ export function queueOwnerCardTranslation(store: OwnerCardStore, langs: Translat
       // A push or Feishu card waiting for this translation (decision 3A) reads the card again now.
       cardTranslationSettled(store.key, langs.owner);
     }
-  });
+  }, store.keepsEachLanguage ? store.key : undefined);
   return true;
 }

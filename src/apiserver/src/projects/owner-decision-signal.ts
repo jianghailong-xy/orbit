@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import { seenAmong } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { OWNER_HELD_CANDIDATE_WHERE } from './landing-owner-review';
 import type {
   SessionOwnerItem,
@@ -173,6 +175,8 @@ export interface OwnerDecisionSignal {
   requests?: Array<SessionOwnerRequest<Date>>;
   /** The waiting move groups, oldest first — only for `MOVE_REQUEST`. */
   moves?: Array<SessionTaskMoveGroup<Date>>;
+  /** The ids of the waiting cards — only for `SCHEDULE_CARD`. */
+  scheduleCards?: string[];
 }
 
 /**
@@ -183,23 +187,27 @@ export interface OwnerDecisionSignal {
  * `sessionIds` narrows it to a page of the session list; omitting it asks about every conversation,
  * which is what the per-workspace tallies need. An empty array is a question with an empty answer,
  * and is answered without touching the database.
+ *
+ * In a team a conversation may be asked about work its reader does not see: a private task filed from
+ * it, or a move out of a private project. The reader is told of neither.
  */
 export async function readOwnerDecisionSignals(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   scope?: { sessionIds?: readonly string[] },
 ): Promise<OwnerDecisionSignal[]> {
+  const { ownerId } = viewerFrom(reader);
   const sessionIds = scope?.sessionIds;
   if (sessionIds && sessionIds.length === 0) return [];
   const confirmations = await readWaitingOwnerConfirmations(tx, ownerId, scope);
   return [
     ...(await readProjectDecisionSignals(tx, ownerId, sessionIds)),
-    ...(await readDispatchedEvidenceSignals(tx, ownerId, sessionIds)),
+    ...(await readDispatchedEvidenceSignals(tx, reader, sessionIds)),
     ...(await readOwnerItemSignals(tx, ownerId, sessionIds)),
     ...(await readRecordAsDoneSignals(tx, ownerId, sessionIds)),
     ...(await readOwnerRequestSignals(tx, ownerId, sessionIds)),
-    ...(await readMoveRequestSignals(tx, ownerId, sessionIds)),
-    ...(await readCrossingRequestSignals(tx, ownerId, sessionIds)),
+    ...(await readMoveRequestSignals(tx, reader, sessionIds)),
+    ...(await readCrossingRequestSignals(tx, reader, sessionIds)),
     ...(await readScheduleCardSignals(tx, ownerId, sessionIds)),
     ...confirmations.map((waiting) => ({
       sessionId: waiting.sessionId,
@@ -331,11 +339,16 @@ async function readProjectDecisionSignals(
  * The project pages leave a row with such a conversation off their list, so this is the only place
  * the owner is sent to. Open conversations only, as everywhere here.
  */
+/** The account's crossings of one kind still waiting for an answer, as `seenAmong` names the row. */
+const pendingCrossingSql = (ownerId: string, kind: 'FILE_TASK' | 'MOVE_TASK'): Prisma.Sql =>
+  Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.kind = ${kind} AND c.state = 'PENDING'`;
+
 async function readCrossingRequestSignals(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
+  const { ownerId } = viewerFrom(reader);
   const open = { completedAt: null, archivedAt: null, deletedAt: null };
   const pending = await tx.projectHandoffApproval.findMany({
     where: {
@@ -344,6 +357,7 @@ async function readCrossingRequestSignals(
       state: 'PENDING',
       toProjectId: { not: null },
       toProject: { coordinatorSession: open },
+      ...await seenAmong(tx, reader, 'project_handoff_approval', pendingCrossingSql(ownerId, 'FILE_TASK')),
     },
     select: {
       toProjectId: true,
@@ -375,10 +389,11 @@ async function readCrossingRequestSignals(
  */
 async function readDispatchedEvidenceSignals(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
-  const counts = await countEvidenceCardsOutsideProjects(tx, ownerId, new Date(), sessionIds);
+  const { ownerId } = viewerFrom(reader);
+  const counts = await countEvidenceCardsOutsideProjects(tx, reader, new Date(), sessionIds);
   const wanted = [...counts.keys()].filter((id) => !sessionIds || sessionIds.includes(id));
   if (wanted.length === 0) return [];
   const open = await tx.session.findMany({
@@ -570,20 +585,25 @@ export async function readOwnerItemSessionIds(
 }
 
 /**
- * The conversations an open owner request, a waiting task move or a waiting schedule card is counted
- * on, for `PushService.needsYouSessions`: like the four owner items, a question only the owner can
- * answer, drawn as a card in that conversation, and the same reads the rows are given.
+ * The open owner requests, waiting task moves and waiting schedule cards of the account, each on the
+ * conversation it is counted on, for `PushService.needsYouSessions`: like the four owner items, a
+ * question only one person can answer, drawn as a card in that conversation, and the same reads the
+ * rows are given. Each says who that is for: `cards` by their ids, a move by the project it moves into.
  */
-export async function readOwnerRequestSessionIds(
+export async function readOwnerRequestWaits(
   tx: Prisma.TransactionClient,
   ownerId: string,
-): Promise<string[]> {
-  const signals = [
-    ...(await readOwnerRequestSignals(tx, ownerId, undefined)),
-    ...(await readMoveRequestSignals(tx, ownerId, undefined)),
-    ...(await readScheduleCardSignals(tx, ownerId, undefined)),
+): Promise<Array<{ sessionId: string; cards?: string[]; projectId?: string }>> {
+  const [requests, moves, scheduleCards] = [
+    await readOwnerRequestSignals(tx, ownerId, undefined),
+    await readMoveRequestSignals(tx, ownerId, undefined),
+    await readScheduleCardSignals(tx, ownerId, undefined),
   ];
-  return [...new Set(signals.map((signal) => signal.sessionId))];
+  return [
+    ...requests.map((signal) => ({ sessionId: signal.sessionId, cards: signal.requests!.map((request) => request.ownerRequestId) })),
+    ...moves.flatMap((signal) => signal.moves!.map((move) => ({ sessionId: signal.sessionId, projectId: move.toProjectId ?? move.fromProjectId }))),
+    ...scheduleCards.map((signal) => ({ sessionId: signal.sessionId, cards: signal.scheduleCards })),
+  ];
 }
 
 /** The asking sessions among `candidates` in the Open scope: a badge points somewhere, and here
@@ -673,20 +693,21 @@ async function readScheduleCardSignals(
       askedBy: { not: 'RUN' },
       askedBySessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
     },
-    select: { askedBySessionId: true },
+    select: { id: true, askedBySessionId: true },
   });
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId!), sessionIds);
-  const bySession = new Map<string, number>();
+  const bySession = new Map<string, string[]>();
   for (const row of rows) {
     if (!open.has(row.askedBySessionId!)) continue;
-    bySession.set(row.askedBySessionId!, (bySession.get(row.askedBySessionId!) ?? 0) + 1);
+    bySession.set(row.askedBySessionId!, [...bySession.get(row.askedBySessionId!) ?? [], row.id]);
   }
-  return [...bySession].map(([sessionId, count]) => ({
+  return [...bySession].map(([sessionId, scheduleCards]) => ({
     sessionId,
     projectId: null,
-    count,
+    count: scheduleCards.length,
     kind: 'SCHEDULE_CARD' as const,
+    scheduleCards,
   }));
 }
 
@@ -697,14 +718,18 @@ async function readScheduleCardSignals(
  */
 async function readMoveRequestSignals(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
+  const { ownerId } = viewerFrom(reader);
   // Every pending move of the owner — a handful — narrowed to `sessionIds` by `openSessionsAmong`
   // below, not in the query: naming the page's ids three times there exceeded Postgres's 32,767
   // bind parameters on a Completed list of ~11k sessions, and the whole list read failed (P2029).
   const rows = await tx.projectHandoffApproval.findMany({
-    where: { ownerId, kind: 'MOVE_TASK', state: 'PENDING' },
+    where: {
+      ownerId, kind: 'MOVE_TASK', state: 'PENDING',
+      ...await seenAmong(tx, reader, 'project_handoff_approval', pendingCrossingSql(ownerId, 'MOVE_TASK')),
+    },
     orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
@@ -775,11 +800,11 @@ export interface OwnerDecisionsOnSession {
 /** The same answer folded per conversation, which is what a session row wants. */
 export async function readOwnerDecisionsBySession(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   scope?: { sessionIds?: readonly string[] },
 ): Promise<Map<string, OwnerDecisionsOnSession>> {
   const folded = new Map<string, OwnerDecisionsOnSession & { kinds: Set<OwnerDecisionKind> }>();
-  for (const signal of await readOwnerDecisionSignals(tx, ownerId, scope)) {
+  for (const signal of await readOwnerDecisionSignals(tx, reader, scope)) {
     const entry = folded.get(signal.sessionId)
       ?? { count: 0, kinds: new Set<OwnerDecisionKind>(), ownerItems: [], ownerRequests: [], taskMoves: [] };
     entry.count += signal.count;

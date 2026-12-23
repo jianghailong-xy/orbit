@@ -46,6 +46,8 @@ struct ConsoleView: View {
     /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu.
     /// The Mac shows them in a column beside the conversation instead (`openSettings`).
     @State private var settingsSession: Session?
+    /// The work whose "Who can see this session" is open, in a team.
+    @State private var audience: WorkRef?
     #if os(macOS)
     /// The transcript's jump-up pill, which the header draws in its row (`MacJumpUp`).
     @State private var jumpUp = MacJumpUp()
@@ -89,12 +91,21 @@ struct ConsoleView: View {
         // navigation chrome; 260 keeps it a capsule in wide columns instead of turning the
         // navigation bar into another content row.
         GeometryReader { geometry in
-            consoleBody(navTitleWidth: min(max(geometry.size.width - 160, 0), 260))
+            // The account's chip, for a person in several, takes its part of the bar.
+            let chip: CGFloat = appModel.accounts.several && !opensTasksOverPage ? (chipIsMark ? 30 : 72) : 0
+            consoleBody(navTitleWidth: min(max(geometry.size.width - 160 - chip, 0), 260))
         }
         #else
         consoleBody(navTitleWidth: 0)
         #endif
     }
+
+    #if os(iOS)
+    /// Beside the project's sessions button the bar has room for the account's mark alone.
+    private var chipIsMark: Bool {
+        opensPagesOverConsole && SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) != nil
+    }
+    #endif
 
     /// Whether the conversation gets the screen while you type: on a phone (compact width), while
     /// the composer holds the keyboard. The band's cards, the bars under the nav bar and the nav bar
@@ -141,7 +152,7 @@ struct ConsoleView: View {
         let showsStatusBar = true
         #endif
         let base = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
-                                  questionWidth: navTitleWidth,
+                                  questionWidth: navTitleWidth, openAudience: { audience = $0 },
                                   readingBack: $readingBack, bandFolded: foldsBand(console),
                                   bandOpened: $bandOpened, showsStatusBar: showsStatusBar,
                                   findQuery: findState.activeHighlightQuery,
@@ -221,6 +232,7 @@ struct ConsoleView: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 macHeaderTitle(session)
+                if let session { SessionAudienceButton(session: session) { audience = $0 } }
                 if let session { SessionCoordinatorBadge(session: session) }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
                     macTaskBadge(session)
@@ -232,6 +244,7 @@ struct ConsoleView: View {
             Spacer(minLength: 8)
             if let session {
                 HStack(spacing: 12) {
+                    PageAccountChip()
                     if session.effectiveLifecycleState != .trash,
                        let projectID = SessionProjectSheet.projectID(of: session) {
                         macProjectSessionsButton(projectID, session: session)
@@ -677,6 +690,8 @@ struct ConsoleView: View {
                 CoordinatorHandedOverBanner { appModel.route(to: .session(successor)) }
             } else if CoordinatorContextActions.locksComposer(handoff) {
                 CoordinatorHandoffLockedComposer()
+            } else if let team = appModel.accounts.team, team.role == .viewer {
+                ViewerComposer(team: team)
             } else {
                 ComposerView(console: console)
             }
@@ -772,6 +787,9 @@ struct ConsoleView: View {
             // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
             // docked Task right sidebar; iPhone keeps the system navigation bar items here.
             if !opensTasksOverPage {
+                if appModel.accounts.several {
+                    ToolbarItem(placement: .topBarTrailing) { PageAccountChip(maxWidth: 92, markOnly: chipIsMark) }
+                }
                 // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
                 // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
                 // phone's stack: the iPad and the Mac keep the project's page in their own column.
@@ -856,6 +874,7 @@ struct ConsoleView: View {
                     .environment(appModel)
             }
         }
+        .sheet(item: $audience) { SessionAudienceSheet(sessionID: sessionID, opened: $0) }
         // The Move panel, from Move… or the region card (docs/session-folders-move-design.md §4).
         .sheet(item: $movingSession) { session in
             if let workspace = sessionWorkspace(session) {
@@ -977,11 +996,13 @@ struct ConsoleView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
+                if let session { SessionAudienceButton(session: session) { audience = $0 } }
                 if let session { SessionCoordinatorBadge(session: session) }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
+                PageAccountChip()
                 // The project's sessions, left of ⋯, as web's title bar and the Mac's header place
                 // them: fold and unfold the right-hand column.
                 if let session, let projectID = SessionProjectSheet.projectID(of: session) {
@@ -1364,6 +1385,7 @@ private final class TranscriptRowsMemo {
 
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.opensTasksOverPage) private var opensTasksOverPage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
     @Environment(\.transcriptChatCards) private var chatCards
@@ -1377,6 +1399,8 @@ struct TranscriptView: View {
     /// The nav bar's centre slot on iOS, which the sticky question's capsule truncates within — a
     /// `.principal` item is otherwise sized to its ideal width (`ConsoleView.body`). Unused on macOS.
     var questionWidth: CGFloat = 0
+    /// Opens who can see the session, from its title in a team (`SessionTitleButton`).
+    var openAudience: (WorkRef) -> Void = { _ in }
     /// Written for `ConsoleView.foldsBand`: whether the reader has gone back far enough through the
     /// history for a phone's composer band to fold to its bar (`TailPinning.foldsBand`).
     var readingBack: Binding<Bool> = .constant(false)
@@ -2518,6 +2542,8 @@ struct TranscriptView: View {
            let q = stuckBubble {
             stickyQuestion(q, proxy: proxy)
                 .frame(idealWidth: questionWidth, maxWidth: questionWidth)
+        } else if !hidesStickyQuestion, !opensTasksOverPage, let session = app.session(id: console.sessionID) {
+            SessionTitleButton(session: session, width: questionWidth, open: openAudience)
         }
     }
 

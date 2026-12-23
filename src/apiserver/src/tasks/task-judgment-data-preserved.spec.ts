@@ -4086,14 +4086,56 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
       // function or DONE fence is named.
       '2341_retire_task_dependency_revision',
+      // 2342 creates `account` and `account_member` with three enums, one PERSONAL account per user, and four triggers on
+      // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2342_account',
       // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
       // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
       // and no `task`, ledger table, preserved relation or DONE fence is named.
       '2343_merge_receipt_checkpoint_clear',
+      // 2344 to 2353 swap one foreign key on each table with an `owner_id`: it references `account`(id) where it
+      // referenced `user`(id), under the same name and with the same ON DELETE. Of the preserved relations that is
+      // `task` (2345), `session` and `session_merge_receipt` (2346) and `project` (2347). No row is written, no column,
+      // trigger, function or type changes, and neither 0177 relation is named, so none is another writer of the DONE fence.
+      '2344_owner_account_machines',
+      '2345_owner_account_tasks',
+      '2346_owner_account_sessions',
+      '2347_owner_account_projects',
+      '2348_owner_account_providers',
+      '2349_owner_account_automation',
+      '2350_owner_account_access',
+      '2351_owner_account_integrations',
+      '2352_owner_account_drive_files',
+      '2353_owner_account_drive_activity',
       // 2354 adds the nullable `project_landing_candidate.approval_queued_by` with its CHECK, and sets it to OWNER on the
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
       '2354_landing_candidate_queued_by',
+      // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
+      // a judgment, a verification or an acceptance object, and it adds no trigger.
+      '2356_account_invite',
+      // 2357 (written as 2343, which main took first) puts three triggers on `account_member` that only announce a change
+      // (pg_notify), and one nullable column with its foreign key and index on `personal_access_token` and on
+      // `pat_device_login`. No row is written, and no `task`, `session`, ledger table or preserved trigger/function is
+      // named, so it is not another writer of the DONE fence.
+      '2357_account_membership',
+      // 2360 adds three columns to `session`, `task`, `project` and `schedule` (two nullable, one with a constant default)
+      // and one to `conversation_turn`, each person's a key to `user`, and a BEFORE INSERT trigger on the four that fills
+      // the two people. 2361 fills them on the rows there were, writing those two columns of `task` and nothing else of
+      // it: no status, no judgment column, no ledger table. 2362 puts one AFTER UPDATE trigger on each of the four, which
+      // only announces (pg_notify). None names or replaces a preserved trigger or function, so none is another writer of
+      // the DONE fence.
+      '2360_work_people',
+      '2361_work_people_backfill',
+      '2362_work_visibility_changed',
+      // 2363 drops one CHECK of the preserved ledger `task_legacy_evidence_import`: that the person who imported a comment
+      // is the task's owner, which in a team is no person. Its rows, columns, keys and append-only trigger are as they were.
+      '2363_legacy_evidence_importer',
+      // 2370 creates `feishu_member`, which member of a team a Feishu open_id is, and gives `feishu_connect_code` the
+      // person who generated it. Neither table names a task, a judgment, a verification or an acceptance object, and it
+      // adds no trigger and writes no row.
+      '2370_feishu_member',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
@@ -4101,7 +4143,29 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
-      '2376_session_machine_move'],
+      '2376_session_machine_move',
+      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2376_member_work_visibility',
+      // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
+      // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2380_owner_account_help_ask_probe',
+      // 2390 adds nullable columns naming who decided, on `project` and three tables of a project's decisions, and
+      // replaces the CHECK on `task_owner_decision` that held its decider to the account. No `task`, evidence or
+      // preserved trigger/function is named, and no row is written.
+      '2390_decided_by_a_person',
+      // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
+      // written, no trigger is added, and no `task` or ledger table is touched.
+      '2391_member_push_as_me_answer',
+      // 2400 drops NOT NULL from `session`.`creator_id` and the foreign keys to `user` of `project_promotion`.
+      // `confirmed_by_user_id` and `task_legacy_evidence_import`.`imported_by_id`, whose ids stay. The import's rows, its
+      // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.
+      '2400_purge_leaves_team_work',
+      // 2401 keeps a team's Codex pools' people equal to its members, by triggers on `account_member` and
+      // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
+      // `provider_pool_person` rows only; no `task` or ledger table is touched.
+      '2401_team_pool_people'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

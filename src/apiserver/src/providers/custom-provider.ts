@@ -48,6 +48,7 @@ import {
   runtimeCatalogModels,
   savedRuntimeDefaultModel,
 } from '../common/runtime-model';
+import { sharedPoolScope } from './usable-pools';
 
 // A built-in provider is an engine's own sign-in on the runner (or OpenCode's own configuration), named
 // by the engine. Any other `provider` value is a credential configured on the control plane — a key
@@ -333,9 +334,9 @@ export async function accountPoolRuntime(
 ): Promise<AgentProvider | null> {
   const own = await db.providerPool.findFirst({ where: { slug, ownerId }, select: { shared: true, engine: true } });
   if (own && !own.shared) return own.engine === AgentProvider.CODEX ? AgentProvider.CODEX : AgentProvider.CLAUDE;
-  // A Codex pool is reached by its people, whoever made it.
+  // A Codex pool is reached by its people, whoever made it, and a team's by the team's work alone.
   const shared = await db.providerPool.findFirst({
-    where: { slug, engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } },
+    where: { slug, ...sharedPoolScope(ownerId) },
     select: { id: true },
   });
   return shared ? AgentProvider.CODEX : null;

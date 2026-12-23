@@ -1025,11 +1025,11 @@ test('a coordinator asks its owner to record the project done, and the project i
     const q = await project('owner-without-request', ['the release works']);
     await task(q, 'work still running', { serves: q.criteria[0], status: 'IN_PROGRESS', codeless: true });
     const controller = Object.assign(Object.create(ProjectsController.prototype), { acceptance }) as ProjectsController;
-    const check = await controller.doneCheck({ userId: ownerId } as never, q.id);
+    const check = await controller.doneCheck({ ownerId: ownerId, actorId: ownerId } as never, q.id);
     const expectedState = await readDoneState(prisma as never, ownerId, q.id, null);
     assert.deepEqual(check, { ...expectedState, findings: doneReadiness(expectedState, []) });
     assert.ok(check.findings.some((finding) => finding.code === 'DONE_TASKS_IN_FLIGHT'));
-    const record = await controller.done({ userId: ownerId } as never, q.id, {
+    const record = await controller.done({ ownerId: ownerId, actorId: ownerId } as never, q.id, {
       requestId: null,
       criteriaDigest: check.criteriaDigest,
       acceptedGaps: [],
@@ -1047,7 +1047,7 @@ test('a coordinator asks its owner to record the project done, and the project i
     )).rows;
     assert.equal(stored.status, 'DONE');
     assert.deepEqual(stored.accepted_gaps, record.acceptedGaps);
-    const forbidden = await refused(() => controller.doneCheck({ userId: randomUUID() } as never, q.id));
+    const forbidden = await refused(() => controller.doneCheck({ ownerId: randomUUID(), actorId: randomUUID() } as never, q.id));
     assert.equal(forbidden.status, 404, 'another owner cannot read the check');
   });
 

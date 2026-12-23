@@ -25,6 +25,10 @@ final class TasksModel {
     /// created (`creatorSessionId` on the page, its counts and its events). Set by
     /// `showCreated(in:)`, dropped by the chip's ✕ or by picking a scope.
     private(set) var creatorFilter: TaskCreatorFilter?
+    /// Whose tasks, in a team: the reader's, or everything the team shares. Every list opens on Mine.
+    private(set) var workScope = WorkScope.mine
+    /// How many tasks the team shares in this scope; nil in a person's own account.
+    private(set) var teamTotal: Int?
     /// The tab the page opens on is the one the reader last picked, else All — the web's rule, so
     /// both clients open an account onto the same list. Only a chip writes it back
     /// (`selectFilter`); a session's View all showing everything is not the reader choosing All.
@@ -150,7 +154,7 @@ final class TasksModel {
     /// response and made every event-driven refresh repeat it.
     var queryKey: String {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(scope.id)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
+        return "\(workScope.rawValue)|\(scope.id)|\(filter.rawValue)|\(q)|\(creatorFilter?.sessionID ?? "")|\(labelFilter.joined(separator: ","))"
     }
 
     /// What the scope counts are read for: the list, creator and label scopes together, since all
@@ -215,6 +219,15 @@ final class TasksModel {
         sort = .created
         descending = true
     }
+
+    func selectWorkScope(_ newScope: WorkScope) {
+        guard newScope != workScope else { return }
+        resetSnapshot()
+        workScope = newScope
+    }
+
+    /// The tallies are the reader's own tasks, so the team's list shows none of them.
+    var showsTallies: Bool { workScope == .mine }
 
     /// A chip: the tab, remembered for the next time the page opens.
     func selectFilter(_ newFilter: TaskFilter) {
@@ -330,6 +343,7 @@ final class TasksModel {
         // The strip and the label table are their own bounded reads, beside the page rather than
         // in front of it: the first rows never wait on them.
         Task { await self.loadPinned() }
+        if api.account != nil { Task { await self.loadTeamTotal() } }
         if viewMode == .batches || labelSummary == nil { Task { await self.loadLabelSummary() } }
 
         do {
@@ -353,7 +367,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return false }
             items = response.items
             // Be liberal toward a transitional server that still includes this block, but current
@@ -454,7 +468,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return }
             let existing = Set(items.map(\.id))
             items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
@@ -498,10 +512,19 @@ final class TasksModel {
             pinnedTotal = 0
             return
         }
-        guard let response = try? await api.activeTasks(listId: scope.listQueryValue, projectId: projectScope),
+        guard let response = try? await api.activeTasks(listId: scope.listQueryValue, projectId: projectScope,
+                                                           scope: workScope),
               generation == pinnedGeneration, key == queryKey else { return }
         pinned = response.items
         pinnedTotal = response.total
+    }
+
+    private func loadTeamTotal() async {
+        let key = countsScope
+        let total = try? await api.taskPage(limit: 1, listId: scope.listQueryValue, counts: .total,
+                                            creatorSessionId: creatorFilter?.sessionID, projectId: projectScope,
+                                            labels: labelFilter, scope: .team).total
+        if let total, key == countsScope { teamTotal = total }
     }
 
     /// The label table for the scope on screen — Batches, and the labels sheet's choices.
@@ -509,7 +532,8 @@ final class TasksModel {
         labelsGeneration &+= 1
         let generation = labelsGeneration
         let scopeID = scope.id
-        guard let response = try? await api.taskLabels(listId: scope.listQueryValue, projectId: projectScope),
+        guard let response = try? await api.taskLabels(listId: scope.listQueryValue, projectId: projectScope,
+                                                          scope: workScope),
               generation == labelsGeneration, scopeID == scope.id else { return }
         labelSummary = response
     }
@@ -673,6 +697,11 @@ final class TasksModel {
         var needsPageReconcile = false
 
         for id in ids.sorted() {
+            // In a team the row says nothing of which list it belongs on: only a read of the page does.
+            if api.account != nil, item(id) == nil {
+                needsPageReconcile = true
+                continue
+            }
             let changed: TaskItem
             do {
                 changed = try await api.taskRow(id)
@@ -724,7 +753,7 @@ final class TasksModel {
                                                   counts: .none,
                                                   creatorSessionId: creatorFilter?.sessionID,
                                                   projectId: projectScope,
-                                                  labels: labelFilter)
+                                                  labels: labelFilter, scope: workScope)
             guard generation == listGeneration, key == queryKey else { return }
             items = response.items
             nextCursor = response.nextCursor

@@ -622,7 +622,7 @@ test('abandon: the lease gate, J12\'s code, and only-end-never-re-queue', {
 
     const door = new ProjectIntegrationRetryController(stack.openItems, stack.jobs);
     await assert.rejects(
-      door.abandonIntegrationJob({ userId: w.ownerId } as never, w.projectId, job.jobId, 'a-session'),
+      door.abandonIntegrationJob({ ownerId: w.ownerId, actorId: w.ownerId } as never, w.projectId, job.jobId, 'a-session'),
       (error: { getStatus?: () => number; message?: string }) => {
         assert.equal(error.getStatus?.(), 403);
         assert.match(String(error.message), /acting session/);
@@ -632,7 +632,7 @@ test('abandon: the lease gate, J12\'s code, and only-end-never-re-queue', {
     assert.equal((await jobRow(stack, job.jobId)).state, 'RUNNING', 'the refused press wrote nothing');
 
     const abandoned = await door.abandonIntegrationJob(
-      { userId: w.ownerId } as never, w.projectId, job.jobId, undefined,
+      { ownerId: w.ownerId, actorId: w.ownerId } as never, w.projectId, job.jobId, undefined,
     );
     assert.equal(abandoned.state, 'ERROR');
     assert.equal((await jobRow(stack, job.jobId)).state, 'ERROR');

@@ -112,6 +112,9 @@ import { fileSubagentWake, fileWorkflowWake } from './subagent-wake';
 import { rateSubagentRun, SubagentRatingDto } from './subagent-rating';
 import { WORKFLOW_SCRIPT_MAX_BYTES, WorkflowRunCreateDto, WorkflowRunUpdateDto } from './workflow-run';
 import { isReleased } from '../common/session-release';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { HiddenWork } from '../auth/work-visibility.interceptor';
+import { preferencesHolderOf, WORK_PEOPLE, WORK_PREFERENCES } from '../auth/work-people';
 
 /** How a SubAgent's child runs on one candidate: the claim-shaped config, and what it resolved to. */
 interface ChildExec {
@@ -186,7 +189,8 @@ const SUBAGENT_PARENT_SELECT = {
     },
   },
   assignedRunner: { select: { modelCatalog: true } },
-  owner: { select: { preferences: true } },
+  ...WORK_PEOPLE,
+  ...WORK_PREFERENCES,
 } satisfies Prisma.SessionSelect;
 type SubagentParent = Prisma.SessionGetPayload<{ select: typeof SUBAGENT_PARENT_SELECT }>;
 
@@ -228,7 +232,9 @@ async function assertWorkflowRunning(tx: Prisma.TransactionClient, sessionId: st
  * id that names nothing.
  */
 @UseGuards(RunnerAuthGuard)
+@HiddenWork('OPEN', "the machine's own record of the runs it hosts, reported for no session: each route takes only its own runner's")
 @Controller('runner')
+@ReadsNeither()
 export class RunnerSubagentsController {
   private readonly logger = new Logger(RunnerSubagentsController.name);
 
@@ -488,7 +494,7 @@ export class RunnerSubagentsController {
       if (dto.resumeOf && dto.machine !== undefined) {
         throw new BadRequestException({ code: 'SUBAGENT_RESUME_PLACED', message: 'A resumed SubAgent runs on its original machine.' });
       }
-      const parent = await this.prisma.session.findUniqueOrThrow({ where: { id: sessionId }, select: { ownerId: true, workspaceId: true } });
+      const parent = await this.prisma.session.findUniqueOrThrow({ where: { id: sessionId }, select: { ownerId: true, workspaceId: true, ...WORK_PEOPLE } });
       const pick = await chooseSubagentWorkspace(this.prisma, {
         ownerId: parent.ownerId,
         parentWorkspaceId: parent.workspaceId,
@@ -499,7 +505,7 @@ export class RunnerSubagentsController {
         readonly: dto.readonly === true,
         routeOnMachine: async (candidate) => {
           await planRemoteSubagent(this.prisma, {
-            ownerId: parent.ownerId, sessionId, dto, pick: candidate, planUsage: this.planUsage,
+            ownerId: parent.ownerId, responsibleId: parent.responsibleId, sessionId, dto, pick: candidate, planUsage: this.planUsage,
             facts: { prompt: dto.prompt ?? '', readonly: dto.readonly, permissionMode: dto.permissionMode },
           });
         },
@@ -564,6 +570,7 @@ export class RunnerSubagentsController {
         : await (async () => {
           const route = await planSubagentRoute(tx, {
             ownerId: session.ownerId,
+            responsibleId: session.responsibleId,
             workspaceId: session.workspaceId,
             runnerId: session.assignedRunnerId,
             dto,
@@ -853,10 +860,10 @@ export class RunnerSubagentsController {
       if (facts.inPlace && !facts.readonly) throw notGitRefusal(pick.workspace.name);
       // What it runs on, judged on the target runner (§10.3); the refusals are thrown before anything is written.
       const { decision, target: chosen, built, account, trialOf } = await planRemoteSubagent(tx, {
-        ownerId: session.ownerId, sessionId, runId, dto, facts, pick, planUsage: this.planUsage,
+        ownerId: session.ownerId, responsibleId: session.responsibleId, sessionId, runId, dto, facts, pick, planUsage: this.planUsage,
       });
       // R3: the mode the parent is actually running in.
-      const parentMode = runningPermissionMode(session, session.owner);
+      const parentMode = runningPermissionMode(session, preferencesHolderOf(session));
       const childEngine = String(built.exec!.provider);
       const parentEngine = session.provider ?? childEngine;
       if (!dto.readonly && dto.permissionMode
@@ -1147,6 +1154,8 @@ export class RunnerSubagentsController {
       const failed = attempts.at(-1);
       if (failed) Object.assign(failed, { outcome: failure, error: dto.error.slice(0, SUBAGENT_ATTEMPT_ERROR_MAX), endedAt: now });
       const decision = row.decision as unknown as SubagentDecision;
+      const responsibleFor = async () =>
+        (await tx.session.findUnique({ where: { id: sessionId }, select: WORK_PEOPLE }))?.responsibleId ?? null;
       const facts = remoteFactsOf(row.remote);
       const save = (data: Prisma.SubagentRunUpdateInput = {}) =>
         tx.subagentRun.update({ where: { id: row.id }, data: { attempts: attempts as unknown as Prisma.InputJsonValue, ...data } });
@@ -1172,7 +1181,7 @@ export class RunnerSubagentsController {
       // Same model on the next untried Claude account of an unpinned target workspace comes before switching models.
       if (failed?.account && failed.engine === 'claude') {
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
+          ownerId: row.ownerId, responsibleId: await responsibleFor(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
           dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
           planUsage: this.planUsage,
           parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
@@ -1238,7 +1247,7 @@ export class RunnerSubagentsController {
       // A run opened on the target workspace's own default carries no precomputed fallbacks: route on the target now.
       if (decision.tierSource === 'not-routed' && !decision.fallbacks?.length) {
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
+          ownerId: row.ownerId, responsibleId: await responsibleFor(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
           dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
           planUsage: this.planUsage,
           parent: { engine: failed?.engine ?? decision.engine ?? 'claude', provider: failed?.provider ?? decision.provider ?? 'claude', model: '', effort: null },
@@ -1364,7 +1373,7 @@ export class RunnerSubagentsController {
     // By the rule a session starting another is held to (SessionsService.assertChildModeOrNarrow), but with no
     // exemption: an Auto parent's SubAgent may not run Bypass either (isWiderThanParent).
     // R3: the mode the parent is actually running in.
-    const parentMode = runningPermissionMode(session, session.owner);
+    const parentMode = runningPermissionMode(session, preferencesHolderOf(session));
     if (!dto.readonly && dto.permissionMode && isWiderThanParent({ mode: parentMode, engine: provider }, dto.permissionMode, provider)) {
       throw widerModeRefusal(
         parentMode,
@@ -1462,7 +1471,7 @@ export class RunnerSubagentsController {
       if (failed?.account && failed.engine === 'claude') {
         const parent = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
         const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
+          ownerId: row.ownerId, responsibleId: parent.responsibleId, workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
           dto: { toolUseId: row.toolUseId, type: 'general', definitionSource: 'builtin' }, planUsage: this.planUsage,
           parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
           parentClaudeAccount: { account: parent.claudeAccount, pinned: parent.claudeAccountPinned },

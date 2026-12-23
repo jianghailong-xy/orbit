@@ -168,7 +168,7 @@ function makeService(
     },
     $queryRaw: async (...args: unknown[]) => {
       const { text, values: bound } = renderRawQuery(args);
-      if (text.includes('FROM "user"')) return [{ id: OWNER_ID }];
+      if (text.includes('FROM "account"')) return [{ id: OWNER_ID }];
       if (text.includes('FROM "workspace"')) return [{ id: WORKSPACE_ID }];
       if (!text.includes('UPDATE "session"')) throw new Error(`unexpected raw query: ${text}`);
       sessionUpdateSql.push(text);
@@ -335,9 +335,12 @@ test('both halves of the binding are part of the insert, not a second write', as
     'instructions',
     'members',
     'ownerId',
+    'requestedById',
     'runtime',
     'title',
+    'visibility',
   ]);
+  assert.equal(f.creates[0].visibility, 'PRIVATE');
 });
 
 // Both halves of the scope, stated together in the one query that resolves the session. The owner
