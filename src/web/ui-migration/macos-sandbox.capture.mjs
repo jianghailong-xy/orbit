@@ -27,7 +27,7 @@ const scene = (name) => {
 };
 const DATA = { running: scene('runningAndQueued'), resetting: scene('resettingAndStopping'), locked: scene('locked') };
 /** What sandbox_create answers an agent while the Mac is locked: the server's refusal as the runner prints it. */
-const REFUSAL = { code: 'MACOS_HOST_UNAVAILABLE', message: 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.' };
+const REFUSAL = { code: 'CONSOLE_LOCKED', message: 'The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.' };
 const REFUSED = `sandbox_create failed: POST /runner/sandboxes -> 503\n  refused: ${REFUSAL.code}\n  what:    ${REFUSAL.message}\n${JSON.stringify(REFUSAL)}`;
 
 const SCENES = [

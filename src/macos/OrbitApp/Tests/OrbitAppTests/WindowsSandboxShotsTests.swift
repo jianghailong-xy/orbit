@@ -275,9 +275,9 @@ final class MacosSandboxShotsTests: WindowsSandboxShotsTests {
         let message = "The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again."
         let refused = """
         sandbox_create failed: POST /runner/sandboxes -> 503
-          refused: MACOS_HOST_UNAVAILABLE
+          refused: CONSOLE_LOCKED
           what:    \(message)
-        {"code":"MACOS_HOST_UNAVAILABLE","message":"\(message)"}
+        {"code":"CONSOLE_LOCKED","message":"\(message)"}
         """
         for scheme in [ColorScheme.light, .dark] {
             let card = ToolCard(

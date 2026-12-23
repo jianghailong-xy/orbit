@@ -139,14 +139,14 @@ class MacosSandboxShotsTest {
     @Test fun createRefused() = listOf(false, true).forEach { dark ->
         // The server's refusal as the runner prints it to the agent.
         val message = "The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again."
-        val body = """{"code":"MACOS_HOST_UNAVAILABLE","message":"$message"}"""
+        val body = """{"code":"CONSOLE_LOCKED","message":"$message"}"""
         val rows = transcriptRows(listOf(
             RunEvent("tool_use", 2, Wire.json.parseToJsonElement("""{"id":"toolu_mac_create","name":"mcp__orbit__sandbox_create","input":{"kind":"macos",
                 "profile":"macos26-dev","purpose":"Build OrbitKit on macOS 26","seed":"checkout","ttlMinutes":60}}""")),
             RunEvent("tool_result", 3, buildJsonObject {
                 put("toolUseId", "toolu_mac_create")
                 put("isError", true)
-                put("content", "sandbox_create failed: POST /runner/sandboxes -> 503\n  refused: MACOS_HOST_UNAVAILABLE\n  what:    $message\n$body")
+                put("content", "sandbox_create failed: POST /runner/sandboxes -> 503\n  refused: CONSOLE_LOCKED\n  what:    $message\n$body")
             }),
         ))
         show(dark) { Column(Modifier.padding(horizontal = 8.dp, vertical = 16.dp)) { rows.forEach { TranscriptRowView(it, { error("no full read") }, null, {}) } } }
