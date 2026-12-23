@@ -4076,6 +4076,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
       // is named.
       '2340_wiki_plan_accepted_by_maintenance',
+      // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. It names two
+      // preserved relations: it locks `task` and `task_dependency` ACCESS EXCLUSIVE and drops triggers on them. Catalog
+      // changes only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved trigger,
+      // function or DONE fence is named.
+      '2341_retire_task_dependency_revision',
       // 2342 creates `account` and `account_member` with three enums, one PERSONAL account per user, and four triggers on
       // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
@@ -4084,6 +4090,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // its foreign key and index on `personal_access_token` and on `pat_device_login`. No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2343_account_membership',
+      // 2343 replaces session_merge_receipt_immutable() (0128) so that a receipt's own foreign key may clear
+      // `checkpoint_id` (0152) as it may clear `task_id`. The function only: no row, table, column or trigger changes,
+      // and no `task`, ledger table, preserved relation or DONE fence is named.
+      '2343_merge_receipt_checkpoint_clear',
       // 2344 to 2353 swap one foreign key on each table with an `owner_id`: it references `account`(id) where it
       // referenced `user`(id), under the same name and with the same ON DELETE. Of the preserved relations that is
       // `task` (2345), `session` and `session_merge_receipt` (2346) and `project` (2347). No row is written, no column,

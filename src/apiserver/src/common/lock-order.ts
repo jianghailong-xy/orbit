@@ -24,28 +24,32 @@ import type { Prisma } from '@prisma/client';
  *  locks up front, sorted, at the strongest mode the transaction will need, is what stops a Task
  *  transaction from interleaving Session locks with Task locks — the shape of the 2026-08-21
  *  05:53:11 two-party cycle. An EDGE write used to need this too, because
- *  `task_dependency_dispatch_touch` made it re-write its dependent Task; since 0132 it advances
- *  `task_dependency_revision` (rank 70) instead and takes no Session lock at all, so the pure
- *  edge paths take the mutex (ranks 10 and 12) and nothing else.
+ *  `task_dependency_dispatch_touch` made it re-write its dependent Task; since 0132 it writes no
+ *  `task` row and takes no Session lock at all (its statement triggers advance only the
+ *  `task_dispatch_epoch` rows of rank 70), so the pure edge paths take the mutex (ranks 10 and 12)
+ *  and nothing else.
  *
- *  **I4 — a dispatch took the owner row (then `user`, rank 10) before it reached rank 70.** An edge
- *  writer holds `lockOwnerTaskGraph` (10 and 12) from its first statement and advances
- *  `task_dependency_revision` (70) from its last. A dispatch did the reverse by nature: it wanted
- *  the revision during its decision, and it took the owner row only IMPLICITLY, several
- *  statements later, when `session_owner_id_fkey` fired on its Session insert. So its first
- *  statement took `FOR KEY SHARE` on the owner — the same mode and the same row that insert would
- *  have taken anyway, moved earlier, exactly as I2 does for a Task write. Measured, not assumed:
- *  `dependency-revision.pg.spec.ts` runs the same pair with that clause removed and gets a 40P01.
+ *  **I4 — a lock an insert's foreign key will take later is taken first, at the same mode.** A
+ *  transaction that would otherwise reach a low rank only IMPLICITLY, through a foreign key that
+ *  fires several statements in, takes that row as its first statement at the mode the key would
+ *  have taken — the same row and mode, moved earlier, exactly as I2 does for a Task write — so it
+ *  is never caught holding a higher rank while it asks for a lower one.
  *
- *  THE DISPATCH HALF OF I4 IS HISTORY (`6418a1e5`, 2026-08-23). `ProjectTaskDispatcherService` and
- *  `ProjectAuthorizationService` — the rank-10 pre-lock and the rank-70 read — were deleted with
- *  the coordinator loop, and nothing in this tree reads `task_dependency_revision` now. What
- *  remains is the database's half of 0132: the table, its three advance triggers (that table's
- *  only taker now), and `session_dispatch_dependency_check` at COMMIT. The regression still runs
- *  because it is a HISTORICAL lock regression — it replays the boundary 0132 installed, not a
- *  statement any code issues today — and the spec pins it to the migration's own text so that
- *  record cannot drift. The path that starts a run today (`TasksService.execute` →
- *  `sessions.create` / `sessions.resume`) reaches rank 70 not at all.
+ *  HISTORY — where I4 comes from (0132 to 2341). From 0132 a Coordinator dispatch locked a per-Task
+ *  `task_dependency_revision` row at rank 70 FOR SHARE while it read the edge set, and its Session
+ *  insert reached the owner row (10) through `session_owner_id_fkey`; without the owner taken first
+ *  it deadlocked against an edge writer holding 10 and waiting for 70. Its only reader was
+ *  `ProjectAuthorizationService.authorizeInTransaction` (project-authorization.service.ts:937 at
+ *  `6418a1e5^`), called inside `ProjectTaskDispatcherService`'s dispatch transaction, which took
+ *  the owner row first; both were deleted with the coordinator loop in `6418a1e5` (2026-08-23),
+ *  and 2341 dropped the table with its triggers and functions. The path that starts
+ *  a run today (`TasksService.execute` → `sessions.create` / `sessions.resume`) does not reach
+ *  rank 70 in the transaction that inserts the Session. Afterwards `clearFailedForRetry` and
+ *  `consumeRunAt` (tasks.service.ts) update `task` in statements of their own, and when they change
+ *  `status` or `run_at` the trigger `task_dispatch_epoch_update` (0137; its function since 0154)
+ *  advances `task_dispatch_epoch`, which is rank 70. What 0132 left in force is
+ *  `session_dispatch_dependency_check`, which refuses at COMMIT a session whose task has a
+ *  prerequisite that is not DONE.
  *
  *  **I3 — one write per Session row per transaction.** PostgreSQL skips a foreign key's re-check
  *  when no key column changed, *except* when the row being updated was written by the current
@@ -309,26 +313,25 @@ export const LOCK_ORDER = [
   },
   {
     rank: 70,
-    relation: 'task_dependency_revision, task_dispatch_epoch',
-    modes: 'FOR NO KEY UPDATE (0132 advances the revision after an edge write; 0137 advances the epoch after an edge or Task write; the auto-run sweep re-arms one Task\'s epoch after its run ended) · FOR SHARE (the dispatch decision reads the edge set under the revision)',
+    relation: 'task_dispatch_epoch',
+    modes: 'FOR NO KEY UPDATE (0137 advances the epoch after an edge or Task write; the auto-run sweep re-arms one Task\'s epoch after its run ended; a startWhen firing advances one Task\'s)',
     why:
-      'The dispatch version boundary for one Task\'s prerequisite set, and the last lock anybody ' +
-      'takes. BELOW the edges (60) because a writer changes edges and then advances the revision, ' +
-      'and the dispatch decision reads them in that same order — locking the prerequisites at 50, ' +
-      'the edges at 60, the revision at 70 — so the two can never take the pair in opposite ' +
-      'directions. It is what makes an EMPTY edge set lockable, which is the whole reason 0122 ' +
-      'was touching the dependent Task instead. Rows are advanced sorted by Task uuid and once ' +
-      'per statement, in the database (`task_dependency_revision_advance`). See I4. ' +
-      '`task_dispatch_epoch` (0137) is the same shape at the same rank and is named here rather ' +
-      'than given a rank of its own precisely because it is: one row per Task, advanced ' +
-      '`ORDER BY task_id FOR NO KEY UPDATE` by a statement trigger, never held while anything ' +
-      'below is reached for. The one writer outside the triggers, the auto-run sweep\'s re-arm ' +
-      '(`TasksService.rearmAutoRunMoment`), is an autocommit compare-and-set on a single row that ' +
-      'holds nothing else while it waits. It advances from `task` as well as from `task_dependency`, so a ' +
-      'single statement can move both a Task\'s own row and its dependents\' — and 0154 is why ' +
-      'that is still one sorted acquisition rather than two: 0137 took the two halves in ' +
-      'sequence, which is not a total order and deadlocked two ordinary status writes against ' +
-      'each other.',
+      'The automatic doors\' request identity for one Task, and the last lock anybody takes. ' +
+      'BELOW the edges (60) and the Task (50) because the statement triggers that advance it fire ' +
+      'after the edge or Task write that moved it, so a writer always holds those first. One row ' +
+      'per Task, advanced `ORDER BY task_id FOR NO KEY UPDATE` by a statement trigger and never ' +
+      'held while anything below is reached for. Two writers are outside the triggers. The ' +
+      'auto-run sweep\'s re-arm (`TasksService.rearmAutoRunMoment`) is an autocommit ' +
+      'compare-and-set on a single row that holds nothing else while it waits. A startWhen ' +
+      'firing (`TasksService.onStartWhenFired`) calls `task_dispatch_epoch_advance` for one Task ' +
+      'inside the transaction that fires the condition, which holds that condition row FOR ' +
+      'UPDATE. The rank advances from ' +
+      '`task` as well as from `task_dependency`, so a single statement can move both a Task\'s own ' +
+      'row and its dependents\' — and 0154 is why that is still one sorted acquisition rather than ' +
+      'two: 0137 took the two halves in sequence, which is not a total order and deadlocked two ' +
+      'ordinary status writes against each other. (Until 2341 the rank also held ' +
+      '`task_dependency_revision`, 0132\'s dispatch version, which nothing had read since ' +
+      '`6418a1e5`.)',
   },
 ] as const;
 

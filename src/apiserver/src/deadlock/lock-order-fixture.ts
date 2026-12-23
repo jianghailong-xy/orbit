@@ -283,9 +283,9 @@ function twoPartyPlan(
  * Post-0132, all three edges are gone, and two of them for a stronger reason than "taken in a
  * better order": the dependency mutation no longer touches a Session AT ALL. 0122's
  * `task_dependency_dispatch_touch` was what made an edge write re-write its dependent Task and so
- * re-check `task_creator_session_id_fkey`; 0132 advances `task_dependency_revision` instead, and
- * that row's only parent is the Task. The telemetry transaction writes its Session row once, so
- * it never asks for the owner either.
+ * re-check `task_creator_session_id_fkey`; 0132 dropped it, and what an edge write's statement
+ * triggers advance now (`task_dispatch_epoch`) has the Task as its only parent. The telemetry
+ * transaction writes its Session row once, so it never asks for the owner either.
  *
  * So the shape this proves is not a drained chain but a DISJOINT one: the dependency party and
  * the two runner parties contend for nothing, and the only wait left in the plan is the one the
@@ -315,9 +315,9 @@ export function orderedDependencyScenario(ids: FixtureIds, arrival: Arrival): Sc
     // The step the baseline died on, and the reason the pre-lock that used to precede it is gone.
     // In the baseline this INSERT fired the dispatch touch, the touch re-wrote a Task row D3 had
     // already written, and that second write re-checked `task_creator_session_id_fkey` onto a
-    // Session somebody else held. After 0132 it writes the edge and advances
-    // `task_dependency_revision` — a row whose only foreign key is the Task this transaction is
-    // already holding — so no Session is asked for and none is pre-locked.
+    // Session somebody else held. After 0132 it writes the edge and its statement triggers advance
+    // `task_dispatch_epoch` — a row whose only foreign key is the Task this transaction is already
+    // holding — so no Session is asked for and none is pre-locked.
     { op: 'run', party: 'dependency', label: 'D4 insert-task-dependency',
       sql: INSERT_DEPENDENCY, values: [ids.dependencyId, ids.dependentTaskId, ids.prerequisiteTaskId] },
   ];

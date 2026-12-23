@@ -41,7 +41,7 @@ The trigger list is the half no scan of the TypeScript could find, and it is the
 production deadlocks turned on: in each of them at least one wait edge came from a lock no
 statement spelled. `takes` records what a trigger reaches for in *other* relations, following the
 functions it calls — which is what makes
-the cross-relation effects of every live trigger visible. Migration 0178 deliberately removes the
+the cross-relation effects of every live trigger visible. Migration `0182_project_done_gate_acceptance_only` deliberately removes the
 task/acceptance triggers: task-list writes are no longer acceptance writes and no longer reach
 a project through that path.
 
@@ -109,7 +109,7 @@ outcome only while that lease and OPEN request still match, and (3) retire a rep
 lease as DEAD. APNs is called between claim and receipt, never inside a retried transaction; the
 stable logical/collapse keys make replay one notification rather than a second business fact.
 
-**The former task-status residual is retired.** Migration 0178 removes the `AFTER` trigger that
+**The former task-status residual is retired.** Migration `0182_project_done_gate_acceptance_only` removes the `AFTER` trigger that
 used to take a project lock from a task-status write. This is a semantic change, not merely a lock
 repair: [project completion](project-done-gate.md) no longer treats task-list state as an acceptance
 fact, so there is no project acceptance write for `clearFailedForRetry` to serialize.
