@@ -654,6 +654,8 @@ struct AgentPanes: View {
     #if os(macOS)
     /// The same for each folder opened in place.
     @State private var openFolderMemos = OpenFolderMemos()
+    /// The open folder whose row is held under the list's head while its rows scroll.
+    @State private var pinnedFolder = MacPinnedFolder()
     #endif
     #if os(iOS)
     /// The phone's stack leaves this list mounted under a pushed page (a conversation, a folder's
@@ -963,7 +965,8 @@ struct AgentPanes: View {
         // and search are that head's, where the web has them.
         // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
         // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
-        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
+        .background(pinnedFolderHost(folderListing.folders))
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader(holding: folderListing.folders) }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -1227,6 +1230,28 @@ struct AgentPanes: View {
         }
     }
 
+    /// The list's head, with an open folder's row held under it while the folder's rows scroll past.
+    private func macListHeader(holding folders: [SessionFolderRow]) -> some View {
+        macListHeader
+            .background(alignment: .bottom) { MacPinnedFolderEdge(pinned: pinnedFolder).frame(height: 1) }
+            .background(alignment: .bottom) {
+                MacPinnedFolderRow(pinned: pinnedFolder) { id in
+                    if let row = folders.first(where: { $0.folder.id == id }) { folderRow(row) }
+                }
+                .alignmentGuide(.bottom) { $0[.top] }
+            }
+    }
+
+    /// Tells `pinnedFolder` which table rows each open folder takes: the folder block is the list's first rows.
+    private func pinnedFolderHost(_ folders: [SessionFolderRow]) -> MacPinnedFolderHost {
+        let block = groupByTag ? [] : folderBlock(folders)
+        let rows = Dictionary(grouping: block.indices, by: { block[$0].folder.id })
+            .filter { $0.value.count > 1 }
+            .map { MacPinnedFolder.Rows(folderID: $0.key, range: $0.value.min()!...$0.value.max()!) }
+            .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        return MacPinnedFolderHost(pinned: pinnedFolder, rows: rows, rowIDs: block.map(\.id))
+    }
+
     /// One row of the folder block. A `ZStack` around the switch keeps it one view to the `List`, with the
     /// row traits on the outside (as `TasksView.macTaskListRow`).
     private func folderBlockRow(_ item: MacFolderBlockRow, first: Bool) -> some View {
@@ -1274,6 +1299,7 @@ struct AgentPanes: View {
 
     private func toggleOpenInPlace(_ row: SessionFolderRow) {
         let open = !isOpenInPlace(row)
+        if !open { pinnedFolder.showOwnRow(of: row.folder.id) }
         app.setFolderOpenInPlace(row.folder.id, in: agent.id, open: open)
         if open { Task { await agents.loadOpenFolder(openFolderScope(row.folder.id)) } }
     }
@@ -1682,6 +1708,8 @@ struct AgentPanes: View {
             selectedSessionID = targetID
         }
         proxy.scrollTo(targetID)
+        // Once the list has scrolled.
+        DispatchQueue.main.async { pinnedFolder.clear(rowID: targetID) }
         return true
     }
 

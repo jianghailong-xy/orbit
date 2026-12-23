@@ -3744,10 +3744,10 @@ final class ConsoleModel {
     /// a live session's config PATCH, the resume that revives an ended one, and a draft's create —
     /// whose engine the new-session hero picks. `availability` excludes an ended session that cannot be
     /// revived at all — `canSend` already folds "terminal and not resumable" into `.blocked`. One entry
-    /// means there is nowhere to go, and the composer omits the menu entirely — the common case of a
-    /// single sign-in and no keys. The one row that is not among them is the session's own provider when
-    /// its engine no longer lists it (a key turned off or deleted, the legacy built-in `dsh`): it has no
-    /// natural position, so it leads (web `providerSwitchChoices`).
+    /// means there is nowhere to go, and the composer omits the menu when it is a sign-in — the common case
+    /// of a single sign-in and no keys — but still names a lone key. The one row that is not among them is
+    /// the session's own provider when its engine no longer lists it (a key turned off or deleted, the
+    /// legacy built-in `dsh`): it has no natural position, so it leads (web `providerSwitchChoices`).
     var providerSwitchChoices: [ProviderChoice] {
         guard isDraft || isLive || availability != .blocked else { return [] }
         let listed = engineProviders

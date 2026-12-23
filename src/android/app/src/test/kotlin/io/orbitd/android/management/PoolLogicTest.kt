@@ -122,6 +122,21 @@ class PoolLogicTest {
         assertEquals("Nov 1", PoolPage.capReset("2026-11-01T00:00:00Z"))
     }
 
+    /** A window whose reset passed since the last reading is the fresh one it now is, on the gauge and on the account's row. */
+    @Test fun aPoolGaugePassesOverAWindowPastItsReset() {
+        val usage = Json.parseToJsonElement("""{"provider":"codex",
+            "primary":{"utilization":96,"windowDurationMins":300,"resetsAt":"2026-10-07T13:00:00Z"},
+            "secondary":{"utilization":41,"windowDurationMins":10080,"resetsAt":"2026-10-10T09:00:00Z"}}""").jsonObject
+        val own = ProviderPools.own(buildJsonObject {
+            put("id", "p"); put("slug", "mine"); put("label", "Mine"); put("engine", "codex")
+            put("logins", JsonArray(listOf(JsonObject(login("a1", "me") + ("usage" to usage)))))
+        }, now)
+        val later = Instant.parse("2026-10-07T13:05:00Z").toEpochMilli()
+        assertEquals("5h 96%", ProviderPools.headGauge(own, now)?.label)
+        assertEquals("Weekly 41%", ProviderPools.headGauge(own, later)?.label)
+        assertEquals(listOf(0, 41), CodexLogins.windows(own.members.single().login!!, later).map { it.percent })
+    }
+
     @Test fun membersHeadlinesAndGaugesMatchProviderPools() {
         val own = ProviderPools.own(buildJsonObject {
             put("id", "p"); put("slug", "mine"); put("label", "Mine"); put("engine", "codex")
@@ -130,7 +145,7 @@ class PoolLogicTest {
         assertEquals(listOf("AVAILABLE", "SPENT"), own.members.map { it.state })
         assertTrue(own.members[0].next)
         assertEquals("Next: a1@example.test", ProviderPools.headline(own, now, ZoneOffset.UTC))
-        assertEquals(PoolStatus("5h 10%", "neutral"), ProviderPools.headGauge(own))
+        assertEquals(PoolStatus("5h 10%", "neutral"), ProviderPools.headGauge(own, now))
         assertEquals(PoolStatus("Spent · resets 14:00", "warning"), ProviderPools.memberStatus(own.members[1], now, ZoneOffset.UTC))
         assertEquals("1 of 2 accounts available", ProviderPools.availability(own, now))
         assertEquals("Just me · 1 of 2 accounts available", ProviderPools.codexPoolLine(own, now))

@@ -17,6 +17,7 @@ import {
   resolveTaskPin,
   type EngineProviderDeps,
 } from './engine-provider';
+import { noModelsRefusal } from './preset-overlay';
 import { encryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
 import { ProvidersService } from './providers.service';
@@ -62,7 +63,8 @@ function key(slug: string, over: Partial<Key> & { apiKey?: string } = {}): Key {
     ownerId: OWNER,
     position: null,
     createdAt: new Date(Date.UTC(2026, 9, 1, 0, 0, made)),
-    models: [],
+    // A key with no model of its own is refused at every door (docs/mocks/provider-key-no-models).
+    models: [{ value: 'test-model', label: 'Test model' }],
     defaultModel: null,
     followsPreset: false,
     ...rest,
@@ -247,6 +249,25 @@ test('T3 resolution: incompatible pairs are refused, naming the engines the prov
     'provider "nowhere" cannot run on any engine'));
   await assert.rejects(pair('gpt', 'glm'), refusal('ENGINE_UNKNOWN',
     'engine "gpt" is not one of claude, codex, kimi, antigravity, opencode, dsh, cursor, grok, pi'));
+});
+
+test('a key with no models is refused where a session or a task would name it, and Pi alone passes over it', async () => {
+  const empty = key('empty', { models: [] });
+  const { deps } = world({ keys: [empty, glm(), deepSeek('harness', { models: [] })] });
+  const noModels = (slug: string) => refusal('PROVIDER_NO_MODELS', noModelsRefusal(slug));
+  for (const engine of [undefined, 'claude', 'opencode', 'pi']) {
+    await assert.rejects(resolveEngineProvider(deps, { ownerId: OWNER, provider: 'empty', engine, door: 'session' }), noModels('empty'));
+    await assert.rejects(resolveTaskPin(deps, OWNER, { provider: 'empty', engine }, null), noModels('empty'));
+  }
+  const seed = { engine: AgentProvider.CLAUDE, provider: 'empty', providerBuiltin: false };
+  await assert.rejects(resolveEngineProvider(deps, { ownerId: OWNER, door: 'session', seed: async () => seed }), noModels('empty'));
+  await assert.rejects(
+    resolveEngineProvider(deps, { ownerId: OWNER, door: 'session', seed: async () => ({ ...seed, anchor: { role: 'the parent session', sessionId: 's', title: 'T' } }) }),
+    refusal('ANCHOR_CREDENTIAL_UNAVAILABLE'),
+  );
+  assert.equal((await resolveEngineProvider(deps, { ownerId: OWNER, engine: 'pi', door: 'session' })).provider, 'glm');
+  // DeepSeek Harness lists its own catalogue whatever the key's list says.
+  assert.equal((await resolveEngineProvider(deps, { ownerId: OWNER, provider: 'harness', engine: 'dsh', door: 'session' })).engine, AgentProvider.DSH);
 });
 
 test('T3 resolution: an old OpenCode model naming a key is written as that key on OpenCode', async () => {
