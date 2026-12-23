@@ -4164,6 +4164,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
       // written, no trigger is added, and no `task` or ledger table is touched.
       '2391_member_push_as_me_answer',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup',
       // 2400 drops NOT NULL from `session`.`creator_id` and the foreign keys to `user` of `project_promotion`.
       // `confirmed_by_user_id` and `task_legacy_evidence_import`.`imported_by_id`, whose ids stay. The import's rows, its
       // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.

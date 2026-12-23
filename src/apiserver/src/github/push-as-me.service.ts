@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { PushAsMeRefusalView, RunnerGitCredentialAnswer, SessionMergeResultRequest } from '@orbit/shared';
-import { storedRefusal } from '../projects/pull-request-landing';
+import { isLandingTargetPushKind, isOrbitPushAsMeUnavailable, storedRefusal } from '../projects/pull-request-landing';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import type { WorkRef } from '../push/work-recipient';
@@ -131,13 +131,15 @@ export class PushAsMeService {
     }>>(Prisma.sql`
       SELECT j."id", j."state", j."kind", j."land_via" AS "landVia", j."runner_id" AS "runnerId",
              j."claim_lease_owner" AS "leaseOwner", j."claim_generation" AS "claimGeneration",
-             j."push_reported_generation" AS "pushReportedGeneration", s."workspace_id" AS "workspaceId", j."project_id" AS "projectId"
+             j."push_reported_generation" AS "pushReportedGeneration",
+             COALESCE(s."workspace_id", p."coordinator_workspace_id") AS "workspaceId", j."project_id" AS "projectId"
         FROM "project_integration_job" j
+        JOIN "project" p ON p."id" = j."project_id"
         LEFT JOIN "session" s ON s."id" = j."session_id"
        WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${workspace.ownerId}::uuid`);
     const gen = BigInt(generation);
     if (!job || job.workspaceId !== workspace.id) throw refused('That landing is not one of this workspace\'s.');
-    if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION' && job.kind !== 'LAND_CANDIDATE') throw refused('Only a landing pushes as you.');
+    if (!isLandingTargetPushKind(job.kind)) throw refused('Only a landing pushes as you.');
     if (job.state !== 'RUNNING' || job.runnerId !== runner.id || job.leaseOwner !== leaseOwner || job.claimGeneration !== gen) {
       throw refused('This runner does not hold that landing\'s claim.');
     }
@@ -194,7 +196,9 @@ export class PushAsMeService {
   /**
    * After a committed integration job result (§5.4 steps 4 and 6, §5.5): a Push as me landing GitHub accepted clears
    * the workspace's last refusal; one that fell back to a pull request records the refusal there, in the words the
-   * pull request row kept, and the first refusal on a workspace is announced. Never throws: it is a display fact.
+   * pull request row kept, and the first refusal on a workspace is announced. A landing that fell back because Orbit
+   * had no token to push with is neither: GitHub refused nothing. Also after an abandon (J-T10), which ends a claim whose
+   * runner may have died holding the token. Never throws: it is a display fact.
    */
   async afterJobResult(jobId: string): Promise<OwnerTokenRetirement | null> {
     let retirement: OwnerTokenRetirement | null = null;
@@ -202,29 +206,38 @@ export class PushAsMeService {
       const job = await this.prisma.projectIntegrationJob.findUnique({
         where: { id: jobId },
         select: {
-          ownerId: true, projectId: true, landVia: true, state: true, kind: true, targetRef: true, upstreamRef: true, sessionId: true,
-          pullRequestId: true, claimGeneration: true, ownerTokenGeneration: true,
+          ownerId: true, projectId: true, landVia: true, state: true, kind: true, targetRef: true, upstreamRef: true,
+          sessionId: true, pullRequestId: true, ownerTokenGeneration: true,
         },
       });
-      if (!job || job.landVia !== 'PUSH_AS_ME') return null;
+      if (!job) return null;
       const personId = await landingPerson(this.prisma, job.ownerId, { projectId: job.projectId });
-      // §16 Q1: the push this claim was handed the owner's token for has reported back, whatever it came to.
-      if (job.ownerTokenGeneration !== null && job.ownerTokenGeneration === job.claimGeneration) {
-        retirement = await this.retire(personId, jobKey(jobId, job.claimGeneration), `integration job ${jobId} claim ${job.claimGeneration}`);
+      // §16 Q1: the push the owner's token was handed out for is over, whatever it came to. Named by the claim it was
+      // answered for and not by the row's: an abandon moves the generation on, and so does a takeover.
+      if (job.ownerTokenGeneration !== null) {
+        retirement = await this.retire(personId, jobKey(jobId, job.ownerTokenGeneration), `integration job ${jobId} claim ${job.ownerTokenGeneration}`);
       }
-      if (!job.sessionId) return retirement;
-      const session = await this.prisma.session.findUnique({ where: { id: job.sessionId }, select: { workspaceId: true } });
-      const branch = (job.kind === 'LAND_PROMOTION' ? job.upstreamRef : job.targetRef).replace(/^refs\/heads\//, '');
-      if (!session?.workspaceId) return retirement;
-      if (job.state === 'LANDED' && job.pullRequestId === null) {
-        await this.clearRefusal(session.workspaceId);
+      if (job.landVia !== 'PUSH_AS_ME') return retirement;
+      const accepted = job.state === 'LANDED' && job.pullRequestId === null;
+      if (!accepted && (job.state !== 'PULL_REQUEST' || !job.pullRequestId)) return retirement;
+      const pr = job.pullRequestId
+        ? await this.prisma.githubPullRequest.findUnique({ where: { id: job.pullRequestId }, select: { refusal: true, workspaceId: true } })
+        : null;
+      const session = job.sessionId
+        ? await this.prisma.session.findUnique({ where: { id: job.sessionId }, select: { workspaceId: true } })
+        : null;
+      const workspaceId = session?.workspaceId ?? pr?.workspaceId
+        ?? (await this.prisma.project.findUnique({ where: { id: job.projectId }, select: { coordinatorWorkspaceId: true } }))?.coordinatorWorkspaceId;
+      if (!workspaceId) return retirement;
+      if (accepted) {
+        await this.clearRefusal(workspaceId);
         return retirement;
       }
-      if (job.state !== 'PULL_REQUEST' || !job.pullRequestId) return retirement;
-      const pr = await this.prisma.githubPullRequest.findUnique({ where: { id: job.pullRequestId }, select: { refusal: true } });
       const refusal = pr?.refusal as { via?: unknown; message?: unknown } | null | undefined;
       if (refusal?.via !== 'PUSH_AS_ME' || typeof refusal.message !== 'string') return retirement;
-      await this.recordRefusal(session.workspaceId, personId, branch, refusal.message);
+      if (isOrbitPushAsMeUnavailable(refusal.message)) return retirement;
+      const branch = (job.kind === 'LAND_PROMOTION' || job.kind === 'LAND_CANDIDATE' ? job.upstreamRef : job.targetRef).replace(/^refs\/heads\//, '');
+      await this.recordRefusal(workspaceId, personId, branch, refusal.message);
     } catch (error) {
       this.log.warn(`Push as me outcome of job ${jobId} not recorded: ${(error as Error)?.message}`);
     }
@@ -250,7 +263,7 @@ export class PushAsMeService {
         await this.clearRefusal(session.workspaceId);
       } else if (dto.status === 'pull_request') {
         const message = storedRefusal(dto.pushRefusal);
-        if (message) await this.recordRefusal(session.workspaceId, personId, (dto.targetBranch ?? '').trim() || 'main', message);
+        if (message && !isOrbitPushAsMeUnavailable(message)) await this.recordRefusal(session.workspaceId, personId, (dto.targetBranch ?? '').trim() || 'main', message);
       }
     } catch (error) {
       this.log.warn(`Push as me outcome of session ${sessionId}'s merge not recorded: ${(error as Error)?.message}`);
