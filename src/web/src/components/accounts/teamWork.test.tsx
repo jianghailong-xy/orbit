@@ -14,6 +14,9 @@ const { AnsweredBy, WhereLine, WorkAccessMenu } = await import('./WorkInCharge')
 const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
 const { AccountSwitcher } = await import('./AccountSwitcher');
 const { TaskAccess } = await import('./MoveTask');
+const { TeamMachineSetup } = await import('./TeamAdminOnly');
+const { ToastViewport } = await import('../ToastViewport');
+const { registerFeedbackLayer } = await import('../ui/feedbackPortal');
 const { PushAsMeCard } = await import('./PushAsMe');
 
 const mei = { userId: MEI, admins: false, you: false };
@@ -262,5 +265,27 @@ describe('the account row', () => {
     expect(row.getAttribute('aria-label')).toBe('Account: Acme, team. Something is waiting on you in another account');
     await press(row);
     expect(text()).not.toContain('Manage Acme');
+  });
+});
+
+describe("connecting a team's machine", () => {
+  it('is for its owners and admins; a member reads whom to ask', async () => {
+    await drawIn(acme(), [OWN, acme()], <TeamMachineSetup>the steps</TeamMachineSetup>);
+    expect(text()).toContain("An owner or admin connects Acme's machines");
+    expect(text()).not.toContain('the steps');
+    for (const account of [acme('ADMIN'), OWN]) {
+      await clear();
+      await drawIn(account, [OWN, acme('ADMIN')], <TeamMachineSetup>the steps</TeamMachineSetup>);
+      expect(text()).toBe('the steps');
+    }
+  });
+});
+
+describe('the toasts of an account just switched to', () => {
+  it('are drawn on the page when the dialog that switched is gone but still counted as open', async () => {
+    const gone = registerFeedbackLayer(document.createElement('div'), 1);
+    await drawIn(acme(), [OWN, acme()], <ToastViewport />);
+    expect(document.querySelector('.toast-layer')?.parentElement).toBe(document.body);
+    gone();
   });
 });

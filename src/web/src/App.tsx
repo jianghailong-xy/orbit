@@ -50,6 +50,7 @@ import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
+import { TeamMachineSetup } from './components/accounts/TeamAdminOnly';
 import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
@@ -690,7 +691,7 @@ export function App() {
               path="runners/register"
               element={
                 <FlushView>
-                  <RunnerRegisterGuide />
+                  <TeamMachineSetup><RunnerRegisterGuide /></TeamMachineSetup>
                 </FlushView>
               }
             />

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { roleAtLeast, useTeam } from '../../lib/accounts';
+import { Result } from '../ui/Result';
 
 /** The parts of Settings that are the team's own, which its owners and admins change (apiserver auth/team-role-cases.ts). */
 const TEAMS_OWN = /^\/settings\/(machines|providers|workspaces)(\/|$)/;
@@ -18,5 +19,19 @@ export function TeamAdminOnly({ children }: { children: ReactNode }) {
       <p className="team-admin-only">Only an owner or admin of {team.name} can change this.</p>
       <div inert>{children}</div>
     </>
+  );
+}
+
+/** Connecting a team's first machine, for the owners and admins who may; anybody else reads whom to ask, not steps that end in a refusal. */
+export function TeamMachineSetup({ children }: { children: ReactNode }) {
+  const team = useTeam();
+  if (!team || roleAtLeast(team.role, 'ADMIN')) return <>{children}</>;
+  return (
+    <Result
+      status="info"
+      title={`An owner or admin connects ${team.name}'s machines`}
+      subTitle="Sessions run on them, so ask one of them if there is none yet. The team's tasks and projects are open to you now."
+      extra={<Link to="/tasks">Open tasks</Link>}
+    />
   );
 }
