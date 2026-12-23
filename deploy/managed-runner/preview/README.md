@@ -4,6 +4,14 @@ The Kubernetes objects of `orbit-cloud-ingress`, the namespace that runs `orbit-
 ([docs/cloud-services-design.md](../../../docs/cloud-services-design.md) §2.3, §3.3, §8.3). The cluster operator
 applies these objects; the apiserver never creates or modifies them.
 
+What the apiserver does write is one NetworkPolicy per sandbox with a preview, `expose-<sandbox id>` in
+`orbit-cloud-sandboxes`: ingress to that sandbox's run Pod on TCP `7421` from the Pods of this namespace labelled
+`app.kubernetes.io/name=orbit-preview-edge` and `orbit.dev/preview-edge=true`, and nothing else. It needs the sandbox
+manager's NetworkPolicy rights and the webhook that bounds them, both of the mount-direct kit:
+[`manager-rbac.json` and `policy-admission-webhook.template.json`](../mount-direct/README.md). The webhook admits the
+create only while previews are on and that sandbox is running with a preview, and only exactly as the apiserver builds
+it. `sandbox-egress` is refused to the manager as before.
+
 | File | Object | What it is |
 | --- | --- | --- |
 | `namespace.json` | Namespace `orbit-cloud-ingress` | Isolated namespace with Pod Security `restricted` enforcement |

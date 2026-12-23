@@ -75,7 +75,7 @@ flowchart LR
 ```
 
 - **DNS & TLS (C3):** Dedicated registrable domain (`PREVIEW_DOMAIN`, e.g. `orbitd.app`), Cloudflare orange-cloud proxied wildcard `*.PREVIEW_DOMAIN` with single-label hostnames (≤ 63 chars, no nested dots):
-  - Phase 1: `https://p-<port>-<sandboxPublicId>.<PREVIEW_DOMAIN>` (or `<slug>-<12 hex>.<PREVIEW_DOMAIN>`).
+  - Phase 1: `https://p-<port>-<the sandbox's id as 32 hex digits>.<PREVIEW_DOMAIN>`. Not its public id: that is base62, and DNS and browsers fold case.
   - Phase 2: `https://<serviceName>--<accountSlug>.<PREVIEW_DOMAIN>`.
 - **Gateway (`gateway/nginx.conf` + `gateway/preview-listener/`):**
   - Mounted via optional include glob (like `gateway/several-apiservers/`) so self-hosted deployments without previews are unaffected.
@@ -132,7 +132,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 - **Per-Pod `expose-<id>` NetworkPolicy:** Identical structure to `buildMountPeerPolicy` in [sandbox-mount-direct.ts](../src/apiserver/src/managed-runners/sandbox-mount-direct.ts):
   - `metadata.ownerReferences` points to the run Pod UID (so stopping/deleting the Pod deletes the policy automatically; a settle pass sweeps stale policies).
   - Selects the run Pod by id + `orbit.dev/sandbox-pod=run`; `policyTypes: ["Ingress"]`; allows TCP 7421 from `orbit-cloud-ingress` / `orbit-preview-edge` only.
-  - Rewritten on wake if the sandbox retains exposed routes.
+  - Rewritten on wake if the sandbox retains exposed routes, with the port exposed again: each run has its own key, kept on the route with the run it is of (migration 2380), and a route whose key is of an earlier run is not open.
   - The existing `orbit-sandbox-manager-mount-peer` Role already grants NetworkPolicy CRUD in `orbit-cloud-sandboxes`.
 - **Admission webhook ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)):**
   - Add a sibling of `decideMountPeerPolicyAdmission` admitting `CREATE`/`DELETE` of `expose-<id>` only when PostgreSQL confirms an active route on a `RUNNING` Pod while previews are enabled, and refusing `UPDATE` or any touch of `sandbox-egress`.
@@ -156,7 +156,7 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
 - A route row lives while its sandbox is kept and serves traffic only while the sandbox is `RUNNING`.
 - When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session — **no Wake-on-HTTP in Phase 1**.
 - **Idle & TTL ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** Owner-authenticated proxied requests count as activity for S12's 15-minute idle check (strictly capped by the sandbox's `stopsAt` TTL), whereas unauthenticated public requests do not keep a sandbox awake so bots cannot pin capacity.
-- Routes are purged automatically when their sandbox is deleted or recycled.
+- Routes are purged automatically when their sandbox is deleted, expired or recycled.
 
 ### 4.2 Phase 2: single-PVC hosted services (C6)
 
