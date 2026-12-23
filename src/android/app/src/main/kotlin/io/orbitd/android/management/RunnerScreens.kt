@@ -1257,7 +1257,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
                 Text(RunnerAccountCopy.DEFAULT_SIGN_OUT_CONFIRM, color = Ink.red) } },
             dismissButton = { TextButton(onClick = { forcingSignOut = null }) { Text("Cancel") } })
     }
-    pausing?.let { line -> AccountPauseDialog(line.name, PAUSE_SCOPE, onDismiss = { pausing = null }) { minutes -> pause(line, minutes) } }
+    pausing?.let { line -> AccountPauseDialog(line.name, PAUSE_SCOPE, RunnerPage.accountWindows(runner, engine, line.id, System.currentTimeMillis()), onDismiss = { pausing = null }) { minutes -> pause(line, minutes) } }
 }
 
 /** An engine the machine doesn't have, installed from its page as the web's engine row installs it (iOS RunnerEnginePage
