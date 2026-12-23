@@ -239,7 +239,7 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
   }
 
   /**
-   * Write a link's state to its dingtalk_link row, and to the app when it connected or why it did not. One write after the
+   * Write a link's state to its dingtalk_link row, and to the app that it connected or why it did not. One write after the
    * other, each of the state as it is by then, so an earlier state is never written over a later one.
    */
   report(link: Link, change: { connected?: boolean; error?: string } = {}): Promise<void> {
@@ -253,12 +253,13 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
     if (this.links.get(id) !== link || !this.leader.leads()) return;
     const row = { holderId: this.leader.processId, state: link.state, failures: link.failures, nextAttemptAt: link.nextAttemptAt, heartbeatAt: new Date() };
     try {
-      await this.prisma.dingTalkLink.upsert({ where: { appId: id }, create: { appId: id, ...row }, update: row });
       if (change.connected) {
         await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "last_connected_at" = now(), "last_error" = NULL WHERE "id" = ${id}::uuid`;
       } else if (change.error !== undefined) {
         await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "last_error" = ${change.error} WHERE "id" = ${id}::uuid`;
       }
+      // After the app, so whoever reads CONNECTED or RETRYING here also reads since when, or why.
+      await this.prisma.dingTalkLink.upsert({ where: { appId: id }, create: { appId: id, ...row }, update: row });
     } catch (error) {
       // Removed meanwhile, or the database is away: the next heartbeat writes the state again.
       this.logger.debug(`dingtalk app ${clientId}: its state was not written: ${(error as Error).message}`);

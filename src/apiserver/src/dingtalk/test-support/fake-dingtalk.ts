@@ -123,7 +123,10 @@ export class FakeDingTalk {
 
   /** The network drops an app's connections. */
   drop(clientId: string): void {
-    for (const c of this.open(clientId)) this.sockets.get(c.id)?.terminate();
+    for (const c of this.open(clientId)) {
+      c.open = false;
+      this.sockets.get(c.id)?.terminate();
+    }
   }
 
   /** Push a message to the bot: `data` as DingTalk writes it, under a new `headers.messageId` each time. */
