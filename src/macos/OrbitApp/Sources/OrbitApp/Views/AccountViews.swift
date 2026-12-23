@@ -85,6 +85,21 @@ struct AccountChip: View {
     }
 }
 
+/// Its one view at its own width, up to `width`: a `maxWidth` frame would take all of it in a toolbar, name or no name.
+private struct CappedWidth: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let room = min(width, view.sizeThatFits(.unspecified).width)
+        return view.sizeThatFits(ProposedViewSize(width: room, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// The account a page is in, in its header. Nothing for a person in one account, who has only one it could be.
 struct PageAccountChip: View {
     @Environment(AppModel.self) private var model
@@ -99,7 +114,7 @@ struct PageAccountChip: View {
                     .accessibilityHidden(false)
                     .accessibilityLabel("Account: \(account.name)")
             } else {
-                AccountChip(account: account).frame(maxWidth: maxWidth, alignment: .trailing)
+                CappedWidth(width: maxWidth) { AccountChip(account: account) }
             }
         }
     }
@@ -549,6 +564,7 @@ struct TeamInviteSheet: View {
         .frame(width: 420)
         #else
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
         #endif
     }
 

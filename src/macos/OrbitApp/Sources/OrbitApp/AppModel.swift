@@ -1461,6 +1461,8 @@ final class AppModel {
         sharedWithMe = []
         sessions = []
         needsYouSessions = []
+        // Emptying the list was a look at it: what waits in the next account is taken as it stands, not announced.
+        needsYouSeen = nil
         seenApprovalsByAgent = [:]
         agentNeedsYou = [:]
         runningWorkspaceIDs = []

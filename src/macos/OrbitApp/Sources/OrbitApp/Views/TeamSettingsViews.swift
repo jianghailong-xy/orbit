@@ -349,7 +349,7 @@ private struct InviteForm: View {
 
     var body: some View {
         TeamBlock(title: "Invite somebody", note: "They join with their own Orbit account. An invitation lasts 7 days.") {
-            TextField("name@company.com", text: $email)
+            TextField("Email", text: $email, prompt: Text(verbatim: "name@company.com"))
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 #if os(iOS)
