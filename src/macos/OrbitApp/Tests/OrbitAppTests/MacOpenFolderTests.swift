@@ -475,6 +475,103 @@ final class MacOpenFolderTests: XCTestCase {
         }
     }
 
+    /// The pointer over the window, as AppKit reports it: every tracking area under it hears of it, however they
+    /// overlap, and one it was already in is not entered again.
+    @MainActor
+    private final class Pointer {
+        private let list: Scrolled
+        private var inside: [(view: NSView, area: NSTrackingArea)] = []
+
+        init(_ list: Scrolled) { self.list = list }
+
+        /// Move to `y` points down from the window's top. Returns the views it entered.
+        @discardableResult
+        func move(to y: CGFloat) throws -> [NSView] {
+            let content = list.window.contentView!
+            let point = NSPoint(x: 200, y: content.bounds.height - y)
+            var under: [(view: NSView, area: NSTrackingArea)] = []
+            func collect(_ view: NSView) {
+                let place = view.convert(point, from: nil)
+                if !view.isHiddenOrHasHiddenAncestor, view.visibleRect.contains(place) {
+                    under += view.trackingAreas.filter { $0.options.contains(.inVisibleRect) || $0.rect.contains(place) }.map { (view, $0) }
+                }
+                view.subviews.forEach(collect)
+            }
+            collect(content)
+            let left = inside.filter { old in !under.contains { $0.view === old.view } }
+            let entered = under.filter { new in !inside.contains { $0.view === new.view } }
+            inside = under
+            // SwiftUI passes over an event that doesn't name its tracking area.
+            func event(_ type: NSEvent.EventType, _ area: NSTrackingArea) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.enterExitEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: list.window.windowNumber, context: nil, eventNumber: 0,
+                    trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil))
+            }
+            for (_, area) in left { (area.owner as? NSResponder)?.mouseExited(with: try event(.mouseExited, area)) }
+            for (_, area) in entered { (area.owner as? NSResponder)?.mouseEntered(with: try event(.mouseEntered, area)) }
+            for (_, area) in under where area.options.contains(.mouseMoved) {
+                (area.owner as? NSResponder)?.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: list.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+            }
+            return entered.map(\.view)
+        }
+    }
+
+    /// The pointer on the held row lights it alone; moved down onto the session passing under it, that one alone.
+    func testOnlyTheRowThePointerIsSeenOnLightsUp() async throws {
+        let app = try await loadedApp(loose: 10)
+        let list = try await showScrolled(app)
+        let own = try await ownRows(list)
+        // D1 stands under the held row, but for its last 20.
+        let row = Scrolled.design + 3, below = list.line + Scrolled.rowHeight
+        list.scroll(by: list.span(row).bottom - below - 20)
+        try await untilDrawn("Design is held", own.design, at: list.line, in: list)
+        try await untilStill("the list came to rest") { list.table.convert(list.table.rect(ofRow: row), to: nil) }
+        let visible = list.span(row).bottom - below
+        XCTAssertEqual(visible, 20, accuracy: 0.5)
+        let plain = band(try drawn(list.window), below, visible)
+
+        /// The share of pixels a row's hover changes: its fill is a shade off the list's.
+        func lit(_ top: CGFloat, _ unlit: [UInt8]) throws -> Double {
+            let now = band(try drawn(list.window), top, CGFloat(unlit.count) / (Self.width * 2 * 4) / 2)
+            return Double(stride(from: 0, to: unlit.count, by: 4).filter { now[$0..<$0 + 3] != unlit[$0..<$0 + 3] }.count)
+                / Double(unlit.count / 4)
+        }
+        func check(_ what: String, held: Bool, session: Bool) async throws {
+            // Long enough for a late change to show too.
+            try await Task.sleep(nanoseconds: 500_000_000)
+            let (heldLit, sessionLit) = (try lit(list.line, own.design), try lit(below, plain))
+            XCTAssertEqual(heldLit > 0.5, held, "\(what): the held row's hover changes \(heldLit * 100)% of its pixels")
+            if session { XCTAssertGreaterThan(sessionLit, 0.5, "\(what): the session's row isn't lit") }
+            else { XCTAssertLessThan(sessionLit, 0.002, "\(what): the session's row is lit under the held row") }
+        }
+
+        let pointer = Pointer(list)
+        try await check("no pointer", held: false, session: false)
+        XCTAssertGreaterThan(try pointer.move(to: list.line + 22).count, 1, "the session's row sees the pointer too")
+        try await check("on the held row", held: true, session: false)
+        try save(try drawn(list.window), "9-hover-held-row", dark: false)
+        XCTAssertEqual(try pointer.move(to: below + 10), [], "the pointer was in the session's row already")
+        try await check("down on the session", held: false, session: true)
+        try save(try drawn(list.window), "10-hover-session-below", dark: false)
+        try pointer.move(to: list.line + 22)
+        try await check("back on the held row", held: true, session: false)
+
+        // Past the folder under a still pointer: nothing is held, and a loose session lights.
+        let loose = Scrolled.firstLoose + 1
+        list.scroll(by: list.span(loose).top - list.line - 100)
+        try await until("the held row is gone") { !OrbitExclusiveRowHover.isOnHeldRow }
+        try pointer.move(to: list.line + 22)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let top = list.span(loose).top
+        let unlit = band(try drawn(list.window), top, 60)
+        try pointer.move(to: top + 32)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertGreaterThan(try lit(top, unlit), 0.5, "a loose session lights once nothing is held")
+    }
+
     func testHeldRowShots() async throws {
         let app = try await loadedApp(loose: 10)
         app.selectedAgentSessionID = "of-L1"
