@@ -157,6 +157,14 @@ final class TeamAccountsDecodingTests: XCTestCase {
         XCTAssertNil(TeamAccounts.waitingElsewhere(rows, current: rows[1]))
     }
 
+    /// `POST /accounts`, `PATCH /account` and `POST /accounts/invites/accept` answer with the team and no count.
+    func testATeamJustCreatedOrJoinedHasNothingWaiting() throws {
+        let made = try decode(AccountSummary.self, """
+        {"id":"\(team)","kind":"TEAM","name":"Harbor","slug":"harbor","role":"OWNER","memberCount":1}
+        """)
+        XCTAssertEqual(made, AccountSummary(id: team, kind: .team, name: "Harbor", slug: "harbor"))
+    }
+
     private let fields = """
     "visibility":"PRIVATE","requestedById":"\(mei)","responsibleId":"\(me)","handedOverToOwners":false
     """
@@ -187,6 +195,15 @@ final class TeamAccountsDecodingTests: XCTestCase {
         XCTAssertEqual([mine.waitsOnAnother, meis.waitsOnAnother], [false, true])
         XCTAssertEqual(SessionLine.make(for: mine, live: true).tone, .approval)
         XCTAssertNotEqual(SessionLine.make(for: meis, live: true).tone, .approval)
+        // Nor is it marked as needing them, however the server says it waits for a person.
+        let asked = { (person: String) in
+            try decode(Session.self, """
+            {"id":"s","status":"AWAITING_INPUT","phase":"IDLE","released":false,"waitingOn":"PERSON","pendingApprovals":1,
+             "visibility":"TEAM","responsibleId":"\(person)"}
+            """)
+        }
+        XCTAssertEqual(SessionDisplay.marks(try asked(me).displayFacts), [.needsYou])
+        XCTAssertEqual(SessionDisplay.marks(try asked(mei).displayFacts), [])
         // An event that says nothing of who is in charge changes neither.
         let renamed = meis.settingTitle("New")
         XCTAssertEqual(renamed.standing, meis.standing)

@@ -836,7 +836,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public var pendingApprovals: Int? { asksAnother ? 0 : storage.fields.pendingApprovals }
     /// The count whoever it waits on.
     var allPendingApprovals: Int? { storage.fields.pendingApprovals }
-    private var asksAnother: Bool { storage.fields.standing != nil && AccountReader.isAnother(storage.fields.standing) }
+    var asksAnother: Bool { storage.fields.standing != nil && AccountReader.isAnother(storage.fields.standing) }
     /// Whether it waits, on somebody else in the team.
     public var waitsOnAnother: Bool { (storage.fields.pendingApprovals ?? 0) > 0 && asksAnother }
     /// Who sees it, asked for it and is in charge of it, in a team only.
