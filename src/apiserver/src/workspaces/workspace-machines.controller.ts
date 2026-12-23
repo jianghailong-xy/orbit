@@ -9,6 +9,8 @@ import { WorkspacesService } from './workspaces.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 
+/** A team's agents are its admins' to change. The routes a MEMBER reaches are for a machine on their own runner, which the
+ *  service holds them to (assertMayChange). */
 @UseGuards(JwtAuthGuard)
 @TeamRole('ADMIN')
 @Controller('workspaces')
@@ -42,13 +44,14 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/machines')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   attach(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: AttachMachineDto,
   ) {
-    return this.machines.attach(user.ownerId, id, dto);
+    return this.machines.attach(user.ownerId, id, dto, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -64,35 +67,38 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch(':id/machines/:machineId')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   patch(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('machineId', PublicIdPipe) machineId: string,
     @Body() dto: PatchMachineDto,
   ) {
-    return this.machines.patch(user.ownerId, id, machineId, dto);
+    return this.machines.patch(user.ownerId, id, machineId, dto, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete(':id/machines/:machineId')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   detach(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('machineId', PublicIdPipe) machineId: string,
   ) {
-    return this.machines.detach(user.ownerId, id, machineId);
+    return this.machines.detach(user.ownerId, id, machineId, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/machines/:machineId/clone/retry')
-  @Reads('ownerId')
+  @TeamRole('MEMBER')
+  @Reads('ownerId', 'actorId')
   retry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('machineId', PublicIdPipe) machineId: string,
   ) {
-    return this.machines.retry(user.ownerId, id, machineId);
+    return this.machines.retry(user.ownerId, id, machineId, user.actorId);
   }
 }

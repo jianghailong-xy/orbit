@@ -83,6 +83,7 @@ import {
   eventAsSeen,
   isUserScopedType,
 } from './control-events';
+import { sessionsTaken } from '../runners/added-runner';
 import { APISERVER_PROCESS_QUIET_AFTER_MS, markRunnersChanged, RUNNER_BEATS } from '../runners/runner-presence';
 
 const EVENT_CHANNEL = 'orbit_event';
@@ -2199,9 +2200,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         workspace: !multiMachineReads() && { select: { workDir: true } },
       },
     });
+    const taken = await sessionsTaken(this.prisma, runnerId, sessions.map((s) => s.id));
     const claimed = await Promise.all(
       sessions
-        .filter((s) => s.branch && s.mergeOperationId)
+        .filter((s) => taken.has(s.id) && s.branch && s.mergeOperationId)
         .map(async (s): Promise<MergeCommand | null> => {
           const workDir = multiMachineReads()
             ? (await sessionMachineCheckout(this.prisma, s.id))?.workDir
@@ -2319,9 +2321,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         finishedAt: true,
       },
     });
+    const taken = await sessionsTaken(this.prisma, runnerId, sessions.map((s) => s.id));
     const claimed = await Promise.all(
       sessions
-        .filter((s) => s.branch && s.commitOperationId)
+        .filter((s) => taken.has(s.id) && s.branch && s.commitOperationId)
         .map(async (s): Promise<CommitCommand | null> => {
           const claim = await this.prisma.session.updateMany({
             where: {
@@ -2374,8 +2377,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'asc' },
       take: 20,
     });
+    const taken = await sessionsTaken(this.prisma, runnerId, turns.map((t) => t.sessionId));
     return turns
-      .filter((t) => t.content)
+      .filter((t) => t.content && taken.has(t.sessionId))
       .map((t) => {
         const request = readWorktreeArtifactRequest(t.content);
         return {

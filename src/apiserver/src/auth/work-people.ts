@@ -18,6 +18,9 @@ export function personOf(work: { requestedById: string | null; responsibleId: st
   return work?.responsibleId ?? work?.requestedById ?? undefined;
 }
 
+/** `personOf` in SQL, for the row `alias`. */
+export const personSql = (alias: string): string => `COALESCE(${alias}."responsible_id", ${alias}."requested_by_id")`;
+
 /** `personOf` for a project named by id: the one Orbit acts for when it opens a session about it. */
 export async function personOfProject(
   db: { project: Pick<Prisma.TransactionClient['project'], 'findUnique'> },

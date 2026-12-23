@@ -43,9 +43,9 @@ test('runner restart reclaims every open session so cold checkouts remain protec
     }),
     { sessions: [] },
   );
+  // Whatever account a session is of: a member's own runner holds those of a team it is added to.
   assert.deepEqual(where, {
     assignedRunnerId: '11111111-1111-4111-8111-111111111111',
-    ownerId: '22222222-2222-4222-8222-222222222222',
     finishedAt: null,
     sessionKind: 'CONVERSATION',
   });
@@ -686,7 +686,6 @@ test('reclaim ids= reads exactly the named rows of the calling runner, a page at
   const answer = await controller.reclaim(runner, undefined, undefined, a, '200', undefined, undefined, undefined, `${a},${b}`);
   assert.deepEqual(asked[0].where.id, { gt: a, in: [a, b] }, 'the named rows, paged by id');
   assert.equal(asked[0].where.assignedRunnerId, runner.id, 'the calling runner\'s rows alone');
-  assert.equal(asked[0].where.ownerId, runner.ownerId);
   assert.equal(asked[0].where.finishedAt, null, 'open rows alone');
   assert.equal(asked[0].take, 201);
   assert.equal('scope' in answer, false, 'ids= is no scope');

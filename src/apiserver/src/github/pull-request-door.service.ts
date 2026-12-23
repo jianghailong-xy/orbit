@@ -140,6 +140,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         select: {
           id: true,
           ownerId: true,
+          assignedRunnerId: true,
           workspace: { select: { githubRepoId: true, githubInstallationId: true, landingMode: true } },
         },
       }),
@@ -164,8 +165,8 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         permissionsGranted: granted,
         landingKey: command.sessionId,
         openPullRequest: pr ? { headSha: pr.headSha } : null,
-        pushAsMe: pushAsMeDeclared && !!session && workspace?.landingMode === 'PUSH_AS_ME'
-          && await canPushAsMe(this.prisma, session.ownerId, { sessionId: session.id }),
+        pushAsMe: pushAsMeDeclared && !!session?.assignedRunnerId && workspace?.landingMode === 'PUSH_AS_ME'
+          && await canPushAsMe(this.prisma, session.ownerId, { sessionId: session.id }, session.assignedRunnerId),
       });
       return { ...command, ...landingCommandFields(mode, runnerDeclares) };
     }));

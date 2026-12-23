@@ -1,4 +1,5 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { runnerAccountsSql, runnerTakesSessionSql } from '../runners/added-runner';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -411,6 +412,7 @@ export async function dispatchIntegrationJobs(
   if (!heartbeat.capabilities?.includes(INTEGRATION_JOB_CLAIM)) return [];
   // docs/design/protected-branch-landing.md §3, §9 item 7: how this process's landings may reach a protected branch.
   const landing: LandingHandOut = {
+    runnerId: heartbeat.runnerId,
     runnerDeclares: heartbeat.capabilities?.includes(INTEGRATION_PULL_REQUEST_CAPABILITY) === true,
     pushAsMeDeclared: heartbeat.capabilities?.includes(PUSH_AS_ME_CAPABILITY) === true,
     pullRequestsGranted,
@@ -807,6 +809,7 @@ async function readCandidateCommandFields(
 
 /** What a hand-out knows about the process it hands to, for §3. */
 interface LandingHandOut {
+  runnerId: string;
   /** The process declared `integration-pull-request/v1`. */
   runnerDeclares: boolean;
   /** The process declared `push-as-me/v1`: it asks for the owner's token at the push boundary (§5.2). */
@@ -856,7 +859,7 @@ async function landingModeAtHandOut(
     pushAsMe: landing.pushAsMeDeclared === true
       && row.progressProtocol === INTEGRATION_PROGRESS_V2_PROTOCOL
       && row.workspaceLandingMode === 'PUSH_AS_ME'
-      && await canPushAsMe(prisma, row.ownerId, { projectId: row.projectId }),
+      && await canPushAsMe(prisma, row.ownerId, { projectId: row.projectId }, landing.runnerId),
   });
   const recorded = await prisma.projectIntegrationJob.updateMany({
     where: { id: row.id, state: 'RUNNING', claimGeneration: row.claimGeneration },
@@ -950,6 +953,8 @@ async function claimOne(
         JOIN "session" s ON s."id" = c."session_id"
         JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
        WHERE wm."runner_id" = ${runnerId}::uuid
+         -- A member's own runner lands their work for the team, and other members' once it is open (added-runner.ts).
+         AND ${runnerTakesSessionSql(Prisma.sql`${runnerId}::uuid`, 's')}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -1310,7 +1315,7 @@ async function claimObservation(
         CROSS JOIN LATERAL ${observationSourcesSql('c')} sources
         CROSS JOIN LATERAL ${observationWorkspaceSql(runnerId, 'c', 'cb', 'sources')} checkout
        WHERE c."kind" = 'OBSERVE_LANDING'
-         AND c."owner_id" = (SELECT claimant."owner_id" FROM "runner" claimant WHERE claimant."id" = ${runnerId}::uuid)
+         AND c."owner_id" IN ${runnerAccountsSql(Prisma.sql`${runnerId}::uuid`)}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          AND (cb."ref_authority" <> 'RUNNER_LOCAL' OR cb."authority_runner_id" = ${runnerId}::uuid)
          AND (cb."ref_authority" = 'RUNNER_LOCAL'

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { answerersOf, type WorkRef } from '../push/work-recipient';
 
-type Db = Parameters<typeof answerersOf>[0] & Pick<Prisma.TransactionClient, 'accountMember' | 'githubConnection'>;
+type Db = Parameters<typeof answerersOf>[0] & Pick<Prisma.TransactionClient, 'accountMember' | 'githubConnection' | 'runner'>;
 
 /**
  * Whose landing this is: a personal account's owner, and in a team the member the work answers to (docs/team-design.md
@@ -24,21 +24,27 @@ export const PUSH_AS_ME_UNANSWERED = { pushAsMeAnswer: null, pushAsMeAnsweredAt:
 /**
  * The person whose GitHub connection Push as me may use for this landing, null when it may use nobody's: in a team the
  * member it answers to, and only once they have allowed this team to (docs/team-design.md §8.2). A person's own account
- * asks nothing.
+ * asks nothing. The token goes to the runner that lands: one of the team's, or that member's own, and never another
+ * member's (§6.1), whose landings of this work open a pull request.
  */
-export async function pushAsMePerson(db: Db, ownerId: string, work: WorkRef): Promise<string | null> {
+export async function pushAsMePerson(db: Db, ownerId: string, work: WorkRef, runnerId: string): Promise<string | null> {
   const personId = await landingPerson(db, ownerId, work);
   if (personId === ownerId) return ownerId;
   const allowed = await db.accountMember.findFirst({
     where: { accountId: ownerId, userId: personId, removedAt: null, role: { not: 'VIEWER' }, pushAsMeAnswer: 'ALLOWED' },
     select: { userId: true },
   });
-  return allowed ? personId : null;
+  if (!allowed) return null;
+  const runner = await db.runner.findFirst({
+    where: { id: runnerId, OR: [{ ownerId }, { addedTo: { some: { accountId: ownerId, personId } } }] },
+    select: { id: true },
+  });
+  return runner ? personId : null;
 }
 
 /** Whether a hand-out may choose Push as me for this landing: whose connection it would use allows it, and is live. */
-export async function canPushAsMe(db: Db, ownerId: string, work: WorkRef): Promise<boolean> {
-  const personId = await pushAsMePerson(db, ownerId, work);
+export async function canPushAsMe(db: Db, ownerId: string, work: WorkRef, runnerId: string): Promise<boolean> {
+  const personId = await pushAsMePerson(db, ownerId, work, runnerId);
   return personId !== null && githubConnected(db, personId);
 }
 

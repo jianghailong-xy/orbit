@@ -10,8 +10,10 @@ const OLD_OWNER = '33333333-3333-4333-8333-333333333333';
 const NEW_OWNER = '44444444-4444-4444-8444-444444444444';
 const OPERATION_ID = '55555555-5555-4555-8555-555555555555';
 
-function service(prisma: unknown) {
-  return new RealtimeService(prisma as never, {} as never);
+function service(prisma: { $queryRaw?: () => Promise<unknown[]> } & Record<string, unknown>) {
+  // The runner takes the session's work (runners/added-runner.ts sessionsTaken, a tagged template); the checkpoint is the case's.
+  const $queryRaw = async (query: unknown) => (Array.isArray(query) ? [{ id: SESSION_ID }] : prisma.$queryRaw!());
+  return new RealtimeService({ ...prisma, $queryRaw } as never, {} as never);
 }
 
 test('a terminal merge is claimed by the heartbeat owner with an operation CAS', async () => {

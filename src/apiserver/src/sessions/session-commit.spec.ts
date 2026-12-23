@@ -13,6 +13,7 @@ function makeService(
   const session = {
     id: 'session-1',
     ownerId: 'owner-1',
+    requestedById: 'owner-1',
     status: RunStatus.AWAITING_INPUT,
     cancelRequestedAt: null,
     isolationStatus: 'worktree',

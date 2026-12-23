@@ -143,6 +143,7 @@ test('dsh install gate: the queue holds the runner\'s dsh rows with the notice a
       },
     };
     const prisma = {
+      $queryRaw: async () => [],
       session: {
         findMany: async ({ where }: { where: { OR: unknown[] } }) => {
           asked.push(where);
@@ -187,6 +188,7 @@ async function claimStatement(dshUnavailable: string | null) {
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
   } as never;

@@ -16,6 +16,7 @@ import {
   PROVIDER_UNAVAILABLE_ERROR,
   SOURCE_PROTOCOL_UNSUPPORTED_ERROR,
 } from '../runner-api/runner-provider-support';
+import { RUNNER_NOT_ADDED_ERROR, RUNNER_NOT_OPENED_ERROR } from '../runners/added-runner';
 import { CLAUDE_REGION_ERROR_PREFIX } from '../runners/runner-region';
 
 /**
@@ -27,9 +28,9 @@ import { CLAUDE_REGION_ERROR_PREFIX } from '../runners/runner-region';
  *
  * Writers, each on a PENDING row or putting a claimed one back to PENDING:
  *   - `QueueService.pausedPendingSessions`: a paused account, an unavailable or admin-only provider, an
- *     engine-incompatible credential, the Claude region check, dsh not ready;
+ *     engine-incompatible credential, the Claude region check, dsh not ready, a member's own runner that does not take it;
  *   - `QueueService.trySessionClaim`: its own POOL_ACCOUNT_PAUSED / PROVIDER_ENGINE_INCOMPATIBLE refusal;
- *   - `RunnerApiController.dequeueTurn`: the account-pause put-back;
+ *   - `RunnerApiController.dequeueTurn`: the account-pause put-back, and a member's own runner's;
  *   - `RunnerApiController.markProviderUpgradeRequired`: the runner-upgrade and provider notices;
  *   - `RunnerApiController.completeTurn` and the region-stop finalize: a turn the region check stopped, its sentence.
  */
@@ -47,6 +48,8 @@ export const HOLD_NOTICE_ERRORS: readonly string[] = [
   PROVIDER_UNAVAILABLE_ERROR,
   ADMIN_ONLY_PROVIDER_ERROR,
   SOURCE_PROTOCOL_UNSUPPORTED_ERROR,
+  RUNNER_NOT_OPENED_ERROR,
+  RUNNER_NOT_ADDED_ERROR,
 ];
 
 /** A paused account's sentence, `Account paused until <instant>`, as a LIKE pattern. */

@@ -10,6 +10,7 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
@@ -99,7 +100,7 @@ export async function readLandingView(
 
   const [runner, sourceSession, jobRows] = await Promise.all([
     job?.runnerId
-      ? prisma.runner.findFirst({ where: { id: job.runnerId, ownerId }, select: { name: true } })
+      ? prisma.runner.findFirst({ where: { id: job.runnerId, ...runnersIn(ownerId) }, select: { name: true } })
       : Promise.resolve(null),
     // 0424: `job.session_id` is a history reference with no relation. A purged source session is
     // the NULL the column's old writer would have produced, never a 404 or a 500.

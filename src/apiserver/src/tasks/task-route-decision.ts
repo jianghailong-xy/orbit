@@ -46,6 +46,7 @@ import { blockedRunnerRegion } from '../runners/runner-region';
 import { taskBindingRunner, taskBindingSelect } from './task-workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
 import { taskRunSeed } from '../workspaces/start-anchor';
+import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS } from '../runners/runner-presence';
 import { readExecutableAcceptanceOutcome } from './executable-acceptance-round';
 import {
@@ -105,7 +106,7 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       () => taskRunSeed(prisma, taskId, workspaceId, machine),
     ),
     runner: (id: string) => once(`runner:${id}`, () => prisma.runner.findFirst({
-      where: { id, ownerId },
+      where: { id, ...runnersIn(ownerId) },
       select: {
         id: true, modelCatalog: true, runtimeDefaultModels: true, planUsage: true,
         name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { runnerHoldSql, runnerTakesSessionSql } from '../runners/added-runner';
 import { claudeSwapHoldsSession } from '../runners/claude-account-swap';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
@@ -267,6 +268,13 @@ export class QueueService {
    * read, and one that does not declare claude-region/v1 never holds anything. */
   private async pausedPendingSessions(runnerId: string, dshUnavailable?: string | null): Promise<string[]> {
     const now = new Date();
+    // A team's work this runner does not take: it is a member's own, and not open to the rest or no longer added.
+    const refused = await this.prisma.$queryRaw<Array<{ id: string; error: string | null; hold: string }>>(Prisma.sql`
+      SELECT s."id"::text AS "id", s."error", ${runnerHoldSql(Prisma.sql`${runnerId}::uuid`, 's')} AS "hold"
+        FROM "session" s
+       WHERE s."assigned_runner_id" = ${runnerId}::uuid AND ${sessionHeldSql('s')} AND s."turn_state" = 'QUEUED'
+         AND s."kind" = 'CONVERSATION' AND s."cancel_requested_at" IS NULL
+         AND NOT ${runnerTakesSessionSql(Prisma.sql`${runnerId}::uuid`, 's')}`);
     const pending = await this.prisma.session.findMany({
       where: {
         // Queued: the turn state QUEUED (what PENDING said), as the claim SQL reads it.
@@ -311,11 +319,21 @@ export class QueueService {
       },
     });
     const blocked: string[] = [];
+    const hold = async (session: { id: string; error: string | null }, error: string) => {
+      blocked.push(session.id);
+      if (session.error === error) return;
+      const updated = await this.prisma.session.updateMany({
+        where: { id: session.id, ...turnStateFilter(['QUEUED']) }, data: { error },
+      });
+      if (updated.count) this.realtime.publishSessionUpdated(session.id);
+    };
+    for (const session of refused) await hold(session, session.hold);
     const poolPauses = new Map<string, Date | null>();
     // Each owner's account health, read once and only for a paused session that may move: the move the claim
     // makes passes over an account health takes out (accountsForClaim), so the one asked about here must too.
     const health = new Map<string, Awaited<ReturnType<typeof healthIndexFor>>>();
     for (const session of pending) {
+      if (blocked.includes(session.id)) continue;
       const runner = session.assignedRunner;
       // A pending Set as default for Claude Code holds back the sessions on either of its accounts: a claim now would
       // start one in the folder that is about to change. It writes no notice; the swap ends within minutes, and a
@@ -402,21 +420,14 @@ export class QueueService {
         }
       }
       if (!until && !unavailable && !incompatible && !regionHeld && !dshHeld) continue;
-      blocked.push(session.id);
       // A credential that cannot run says so first; the region before a pause, which only waits out a time.
-      const error = unavailable
+      await hold(session, unavailable
         ? unavailableError
         : incompatible
           ? incompatible
           : regionHeld
             ? regionHeld
-            : until ? `Account paused until ${until.toISOString()}` : dshUnavailable!;
-      if (session.error !== error) {
-        const updated = await this.prisma.session.updateMany({
-          where: { id: session.id, ...turnStateFilter(['QUEUED']) }, data: { error },
-        });
-        if (updated.count) this.realtime.publishSessionUpdated(session.id);
-      }
+            : until ? `Account paused until ${until.toISOString()}` : dshUnavailable!);
     }
     return blocked;
   }
@@ -538,6 +549,34 @@ export class QueueService {
               AND ${sessionHeldSql('busy')}
               AND busy."turn_state" = 'IN_FLIGHT'
           ) load
+        ),
+        -- The members of a team with work queued here: how many turns each has running on this runner, and when one was
+        -- last started for them. In a personal account the one who asked is the account itself, and no row is made.
+        requester_load AS MATERIALIZED (
+          SELECT asked."requested_by_id", running.active_turns, started.claimed_at
+          FROM (
+            SELECT DISTINCT queued."requested_by_id"
+            FROM "session" queued
+            WHERE queued."assigned_runner_id" = ${runnerId}
+              AND ${sessionHeldSql('queued')}
+              AND queued."turn_state" = 'QUEUED'
+              AND queued."requested_by_id" <> queued."owner_id"
+          ) asked
+          CROSS JOIN LATERAL (
+            SELECT count(*) AS active_turns FROM "session" busy
+            WHERE busy."assigned_runner_id" = ${runnerId}
+              AND busy."requested_by_id" = asked."requested_by_id"
+              AND busy."requested_by_id" <> busy."owner_id"
+              AND ${sessionHeldSql('busy')}
+              AND busy."turn_state" = 'IN_FLIGHT'
+          ) running
+          CROSS JOIN LATERAL (
+            -- session_requester_claimed_idx (migration 2411), whose predicate this repeats.
+            SELECT max(claimed."run_claimed_at") AS claimed_at FROM "session" claimed
+            WHERE claimed."assigned_runner_id" = ${runnerId}
+              AND claimed."requested_by_id" = asked."requested_by_id"
+              AND claimed."requested_by_id" <> claimed."owner_id"
+          ) started
         )
         UPDATE "session" SET
           -- QUEUED to IN_FLIGHT (docs/session-status-retirement-plan.md §1.4). The engine claim guards (migration 1641)
@@ -586,6 +625,8 @@ export class QueueService {
         WHERE id = (
           SELECT s.id FROM "session" s
           LEFT JOIN tree_load ON tree_load."root_session_id" = s."root_session_id"
+          LEFT JOIN requester_load ON requester_load."requested_by_id" = s."requested_by_id"
+            AND s."requested_by_id" <> s."owner_id"
           WHERE ${sessionHeldSql('s')}
             AND s."turn_state" = 'QUEUED'
             AND s."kind" = 'CONVERSATION'
@@ -784,8 +825,9 @@ export class QueueService {
                   AND ${usableProviderSql('mp', Prisma.raw('s."owner_id"'))}
               )
             )
-            -- A runner may only ever drive sessions owned by its own owner.
-            AND s."owner_id" = (SELECT r."owner_id" FROM "runner" r WHERE r.id = ${runnerId})
+            -- A runner may only ever drive the sessions of its own account, and those of a team its person added it to
+            -- (runners/added-runner.ts): the ones they asked for, or any member's once it is open.
+            AND ${runnerTakesSessionSql(runnerId, 's')}
             -- The capacity caps below hold back new work. A drain-scoped claim (ClaimingRunner.onlySessionIds)
             -- starts none: it is for a session whose engine is already running a turn on this runner, and the
             -- runner holds the message it brings until its update. Refused here, its row would read PENDING
@@ -845,6 +887,10 @@ export class QueueService {
           -- the next free slot before a task's, a schedule's or another session's (personWaitingSql). Someone is
           -- watching it; the background work behind it is not.
           --
+          -- Then the members of a team take turns (docs/team-design.md §6.1), so one member's forty tasks do not hold
+          -- every slot until they end: whoever has the fewest turns running here, and between two with as many, whoever
+          -- a turn was started for longest ago. One requester's own work keeps the order below.
+          --
           -- Then fair-queue across spawn trees, then oldest first. A hard sub-cap can only make a
           -- runner idle while work waits; ordering gives the same protection without that —
           -- the tree already holding the most active turns is picked last, so one tree may use
@@ -856,6 +902,8 @@ export class QueueService {
           -- and turns are long, so convergence is slow by construction. Preemption is the thing
           -- that would fix that, and is deliberately not attempted here.
           ORDER BY ${personWaitingSql('s')} DESC,
+            COALESCE(requester_load.active_turns, 0) ASC,
+            requester_load.claimed_at ASC NULLS FIRST,
             COALESCE(tree_load.active_turns, 0) ASC,
             s."created_at" ASC
           FOR UPDATE OF s NOWAIT

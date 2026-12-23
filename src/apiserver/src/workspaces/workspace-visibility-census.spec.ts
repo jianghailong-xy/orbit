@@ -29,6 +29,7 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   // The runner's own reads of the workspaces it serves: it runs its Drive chats in the hidden one.
   'runner-api/runner-api.controller.ts#me READ': { sites: 1, why: 'runner-facing: the agents a runner is told it serves, the Drive-chat workspace among them' },
   'runner-api/runner-api.controller.ts#reclaim READ': { sites: 1, why: 'runner-facing: older reclaimable sessions use only the active pair on the calling runner, including Drive chats' },
+  'runner-api/runner-api.controller.ts#announceRepoHealth READ': { sites: 1, why: 'by the ids a runner reported a checkout of: only whose account to tell' },
   'runner-api/runner-api.controller.ts#reconcileHeartbeat READ': { sites: 1, why: 'runner-facing: the agent directories a runner probes; it skips the drive itself (S7d)' },
   'github/github-workspace.service.ts#cloneRequestsFor READ': { sites: 1, why: 'runner-facing: clones a runner owes; the Drive-chat workspace is no GitHub clone' },
   'github/github-workspace.service.ts#applyCloneReports READ': { sites: 1, why: 'runner-facing: a runner reporting on its own clones' },
@@ -71,6 +72,8 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'sessions/sessions.service.ts#openListProbe RAW': { sites: 1, why: 'a list row\'s freshness token hashes its own workspace; nothing is listed from it, and leaving it out would resend every Drive chat\'s row' },
   'workspaces/workspaces.service.ts#remove RAW': { sites: 1, why: 'the row re-read under its lock after `editable` already refused the hidden one as absent' },
   // Locks, counts and redaction.
+  'runners/added-runners.service.ts#takeRunnersBack READ': { sites: 1, why: "the team's machines on the runners taken back, by runner, to lock their workspaces: every one that has a machine there" },
+  'runners/added-runners.service.ts#takeRunnersBack RAW': { sites: 1, why: 'locks those workspaces by id before their machines go; not an owner-facing listing' },
   'runners/runner-deletion.ts#deleteRunnerWithWorkspaces RAW': { sites: 1, why: 'locks every affected workspace for runner removal, not an owner-facing listing' },
   'feishu/feishu-open-limits.ts#reserveOpenSlot RAW': { sites: 1, why: 'a Feishu open-access slot locked by the workspace the door already resolved without the hidden one' },
   'providers/provider-engine-migration.ts#lockUnit RAW': { sites: 1, why: 'a migration\'s lock over every row it may rewrite, hidden ones included' },

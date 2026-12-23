@@ -5597,7 +5597,7 @@ export class ProjectsService {
     await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
-      select: { startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },
+      select: { ...WORK_PEOPLE, startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },
     });
     if (!project || project.startedAt || project.coordinatorSessionId) return;
     const landing = project.coordinatorWorkspaceId ?? (await this.busiestAssignee(id));
@@ -5607,7 +5607,7 @@ export class ProjectsService {
           select: { enabled: true, runnerId: true },
         })
       : null;
-    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;
+    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!, personOf(project)) : workspace.runnerId)) return;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -6184,6 +6184,7 @@ export class ProjectsService {
       where: { id: projectId, ownerId },
       select: {
         id: true,
+        ...WORK_PEOPLE,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
         coordinatorSession: { select: COORDINATOR_STATUS_SESSION_SELECT },
@@ -6218,7 +6219,7 @@ export class ProjectsService {
     // fixed branch — it is here so this read can say WHICH refusal rather than merely that there
     // is one. Evaluated in the order `coordinatorLanding` reaches them.
     const boundRunner = workspace && (multiMachineReads()
-      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!))?.runnerId
+      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!, personOf(project)))?.runnerId
       : workspace.runnerId);
     const landingRefusal: CoordinatorRefusalDetail =
       workspace == null

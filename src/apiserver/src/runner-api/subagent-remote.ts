@@ -32,6 +32,7 @@ import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
+import { onlyPersonOf, RUNNER_NOT_OPENED, runnersIn, runnersNotTaking } from '../runners/added-runner';
 import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import {
   routeSubagent,
@@ -47,7 +48,7 @@ import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspa
 import { stripNul } from './strip-nul';
 import { appliedDecision, attemptsOf, fallbackCandidates, noProviderMessage, TRIAL_HELD_REASON, trialSubject } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
-import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { preferencesHolderOf, SESSION_ASKER, WORK_PREFERENCES } from '../auth/work-people';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -142,6 +143,19 @@ function inPlaceLack(row: Pick<CandidateRow, 'runner'>): string | null {
     : 'its work directory is not a git repository, and its runner is too old to run a read-only SubAgent in it';
 }
 
+/** What a member's own runner lacks for somebody else's SubAgent until they open it (docs/team-design.md §6.1). */
+export const NOT_TAKING = "its runner is another member's own and is not open to the team";
+
+/**
+ * Whom a SubAgent of this session is for on a member's own runner that is not open: the one the session is for
+ * (onlyPersonOf), unless a message of somebody else's is being worked on.
+ */
+export async function subagentPerson(db: Pick<Prisma.TransactionClient, 'session'>, sessionId: string): Promise<string | null> {
+  const session = await db.session.findUnique({ where: { id: sessionId }, select: SESSION_ASKER });
+  const person = session && onlyPersonOf(session);
+  return session?.turns.every((turn) => turn.sentById === person) ? person : null;
+}
+
 /** What one workspace lacks for this SubAgent, English, in the order a person would fix them. */
 function lacksOf(row: CandidateRow, needs: readonly string[], readonly: boolean, now: number): string[] {
   const lacks: string[] = [];
@@ -179,6 +193,8 @@ export async function chooseSubagentWorkspace(
   db: Prisma.TransactionClient,
   args: {
     ownerId: string;
+    /** Whom the SubAgent is for, which decides whose own runner may take it before it is open (subagentPerson). */
+    person?: string | null;
     parentWorkspaceId: string | null;
     parentRunnerId?: string;
     workspace?: string;
@@ -200,6 +216,7 @@ export async function chooseSubagentWorkspace(
   if (!machine && !named && needs.length === 0) return { kind: 'local', reason: null };
   const now = args.now ?? new Date();
   const needText = needs.join(', ');
+  const notTaking = await runnersNotTaking(db, args.ownerId, args.person ?? null);
 
   if (named) {
     // A name the owner gave: never the Drive-chat workspace's (visible-workspace.ts).
@@ -228,6 +245,7 @@ export async function chooseSubagentWorkspace(
     if (!row.runner || !row.runnerId || !runnerIsOnline(row.runner, now.getTime())) {
       throw refusal(HttpStatus.CONFLICT, 'SUBAGENT_WORKSPACE_OFFLINE', `${row.name}'s runner is offline.`);
     }
+    if (notTaking.has(row.runnerId)) throw refusal(HttpStatus.CONFLICT, RUNNER_NOT_OPENED, `${row.name} cannot run this SubAgent: ${NOT_TAKING}.`);
     const lacks = lacksOf(row, needs, readonly, now.getTime());
     if (lacks.length) {
       throw refusal(HttpStatus.CONFLICT, 'SUBAGENT_WORKSPACE_LACKS_NEEDS', `${row.name} cannot run this SubAgent: ${lacks.join('; ')}.`);
@@ -270,7 +288,7 @@ export async function chooseSubagentWorkspace(
     }
     if (!machine && args.parentRunnerId) {
       const runner = await db.runner.findFirst({
-        where: { id: args.parentRunnerId, ownerId: args.ownerId }, select: { capabilities: true },
+        where: { id: args.parentRunnerId, ...runnersIn(args.ownerId) }, select: { capabilities: true },
       });
       if (runner && needs.every((need) => runner.capabilities.includes(need))) return { kind: 'local', reason: null };
     }
@@ -285,6 +303,7 @@ export async function chooseSubagentWorkspace(
       const lacks: string[] = [];
       if (m.runnerId === args.parentRunnerId) lacks.push('its runner is already hosting the parent but does not meet its needs');
       if (m.schedulingMode === 'MANUAL') lacks.push('it is manual-only');
+      if (notTaking.has(m.runnerId)) lacks.push(NOT_TAKING);
       if (!runnerIsOnline(m.runner, now.getTime())) lacks.push('its runner is offline');
       if (m.cloneState !== 'READY') lacks.push('its clone is not ready');
       const missing = needs.filter((need) => !m.runner.capabilities.includes(need));
@@ -325,6 +344,7 @@ export async function chooseSubagentWorkspace(
     // N5 searches legacy duplicates, not the parent workspace's compatibility runner pointer.
     if (parent?.source === 'GITHUB' && row.id === parent.id) continue;
     const lacks = lacksOf(row, needs, readonly, now.getTime());
+    if (row.runnerId && notTaking.has(row.runnerId)) lacks.push(NOT_TAKING);
     const repo = repoOf(row.repoUrl);
     if (!parentRepo || !repo) lacks.unshift(repo ? "this session's workspace has no repository URL" : 'it has no repository URL');
     else if (repo !== parentRepo) lacks.unshift(`it works on another repository (${repo})`);
@@ -891,14 +911,15 @@ export function readRelayBatch(events: unknown): RemoteSubagentEvent[] {
   });
 }
 
-/** The run a target runner names, checked: another account's or a missing one is 404, another runner's 403. */
+/** The run a target runner names, checked: another account's or a missing one is 404, another runner's 403. A team's run
+ * may be handed to a member's own runner they added to it, and is then that runner's as any other. */
 export async function runOfTarget(
   db: Prisma.TransactionClient,
   runId: string,
   runner: { id: string; ownerId: string },
 ) {
   const run = await db.subagentRun.findUnique({ where: { id: runId } });
-  if (!run || run.ownerId !== runner.ownerId || !run.targetRunnerId) throw new NotFoundException('SubAgent run not found');
+  if (!run?.targetRunnerId || (run.targetRunnerId !== runner.id && run.ownerId !== runner.ownerId)) throw new NotFoundException('SubAgent run not found');
   if (run.targetRunnerId !== runner.id) {
     throw new ForbiddenException({
       code: 'SUBAGENT_RUN_NOT_TARGET',
@@ -910,22 +931,22 @@ export async function runOfTarget(
 
 /**
  * The parent session a remote SubAgent keeps a file under (§10.2): its `file_upload` acts for the parent's session, which
- * the run's target runner does not host. Only while the run is RUNNING, of this session and account, and handed to this
- * runner; null otherwise, and the caller's own door then decides as for any session.
+ * the run's target runner does not host. Only while the run is RUNNING, of this session, and handed to this runner; null
+ * otherwise, and the caller's own door then decides as for any session.
  */
 export async function sessionOfRemoteSubagent(
   db: Prisma.TransactionClient,
-  runner: { id: string; ownerId?: string },
+  runner: { id: string },
   sessionId: string,
   subagentRunId: string | undefined,
 ) {
-  if (!subagentRunId || !runner.ownerId) return null;
+  if (!subagentRunId) return null;
   const run = await db.subagentRun.findFirst({
-    where: { id: subagentRunId, sessionId, ownerId: runner.ownerId, targetRunnerId: runner.id, status: 'RUNNING' },
-    select: { id: true },
+    where: { id: subagentRunId, sessionId, targetRunnerId: runner.id, status: 'RUNNING' },
+    select: { ownerId: true },
   });
   if (!run) return null;
-  const session = await db.session.findFirst({ where: { id: sessionId, ownerId: runner.ownerId, deletedAt: null } });
+  const session = await db.session.findFirst({ where: { id: sessionId, ownerId: run.ownerId, deletedAt: null } });
   if (session) assertEngineSession(session);
   return session;
 }

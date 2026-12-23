@@ -1,4 +1,5 @@
 import type { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 
 /** Engine names as the owner reads them in the account row and the push (§8: "Cursor can't run on this account"). */
 const PRODUCT: Record<string, string> = {
@@ -22,7 +23,7 @@ export async function accountSubjectNames(
 ): Promise<AccountSubjectNames> {
   const [type, a, b] = subjectKey.split(':');
   if (type === 'runner') {
-    const runner = await db.runner.findFirst({ where: { id: a, ownerId }, select: { name: true, displayName: true } });
+    const runner = await db.runner.findFirst({ where: { id: a, ...runnersIn(ownerId) }, select: { name: true, displayName: true } });
     return { title: runner?.displayName || runner?.name || 'Orbit', product: PRODUCT[b] ?? b ?? 'This engine', runnerId: a };
   }
   if (type === 'provider') {

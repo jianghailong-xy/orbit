@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runnersIn } from '../runners/added-runner';
 import { WorkspacesService } from './workspaces.service';
 
 function fixture() {
@@ -38,8 +39,8 @@ test('workspace reads resolve the selected runner rather than only the bound mac
   assert.equal(read.runnerId, null, 'an unbound workspace still resolves every owned runner');
   assert.deepEqual((await h.service.list('owner-1'))[0].antigravityKeyAvailableByRunner, expected);
   assert.deepEqual(h.runnerReads, [
-    { where: { ownerId: 'owner-1' }, select: { id: true, engines: true, defaultRemoved: true } },
-    { where: { ownerId: 'owner-1' }, select: { id: true, engines: true, defaultRemoved: true } },
+    { where: runnersIn('owner-1'), select: { id: true, engines: true, defaultRemoved: true } },
+    { where: runnersIn('owner-1'), select: { id: true, engines: true, defaultRemoved: true } },
   ]);
   h.setEnv({ GEMINI_API_KEY: '  ' });
   assert.deepEqual((await h.service.get('owner-1', 'workspace-1')).antigravityKeyAvailableByRunner, expected);

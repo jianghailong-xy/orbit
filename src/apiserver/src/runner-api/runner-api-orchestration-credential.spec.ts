@@ -20,6 +20,8 @@ function makeController(options: {
   };
   const prisma = {
     workspaceMachine: { findMany: async () => [] },
+    // This runner is added to no team (runners/added-runner.ts accountsOfRunner).
+    addedRunner: { findMany: async () => [] },
     // A runner that names no runtime makes the claim/reclaim ask which providers borrow one
     // (providerSlugsOn); none do here.
     modelProvider: { findMany: async () => [] },
@@ -182,7 +184,6 @@ test('reclaim enables orchestration only when every live guard matches', async (
   assert.deepEqual(reclaimLookups, [
     {
       assignedRunnerId: 'runner-1',
-      ownerId: 'owner-1',
       sessionKind: 'CONVERSATION',
       finishedAt: null,
     },

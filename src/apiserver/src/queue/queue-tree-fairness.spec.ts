@@ -15,6 +15,7 @@ async function claimCall(): Promise<{ sql: string; params: unknown[] }> {
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
   };
@@ -52,6 +53,7 @@ test('claims go to the tree holding the fewest active turns first', async () => 
   assert.match(sql, /busy\."root_session_id" = queued_tree\."root_session_id"/);
   assert.match(sql, /busy\."finished_at" IS NULL\s+AND busy\."turn_state" = 'IN_FLIGHT'/);
   assert.match(sql, /LEFT JOIN tree_load ON tree_load\."root_session_id" = s\."root_session_id"/);
-  // A person waiting goes first (personWaitingSql); among the rest, and among people, the fairest tree, then the oldest.
-  assert.match(sql, /ORDER BY \(\s*\(s\."started_at" IS NULL AND s\."opening_sender_client" IS NOT NULL\)[\s\S]*?waiting\."sender_client" IN \('web', 'ios', 'macos', 'android', 'feishu'\)\s*\)\s*\) DESC,\s*COALESCE\(tree_load\.active_turns, 0\) ASC,\s*s\."created_at" ASC/);
+  // A person waiting goes first (personWaitingSql); among the rest, and among people, the member whose turn it is, then the
+  // fairest tree, then the oldest.
+  assert.match(sql, /ORDER BY \(\s*\(s\."started_at" IS NULL AND s\."opening_sender_client" IS NOT NULL\)[\s\S]*?waiting\."sender_client" IN \('web', 'ios', 'macos', 'android', 'feishu'\)\s*\)\s*\) DESC,\s*COALESCE\(requester_load\.active_turns, 0\) ASC,\s*requester_load\.claimed_at ASC NULLS FIRST,\s*COALESCE\(tree_load\.active_turns, 0\) ASC,\s*s\."created_at" ASC/);
 });

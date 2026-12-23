@@ -538,26 +538,26 @@ export class SessionsController {
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/artifacts')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async artifact(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('path') artifactPath?: string,
   ): Promise<StreamableFile> {
-    const { data, mimeType, disposition } = await this.sessions.getLegacyArtifactForOwner(user.ownerId, id, artifactPath);
+    const { data, mimeType, disposition } = await this.sessions.getLegacyArtifactForOwner(user.ownerId, id, artifactPath, user.actorId);
     return new StreamableFile(data, { type: mimeType, disposition, length: data.length });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/worktree-file')
   @Header('Cache-Control', 'no-store')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async worktreeFile(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('path') filePath?: string,
   ): Promise<StreamableFile> {
-    const { data, mimeType, disposition } = await this.sessions.getWorktreeFileForOwner(user.ownerId, id, filePath);
+    const { data, mimeType, disposition } = await this.sessions.getWorktreeFileForOwner(user.ownerId, id, filePath, user.actorId);
     return new StreamableFile(data, { type: mimeType, disposition, length: data.length });
   }
 
@@ -893,9 +893,9 @@ export class SessionsController {
   /** Ask the runner to commit this live session's uncommitted worktree changes onto its branch. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/commit')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   commitWorktree(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.commitWorktree(user.ownerId, id);
+    return this.sessions.commitWorktree(user.ownerId, id, user.actorId);
   }
 
   /** Adopt the worktree's actual HEAD branch (after an in-worktree `git checkout -b`) as the

@@ -102,7 +102,7 @@ export class WorkspacesController {
    *  heartbeat, with `actionsSupported: false`. */
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/main-checkout')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   mainCheckoutRead(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -110,7 +110,7 @@ export class WorkspacesController {
     @Query('commit') commit?: string | string[],
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.read(user.ownerId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
+    return this.mainCheckout.read(user.ownerId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId, user.actorId);
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in
@@ -120,28 +120,28 @@ export class WorkspacesController {
   })
   @Post(':id/main-checkout/actions')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   mainCheckoutAct(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('targetSessionId', 'initiatedFromSessionId')) body: MainCheckoutActionPost,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.act(user.ownerId, id, body, machineId);
+    return this.mainCheckout.act(user.ownerId, id, body, machineId, user.actorId);
   }
 
   /** Cancel an action the runner has not been handed yet (the RUNNER_OFFLINE line's Cancel). */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/main-checkout/actions/:requestId/cancel')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   mainCheckoutCancel(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('requestId') requestId: string,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.cancel(user.ownerId, id, requestId, machineId);
+    return this.mainCheckout.cancel(user.ownerId, id, requestId, machineId, user.actorId);
   }
 
   /** What this workspace's sessions no longer ask about ("always allow" answers that outlived

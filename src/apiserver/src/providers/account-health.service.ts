@@ -7,6 +7,7 @@ import { engineKeepsAccounts } from '../common/runner-engines';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { runnerAccountsSql } from '../runners/added-runner';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import type { RoutingHealthEntry } from '../tasks/model-routing';
 import { ACCOUNT_CHOICE } from './account';
@@ -521,7 +522,7 @@ async function hasLiveHealth(db: HealthDb, ownerId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** See AccountHealthService.makeTrialDue. */
+/** See AccountHealthService.makeTrialDue. A sign-in on a runner answers for every account the runner works for. */
 export async function makeTrialDue(
   db: HealthDb,
   ownerId: string,
@@ -533,9 +534,10 @@ export async function makeTrialDue(
     : where.account !== undefined
       ? Prisma.sql`"subject_key" = ${subjectKey({ type: 'runner', runnerId: where.runnerId, engine: where.engine, account: where.account })}`
       : Prisma.sql`"runner_id" = ${where.runnerId}::uuid AND "engine" = ${where.engine}`;
+  const accounts = 'providerId' in where ? Prisma.sql`(${ownerId}::uuid)` : runnerAccountsSql(Prisma.sql`${where.runnerId}::uuid`);
   return db.$executeRaw`
     UPDATE "account_health" SET "blocked_until" = ${now}, "updated_at" = ${now}
-     WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED'
+     WHERE "owner_id" IN ${accounts} AND "cleared_at" IS NULL AND "state" = 'BLOCKED'
        AND "blocked_until" > ${now} AND ${scope}`;
 }
 

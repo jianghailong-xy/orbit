@@ -113,7 +113,7 @@ export class GithubWorkspaceService {
    */
   async gitCredential(runner: { id: string; ownerId: string }, input: { workspaceId: string; host: string; path: string }): Promise<RunnerGitCredentialAnswer> {
     const attachment = await this.prisma.workspaceMachine.findFirst({
-      where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
+      where: { workspaceId: input.workspaceId, runnerId: runner.id, deletedAt: null, workspace: { deletedAt: null } },
       select: { workspace: { select: { ...GITHUB_REPOSITORY_OF, source: true } } },
     });
     const workspace = attachment?.workspace;
@@ -258,10 +258,14 @@ export class GithubWorkspaceService {
         : null;
       const now = new Date();
       const workspaceId = report.workspaceId;
-      const machine = { workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: liveGithubWorkspace };
+      const machine = { workspaceId, runnerId: runner.id, deletedAt: null, workspace: liveGithubWorkspace };
+      // The workspace's own account: a team's, on a runner added to it.
+      const attached = await this.prisma.workspaceMachine.findFirst({ where: machine, select: { ownerId: true } });
+      if (!attached) continue;
+      const { ownerId } = attached;
       const { written, primary } = await withTransactionRetry(this.prisma, async (tx) => {
         // Serialize with attachment changes before taking any machine row locks.
-        await tx.$queryRaw`SELECT id FROM "workspace" WHERE id = ${workspaceId}::uuid AND owner_id = ${runner.ownerId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "workspace" WHERE id = ${workspaceId}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
         let written: number;
         if (report.state === 'CLONING') {
           written = (await tx.workspaceMachine.updateMany({
@@ -291,11 +295,11 @@ export class GithubWorkspaceService {
       }, loggedRetry(this.log, 'githubWorkspace.applyCloneReports'));
       moved += written;
       if (written > 0) {
-        await this.announce(runner.ownerId, workspaceId, report.state as WorkspaceCloneState, progress, primary);
+        await this.announce(ownerId, workspaceId, report.state as WorkspaceCloneState, progress, primary);
       } else if (primary && report.state === 'CLONING' && progress !== null) {
         // Progress on a clone already CLONING: relayed, never stored. Only for this runner's own CLONING workspace.
         const own = await this.prisma.workspaceMachine.count({ where: { ...machine, cloneState: 'CLONING' } });
-        if (own > 0) this.realtime.publishWorkspaceCloneChanged(runner.ownerId, report.workspaceId, { state: 'CLONING', progress });
+        if (own > 0) this.realtime.publishWorkspaceCloneChanged(ownerId, report.workspaceId, { state: 'CLONING', progress });
       }
     }
     return moved;

@@ -264,6 +264,7 @@ import { claimMachineSelect, sessionMachineCheckout, workspaceMachineEnv } from 
 import { multiMachineReads, reconcileMachineDrift } from '../workspaces/workspace-machine';
 import { PrismaService } from '../prisma/prisma.service';
 import { settleSteerWithdrawal, STEER_WITHDRAW_DELIVERY_WINDOW_MS } from '../sessions/steer-withdraw';
+import { accountsOfRunner, runnerHoldSql } from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   CLAUDE_ACCOUNT_SWAP_NO_ANSWER,
@@ -2083,6 +2084,7 @@ export class RunnerApiController {
       where: { runnerId: runner.id, deletedAt: null },
       select: {
         id: true,
+        ownerId: true,
         name: true,
         agentKey: true,
         workDir: true,
@@ -2096,7 +2098,10 @@ export class RunnerApiController {
       workspaces,
       await lastProviderByWorkspace(this.prisma, workspaces.map((a) => a.id)),
     );
-    const runsWith = await this.workspaceRunsWith(runner.ownerId, workspaces.map((a) => a.id));
+    // The account's own only: a team this runner is added to may hold projects its person does not see.
+    const runsWith = await this.workspaceRunsWith(
+      runner.ownerId, workspaces.filter((a) => a.ownerId === runner.ownerId).map((a) => a.id),
+    );
     return {
       id: runner.id,
       name: runner.name,
@@ -2349,9 +2354,7 @@ export class RunnerApiController {
           this.realtime.publishSessionUpdated(sessionId);
         }
         if (reposChanged) {
-          for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? [])) {
-            this.realtime.publishWorkspaceRepoHealthChanged(admission.ownerId, workspaceId);
-          }
+          await this.announceRepoHealth(runnerId, workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? []));
         }
       } catch (error) {
         if (!(error instanceof LinkReportUnwritable)) throw error;
@@ -2446,6 +2449,21 @@ export class RunnerApiController {
       this.logger.warn(`runner ${runnerId}: plan usage before this heartbeat not read: ${(error as Error)?.message ?? error}`);
       return undefined;
     }
+  }
+
+  /**
+   * To each workspace's own account, which on a member's runner may be a team it is added to. The runner names the
+   * workspaces, so only those with a machine on it are told. Never in the heartbeat's way.
+   */
+  private async announceRepoHealth(runnerId: string, workspaceIds: string[]): Promise<void> {
+    if (workspaceIds.length === 0) return;
+    const rows = await this.prisma.workspace.findMany({
+      where: { id: { in: workspaceIds }, machines: { some: { runnerId, deletedAt: null } } }, select: { id: true, ownerId: true },
+    }).catch((error: Error) => {
+      this.logger.warn(`repo health not announced: ${error.message}`);
+      return [];
+    });
+    for (const { id, ownerId } of rows) this.realtime.publishWorkspaceRepoHealthChanged(ownerId, id);
   }
 
   /**
@@ -2647,9 +2665,7 @@ export class RunnerApiController {
     }).catch(beatLost);
     if (dto?.repos != null && !runnerRowUnchanged) {
       // Advisory like every realtime nudge: a dropped one leaves the bar to the next read of the workspace list.
-      for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, updated.repoHealth)) {
-        this.realtime.publishWorkspaceRepoHealthChanged(updated.ownerId, workspaceId);
-      }
+      await this.announceRepoHealth(runner.id, workspacesWithChangedRepoHealth(priorRepoHealth, updated.repoHealth));
     }
     // Heard over HTTPS, or forwarded by the link gateway: either way this beat sent its facts in full
     // above, so none of the hashes a link heartbeat may carry instead. A forwarded beat names the gateway
@@ -3179,7 +3195,7 @@ export class RunnerApiController {
       regionCheckRequest = await this.drainRegionCheckRequest(runner.id, capabilities);
       // A listing, read on every full beat like agentDirs; a beat that fails before it states nothing, which the
       // runner reads as "delete nothing".
-      forkSnapshotsOpen = await this.forkSnapshotsOpen(updated.ownerId, runner.id, capabilities);
+      forkSnapshotsOpen = await this.forkSnapshotsOpen({ id: runner.id, ownerId: updated.ownerId }, capabilities);
     } catch {
       // A transient DB hiccup shouldn't fail the heartbeat; all arrive next cycle.
     }
@@ -3195,7 +3211,7 @@ export class RunnerApiController {
     // an attach takes over a lease. Read apart, as the kept work is: a read that fails leaves the list out, which the
     // runner reads as nothing to attach, and the next full reconcile lists them again.
     const attachSessionIds = heartbeatLeaseOwner && runnerSupportsCapability(capabilities, SESSION_ATTACH_V1)
-      ? await readAttachSessionIds(this.prisma, { id: runner.id, ownerId: updated.ownerId }, supervisedSessionIds)
+      ? await readAttachSessionIds(this.prisma, runner.id, supervisedSessionIds)
         .catch(() => [])
       : [];
     // The secrets this runner may hold (design §6.3). A read that fails leaves both fields out, which the runner reads
@@ -3375,6 +3391,15 @@ export class RunnerApiController {
   }
 
   /**
+   * The account of the job this runner holds, which is a team's on a runner added to it. The runner's own for any other
+   * job, so another account's is answered as one that does not exist.
+   */
+  private async accountOfJob(runner: { id: string; ownerId?: string }, jobId: string): Promise<string | undefined> {
+    const held = await this.prisma.projectIntegrationJob.findFirst({ where: { id: jobId, runnerId: runner.id }, select: { ownerId: true } });
+    return held?.ownerId ?? runner.ownerId;
+  }
+
+  /**
    * A claimed integration job is still being worked on (contract §2.3, §2.2 J-T4): the phase it
    * reached, the check in flight, and the lease renewal that keeps another runner from taking it
    * over. Fenced on (leaseOwner, claimGeneration) and on the runner token, and answered with
@@ -3391,7 +3416,7 @@ export class RunnerApiController {
     @Body() body: IntegrationJobProgressRequest,
   ) {
     try {
-      return await this.integrationQueue().progress(runner.id, jobId, body, runner.ownerId);
+      return await this.integrationQueue().progress(runner.id, jobId, body, await this.accountOfJob(runner, jobId));
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -3416,7 +3441,7 @@ export class RunnerApiController {
     @Body() body: IntegrationJobOutputRequest,
   ): Promise<IntegrationJobOutputResponse> {
     try {
-      return await this.integrationQueue().output(jobId, runner.id, body, runner.ownerId);
+      return await this.integrationQueue().output(jobId, runner.id, body, await this.accountOfJob(runner, jobId));
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -3442,7 +3467,7 @@ export class RunnerApiController {
   ): Promise<IntegrationJobReleaseResponse> {
     let applied: Awaited<ReturnType<IntegrationJobRelay['release']>>;
     try {
-      applied = await this.integrationQueue().release(jobId, runner.id, body, runner.ownerId);
+      applied = await this.integrationQueue().release(jobId, runner.id, body, await this.accountOfJob(runner, jobId));
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -3468,7 +3493,8 @@ export class RunnerApiController {
     @Body() body: LandingStepSandboxRequest,
   ): Promise<LandingStepSandboxResponse> {
     try {
-      return await landingStepSandboxForClaim(this.prisma, this.sandboxControl, { jobId, runnerId: runner.id, ownerId: runner.ownerId, body });
+      const ownerId = await this.accountOfJob(runner, jobId) ?? runner.ownerId;
+      return await landingStepSandboxForClaim(this.prisma, this.sandboxControl, { jobId, runnerId: runner.id, ownerId, body });
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -3492,7 +3518,7 @@ export class RunnerApiController {
   ): Promise<IntegrationJobResultResponse> {
     let applied: Awaited<ReturnType<IntegrationJobRelay['applyResult']>>;
     try {
-      applied = await this.integrationQueue().applyResult(jobId, runner.id, body, runner.ownerId);
+      applied = await this.integrationQueue().applyResult(jobId, runner.id, body, await this.accountOfJob(runner, jobId));
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -3608,10 +3634,12 @@ export class RunnerApiController {
     @Body() body: WikiRepoOpResultRequest,
   ): Promise<WikiRepoOpResultResponse> {
     try {
+      // As accountOfJob: the operation's own account when it is this runner's.
+      const held = await this.prisma.wikiRepoOp.findFirst({ where: { id: opId, runnerId: runner.id }, select: { ownerId: true } });
       return await this.wikiRepoQueue().applyWikiRepoOpResult({
         id: opId,
         runnerId: runner.id,
-        ownerId: runner.ownerId,
+        ownerId: held?.ownerId ?? runner.ownerId,
         body,
       });
     } catch (error) {
@@ -3779,13 +3807,13 @@ export class RunnerApiController {
    * which holds only forked tasks: the owner's status index is no entry when one owner holds nearly every task.
    */
   private async forkSnapshotsOpen(
-    ownerId: string,
-    runnerId: string,
+    runner: { id: string; ownerId: string },
     capabilities: string | string[] | undefined,
   ): Promise<string[] | undefined> {
     if (!runnerSupportsCapability(capabilities, TASK_FORK_V1)) return undefined;
+    const accounts = await accountsOfRunner(this.prisma, runner);
     const rows = await this.prisma.task.findMany({
-      where: { ownerId, status: { in: ['OPEN', 'IN_PROGRESS'] }, forkRunnerId: runnerId, forkSha: { not: null } },
+      where: { ownerId: { in: accounts }, status: { in: ['OPEN', 'IN_PROGRESS'] }, forkRunnerId: runner.id, forkSha: { not: null } },
       select: { forkSha: true },
       distinct: ['forkSha'],
     });
@@ -4930,7 +4958,7 @@ export class RunnerApiController {
     const needed = scope ? await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT s."id"::text AS "id"
       FROM "session" s
-      WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+      WHERE s."assigned_runner_id" = ${runner.id}::uuid
         AND s."kind" = 'CONVERSATION'
         ${page?.after ? Prisma.sql`AND s."id" > ${page.after}::uuid` : Prisma.empty}
         AND ${sessionNeededSql('s')}
@@ -4945,8 +4973,8 @@ export class RunnerApiController {
         : undefined;
     const read = await this.prisma.session.findMany({
       where: {
+        // Its own account's, and a team's on a runner added to it: also once it is taken back, for the turn that finishes here.
         assignedRunnerId: runner.id,
-        ownerId: runner.ownerId,
         ...heldFilter(),
         // A reclaim re-hands live work to a runner that lost contact; a LANDING is never work a
         // runner holds (§2.9 LS6).
@@ -5091,6 +5119,8 @@ export class RunnerApiController {
     })).map(m => [m.workspaceId, m]));
     // The credential row of each (owner, slug, built-in, workspace holds a DeepSeek key) a page's sessions share.
     const baseKeyRows = new Map<string, ReturnType<typeof dispatchKeyRow>>();
+    // The accounts an agent here may still act for: not a team's the runner was taken back from (added-runner.ts).
+    const accounts = reclaimable.some((s) => s.ownerId !== runner.ownerId) ? await accountsOfRunner(this.prisma, runner) : [runner.ownerId];
     for (const s of reclaimable) {
       const workspace = s.workspace;
       const machine = s.workspaceMachineId == null && s.workspaceId != null
@@ -5294,7 +5324,7 @@ export class RunnerApiController {
       // but orchestration discovery and credential issuance use the authorizer's exact live
       // eligibility conditions. This prevents tools from appearing only to fail every call.
       const allowOrchestration =
-        s.ownerId === runner.ownerId &&
+        accounts.includes(s.ownerId) &&
         s.assignedRunnerId === runner.id &&
         s.deletedAt === null &&
         s.cancelRequestedAt === null &&
@@ -5399,7 +5429,7 @@ export class RunnerApiController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() dto: SourcePinRequest,
   ): Promise<SourcePinResponse> {
-    await this.assertEngineSessionById(sessionId, (runner as { ownerId?: string }).ownerId);
+    const { ownerId } = await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
     const settledBox: { work: { ownerId: string; taskId: string } | null } = { work: null };
     const outcome = await withTransactionRetry(
       this.prisma,
@@ -5407,7 +5437,7 @@ export class RunnerApiController {
         settledBox.work = null;
         const frozen = await freezeSessionSourcePin(
           tx,
-          { sessionId, runnerId: runner.id, ownerId: runner.ownerId },
+          { sessionId, runnerId: runner.id, ownerId },
           dto,
         );
         if (frozen.refused) {
@@ -6294,9 +6324,8 @@ export class RunnerApiController {
     @Res({ passthrough: true }) res?: Response,
     @Query('subagentRunId', PublicIdPipe) subagentRunId?: string,
   ): Promise<StreamableFile> {
-    const ownerId = (runner as { ownerId?: string }).ownerId;
-    const session = (await sessionOfRemoteSubagent(this.prisma, { id: runner.id, ownerId }, sessionId, subagentRunId))
-      ?? (await this.assertSessionOwnership(sessionId, runner.id, ownerId));
+    const session = (await sessionOfRemoteSubagent(this.prisma, runner, sessionId, subagentRunId))
+      ?? (await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId));
     const file = await this.files.open(await this.files.readableInSession(session, attId));
     if (!file) throw new NotFoundException('attachment not found');
     return streamable(file, res);
@@ -6348,9 +6377,8 @@ export class RunnerApiController {
     @Body() dto: UploadFileDto,
     @Query('subagentRunId', PublicIdPipe) subagentRunId?: string,
   ): Promise<FileView> {
-    const ownerId = (runner as { ownerId?: string }).ownerId;
-    const session = (await sessionOfRemoteSubagent(this.prisma, { id: runner.id, ownerId }, sessionId, subagentRunId))
-      ?? (await this.assertSessionOwnership(sessionId, runner.id, ownerId));
+    const session = (await sessionOfRemoteSubagent(this.prisma, runner, sessionId, subagentRunId))
+      ?? (await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId));
     assertValidUpload(file);
     return this.files.uploadFile(file as FileUpload, session, dto);
   }
@@ -6444,6 +6472,8 @@ export class RunnerApiController {
     let defaultRequeued = false;
     // Requeued because the runner dispatch pause holds the turn this run would start next.
     let dispatchRequeued = false;
+    // Requeued because this runner, a member's own, does not take that turn (runners/added-runner.ts).
+    let notTaken = false;
     // A reload answered without being handed out, its environment one nothing can build any more: the
     // poll goes on to what was queued behind it.
     let reloadRefused = false;
@@ -6462,6 +6492,7 @@ export class RunnerApiController {
       pauseRequeued = false;
       defaultRequeued = false;
       dispatchRequeued = false;
+      notTaken = false;
       reloadRefused = false;
       restartRedelivered = false;
       reloadModeRecorded = false;
@@ -6483,6 +6514,8 @@ export class RunnerApiController {
           taskId: string | null;
           /** The runner dispatch pause (queue/dispatch-pause.ts), read with the lock. */
           dispatchPaused?: boolean;
+          /** Why this runner, a member's own, does not take the session's next turn; null when it does. */
+          runnerHold?: string | null;
           /** A Set as default swap of Claude accounts is pending on this runner (claude-account-swap.ts). */
           claudeSwapPending?: boolean;
           /** The newest link fetch that handed a turn out, and that turn (migration 0448). */
@@ -6494,6 +6527,7 @@ export class RunnerApiController {
                "inbox_lease_owner" AS "inboxLeaseOwner", ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt",
                "owner_id" AS "ownerId", provider, "provider_builtin" AS "providerBuiltin", engine
                , "task_id" AS "taskId", ${DISPATCH_PAUSED} AS "dispatchPaused"
+               , ${runnerHoldSql(Prisma.sql`${runnerId}::uuid`, '"session"')} AS "runnerHold"
                , "inbox_request_id" AS "inboxRequestId", "inbox_request_turn_id" AS "inboxRequestTurnId"
                , EXISTS (SELECT 1 FROM "runner" r WHERE r.id = "session"."assigned_runner_id"
                           AND r."claude_account_swap_status" = 'pending') AS "claudeSwapPending"
@@ -6701,7 +6735,10 @@ export class RunnerApiController {
         // pause is off. A turn in flight keeps its run, its lease expired or not: an expired one is the
         // turn a replacement process takes up below. A draining fetch is not put back here: its session
         // keeps its engine and background jobs while the runner drains (runner-update-drain-design.md §7.1).
-        if (owned[0].dispatchPaused) {
+        //
+        // The same for a turn this runner does not take: its person took it back from the team while the last turn ran, or
+        // it is not open and the message is another member's. The session waits, saying so, as the claim leaves it.
+        if (owned[0].dispatchPaused || owned[0].runnerHold) {
           const held = await tx.$queryRaw<Array<{ id: string }>>`
             SELECT s.id FROM "session" s
             WHERE s.id = ${sessionId}::uuid
@@ -6727,13 +6764,15 @@ export class RunnerApiController {
               where: { id: sessionId },
               data: {
                 turnState: 'QUEUED',
+                ...(owned[0].runnerHold ? { error: owned[0].runnerHold } : {}),
                 inboxLeaseGeneration: fence,
                 inboxLeaseOwner: null,
                 engineTurnActive: false,
               },
             });
             pauseRequeued = true;
-            dispatchRequeued = true;
+            dispatchRequeued = !!owned[0].dispatchPaused;
+            notTaken = !!owned[0].runnerHold;
             return null;
           }
         }
@@ -7287,11 +7326,13 @@ export class RunnerApiController {
       this.realtime.publishSessionUpdated(sessionId);
       this.queue.notifySessionQueued(runnerId);
       // Outside the transaction: throwing before commit would roll back the pause and its fence.
-      throw new ConflictException(dispatchRequeued
-        ? 'runner dispatch is paused; inbox lease ownership was released'
-        : defaultRequeued
-          ? 'the account this engine runs on is no longer used by Orbit; inbox lease ownership was released'
-          : 'account is paused; inbox lease ownership was released');
+      throw new ConflictException(notTaken
+        ? 'this runner does not take the next turn; inbox lease ownership was released'
+        : dispatchRequeued
+          ? 'runner dispatch is paused; inbox lease ownership was released'
+          : defaultRequeued
+            ? 'the account this engine runs on is no longer used by Orbit; inbox lease ownership was released'
+            : 'account is paused; inbox lease ownership was released');
     }
     if (reloadRefused) {
       this.realtime.publishSessionUpdated(sessionId);
@@ -7840,10 +7881,10 @@ export class RunnerApiController {
   ): Promise<BackgroundWakeReceipt> {
     // A stall wake's last output is this instant less the silence the runner reports (fileBackgroundJobWake).
     const receivedAt = new Date();
-    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    const { ownerId } = await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
     if (!this.sessions) throw new Error('background wakes are filed through SessionsService, which this controller was built without');
     try {
-      return await this.fileBackgroundWakeOn(runner.ownerId, sessionId, dto, receivedAt);
+      return await this.fileBackgroundWakeOn(ownerId, sessionId, dto, receivedAt);
     } catch (e) {
       // Ended (SessionNotSendable), no longer there to wake (NotFoundException), or output or a stall
       // its job's exit already reported (StaleBackgroundWake).
@@ -7857,7 +7898,7 @@ export class RunnerApiController {
     const successor = await handoffSuccessorOf(this.prisma, sessionId);
     if (!successor) return { outcome: 'DROPPED' };
     try {
-      return await this.fileBackgroundWakeOn(runner.ownerId, successor, {
+      return await this.fileBackgroundWakeOn(ownerId, successor, {
         ...dto,
         description: forwardedDescription(dto.description, dto.command),
       }, receivedAt);
@@ -7918,7 +7959,7 @@ export class RunnerApiController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body(PublicIdPipe.forFields('turnId')) dto: ReplyFileWakeDto,
   ): Promise<ReplyFileWakeReceipt> {
-    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    const { ownerId } = await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
     if (!this.sessions) throw new Error('reply-file wakes are filed through SessionsService, which this controller was built without');
     const replied = await this.prisma.conversationTurn.findFirst({
       where: { id: dto.turnId, sessionId },
@@ -7927,7 +7968,7 @@ export class RunnerApiController {
     if (!replied || isReplyFileWakeTurn(replied.clientTurnId)) return { outcome: 'DROPPED' };
     try {
       const turn = await this.sessions.createTurn(
-        runner.ownerId,
+        ownerId,
         sessionId,
         { clientTurnId: replyFileWakeTurnId(dto.turnId), content: dto.message, intent: 'NEXT_TURN' },
         {
@@ -7959,9 +8000,9 @@ export class RunnerApiController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() dto: NotifyDto,
   ) {
-    await this.assertSessionOwnership(sessionId, runner.id, runner.ownerId);
+    const { ownerId } = await this.assertSessionOwnership(sessionId, runner.id, runner.ownerId);
     return this.push.notifyAgentMessage({
-      ownerId: runner.ownerId,
+      ownerId,
       sessionId,
       fallbackTitle: runner.displayName || runner.name || 'Orbit',
       message: dto.message,
@@ -12100,14 +12141,21 @@ export class RunnerApiController {
       ? await this.prisma.session.findMany({
           where: {
             id: { in: valid },
-            // Only the runner's own account's sessions are kept: a checkout no session of that
-            // account names is leftover, whatever another account's session of that id is doing —
-            // and what another account's session is doing is not this runner's to learn.
-            ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
             completedAt: null,
             archivedAt: null,
             deletedAt: null,
-            OR: [{ assignedRunnerId: null }, { assignedRunnerId: runner.id }],
+            // Assigned here, or to no runner and of an account this runner works for. A team's session stays assigned
+            // to a runner its person took back, and its checkout is kept as any other's. Whatever another account's
+            // session of that id is doing is not this runner's to learn, and a checkout none of these names is leftover.
+            OR: [
+              { assignedRunnerId: runner.id },
+              {
+                assignedRunnerId: null,
+                ...(runner.ownerId !== undefined
+                  ? { OR: [{ ownerId: runner.ownerId }, { owner: { members: { some: { addedRunners: { some: { runnerId: runner.id } } } } } }] }
+                  : {}),
+              },
+            ],
           },
           select: {
             id: true,
@@ -12141,7 +12189,6 @@ export class RunnerApiController {
         ? (
             await this.prisma.projectLandingCandidate.findMany({
               where: {
-                ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
                 policySessionId: { in: idlePolicyGateIds },
                 state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
               },
@@ -13364,7 +13411,7 @@ export class RunnerApiController {
 
   /**
    * A card's door: the runner hosting the session, or — for a card a remote SubAgent's child asks under its parent
-   * (docs/subagent-design.md §10.3) — the run's target runner, for a run of this session and this account only.
+   * (docs/subagent-design.md §10.3) — the run's target runner, for a run of this session only.
    */
   private async assertSessionOrSubagentTarget(sessionId: string, runner: { id: string }, subagentRunId?: string) {
     const ownerId = (runner as { ownerId?: string }).ownerId;
@@ -13374,13 +13421,13 @@ export class RunnerApiController {
     } catch {
       runId = null;
     }
-    if (runId && ownerId) {
+    if (runId) {
       const run = await this.prisma.subagentRun.findFirst({
-        where: { id: runId, sessionId, ownerId, targetRunnerId: runner.id },
-        select: { id: true },
+        where: { id: runId, sessionId, targetRunnerId: runner.id },
+        select: { ownerId: true },
       });
       const session = run ? await this.prisma.session.findUnique({ where: { id: sessionId } }) : null;
-      if (session && session.ownerId === ownerId) {
+      if (session && session.ownerId === run?.ownerId) {
         assertEngineSessionRow(session);
         return session;
       }

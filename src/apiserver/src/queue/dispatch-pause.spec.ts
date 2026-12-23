@@ -148,6 +148,7 @@ test('every claim takes the same lock as the switch, and reads the pause where i
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
   };

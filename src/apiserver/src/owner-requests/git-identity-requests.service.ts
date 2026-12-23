@@ -28,6 +28,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { queueLandingRetry } from '../projects/project-integration-job';
 import { RealtimeService } from '../realtime/realtime.service';
+import { runnersIn } from '../runners/added-runner';
 import { SessionsService } from '../sessions/sessions.service';
 import { gitIdentityPausedWrites, gitIdentityResumeSettled } from './git-identity';
 import { resumePromotionAfterGitIdentity } from '../projects/project-promotion.service';
@@ -124,7 +125,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     }
     const payload = request.payload as unknown as GitIdentityPayload;
     const runner = await this.prisma.runner.findFirst({
-      where: { id: payload.runnerId, ownerId },
+      where: { id: payload.runnerId, ...runnersIn(ownerId) },
       select: { id: true, name: true, displayName: true, capabilities: true },
     });
     const runnerName = runner?.displayName ?? runner?.name ?? payload.runnerName;

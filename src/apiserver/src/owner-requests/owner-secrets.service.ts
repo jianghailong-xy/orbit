@@ -15,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { visibleUnderSql } from '../auth/work-places';
 import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { RealtimeService } from '../realtime/realtime.service';
+import { runnerAccountsSql, runnersIn } from '../runners/added-runner';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
@@ -67,12 +68,14 @@ export type GrantEndReason =
   | 'KEY_UNREADABLE' | 'DELIVERY_FAILED';
 
 /**
- * Is grant `g` still allowed to exist (§6.1)? Its runner still exists, it has not passed its expiry, its session is
+ * Is grant `g` still allowed to exist (§6.1)? Its runner still exists and works for its account (a member may take
+ * their own back from a team, docs/team-design.md §6.1), it has not passed its expiry, its session is
  * not deleted and still on that runner; task scope: the task has not ended; session scope: the session is not
  * completed or archived. A grant not yet delivered also needs its request still PENDING and not past its deadline.
  */
 const LIVE = Prisma.sql`
   g."runner_id" IS NOT NULL
+  AND g."owner_id" IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)}
   AND g."expires_at" > now()
   AND EXISTS (
     SELECT 1 FROM "session" s
@@ -90,6 +93,7 @@ const LIVE = Prisma.sql`
 const END_REASON = Prisma.sql`
   CASE
     WHEN g."runner_id" IS NULL THEN 'RUNNER_DELETED'
+    WHEN g."owner_id" NOT IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)} THEN 'REVOKED'
     WHEN g."expires_at" <= now() THEN 'EXPIRED'
     WHEN g."task_id" IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM "task" t WHERE t."id" = g."task_id" AND t."status"::text NOT IN ('DONE', 'CANCELLED', 'FAILED')
@@ -251,7 +255,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('secretSpec.runnerId must be omitted: a secret goes to the runner this session runs on');
     }
     const runner = await this.prisma.runner.findFirst({
-      where: { id: runnerId, ownerId },
+      where: { id: runnerId, ...runnersIn(ownerId) },
       select: { capabilities: true },
     });
     if (!runner?.capabilities.some((c) => c.toLowerCase() === OWNER_SECRET_CAPABILITY)) {
@@ -350,7 +354,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       if (existing.length > 0) await tx.ownerRequestSecret.deleteMany({ where: { requestId } });
       const now = new Date();
       // The runner's name now, so a copy left on a runner deleted later is still named.
-      const runner = await tx.runner.findFirst({ where: { id: spec.runnerId, ownerId }, select: { name: true } });
+      const runner = await tx.runner.findFirst({ where: { id: spec.runnerId, ...runnersIn(ownerId) }, select: { name: true } });
       // The task's epoch now: reopening the task later starts a new one, which the grant does not live into (§6.1).
       const taskEpoch = session.taskId
         ? (await tx.taskProgress.findUnique({ where: { taskId: session.taskId }, select: { lifecycleEpoch: true } }))?.lifecycleEpoch ?? 0
@@ -487,7 +491,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     });
     const runnerIds = [...new Set(grants.map((g) => g.runnerId).filter((id): id is string => Boolean(id)))];
     const runners = runnerIds.length === 0 ? [] : await this.prisma.runner.findMany({
-      where: { id: { in: runnerIds }, ownerId },
+      where: { id: { in: runnerIds }, ...runnersIn(ownerId) },
       select: { id: true, status: true, lastHeartbeatAt: true },
     });
     const byId = new Map(runners.map((r) => [r.id, r]));
@@ -681,7 +685,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       -- One statement, under the row's lock: the fetch is stamped (fetched_at) as it reads, so an ending of the grant
       -- either comes first, and nothing is handed out, or sees the fetch and waits for the runner (§2).
       UPDATE "owner_request_secret" g SET "fetched_at" = COALESCE(g."fetched_at", now())
-       WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid AND g."owner_id" = ${runner.ownerId}::uuid
+       WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid
          AND g."state" IN ('PENDING_DELIVERY', 'ACTIVE') AND ${LIVE}
       RETURNING g."id"::text AS id, g."request_id"::text AS request_id, g."owner_id"::text AS owner_id,
              g."runner_id"::text AS runner_id, g."session_id"::text AS session_id, g."task_id"::text AS task_id,
@@ -729,7 +733,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     const result = await withTransactionRetry(this.prisma, async (tx) => {
       const [grant] = await tx.$queryRaw<Array<{ request_id: string; state: string; entered_by_id: string | null }>>`
         SELECT g."request_id"::text AS request_id, g."state", g."entered_by_id" FROM "owner_request_secret" g
-         WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid AND g."owner_id" = ${runner.ownerId}::uuid`;
+         WHERE g."id" = ${grantId}::uuid AND g."runner_id" = ${runner.id}::uuid`;
       if (!grant || grant.state === 'REMOVING' || grant.state === 'REMOVED') return null;
       if (grant.state === 'ACTIVE' && outcome === 'DELIVERED') return { state: 'ACTIVE', resolved: false };
       if (grant.state === 'ACTIVE') {
@@ -802,9 +806,9 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       if ('requestId' in result) {
         const request = await this.prisma.ownerRequest.findUnique({
           where: { id: result.requestId },
-          select: { askedBySessionId: true },
+          select: { ownerId: true, askedBySessionId: true },
         });
-        if (request && filedBySession(request)) this.realtime?.publishOwnerSignalChanged(runner.ownerId, [request.askedBySessionId]);
+        if (request && filedBySession(request)) this.realtime?.publishOwnerSignalChanged(request.ownerId, [request.askedBySessionId]);
       }
     }
     if ('ended' in result && result.ended) this.realtime?.markRunnerChanged(runner.id);
@@ -814,7 +818,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
   /** §6.3: the runner removed its copy. REMOVING → REMOVED, idempotent; anything else this runner does not hold is 404. */
   async removed(runner: { id: string; ownerId: string }, grantId: string, note: string | undefined): Promise<{ state: string }> {
     const grant = await this.prisma.ownerRequestSecret.findFirst({
-      where: { id: grantId, runnerId: runner.id, ownerId: runner.ownerId },
+      where: { id: grantId, runnerId: runner.id },
       select: { state: true },
     });
     if (!grant) throw new NotFoundException('secret grant not found');
@@ -840,8 +844,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     unreadable: boolean;
   }> {
     const grants = await this.prisma.ownerRequestSecret.findMany({
-      where: { runnerId: runner.id, ownerId: runner.ownerId, state: { in: ['PENDING_DELIVERY', 'ACTIVE'] } },
-      select: { id: true, name: true, filePath: true, valueEnc: true },
+      where: { runnerId: runner.id, state: { in: ['PENDING_DELIVERY', 'ACTIVE'] } },
+      select: { id: true, ownerId: true, name: true, filePath: true, valueEnc: true },
     });
     const values: Array<{ name: string; value: string }> = [];
     if (grants.length === 0) return { values, unreadable: false };
@@ -854,7 +858,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       try {
         values.push({
           name: g.name ?? g.filePath ?? 'secret',
-          value: openOwnerSecret(g.valueEnc, grantAad(g.id, runner.ownerId, runner.id)),
+          value: openOwnerSecret(g.valueEnc, grantAad(g.id, g.ownerId, runner.id)),
         });
       } catch {
         // The key changed, or the row was tampered with (§3.3): the grant ends KEY_UNREADABLE here, as at fetch, and
@@ -944,7 +948,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
              (${LIVE}) AS live
         FROM "owner_request_secret" g
         JOIN "owner_request" r ON r."id" = g."request_id" AND r."owner_id" = g."owner_id"
-        LEFT JOIN "runner" runner ON runner."id" = g."runner_id" AND runner."owner_id" = g."owner_id"
+        LEFT JOIN "runner" runner ON runner."id" = g."runner_id" AND g."owner_id" IN ${runnerAccountsSql(Prisma.sql`g."runner_id"`)}
         LEFT JOIN "session" s ON s."id" = g."session_id" AND s."owner_id" = g."owner_id"
         LEFT JOIN "task" t ON t."id" = g."task_id" AND t."owner_id" = g."owner_id"
        WHERE g."owner_id" = ${ownerId}::uuid

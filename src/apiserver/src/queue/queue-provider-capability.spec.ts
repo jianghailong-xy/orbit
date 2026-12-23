@@ -53,6 +53,7 @@ async function capturedClaimCapability(supportedProviders: AgentProvider[]): Pro
     },
   };
   const prisma = {
+    $queryRaw: async () => [],
     session: { findMany: async () => [] },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
   } as never;
