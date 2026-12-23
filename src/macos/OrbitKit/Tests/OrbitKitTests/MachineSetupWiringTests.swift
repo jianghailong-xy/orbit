@@ -239,11 +239,11 @@ final class MachineSetupWiringTests: XCTestCase {
     func testNewWorkspaceIsTheGroupsPlusAndTheMachinePagesRow() throws {
         let drawer = try slice(try app("Views/CompactShell.swift"), from: "private var workspacesHeader: some View {", to: "\n    }\n")
         try assertInOrder(drawer, ["Text(AppSection.agents.title)",
-                                   "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
+                                   "NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
         let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !projects.isEmpty {")
         try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: { hovering in",
-                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }"],
+                                    "NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }"],
                           "the sidebar's + reveals on header hover")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")
         try assertInOrder(page, ["ForEach(workspaces)", "if !workspaces.isEmpty {", "Button { newWorkspace() }",

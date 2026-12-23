@@ -81,7 +81,7 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
         XCTAssertTrue(refused.contains("approvalAnswers[approval.id] = nil"),
                       "a refusal clears the mark: the press did not take this card away, and the "
                           + "re-seed is what puts it back")
-        XCTAssertTrue(refused.contains("statusMessage = \"Approval failed"),
+        XCTAssertTrue(refused.contains("statusMessage = TeamAccounts.refusal(error) ?? \"Approval failed"),
                       "and says why, in the line the review sheet copies into its own notice")
     }
 
@@ -131,7 +131,7 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
         let sheet = code(try source(Self.sheet))
         XCTAssertFalse(sheet.contains("ReviewReceipt"), "the full-page receipt is back")
         let layout = try slice(sheet, from: "struct ApprovalReviewLayout", to: "} else if let target {")
-        XCTAssertTrue(layout.contains("if let record { ReviewRecordFooterView(footer: record.footer) } else { actions }"),
+        XCTAssertTrue(layout.contains("if let record { ReviewRecordFooterView(footer: record.footer) } else { CardAnswer { actions } }"),
                       "an answered card's buttons are no longer replaced by its record line")
         XCTAssertTrue(layout.contains(".navigationTitle(record?.title ?? title)"),
                       "the sheet no longer takes the record's title")

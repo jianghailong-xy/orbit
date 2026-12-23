@@ -1641,6 +1641,7 @@ private struct RequestedStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the project's page.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var held: ProjectOpenItemRow?
     @State private var edited: StartSettingsDraft?

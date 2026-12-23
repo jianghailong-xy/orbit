@@ -279,9 +279,9 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         let reconcile = try slice(app, from: "private func reconcileDeliveredApprovals(_ needsYou: Set<String>) {",
                                   to: "#endif")
         XCTAssertTrue(reconcile.contains(
-            "removeDeliveredApprovals(where: { !needsYou.contains(PublicID.toPublic($0)) })"),
+            "&& !needsYou.contains(PublicID.toPublic(session))"),
                       "a banner's UUID thread id is looked up in the list-spelled needs-you set")
-        XCTAssertFalse(reconcile.contains("!needsYou.contains($0)"),
+        XCTAssertFalse(reconcile.contains("!needsYou.contains(session)"),
                        "no thread id is looked up in its raw spelling")
     }
 

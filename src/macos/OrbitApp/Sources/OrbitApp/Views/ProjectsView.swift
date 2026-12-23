@@ -3408,6 +3408,7 @@ struct OwnerStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the page's own task list, under the sheet.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     /// The owner's edits, once there are any; until then the default rule's settings, as the reads
     /// resolve them.
