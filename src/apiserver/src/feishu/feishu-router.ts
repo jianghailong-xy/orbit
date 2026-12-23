@@ -5,6 +5,7 @@ import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { directMessageOf, FeishuDirectService } from './feishu-direct.service';
 import { FeishuGroupService } from './feishu-group.service';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
+import { messageContentOf } from './feishu-message-content';
 import { FeishuOutbound } from './feishu-outbound';
 import { feishuMemberOf } from './feishu-member';
 import { credentialsOf, FEISHU_OWNER_REPLIES, FeishuOwnerService, type FeishuTextMessage } from './feishu-owner.service';
@@ -249,9 +250,10 @@ export class FeishuRouter {
       // A group: `connect`, or a mention in a group that cannot run it (§8.1); in a connected group, a request (§8.2).
       const chatId = chatIdOf(event.payload);
       if (route === 'GROUP_MENTION' && messageId && openId && chatId) {
-        const mention = { eventId: event.eventId, chatId, messageId, openId, text: message?.text ?? '' };
+        const content = messageContentOf(event.payload);
+        const mention = { eventId: event.eventId, chatId, messageId, openId, text: content?.text ?? '' };
         const connected = await this.chats.handleGroupMessage(app, mention);
-        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, rootId: directMessageOf(event.payload)?.rootId });
+        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, files: content?.files ?? [], rootId: directMessageOf(event.payload)?.rootId });
       }
     }
     if (route === 'BOT_REMOVED_FROM_CHAT') await this.chats.botRemoved(event.appId, chatIdOf(event.payload) ?? '');
