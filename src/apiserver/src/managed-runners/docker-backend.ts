@@ -472,7 +472,7 @@ export class DockerBackend implements ManagedRunnerBackend {
     };
   }
 
-  async readFencingReceipt(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, _backing: ManagedVolumeBacking, now: Date): Promise<ManagedFencingReceipt | null> {
+  async readFencingReceipt(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, _backing: ManagedVolumeBacking | null, now: Date): Promise<ManagedFencingReceipt | null> {
     const receipt = await this.channel.fencingReceipt(mapping.runnerId);
     if (receipt === null) return null;
     const source = `channel fencing/${mapping.runnerId}.json`;

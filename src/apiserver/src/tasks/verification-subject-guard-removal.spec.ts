@@ -359,7 +359,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
   // `task` carries 24; naming all of them here would restate the inventory rather than check it.
   // What matters for it is the same two properties, stated directly.
   const core = TRIGGER_WRITE_SOURCES.filter((entry) => CENSUS_TABLES.includes(entry.table));
-  assert.equal(core.length, 72,
+  assert.equal(core.length, 71,
     'these four tables carried 43 triggers before 0224, 40 after it, 39 once 0226 removed '
     + '`failure_successor_task_binding_immutable` from `task`, 38 once 0227 removed '
     + '`task_executable_plan_bind` with the EXECUTABLE acceptance runtime, 35 once 0228 '
@@ -397,16 +397,18 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + 'which lets a Grok Build session be claimed only by a runner and a request that declare Grok, and 71 once 2246 '
     + 'added `session_schedule_chat_guard` to `session`, which refuses a write that would make a session the Scheduled '
     + 'page chat or not, and 72 once 2304 added `session_pi_runner_acquisition_guard` to `session`, which lets a Pi '
-    + 'session be claimed only by a runner and a request that declare Pi');
+    + 'session be claimed only by a runner and a request that declare Pi, and 71 once 2341 dropped 0132\'s dependency '
+    + 'revision seed from `task` with the revision table nothing read');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');
   // Every one of them installed BEFORE 0207 is still here. Derived from the inventory's own
   // `since`, so it cannot be satisfied by editing a number.
   const olderThan0207 = core.filter((entry) => Number(entry.since.slice(0, 4)) < 207);
-  assert.equal(olderThan0207.length, 33,
-    'the 33 triggers on these tables that predate 0207 must all survive it — 37 until 0228 '
+  assert.equal(olderThan0207.length, 32,
+    'the 32 triggers on these tables that predate 0207 must all survive it — 37 until 0228 '
     + 'removed three of them, all three being 0192 guards that read the judgment request table, '
-    + 'and 34 until 0329 removed 0122\'s `task_dispatch_authority_derive` with the column it stamped');
+    + '34 until 0329 removed 0122\'s `task_dispatch_authority_derive` with the column it stamped, '
+    + 'and 33 until 2341 removed 0132\'s dependency revision seed with the revision table nothing read');
   assert.deepEqual(
     core.filter((entry) => Number(entry.since.slice(0, 4)) >= 207).map((entry) => entry.trigger).sort(),
     ['condition_ended_with_task',

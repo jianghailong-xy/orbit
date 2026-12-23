@@ -19,6 +19,10 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Added
 
+- The Feishu and Lark bot takes images, files, voice messages, videos and rich text, in direct messages and in group
+  @mentions, up to 25 MB a file; before, it answered that only text was supported. **Upgrade impact:** an app connected
+  earlier needs the `im:message:readonly` permission added in its developer console and a new version published; until
+  then text keeps working and the bot answers a file with what to add.
 - After an upgrade, the apiserver deletes `run_event`'s stored progress pings in the background
   (`src/apiserver/src/realtime/run-event-ping-sweep.ts`). The host switch is `ORBIT_RUN_EVENT_PING_SWEEP_MODE`
   (`on` by default, `off` to stop); Compose maps it to the container's `ORBIT_RUN_EVENT_PING_SWEEP`. Migration

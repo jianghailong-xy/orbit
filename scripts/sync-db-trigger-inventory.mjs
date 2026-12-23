@@ -127,6 +127,7 @@ function liveTriggers(files) {
           when: when ? balanced(g.clauses, when.index + when[0].length - 1).slice(1, -1).trim().split(/\s+/).join(' ') : null,
           since: restated?.since ?? dir,
           fn: functionName(g.fnSchema, g.fn),
+          clauses: g.clauses,
           // For the reading mode only: the list does not record what a trigger passes to its function.
           args: balanced(sql, sql.indexOf('(', match.index + match[0].length)).slice(1, -1).trim(),
         });
@@ -331,6 +332,17 @@ function triggerPurposes() {
   return createRequire(import.meta.url)(purposesPath).TRIGGER_PURPOSES;
 }
 
+// The transition tables a trigger declares: the names its function's body reads the changed rows from.
+const TRANSITION_TABLES = /\bREFERENCING(?:\s+(?:OLD|NEW)\s+TABLE\s+(?:AS\s+)?"?[a-z_0-9]+"?)+/i;
+
+// When a constraint trigger runs, with PostgreSQL's defaults spelled out: a bare DEFERRABLE is INITIALLY
+// IMMEDIATE, INITIALLY DEFERRED alone implies DEFERRABLE, and neither means NOT DEFERRABLE.
+function deferral(clauses) {
+  if (/\bINITIALLY\s+DEFERRED\b/i.test(clauses)) return 'DEFERRABLE INITIALLY DEFERRED: runs at COMMIT unless SET CONSTRAINTS makes it immediate';
+  if (/(?<!\bNOT\s+)\bDEFERRABLE\b/i.test(clauses)) return 'DEFERRABLE INITIALLY IMMEDIATE: runs at the end of the statement unless SET CONSTRAINTS defers it';
+  return 'NOT DEFERRABLE: runs at the end of the statement';
+}
+
 export function showTable(table) {
   const files = migrationSql();
   if (!knownTables(files).has(table)) {
@@ -365,13 +377,15 @@ export function showTable(table) {
   // Triggers that share a function are printed together, above one copy of its body.
   for (const fn of functions) {
     for (const entry of triggers.filter((candidate) => candidate.function === fn)) {
-      const { args } = live.get(`${table}.${entry.trigger}`);
+      const { args, clauses } = live.get(`${table}.${entry.trigger}`);
       const purpose = purposes[fn];
       lines.push('', `=== trigger ${entry.trigger}`);
       field('class', purpose?.class ?? 'MISSING: add the function to db-trigger-purposes.ts');
       field('purpose', purpose?.purpose ?? 'MISSING');
       if (purpose?.removalCondition) field('remove when', purpose.removalCondition);
-      field('fires', `${entry.event}${entry.kind === 'CONSTRAINT' ? ' (constraint trigger)' : ''}`);
+      field('fires', `${entry.event}${entry.kind === 'CONSTRAINT' ? ` (constraint trigger, ${deferral(clauses)})` : ''}`);
+      const transition = TRANSITION_TABLES.exec(clauses);
+      if (transition) field('transition', transition[0].split(/\s+/).join(' '));
       field('level', entry.level);
       field('when', entry.when ?? 'always');
       field('function', `${fn}(${args}), last restated in ${[...definitions.get(fn).values()].at(-1).dir}`);
@@ -429,6 +443,10 @@ function checkOrWrite(write) {
 
 if (import.meta.main) {
   const [mode, table, ...rest] = process.argv.slice(2);
+  // A reader such as `head` may close the pipe before everything is written. That is not a failure.
+  process.stdout.on('error', (error) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
   try {
     if (mode === '--show' && rest.length === 0) process.stdout.write(table === undefined ? showSummary() : showTable(table));
     else if ((mode === undefined || mode === '--write') && table === undefined) checkOrWrite(mode === '--write');

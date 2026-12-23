@@ -62,7 +62,7 @@ Owner UI                     Agent (Orbit or Local)              Orbit Server   
    Orbit agent" (if Cloud
    Browser ready) OR copy ──► 2. Fetch /feishu-setup.md
    prompt to local agent         Create app, add Bot,         ─────────────────────────────────► Dev Console
-                                 grant 6 scopes                 (if Orbit Cloud Browser needs
+                                 grant 7 scopes                 (if Orbit Cloud Browser needs
                                  Read App ID ONLY (never         login: BROWSER_SIGN_IN pause)
                                  reveal/read App Secret!)
                               3. Stage handoff (no PAT, no secret):
@@ -223,7 +223,7 @@ Structure:
    - **Never** ask the person for an Orbit password or PAT.
    - **Never** ask the person to paste `App Secret` into chat, and **never** click Reveal / copy / snapshot `App Secret` in a browser tool.
 2. **Step 1 — Pick Feishu (`open.feishu.cn`) vs Lark (`open.larksuite.com`).**
-3. **Step 2 — Create custom app, add Bot feature, and grant the 6 `FEISHU_APP_SCOPES`:**
+3. **Step 2 — Create custom app, add Bot feature, and grant the 7 `FEISHU_APP_SCOPES`:**
    - Includes a verified batch-import permissions JSON block *(smoke-tested in both `open.feishu.cn` and `open.larksuite.com` before shipping)* and explicitly warns against granting `im:message.group_msg`.
 4. **Step 3 — Stage `App ID` & hand approval to the person (plain `curl`, no local `orbit` binary required):**
    ```sh
