@@ -72,6 +72,7 @@ export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[n
   'im:message:send_as_bot': 'Send messages as the app',
   'im:message.p2p_msg:readonly': 'Read the direct messages people send the bot',
   'im:message.group_at_msg:readonly': 'Read group messages that @mention the bot',
+  'im:message:readonly': 'Download the images and files people send the bot',
   'im:chat:readonly': 'Read group information',
   'contact:user.base:readonly': "Read people's basic information, to show their names",
   'application:application:self_manage': "Check that a person is in the app's availability before the bot answers them",

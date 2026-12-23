@@ -4045,6 +4045,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
@@ -4093,6 +4097,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
+      // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
+      // main's 2375 when the project line synced main in.
+      '2376_session_machine_move',
       // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
       // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never

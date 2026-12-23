@@ -1,4 +1,5 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
+import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -10,7 +11,8 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import {
+  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -646,6 +648,11 @@ import { storedBrowserState } from '../managed-runners/browser-state';
 import { deleteRunnerWithWorkspaces } from '../runners/runner-deletion';
 import { DELETE_APPROVAL_TOOL_NAMES, deleteCardInput } from './runner-delete-approval';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runner-browser-clear-approval';
+import {
+  AGY_HOOKS_ALREADY_TRUSTED_MESSAGE, AGY_HOOKS_TRUST_TOOL_NAME, agyHooksAlreadyTrusted, agyHooksTrustCardInput,
+  agyHookTrustAnswer,
+} from '../sessions/agy-hook-trust';
+import { refusedAgyConfigOf, tellParentOfAgyRefusal, tellParentOfAgyTrustCard } from '../sessions/agy-refusal-notice';
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
@@ -2780,6 +2787,9 @@ export class RunnerApiController {
     } catch (error) {
       this.logger.warn(`runner ${runner.id}: integration jobs skipped this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
+    const sessionMoveRequests = heartbeatLeaseOwner && reportedCapabilities?.includes(SESSION_MACHINE_MOVE_V1)
+      ? await sessionMoveHeartbeat(this.prisma, runner.id, heartbeatLeaseOwner, dto?.sessionMoveResults, draining)
+      : [];
     // The repository operations this process has just claimed (contract `repoOps`, design §7). The
     // same shape as the integration queue above and for the same reason — the claim is a
     // compare-and-set on a row, so an operation named here is already RUNNING and is nobody else's —
@@ -2933,6 +2943,7 @@ export class RunnerApiController {
                 ...(heartbeatLeaseOwner ? { inboxLeaseOwner: heartbeatLeaseOwner } : {}),
               },
               data: {
+                ...(s.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
                 isolationStatus: s.isolationStatus,
                 ...(s.baseSha !== undefined ? { baseSha: s.baseSha } : {}),
                 changedFiles: (s.changedFiles ?? []) as unknown as Prisma.InputJsonValue,
@@ -3307,6 +3318,7 @@ export class RunnerApiController {
       ...(!draining && remoteSubagents.remoteSubagentRuns.length > 0 ? { remoteSubagentRuns: remoteSubagents.remoteSubagentRuns } : {}),
       ...(remoteSubagents.stopSubagentRunIds.length > 0 ? { stopSubagentRunIds: remoteSubagents.stopSubagentRunIds } : {}),
       ...(stopBackgroundJobs.length > 0 ? { stopBackgroundJobs } : {}),
+      ...(sessionMoveRequests.length ? { sessionMoveRequests } : {}),
       ...(mainCheckoutRequests ? { mainCheckoutRequests } : {}),
       // Only to the instance being drained to sleep: every other runner's response keeps its shape.
       ...(managedBeat.sleep ? { managedSleep: managedBeat.sleep } : {}),
@@ -5320,6 +5332,7 @@ export class RunnerApiController {
         agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: machine?.workDir || undefined,
         branch: s.branch ?? undefined,
+        ...(s.moveSyncRef ? { moveSyncRef: s.moveSyncRef, moveSyncSha: s.moveSyncSha! } : {}),
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
         // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.
@@ -5493,6 +5506,7 @@ export class RunnerApiController {
           providerBuiltin: boolean;
           engine: string | null;
           ownerId: string;
+          moveSyncId: string | null;
           inboxLeaseGeneration: string | null;
           inboxLeaseOwner: string | null;
           status: string;
@@ -5508,7 +5522,11 @@ export class RunnerApiController {
           commitRequestedAt: Date | null;
         }>
       >`
-        SELECT id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
+        SELECT CASE WHEN "end_reason" = 'moved' AND "cancel_requested_at" IS NOT NULL THEN (
+                 SELECT m."operation_id" FROM "session_machine_move" m
+                  WHERE m."session_id" = ${sessionId}::uuid AND m."runner_id" = ${runner.id}::uuid
+                    AND m."phase" = 'release' AND m."expires_at" > now()
+               ) END AS "moveSyncId", id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
                "inbox_lease_owner" AS "inboxLeaseOwner", ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt",
                "merge_status" AS "mergeStatus",
                "merge_operation_id" AS "mergeOperationId",
@@ -5533,7 +5551,7 @@ export class RunnerApiController {
       const word = owned[0].status as RunStatus;
       const currentOwner = owned[0].inboxLeaseOwner;
       if (currentOwner === leaseOwner) {
-        return { status: word, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
+        return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals: [], interruptedSubagents: [] as string[], interruptedWorkflows: [] as string[] };
       }
       if (
         (pendingWorktreeOperationMayBeExecuting(
@@ -5623,7 +5641,7 @@ export class RunnerApiController {
       // itself, and none is left RUNNING.
       const interruptedSubagents = currentOwner ? await interruptOrphanedSubagentRuns(tx, sessionId) : [];
       const interruptedWorkflows = currentOwner ? await interruptOrphanedWorkflowRuns(tx, sessionId) : [];
-      return { status: word, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
+      return { status: word, moveSyncId: owned[0].moveSyncId, orphanedApprovals, interruptedSubagents, interruptedWorkflows };
     }, loggedRetry(this.logger, 'runnerApi.takeoverLeases'));
     if (taken.interruptedSubagents.length > 0 && this.sessions) {
       for (const runId of taken.interruptedSubagents) {
@@ -5656,7 +5674,7 @@ export class RunnerApiController {
       });
     }
     this.realtime.notifyInbox(sessionId);
-    return { ok: true, status: taken.status };
+    return { ok: true, status: taken.status, ...(taken.moveSyncId ? { moveSyncId: taken.moveSyncId } : {}) };
   }
 
   /**
@@ -7407,6 +7425,17 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    // A hooks trust card (sessions/agy-hook-trust.ts) says what this server read out of the file the runner sent, and
+    // is not a question at all when the owner has already approved exactly that file and its programs on this runner:
+    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent's agy
+    // keeps refusing hooks, so its run cannot file one.
+    if (stripNul(dto.toolName) === AGY_HOOKS_TRUST_TOOL_NAME && stripNul(dto.subagentRunId ?? '').trim() !== '') {
+      throw new BadRequestException('a SubAgent cannot ask to trust a hooks.json: its agy refuses checkout hooks');
+    }
+    const trustCard = existing ? null
+      : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
+    const alreadyTrusted = trustCard !== null && !refused && !conditionRun
+      && await agyHooksAlreadyTrusted(this.prisma, session.ownerId, trustCard);
     const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
     const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
     const context = projectCard
@@ -7445,7 +7474,9 @@ export class RunnerApiController {
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = replayMessage ?? (conditionAnswer?.status === 'ALLOWED'
+    const allowedMessage = replayMessage ?? (alreadyTrusted
+      ? AGY_HOOKS_ALREADY_TRUSTED_MESSAGE
+      : conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
       : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
@@ -7484,7 +7515,7 @@ export class RunnerApiController {
       // 22P05, and the runner retries a 5xx forever. An approval that cannot be written is an
       // agent that waits for a card nobody can ever be shown.
       toolName: stripNul(dto.toolName),
-      input: await this.cardInput(session.ownerId, stripNul(dto.toolName),
+      input: trustCard ? trustCard as unknown as Prisma.InputJsonValue : await this.cardInput(session.ownerId, stripNul(dto.toolName),
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
         dto.acceptsStartAfterCreate === true, context && {
           mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
@@ -7574,6 +7605,8 @@ export class RunnerApiController {
       // slow APNs round-trip can't delay the runner's approval-create response.
       if (fallback) void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName, true);
       else void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName);
+      // The session that created this one shows the card too, under a line that names this session.
+      if (trustCard) await tellParentOfAgyTrustCard(this.prisma, this.realtime, sessionId, approval.id, trustCard.path);
       // Settings › Translation (3A, reply-translation.ts): the card goes out in the agent's words at once, and again in
       // the owner's language once it is translated.
       if (cardHasText(approval.input, approval.toolName)) {
@@ -7714,6 +7747,8 @@ export class RunnerApiController {
     if (dto.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return false;
     // The same for a workspace write: each one is its own question, about values no rule has read.
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
+    // And trusting a hooks.json: only the owner's own press on that card writes the approval (agy-hook-trust.ts).
+    if (dto.toolName === AGY_HOOKS_TRUST_TOOL_NAME) return false;
     // A card that names only a server may be about any of its tools, and a rule cannot have been
     // given for a tool nobody named.
     if (reachesPastOneMcpTool(dto.toolName)) return false;
@@ -7748,7 +7783,7 @@ export class RunnerApiController {
     @CurrentRunnerLink() link?: RunnerLinkContext,
   ): Promise<ApprovalDecisionResponse> {
     const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId }, select: { subagentRunId: true } });
-    await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
+    const session = await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
     const deadline = Date.now() + (link ? 0 : APPROVAL_LONG_POLL_MS);
     for (;;) {
       const a = await this.prisma.approval.findFirst({
@@ -7776,6 +7811,13 @@ export class RunnerApiController {
             : {}),
           // Only when the owner chose it, so every other answer reads exactly as it did before.
           ...(a.startAfterCreate ? { startAfterCreate: true } : {}),
+          // A hooks trust card (agy-hook-trust.ts): the yes carries the row that covers it, read from the table, and
+          // the no says when it was "Use Bypass for this session".
+          ...(a.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+            ? a.status === 'ALLOWED'
+              ? await agyHookTrustAnswer(this.prisma, session.ownerId, a.input as unknown as AgyHooksTrustCardInput)
+              : (a.input as { useBypass?: unknown } | null)?.useBypass === true ? { useBypass: true } : {}
+            : {}),
         };
       }
       // A stopping apiserver answers at once, as when the window elapses: the reader asks again, of another apiserver.
@@ -11216,6 +11258,9 @@ export class RunnerApiController {
         })();
       }
     }
+    // A start the checkout's .agents configuration refused is put to the owner on the session that created this one.
+    const refusedConfig = refusedAgyConfigOf(durable);
+    if (refusedConfig) void tellParentOfAgyRefusal(this.prisma, this.realtime, sessionId, refusedConfig);
     // Settings › Translation (reply-translation.ts): a reply or suggestion this batch stored whole is translated
     // for an owner with translation on, in the background. The owner's switch is read only for a batch that holds
     // something to translate — most hold none.
@@ -11543,6 +11588,7 @@ export class RunnerApiController {
           ...(storableBranchSha(dto.branchSha) ? { branchSha: dto.branchSha } : {}),
           // The branch's commits, for the status bar's commit list: written when reported, beside its tip.
           ...branchCommitsData(dto.branchCommits),
+          ...(dto.isolationStatus === 'worktree' ? { moveSyncRef: null, moveSyncSha: null } : {}),
           isolationStatus: dto.isolationStatus ?? undefined,
           ...(dto.changedFiles !== undefined
             ? {
@@ -11584,6 +11630,9 @@ export class RunnerApiController {
       });
       const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
+      if (current.endReason === SessionEndReason.MOVED && dto.moveSyncId) {
+        await recordMovePush(tx, runner.id, sessionId, 'release', dto);
+      }
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
       // runner's link gave up were the last turn's), the latest (common/carrying-turn.ts).

@@ -465,6 +465,9 @@ services:
     container_name: orbit-web
     restart: unless-stopped
     logging: *logging
+    # true shows the public homepage to signed-out visitors at /; off, the default, sends them to sign in.
+    environment:
+      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"
     depends_on:
       apiserver:
         condition: service_healthy

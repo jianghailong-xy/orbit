@@ -9,7 +9,7 @@ import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
-import { historyTime, imageLine, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
+import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -120,7 +120,7 @@ describe('the Sandboxes row', () => {
     expect(scrolled.mock.contexts[0]).toBe(marked[0]);
   });
 
-  it('heads a row with the sandbox\'s purpose, and puts the image\'s short name and its digest, once, on the line under it', async () => {
+  it('heads a row with the sandbox\'s purpose, and puts its system and the image\'s short name on the line under it', async () => {
     // As the server answered it: the purpose the create gave, and the default image by its full pinned reference.
     expect(running.purpose).toBe('Run the apiserver pg specs for the canary fix');
     expect(running.imageRef).toBe(`registry.invalid/orbit-sandbox@${running.imageDigest}`);
@@ -132,24 +132,23 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
     expect(head.querySelector('.sandbox-image')).toBeNull();
     expect(head.textContent).not.toContain('orbit-sandbox');
-    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk, when its run started and the time left.
-    const short = running.imageDigest!.replace('sha256:', '').slice(0, 12);
-    expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe(`orbit-sandbox @${short}`);
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · started \\d{1,2}:\\d{2} · (\\d+h )?\\d+m left$`));
-    // Not the registry, not the full reference, and the digest a single time.
+    // Under it: `Linux · orbit-sandbox`, then the disk, when its run started and the time left.
+    expect(head.querySelector('[data-os="linux"]')).not.toBeNull();
+    expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe('orbit-sandbox');
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Linux · orbit-sandbox · 1\.2 GB of 10 GB · started \d{1,2}:\d{2} · (\d+h )?\d+m left$/);
+    // Not the registry, and not the digest.
     expect(row.textContent).not.toContain('registry.invalid');
-    expect(row.textContent).not.toContain('sha256:');
-    expect(row.textContent!.split(short).length - 1).toBe(1);
+    expect(row.textContent).not.toContain('@');
   });
 
-  it('a sandbox with no purpose, made before create asked for one, is headed by its image line', async () => {
+  it('a sandbox with no purpose, made before create asked for one, is headed by its system and image', async () => {
     expect(stopped.purpose).toBeNull();
     expect(stopped.imageRef).toBe('postgres:17');
     await mount();
     await open();
     const row = rows()[1];
     const head = row.querySelector('.bg-shell-head')!;
-    expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('postgres:17 @e711be2c7ff6');
+    expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('Linux · postgres:17');
     expect(head.querySelector('.sandbox-purpose')).toBeNull();
     // The image is said once: the line under it is the disk and how long it is kept alone.
     expect(row.querySelector('.sandbox-facts .sandbox-image')).toBeNull();
@@ -162,22 +161,19 @@ describe('the Sandboxes row', () => {
     root = createRoot(container);
     await mount();
     await open();
-    expect(rows()[0].querySelector('.bg-shell-cmd')!.textContent).toBe('postgres:17 @e711be2c7ff6');
+    expect(rows()[0].querySelector('.bg-shell-cmd')!.textContent).toBe('Linux · postgres:17');
   });
 
-  it('shortens every captured image to its last name and tag, with twelve digits of its digest', () => {
-    const lines = Object.fromEntries(captured.accountList.map((row) => [row.imageRef.split('@')[0], [purposeLine(row), imageLine(row)]]));
+  it('shortens every captured image to its last name and tag, with no digest', () => {
+    const lines = Object.fromEntries(captured.accountList.map((row) => [row.imageRef.split('@')[0], [purposeLine(row), imageName(row)]]));
     expect(lines).toEqual({
-      'registry.invalid/orbit-sandbox': ['Run the apiserver pg specs for the canary fix', { image: 'orbit-sandbox', digest: 'eeeeeeeeeeee' }],
-      'postgres:17': [null, { image: 'postgres:17', digest: 'e711be2c7ff6' }],
-      'ubuntu:24.04': ['Try the release build on Ubuntu 24.04', { image: 'ubuntu:24.04', digest: 'bbbbbbbbbbbb' }],
-      'ghcr.io/acme/web-builder:2': ['Build the web client', { image: 'web-builder:2', digest: 'dddddddddddd' }],
+      'registry.invalid/orbit-sandbox': ['Run the apiserver pg specs for the canary fix', 'orbit-sandbox'],
+      'postgres:17': [null, 'postgres:17'],
+      'ubuntu:24.04': ['Try the release build on Ubuntu 24.04', 'ubuntu:24.04'],
+      'ghcr.io/acme/web-builder:2': ['Build the web client', 'web-builder:2'],
     });
-    // Before the registry has answered there is no digest; a reference pinned by digest says its own.
-    expect(imageLine({ ...stopped, imageDigest: null })).toEqual({ image: 'postgres:17', digest: null });
-    expect(imageLine({ ...running, imageDigest: null })).toEqual({ image: 'orbit-sandbox', digest: 'eeeeeeeeeeee' });
     // A registry with a port and no path is not taken for a tag.
-    expect(imageLine({ ...running, imageRef: `10.66.0.1:5000/orbit-sandbox@${running.imageDigest}` }).image).toBe('orbit-sandbox');
+    expect(imageName({ ...running, imageRef: `10.66.0.1:5000/orbit-sandbox@${running.imageDigest}` })).toBe('orbit-sandbox');
     expect(purposeLine({ ...running, purpose: '   ' })).toBeNull();
   });
 
@@ -207,7 +203,7 @@ describe('the Sandboxes row', () => {
     expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running');
     await open();
     expect(rows().map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/[\d.]+ GB of \d+ GB/)![0])).toEqual(['1.2 GB of 10 GB', '4 GB of 20 GB']);
-    expect(rows().map((row) => row.querySelector('.bg-shell-cmd')!.textContent)).toEqual([running.purpose, 'postgres:17 @e711be2c7ff6']);
+    expect(rows().map((row) => row.querySelector('.bg-shell-cmd')!.textContent)).toEqual([running.purpose, 'Linux · postgres:17']);
     expect(container.textContent).not.toContain(others.purpose!);
     expect(container.textContent).not.toContain(terminal.purpose!);
     expect(container.textContent).not.toMatch(/runs for|another session/);
@@ -311,7 +307,7 @@ describe('the Sandboxes row', () => {
     await mount();
     const head = container.querySelector<HTMLElement>('.bg-tray-row')!;
     const stoppedNow = captured.listAfterStop.find((row) => row.state === 'STOPPED')!;
-    expect(head.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(stoppedNow) ?? imageLine(stoppedNow).image);
+    expect(head.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(stoppedNow) ?? machineLabel(stoppedNow));
     expect(head.querySelector('.bg-tray-count')).toBeNull();
     expect(head.querySelector('.chat-tool-status')).toBeNull();
   });
@@ -322,7 +318,7 @@ describe('the Sandboxes row', () => {
     await mount();
     expect(container.querySelector('.bg-tray-count')).toBeNull();
     expect(container.textContent).not.toContain('none running');
-    expect(container.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(deleted[0]) ?? imageLine(deleted[0]).image);
+    expect(container.querySelector('.bg-tray-name')?.textContent).toBe(purposeLine(deleted[0]) ?? machineLabel(deleted[0]));
     expect(container.querySelector('.bg-tray-row .chat-tool-status')).toBeNull();
     await open();
     expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['PURGED']);
@@ -362,7 +358,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
-      new RegExp(`^postgres:17 @[0-9a-f]{12} · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
+      new RegExp(`^Linux · postgres:17 · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
     );
     expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
@@ -533,14 +529,14 @@ describe('Windows sandboxes in the session panel', () => {
 });
 
 describe('a payload from an apiserver before kinds', () => {
-  it('still renders as Linux: image, digest, disk and its 30 days', async () => {
+  it('still renders as Linux: its name, image, disk and its 30 days', async () => {
     const old = captured.list.map(({ kind: _kind, profile: _profile, ...row }) => row as SandboxView);
     expect(old.every((row) => !('kind' in row))).toBe(true);
     vi.mocked(listSandboxes).mockResolvedValue(old);
     await mount();
     await open();
     const [first, last] = rows();
-    expect(first.textContent).toContain('orbit-sandbox @');
+    expect(first.textContent).toContain('Linux · orbit-sandbox');
     expect(first.textContent).toContain('1.2 GB of 10 GB');
     expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
     expect(container.textContent).not.toMatch(/Windows|Android|Files deleted/);

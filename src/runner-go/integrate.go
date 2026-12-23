@@ -1533,9 +1533,10 @@ func integrationMerge(scratch, what, message string) (string, []string, error) {
 	if err := requireGitIdentity(scratch); err != nil {
 		return "", nil, err
 	}
-	if _, err := git(scratch, "merge", "--no-ff", "-m", message, what); err != nil {
-		conflicts := conflictPaths(scratch)
-		_, _ = git(scratch, "merge", "--abort")
+	if conflicts, err := retryGitRefusal(scratch, "merge", func() error {
+		_, err := git(scratch, "merge", "--no-ff", "-m", message, what)
+		return err
+	}); err != nil {
 		return "", conflicts, err
 	}
 	head, err := git(scratch, "rev-parse", "HEAD")
@@ -1553,13 +1554,47 @@ func integrationRebase(scratch, base, onto, source string) (string, []string, er
 	if _, err := git(scratch, "checkout", "--detach", source); err != nil {
 		return "", nil, err
 	}
-	if _, err := git(scratch, "rebase", "--onto", base, onto); err != nil {
-		conflicts := conflictPaths(scratch)
-		_, _ = git(scratch, "rebase", "--abort")
+	if conflicts, err := retryGitRefusal(scratch, "rebase", func() error {
+		_, err := git(scratch, "rebase", "--onto", base, onto)
+		return err
+	}); err != nil {
 		return "", conflicts, err
 	}
 	head, err := git(scratch, "rev-parse", "HEAD")
 	return head, nil, err
+}
+
+// gitRefusalRetryDelays is how long a merge or replay git refused with no path in conflict waits before each new try.
+var gitRefusalRetryDelays = []time.Duration{250 * time.Millisecond, time.Second}
+
+// retryGitRefusal runs op, a git merge or rebase (command) in the scratch worktree, and aborts what git refuses. A
+// refusal that names a path in conflict is the answer. One that names none is not about the code: on Windows, git
+// stops so when another process, such as a virus scanner, holds a file it has to write. That one is logged with git's
+// own words, and op runs again from the HEAD it started at.
+func retryGitRefusal(scratch, command string, op func() error) ([]string, error) {
+	start, err := git(scratch, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	for attempt := 0; ; attempt++ {
+		err := op()
+		if err == nil {
+			return nil, nil
+		}
+		conflicts := conflictPaths(scratch)
+		_, _ = git(scratch, command, "--abort")
+		if len(conflicts) > 0 {
+			return conflicts, err
+		}
+		logln("integration: git refused the", command, "with no path in conflict:", errText(err))
+		if attempt == len(gitRefusalRetryDelays) {
+			return nil, err
+		}
+		time.Sleep(gitRefusalRetryDelays[attempt])
+		// A checkout that stopped halfway leaves files the next one would refuse to overwrite.
+		_, _ = git(scratch, "reset", "--hard", start)
+		_, _ = git(scratch, "clean", "-fdq")
+	}
 }
 
 // conflictPaths is what git refused on, in the spelling a person reads in an exception item.
