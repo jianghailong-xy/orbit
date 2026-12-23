@@ -874,6 +874,29 @@ public enum PromotionCards {
     }
     public static let letAgentPushInstead = "Let the agent push instead…"
 
+    // MARK: chat about a blocked merge
+
+    /// D's way to where its handling is drawn, inside the conversation that handles it — web's `SEE_THE_EXCEPTION`.
+    public static let seeTheException = "See the exception"
+    public static let chatPrefix = "About this merge: "
+    public static func chatBanner(_ view: ProjectPromotionView) -> String { chatPrefix + title(view) }
+
+    /// What D's Chat about this carries ahead of the reader's message, as web's `promotionChatContext`: the merge and
+    /// why it cannot happen, the item holding it and where that stands, with the ids. It confirms nothing.
+    public static func chatContext(projectTitle: String?, view: ProjectPromotionView, item: ProjectOpenItemRow?,
+                                   now: Date = Date()) -> String {
+        let into = RunSettings.mainBranchName(view.upstreamRef)
+        let inProject = projectTitle.map { " in “\($0)”" } ?? ""
+        var lines = ["About the merge of \(shortRef(view.sourceRef)) into \(into)\(inProject), which can’t happen yet:", "",
+                     "Why: \(blockedLine(view))"]
+        if let item { lines.append("Exception: \(item.title)" + (item.detailLine.isEmpty ? "" : " — \(item.detailLine)")) }
+        let stands = item.flatMap { resolvingLine(.open($0), now: now) }
+        lines.append("Where it stands: \(stands ?? "no exception item has been filed for it yet")")
+        let ids = ["promotion \(view.promotionId)", item.map { "open item \($0.itemId)" },
+                   view.decidedAt.map { "blocked at \($0)" }].compactMap { $0 }
+        return (lines + ["", "(\(ids.joined(separator: " · ")))"]).joined(separator: "\n")
+    }
+
     /// How the conversation's line is drawn: orange only while it waits on the reader, which is
     /// the one state the needs-you bar counts.
     public enum EventTone: Equatable, Sendable { case needsYou, working, blocked, quiet }

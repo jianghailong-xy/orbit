@@ -7269,6 +7269,16 @@ struct PromotionReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let source: any PromotionReviewSource
     let promotionID: String
+    #if os(macOS)
+    /// Why the candidate asks, and the way to stop it asking: How it runs, on the project's page.
+    var askReason: String? = nil
+    var onLetAgentPush: (() -> Void)? = nil
+    /// What a blocked candidate still offers, as web's card does: a message to the coordinator about it, and the way to
+    /// where it is being handled — the item's card in the coordinator's conversation, or that conversation.
+    var onChat: ((ProjectPromotionView, ProjectOpenItemRow?) -> Void)? = nil
+    var onSeeException: ((ProjectOpenItemRow) -> Void)? = nil
+    var onOpenCoordinator: (() -> Void)? = nil
+    #endif
     @State private var acting = false
     @State private var actionError: String?
 
@@ -7370,8 +7380,68 @@ struct PromotionReviewSheet: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            #if os(macOS)
+            if let askReason {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(askReason).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let onLetAgentPush {
+                        Button(PromotionCards.letAgentPushInstead) { leave(onLetAgentPush) }
+                            .buttonStyle(.plain).font(.orbitNote.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.brand)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8))
+            }
+            #endif
         }
     }
+
+    #if os(macOS)
+    /// Closes the review before what a press opens is brought into view.
+    private func leave(_ action: () -> Void) {
+        dismiss()
+        action()
+    }
+
+    private var held: ProjectOpenItemRow? {
+        if case .open(let row) = holder { return row }
+        return nil
+    }
+
+    @ViewBuilder private func blockedActions(_ view: ProjectPromotionView) -> some View {
+        let refusal = held.flatMap(ExceptionCards.chatRefusal)
+        ApprovalActions {
+            if let resolving = PromotionCards.resolvingLine(holder) {
+                Button {} label: {
+                    HStack(spacing: 6) {
+                        if PromotionCards.resolvingSpins(holder) { ProgressView().controlSize(.mini) }
+                        Text(resolving)
+                    }
+                }
+                .cardAction(.primary).disabled(true)
+            }
+            if let onChat {
+                Button(Approvals.chatAction) { leave { onChat(view, held) } }
+                    .cardAction(.secondary).disabled(refusal != nil)
+                    .accessibilityIdentifier("promotion-chat")
+            }
+            // Only an item that is the owner's has a card in the conversation to go to.
+            if let onSeeException, let held, held.assignee == .owner {
+                Button(PromotionCards.seeTheException) { leave { onSeeException(held) } }.requestLink()
+            } else if let onOpenCoordinator {
+                Button(PromotionCards.openCoordinator) { leave(onOpenCoordinator) }.requestLink()
+            }
+            Spacer(minLength: 0)
+        }
+        if let refusal {
+            Text(refusal).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    #endif
 
     /// B: it is landing, and the reader may walk away.
     private func merging(_ view: ProjectPromotionView) -> some View {
@@ -7416,10 +7486,21 @@ struct PromotionReviewSheet: View {
         case .askingYou:
             ApprovalActions {
                 Button { act { await source.confirmMergeToMain(view) } } label: {
+                    #if os(macOS)
+                    HStack(spacing: 6) {
+                        Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
+                        Text("⌘⏎").font(.orbitCardFoot).opacity(0.8)
+                    }
+                    #else
                     Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
                         .approvalActionLabel()
+                    #endif
                 }
-                .buttonStyle(.borderedProminent)
+                .cardAction(.primary)
+                #if os(macOS)
+                // The chord rather than the bare key: this press changes main.
+                .keyboardShortcut(.return, modifiers: .command)
+                #endif
                 .disabled(acting || !PromotionCards.confirmable(view))
                 Button(role: .cancel) {
                     act {
@@ -7430,7 +7511,7 @@ struct PromotionReviewSheet: View {
                 } label: {
                     Text(PromotionCards.notNow).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(acting)
             }
         case .blocked:
@@ -7439,6 +7520,9 @@ struct PromotionReviewSheet: View {
             // door would refuse a confirm on a blocked candidate — so it is a state, not a press
             // the reader is being told they may not make. With nobody holding it there is nothing
             // to say, and nothing is drawn.
+            #if os(macOS)
+            blockedActions(view)
+            #else
             if let resolving = PromotionCards.resolvingLine(holder) {
                 ApprovalActions {
                     Button {} label: {
@@ -7454,15 +7538,16 @@ struct PromotionReviewSheet: View {
                     .disabled(true)
                 }
             }
+            #endif
         case .merging:
             ApprovalActions {
                 Button {} label: { Text(PromotionCards.mergingActionLabel(view)).approvalActionLabel() }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(true)
                 Button(role: .cancel) { act { await source.cancelMergeToMain(view) } } label: {
                     Text(PromotionCards.cancel).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(acting || view.execution?.phase == "PUSH")
             }
         case .merged, .none:

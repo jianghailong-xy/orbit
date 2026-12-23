@@ -6277,6 +6277,15 @@ final class ConsoleModel {
             placeholder: ExceptionCards.chatPlaceholder)
     }
 
+    /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
+    /// the merge and what holds it carried in front of it.
+    func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: PromotionCards.chatContext(projectTitle: projectTitle, view: view, item: item)),
+            banner: PromotionCards.chatBanner(view),
+            placeholder: ExceptionCards.chatPlaceholder)
+    }
+
     /// Talk about a request this session filed for the owner instead of answering it: the next
     /// composer send is an ordinary turn to this session, with the request named in front of it. The
     /// card stays, and its own buttons stay the ways out.
@@ -6415,6 +6424,8 @@ final class ConsoleModel {
     /// candidate (`PromotionCards.blockedByLine`). Kept as last read, and read only while one is
     /// blocked: the three states that are not blocked have nothing to look past.
     private(set) var promotionLandings: [ProjectLandTask] = []
+    /// Why a candidate asks, for the Mac's review (`PromotionCards.askReason`). Nil until its settings are read.
+    private(set) var promotionAskReason: String?
     /// The criteria themselves, carried on the confirmation card: confirming a set the reader
     /// cannot read is the "signed unread" the whole path exists to prevent.
     private(set) var projectCriteria: [ProjectCriteriaDocument.Item] = []
@@ -6933,6 +6944,13 @@ final class ConsoleModel {
                let integration = try? await api.projectIntegration(projectID) {
                 promotionLandings = integration.landTasks
             }
+            #if os(macOS)
+            if PromotionCards.stage(current) == .askingYou,
+               let integration = try? await api.projectIntegration(projectID) {
+                promotionAskReason = PromotionCards.askReason(current, line: integration.line,
+                                                              deliveryMode: integration.deliveryMode)
+            }
+            #endif
             if let current, let stage = PromotionCards.stage(current) {
                 // A merge that has HAPPENED is neither asking nor telling anything now: it is a
                 // record, and the conversation draws it where it happened (`adoptPromotionReceipts`

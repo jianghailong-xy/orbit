@@ -173,7 +173,7 @@ final class LandingObservationWiringTests: XCTestCase {
     /// facts the page already reads, and its press opens the project's How it runs.
     func testTheAskingMergeCardSaysWhyAndOpensHowItRuns() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
-        XCTAssertTrue(page.contains("askReason: PromotionCards.askReason("))
+        XCTAssertTrue(page.contains("askReason: mergeAskReason(merge),"))
         XCTAssertTrue(page.contains("merge.current, line: app.projectSessionsIntegration?.line,"))
         XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode),"))
         XCTAssertTrue(page.contains("onLetAgentPush: { openProject() },"))
