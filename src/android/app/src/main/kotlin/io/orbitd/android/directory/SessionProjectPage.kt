@@ -74,7 +74,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 
 // A05-6's row and A05-7's page (iOS SessionProjectPage.swift): a project in its coordinator's place in a workspace's list, and the
@@ -196,7 +195,7 @@ internal fun rememberProjectSessionsButton(app: OrbitApplication, handle: Sessio
     if (projectId != null && !paused) {
         PagePoll(app, handle, PagePolls.PROJECT_EVENTS, projectId) {
             suspend fun read(view: String): List<DirectorySession> =
-                api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId, "includeLanding" to "1"))
+                api.sessions(listOf("view" to view, "projectId" to projectId, "includeLanding" to "1"))
             try {
                 val read = coroutineScope { val open = async { read("open") }; val completed = async { read("completed") }; open.await() + completed.await() }
                 val kept = app.trashing.without(read) { it.id }
@@ -477,7 +476,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     val memberPolls = remember(handle, projectId) { Mutex() }
 
     suspend fun read(view: String): List<DirectorySession> =
-        api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view, "projectId" to projectId))
+        api.sessions(listOf("view" to view, "projectId" to projectId))
     /** Both lists; an older server may ignore projectId, so only the project's members are kept, and never one in Trash — nor one on
      * its way there (A05-9). A read that a session's release overlapped may be from before that session's move, so it is read again. */
     suspend fun loadMembers() {

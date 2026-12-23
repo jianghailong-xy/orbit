@@ -8,13 +8,20 @@ import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountReader
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
 
 /** All operations retain A03's handle; no bearer, absolute URL or mock directory enters the UI. */
 class DirectoryApi(private val api: OrbitApi, private val handle: SessionHandle) {
     suspend fun <T> read(path: List<String>, serializer: DeserializationStrategy<T>, query: List<Pair<String, String>> = emptyList()): T =
         Wire.decode(api.request(handle, ApiRequest(path, query = query)).body, serializer)
+
+    /** `GET /sessions`, each row as the reader reads it: in a team, what another member answers is not asked of them. */
+    suspend fun sessions(query: List<Pair<String, String>>): List<DirectorySession> =
+        read(listOf("sessions"), ListSerializer(JsonObject.serializer()), query)
+            .map { Wire.json.decodeFromJsonElement(DirectorySession.serializer(), AccountReader.forReader(it, handle.account.userId)) }
 
     suspend fun search(query: String): SearchResults = read(listOf("sessions", "search"), SearchResults.serializer(),
         listOf("q" to query, "limit" to "100"))

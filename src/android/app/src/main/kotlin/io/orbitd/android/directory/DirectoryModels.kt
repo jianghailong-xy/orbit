@@ -4,6 +4,8 @@ import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
+import io.orbitd.android.core.teams.WorkStanding
+import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
@@ -172,7 +174,12 @@ data class DirectorySession(
      *  (contracts/session-list-order.fixtures.json). Unlike [lastTurnAt] it does not move with streamed text or background output.
      *  Null from an older server: the row reads as [createdAt]. */
     val listedAt: String? = null,
+    /** Who sees it and who is in charge, in a team only ([standing]). [waitsOnAnother] is what [AccountReader.forReader] leaves on a row
+     *  whose waiting cards are another member's to answer. */
+    val visibility: String? = null, val requestedById: String? = null, val responsibleId: String? = null,
+    val handedOverToOwners: Boolean? = null, val waitsOnAnother: Boolean? = null,
 ) {
+    val standing get() = WorkVisibility.of(visibility)?.let { WorkStanding(it, requestedById, responsibleId, handedOverToOwners) }
     /** Whether this row is a landing session (platform work), not a conversation. */
     val isLanding get() = sessionKind == "LANDING"
     val isScheduledRun get() = runSource == "SCHEDULE"
