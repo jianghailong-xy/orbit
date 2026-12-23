@@ -353,7 +353,7 @@ class SandboxesTrayTest {
     @Test fun macosRowsSayTheMachineAndStopDeletesTheirFiles() {
         setMacosTray("runningAndQueued")
         compose.onNodeWithText("macOS · macos26-dev · Waiting for room · position 2 · since", substring = true).assertExists()
-        compose.onNodeWithText("macOS · macos26-dev · 1h 15m left").assertExists()
+        compose.onNode(hasText("macOS · macos26-dev · started ", substring = true) and hasText(" · 1h 15m left", substring = true)).assertExists()
         compose.onNodeWithText("macOS · macos26-dev · Stopped: stopped by you · Files deleted 45m ago").assertExists()
         compose.onNodeWithText("macOS · macos26-dev · Stopped: its time ran out · Files deleted 1h ago").assertExists()
         compose.onNodeWithText("macOS · macos26-dev · Stopped · Files deleted 2h ago").assertExists()
