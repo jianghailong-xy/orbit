@@ -83,6 +83,10 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
 
   /** Read by each of the three, before and after O's own translation is made, and again. */
   const readByAll = async (stored: () => Promise<{ lang?: string } | null>, served: (person: string) => Promise<unknown>, expected: (lang: 'zh-Hans' | 'ja') => object) => {
+    // Filing resolves responsibility before the background job enters the queue. Wait for that
+    // write without opening the card, which would itself enqueue a translation.
+    const deadline = Date.now() + 5000;
+    while (!(await stored()) && Date.now() < deadline) await settle();
     assert.deepEqual(await stored(), expected('zh-Hans'), '(a) made for the one the work answers to, before anybody read it');
     assert.deepEqual(await served(m), expected('zh-Hans'));
     const before = asked.length;

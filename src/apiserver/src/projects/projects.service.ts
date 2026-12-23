@@ -2748,7 +2748,7 @@ export class ProjectsService {
     if (principal.type !== 'OWNER') principal = { ...principal, personId: await askerInSession(this.prisma, actingSessionId), sessionId: actingSessionId };
     const project = await this.create(ownerId, dto, undefined, principal, credential);
     await this.coordinator(ownerId, project.id, workspaceId);
-    return this.get(ownerId, project.id, principal.type === 'OWNER' ? principal.id : undefined);
+    return this.get(ownerId, project.id);
   }
 
   /**
