@@ -70,6 +70,10 @@ export const FEISHU_INFRASTRUCTURE = [
   'FeishuDirectService',
   'FeishuGroupService',
   'FeishuCardActions',
+  // A message's files, kept as attachments of the app's account (feishu-attachments.ts): the input of the create or
+  // createTurn the message becomes, never an action of their own.
+  'FeishuAttachments',
+  'FilesService',
   // The alert cards' own machinery (push/feishu-transport.ts): a click draws the card it was made on (§7.4).
   'FeishuTransport',
   'ControlPlaneLeader',

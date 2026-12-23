@@ -180,7 +180,7 @@ model FeishuApp {                     // feishu_app，每个账号至多一行
    企业租户里发布应用通常要管理员审核。
 2. 开通权限（名称以控制台为准，F0 第一步逐条核对）：以应用身份发消息（`im:message:send_as_bot`）；读取用户发给
    机器人的单聊消息（`im:message.p2p_msg:readonly`）；接收群里 @机器人 的消息（`im:message.group_at_msg:readonly`）；
-   获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
+   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
    （`application:application:self_manage`，开放模式下核实发送者在可用范围内用，见 14.3）。
    **不申请**「读取群内所有消息」：群里只有 @机器人 的消息才会到 Orbit。
 3. 把 App ID / App Secret 填进 Orbit，等状态变成已连接。
@@ -363,7 +363,10 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
    `Started · <title> · <workspace>`，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    绑定码本身也算一条命令。
-4. 非文本消息（图片、文件）回 `Only text messages are supported for now.`
+4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
+   群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；
+   有一个文件下载不了就整条不受理，并回原因（缺 `im:message:readonly` 权限时会说明要加哪个权限）。
+   表情包、卡片、合并转发机器人读不到内容，回 `This kind of message isn't supported. Send text, images, files, audio or video.`
 
 一个会话可能有几条消息链（从私聊开的那条，加上主人回复过的提醒卡）。回传（§7.5）发到最近一次有人发言的那条。
 
@@ -652,7 +655,7 @@ F0 → F1 → F2 → F3 串行，F3n 在 F3 之后两端并行。以后再做：
       - 认到了，就作为那个会话的 turn，记外部发送者，只给那一行盖 `last_spoken_at`；
       - 主人的链、提醒卡和别人的链都认不到，回
         `This message isn't linked to a session. To start a new session, send a new message rather than a reply.`。
-    - `help`、`status`、`disconnect` 是主人的命令，对别人只是普通消息；非文本照旧回 `Only text messages are supported for now.`。
+    - `help`、`status`、`disconnect` 是主人的命令，对别人只是普通消息；图片、文件等与主人的私聊同样处理（§7.3 第 4 条）。
     - 服务端拒绝时回 `Nothing was started: <reason>.` 或 `This wasn't sent to the session: <reason>.`。
       reason 按 §15.1 的 `groupReason` 处理。
     - activity（credential_kind = FEISHU，payload 带 appId、openId、messageId、chatId）：
