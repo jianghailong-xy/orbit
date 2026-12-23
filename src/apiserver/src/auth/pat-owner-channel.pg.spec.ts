@@ -321,6 +321,8 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /tasks/:taskId/evidence/:revision/restart', path: `/tasks/${nobody()}/evidence/1/restart`, body: {}, login: 404 },
+    // A missing route is the same 404 to a login as a foreign one; preview-auth.pg.spec.ts redeems a real grant.
+    { route: 'POST /previews/grant', path: '/previews/grant', body: { host: 'missing.preview.invalid' }, login: 404 },
     {
       route: 'POST /sessions/:id/approvals/:approvalId/decision',
       path: `/sessions/${sessionId}/approvals/${nobody()}/decision`,

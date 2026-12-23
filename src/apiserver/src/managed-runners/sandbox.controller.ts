@@ -78,19 +78,19 @@ export class SandboxesAvailableGuard implements CanActivate {
 export class RunnerSandboxController {
   constructor(private readonly control: SandboxControl) {}
 
-  private caller(runner: Runner, sessionHeader: string | undefined): SandboxCaller {
+  private sandboxCaller(runner: Runner, sessionHeader: string | undefined): SandboxCaller {
     return { accountId: runner.ownerId, runnerId: runner.id, sessionHeader };
   }
 
   @Post()
   @HttpCode(202)
   create(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
-    return this.control.create(this.caller(runner, session), dto);
+    return this.control.create(this.sandboxCaller(runner, session), dto);
   }
 
   @Get()
   list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
-    return this.control.list(this.caller(runner, session));
+    return this.control.list(this.sandboxCaller(runner, session));
   }
 
   @Get('page')
@@ -103,7 +103,7 @@ export class RunnerSandboxController {
     @Query('state') state?: string,
     @Query('mine') mine?: string,
   ): Promise<RunnerSandboxPage> {
-    return this.control.listPage(this.caller(runner, session), { cursor, limit, query, state, mine });
+    return this.control.listPage(this.sandboxCaller(runner, session), { cursor, limit, query, state, mine });
   }
 
   @Post(':id/wake')
@@ -114,7 +114,7 @@ export class RunnerSandboxController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxWakeDto,
   ): Promise<SandboxView> {
-    return this.control.wake(this.caller(runner, session), id, dto);
+    return this.control.wake(this.sandboxCaller(runner, session), id, dto);
   }
 
   @Post(':id/extend')
@@ -125,7 +125,7 @@ export class RunnerSandboxController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxExtendDto,
   ): Promise<SandboxView> {
-    return this.control.extend(this.caller(runner, session), id, dto);
+    return this.control.extend(this.sandboxCaller(runner, session), id, dto);
   }
 
   @Post(':id/expose')
@@ -136,7 +136,7 @@ export class RunnerSandboxController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxExposeDto,
   ): Promise<{ preview: SandboxPreviewView }> {
-    return this.control.expose(this.caller(runner, session), id, dto);
+    return this.control.expose(this.sandboxCaller(runner, session), id, dto);
   }
 
   @Post(':id/unexpose')
@@ -147,25 +147,25 @@ export class RunnerSandboxController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxUnexposeDto,
   ): Promise<{ sandboxId: string; port: number; unexposed: true }> {
-    return this.control.unexpose(this.caller(runner, session), id, dto);
+    return this.control.unexpose(this.sandboxCaller(runner, session), id, dto);
   }
 
   @Post(':id/stop')
   @HttpCode(202)
   stop(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
-    return this.control.stop(this.caller(runner, session), id);
+    return this.control.stop(this.sandboxCaller(runner, session), id);
   }
 
   @Delete(':id')
   @HttpCode(202)
   delete(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
-    return this.control.delete(this.caller(runner, session), id);
+    return this.control.delete(this.sandboxCaller(runner, session), id);
   }
   /** The SEEDING step's runner (sandbox_seed.go): only the session the sandbox runs for. No owner route: no session, no seed. */
   @Post(':id/seed/progress')
   @HttpCode(204)
   async seedProgress(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<void> {
-    await this.control.seedProgress(this.caller(runner, session), id);
+    await this.control.seedProgress(this.sandboxCaller(runner, session), id);
   }
 
   @Post(':id/seed/end')
@@ -176,7 +176,7 @@ export class RunnerSandboxController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SandboxSeedEndDto,
   ): Promise<SandboxView> {
-    return this.control.seedEnded(this.caller(runner, session), id, dto);
+    return this.control.seedEnded(this.sandboxCaller(runner, session), id, dto);
   }
 }
 
@@ -199,25 +199,25 @@ export class RunnerSandboxController {
 export class OwnerSandboxController {
   constructor(private readonly control: SandboxControl) {}
 
-  private caller(user: AuthUser): SandboxCaller {
+  private sandboxCaller(user: AuthUser): SandboxCaller {
     return { accountId: user.userId, runnerId: null };
   }
 
   @Post()
   @HttpCode(202)
   create(@CurrentUser() user: AuthUser, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
-    return this.control.create(this.caller(user), dto);
+    return this.control.create(this.sandboxCaller(user), dto);
   }
 
   /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
   @Get()
   list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
-    return this.control.list(this.caller(user), runsForSessionId);
+    return this.control.list(this.sandboxCaller(user), runsForSessionId);
   }
 
   @Get('account')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
-    return this.control.accountList(this.caller(user));
+    return this.control.accountList(this.sandboxCaller(user));
   }
 
   @Get('account/page')
@@ -228,53 +228,53 @@ export class OwnerSandboxController {
     @Query('scope') scope?: string,
     @Query('month') month?: string,
   ): Promise<AccountSandboxPage> {
-    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
+    return this.control.accountPage(this.sandboxCaller(user), { cursor, limit, scope, month });
   }
 
   @Get('usage')
   async usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage & { kinds: ManagedSandboxKind[] }> {
     if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
-    return { ...(await this.control.usage(this.caller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds() };
+    return { ...(await this.control.usage(this.sandboxCaller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds() };
   }
 
   @Get(':id/history')
   history(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxEventView[]> {
-    return this.control.history(this.caller(user), id);
+    return this.control.history(this.sandboxCaller(user), id);
   }
 
   @Post(':id/wake')
   @HttpCode(202)
   wake(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxWakeDto): Promise<SandboxView> {
-    return this.control.wake(this.caller(user), id, dto);
+    return this.control.wake(this.sandboxCaller(user), id, dto);
   }
 
   @Post(':id/extend')
   @HttpCode(200)
   extend(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExtendDto): Promise<SandboxView> {
-    return this.control.extend(this.caller(user), id, dto);
+    return this.control.extend(this.sandboxCaller(user), id, dto);
   }
 
   @Post(':id/expose')
   @HttpCode(200)
   expose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
-    return this.control.expose(this.caller(user), id, dto);
+    return this.control.expose(this.sandboxCaller(user), id, dto);
   }
 
   @Post(':id/unexpose')
   @HttpCode(200)
   unexpose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxUnexposeDto): Promise<{ sandboxId: string; port: number; unexposed: true }> {
-    return this.control.unexpose(this.caller(user), id, dto);
+    return this.control.unexpose(this.sandboxCaller(user), id, dto);
   }
 
   @Post(':id/stop')
   @HttpCode(202)
   stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
-    return this.control.stop(this.caller(user), id);
+    return this.control.stop(this.sandboxCaller(user), id);
   }
 
   @Delete(':id')
   @HttpCode(202)
   delete(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
-    return this.control.delete(this.caller(user), id);
+    return this.control.delete(this.sandboxCaller(user), id);
   }
 }

@@ -104,12 +104,12 @@ flowchart LR
 No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 
 1. **Unauthenticated browser visit (`GET https://<host>/path`):**
-   - For HTML navigations (`Accept: text/html`), `apiserver` sets `__Host-orbit_preview_nonce` (`HttpOnly; Secure; SameSite=Lax; Path=/.orbit/auth; Max-Age=300`) and redirects `302` to `https://orbitd.io/preview/open?host=<host>&state=<signed_rt_and_nonce_hash>`. Non-navigation `fetch`/WebSocket requests receive `401`.
+   - For HTML navigations (`Accept: text/html`), `apiserver` sets `__Host-orbit_preview_nonce` (`HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300`, with `Path=/` required by the `__Host-` prefix) and redirects `302` to `https://orbitd.io/preview/open?host=<host>&state=<signed_rt_and_nonce_hash>`. Non-navigation `fetch`/WebSocket requests receive `401`.
    - The `orbitd.io` SPA (using its `localStorage` bearer token) calls `POST /api/previews/grant` (`@UseGuards(JwtAuthGuard)`, `@PatForbidden`, `LOGIN` credential only — PATs, terminal credentials, impersonation tokens, and session guests are refused).
    - If the route does not exist or belongs to another account, `apiserver` returns **`404`** (cross-account non-disclosure, matching [sandbox-control.ts](../src/apiserver/src/managed-runners/sandbox-control.ts)).
    - For the owner, `apiserver` stores a single-use, 30–60 s SHA-256-hashed code bound to `(routeId, userId, host, nonceHash)` and redirects to `https://<host>/.orbit/auth?code=…&state=…`.
    - `/.orbit/auth` verifies `__Host-orbit_preview_nonce` (defeating Login CSRF), atomically consumes the code, sets **`__Host-orbit_preview`** (`HttpOnly; Secure; SameSite=Lax; Path=/`, 8 h lifetime, bound to route and user), and redirects to validated relative path `rt`.
-2. **One-click open from Orbit clients:** Clicking **Open ↗** in Web/macOS/iOS/Android calls `POST /api/previews/grant` and opens `https://<host>/.orbit/auth?code=…` directly (30 s single-use code), working cleanly in mobile system browsers without requiring a separate sign-in on `orbitd.io`.
+2. **One-click open from Orbit clients:** Clicking **Open ↗** in Web/macOS/iOS/Android calls `POST /api/previews/grant` and opens `https://<host>/.orbit/auth?code=…&state=…` directly (45 s single-use code). The signed state carries a fresh nonce for this flow: the first callback sets its preview-host cookie and repeats the callback, which verifies the cookie before consuming the code. It works in mobile system browsers without requiring a separate sign-in on `orbitd.io`.
 3. **Header & WebSocket hygiene:**
    - The gateway/apiserver strips `__Host-orbit_preview` from `Cookie` before forwarding to `orbit-preview-edge`, so tenant code and logs never see the cookie.
    - Cookie-authenticated WebSocket upgrades verify `Origin: https://<host>` when `Origin` is present (CSWSH defense).

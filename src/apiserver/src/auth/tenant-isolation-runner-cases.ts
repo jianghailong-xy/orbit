@@ -2501,6 +2501,17 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'drive.controller.ts:279'])),
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
+  'GET /preview/authorize':
+    'the preview gateway\'s auth door: Host selects a route, but only an unexpired HMAC cookie whose route, host and user are '
+    + 'the sandbox\'s owner receives a signed target; anyone else is challenged or refused, and a stopped route gets no target '
+    + '— preview/preview.service.ts:120',
+  'GET /.orbit/auth':
+    'the preview callback: the one-time code is read by SHA-256 hash, is atomically consumed once, must match the host and '
+    + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
+    + '— preview/preview.service.ts:170',
+  'GET /.orbit/stopped':
+    'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
+    + '— preview/preview.service.ts:208',
   'GET /clients/latest':
     'the public client download metadata the signed-out /download page reads: release feeds fetched from GitHub and '
     + 'the App Store link, with no account in the request and no table read — clients/clients.controller.ts:15, '
