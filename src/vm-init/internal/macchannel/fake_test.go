@@ -33,6 +33,7 @@ type fakeDriver struct {
 	gate    chan struct{}     // when set, Run waits for it
 	pulling chan struct{}     // when set, Pull waits for it
 	stuck   bool              // a VM does not stop
+	kept    bool              // a VM is not deleted
 }
 
 type fakeProcess struct {
@@ -217,8 +218,8 @@ func (d *fakeDriver) Stop(_ context.Context, name string) error {
 func (d *fakeDriver) Delete(_ context.Context, name string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.running[name] != nil {
-		return errors.New("it is running")
+	if d.running[name] != nil || d.kept {
+		return errors.New("it is not deleted")
 	}
 	if _, ok := d.bundles[name]; ok {
 		d.note("delete %s", name)
@@ -331,7 +332,7 @@ func newRig(t *testing.T, machines int) *rig {
 	server.Start()
 	r.url, r.client = server.URL, server.Client()
 	t.Cleanup(func() {
-		d.set(func() { d.stuck = false })
+		d.set(func() { d.stuck, d.kept = false, false })
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		r.c.Stop(ctx)

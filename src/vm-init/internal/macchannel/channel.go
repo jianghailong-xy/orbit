@@ -255,6 +255,8 @@ func (c *Channel) reserve(name, uid, profile string) (*machine, bool, error) {
 		if o.live() {
 			taken[o.slot] = true
 			used++
+		} else if slices.Contains(left, o.name) { // counted already
+			taken[o.slot] = true
 		}
 	}
 	if used >= c.cfg.MaxMachines {
@@ -294,14 +296,22 @@ func (c *Channel) reserve(name, uid, profile string) (*machine, bool, error) {
 // Delete stops the machine, whatever state it is in, and returns once its VM is gone. It goes on when its caller leaves.
 func (c *Channel) Delete(ctx context.Context, name, uid string) error {
 	m, err := c.find(name)
-	if err != nil {
-		return err
-	}
-	if m.uid != uid {
+	if m != nil && m.uid != uid {
 		return refuse(409, "UID_MISMATCH", "%s is not the machine of row %s.", name, uid)
 	}
+	if m == nil && name != "ms-"+uid {
+		return err
+	}
 	done := make(chan error, 1)
-	go func() { done <- c.remove(m) }()
+	go func() {
+		if m != nil {
+			done <- c.remove(m)
+		} else if found, rerr := c.removeStray(name); found || rerr != nil {
+			done <- rerr
+		} else {
+			done <- err
+		}
+	}()
 	select {
 	case err := <-done:
 		return err
@@ -314,7 +324,8 @@ func (c *Channel) remove(m *machine) error {
 	m.cancel()
 	<-m.made
 	if m.vm == nil {
-		return nil // the create took its VM down itself
+		_, err := c.removeStray(m.name) // the create took its VM down itself, and only logs one that would not go
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopLimit)
 	defer cancel()
@@ -324,7 +335,7 @@ func (c *Channel) remove(m *machine) error {
 		err = c.removeVM(m.name)
 	}
 	if err != nil {
-		return refuse(502, "VM_NOT_REMOVED", "The VM of %s could not be removed: %v", m.name, err)
+		return notRemoved(m.name, err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -332,6 +343,30 @@ func (c *Channel) remove(m *machine) error {
 		delete(c.machines, m.name)
 	}
 	return nil
+}
+
+func notRemoved(name string, err error) error {
+	return refuse(502, "VM_NOT_REMOVED", "The VM of %s could not be removed: %v", name, err)
+}
+
+// removeStray removes the VM a failed create left, and reports whether there was one.
+func (c *Channel) removeStray(name string) (found bool, err error) {
+	c.claim.Lock() // no create of the same name begins meanwhile
+	defer c.claim.Unlock()
+	if m, _ := c.find(name); m != nil {
+		return false, nil // the row was created again, which swept the VM
+	}
+	names, err := c.driver.List()
+	if err != nil {
+		return false, refuse(503, "VMS_UNKNOWN", "listing the VMs: %v", err)
+	}
+	if !slices.Contains(names, name) {
+		return false, nil
+	}
+	if err := c.removeVM(name); err != nil {
+		return true, notRemoved(name, err)
+	}
+	return true, nil
 }
 
 func (c *Channel) find(name string) (*machine, error) {

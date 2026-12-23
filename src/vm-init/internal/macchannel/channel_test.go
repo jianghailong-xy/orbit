@@ -356,6 +356,56 @@ func TestAVMThatStaysHoldsItsSlot(t *testing.T) {
 	r.want(204, "", "DELETE", "/v1/machines/ms-"+row1+"?uid="+row1, "")
 }
 
+// The VM of a create that was given up is as much the delete's to answer for as a ready machine's.
+func TestADeleteSaysWhenACreatesVMStays(t *testing.T) {
+	t.Parallel()
+	for _, stay := range []func(d *fakeDriver, on bool){
+		func(d *fakeDriver, on bool) { d.set(func() { d.stuck = on }) },
+		func(d *fakeDriver, on bool) { d.set(func() { d.kept = on }) },
+	} {
+		r := newRig(t, 1)
+		gate := make(chan struct{})
+		r.d.gate = gate
+		created := make(chan struct{})
+		go func() {
+			defer close(created)
+			r.want(409, "MACHINE_DELETED", "PUT", "/v1/machines/ms-"+row1, body(row1, "macos26-dev"))
+		}()
+		eventually(t, "the create runs", func() bool { return r.d.has("ms-" + row1) })
+		stay(r.d, true)
+		r.c.mu.Lock()
+		m := r.c.machines["ms-"+row1]
+		cancel := m.cancel
+		m.cancel = func() { cancel(); close(gate) }
+		r.c.mu.Unlock()
+		del := "/v1/machines/ms-" + row1 + "?uid=" + row1
+		r.want(502, "VM_NOT_REMOVED", "DELETE", del, "")
+		<-created
+		r.want(502, "VM_NOT_REMOVED", "DELETE", del, "") // the machine is gone by now, its VM is not
+		r.want(429, "MACHINE_LIMIT", "PUT", "/v1/machines/ms-"+row2, body(row2, "macos26-dev"))
+		stay(r.d, false)
+		r.want(204, "", "DELETE", del, "")
+		if r.d.has("ms-" + row1) {
+			t.Error("the VM is still there")
+		}
+		r.want(404, "NOT_FOUND", "DELETE", del, "")
+	}
+}
+
+func TestAMachineWhoseVMStaysKeepsItsCleanState(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, 2)
+	r.create(row1)
+	r.d.set(func() { r.d.kept = true })
+	r.want(502, "VM_NOT_REMOVED", "DELETE", "/v1/machines/ms-"+row1+"?uid="+row1, "")
+	r.create(row2)
+	r.d.set(func() {
+		if !slices.Contains(r.d.calls, "clone orbit-dev-b ms-"+row2) {
+			t.Errorf("not in the other slot: %v", r.d.calls)
+		}
+	})
+}
+
 func TestStopTakesEveryMachine(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, 2)

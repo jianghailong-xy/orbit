@@ -18,7 +18,7 @@ The code is Go, beside the VM driver that it is a front for: the program is
 | `GET /v1/machines` | Every machine of this instance: `name`, `uid` (the sandbox row), `profile`, `image`, `startedAt`, `phase`, `ready`. |
 | `PUT /v1/machines/ms-<row UUID>` | Create the row's machine from `{"uid", "profile"}`: clone the clean state, restore it, and prove the guest. It answers once the machine is ready (201). The same request again waits for that create, or returns the machine in whatever state it is (200). |
 | `GET /v1/machines/<name>` | The machine, with the reason once it has ended by itself (`failure`). |
-| `DELETE /v1/machines/<name>?uid=<row UUID>` | Stop it and delete its VM, also while it is being created. 204 once the VM is gone. |
+| `DELETE /v1/machines/<name>?uid=<row UUID>` | Stop it and delete its VM, also while it is being created. 204 once the VM is gone; 502 `VM_NOT_REMOVED` while it is not, also when its create failed, and then the same request tries again. |
 | `GET /v1/machines/<name>/exec?command=…` | An exec, as a WebSocket (below). |
 | `POST /v1/images/<digest>/bake` | The operator's token only. Fetch the image from its registry and save a clean state for each slot. It answers 202 at once, and `/v1/info` says how it goes. |
 
