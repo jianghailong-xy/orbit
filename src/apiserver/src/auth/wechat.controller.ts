@@ -81,16 +81,15 @@ export class WechatController {
     this.limiter.take(visitorAddress(req));
     if (!token.test(clientChallenge)) throw invalid();
     if (!this.accounts) throw new ServiceUnavailableException();
-    const flows = this.prisma.oAuthLoginFlow;
-    await flows.deleteMany({ where: { expiresAt: { lt: new Date() } } });
-    if (await flows.count({ where: { status: 'PENDING' } }) >= 10_000) throw new ServiceUnavailableException();
+    await this.prisma.oAuthLoginFlow.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    if (await this.prisma.oAuthLoginFlow.count({ where: { status: 'PENDING' } }) >= 10_000) throw new ServiceUnavailableException();
     const state = generateToken();
     res.setHeader('Cache-Control', 'no-store');
     const binding = generateToken();
     const bindingHash = sha256(binding);
     // WeChat has no provider PKCE. Its verifier slot holds the callback cookie digest,
     // distinct from the origin cookie digest for a link that started on .io.
-    await flows.create({ data: {
+    await this.prisma.oAuthLoginFlow.create({ data: {
       provider: 'wechat', intent: linkUserId ? 'LINK' : 'LOGIN', client: 'WEB', linkUserId,
       clientState: origin, clientChallenge, bindingHash, nonce: appId,
       stateHash: (origin === io ? 'handoff:' : '') + sha256(state),
