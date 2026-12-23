@@ -1,9 +1,12 @@
 package io.orbitd.android.increments
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.os.SystemClock
 import androidx.compose.ui.test.*
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.orbitd.android.push.PushMessage
 import java.time.Instant
 import java.util.UUID
@@ -211,12 +214,20 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         verify("the alert of Lab is shown", app.push.notifications.show(PushMessage.parse(data)!!, data))
         SystemClock.sleep(1_200)
         capture("13-session-notification")
+        val screen = compose.activity
+        val launch = screen.intent
         app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.tag?.startsWith("orbit:") == true }.notification.contentIntent.send()
         await("Lab, on the session it is about") {
             app.accounts.state.value.team?.name == "Lab" && exists(hasText("Rotate the staging certificates", substring = true), unmerged = true) && exists(hasTestTag("card-where"), unmerged = true)
         }
         verify("read in Lab and in no other account", calls.any { it.startsWith("GET sessions/$rotate") })
         capture("13b-after-the-tap")
+        var resumed = emptyList<Activity>()
+        instrumentation.runOnMainSync {
+            resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList()
+            screen.intent = launch // The rule knows the Activity by the intent it launched it with.
+        }
+        verify("the tap came to the screen already open", resumed.singleOrNull() === screen)
     }
 
     /** Board 5 ⑲, on every list a team has. */
