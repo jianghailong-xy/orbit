@@ -100,7 +100,7 @@ export async function replyLanguages(
 ) {
   if (!translationAvailable()) return null;
   const { ownerId, requestedById } = session;
-  if (requestedById === undefined || requestedById === ownerId) return workTranslation(db, ownerId, { sessionId }, ownerId);
+  if (requestedById === ownerId) return workTranslation(db, ownerId, { sessionId }, ownerId);
   const turn = turnId && await db.conversationTurn.findFirst({
     where: { sessionId, id: turnId },
     select: { sentById: true, targetTurn: { select: { sentById: true } } },
