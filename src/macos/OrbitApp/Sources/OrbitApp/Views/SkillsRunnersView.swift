@@ -1294,7 +1294,7 @@ struct RunnerDetailContent: View {
             }
             // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet,
             // Start a session above is the way to its first.
-            if !workspaces.isEmpty {
+            if !workspaces.isEmpty, model.accounts.manages {
                 Button { newWorkspace() } label: {
                     Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus.circle")
                         .foregroundStyle(Color.accentColor)
@@ -1307,7 +1307,7 @@ struct RunnerDetailContent: View {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_WORKSPACES,
                                 trailing: workspaces.isEmpty ? nil : "\(workspaces.count)")
         } footer: {
-            if !workspaces.isEmpty {
+            if !workspaces.isEmpty, model.accounts.manages {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
         }

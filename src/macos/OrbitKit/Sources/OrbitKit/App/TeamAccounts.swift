@@ -304,6 +304,8 @@ public enum TeamAccounts {
     }
     /// Over a page only an Owner or Admin changes.
     public static func adminOnly(_ team: String) -> String { "Only an owner or admin of \(team) can change this." }
+    public static func noMachine(_ team: String) -> String { "No machine in \(team) yet" }
+    public static let noMachineHelp = "Work runs on the team’s machines. An owner or admin can add one."
 
     // MARK: Settings › Visibility
 
