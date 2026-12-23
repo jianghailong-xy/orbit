@@ -164,8 +164,10 @@ async function press(input: HTMLInputElement, key: string) {
 async function startRename(row: HTMLElement): Promise<HTMLInputElement> {
   await clickRunnerMenuItem(row, 'Rename');
   // The editor opens a task after the press, once the closing menu has handed focus back to its button.
+  // Base UI menu/portal focus handoffs take seconds on a loaded CI host, as openRunnerMenu/openDialog
+  // already allow: the default 1,000 ms waitFor timed out there ("the name turns into its editor").
   await act(async () => {
-    await vi.waitFor(() => expect(editorOf(row), 'the name turns into its editor').toBeTruthy());
+    await vi.waitFor(() => expect(editorOf(row), 'the name turns into its editor').toBeTruthy(), { timeout: 20_000, interval: 20 });
   });
   return editorOf(row)!;
 }
