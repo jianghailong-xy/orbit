@@ -31,6 +31,24 @@ object ExceptionCards {
         "LANDED_WITHOUT_CONFIRMATION" -> landedTitle
         else -> escalatedTitle
     }
+    /** Whether a row is drawn as the landed card (iOS `landedCardHere`): work that reached the branch without the owner's
+     * confirmation, theirs, with no repair task on it. */
+    fun landedCardHere(row: JsonObject): Boolean =
+        row.text("kind") == "LANDED_WITHOUT_CONFIRMATION" && row.text("assignee") == "OWNER" && !fixing(row)
+
+    /** Whether the landed card draws Accept: the server listed it. */
+    fun landedAcceptable(row: JsonObject): Boolean = "ACCEPT" in drawn(row)
+
+    /** Whether the landed card draws `Open task session`: the server listed it and the row names a session or a task. */
+    fun landedSession(row: JsonObject): Boolean = "OPEN_TASK_SESSION" in drawn(row)
+
+    /** A landed title — `Reached <branch> without your confirmation: <work>` — as its card's two lines, the status and the work. A
+     * title that does not read that way is kept whole as the heading, under the kind word (iOS `landedTitleParts`). */
+    fun landedTitleParts(title: String): Pair<String, String> {
+        val parts = Regex("(Reached .+? without your confirmation): (.+)", RegexOption.DOT_MATCHES_ALL).matchEntire(title)
+        return parts?.let { it.groupValues[1] to it.groupValues[2] } ?: (landedTitle to title)
+    }
+
     /** What a card whose item the read no longer carries says about itself. */
     const val gone = "This exception is no longer open."
 

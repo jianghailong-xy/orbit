@@ -7,6 +7,7 @@ import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -29,6 +30,25 @@ class ProjectsBriefDataTest {
         // Still in the coordinator's hands, or the owner's for no escalation: not the Brief's.
         assertNull(ProjectsBriefData.ownerItemKind(item("PROMOTION_APPROVAL", assignee = "COORDINATOR")))
         assertNull(ProjectsBriefData.ownerItemKind(item("TASK_FAILED", reason = "DEFAULT")))
+    }
+
+    /** A press's anchor finds its own row, its id in either spelling, and no other (contract §13.5). */
+    @Test fun anAnchorNamesItsOwnRowInEitherSpelling() {
+        val uuid = "01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4"
+        val public = ObjectId.toPublic(uuid)
+        fun row(kind: String, reason: String = "DEFAULT", extra: String = "") =
+            j("""{"itemId":"$uuid","kind":"$kind","assignee":"OWNER","assigneeReason":"$reason"$extra}""")
+        for ((prefix, row) in listOf("question-" to row("COORDINATOR_QUESTION"), "fuse-" to row("FUSE_PAUSED"),
+            "open-item-" to row("LANDED_WITHOUT_CONFIRMATION"), "open-item-" to row("TASK_FAILED", "HANDED_OVER"),
+            "promotion-" to row("PROMOTION_APPROVAL", extra = ""","promotionId":"$uuid""""))) {
+            assertTrue(prefix, ProjectsBriefData.named(prefix + uuid, row))
+            assertTrue(prefix, ProjectsBriefData.named(prefix + public, row))
+            assertFalse(prefix, ProjectsBriefData.named(prefix + "another", row))
+            assertFalse(prefix, ProjectsBriefData.named("blocker-$uuid", row))
+        }
+        val candidate = row("PROMOTION_APPROVAL", extra = ""","landingCandidateId":"cand-1"""")
+        assertTrue(ProjectsBriefData.named("promotion", candidate))
+        assertFalse(ProjectsBriefData.named("promotion-$uuid", candidate))
     }
 
     @Test fun aProjectCarriesItsBlockersItemsAndRequests() {

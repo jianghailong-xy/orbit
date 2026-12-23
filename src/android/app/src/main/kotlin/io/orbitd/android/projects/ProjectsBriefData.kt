@@ -2,6 +2,7 @@ package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.cards.ProjectsBrief.Kind
+import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
@@ -23,6 +24,17 @@ object ProjectsBriefData {
         val kind = row.text("kind")
         if (kind in ownedAsIs) return Kind.valueOf(kind!!)
         return if (row.text("assigneeReason") in escalationReasons) Kind.ESCALATED else null
+    }
+
+    /** Whether [anchor] — where a Brief row's press goes (contract §13.5) — names this open item, its id in either spelling. */
+    fun named(anchor: String, row: JsonObject): Boolean {
+        val kind = ownerItemKind(row) ?: return false
+        val item = ProjectsBrief.Item(kind, row.text("itemId").orEmpty(), row.text("waitingSince"),
+            landingCandidateId = row.text("landingCandidateId"), promotionId = row.text("promotionId"))
+        val own = (ProjectsBrief.target(item, "") as? ProjectsBrief.Target.ProjectPage)?.anchor ?: return false
+        if (own == anchor) return true
+        val prefix = listOf("question-", "promotion-", "open-item-", "fuse-").firstOrNull(own::startsWith) ?: return false
+        return anchor.startsWith(prefix) && ObjectId.same(own.removePrefix(prefix), anchor.removePrefix(prefix))
     }
 
     /** Whether the list row says the project has an owner item, a start request or a done request: its open items are read. */

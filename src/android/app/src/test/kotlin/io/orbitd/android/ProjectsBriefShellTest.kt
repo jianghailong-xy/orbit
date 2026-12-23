@@ -1,16 +1,19 @@
 package io.orbitd.android
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.net.ApiResponse
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -62,11 +65,45 @@ class ProjectsBriefShellTest {
         compose.onNode(hasText("No other project is asking for you.")).assertExists()
         compose.onNodeWithTag("projects-tab-all").assertTextEquals("All projects 2")
 
+        // Accept is on the item's card, never on the Brief.
+        compose.onAllNodes(hasText("Accept")).assertCountEquals(0)
+
         // The button opens the project page's Open items, where the landing's own doors are; the Brief itself wrote nothing.
         compose.onNodeWithTag("$row:button").performClick()
         await { exists(hasTestTag("project-open-items-sheet")) }
         await { exists(hasTestTag("open-item:${LandingObservationItems.LANDED}")) }
         assertTrue(ProjectShell.calls.toString(), ProjectShell.calls.none { it.startsWith("POST projects/") })
+    }
+
+    private val landed = "open-item:${LandingObservationItems.LANDED}"
+    private fun accepts() = ProjectShell.calls.count { it == "POST projects/${ProjectShell.LAUNCH}/open-items/${LandingObservationItems.LANDED}/accept" }
+    private fun openLanded() {
+        openProjects()
+        await { exists(hasTestTag(row)) }
+        compose.onNodeWithTag("$row:button").performClick()
+        await { exists(hasTestTag("$landed:accept") and isEnabled()) }
+    }
+
+    @Test fun oneAcceptSendsOneRequestAndTheItemLeaves() {
+        ProjectShell.onAccept = { ProjectShell.needsYouItems = "[]"; ApiResponse(200, "{}".encodeToByteArray()) }
+        openLanded()
+        compose.onNodeWithTag("$landed:accept").assertTextEquals("Accept").performScrollTo()
+        // Twice in one frame, before the button can be drawn disabled: still one request.
+        val press = compose.onNodeWithTag("$landed:accept").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { press(); press() }
+        await { !exists(hasTestTag(landed)) }
+        compose.waitForIdle()
+        assertEquals(1, accepts())
+        compose.onNodeWithTag("project-notice").assertDoesNotExist()
+    }
+
+    @Test fun aRefusedAcceptIsSaidAndSentOnce() {
+        ProjectShell.onAccept = { ApiResponse(409, """{"message":"This item is no longer open","code":"OPEN_ITEM_NOT_OPEN"}""".encodeToByteArray()) }
+        openLanded()
+        compose.onNodeWithTag("$landed:accept").performScrollTo().performClick()
+        await { exists(hasTestTag("project-notice")) }
+        compose.onNode(hasText("The work was not accepted — This item is no longer open.")).assertExists()
+        assertEquals(1, accepts())
     }
 
     @Test fun theRestLineOpensAllProjectsFiltered() {
