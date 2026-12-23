@@ -105,11 +105,11 @@ export function fakeDb(): Prisma.TransactionClient {
     },
     providerSlugAlias: { findUnique: async () => null },
     providerPool: {
-      findFirst: async ({ where }: { where: { slug: string; ownerId?: string; shared?: boolean; engine?: string; people?: unknown } }) => {
+      findFirst: async ({ where }: { where: { slug: string; ownerId?: string; shared?: boolean; engine?: string; OR?: unknown } }) => {
         const pool = POOLS[where.slug];
         if (!pool) return null;
-        // The owner's own (by owner), or a shared one they are one of the people of (by `people`).
-        const reached = where.ownerId === OWNER ? !pool.shared : where.people !== undefined && pool.shared;
+        // The owner's own (by owner), or a shared one they are one of the people of (sharedPoolScope, by its `OR`).
+        const reached = where.ownerId === OWNER ? !pool.shared : where.OR !== undefined && pool.shared;
         if (!reached || (where.shared !== undefined && where.shared !== pool.shared)) return null;
         if (where.engine !== undefined && where.engine !== pool.engine) return null;
         return { shared: pool.shared, engine: pool.engine, id: `pool-${where.slug}` };
@@ -194,7 +194,7 @@ export interface ParityResult {
 
 export type KeyRowHook = (
   db: Prisma.TransactionClient,
-  session: { id: string; ownerId: string },
+  session: { id: string; ownerId: string; requestedById: string | null; responsibleId: string | null },
   engine: AgentProvider,
   row: KeyRow | null,
 ) => Promise<ModelProviderRow | null>;
@@ -219,6 +219,8 @@ export async function buildParity(
   const session = {
     id: `0190f3c2-0000-7000-8000-0000000c${c.name.length.toString().padStart(4, '0')}`,
     ownerId: OWNER,
+    requestedById: null,
+    responsibleId: null,
     provider: c.provider,
     providerBuiltin: c.providerBuiltin,
     engine: c.engine,
@@ -227,7 +229,7 @@ export async function buildParity(
     usesRuntimeDefaultModel: true,
     workspace: { env: WORKSPACE_ENV, model: null },
     assignedRunner: RUNNER,
-  } as unknown as ResolutionSession;
+  } as unknown as ResolutionSession & Parameters<KeyRowHook>[1];
   const resolution = await resolutionOf(db, session);
   // The claim's row: the key the slug names (wrapped as the claim wraps it), else the pool's.
   const configured = c.credential.kind === 'key' ? c.credential.row : null;

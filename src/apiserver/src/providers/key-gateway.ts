@@ -5,6 +5,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { upstreamUrlRefusal } from './gateway-upstream';
 import { catalogModels } from './model-catalog';
 import { POOL_GATEWAY_TOKEN_TTL_MS } from './shared-pool';
+import { spenderOf, type SpendingWork } from '../auth/work-people';
 
 /**
  * Claude Code on an OpenAI key, through Orbit's own gateway (docs/claude-engine-openai-gateway-design.md §4.2):
@@ -61,8 +62,8 @@ export function runsThroughAnthropicGateway(engine: AgentProvider | null | undef
 /**
  * Mint the token a build of such a session's engine environment carries — the claim, a reclaim, a
  * provider-switch reload — and store only its hash, as mintPoolGatewayToken does for a pool. Earlier tokens of
- * the same session on the same key stay good and move with it, since a warm engine may still hold one; the
- * session's tokens for any other key, and its expired or revoked ones, are deleted.
+ * the same session on the same key stay good and move with it, person included, since a warm engine may still
+ * hold one; the session's tokens for any other key, and its expired or revoked ones, are deleted.
  */
 export async function mintKeyGatewayToken(
   db: Prisma.TransactionClient | PrismaService,
@@ -77,7 +78,7 @@ export async function mintKeyGatewayToken(
       OR: [{ providerId: { not: binding.providerId } }, { expiresAt: { lte: now } }, { revokedAt: { not: null } }],
     },
   });
-  await db.keyGatewayToken.updateMany({ where: { sessionId: binding.sessionId }, data: { expiresAt } });
+  await db.keyGatewayToken.updateMany({ where: { sessionId: binding.sessionId }, data: { expiresAt, userId: binding.userId } });
   await db.keyGatewayToken.create({ data: { ...binding, tokenHash: sha256(token), expiresAt } });
   return token;
 }
@@ -125,14 +126,14 @@ export async function revokeKeyGatewayTokens(
  */
 export async function withKeyGatewayToken<T extends { id: string; runtime: string; enabled: boolean }>(
   db: Prisma.TransactionClient | PrismaService,
-  session: { id: string; ownerId: string },
+  session: SpendingWork & { id: string },
   engine: AgentProvider | null | undefined,
   row: T | null,
 ): Promise<(T & { sessionToken?: string }) | null> {
   if (!row || !row.enabled || !anthropicGatewayEnabled() || !runsThroughAnthropicGateway(engine, row)) return row;
   const sessionToken = await mintKeyGatewayToken(
     db,
-    { providerId: row.id, userId: session.ownerId, sessionId: session.id },
+    { providerId: row.id, userId: spenderOf(session), sessionId: session.id },
     new Date(),
   );
   return { ...row, sessionToken };

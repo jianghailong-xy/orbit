@@ -65,7 +65,7 @@ import {
 import { withActiveSessions } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { ACCOUNT_RESET_WAIT_MS, accountAfterUsageLimitAt, runAccount } from '../providers/plan-usage-accounts';
-import { openingSenderOf } from '../auth/work-people';
+import { openingSenderOf, spenderOf, WORK_PEOPLE } from '../auth/work-people';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED } from '../providers/account';
 import { ACCOUNT_MOVE_CAPABILITY } from '../providers/account-move-capability';
 import { engineBaseEnv, isBuiltinProvider } from '../providers/custom-provider';
@@ -493,6 +493,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true,
         ownerId: true,
+        ...WORK_PEOPLE,
         engine: true,
         provider: true,
         model: true,
@@ -751,6 +752,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           session.ownerId,
           session.provider,
           now,
+          spenderOf(session),
         );
         // The runner's own report holds only a session on the runner's sign-in to its engine — the
         // engine's slug, on the engine it names. A key brings its own quota, which no runner reports

@@ -18,6 +18,21 @@ export function personOf(work: { requestedById: string | null; responsibleId: st
   return work?.responsibleId ?? work?.requestedById ?? undefined;
 }
 
+/** What `spenderOf` reads of a session, a task or a schedule. */
+export interface SpendingWork {
+  ownerId: string;
+  requestedById: string | null;
+  responsibleId: string | null;
+}
+
+/**
+ * The person whose use of a key or a pool this is: the one who answers for the work. A pool's share caps and its record
+ * of who spent what name people, in a team as in a personal account.
+ */
+export function spenderOf(work: SpendingWork): string {
+  return personOf(work) ?? work.ownerId;
+}
+
 /** `personOf` for a project named by id: the one Orbit acts for when it opens a session about it. */
 export async function personOfProject(
   db: { project: Pick<Prisma.TransactionClient['project'], 'findUnique'> },
@@ -108,7 +123,8 @@ export function openingSenderOf(session: {
 /**
  * Called under the team's account lock before ending a membership, including when a person closes their account. What they
  * were in charge of for another member goes back to that member, unless they left too or only view the team now; the rest
- * passes to the owners (docs/team-design.md §5, §7.4).
+ * passes to the owners (docs/team-design.md §5, §7.4). An engine still running holds a gateway token that names the one
+ * who leaves, and ending their membership ends their tokens: it goes on as the session's new person.
  */
 export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId: string, userId: string): Promise<void> {
   const next = await tx.accountMember.findFirst({
@@ -127,5 +143,13 @@ export async function handoverMemberWork(tx: Prisma.TransactionClient, accountId
     await tx.$executeRaw(Prisma.sql`
       UPDATE ${Prisma.raw(kind)} SET responsible_id = ${next.userId}::uuid, handed_over_to_owners = TRUE
       WHERE ${theirs}`);
+  }
+  for (const token of ['key_gateway_token', 'pool_gateway_token']) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE ${Prisma.raw(token)} token SET user_id = session.responsible_id
+        FROM session, account_member member
+       WHERE session.id = token.session_id AND session.owner_id = ${accountId}::uuid AND token.user_id = ${userId}::uuid
+         AND member.account_id = session.owner_id AND member.user_id = session.responsible_id
+         AND member.user_id <> ${userId}::uuid AND member.removed_at IS NULL`);
   }
 }

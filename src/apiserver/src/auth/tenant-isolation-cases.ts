@@ -25,16 +25,10 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  * names nothing is, and write nothing that names anything of A's.
  */
 
-/**
- * Routes a member acting in a team is still refused on the team's own objects, and why. The pg spec holds each to its
- * 404, so the change that opens one takes it out of here.
- */
-export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEntries([
-  ...['GET /providers/pools/:id/codex-login', 'POST /providers/pools/:id/codex-login', 'DELETE /providers/pools/:id/codex-login',
-    'DELETE /providers/pools/:id/codex-login/account'].map((route) => [route,
-    "a ChatGPT login is a person's, so the route asks for the caller among the pool's people, and a team's pool has none of "
-      + "its members there until team pools exist (docs/team-design.md §6.2, §9 phase 4; providers/codex-login.service.ts, poolOf)"]),
-]);
+/** Routes a member acting in a team is refused on the team's own objects, and why: each a 403 the pg spec holds. */
+export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = {
+  'GET /providers/mine/:id/key': "nobody reads a team's key back (docs/team-design.md §6.2; providers/providers.service.ts, revealKey)",
+};
 
 /**
  * Routes that still fail for a member acting in a team, and why. The pg spec holds each to its 500, so the change that
@@ -1108,6 +1102,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
   'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:335)',
+  'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts readMove, team-pools.pg.spec.ts).",
+  'POST /account/pools/:id/move-in': "As the GET, whose answer it confirms (accounts/pool-move.ts readMove, team-pools.pg.spec.ts).",
   'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:344)',
   'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:366)',
   'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:366)',

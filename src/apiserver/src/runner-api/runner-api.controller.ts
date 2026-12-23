@@ -699,7 +699,7 @@ import {
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
-import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -8214,6 +8214,7 @@ export class RunnerApiController {
           // Which shared pool's key, or login pool's account, a failed turn may have ended on — see
           // `keyRetryAt` below.
           provider: true,
+          ...WORK_PEOPLE,
           providerBuiltin: true,
           engine: true,
           poolKeyId: true,
@@ -13017,6 +13018,7 @@ export class RunnerApiController {
         poolSwitchNotice: true,
         poolCodexAccountId: true,
         poolKeyId: true,
+        ...WORK_PEOPLE,
         // A completed or trashed session is out of the auto-retry sweep: an arm written now could never fire.
         completedAt: true,
         archivedAt: true,
@@ -13178,8 +13180,7 @@ export class RunnerApiController {
     tx: UsageLimitTransaction,
     runnerId: string,
     engine: 'codex' | 'antigravity' | 'kimi' | 'cursor',
-    session: {
-      ownerId: string;
+    session: SpendingWork & {
       provider: string;
       model?: string | null;
       codexAccount: string | null;
@@ -13265,8 +13266,7 @@ export class RunnerApiController {
   private async quotaRetryAt(
     tx: QuotaRetryTransaction,
     runnerId: string,
-    session: {
-      ownerId: string;
+    session: SpendingWork & {
       provider: string;
       providerBuiltin?: boolean;
       model?: string | null;
@@ -13292,7 +13292,7 @@ export class RunnerApiController {
     );
     const pool = builtin
       ? null
-      : await this.queue.accountPoolResumesAt(session.ownerId, session.provider, now);
+      : await this.queue.accountPoolResumesAt(session.ownerId, session.provider, now, spenderOf(session));
     // The runner's report is about its own sign-ins: it says when a session on one of them can run
     // again, and nothing about a key, whose quota is the key's (docs/provider-engine-contract.md §4.5).
     const onRunnerLogin = builtin && isAccountEngine(session.provider);

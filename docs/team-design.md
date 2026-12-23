@@ -273,12 +273,26 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   reason each seat's Cloud Machine is assigned to one member.
 - The existing shared pool becomes a team pool: its people are the team's members, and pool ADMIN follows team
   ADMIN. Existing shared pools keep their own people lists until the owner migrates them (§9, phase 4).
+- A team pool is a `provider_pool` whose owner is the team. Its people rows are kept equal to the live members by
+  database triggers (migration 2400), so no route edits them: joining, leaving and changing role are the team's doors.
+  Every member may use the pool, add their own key and sign in their own ChatGPT account; the pool itself, and who
+  is paused in it, are the ADMINs'.
+- Migrating is `GET /account/pools/:id/move-in`, the card, and `POST` to the same path with the card's `confirm`,
+  acting in the team. The one who asks is the pool's owner and an ADMIN of the team. The card names who is not in
+  the team and loses the pool, with the keys they put in; that keys already there will run the team's work; and that
+  ChatGPT accounts are signed out, because a subscription login is never moved into a team. A person or a key that
+  changes after the card was read makes it a new card.
+- A key that belongs to a team is write only: the route that shows a person their own key refuses it for everyone.
+- A key's gateway tokens, a pool's share caps and the record of who used it name a person: the one responsible for
+  the session. When that person leaves, the running session goes on as its new responsible person.
 
 ### 6.3 Secrets, wiki, Files, memory
 
 - `AccountSecret` is already per owner, so team secrets follow from §3. ADMINs type them, members' agents use them,
   and nobody reads them back.
-- The wiki and Orbit Files of a team account are the team's. A member's personal wiki and drive stay private.
+- The wiki and Orbit Files of a team account are the team's, with no private part. A member's personal wiki and drive
+  stay private. An entry proposed by a private session says, to the agent and to whoever reviews it, that it becomes
+  visible to everyone in the team once accepted.
 - An agent's engine memory (the per-runner memory directory) lives on the runner, so a team runner's memory is the
   team's. Orbit should say so on the runner's page.
 

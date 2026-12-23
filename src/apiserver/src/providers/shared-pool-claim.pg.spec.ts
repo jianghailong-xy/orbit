@@ -517,7 +517,7 @@ suite('a shared pool at the claim: the gateway and a session token, nothing of a
       poolSwitchNotice: 'Switched to pia-proj — the usage limit on olga@codex-login.invalid is reached',
     });
     // For her too, a retry of a turn that failed on that account waits for nothing: her key can run.
-    assert.equal(await queue.sharedPoolRetryAt(db, { ownerId: pia.id, provider: own.slug, poolCodexAccountId: null, poolKeyId: piaKey }, new Date()), null);
+    assert.equal(await queue.sharedPoolRetryAt(db, { ownerId: pia.id, requestedById: pia.id, responsibleId: pia.id, provider: own.slug, poolCodexAccountId: null, poolKeyId: piaKey }, new Date()), null);
     assert.ok((await queue.accountPoolResumesAt(pia.id, own.slug, new Date()))!.getTime() <= Date.now());
     await db.session.updateMany({ where: { id: { in: [olgaSession, piaSession] } }, data: { poolSwitchNotice: null } });
     // The account can run again: back on it at the next claim — both of them, each on their own token.

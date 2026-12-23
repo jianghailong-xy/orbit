@@ -140,9 +140,10 @@ import {
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
-import { openingSenderOf, preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
+import { openingSenderOf, preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
 import { claimModelLogLine } from './claim-model-log';
 import { claimPermissionMode, claimPermissionModeLogLine } from './claim-permission-mode';
+import { sharedPoolScope, usablePoolScope, usablePoolSql } from '../providers/usable-pools';
 
 /** What a claim attempt answers when another transaction holds the row it picked (FOR UPDATE NOWAIT, 55P03). */
 const LOST_LOCK = Symbol('the claim lost the row lock');
@@ -290,7 +291,7 @@ export class QueueService {
         ],
       },
       select: {
-        id: true, ownerId: true, provider: true, providerBuiltin: true, engine: true, error: true, model: true,
+        id: true, ownerId: true, ...WORK_PEOPLE, provider: true, providerBuiltin: true, engine: true, error: true, model: true,
         // The claim the runner last refused, if it refused one (claudeRegionHold).
         runClaimedAt: true,
         codexAccount: true, codexAccountPinned: true, claudeAccount: true, claudeAccountPinned: true,
@@ -371,8 +372,9 @@ export class QueueService {
               }, poolTableOptions());
           if (!engines.includes(engine)) incompatible = engineIncompatibleMessage(slug, engine, engines);
         }
-        const key = `${session.ownerId}:${slug}`;
-        if (!poolPauses.has(key)) poolPauses.set(key, await this.accountPoolPausedUntil(session.ownerId, slug, now));
+        const person = spenderOf(session);
+        const key = `${session.ownerId}:${person}:${slug}`;
+        if (!poolPauses.has(key)) poolPauses.set(key, await this.accountPoolPausedUntil(session.ownerId, slug, now, this.prisma, person));
         until = poolPauses.get(key) ?? null;
       } else {
         // A built-in credential runs its own engine only.
@@ -652,13 +654,8 @@ export class QueueService {
                       AND ${usableProviderSql('mp', Prisma.raw('s.owner_id'))}
                   ) OR EXISTS (
                     SELECT 1 FROM "provider_pool" pp
-                    WHERE pp.slug = s.provider AND ((pp.engine = s."engine" AND (
-                      (pp.owner_id = s.owner_id AND NOT pp.shared)
-                      OR (pp.engine = 'codex' AND EXISTS (
-                        SELECT 1 FROM "provider_pool_person" person
-                        WHERE person.pool_id = pp.id AND person.user_id = s.owner_id
-                      ))
-                    ))
+                    WHERE pp.slug = s.provider AND ((pp.engine = s."engine"
+                      AND ${usablePoolSql('pp', Prisma.raw('s.owner_id'))})
                     -- Claude Code on a Codex pool of the owner's own, never a shared one, through /api/gw/anthropic,
                     -- with ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on.
                     OR (${claudeCodexLoginEnabled()} AND s."engine" = 'claude' AND pp.engine = 'codex'
@@ -677,13 +674,7 @@ export class QueueService {
                       AND ${usableProviderSql('mp', Prisma.raw('s.owner_id'))}
                   ) OR EXISTS (
                     SELECT 1 FROM "provider_pool" pp
-                    WHERE pp.slug = s.provider AND (
-                      (pp.owner_id = s.owner_id AND NOT pp.shared)
-                      OR (pp.engine = 'codex' AND EXISTS (
-                        SELECT 1 FROM "provider_pool_person" person
-                        WHERE person.pool_id = pp.id AND person.user_id = s.owner_id
-                      ))
-                    )
+                    WHERE pp.slug = s.provider AND ${usablePoolSql('pp', Prisma.raw('s.owner_id'))}
                   )
                 ))
               ))
@@ -1518,9 +1509,10 @@ export class QueueService {
     };
   }
 
-  /** Manual pauses wait at dispatch, before a credential or runner default can be consumed. */
+  /** Manual pauses wait at dispatch, before a credential or runner default can be consumed. `personId` is the one
+   *  whose spend a key's share cap counts (spenderOf): in a team, not the account. */
   async accountPoolPausedUntil(
-    ownerId: string, slug: string, now: Date, db: Prisma.TransactionClient | PrismaService = this.prisma,
+    ownerId: string, slug: string, now: Date, db: Prisma.TransactionClient | PrismaService = this.prisma, personId = ownerId,
   ): Promise<Date | null> {
     // This caller has only a slug. A pre-existing dsh pool keeps that identity; a native dsh
     // selection simply finds no pool. Other built-ins remain unambiguous.
@@ -1539,8 +1531,8 @@ export class QueueService {
     if (!pool) return null;
     const keys = await sharedPoolKeyCandidates(db, pool.id, now);
     const pauses = [...pool.logins, ...keys].flatMap((row) => row.pausedUntil && row.pausedUntil > now ? [row.pausedUntil.getTime()] : []);
-    if (!pauses.length || pool.logins.some((login) => loginCanRun(login, now)) || keys.some((key) => keyCanRun(key, ownerId, now))) return null;
-    return earliest(loginPoolResumesAt(pool.logins, now), poolKeysResumeAt(keys, ownerId, now)) ?? new Date(Math.min(...pauses));
+    if (!pauses.length || pool.logins.some((login) => loginCanRun(login, now)) || keys.some((key) => keyCanRun(key, personId, now))) return null;
+    return earliest(loginPoolResumesAt(pool.logins, now), poolKeysResumeAt(keys, personId, now)) ?? new Date(Math.min(...pauses));
   }
 
   /** The selected member may have been paused after the claim; inbox requeues before the next turn. */
@@ -1553,7 +1545,7 @@ export class QueueService {
   ): Promise<Date | null> {
     if (isBuiltinProvider(slug, session.providerBuiltin ?? (slug !== AgentProvider.DSH))) return null;
     const pool = await db.providerPool.findFirst({
-      where: { slug, OR: [{ ownerId, shared: false }, { engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } }] },
+      where: { slug, ...usablePoolScope(ownerId) },
       select: { id: true, engine: true },
     });
     if (!pool) return null;
@@ -1598,7 +1590,7 @@ export class QueueService {
    * (pool-credential-select.ts); a shared pool (0321) holds no account and answers from its keys alone
    * (pool-key-select.ts poolKeysResumeAt).
    */
-  async accountPoolResumesAt(ownerId: string, slug: string, now: Date): Promise<Date | null> {
+  async accountPoolResumesAt(ownerId: string, slug: string, now: Date, personId = ownerId): Promise<Date | null> {
     // A built-in engine is never a pool.
     if (slug !== AgentProvider.DSH && isBuiltinProvider(slug)) return null;
     // With no quota cache there is nothing to judge an account pool by.
@@ -1608,7 +1600,7 @@ export class QueueService {
     if (pool?.engine === AgentProvider.CODEX) {
       return earliest(
         loginPoolResumesAt(pool.logins, now),
-        poolKeysResumeAt(await sharedPoolKeyCandidates(this.prisma, pool.id, now), ownerId, now),
+        poolKeysResumeAt(await sharedPoolKeyCandidates(this.prisma, pool.id, now), personId, now),
       );
     }
     if (pool) return poolResumesAt(pool.candidates, now);
@@ -1616,7 +1608,7 @@ export class QueueService {
     if (!shared) return null;
     return earliest(
       loginPoolResumesAt(shared.logins, now),
-      poolKeysResumeAt(await sharedPoolKeyCandidates(this.prisma, shared.id, now), ownerId, now),
+      poolKeysResumeAt(await sharedPoolKeyCandidates(this.prisma, shared.id, now), personId, now),
     );
   }
 
@@ -1642,8 +1634,7 @@ export class QueueService {
    */
   async sharedPoolRetryAt(
     db: Prisma.TransactionClient | PrismaService,
-    session: {
-      ownerId: string;
+    session: SpendingWork & {
       provider: string | null;
       providerBuiltin?: boolean;
       poolKeyId: string | null;
@@ -1658,6 +1649,7 @@ export class QueueService {
     )) return null;
     const pool = await this.sharedPoolOf(db, session.ownerId, session.provider);
     if (!pool) return null;
+    const person = spenderOf(session);
     const keys = await sharedPoolKeyCandidates(db, pool.id, now);
     const model = session.model?.trim() || null;
     // What the session is on: the ChatGPT account its row names (a pool of somebody else's own), else the
@@ -1669,11 +1661,11 @@ export class QueueService {
       if (worthWaitingFor(own, now, patienceMs)) return own;
     } else {
       const current = keys.find((key) => key.id === session.poolKeyId);
-      if (current && keyCanRun(current, session.ownerId, now)) return null;
-      const own = current ? keyRunsAgainAt(current, session.ownerId, now) : null;
+      if (current && keyCanRun(current, person, now)) return null;
+      const own = current ? keyRunsAgainAt(current, person, now) : null;
       if (worthWaitingFor(own, now, patienceMs)) return own;
     }
-    return earliest(loginPoolResumesAt(pool.logins, now, model), poolKeysResumeAt(keys, session.ownerId, now));
+    return earliest(loginPoolResumesAt(pool.logins, now, model), poolKeysResumeAt(keys, person, now));
   }
 
   /**
@@ -1732,7 +1724,8 @@ export class QueueService {
   }
 
   /**
-   * The Codex pool on `slug` `ownerId` runs on as one of its people, or null — nobody else's is theirs to
+   * The Codex pool on `slug` `ownerId` runs on as one of its people — or, `ownerId` a team, the team's own
+   * (usable-pools.ts sharedPoolScope) — or null: nobody else's is theirs to
    * name: a shared pool they are in (migration 0321), or a pool of somebody else's own its owner added
    * them to (migration 0358). Either may hold ChatGPT accounts — whoever in the pool signed each one in
    * (migration 0371) — and every person's sessions run on them (pool-credential-select.ts). A pool of
@@ -1743,9 +1736,7 @@ export class QueueService {
     const pool = await db.providerPool.findFirst({
       where: {
         slug,
-        engine: AgentProvider.CODEX,
-        people: { some: { userId: ownerId } },
-        OR: [{ shared: true }, { ownerId: { not: ownerId } }],
+        ...sharedPoolScope(ownerId),
       },
       select: { id: true, label: true, ownKeyFirst: true, ownerId: true, shared: true },
     });
@@ -2106,9 +2097,8 @@ export class QueueService {
    */
   async resolveSharedPool(
     db: Prisma.TransactionClient | PrismaService,
-    session: {
+    session: SpendingWork & {
       id: string;
-      ownerId: string;
       poolKeyId: string | null;
       poolCodexAccountId: string | null;
       poolSwitchNotice?: string | null;
@@ -2120,6 +2110,7 @@ export class QueueService {
   ): Promise<ModelProviderRow | null> {
     const pool = await this.sharedPoolOf(db, session.ownerId, slug);
     if (!pool) return null;
+    const person = spenderOf(session);
     const now = new Date();
     const keys = await sharedPoolKeyCandidates(db, pool.id, now);
     const offered = poolOfferedModels(
@@ -2140,12 +2131,12 @@ export class QueueService {
         keys,
         ownKeyFirst: pool.ownKeyFirst,
       },
-      { ownerId: session.ownerId, accountId: session.poolCodexAccountId, keyId: session.poolKeyId },
+      { ownerId: person, accountId: session.poolCodexAccountId, keyId: session.poolKeyId },
       now,
       model,
     );
     if (!chosen) {
-      const pausedUntil = await this.accountPoolPausedUntil(session.ownerId, slug, now, db);
+      const pausedUntil = await this.accountPoolPausedUntil(session.ownerId, slug, now, db, person);
       if (pausedUntil) throw new ConflictException({
         code: 'POOL_ACCOUNT_PAUSED', message: 'The pool accounts are paused', pausedUntil: pausedUntil.toISOString(),
       });
@@ -2169,7 +2160,7 @@ export class QueueService {
     }
     const token = await mintPoolGatewayToken(
       db,
-      { poolId: pool.id, userId: session.ownerId, sessionId: session.id },
+      { poolId: pool.id, userId: person, sessionId: session.id },
       now,
     );
     return sharedPoolExecRow(token, offered);

@@ -23,6 +23,8 @@ import { modelWindowRefusal } from '../tasks/model-routing';
 import { quotaTiming } from '../tasks/task-route-decision';
 import { mintSubagentPoolLoginToken, sharedPoolExecRow, sharedPoolKeyCandidates } from '../providers/shared-pool';
 import { sessionEngine } from '../providers/session-engine';
+import { sharedPoolScope } from '../providers/usable-pools';
+import { WORK_PEOPLE } from '../auth/work-people';
 import type { QueueService } from '../queue/queue.service';
 import { ADMIN_ONLY_PROVIDER_ERROR, PROVIDER_UNAVAILABLE_ERROR } from './runner-provider-support';
 
@@ -64,6 +66,7 @@ export async function sessionProviderExec(
       id: true,
       envChangedAt: true,
       ownerId: true,
+      ...WORK_PEOPLE,
       model: true,
       provider: true,
       providerBuiltin: true,
@@ -229,7 +232,7 @@ export interface PoolMemberUsageReader {
  * (choosePoolMember: the member with room whose window resets soonest, else the one spent the least); a Codex
  * pool's as a claim chooses a session's credential (choosePoolCredential: an account that can run, else one of
  * its API keys), and only for `engine` codex. Refused, with why, for a slug that names no pool of the owner's own
- * — a shared Codex pool somebody else made included — or a pool none of whose members can run.
+ * — a shared Codex pool, and a team's, included — or a pool none of whose members can run.
  */
 export async function subagentPoolMember(
   tx: Prisma.TransactionClient,
@@ -250,8 +253,8 @@ export async function subagentPoolMember(
       members: { where: { ownerId }, orderBy: { provider: { slug: 'asc' } }, select: { provider: true, pausedUntil: true } },
     },
   });
-  if (!pool && (await tx.providerPool.count({ where: { slug, engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } } })) > 0) {
-    return { refusal: `${slug} is a shared Codex pool another account made; a SubAgent runs only on a pool of its owner's own` };
+  if (!pool && (await tx.providerPool.count({ where: { slug, ...sharedPoolScope(ownerId) } })) > 0) {
+    return { refusal: `${slug} is a shared Codex pool; a SubAgent runs only on a pool of one person's own` };
   }
   if (!pool) return { refusal: `${slug} names no provider or account pool this account has` };
   if (pool.engine === AgentProvider.CODEX) {

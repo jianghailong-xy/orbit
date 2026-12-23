@@ -205,7 +205,7 @@ export function managedFirstSessionProvider(
  * already reports OpenCode ready.
  */
 export async function managedUnreadyTrialDefault(
-  prisma: Pick<PrismaService, 'runner' | 'modelProvider' | 'providerPool' | 'providerPoolPerson' | 'user' | 'managedRunner'>,
+  prisma: Pick<PrismaService, 'runner' | 'modelProvider' | 'providerPool' | 'user' | 'managedRunner'>,
   ownerId: string,
 ): Promise<boolean> {
   if (!openCodeFreeTrialCloudOn()) return false;

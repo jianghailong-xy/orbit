@@ -100,7 +100,6 @@ export class AccountClosure {
       await tx.userAvatar.deleteMany({ where: { userId } });
       await tx.serviceToken.deleteMany({ where: { ownerId: userId } });
       await tx.enrollmentToken.deleteMany({ where: { ownerId: userId } });
-      await tx.keyGatewayToken.deleteMany({ where: { userId } });
       await tx.modelProvider.deleteMany({ where: { ownerId: userId } });
       await tx.accountSecret.deleteMany({ where: { ownerId: userId } });
       await tx.githubConnection.deleteMany({ where: { ownerId: userId } });
@@ -112,6 +111,8 @@ export class AccountClosure {
       });
       for (const { accountId } of memberOf) await handoverMemberWork(tx, accountId, userId);
       await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
+      // The handover above keeps the tokens a team's running sessions spend on, as another member's.
+      await tx.keyGatewayToken.deleteMany({ where: { userId } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({

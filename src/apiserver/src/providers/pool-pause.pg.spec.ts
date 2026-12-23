@@ -77,7 +77,7 @@ suite('manual pool pauses: permissions, membership scope, next turn, expiry and 
     assert.equal(await queue.accountPoolPausedUntil(member.id, pool.slug, new Date()), null);
     const keyPause = await providers.pausePoolMember(owner.id, pool.id, key.id, 60);
     assert.deepEqual(await queue.accountPoolPausedUntil(member.id, pool.slug, new Date()), new Date(keyPause.pausedUntil!));
-    await assert.rejects(queue.resolveSharedPool(prisma, { id: randomUUID(), ownerId: member.id, poolCodexAccountId: null, poolKeyId: null }, pool.slug), ConflictException);
+    await assert.rejects(queue.resolveSharedPool(prisma, { id: randomUUID(), ownerId: member.id, requestedById: member.id, responsibleId: member.id, poolCodexAccountId: null, poolKeyId: null }, pool.slug), ConflictException);
     const after = await db.poolCodexLogin.findUniqueOrThrow({ where: { poolId_accountId: { poolId: pool.id, accountId: 'pause-account-1234' } } });
     assert.equal(after.accessTokenEnc, before.accessTokenEnc);
     assert.equal(after.state, before.state);

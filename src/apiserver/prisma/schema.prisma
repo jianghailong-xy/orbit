@@ -8975,8 +8975,9 @@ model ProviderPool {
   id        String               @id @default(uuid(7)) @db.Uuid
   slug      String               @unique
   label     String
-  // Always a person: a pool is personal, like every provider allowed into it. A shared pool's is the
-  // person who created it, who stays one of its admins (SharedPoolsService).
+  // A pool of one person's own is theirs. A shared pool's is the person who created it, who stays one of
+  // its admins (SharedPoolsService), or the team it belongs to (migration 2400): the triggers there keep
+  // a team pool's people equal to the team's members.
   ownerId   String               @map("owner_id") @db.Uuid
   owner     Account              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   members   ProviderPoolMember[]
