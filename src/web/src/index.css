@@ -32444,11 +32444,14 @@ button.agent-progress-agent:hover {
 }
 .account-pause-durations.orbit-radio-group {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 20px 0 16px;
 }
-.account-pause-durations > .orbit-choice {
-  flex: 1;
-  text-align: center;
+.account-pause-reset {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
 }
 .account-pause-custom {
   display: flex;
@@ -32456,7 +32459,6 @@ button.agent-progress-agent:hover {
   gap: 10px;
   margin-bottom: 16px;
 }
-.account-pause-custom > span,
 .account-pause-preview {
   font-size: 12px;
   color: var(--text-3);
