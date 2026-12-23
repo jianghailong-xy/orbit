@@ -3145,7 +3145,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
