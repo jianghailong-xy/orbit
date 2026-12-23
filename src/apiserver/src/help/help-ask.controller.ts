@@ -101,7 +101,7 @@ export class HelpAskController {
     return this.probes.collect(user.userId, id, body);
   }
 
-  /** Send to the guide: from here the model reads what the machine collected. Answers the Ask, working on it. */
+  /** Send to the assistant: from here the model reads what the machine collected. Answers the Ask, working on it. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/checks/:checkId/send')
   @HttpCode(HttpStatus.OK)

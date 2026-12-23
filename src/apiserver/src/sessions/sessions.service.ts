@@ -8717,6 +8717,11 @@ export class SessionsService {
        */
       externalSender?: ExternalTurnSender;
       /**
+       * The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts), which delivery tells the
+       * agent after the words. An option of this call and never a field of `dto`. Written on a NEW turn only.
+       */
+      quotedMessage?: string;
+      /**
        * Which client sent this turn (`conversation_turn.sender_client*`, migration 0595, turn-sender-client.ts),
        * as the door derived it from its credential and the app's headers. Like `senderSessionId`, an option of
        * this call and never a field of `dto`. Written on a NEW turn only.
@@ -9112,6 +9117,7 @@ export class SessionsService {
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
         ...externalSenderColumns(opts?.externalSender),
         ...senderClientColumns(opts?.senderClient),
+        ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
         ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
@@ -9886,6 +9892,7 @@ export class SessionsService {
     senderSessionId: true,
     externalSenderSource: true,
     externalSenderName: true,
+    quotedMessage: true,
     displayPrompt: true,
     translationState: true,
     translationLang: true,
@@ -10157,6 +10164,7 @@ export class SessionsService {
       senderSessionId: null,
       externalSenderSource: null,
       externalSenderName: null,
+      quotedMessage: null,
       displayPrompt: null,
       translationState: null,
       translationLang: null,
