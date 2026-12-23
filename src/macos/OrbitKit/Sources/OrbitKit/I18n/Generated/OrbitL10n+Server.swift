@@ -344,6 +344,7 @@ extension OrbitL10n {
         public static let feishuPickerBody = "server.feishuPickerBody"
         public static let feishuPickerChosenTitle = "server.feishuPickerChosenTitle"
         public static let feishuPickerChosenBody = "server.feishuPickerChosenBody"
+        public static let feishuPickerStartingBody = "server.feishuPickerStartingBody"
         public static let feishuStatusEmptyTitle = "server.feishuStatusEmptyTitle"
         public static let feishuStatusEmptyBody = "server.feishuStatusEmptyBody"
         public static let feishuStatusWaitingTitle = "server.feishuStatusWaitingTitle"
@@ -451,7 +452,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 447)
+        var m = [String: [Node]](minimumCapacity: 448)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -813,6 +814,7 @@ extension OrbitL10n {
         m["server.feishuPickerBody"] = [.text("New messages here start a session in your default workspace. Choose one, then send your message again.")]
         m["server.feishuPickerChosenTitle"] = [.text("Default workspace set")]
         m["server.feishuPickerChosenBody"] = [.text("New messages here start a session in "), .arg("name"), .text(". Send your message again to start one.")]
+        m["server.feishuPickerStartingBody"] = [.text("New messages here start a session in "), .arg("name"), .text(". Starting one for your message now.")]
         m["server.feishuStatusEmptyTitle"] = [.text("Nothing is waiting on you")]
         m["server.feishuStatusEmptyBody"] = [.text("Nothing in Orbit is waiting on you right now.")]
         m["server.feishuStatusWaitingTitle"] = [.text("Waiting on you · "), .arg("count")]
@@ -850,8 +852,8 @@ extension OrbitL10n {
         m["server.feishuOwnerStranger"] = [.text("This bot only takes direct messages from its owner.")]
         m["server.feishuOwnerNoOwner"] = [.text("This bot isn't set up yet.")]
         m["server.feishuOwnerStrangerCard"] = [.text("Only the owner of this bot can answer this card.")]
-        m["server.feishuDirectNonText"] = [.text("Only text messages are supported for now.")]
-        m["server.feishuDirectHelp"] = [.text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")]
+        m["server.feishuDirectNonText"] = [.text("This kind of message isn't supported. Send text, images, files, audio or video.")]
+        m["server.feishuDirectHelp"] = [.text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")]
         m["server.feishuDirectNotLinked"] = [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuDirectNoWorkspace"] = [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")]
         m["server.feishuDirectStarted"] = [.text("Started · "), .arg("title"), .text(" · "), .arg("workspace")]
@@ -869,10 +871,10 @@ extension OrbitL10n {
         m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
-        m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
         m["server.feishuGroupStrangerConnect"] = [.text("Only the owner of this bot can connect this group.")]
         m["server.feishuGroupExternal"] = [.text("This bot works only in groups inside your organization. This group has members from other organizations.")]
         m["server.feishuGroupUnreadable"] = [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")]
@@ -923,7 +925,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 447)
+        var m = [String: [Node]](minimumCapacity: 448)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1285,6 +1287,7 @@ extension OrbitL10n {
         m["server.feishuPickerBody"] = [.text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")]
         m["server.feishuPickerChosenTitle"] = [.text("已设置默认工作区")]
         m["server.feishuPickerChosenBody"] = [.text("在此发送新消息将在 "), .arg("name"), .text(" 中开启会话。重新发送消息即可开始。")]
+        m["server.feishuPickerStartingBody"] = [.text("在此发送新消息将在 "), .arg("name"), .text(" 中开启会话。正在为你的消息开启会话。")]
         m["server.feishuStatusEmptyTitle"] = [.text("暂无待办事项")]
         m["server.feishuStatusEmptyBody"] = [.text("Orbit 中目前没有等待你处理的事项。")]
         m["server.feishuStatusWaitingTitle"] = [.text("等待你处理 · "), .arg("count")]
@@ -1322,8 +1325,8 @@ extension OrbitL10n {
         m["server.feishuOwnerStranger"] = [.text("此机器人仅接收所有者的私聊消息。")]
         m["server.feishuOwnerNoOwner"] = [.text("此机器人尚未完成设置。")]
         m["server.feishuOwnerStrangerCard"] = [.text("只有此机器人的所有者才能操作此卡片。")]
-        m["server.feishuDirectNonText"] = [.text("目前仅支持文本消息。")]
-        m["server.feishuDirectHelp"] = [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")]
+        m["server.feishuDirectNonText"] = [.text("暂不支持此类消息。请发送文本、图片、文件、音频或视频。")]
+        m["server.feishuDirectHelp"] = [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")]
         m["server.feishuDirectNotLinked"] = [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuDirectNoWorkspace"] = [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")]
         m["server.feishuDirectStarted"] = [.text("已启动 · "), .arg("title"), .text(" · "), .arg("workspace")]
@@ -1341,10 +1344,10 @@ extension OrbitL10n {
         m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
-        m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
         m["server.feishuGroupStrangerConnect"] = [.text("只有此机器人的所有者才能连接此群聊。")]
         m["server.feishuGroupExternal"] = [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")]
         m["server.feishuGroupUnreadable"] = [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")]

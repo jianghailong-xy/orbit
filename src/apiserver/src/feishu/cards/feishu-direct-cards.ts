@@ -40,21 +40,26 @@ function card(title: string, template: string, elements: Element[]): FeishuDirec
 /** No default workspace yet: one button per workspace; a click makes it the default (§7.3). */
 export function renderWorkspacePickerCard(
   workspaces: ReadonlyArray<{ id: string; name: string }>,
-  locale: UiLanguage = 'en',
+  localeOrEventId: UiLanguage | string = 'en',
+  eventId?: string,
 ): FeishuDirectCard {
+  const locale: UiLanguage = localeOrEventId === 'zh-Hans' ? 'zh-Hans' : 'en';
+  const callbackEventId = localeOrEventId === 'en' || localeOrEventId === 'zh-Hans' ? eventId : localeOrEventId;
   const { t } = uiTranslator(locale);
   return card(t('server.feishuPickerTitle'), 'blue', [
     text(t('server.feishuPickerBody')),
     ...workspaces.slice(0, DIRECT_CARD_MAX_ENTRIES).map((w) =>
-      button(w.name, { type: 'callback', value: { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: w.id } })),
+      button(w.name, { type: 'callback', value: { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: w.id, ...(callbackEventId ? { eventId: callbackEventId } : {}) } })),
   ]);
 }
 
 /** The picker once a workspace was chosen: what the default is now, and no buttons. */
-export function renderWorkspaceChosenCard(name: string, locale: UiLanguage = 'en'): FeishuDirectCard {
+export function renderWorkspaceChosenCard(name: string, localeOrStarting: UiLanguage | boolean = 'en', starting = false): FeishuDirectCard {
+  const locale: UiLanguage = localeOrStarting === 'zh-Hans' ? 'zh-Hans' : 'en';
+  if (typeof localeOrStarting === 'boolean') starting = localeOrStarting;
   const { t } = uiTranslator(locale);
   return card(t('server.feishuPickerChosenTitle'), 'green', [
-    text(t('server.feishuPickerChosenBody', { name })),
+    text(t(starting ? 'server.feishuPickerStartingBody' : 'server.feishuPickerChosenBody', { name })),
   ]);
 }
 

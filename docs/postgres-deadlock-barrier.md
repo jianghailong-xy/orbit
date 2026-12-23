@@ -53,12 +53,15 @@ COORDINATOR_PG_URL=<合法 pcc URL>，但不给 COORDINATOR_PG_EXPECTED_*
 
 两个事务，两条边，环由 PostgreSQL 自己报出。每条语句都是生产已有的 SQL：
 
+HISTORY: 下表的 `project_*_event_source` → `project_event` 是 0164 之前的设计。`0164_drop_project_event_outbox`
+删除了这张表和这些触发器，今天重放同样的语句不再写 outbox。
+
 | 步骤 | 事务 | 语句 | 生产出处 | 取得的锁 |
 |---|---|---|---|---|
 | A1 | task-create | `SELECT "user" … FOR UPDATE` | `TasksService.lockDependencyGraph` (`tasks.service.ts`) | `user` 行 FOR UPDATE |
 | A2 | task-create | `UPDATE "session" SET last_turn_at …` | runner events 事务的 telemetry-only Session 写 (`runner-api.controller.ts`) | telemetry Session 行 FOR NO KEY UPDATE |
-| A3 | task-create | `INSERT "task"` | `TasksService.create → tx.task.create` | 新 task 行；触发 `project_task_event_source` → `project_event` |
-| A4 | task-create | `INSERT "task_dependency"` | `TasksService.create → tx.taskDependency.createMany` | 依赖边；触发 `task_dependency_dispatch_touch`（`UPDATE task SET updated_at`）与 `project_task_dependency_event_source` |
+| A3 | task-create | `INSERT "task"` | `TasksService.create → tx.task.create` | 新 task 行；（HISTORY: until 0164）触发 `project_task_event_source` → `project_event` |
+| A4 | task-create | `INSERT "task_dependency"` | `TasksService.create → tx.taskDependency.createMany` | 依赖边；触发 `task_dependency_dispatch_touch`（`UPDATE task SET updated_at`）与（HISTORY: until 0164）`project_task_dependency_event_source` |
 | **A5** | task-create | `INSERT "task"`（`creator_session_id` = 争用 Session） | 同上 | **请求争用 Session 行 FOR KEY SHARE（`task_creator_session_id_fkey`）→ 阻塞** |
 | B1 | runner-events | `SELECT "session" … FOR UPDATE` | `RunnerApiController.lockSessionLeaseOwner` | 争用 Session 行 FOR UPDATE |
 | B2 | runner-events | `INSERT "run_event"` | events 事务的持久事件写 | run_event 行 |
@@ -92,7 +95,8 @@ CONTEXT: while locking tuple (0,1) in relation "session"
                         WHERE "id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x"
 ```
 
-A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = false`）：
+A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = false`；HISTORY: 0164 之前的一次运行，今天没有
+`project_event` 这一行）：
 
 ```
 116 relation RowShareLock     granted  "user"           ← A1 的 FOR UPDATE
@@ -110,8 +114,8 @@ A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
 117 transactionid ShareLock   WAITING  1903             ← 等 task-create 的事务
 ```
 
-`project_event` 上那把 `RowExclusiveLock` 是回滚检查有意义的原因：受害事务**确实**已经写了 task 行、
-依赖边和 outbox 信号，40P01 之后它们必须一个不剩。
+`task` 与 `task_dependency` 上的 `RowExclusiveLock` 是回滚检查有意义的原因：受害事务**确实**已经写了 task 行和
+依赖边，40P01 之后它们必须一个不剩。
 
 ## 4. 受害者与幸存者（二方）
 
@@ -126,10 +130,9 @@ A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
 2. `DETAIL` 描述的正是本轮这两个 pid 的双向环；
 3. 两条等待边的 `pg_blocking_pids` 恰好是对方，`wait_event_type = Lock`；
    受害者唯一的未授予锁是 `transactionid/ShareLock`；幸存者持有 `session` 的 `RowShareLock`；
-   受害者持有 `"user"/RowShareLock` 与 `task`、`task_dependency`、`project_event` 的 `RowExclusiveLock`；
-4. **回滚整体性**：`task`、`task_dependency`、`project_event`(`source_id`)
-   三张表里与两个夭折 task 相关的行数全为 0，且 `task_dependency_dispatch_touch` 没有在无关的前置 task 上
-   留下 `updated_at` 抖动；
+   受害者持有 `"user"/RowShareLock` 与 `task`、`task_dependency` 的 `RowExclusiveLock`；
+4. **回滚整体性**：`task`、`task_dependency` 两张表里与两个夭折 task 相关的行数全为 0，且无关的前置 task
+   的 `updated_at` 没有变；
 5. **幸存者结果明确**：`runner-events` COMMIT，`run_event` 落库 1 条，telemetry Session 的
    `last_turn_at` 是幸存者写的那个值（不是受害者的）——两个写入者用可区分的时间戳，所以"谁赢了"没有歧义。
 
@@ -184,8 +187,8 @@ A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
 | 步骤 | 事务 | 语句 | 生产出处 | 取得 / 请求的锁 |
 |---|---|---|---|---|
 | D1 | dependency | `SELECT "user" … FOR UPDATE` | `TasksService.lockDependencyGraph` | owner `user` 行 FOR UPDATE |
-| D2 | dependency | `UPDATE "task" SET status …` | `TasksService.update → tx.task.update`（同一次 PATCH 的标量那一半） | 依赖任务行 FOR NO KEY UPDATE；触发 `project_task_event_source` → `project_event` |
-| **D3** | dependency | `INSERT "task_dependency"` | `tx.taskDependency.createMany` | 先触发 `project_task_dependency_event_source`（再写一条 `project_event`），再触发 `task_dependency_dispatch_touch` 的 `UPDATE "task"`；**该 UPDATE 重跑 `task_creator_session_id_fkey` → 请求争用 Session 行 FOR KEY SHARE → 阻塞** |
+| D2 | dependency | `UPDATE "task" SET status …` | `TasksService.update → tx.task.update`（同一次 PATCH 的标量那一半） | 依赖任务行 FOR NO KEY UPDATE；（HISTORY: until 0164）触发 `project_task_event_source` → `project_event` |
+| **D3** | dependency | `INSERT "task_dependency"` | `tx.taskDependency.createMany` | （HISTORY: until 0164）先触发 `project_task_dependency_event_source`（再写一条 `project_event`）；再触发 `task_dependency_dispatch_touch` 的 `UPDATE "task"`；**该 UPDATE 重跑 `task_creator_session_id_fkey` → 请求争用 Session 行 FOR KEY SHARE → 阻塞** |
 | I1 | runner-inbox | `SELECT "session" … FOR UPDATE` | `RunnerApiController.lockSessionLeaseOwner` | 争用 Session 行 FOR UPDATE |
 | I2 | runner-inbox | `INSERT "run_event"` | events 事务的持久事件写 | run_event 行 |
 | **I3** | runner-inbox | `UPDATE "session" SET last_turn_at …`（telemetry Session） | 同一个 events 事务的 telemetry-only 写 | **请求 telemetry Session 行 → 阻塞在 P1 上** |
@@ -212,11 +215,11 @@ A5 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
   - 去掉那次"先写一遍"，两条边就都不存在。这不是推理，是 `pg-barrier.pg.spec.ts` 里两组
     **对照实验**：同一剧本删掉 D2 / P1，声明会阻塞的语句直接跑完，harness 报
     `finished without ever blocking` 而不是耗光期限。
-* **触发器 vs 约束触发器**：`task_dependency_dispatch_touch`、`project_*_event_source` 都是普通用户
+* **触发器 vs 约束触发器**：`task_dependency_dispatch_touch`（HISTORY: until 0164, `project_*_event_source` too）是普通用户
   触发器（`pg_trigger.tgisinternal = false`）；取行锁的那两次 RI 检查是外键自带的**内部约束触发器**
   （`tgisinternal = true`，`tgconstraint` 指回外键）。基线开跑前逐条核对这三件事，任何一条被改名或
   删掉，基线就不再是关于那份生产报告的证据了。
-* **project_event 写入来源**：本轮出现的每一条 outbox 行都能点名归属——`task.status_changed` 来自 D2 的
+* **project_event 写入来源**（HISTORY: until 0164；今天没有这张表，基线和 spec 都不再断言它）：当时一轮里出现的每一条 outbox 行都能点名归属——`task.status_changed` 来自 D2 的
   `project_task_event_source`，`task.dependency_changed` 来自 D3 的
   `project_task_dependency_event_source`，而 telemetry 那两条 Session 写虽然照常跑了
   `project_session_event_source`，却**一条信号都没入队**（status / merge_status 都没变）。所以"这一轮
@@ -253,7 +256,8 @@ CONTEXT: while locking tuple (4,10) in relation "session"
 三行 `DETAIL` 首尾相接（223→224→225→223），与上面三条 `pg_blocking_pids` 边**同一个环**，这是二方基线
 拿不到的一条证据：环长确实是 3，不是两个二方环叠在一起。
 
-D3 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = false`）：
+D3 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = false`；HISTORY: 0164 之前的一次运行，今天没有
+`project_event` 那一行）：
 
 ```
 223 dependency   relation      RowExclusiveLock granted  task             ← D2 的 UPDATE
@@ -282,8 +286,8 @@ D3 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
 `session` 的行锁或 `"user"`。加上两个 `RowShareLock`（表级的 `FOR KEY SHARE` 投影），"锁是外键取的、不是
 应用 SQL 取的"这句话就闭合了。
 
-`project_event` 上那把 `RowExclusiveLock` 是回滚检查有意义的原因：受害事务**确实**已经写了任务状态、
-依赖边和 outbox 信号，40P01 之后它们必须一个不剩。
+`task` 与 `task_dependency` 上的 `RowExclusiveLock` 是回滚检查有意义的原因：受害事务**确实**已经写了任务状态和
+依赖边，40P01 之后它们必须一个不剩。
 
 ## 9. 受害者与幸存者（三方）
 
@@ -304,13 +308,11 @@ D3 阻塞瞬间的 `pg_locks`（已滤掉索引噪声；`WAITING` = `granted = f
    都是 `transactionid/ShareLock`；`dependency` 的 tuple 锁落在 `session` 上、`telemetry` 的落在 `"user"` 上；
 5. **回滚整体性**：依赖边 0 行；依赖任务的 `status` 仍是 `OPEN`、`updated_at = created_at`
    （`task_dependency_dispatch_touch` 的抖动没留下）、`dispatch_attempt` 仍是 `0`；
-   `project_event` 里属于本轮受害者的三种 kind（`task.status_changed` / `task.dependency_changed` /
-   `task.updated`）全为 0（种子提交的 `task.created` 必须还在——所以这里按 kind 数而不是按 source 数）；
    无关的前置 task 也没有被 touch；
 6. **两个幸存者结果都明确**：都 COMMIT；`run_event` 落库 1 条；telemetry Session 的 `last_turn_at` 是
    `runner-inbox` 写的那个值（它最后提交），`last_assistant_text` 是 `telemetry` 写的那个值——两位幸存者
-   各留一处只有自己能写的痕迹，所以"谁赢了"没有歧义；`project_session_event_source` 对这两次 telemetry-only
-   写**一条信号都没入队**。
+   各留一处只有自己能写的痕迹，所以"谁赢了"没有歧义。（HISTORY: until 0164 这里还断言
+   `project_session_event_source` 对这两次 telemetry-only 写一条信号都没入队。）
 
 实测：`100/100` 轮全部命中，无一轮退化、无 skip、无 timeout；同一次运行里二方基线同样 `100/100`，
 harness 自检 `11/11`（`scripts/deadlock-barrier.sh all`，退出码 0，容器退出即 `docker rm -fv` 清掉）。

@@ -1470,6 +1470,7 @@ extension OrbitL10n {
         public static let feishuScopeSendAsBot = "settings.feishuScopeSendAsBot"
         public static let feishuScopeP2pMsg = "settings.feishuScopeP2pMsg"
         public static let feishuScopeGroupAtMsg = "settings.feishuScopeGroupAtMsg"
+        public static let feishuScopeMessageRead = "settings.feishuScopeMessageRead"
         public static let feishuScopeChatRead = "settings.feishuScopeChatRead"
         public static let feishuScopeUserBase = "settings.feishuScopeUserBase"
         public static let feishuScopeAppSelfManage = "settings.feishuScopeAppSelfManage"
@@ -2281,7 +2282,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2277)
+        var m = [String: [Node]](minimumCapacity: 2278)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -3820,6 +3821,7 @@ extension OrbitL10n {
         m["settings.feishuScopeSendAsBot"] = [.text("Send messages as the app")]
         m["settings.feishuScopeP2pMsg"] = [.text("Read the direct messages people send the bot")]
         m["settings.feishuScopeGroupAtMsg"] = [.text("Read group messages that @mention the bot")]
+        m["settings.feishuScopeMessageRead"] = [.text("Download the images and files people send the bot")]
         m["settings.feishuScopeChatRead"] = [.text("Read group information")]
         m["settings.feishuScopeUserBase"] = [.text("Read people's basic information, to show their names")]
         m["settings.feishuScopeAppSelfManage"] = [.text("Check that a person is in the app's availability before the bot answers them")]
@@ -3850,10 +3852,10 @@ extension OrbitL10n {
         m["settings.feishuUseThisApp"] = [.text("Use this app")]
         m["settings.feishuUseThisAppHint"] = [.text("Off, Orbit keeps the app but neither connects it nor sends anything through it.")]
         m["settings.feishuSendAlerts"] = [.text("Send alerts to Feishu")]
-        m["settings.feishuIncludeDetails"] = [.text("Include details in alerts")]
     }
 
     private static func fillSettingsEn15(_ m: inout [String: [Node]]) {
+        m["settings.feishuIncludeDetails"] = [.text("Include details in alerts")]
         m["settings.feishuAnswerApprovals"] = [.text("Answer approvals in Feishu")]
         m["settings.feishuShowOrbit"] = [.text("Show Orbit in Feishu")]
         m["settings.feishuDefaultWorkspace"] = [.text("Default workspace")]
@@ -3953,10 +3955,10 @@ extension OrbitL10n {
         m["settings.feishuAppSavedDetail"] = [.text("Feishu accepted the App ID and App Secret.")]
         m["settings.feishuConnectYourApp"] = [.text("Connect your app")]
         m["settings.feishuSecretReenterPlaceholder"] = [.text("Enter the App Secret again")]
-        m["settings.feishuSecretPastePlaceholder"] = [.text("Paste the App Secret")]
     }
 
     private static func fillSettingsEn16(_ m: inout [String: [Node]]) {
+        m["settings.feishuSecretPastePlaceholder"] = [.text("Paste the App Secret")]
         m["settings.feishuSecretVerifyHint"] = [.text("Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
         m["settings.feishuSaveAppFailed"] = [.text("Couldn't save the app")]
         m["settings.feishuCopiedName"] = [.text("Copied "), .arg("name")]
@@ -4056,10 +4058,10 @@ extension OrbitL10n {
         m["settings.feishuSetupProgressAria"] = [.text("Feishu setup progress")]
         m["settings.feishuTrackerStep1Title"] = [.text("Create & configure app")]
         m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" app "), .arg("appId"), .text(" is saved.")]
-        m["settings.feishuTrackerStep1Staged"] = [.text("Your agent staged a Feishu app and is waiting for your approval.")]
     }
 
     private static func fillSettingsEn17(_ m: inout [String: [Node]]) {
+        m["settings.feishuTrackerStep1Staged"] = [.text("Your agent staged a Feishu app and is waiting for your approval.")]
         m["settings.feishuTrackerStep1Default"] = [.text("Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.")]
         m["settings.feishuTrackerStep2Title"] = [.text("Approve in Orbit")]
         m["settings.feishuTrackerStep2Done"] = [.text("Approved and saved with your encrypted App Secret.")]
@@ -4159,10 +4161,10 @@ extension OrbitL10n {
         m["settings.machineSetupNewFolderName"] = [.text("name")]
         m["settings.machineSetupFolderHint"] = [.text("Uses this folder if it exists, otherwise creates it.")]
         m["settings.machineSetupNewFolderMeta"] = [.text("New folder · created as the session starts.")]
-        m["settings.machineSetupNewFolderDone"] = [.text("new folder · created as the session starts")]
     }
 
     private static func fillSettingsEn18(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupNewFolderDone"] = [.text("new folder · created as the session starts")]
         m["settings.machineSetupNewFolderInvalid"] = [.text("Use letters, digits, dots, dashes and underscores, up to 64 characters.")]
         m["settings.machineSetupNewFolderIsFile"] = [.text("There’s already a file with this name on "), .arg("machine"), .text(". Pick another name.")]
         m["settings.machineSetupOr"] = [.text("or")]
@@ -4262,10 +4264,10 @@ extension OrbitL10n {
         m["settings.machineSetupNoWorkspacesDetail"] = [.text("A session makes its workspace as it starts.")]
         m["settings.runnerOnline"] = [.text("Online")]
         m["settings.runnerOffline"] = [.text("Offline")]
-        m["settings.runnerLineSeparator"] = [.text(" · ")]
     }
 
     private static func fillSettingsEn19(_ m: inout [String: [Node]]) {
+        m["settings.runnerLineSeparator"] = [.text(" · ")]
         m["settings.runnerOfflineLastSeen"] = [.text("Offline · last seen "), .arg("when")]
         m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
         m["settings.runnerLocationViaProxy"] = [.text("📍 "), .arg("place"), .text(" (via proxy)")]
@@ -4365,10 +4367,10 @@ extension OrbitL10n {
         m["settings.runnerAboutRunsAs"] = [.text("Runs As")]
         m["settings.runnerAboutReposFolder"] = [.text("Repos Folder")]
         m["settings.runnerAboutLastCheckIn"] = [.text("Last Check-in")]
-        m["settings.runnerAboutRegistered"] = [.text("Registered")]
     }
 
     private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
+        m["settings.runnerAboutRegistered"] = [.text("Registered")]
         m["settings.runnerAboutLastUpdate"] = [.text("Last Update")]
         m["settings.runnerVersionLatest"] = [.text("Latest")]
         m["settings.runnerVersionInstallsWhenIdle"] = [.text("installs when no turn is running")]
@@ -4468,10 +4470,10 @@ extension OrbitL10n {
         m["settings.runnerGitRevert"] = [.text("a revert")]
         m["settings.runnerGitConflict"] = [.text("a conflict")]
         m["settings.attentionCheckoutDetail"] = [.text("Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an orbit/rescue-… branch, then returns it to its last commit.")]
-        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" checkout stuck in "), .arg("operation")]
     }
 
     private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
+        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" checkout stuck in "), .arg("operation")]
         m["settings.runnerQuotaFiveHour"] = [.text("5-hour limit")]
         m["settings.runnerQuotaDaily"] = [.text("daily limit")]
         m["settings.runnerQuotaWeekly"] = [.text("weekly limit")]
@@ -4571,10 +4573,10 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowConfirmTitle"] = [.text("Update to "), .arg("version"), .text(" now?")]
         m["settings.runnerUpdateNowConfirmBody"] = [.text("The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish.")]
         m["settings.runnerUpdateNowConfirm"] = [.text("Update Now")]
-        m["settings.runnerUpdatePostponedBody"] = [.text("Taking work as usual. At "), .arg("until"), .text(" it waits for the turns in flight again, for up to an hour.")]
     }
 
     private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
+        m["settings.runnerUpdatePostponedBody"] = [.text("Taking work as usual. At "), .arg("until"), .text(" it waits for the turns in flight again, for up to an hour.")]
         m["settings.accountCopySignInAgain"] = [.text("Sign In Again")]
         m["settings.accountCopySignInWithGoogle"] = [.text("Sign in with Google")]
         m["settings.accountCopyEnvKey"] = [.text("env key")]
@@ -4655,7 +4657,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2277)
+        var m = [String: [Node]](minimumCapacity: 2278)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -6194,6 +6196,7 @@ extension OrbitL10n {
         m["settings.feishuScopeSendAsBot"] = [.text("以应用身份发送消息")]
         m["settings.feishuScopeP2pMsg"] = [.text("读取用户发给机器人的私聊消息")]
         m["settings.feishuScopeGroupAtMsg"] = [.text("读取群聊中 @机器人的消息")]
+        m["settings.feishuScopeMessageRead"] = [.text("下载用户发送给机器人的图片和文件")]
         m["settings.feishuScopeChatRead"] = [.text("读取群组信息")]
         m["settings.feishuScopeUserBase"] = [.text("读取用户基本信息以显示姓名")]
         m["settings.feishuScopeAppSelfManage"] = [.text("在机器人回复前检查用户是否在应用可用范围内")]
@@ -6224,10 +6227,10 @@ extension OrbitL10n {
         m["settings.feishuUseThisApp"] = [.text("启用此应用")]
         m["settings.feishuUseThisAppHint"] = [.text("关闭后，Orbit 保留应用配置，但既不建立连接也不通过它发送任何消息。")]
         m["settings.feishuSendAlerts"] = [.text("向飞书发送通知")]
-        m["settings.feishuIncludeDetails"] = [.text("在通知中包含详细内容")]
     }
 
     private static func fillSettingsZhHans15(_ m: inout [String: [Node]]) {
+        m["settings.feishuIncludeDetails"] = [.text("在通知中包含详细内容")]
         m["settings.feishuAnswerApprovals"] = [.text("在飞书中处理审批")]
         m["settings.feishuShowOrbit"] = [.text("在飞书中显示 Orbit 入口")]
         m["settings.feishuDefaultWorkspace"] = [.text("默认工作区")]
@@ -6327,10 +6330,10 @@ extension OrbitL10n {
         m["settings.feishuAppSavedDetail"] = [.text("飞书已验证通过该 App ID 和 App Secret。")]
         m["settings.feishuConnectYourApp"] = [.text("连接你的应用")]
         m["settings.feishuSecretReenterPlaceholder"] = [.text("再次输入 App Secret")]
-        m["settings.feishuSecretPastePlaceholder"] = [.text("粘贴 App Secret")]
     }
 
     private static func fillSettingsZhHans16(_ m: inout [String: [Node]]) {
+        m["settings.feishuSecretPastePlaceholder"] = [.text("粘贴 App Secret")]
         m["settings.feishuSecretVerifyHint"] = [.text("保存前 Orbit 会向飞书验证凭据是否有效，密钥会加密保存且永不再展示。")]
         m["settings.feishuSaveAppFailed"] = [.text("无法保存应用")]
         m["settings.feishuCopiedName"] = [.text("已复制 "), .arg("name")]
@@ -6430,10 +6433,10 @@ extension OrbitL10n {
         m["settings.feishuSetupProgressAria"] = [.text("飞书配置进度")]
         m["settings.feishuTrackerStep1Title"] = [.text("创建并配置应用")]
         m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" 应用 "), .arg("appId"), .text(" 已保存。")]
-        m["settings.feishuTrackerStep1Staged"] = [.text("代理已暂存一个飞书应用，正在等待你的批准。")]
     }
 
     private static func fillSettingsZhHans17(_ m: inout [String: [Node]]) {
+        m["settings.feishuTrackerStep1Staged"] = [.text("代理已暂存一个飞书应用，正在等待你的批准。")]
         m["settings.feishuTrackerStep1Default"] = [.text("代理将在飞书或 Lark 中创建应用、添加机器人能力、授予 6 项权限并暂存 App ID。")]
         m["settings.feishuTrackerStep2Title"] = [.text("在 Orbit 中批准")]
         m["settings.feishuTrackerStep2Done"] = [.text("已批准并使用加密的 App Secret 保存。")]
@@ -6533,10 +6536,10 @@ extension OrbitL10n {
         m["settings.machineSetupNewFolderName"] = [.text("名称")]
         m["settings.machineSetupFolderHint"] = [.text("如果该文件夹已存在则直接使用，否则自动创建。")]
         m["settings.machineSetupNewFolderMeta"] = [.text("新建文件夹 · 会话启动时创建。")]
-        m["settings.machineSetupNewFolderDone"] = [.text("新建文件夹 · 会话启动时创建")]
     }
 
     private static func fillSettingsZhHans18(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupNewFolderDone"] = [.text("新建文件夹 · 会话启动时创建")]
         m["settings.machineSetupNewFolderInvalid"] = [.text("仅限字母、数字、点、短横线和下划线，最多 64 个字符。")]
         m["settings.machineSetupNewFolderIsFile"] = [.arg("machine"), .text(" 上已存在同名文件，请换一个名称。")]
         m["settings.machineSetupOr"] = [.text("或")]
@@ -6636,10 +6639,10 @@ extension OrbitL10n {
         m["settings.machineSetupNoWorkspacesDetail"] = [.text("会话启动时会自动创建对应的工作区。")]
         m["settings.runnerOnline"] = [.text("在线")]
         m["settings.runnerOffline"] = [.text("离线")]
-        m["settings.runnerLineSeparator"] = [.text(" · ")]
     }
 
     private static func fillSettingsZhHans19(_ m: inout [String: [Node]]) {
+        m["settings.runnerLineSeparator"] = [.text(" · ")]
         m["settings.runnerOfflineLastSeen"] = [.text("离线 · 上次在线 "), .arg("when")]
         m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
         m["settings.runnerLocationViaProxy"] = [.text("📍 "), .arg("place"), .text("（经代理）")]
@@ -6739,10 +6742,10 @@ extension OrbitL10n {
         m["settings.runnerAboutRunsAs"] = [.text("运行用户")]
         m["settings.runnerAboutReposFolder"] = [.text("仓库文件夹")]
         m["settings.runnerAboutLastCheckIn"] = [.text("上次心跳")]
-        m["settings.runnerAboutRegistered"] = [.text("注册时间")]
     }
 
     private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
+        m["settings.runnerAboutRegistered"] = [.text("注册时间")]
         m["settings.runnerAboutLastUpdate"] = [.text("上次更新")]
         m["settings.runnerVersionLatest"] = [.text("最新")]
         m["settings.runnerVersionInstallsWhenIdle"] = [.text("将在无轮次运行时安装")]
@@ -6842,10 +6845,10 @@ extension OrbitL10n {
         m["settings.runnerGitRevert"] = [.text("回滚操作")]
         m["settings.runnerGitConflict"] = [.text("冲突状态")]
         m["settings.attentionCheckoutDetail"] = [.text("清理之前无法合并到此检出目录。点击“修复”会将其中内容保存到 orbit/rescue-… 分支，然后恢复至最新提交。")]
-        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" 的检出目录卡在"), .arg("operation"), .text("中")]
     }
 
     private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
+        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" 的检出目录卡在"), .arg("operation"), .text("中")]
         m["settings.runnerQuotaFiveHour"] = [.text("5 小时限额")]
         m["settings.runnerQuotaDaily"] = [.text("每日限额")]
         m["settings.runnerQuotaWeekly"] = [.text("每周限额")]
@@ -6945,10 +6948,10 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowConfirmTitle"] = [.text("立即更新至 "), .arg("version"), .text("？")]
         m["settings.runnerUpdateNowConfirmBody"] = [.text("推迟将被取消。无轮次运行时会立即安装；如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")]
         m["settings.runnerUpdateNowConfirm"] = [.text("立即更新")]
-        m["settings.runnerUpdatePostponedBody"] = [.text("照常接收任务。到 "), .arg("until"), .text(" 时将再次等待运行中的轮次完成，最长等待 1 小时。")]
     }
 
     private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
+        m["settings.runnerUpdatePostponedBody"] = [.text("照常接收任务。到 "), .arg("until"), .text(" 时将再次等待运行中的轮次完成，最长等待 1 小时。")]
         m["settings.accountCopySignInAgain"] = [.text("重新登录")]
         m["settings.accountCopySignInWithGoogle"] = [.text("使用 Google 登录")]
         m["settings.accountCopyEnvKey"] = [.text("环境密钥")]

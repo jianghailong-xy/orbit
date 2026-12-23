@@ -194,6 +194,7 @@ export const FEISHU_APP_SCOPES = [
   'im:message:send_as_bot',
   'im:message.p2p_msg:readonly',
   'im:message.group_at_msg:readonly',
+  'im:message:readonly',
   'im:chat:readonly',
   'contact:user.base:readonly',
   'application:application:self_manage',

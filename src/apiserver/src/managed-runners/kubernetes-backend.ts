@@ -505,12 +505,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   async readFencingReceipt(
     mapping: ManagedRunner,
     predecessor: ManagedRunnerPredecessor,
-    backing: KubeBacking,
+    backing: KubeBacking | null,
     now: Date,
   ): Promise<ManagedFencingReceipt | null> {
     const configMap = await this.kube.configMaps.get(managedFencingReceiptName(mapping.runnerId));
     if (!configMap) return null;
-    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing.pv, now) };
+    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing?.pv ?? null, now) };
   }
 
   failure(error: unknown): ManagedRunnerBackendFailure | null {

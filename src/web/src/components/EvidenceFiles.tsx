@@ -484,7 +484,11 @@ function EvidenceFilesPage({ taskId, revision, list, unread, reports, quiet, fet
   const toast = useToast();
   const pins = useFilePins(taskId);
   const [viewing, setViewing] = useState<{ id: string; origin: { x: number; y: number } } | null>(null);
-  const suspendKeys = useCallback((): void => refreshCardKeys(), []);
+  const suspendKeys = useCallback(() => {
+    refreshCardKeys();
+    // Tell cards again after this element leaves the document.
+    return () => queueMicrotask(refreshCardKeys);
+  }, []);
   const groups = evidenceFileGroups(list?.files ?? [], t);
   const pictures = groups
     .flatMap((group) => group.files)

@@ -1905,6 +1905,7 @@ export interface MessageParams {
   "settings.feishuScopeSendAsBot": undefined;
   "settings.feishuScopeP2pMsg": undefined;
   "settings.feishuScopeGroupAtMsg": undefined;
+  "settings.feishuScopeMessageRead": undefined;
   "settings.feishuScopeChatRead": undefined;
   "settings.feishuScopeUserBase": undefined;
   "settings.feishuScopeAppSelfManage": undefined;
@@ -13558,6 +13559,7 @@ export interface MessageParams {
   "server.feishuPickerBody": undefined;
   "server.feishuPickerChosenTitle": undefined;
   "server.feishuPickerChosenBody": { name: string };
+  "server.feishuPickerStartingBody": { name: string };
   "server.feishuStatusEmptyTitle": undefined;
   "server.feishuStatusEmptyBody": undefined;
   "server.feishuStatusWaitingTitle": { count: string };
