@@ -5,6 +5,7 @@ import type { UsageProviderRow } from '../providers/plan-usage.service';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
+  credentialHoldMessage,
   isBuiltinProvider,
   openCodeKeyRows,
   resolveProviderExec,
@@ -188,14 +189,13 @@ export async function sessionProviderExec(
       runner: session.assignedRunner,
     });
   } catch (error) {
-    // Every refusal it makes is of the credential: gone, disabled, on a runtime no engine speaks, or
-    // one this session's engine cannot run — which last the claim and the reclaim say in its own words.
+    // Every refusal it makes is of the credential: gone, disabled, on a runtime no engine speaks,
+    // one this session's engine cannot run, or with no models — which last two the claim and the reclaim say
+    // in their own words.
     if (!(error instanceof BadRequestException)) throw error;
     const refusal = error.getResponse() as { code?: string; message?: string };
     return {
-      refusal: refusal.code === 'PROVIDER_ENGINE_INCOMPATIBLE' && refusal.message
-        ? refusal.message
-        : await unavailable(customRow),
+      refusal: credentialHoldMessage(refusal) ?? await unavailable(customRow),
     };
   }
   // The account the child runs on, as the exec resolved it: the runner's own sign-in is 'default', which an id the
