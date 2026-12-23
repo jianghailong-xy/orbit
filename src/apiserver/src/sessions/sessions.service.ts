@@ -484,7 +484,7 @@ import {
   workspaceLeavesAccountToOrbit,
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
-import { everyLogin, loginsFor, RUNNER_LOGINS, withoutLoginFolders } from '../providers/runner-logins';
+import { everyLogin, loginsFor, RUNNER_LOGINS, withoutAccounts, withoutLoginFolders } from '../providers/runner-logins';
 import { countedAccountBeforeDispatch } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import {
@@ -1154,10 +1154,16 @@ function runnerCarriesAccounts(runner: { capabilities: string[] }, engine: Accou
 
 /** A session's runner as its detail serves it: the engines as the runner list serves them — named,
  *  paused, without a Default removed from Orbit (usedRunnerEngines) — and none of the columns they
- *  are read from. */
-function servedRunner<R extends { engines: unknown; accountNames: unknown; accountPauses: unknown; defaultRemoved: unknown }>(row: R) {
-  const { accountNames: _accountNames, accountPauses: _accountPauses, defaultRemoved: _defaultRemoved, ...runner } = row;
-  return { ...runner, engines: usedRunnerEngines(row) };
+ *  are read from. `theirs`: whether the reader asked for the session; its accounts are nobody else's to read. */
+function servedRunner<R extends {
+  engines: unknown; accountNames: unknown; accountPauses: unknown; defaultRemoved: unknown; ownerId: unknown; logins: unknown; noLoginFor?: unknown;
+}>(row: R, theirs: boolean) {
+  const {
+    accountNames: _accountNames, accountPauses: _accountPauses, defaultRemoved: _defaultRemoved, ownerId: _ownerId, logins: _logins,
+    noLoginFor: _noLoginFor, ...runner
+  } = row;
+  const engines = usedRunnerEngines(row);
+  return { ...runner, engines: theirs ? engines : withoutAccounts(engines) };
 }
 
 /** The account columns a provider switch writes (accountOnProviderSwitch); empty writes none. */
@@ -6213,7 +6219,8 @@ export class SessionsService {
     return readLandingIntegrationLog(this.prisma, { ownerId, sessionId: id, selectors });
   }
 
-  async get(ownerId: string, id: string) {
+  /** `personId`: who reads it. */
+  async get(ownerId: string, id: string, personId = ownerId) {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       include: {
@@ -6224,7 +6231,7 @@ export class SessionsService {
           select: {
             id: true, name: true, displayName: true, version: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true,
             // What its engines are served with (servedRunner), and served without.
-            accountNames: true, accountPauses: true, defaultRemoved: true,
+            accountNames: true, accountPauses: true, defaultRemoved: true, ...RUNNER_LOGINS,
           },
         },
         tagLinks: {
@@ -6408,7 +6415,8 @@ export class SessionsService {
       ? await readLandingView(this.prisma, ownerId, session.id)
       : undefined;
     // As clients have always read it: `lastHeartbeatAt` is its last beat, from either record of it.
-    const assignedRunner = session.assignedRunner && servedRunner(withRunnerPresence(session.assignedRunner));
+    const assignedRunner = session.assignedRunner
+      && servedRunner(withRunnerPresence(loginsFor(session.assignedRunner, session)), personId === session.requestedById);
     // The engine it runs on: its recorded one, else what the old rules derive, null when nobody can
     // tell (docs/provider-engine-contract.md §6.1).
     const engine = await sessionEngine(this.prisma, session);

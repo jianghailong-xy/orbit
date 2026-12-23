@@ -20,6 +20,7 @@ import {
 } from '../sessions/session-machine-start';
 import { accountDefaultPermissionMode } from '../common/permission-mode';
 import type { AccountWorkspace } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
@@ -80,12 +81,13 @@ export class WorkspacesService {
     @Optional() @Inject(MANAGED_RUNNER_DEMAND) private readonly demand?: ManagedRunnerDemand,
   ) {}
 
-  /** Resolve each machine on the server so changing the chosen runner never guesses at credentials. */
-  private async withAntigravityKeys<T extends { env?: unknown }>(ownerId: string, workspaces: T[]) {
-    const runners = await this.prisma.runner.findMany({
+  /** Resolve each machine on the server so changing the chosen runner never guesses at credentials: whether a session of
+   *  `person`'s would be signed in there. */
+  private async withAntigravityKeys<T extends { env?: unknown }>(ownerId: string, workspaces: T[], person: string) {
+    const runners = (await this.prisma.runner.findMany({
       where: runnersIn(ownerId),
-      select: { id: true, engines: true, defaultRemoved: true },
-    });
+      select: { id: true, engines: true, defaultRemoved: true, ...RUNNER_LOGINS },
+    })).map((runner) => loginsFor(runner, { ownerId, requestedById: person }));
     // Read as the runner list reads them: a Default removed from Orbit is no credential Orbit runs on.
     const runnerKeys = runners.map(({ id, engines, defaultRemoved }) => [
       id,
@@ -235,7 +237,7 @@ export class WorkspacesService {
     for (const target of clones.slice(1)) this.realtime?.markRunnerChanged(target.runnerId);
     if (workspace.workDir && workspace.runnerId) this.realtime?.markRunnerChanged(workspace.runnerId);
     // Brand-new: no sessions yet, so the seed is the floor. Shaped like every other read.
-    return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], new Map())))[0];
+    return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], new Map()), personId))[0];
   }
 
   /** What the read paths include about a workspace's machine: identity for grouping/routing, plus
@@ -367,6 +369,7 @@ export class WorkspacesService {
         lastActiveAt: lastActive.get(workspace.id) ?? null,
         recommendedMachineId: await this.recommendedMachineId(ownerId, workspace, people[0]),
       }))),
+      people[0]!,
     );
   }
 
@@ -428,14 +431,14 @@ export class WorkspacesService {
    * Drive chat's session page names; every door that changes a workspace reads it with VISIBLE_WORKSPACE
    * (`editable`), which answers that one as it answers a workspace that is not there.
    */
-  async get(ownerId: string, id: string, scope: Prisma.WorkspaceWhereInput = { deletedAt: null }) {
+  async get(ownerId: string, id: string, scope: Prisma.WorkspaceWhereInput = { deletedAt: null }, personId = ownerId) {
     const workspace = await this.prisma.workspace.findFirst({
       where: { id, ownerId, ...scope },
       include: WorkspacesService.RUNNER_INCLUDE,
     });
     if (!workspace) throw new NotFoundException('workspace not found');
     const seeded = withProviderSeed([workspace], await lastProviderByWorkspace(this.prisma, [workspace.id]))[0];
-    return (await this.withAntigravityKeys(ownerId, [this.withRepoHealth(seeded)]))[0];
+    return (await this.withAntigravityKeys(ownerId, [this.withRepoHealth(seeded)], personId))[0];
   }
 
   /**
@@ -447,7 +450,7 @@ export class WorkspacesService {
    */
   async getWithUsage(reader: WorkReader, id: string) {
     const { ownerId, people } = viewerFrom(reader);
-    const workspace = await this.get(ownerId, id);
+    const workspace = await this.get(ownerId, id, undefined, people[0]);
     const [lastActive, sessionCount, connected, recommendedMachineId] = await Promise.all([
       lastActiveByWorkspace(this.prisma, reader, [workspace.id]),
       workspaceSessionCount(this.prisma, reader, workspace.id),
@@ -499,7 +502,7 @@ export class WorkspacesService {
    * a path a client asked for. Re-clicking while one is pending is a no-op rather than a second
    * repair — the first is already redelivered until the runner answers.
    */
-  async requestRepoCleanup(ownerId: string, id: string) {
+  async requestRepoCleanup(ownerId: string, id: string, personId = ownerId) {
     const workspace = await this.editable(ownerId, id);
     const machine = multiMachineReads() ? await primaryAutoMachine(this.prisma, id) : null;
     const runnerId = multiMachineReads() ? machine?.runnerId : workspace.runnerId;
@@ -535,7 +538,7 @@ export class WorkspacesService {
       },
     });
     this.realtime?.markRunnerChanged(runnerId);
-    return this.get(ownerId, id);
+    return this.get(ownerId, id, undefined, personId);
   }
 
   /** `get` for a door that changes the workspace: the owner's Drive-chat workspace is not found (visible-workspace.ts). */
@@ -624,7 +627,7 @@ export class WorkspacesService {
     if (workspace.workDir !== current.workDir || workspace.runnerId !== current.runnerId) {
       this.realtime?.markRunnerChanged([current.runnerId, workspace.runnerId].filter((runner): runner is string => !!runner));
     }
-    return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], await lastProviderByWorkspace(this.prisma, [id]))))[0];
+    return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], await lastProviderByWorkspace(this.prisma, [id])), personId))[0];
   }
 
   /**

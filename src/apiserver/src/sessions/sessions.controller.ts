@@ -487,9 +487,9 @@ export class SessionsController {
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.get(user.ownerId, id);
+    return this.sessions.get(user.ownerId, id, user.actorId);
   }
 
   /** One session as `orbit session get` prints it when it acts as the person: the narrow detail the

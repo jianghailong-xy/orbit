@@ -28,7 +28,8 @@ import { TeamRole } from '../auth/team-role';
 /**
  * Codex earned rate-limit reset, as the account owner's clients reach it
  * (docs/codex-rate-limit-reset-contract.md §6.1). Owner-scoped like every other `runners/:id` route:
- * a runner or an operation that is not the caller's is a 404.
+ * a runner or an operation that is not the caller's is a 404. On a team's runner the credits are those of
+ * the member whose login it is, so each member reads and spends their own (docs/team-design.md §6.2).
  *
  * No body leaving here carries the provider idempotency key. Every operation is rendered by
  * `codexResetOperationView`, which has no field for it, and a refusal names only a code and an id.
@@ -41,8 +42,9 @@ export class CodexRateLimitResetController {
 
   /** 201 with the operation this confirmation created, 200 with the one it had already created. */
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Post(':id/codex-rate-limit-reset')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -55,31 +57,31 @@ export class CodexRateLimitResetController {
     if (typeof workspaceId === 'string' && workspaceId.trim() === '') {
       throw new BadRequestException('body.workspaceId must be a non-empty id');
     }
-    const created = await this.resets.create(user.ownerId, id, body);
+    const created = await this.resets.create(user.ownerId, id, body, user.actorId);
     if (created.replayed) res.status(HttpStatus.OK);
     return created;
   }
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/codex-rate-limit-reset')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('accountFingerprint') accountFingerprint?: string,
   ): Promise<CodexRateLimitResetOperations> {
-    return this.resets.operationsFor(user.ownerId, id, accountFingerprint);
+    return this.resets.operationsFor(user.ownerId, id, user.actorId, accountFingerprint);
   }
 
   // Either spelling of the operation id: a view names it by public id, a refusal by the stored UUID.
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/codex-rate-limit-reset/:operationId')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('operationId', PublicIdPipe) operationId: string,
   ): Promise<CodexRateLimitResetOperationView> {
-    return this.resets.operation(user.ownerId, id, operationId);
+    return this.resets.operation(user.ownerId, id, operationId, user.actorId);
   }
 }

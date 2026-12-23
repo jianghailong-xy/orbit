@@ -381,6 +381,8 @@ test('a workspace on another account resets in that account, and is no account o
           capabilities,
           heartbeatLeaseOwner: LEASE_OWNER,
           heartbeatDraining: false,
+          ownerId: OWNER,
+          logins: [],
           // Work's block only: Default reports none.
           planUsage: { codex: { provider: 'codex', primary: { utilization: 1 }, accounts: { [WORK]: { provider: 'codex', rateLimitReset: block } } } },
         }),
@@ -409,7 +411,7 @@ test('a workspace on another account resets in that account, and is no account o
         clientRequestId: '66666666-6666-4666-8666-666666666666',
         accountFingerprint: fingerprint,
         workspaceId: WORKSPACE_ID,
-      });
+      }, OWNER);
       assert.equal(inserted.length, 1);
       return `created in ${inserted[0].accountSlot}, view slot ${created.operation.accountSlot ?? 'absent'}`;
     } catch (error) {

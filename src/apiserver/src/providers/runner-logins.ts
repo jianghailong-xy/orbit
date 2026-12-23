@@ -39,9 +39,15 @@ export interface LoginWork {
   requestedById: string | null;
 }
 
-type RunnerWithLogins = Pick<AccountRunner, 'engines' | 'defaultRemoved'> & { planUsage?: unknown }
-  & Prisma.RunnerGetPayload<{ select: typeof RUNNER_LOGINS }>;
+type LoginRecords = Prisma.RunnerGetPayload<{ select: typeof RUNNER_LOGINS }>;
+type RunnerWithLogins = Pick<AccountRunner, 'engines' | 'defaultRemoved'> & { planUsage?: unknown; accountPauses?: unknown } & LoginRecords;
 type LoginView = Pick<AccountRunner, 'noLoginFor'>;
+
+/** Whether a login is this person's: any on a runner of their own, and on a team's the one they signed in. */
+export function isTheirLogin(runner: LoginRecords, person: string | null, engine: string, slot: string): boolean {
+  return runner.ownerId === person
+    || (person !== null && runner.logins.some((login) => login.userId === person && login.engine === engine && login.slot === slot));
+}
 
 /** The engines signed in on the machine itself, where Orbit neither starts nor tells apart a login. */
 const SET_UP_ON_THE_MACHINE: readonly string[] = [AgentProvider.OPENCODE, AgentProvider.PI];
@@ -55,12 +61,11 @@ function theirUsage(snapshot: PlanUsageSnapshot, own: readonly RunnerEngineAccou
   return { ...(snapshot.provider ? { provider: snapshot.provider } : {}), accounts: Object.fromEntries(reported) };
 }
 
-/** The runner as this work may use it: with the logins of the one who asked for it, and their quota. */
+/** The runner as this work may use it: with the logins of the one who asked for it, their quota and what they paused. */
 export function loginsFor<R extends RunnerWithLogins>(runner: R, work: LoginWork): R & LoginView {
   const person = work.requestedById;
   if (runner.ownerId === person) return everyLogin(runner);
-  const theirs = (engine: string, slot: string) =>
-    person !== null && runner.logins.some((login) => login.userId === person && login.engine === engine && login.slot === slot);
+  const theirs = (engine: string, slot: string) => isTheirLogin(runner, person, engine, slot);
   // Somebody else's own runner, open to the team: what is set up on that machine is that person's too.
   const membersOwn = runner.ownerId !== work.ownerId;
   const signedIn = new Set<string>();
@@ -83,12 +88,20 @@ export function loginsFor<R extends RunnerWithLogins>(runner: R, work: LoginWork
     const own = engines?.find((entry) => entry.engine === engine)?.accounts;
     return own ? [[engine, theirUsage(snapshot, own)]] : [];
   });
+  const pauses = Object.entries((runner.accountPauses ?? {}) as Record<string, Record<string, unknown>>)
+    .map(([engine, slots]) => [engine, Object.fromEntries(Object.entries(slots).filter(([slot]) => theirs(engine, slot)))]);
   const why = membersOwn ? 'MEMBERS_OWN' : person === null ? 'NOBODY_ASKED' : 'NOT_THEIRS';
   const without = [...LOGIN_ENGINES, ...(membersOwn ? SET_UP_ON_THE_MACHINE : [])].filter((engine) => !signedIn.has(engine));
   return {
     ...runner, engines, defaultRemoved: [...ACCOUNT_ENGINES], ...(runner.planUsage ? { planUsage: Object.fromEntries(usage) } : {}),
+    ...(runner.accountPauses ? { accountPauses: Object.fromEntries(pauses) } : {}),
     noLoginFor: Object.fromEntries(without.map((engine) => [engine, noLoginMessage(engine, why)])),
   };
+}
+
+/** The same engines for somebody else to read: whether each is signed in for this work, and nothing of whose account it is. */
+export function withoutAccounts(engines: RunnerEngineHealth[] | null): RunnerEngineHealth[] | null {
+  return engines && engines.map(({ accounts: _accounts, planUsage: _planUsage, removedDefault: _removedDefault, ...entry }) => entry);
 }
 
 /** The runner with every login on it, for what is asked of the machine and not for anybody's work. */

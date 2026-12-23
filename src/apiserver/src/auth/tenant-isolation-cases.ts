@@ -1296,7 +1296,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'DELETE /account-secrets/:id':
     'read FOR UPDATE by (id, the caller) only, 404 when that matched nothing, before anything is written; the copies revokeCopies ends are read by (that id, the caller) (owner-requests/owner-secrets.service.ts:470); owner-secrets.pg.spec.ts (h) sends another account\'s',
   'POST /account-health/:id/check':
-    'the pressed row is read inside the one UPDATE by (id, owner = the caller, still live), so another account\'s id matches no row, clears nothing, and the controller answers 404 for the zero it returns (providers/account-health.service.ts:206, providers/account-health.controller.ts:90); account-health-check-again.pg.spec.ts (3) presses another owner\'s row and finds it still blocked. The census Tenant holds no account_health row to aim at, so no case is stood up here',
+    'the pressed row is read by (id, owner = the caller) first, 404 for another account\'s id (providers/account-health.controller.ts:108), and the one UPDATE that clears it finds it by (id, owner, still live) again (providers/account-health.service.ts:216); account-health-check-again.pg.spec.ts (3) presses another owner\'s row and finds it still blocked, and team-logins.pg.spec.ts (8) presses that of another member\'s login. The census Tenant holds no account_health row to aim at, so no case is stood up here',
   'POST /account-secrets/grants/:id/revoke':
     'the grant is read by (id, the caller) only, 404 for another account\'s, and its request is then revoked by (request id, the caller) (owner-requests/owner-secrets.service.ts:828); owner-secrets.pg.spec.ts (k) sends another account\'s',
   'POST /owner-requests/:id/create-wiki':

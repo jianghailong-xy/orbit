@@ -908,7 +908,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
     + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
-    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:254); help-ask.pg.spec.ts 6 sends them from another machine and another account',
+    ':read names one of four account reads, never an object; the reads answer only an Ask session found by (the session header, the runner\'s owner, this runner) and read only that owner\'s rows (help/help-ask-reads.ts:260); help-ask.pg.spec.ts 6 sends them from another machine and another account',
   // ── scheduled tasks: a session's schedule_* tools (runner-api/runner-schedules.controller.ts) ─────────
   'GET /runner/schedules/:id':
     "read by (id, the runner's owner) and nothing else, 404 for another account's id (schedules/schedule-reads.service.ts:98)",

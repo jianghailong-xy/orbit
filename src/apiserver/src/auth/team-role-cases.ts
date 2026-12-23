@@ -22,7 +22,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /account/move-requests/:id/approve',
     'POST /account/move-requests/:id/decline',
     'PATCH /account',
-    'POST /account-health/:id/check',
     'POST /account-secrets',
     'DELETE /account-secrets/:id',
     'PUT /account-secrets/:id',
@@ -89,7 +88,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /runners/:id/browser/clear',
     'POST /runners/:id/browser/sign-in',
     'POST /runners/:id/claude-history',
-    'POST /runners/:id/codex-rate-limit-reset',
     'POST /runners/:id/dir-probe',
     'POST /runners/:id/engine-update',
     'POST /runners/:id/engines/:engine/update-warning/dismiss',
@@ -121,6 +119,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
    * does an agent's machine that is not on the member's own runner (workspaces/workspace-machines.service.ts).
    */
   MEMBER: [
+    // A login's own member, and for one of the team's keys an admin (account-health.controller.ts).
+    'POST /account-health/:id/check',
     'POST /account/work/task/:id/move-in',
     'POST /account/work/task/:id/move-out',
     'POST /owner-requests/:id/apply-settings',
@@ -256,6 +256,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'PATCH /runners/:id/accounts/:engine/:account',
     'POST /runners/:id/accounts/:engine/:account/pause',
     'DELETE /runners/:id/login',
+    'POST /runners/:id/codex-rate-limit-reset',
     'POST /runners/:id/login',
     'POST /runners/:id/login/code',
     'POST /sandboxes',

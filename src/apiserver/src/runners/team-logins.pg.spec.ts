@@ -16,7 +16,9 @@
  *   (5) Grok, which keeps one login on a machine, is one member's at a time;
  *   (6) a member who leaves, is removed or closes their account is signed out of the team's runners, which stay the
  *       team's: every login of theirs, one still signing in too, and nobody runs on it from that moment;
- *   (7) a machine that cannot sign out is not asked to, and one that failed to goes on with the rest.
+ *   (7) a machine that cannot sign out is not asked to, and one that failed to goes on with the rest;
+ *   (8) whatever else reads a login reads it for the one who asks: a session's page and its agent, a blocked account's
+ *       check, a Codex reset.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -25,8 +27,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { type AccountRemoveCommand, AgentProvider, type LoginCommand, type LoginResult, type RunnerEngineHealth, toUuid } from '@orbit/shared';
-import type { AccountRole, PrismaClient } from '@prisma/client';
+import {
+  type AccountRemoveCommand, AgentProvider, CODEX_RATE_LIMIT_RESET_CAPABILITY_V1, CODEX_RATE_LIMIT_RESET_CAPABILITY_V2, type LoginCommand, type LoginResult,
+  type RunnerEngineHealth, toUuid,
+} from '@orbit/shared';
+import type { AccountRole, Prisma, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
@@ -36,6 +41,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { readLinkReconcilePending } from '../runner-api/link-heartbeat';
 import '../test-support/daemon-routes-over-http';
+import { teamKey } from '../test-support/runner-logins';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -66,7 +72,8 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
   });
   await verifyCoordinatorPgIdentity(sql);
   const secret = `team-logins-${randomUUID()}`;
-  server = await startApiserver(url, secret, { PROVIDER_SECRET_KEY: secret, MODEL_CATALOG_URL: 'http://127.0.0.1:9/' });
+  process.env.PROVIDER_SECRET_KEY = secret;
+  server = await startApiserver(url, secret, { MODEL_CATALOG_URL: 'http://127.0.0.1:9/' });
   const { api, ok, idOf, account, team } = censusFixtures({ run: RUN, db, sql, server, jwt: new JwtService({ secret }) });
 
   const people = Object.fromEntries(await Promise.all((
@@ -126,7 +133,9 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
   }
   /** The machine does the removal or sign-out it is handed, and reports. Answers what it was handed. */
   async function signsOut(id: string, status: 'done' | 'failed' = 'done'): Promise<AccountRemoveCommand | undefined> {
-    const { accountRemoveRequest: command } = await beat(id);
+    // The removal of a Codex account has a field of its own, older than the one for every engine.
+    const { accountRemoveRequest, codexAccountRemoveRequest: ofCodex } = await beat(id);
+    const command = accountRemoveRequest ?? (ofCodex && { ...ofCodex, engine: AgentProvider.CODEX as const });
     if (!command) return undefined;
     const slots = machines.get(id)!.engines[command.engine!];
     if (status === 'done') {
@@ -170,6 +179,17 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
   const listed = async (who: CensusAccount, id: string) => (await view(who, id)).memberLogins?.map(({ engine, member: whose }) => `${engine} ${whose?.name ?? '-'}`);
 
   const lab = await machine('lab');
+  /** An agent there, and a session of somebody's on it as the machine takes it: its id, and the login it is given. */
+  const repo = (await db.workspace.create({ data: {
+    ownerId: harbor, runnerId: lab, name: 'repo', enabled: true, source: 'GITHUB', githubRepoId: 1n, repoUrl: 'https://github.com/octo/repo.git', workDir: '/srv/lab/repo', cloneState: 'READY',
+  } })).id;
+  await db.workspaceMachine.create({ data: { ownerId: harbor, workspaceId: repo, runnerId: lab, position: 0, workDir: '/srv/lab/repo', cloneState: 'READY' } });
+  async function taken(who: CensusAccount): Promise<{ id: string; login?: string }> {
+    const id = idOf(await api(who, 'POST', '/api/sessions', { prompt: 'x', workspaceId: repo, provider: 'claude' }), 'a session');
+    const claimed: { sessionId: string; agent: { env?: Record<string, string> } } = ok(await call(server!, 'GET', '/api/runner/sessions/claim', tokenOf(lab), undefined, daemon(lab)), 'the machine takes it').json;
+    assert.equal(toUuid(claimed.sessionId), id);
+    return { id, login: claimed.agent.env?.CLAUDE_CONFIG_DIR };
+  }
 
   await t.test('(1) a member signs in for themselves, and only they see it, paste its code and cancel it', async () => {
     ok(await start(alice, lab), "Alice's");
@@ -281,14 +301,9 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
     assert.ok(!text.includes('Alice on Max') && !text.includes(hers), 'nor there');
 
     // A machine that waits to update names the sessions it waits for: to somebody else, only those they see.
-    const repo = (await db.workspace.create({ data: {
-      ownerId: harbor, runnerId: lab, name: 'repo', enabled: true, source: 'GITHUB', githubRepoId: 1n, repoUrl: 'https://github.com/octo/repo.git', workDir: '/srv/lab/repo', cloneState: 'READY',
-    } })).id;
-    await db.workspaceMachine.create({ data: { ownerId: harbor, workspaceId: repo, runnerId: lab, position: 0, workDir: '/srv/lab/repo', cloneState: 'READY' } });
     for (const [title, visibility] of [['Everybody’s', 'TEAM'], ['Hers alone', 'PRIVATE']] as const) {
-      const id = idOf(await api(alice, 'POST', '/api/sessions', { prompt: 'x', workspaceId: repo, provider: 'claude' }), 'a session');
-      const claimed: { sessionId: string; agent: { env?: Record<string, string> } } = ok(await call(server!, 'GET', '/api/runner/sessions/claim', tokenOf(lab), undefined, daemon(lab)), 'the machine takes it').json;
-      assert.deepEqual([toUuid(claimed.sessionId), claimed.agent.env?.CLAUDE_CONFIG_DIR], [id, `/srv/.orbit/claude/${hers}`]);
+      const { id, login } = await taken(alice);
+      assert.equal(login, `/srv/.orbit/claude/${hers}`);
       await db.session.update({ where: { id }, data: { title, visibility } });
     }
     await db.runner.update({ where: { id: lab }, data: { heartbeatDraining: true } });
@@ -296,6 +311,83 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
     assert.deepEqual([await waitsFor(alice), await waitsFor(adam), await waitsFor(vera)], [['Everybody’s', 'Hers alone'], ['Everybody’s'], ['Everybody’s']]);
     await db.session.updateMany({ where: { workspaceId: repo }, data: { turnState: null, deletedAt: new Date() } });
     await db.runner.update({ where: { id: lab }, data: { heartbeatDraining: false } });
+  });
+
+  await t.test('(8) whatever else reads a login reads it for the one who asks', async () => {
+    const [[hers], codex] = [await accountsOf(alice, lab), await member(alice, lab, 'codex')];
+    const unseen = (text: string, ...more: string[]) => assert.deepEqual(['Alice on Max', '@login.invalid', '/srv/.orbit', ...more].filter((part) => text.includes(part)), []);
+    const [{ id: asked }, { id: blairs }] = [await taken(alice), await taken(blair)];
+    await db.session.update({ where: { id: asked }, data: { visibility: 'TEAM' } });
+
+    // A session's page: the accounts of its machine to the one who asked for it, and to the rest that it is signed in. The
+    // session's own row says which slot it ran in, an id that names nothing to anybody else.
+    const page = async (who: CensusAccount) => {
+      const { json, text } = ok(await api(who, 'GET', `/api/sessions/${asked}`), 'the session');
+      return { text, claude: (json.assignedRunner.engines as RunnerEngineHealth[]).find(({ engine }) => engine === 'claude') };
+    };
+    assert.deepEqual((await page(alice)).claude?.accounts?.map(({ id, name }) => [id, name]), [[hers, 'Alice on Max']]);
+    for (const who of [adam, blair, vera]) {
+      const { claude, text } = await page(who);
+      assert.deepEqual([claude?.auth, claude?.accounts], ['yes', undefined]);
+      unseen(text);
+    }
+
+    // The machines its agent reads: signed in for what the session would start there, and nobody named.
+    const signedInFor = async (sessionId: string) => {
+      const { orchestrationToken } = ok(await post(lab, `sessions/${sessionId}/orchestration-credential`, undefined), 'its credential').json;
+      const { json, text } = ok(await call(server!, 'GET', '/api/runner/runners', tokenOf(lab), undefined,
+        { ...daemon(lab), 'x-orbit-session-id': sessionId, 'x-orbit-session-token': orchestrationToken }), 'its machines');
+      unseen(text, hers, codex);
+      const { engines } = (json as Array<{ id: string; engines: RunnerEngineHealth[] }>).find((each) => toUuid(each.id) === lab)!;
+      return engines.filter(({ auth }) => auth === 'yes').map(({ engine }) => engine).sort();
+    };
+    assert.deepEqual([await signedInFor(asked), await signedInFor(blairs)], [['claude', 'codex'], ['claude']]);
+
+    // A blocked account is checked again by its member, and a key of the team's by an admin.
+    const blocked = async (part: Prisma.AccountHealthUncheckedCreateInput) => (await db.accountHealth.create({ data: part })).id;
+    const block = { ownerId: harbor, state: 'BLOCKED', kind: 'CREDENTIAL_REFUSED', said: 'Sign in again', trips: 1, blockedUntil: new Date(Date.now() + HOUR) };
+    const providerId = (await db.modelProvider.findFirstOrThrow({ where: { ownerId: harbor, slug: await teamKey(db, harbor, `key-${RUN}`) } })).id;
+    const login = await blocked({ ...block, subjectKey: `runner:${lab}:claude:${hers}`, runnerId: lab, engine: 'claude', account: hers });
+    const key = await blocked({ ...block, subjectKey: `provider:${providerId}`, providerId });
+    const shown = async (who: CensusAccount) =>
+      (ok(await api(who, 'GET', '/api/account-health'), 'what is blocked').json.blocks as Array<{ id: string }>).map(({ id }) => toUuid(id)).sort();
+    assert.deepEqual(await shown(alice), [login, key].sort());
+    for (const who of [adam, blair, vera]) assert.deepEqual(await shown(who), [key]);
+    const check = (who: CensusAccount, id: string) => api(who, 'POST', `/api/account-health/${id}/check`);
+    for (const who of [adam, blair]) await refused(check(who, login), 404, 'That account is not blocked.');
+    await refused(check(alice, key), 403, /^Only an admin/);
+    ok(await check(alice, login), 'hers');
+    ok(await check(adam, key), "the team's");
+    assert.deepEqual(await shown(alice), []);
+
+    // The resets a ChatGPT plan has earned are spent, and seen, by the member whose account it is.
+    const accountFingerprint = `cxa1_${createHash('md5').update(RUN).digest('hex')}`;
+    machines.get(lab)!.declares = [...DECLARES, CODEX_RATE_LIMIT_RESET_CAPABILITY_V1, CODEX_RATE_LIMIT_RESET_CAPABILITY_V2];
+    const leaseOwner = randomUUID();
+    ok(await post(lab, 'heartbeat', { status: 'ONLINE', idleCapacity: 9, reposRoot: '/srv', engines: report(lab), leaseOwner, planUsage: { codex: { provider: 'codex', accounts: { [codex]: {
+      provider: 'codex', primary: { utilization: 100, resetsAt: '2099-01-01T08:00:00Z', label: '5h limit', windowDurationMins: 300 },
+      rateLimitReset: {
+        protocolVersion: 1, support: 'SUPPORTED', accountFingerprint, rateLimitResetCredits: { availableCount: 2, credits: null }, fetchedAt: new Date().toISOString(), generation: leaseOwner, sequence: 1,
+      },
+    } } } } }), 'a beat with her plan');
+    const resets = `/api/runners/${lab}/codex-rate-limit-reset`;
+    const spend = (who: CensusAccount) => api(who, 'POST', resets, { clientRequestId: randomUUID(), accountFingerprint });
+    const nothing = await spend(vera);
+    assert.equal(nothing.status, 403, nothing.text);
+    for (const who of [adam, blair]) assert.deepEqual([(await spend(who)).status, await db.codexRateLimitResetOperation.count({ where: { runnerId: lab } })], [409, 0]);
+    const { operation } = ok(await spend(alice), 'hers').json;
+    const read = async (who: CensusAccount) => {
+      const [all, one] = [ok(await api(who, 'GET', resets), 'the resets').json, await api(who, 'GET', `${resets}/${operation.id}`)];
+      return [all.active?.id ?? null, all.latest?.id ?? null, one.status];
+    };
+    assert.deepEqual(await read(alice), [operation.id, operation.id, 200]);
+    for (const who of [adam, blair, vera]) assert.deepEqual(await read(who), [null, null, 404]);
+
+    machines.get(lab)!.declares = DECLARES;
+    await db.codexRateLimitResetOperation.deleteMany({ where: { runnerId: lab } });
+    await db.session.updateMany({ where: { workspaceId: repo }, data: { turnState: null, deletedAt: new Date() } });
+    ok(await api(alice, 'DELETE', `/api/runners/${lab}/accounts/codex/${codex}`), 'and it goes');
+    assert.equal((await signsOut(lab))?.account, codex);
   });
 
   await t.test('(5) Grok, which keeps one login on a machine, is one member’s at a time', async () => {

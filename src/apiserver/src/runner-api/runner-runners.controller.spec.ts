@@ -21,6 +21,7 @@ function makeController(rows: unknown[], refuse = false) {
         return rows;
       },
     },
+    session: { findUnique: async () => ({ requestedById: 'o1', turns: [] }) },
   } as unknown as PrismaService;
   const orchestration = {
     assert: async (...args: unknown[]) => {
@@ -46,6 +47,8 @@ const row = (extra: Record<string, unknown> = {}) => ({
   accountNames: null,
   accountPauses: null,
   defaultRemoved: [],
+  ownerId: 'o1',
+  logins: [],
   _count: { workspaces: 0 },
   ...extra,
 });

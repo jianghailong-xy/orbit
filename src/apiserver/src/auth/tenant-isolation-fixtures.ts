@@ -950,12 +950,14 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const purgedSessionId = await session(ownerId, workspaceId, runnerId, `${work} trashed session`, personId);
     await db.session.update({ where: { id: purgedSessionId }, data: { deletedAt: new Date() } });
 
+    // On a team's runner the login is its member's, and so are the resets of it (docs/team-design.md §6.2).
+    if (who.accountId) await db.runnerLogin.create({ data: { runnerId, accountId: ownerId, engine: 'codex', slot: 'c0ffee01', userId: personId } });
     const codexResetOperationId = randomUUID();
     await sql.query(
       `INSERT INTO "codex_rate_limit_reset_operation"
-         ("id","owner_id","runner_id","account_fingerprint","client_request_id","provider_idempotency_key","consume_state",
+         ("id","owner_id","runner_id","account_fingerprint","account_slot","client_request_id","provider_idempotency_key","consume_state",
           "consume_outcome","refresh_state","created_at","updated_at","consume_confirmed_at","completed_at")
-       VALUES ($1,$2,$3,$4,gen_random_uuid(),gen_random_uuid(),'CONFIRMED','nothingToReset','NOT_REQUIRED',now(),now(),now(),now())`,
+       VALUES ($1,$2,$3,$4,'c0ffee01',gen_random_uuid(),gen_random_uuid(),'CONFIRMED','nothingToReset','NOT_REQUIRED',now(),now(),now(),now())`,
       [codexResetOperationId, ownerId, runnerId, `cxa1_${'1'.repeat(32)}`],
     );
 

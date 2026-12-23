@@ -92,9 +92,9 @@ export class WorkspacesController {
    *  the workspace's repoCleanup fields. */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/repo-cleanup')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   cleanUpRepo(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.requestRepoCleanup(user.ownerId, id);
+    return this.workspaces.requestRepoCleanup(user.ownerId, id, user.actorId);
   }
 
   /** The main checkout as its runner sees it now (docs/main-checkout-git-contract.md §2), with the patches of the

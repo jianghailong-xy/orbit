@@ -33,6 +33,7 @@ import {
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DEFAULT_AGENT_PROVIDER, lastProviderByWorkspace } from '../workspaces/workspace-provider';
 import { codexResetLogLine } from './codex-reset-log';
@@ -85,8 +86,11 @@ export class CodexRateLimitResetService {
    * the request id and the runner and account's active slot. Losing writes nothing, and the winner has
    * committed by the time the insert returns, so the next pass reads it — as this request replayed, or
    * as the operation in flight. The key generated for the losing insert was never written anywhere.
+   *
+   * `personId` confirms it, and the block it is judged on is one of theirs: on a team's runner another member's
+   * account has none here, so it is refused as one that reported none.
    */
-  async create(ownerId: string, runnerId: string, body: unknown): Promise<CreateCodexRateLimitResetResponse> {
+  async create(ownerId: string, runnerId: string, body: unknown, personId: string): Promise<CreateCodexRateLimitResetResponse> {
     const violations = createCodexResetRequestViolations(body);
     if (violations.length > 0) {
       countCodexResetAdmission('invalid');
@@ -106,6 +110,9 @@ export class CodexRateLimitResetService {
             heartbeatLeaseOwner: true,
             heartbeatDraining: true,
             planUsage: true,
+            engines: true,
+            defaultRemoved: true,
+            ...RUNNER_LOGINS,
           },
         });
         if (!runner) throw new NotFoundException('runner not found');
@@ -121,7 +128,7 @@ export class CodexRateLimitResetService {
           if (replay === 'REQUEST_ID_REUSED') throw refused(replay, existing.id);
           return { operation: existing, replayed: true };
         };
-        const planUsage = runner.planUsage as PlanUsage | null;
+        const planUsage = loginsFor(runner, { ownerId, requestedById: personId }).planUsage as PlanUsage | null;
         for (let pass = 1; pass <= INSERT_PASSES; pass += 1) {
           const existing = await this.operations.byClientRequest(tx, ownerId, request.clientRequestId);
           if (existing) return replayOf(existing);
@@ -193,14 +200,15 @@ export class CodexRateLimitResetService {
   /**
    * The runner's active operation and its most recent one: what a page polls while one is active. With
    * `accountFingerprint`, that account's alone — a page drawing one card per account asks per account, or
-   * one account's operation would stand in for another's. Without it, the runner's, whichever account.
+   * one account's operation would stand in for another's. Without it, the runner's, whichever account of
+   * `personId`'s.
    */
-  async operationsFor(ownerId: string, runnerId: string, accountFingerprint?: unknown): Promise<CodexRateLimitResetOperations> {
+  async operationsFor(ownerId: string, runnerId: string, personId: string, accountFingerprint?: unknown): Promise<CodexRateLimitResetOperations> {
     if (accountFingerprint !== undefined && !isCodexAccountFingerprint(accountFingerprint)) {
       throw new BadRequestException('query.accountFingerprint must match cxa1_ + 32 lowercase hex');
     }
-    await this.ownRunner(ownerId, runnerId);
-    const { active, latest } = await this.operations.forRunner(ownerId, runnerId, accountFingerprint);
+    const accountSlot = await this.slotsOf(ownerId, runnerId, personId);
+    const { active, latest } = await this.operations.forRunner({ ownerId, runnerId, accountFingerprint, accountSlot });
     return {
       active: active && codexResetOperationView(active),
       latest: latest && codexResetOperationView(latest),
@@ -208,16 +216,19 @@ export class CodexRateLimitResetService {
   }
 
   /** One operation of one runner; another runner's operation is not found here, even the caller's. */
-  async operation(ownerId: string, runnerId: string, operationId: string): Promise<CodexRateLimitResetOperationView> {
-    await this.ownRunner(ownerId, runnerId);
-    const operation = await this.operations.byId(ownerId, runnerId, operationId);
+  async operation(ownerId: string, runnerId: string, operationId: string, personId: string): Promise<CodexRateLimitResetOperationView> {
+    const accountSlot = await this.slotsOf(ownerId, runnerId, personId);
+    const operation = await this.operations.byId({ id: operationId, ownerId, runnerId, accountSlot });
     if (!operation) throw new NotFoundException('operation not found');
     return codexResetOperationView(operation);
   }
 
-  private async ownRunner(ownerId: string, runnerId: string): Promise<void> {
-    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: { id: true } });
+  /** The Codex accounts of this runner whose resets are this person's: every one on their own, and theirs on a team's. */
+  private async slotsOf(ownerId: string, runnerId: string, personId: string): Promise<{ in: string[] } | undefined> {
+    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: RUNNER_LOGINS });
     if (!runner) throw new NotFoundException('runner not found');
+    return runner.ownerId === personId ? undefined
+      : { in: runner.logins.filter((login) => login.engine === 'codex' && login.userId === personId).map(({ slot }) => slot) };
   }
 
   /** Counts and logs a confirmation that became no operation: refused with a code, or naming no runner of the caller. */

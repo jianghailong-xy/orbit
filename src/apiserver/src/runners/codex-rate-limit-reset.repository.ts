@@ -119,14 +119,11 @@ export class CodexRateLimitResetRepository {
   }
 
   /** A runner's active operation and its most recent one, which is the same row while one is active — of
-   *  one account when `accountFingerprint` names it, else of whichever account. */
+   *  one account when `accountFingerprint` names it, else of whichever account, among those `accountSlot` allows. */
   async forRunner(
-    ownerId: string,
-    runnerId: string,
-    accountFingerprint?: string,
-  ): Promise<{ active: CodexRateLimitResetOperationState | null; latest: CodexRateLimitResetOperationState | null }> {
     // Prisma drops an undefined filter.
-    const where = { ownerId, runnerId, accountFingerprint };
+    where: { ownerId: string; runnerId: string; accountFingerprint?: string; accountSlot?: { in: string[] } },
+  ): Promise<{ active: CodexRateLimitResetOperationState | null; latest: CodexRateLimitResetOperationState | null }> {
     const [active, latest] = await Promise.all([
       this.prisma.codexRateLimitResetOperation.findFirst({ where: { ...where, ...ACTIVE }, orderBy: NEWEST_FIRST }),
       this.prisma.codexRateLimitResetOperation.findFirst({ where, orderBy: NEWEST_FIRST }),
@@ -134,8 +131,8 @@ export class CodexRateLimitResetRepository {
     return { active: active && stateOf(active), latest: latest && stateOf(latest) };
   }
 
-  async byId(ownerId: string, runnerId: string, id: string): Promise<CodexRateLimitResetOperationState | null> {
-    const row = await this.prisma.codexRateLimitResetOperation.findFirst({ where: { id, ownerId, runnerId } });
+  async byId(where: { id: string; ownerId: string; runnerId: string; accountSlot?: { in: string[] } }): Promise<CodexRateLimitResetOperationState | null> {
+    const row = await this.prisma.codexRateLimitResetOperation.findFirst({ where });
     return row && stateOf(row);
   }
 

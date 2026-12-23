@@ -384,13 +384,15 @@ test('session detail serves its runner’s engines as the runner list does, a De
     accountNames: { codex: { default: 'Machine login', '3fa91c2e': 'Work' } },
     accountPauses: null,
     defaultRemoved: ['codex', 'antigravity'],
+    ownerId: 'owner-1',
+    logins: [],
   };
   const workspace = { id: 'workspace-1', runnerId: runner.id, env: null };
   const service = new SessionsService({
     $queryRaw: async (query: unknown) => (isSessionPhaseFactsQuery(query)
       ? sessionPhaseFactsAnswer(query, { [row.id]: row })
       : [{ projectMembership: null }]),
-    session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
+    session: { findFirst: async () => ({ ...row, requestedById: 'owner-1', assignedRunner: runner, workspace }), findMany: async () => [] },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -409,7 +411,7 @@ test('session detail serves its runner’s engines as the runner list does, a De
     },
   ]);
   // What those are read from stays on the server.
-  for (const column of ['accountNames', 'accountPauses', 'defaultRemoved']) {
+  for (const column of ['accountNames', 'accountPauses', 'defaultRemoved', 'ownerId', 'logins', 'noLoginFor']) {
     assert.equal(column in detail.assignedRunner!, false, column);
   }
   // The machine's key ran Antigravity on Default alone, which Orbit no longer uses.

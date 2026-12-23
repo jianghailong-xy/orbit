@@ -1,9 +1,11 @@
 import { Controller, Get, Headers, UseGuards } from '@nestjs/common';
 import { Prisma, Runner } from '@prisma/client';
 import type { RunnerEngineAccount, RunnerEngineHealth } from '@orbit/shared';
+import { askerInSession } from '../auth/work-people';
 import { engineSignIn, usedRunnerEngines } from '../common/runner-engines';
 import { runnerOs } from '../common/runner-platform';
 import { PrismaService } from '../prisma/prisma.service';
+import { loginsFor, type LoginWork, RUNNER_LOGINS, withoutAccounts } from '../providers/runner-logins';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
@@ -27,6 +29,7 @@ const ORCHESTRATION_RUNNER_SELECT = {
   accountNames: true,
   accountPauses: true,
   defaultRemoved: true,
+  ...RUNNER_LOGINS,
 } as const satisfies Prisma.RunnerSelect;
 
 /** How runner_list names an account: the label Orbit shows for it, never its email. */
@@ -78,6 +81,7 @@ export class RunnerRunnersController {
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
   ) {
     await this.orchestration.assert(runner, sessionId, orchestrationToken);
+    const work = { ownerId: runner.ownerId, requestedById: (await askerInSession(this.prisma, sessionId)) ?? null };
     const runners = await this.prisma.runner.findMany({
       where: { ownerId: runner.ownerId },
       // The web runner list's order (RunnersService.runnerViews).
@@ -90,7 +94,7 @@ export class RunnerRunnersController {
       },
     });
     const now = Date.now();
-    return runners.map((record) => this.toOrchestrationView(record, now));
+    return runners.map((record) => this.toOrchestrationView(record, work, now));
   }
 
   /**
@@ -99,11 +103,14 @@ export class RunnerRunnersController {
    * answers as the web runner list does. `os` and `engines` are what the runner's heartbeats reported,
    * and are left out when it has reported none; `engines` holds the installed ones only. An engine's `auth` is
    * whether any of its accounts is signed in (engineSignIn), not Default's alone; where its accounts disagree,
-   * each is listed by the label Orbit gives it, never its email.
+   * each is listed by the label Orbit gives it, never its email. On a team's runner it is whether what this session
+   * starts would be signed in there (providers/runner-logins.ts), with no account named: others read this session too.
    */
-  private toOrchestrationView(runner: OrchestrationRunnerRecord, now: number) {
+  private toOrchestrationView(record: OrchestrationRunnerRecord, work: LoginWork, now: number) {
+    const runner = loginsFor(record, work);
     const os = runnerOs(runner.capabilities);
-    const engines = usedRunnerEngines(runner);
+    const used = usedRunnerEngines(runner);
+    const engines = runner.noLoginFor ? withoutAccounts(used) : used;
     return {
       id: runner.id,
       name: runner.name,

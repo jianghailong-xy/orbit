@@ -7,8 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccountHealthService } from './account-health.service';
 import { accountRowLine } from './account-health-copy';
 import { accountSubjectNames } from './account-health-subject';
+import { isTheirLogin, RUNNER_LOGINS } from './runner-logins';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { assertAdmin } from '../auth/work-decisions';
 
 /** One blocked account as the owner surface reads it (docs/routing-account-health-design.md §8, item 2). */
 export interface AccountHealthBlockView {
@@ -41,6 +43,9 @@ export interface AccountHealthBlockView {
 /**
  * The owner's view of blocked accounts and the one thing they do about it (§8): read them, and press Check again.
  * Cool-downs and suspect accounts show nothing (§8, item 2), so they are not listed.
+ *
+ * In a team an engine's login is the business of the member who signed it in and of nobody else (docs/team-design.md §6.2),
+ * and a key or a pool is the team's, which every member reads and an admin sees to.
  */
 @UseGuards(JwtAuthGuard)
 @TeamRole('ADMIN')
@@ -50,28 +55,23 @@ export class AccountHealthController {
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async list(@CurrentUser() user: AuthUser): Promise<{ blocks: AccountHealthBlockView[] }> {
     const entries = (await this.health.live(user.ownerId)).filter((e) => e.state === 'BLOCKED');
-    const rows = entries.length
-      ? await this.prisma.accountHealth.findMany({
-        where: { id: { in: entries.map((e) => e.id) } },
-        select: { id: true, runnerId: true, engine: true, account: true, providerId: true, poolId: true },
-      })
-      : [];
-    const parts = new Map(rows.map((r) => [r.id, r]));
+    const parts = await this.parts(user.ownerId, user.actorId, entries.map((e) => e.id));
     const blocks: AccountHealthBlockView[] = [];
     for (const entry of entries) {
       const row = parts.get(entry.id);
+      if (!row) continue;
       const names = await accountSubjectNames(this.prisma, user.ownerId, entry.subjectKey);
       blocks.push({
         id: entry.id,
         subjectKey: entry.subjectKey,
-        runnerId: row?.runnerId ?? null,
-        engine: row?.engine ?? null,
-        account: row?.account ?? null,
-        providerId: row?.providerId ?? null,
-        poolId: row?.poolId ?? null,
+        runnerId: row.runnerId,
+        engine: row.engine,
+        account: row.account,
+        providerId: row.providerId,
+        poolId: row.poolId,
         scopeModel: entry.scopeModel,
         kind: entry.kind,
         said: entry.said,
@@ -91,11 +91,25 @@ export class AccountHealthController {
    * owner's or was already cleared (by a success, or an earlier press): the answer is the same either way.
    */
   @PatScope('workspaces:write', { workspaceConfinable: false })
+  @TeamRole('MEMBER')
   @Post(':id/check')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   async check(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ cleared: number }> {
-    const cleared = await this.health.checkAgain(user.ownerId, id);
+    const row = (await this.parts(user.ownerId, user.actorId, [id])).get(id);
+    if (row && !row.runner) await assertAdmin(this.prisma, user.ownerId, user.actorId, "Only an admin can check one of the team's keys again");
+    const cleared = row ? await this.health.checkAgain(user.ownerId, id) : 0;
     if (cleared === 0) throw new NotFoundException('That account is not blocked.');
     return { cleared };
+  }
+
+  /** The parts of these rows, of each this person may read: a login's only when it is theirs. */
+  private async parts(ownerId: string, personId: string, ids: string[]) {
+    const rows = ids.length === 0 ? [] : await this.prisma.accountHealth.findMany({
+      where: { id: { in: ids }, ownerId },
+      select: { id: true, runnerId: true, engine: true, account: true, providerId: true, poolId: true, runner: { select: RUNNER_LOGINS } },
+    });
+    return new Map(rows
+      .filter(({ runner, engine, account }) => !runner || isTheirLogin(runner, personId, engine ?? '', account ?? ''))
+      .map((row) => [row.id, row]));
   }
 }

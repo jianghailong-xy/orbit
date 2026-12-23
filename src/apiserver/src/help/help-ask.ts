@@ -355,18 +355,19 @@ export class HelpAsk {
         .index(admin)
         .articles.map((meta) => this.library.article(meta.slug, admin))
         .filter((a): a is NonNullable<typeof a> => a !== null);
+      const ask = { ownerId: viewerFrom(account).ownerId, requestedById: ownerId };
       const [machines, sessions, tasks, quota, checks] = await Promise.all([
-        readMachines(this.prisma, viewerFrom(account).ownerId),
+        readMachines(this.prisma, ask),
         readSessions(this.prisma, account),
         readTasks(this.prisma, account),
-        readQuota(this.prisma, viewerFrom(account).ownerId),
+        readQuota(this.prisma, ask),
         this.probes?.sent(id) ?? [],
       ]);
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
       const cards = !asked?.noCards;
       // The settings are the person's own account's: asked in a team, there is none a card could change.
-      const settings = viewerFrom(account).ownerId === ownerId
+      const settings = ask.ownerId === ownerId
         ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
         : [];
       const answered = await askDeepSeek({
