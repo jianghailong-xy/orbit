@@ -74,7 +74,7 @@ final class SessionSettingsColumnShotsTests: XCTestCase {
              "The engine waits on the worktree checkout: 38 s of the 41 s before the first token. I traced it to a full "
                 + "fetch of every branch; fetching only the session's branch brings it to 4 s."),
             ("Good. Make that change and run the runner tests.",
-             "Done: the runner fetches the one branch, and the 212 runner tests pass. Three PostgreSQL shards are still "
+             "Done: the runner fetches the one branch, and the 212 runner tests pass. Four PostgreSQL shards are still "
                 + "running in CI; the Windows job will fail again because that run started before the fix."),
         ]
         var events: [String] = []
