@@ -1,5 +1,6 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
+import { appendQuotedMessage } from '../feishu/feishu-quoted-message';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -1134,6 +1135,7 @@ interface HandedTurn {
   driveContext: unknown;
   /** A Scheduled page chat's workspace filter and selected schedule, as ids (migration 2248): what `appendSchedulePageChatNote` reads. */
   scheduleContext: unknown;
+  quotedMessage: string | null;
 }
 // How many times one message may be handed to an engine with nothing under it answering before the
 // control plane stops putting it back on the queue at once. A message that deserves another delivery
@@ -6617,7 +6619,7 @@ export class RunnerApiController {
                    "wiki_context" AS "wikiContext",
                    "sender_client" AS "senderClient",
                    "drive_context" AS "driveContext",
-                   "schedule_context" AS "scheduleContext"
+                   "schedule_context" AS "scheduleContext", "quoted_message" AS "quotedMessage"
             FROM "conversation_turn" turn
             WHERE turn.id = ${owned[0].inboxRequestTurnId}::uuid
               AND turn."session_id" = ${sessionId}::uuid
@@ -6887,7 +6889,7 @@ export class RunnerApiController {
                   "wiki_context" AS "wikiContext",
                   "sender_client" AS "senderClient",
                   "drive_context" AS "driveContext",
-                   "schedule_context" AS "scheduleContext"
+                   "schedule_context" AS "scheduleContext", "quoted_message" AS "quotedMessage"
       `;
       if (rows.length === 0) return null;
       const t = rows[0];
@@ -7087,6 +7089,8 @@ export class RunnerApiController {
               content,
             );
           }
+          // A Feishu reply names the message it was made to (feishu/feishu-quoted-message.ts), after the person's words.
+          content = appendQuotedMessage(content, t.quotedMessage);
           // Another Orbit session's message says so, in a block after its words (session-message.ts,
           // contract §2.2): without it the recipient reads another agent as the account owner. After
           // the words and never before them, so the echo still opens with what the sender wrote and
@@ -10534,7 +10538,7 @@ export class RunnerApiController {
             where: { sessionId, id: { in: userTurnIds } },
             select: {
               id: true, content: true, clientTurnId: true, senderSessionId: true,
-              externalSenderSource: true, externalSenderName: true,
+              externalSenderSource: true, externalSenderName: true, quotedMessage: true,
               displayPrompt: true, translationState: true, translationLang: true,
               senderClient: true, senderClientDetail: true,
             },
@@ -10581,7 +10585,7 @@ export class RunnerApiController {
         e.payload = withConfirmationReviewRequest(e.payload, cards?.confirmationReviewRequest ?? null);
         e.payload = withConfirmationReturn(e.payload, cards?.confirmationReturn ?? null);
         e.payload = withConfirmationAnswers(e.payload, cards?.confirmationAnswers ?? null);
-        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun'] as const) {
+        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun', 'repliedTo'] as const) {
           e.payload = withTurnCard(e.payload, field, cards?.[field] ?? null);
         }
         e.payload = withSessionMessage(e.payload, cards?.sessionMessage ?? null);
