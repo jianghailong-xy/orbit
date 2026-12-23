@@ -182,6 +182,25 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
         assertContains(web, "`\(line)`", "what a receipt says")
     }
 
+    /// Where the answer went, which the window that pressed adds to its receipt.
+    func testTheReplyClauseMatchesTheWebCard() throws {
+        let web = try flatWebCard()
+        assertDeclares(web, "REPLY_SENT_TO_SESSION", CriteriaDecisions.replySentToSession, "a reply to the session")
+        assertDeclares(web, "REPLY_WRITTEN_ON_TASK", CriteriaDecisions.replyWrittenOnTask, "a reply on the task")
+        for (code, words) in CriteriaDecisions.replyNotSent {
+            assertContains(web, "\(code): '\(words)'", "why the reply was not sent")
+        }
+        let at = "2026-09-11T15:40:00.000Z"
+        let clock = CriteriaDecisions.receiptClock(at)
+        let told = try JSONDecoder().decode(CriteriaDecisionReply.self, from: Data(
+            #"{"channel":"SESSION","sessionId":"s","sessionTitle":"Fix login","turnId":"t","sentAt":"\#(at)"}"#.utf8))
+        XCTAssertEqual(CriteriaDecisions.replyClause(told)?.lead, CriteriaDecisions.replySentToSession)
+        XCTAssertEqual(CriteriaDecisions.replyClause(told)?.rest, " (Fix login) at \(clock)")
+        XCTAssertEqual(CriteriaDecisions.replyClause(.init(channel: "NOT_SENT", reason: "SESSION_GONE"))?.rest,
+                       CriteriaDecisions.replyNotSent["SESSION_GONE"])
+        XCTAssertNil(CriteriaDecisions.replyClause(.init(channel: "ELSEWHERE")))
+    }
+
     // MARK: the words the diff is said in
 
     /// The vocabulary for what a proposal does to a criterion.

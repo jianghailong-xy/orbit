@@ -82,6 +82,22 @@ extension View {
     ///
     /// `emphasized` draws the edge solid and heavier, for the one card that must not be scrolled
     /// past: a coordinator question still waiting on the owner (the owner's pick, 2026-11-13).
+    ///
+    /// `mac` is the head and frame the Mac draws instead, as web does (`MacAskCard`): the card's own
+    /// `ApprovalHeader` and `SaidInMacHead` lines step aside for that head.
+    @ViewBuilder func approvalChrome(_ tone: Color, dimmed: Bool = false, dashed: Bool = false,
+                                     emphasized: Bool = false, mac face: MacCardFace?) -> some View {
+        #if os(macOS)
+        if let face {
+            MacAskCard(title: "", face: face, dimmed: dimmed) { self } actions: { EmptyView() }
+        } else {
+            approvalChrome(tone, dimmed: dimmed, dashed: dashed, emphasized: emphasized)
+        }
+        #else
+        approvalChrome(tone, dimmed: dimmed, dashed: dashed, emphasized: emphasized)
+        #endif
+    }
+
     func approvalChrome(_ tone: Color, dimmed: Bool = false, dashed: Bool = false,
                         emphasized: Bool = false) -> some View {
         padding(ApprovalMetrics.padding)
@@ -93,6 +109,22 @@ extension View {
                                   style: StrokeStyle(lineWidth: emphasized ? 1.5 : 1, dash: dashed ? [4, 3] : []))
             }
             .opacity(dimmed ? 0.72 : 1)
+    }
+
+    /// The neutral frame of a record at rest: web's raised surface on the Mac, a grey wash on the phone.
+    @ViewBuilder func recordChrome(dashed: Bool = false) -> some View {
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
+        padding(ApprovalMetrics.padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OrbitTokens.Palette.bgRaised, in: shape)
+            .overlay {
+                shape.strokeBorder(OrbitTokens.Palette.border,
+                                   style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
+            }
+        #else
+        approvalChrome(.gray, dashed: dashed)
+        #endif
     }
 }
 
@@ -2536,6 +2568,15 @@ private struct OwnerDecisionReceiptView: View {
     /// Reopen task's question, asked once before the write (the task panel's own).
     @State private var confirmingReopen = false
 
+    /// The Mac's receipt keeps its full ink, as web's does.
+    private var phoneDims: Bool {
+        #if os(macOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     var body: some View {
         if let decided = console.ownerReceipt(taskID, decisionID),
            let view = console.ownerConfirmation {
@@ -2545,10 +2586,12 @@ private struct OwnerDecisionReceiptView: View {
                                title: confirmed ? OwnerConfirmations.confirmedHeading
                                                 : OwnerConfirmations.sentBackHeading,
                                tone: .blue)
-                Text(CriteriaDecisions.provenanceLabel)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(OwnerConfirmations.authorshipTitle)
+                SaidInMacHead {
+                    Text(CriteriaDecisions.provenanceLabel)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(OwnerConfirmations.authorshipTitle)
+                }
                 Text(view.title)
                     .font(.orbitProse.bold())
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2585,7 +2628,10 @@ private struct OwnerDecisionReceiptView: View {
             }
             // Dimmed for the reason the criteria card's receipt is: the question is over, and the
                 // record should not read as something still waiting to be pressed.
-            .approvalChrome(.blue, dimmed: true)
+            .approvalChrome(.blue, dimmed: phoneDims,
+                            mac: MacCardFace(title: confirmed ? OwnerConfirmations.confirmedHeading
+                                                              : OwnerConfirmations.sentBackHeading,
+                                             chip: .orbit, hasActions: false))
             // The task panel's own question and write (`TaskReopen`), so this is a second place to
             // press the one door rather than a door of its own.
             .orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {
@@ -2980,7 +3026,7 @@ struct DeliveredDecisionCardView: View {
             case .criteriaDecision(let intentID):
                 CriteriaDecisionCard(console: console, intentID: intentID)
             case .criteriaDecisionReceipt(let settled):
-                CriteriaDecisionReceiptCard(settled: settled)
+                CriteriaDecisionReceiptCard(settled: settled, reply: console.criteriaReplies[settled.intentId])
             case .acceptanceConfirmation:
                 AcceptanceConfirmationCard(console: console)
             case .startProject(let itemID):
@@ -3001,7 +3047,7 @@ struct DeliveredDecisionCardView: View {
             case .ownerDecisionReceipt(let taskID, let decisionID):
                 OwnerDecisionReceiptView(console: console, taskID: taskID, decisionID: decisionID)
             case .evidenceDecisionReceipt(let decided):
-                EvidenceDecisionReceiptCard(decided: decided)
+                EvidenceDecisionReceiptCard(api: console.api, decided: decided)
             case .coordinatorQuestion(let itemID):
                 CoordinatorQuestionCardView(console: console, itemID: itemID)
             case .coordinatorQuestionRecord(let record):
@@ -3425,6 +3471,8 @@ private struct CriteriaDecisionCard: View {
 /// was about: web's "What this approved · …" (`CriteriaDecisions.settledFold`).
 private struct CriteriaDecisionReceiptCard: View {
     let settled: SettledCriteriaDecision
+    /// Where the answer went, which only the window that pressed the button learns.
+    var reply: CriteriaDecisionReply? = nil
     @State private var foldOpen = false
     @State private var unchangedOpen = false
 
@@ -3440,9 +3488,7 @@ private struct CriteriaDecisionReceiptCard: View {
             ApprovalHeader(symbol: "checkmark.circle.fill",
                            title: CriteriaDecisions.recordedHeading,
                            tone: Self.color(CriteriaDecisions.receiptTone))
-            Text(CriteriaDecisions.receiptLine(settled))
-                .font(.orbitProse.weight(.semibold))
-                .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
+            verdict
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let fold = CriteriaDecisions.settledFold(settled) {
                 foldView(fold)
@@ -3450,11 +3496,27 @@ private struct CriteriaDecisionReceiptCard: View {
             // Who is speaking, on the line that is standing in for the card's meta row: the browser
             // puts the same mark on its receipt, and a record of a decision the owner made is no
             // more the agent's writing than the question was.
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitMonoFine).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SaidInMacHead {
+                Text(CriteriaDecisions.provenanceLabel)
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .approvalChrome(Self.color(CriteriaDecisions.receiptTone))
+        .approvalChrome(Self.color(CriteriaDecisions.receiptTone),
+                        mac: MacCardFace(title: CriteriaDecisions.recordedHeading, tone: .warning,
+                                         chip: .orbit, hasActions: false))
+    }
+
+    private var verdict: Text {
+        let line = Text(CriteriaDecisions.receiptLine(settled))
+            .font(.orbitProse.weight(.semibold))
+            .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
+        #if os(macOS)
+        guard let reply, let told = CriteriaDecisions.replyClause(reply) else { return line }
+        return line + Text(" · ") + Text(told.lead).bold() + Text(told.rest)
+        #else
+        return line
+        #endif
     }
 
     /// Closed by default, like the Project started card's "What the coordinator was told": the
@@ -3535,6 +3597,7 @@ private struct CriteriaDecisionReceiptCard: View {
 /// window that pressed, so it is here after the console is opened again; the words are the
 /// browser's, held by `EvidenceDecisionCopyParityTests`.
 private struct EvidenceDecisionReceiptCard: View {
+    let api: APIClient
     let decided: RecordedEvidenceDecision
     @Environment(\.openEvidenceFiles) private var openFiles
     /// Whether the note is showing. Folded: a record is three lines, and its note can be thirty
@@ -3542,6 +3605,14 @@ private struct EvidenceDecisionReceiptCard: View {
     @State private var noteOpen = false
 
     var body: some View {
+        #if os(macOS)
+        MacEvidenceReceipt(api: api, decided: decided)
+        #else
+        phone
+        #endif
+    }
+
+    private var phone: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
@@ -3789,11 +3860,14 @@ private struct AcceptanceConfirmationReceiptCard: View {
                 .font(.orbitMonoFine).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             AcceptanceReceiptFold(confirmed: confirmed)
-            Text(CriteriaDecisions.provenanceLabel)
-                .font(.orbitMonoFine).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SaidInMacHead {
+                Text(CriteriaDecisions.provenanceLabel)
+                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .approvalChrome(.blue)
+        .approvalChrome(.blue, mac: MacCardFace(title: AcceptanceConfirmations.receiptHeading,
+                                                chip: .orbit, hasActions: false))
     }
 }
 
@@ -3813,6 +3887,14 @@ struct AcceptanceReceiptFold: View {
     private var criteria: [ConfirmedCriterionReading] { confirmed.criteria }
     /// The keys this confirmation added, for the `new` tag after a criterion's words.
     private var added: Set<String> { Set((confirmed.changes?.added ?? []).map(\.key)) }
+    /// The disclosure mark web's `<summary>` leads with.
+    private var caret: String {
+        #if os(macOS)
+        open ? "▾ " : "▸ "
+        #else
+        ""
+        #endif
+    }
 
     var body: some View {
         if !criteria.isEmpty {
@@ -3822,9 +3904,9 @@ struct AcceptanceReceiptFold: View {
                 PlatformHaptics.tap()
                 open.toggle()
             } label: {
-                Text(open ? AcceptanceConfirmations.receiptCloseLabel
-                          : AcceptanceConfirmations.receiptOpenLabel(
-                                count: confirmed.criteriaMaterial.count))
+                Text(caret + (open ? AcceptanceConfirmations.receiptCloseLabel
+                                   : AcceptanceConfirmations.receiptOpenLabel(
+                                        count: confirmed.criteriaMaterial.count)))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.blue)
             }
@@ -5765,7 +5847,7 @@ struct CoordinatorQuestionRecordView: View {
                 .buttonStyle(.plain)
             }
         }
-        .approvalChrome(.gray, dashed: queued)
+        .recordChrome(dashed: queued)
         .contentShape(Rectangle())
     }
 
@@ -5849,9 +5931,14 @@ struct CoordinatorQuestionRecordView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
+                #if os(macOS)
+                MacCardChip(chip: .init(text: CoordinatorQuestions.provenance.uppercased(), brand: true,
+                                        help: CoordinatorQuestions.provenanceTitle))
+                #else
                 Text(CoordinatorQuestions.provenance)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .help(CoordinatorQuestions.provenanceTitle)
+                #endif
                 Spacer(minLength: 8)
                 if let asked = CoordinatorQuestions.askedAtLine(record) {
                     Text(asked).font(.orbitLabel).foregroundStyle(.secondary)

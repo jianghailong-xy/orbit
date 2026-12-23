@@ -6,8 +6,9 @@ import OrbitKit
 /// the preview, which web's desktop keeps for the same ones (start, done, merge into main). The
 /// phone reads nothing of this.
 struct MacCardFace {
-    /// `.approval-card`, `.coordinator-question`, `.criteria-decision` and `.is-tool-call`.
-    enum Tone { case brand, question, warning, toolCall }
+    /// `.approval-card`, `.coordinator-question`, `.criteria-decision` and `.is-tool-call`; `record`
+    /// is the neutral frame of something that has ended.
+    enum Tone { case brand, question, warning, toolCall, record }
     /// Who composed the card (web's `.criteria-provenance`).
     struct Chip {
         let text: String
@@ -19,6 +20,12 @@ struct MacCardFace {
         static let orbitBrand = Chip(text: CriteriaDecisions.provenanceLabel.uppercased(), brand: true,
                                      help: OwnerConfirmations.authorshipTitle)
     }
+    /// Where the matter stands, straight after the title (web's `.exception-tag`).
+    struct Tag {
+        enum Tint { case brand, success, quiet }
+        let text: String
+        let tint: Tint
+    }
 
     /// Web's heading, where it is longer than the phone's.
     var title: String? = nil
@@ -27,6 +34,9 @@ struct MacCardFace {
     var chip: Chip? = nil
     /// Quiet words before the chip ("submitted 7:59 PM").
     var note: String? = nil
+    var tag: Tag? = nil
+    /// The line under the body, on a rule of its own (web's `.exception-owner`).
+    var footer: String? = nil
     /// The tool's name, or how many wait.
     var badge: String? = nil
     /// The answers one per line at the card's width, with no rule over them (`.decision-ask-actions`).
@@ -154,6 +164,15 @@ struct MacAskCard<Content: View, Actions: View>: View {
                     .padding(.top, face.stackedActions ? 0 : 10).padding(.bottom, 10)
                     .background { Rectangle().fill(footFill) }
             }
+            if let footer = face.footer {
+                rule
+                Text(footer)
+                    .font(.orbitLabel).foregroundStyle(Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, inset).padding(.vertical, 8)
+                    .background { Rectangle().fill(Palette.bgRaised) }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(fill, in: shape)
@@ -174,12 +193,16 @@ struct MacAskCard<Content: View, Actions: View>: View {
             Text(title)
                 .font(.orbitProse.weight(.semibold)).foregroundStyle(Palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: face.tag == nil ? .infinity : nil, alignment: .leading)
+            if let tag = face.tag {
+                stateTag(tag)
+                Spacer(minLength: 0)
+            }
             if let note = face.note {
                 Text(note).font(.orbitLabel).foregroundStyle(Palette.text3).lineLimit(1).fixedSize()
             }
             if let badge = face.badge { self.badge(badge) }
-            if let chip = face.chip { provenance(chip) }
+            if let chip = face.chip { MacCardChip(chip: chip) }
         }
         .padding(.horizontal, inset).padding(.top, askingSubagent == nil ? 10 : 4).padding(.bottom, 10)
         .background { Rectangle().fill(headFill) }
@@ -197,16 +220,18 @@ struct MacAskCard<Content: View, Actions: View>: View {
             .overlay { Capsule(style: .circular).strokeBorder(warning ? Palette.warningBorder : Palette.brandBorder) }
     }
 
-    private func provenance(_ chip: MacCardFace.Chip) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 4)
-        return Text(chip.text)
-            .font(.orbitCaps).kerning(0.4)
-            .foregroundStyle(chip.brand ? Palette.brand : Palette.warning)
+    private func stateTag(_ tag: MacCardFace.Tag) -> some View {
+        let tint: Color
+        switch tag.tint {
+        case .brand: tint = Palette.brand
+        case .success: tint = Palette.successSolid
+        case .quiet: tint = Palette.text3
+        }
+        return Text(tag.text)
+            .font(.orbitCaps.weight(.semibold)).foregroundStyle(tint)
             .fixedSize()
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Palette.bgRaised, in: shape)
-            .overlay { shape.strokeBorder(chip.brand ? Palette.brand : Palette.warningBorder) }
-            .help(chip.help ?? "")
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .background(tint.opacity(0.14), in: Capsule(style: .circular))
     }
 
     private var rule: some View {
@@ -221,7 +246,7 @@ struct MacAskCard<Content: View, Actions: View>: View {
         switch face.tone {
         case .brand, .question: return Palette.brandBorder
         case .warning: return Palette.warningBorder
-        case .toolCall: return Palette.borderSubtle
+        case .toolCall, .record: return Palette.borderSubtle
         }
     }
     private var edge: Color {
@@ -229,24 +254,52 @@ struct MacAskCard<Content: View, Actions: View>: View {
         case .brand, .question: return Palette.brand
         case .warning: return Palette.warningBorder
         case .toolCall: return Palette.brandBorder
+        case .record: return Palette.border
         }
     }
     private var fill: Color {
         switch face.tone {
         case .brand, .question: return Palette.brandTint
         case .warning: return Palette.warningBg
-        case .toolCall: return Palette.bgRaised
+        case .toolCall, .record: return Palette.bgRaised
         }
     }
     private var headFill: Color {
-        face.tone == .toolCall ? Palette.brandTint.opacity(0.55) : .clear
+        switch face.tone {
+        case .toolCall: return Palette.brandTint.opacity(0.55)
+        case .record: return Palette.bgSubtle
+        case .brand, .question, .warning: return .clear
+        }
     }
     private var footFill: Color {
         switch face.tone {
         case .brand, .question: return .clear
-        case .warning: return Palette.bgRaised
+        case .warning, .record: return Palette.bgRaised
         case .toolCall: return Palette.bgSubtle
         }
+    }
+}
+
+/// Who composed what it stands beside, boxed (web's `.criteria-provenance`).
+struct MacCardChip: View {
+    let chip: MacCardFace.Chip
+    /// On a record, which no longer asks (web's `.is-quiet`).
+    var quiet = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4)
+        Text(chip.text)
+            .font(.orbitCaps).kerning(0.4)
+            .foregroundStyle(quiet ? OrbitTokens.Palette.text3
+                                   : chip.brand ? OrbitTokens.Palette.brand : OrbitTokens.Palette.warning)
+            .fixedSize()
+            .padding(.horizontal, quiet ? 6 : 7).padding(.vertical, quiet ? 1 : 2)
+            .background(quiet ? OrbitTokens.Palette.bgSubtle : OrbitTokens.Palette.bgRaised, in: shape)
+            .overlay {
+                shape.strokeBorder(quiet ? OrbitTokens.Palette.border
+                                         : chip.brand ? OrbitTokens.Palette.brand : OrbitTokens.Palette.warningBorder)
+            }
+            .help(chip.help ?? "")
     }
 }
 

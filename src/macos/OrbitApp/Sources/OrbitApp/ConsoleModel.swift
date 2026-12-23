@@ -6522,6 +6522,8 @@ final class ConsoleModel {
     /// publishing a question once it is answered, and keeps at most its verdict, so this is the
     /// one copy of what was asked — kept as long as this console is.
     private(set) var answeredDecisions: [String: AnsweredDecision] = [:]
+    /// Where each criteria answer pressed here was sent, by proposal: the door says it once.
+    private(set) var criteriaReplies: [String: CriteriaDecisionReply] = [:]
     /// The coordinator's questions answered HERE, by item id. A question's record reads the same
     /// whoever answered it, and the review sheet has to tell them apart: its own press leaves it a
     /// moment later, and an answer from another end does not.
@@ -7782,6 +7784,7 @@ final class ConsoleModel {
                 CriteriaDecisions.request(row: row, decision: decision))
             answeredDecisions[DeliveredDecisionCard(kind: .criteriaDecision(intentID: row.intentId)).id] =
                 .criteria(row, decision, resultingSeal: result.applied ? result.resultingSeal : nil, at: Date())
+            criteriaReplies[row.intentId] = result.reply
             close(.criteriaDecision(intentID: row.intentId))
             // The card that was answered HERE gives way to its receipt, which the re-read below
             // draws where the decision happened (`adoptReceipts`). Nothing is written locally: left
