@@ -487,6 +487,7 @@ import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
+  credentialHoldMessage,
   isBuiltinProvider,
   openCodeKeyRows,
   resolveProviderExec,
@@ -5214,11 +5215,12 @@ export class RunnerApiController {
       try {
         exec = resolveExec(s.model);
       } catch (error) {
-        // A credential its engine cannot run — a key whose protocol was changed under it — is left
-        // out with the reason the claim holds it with (QueueService.pausedPendingSessions).
+        // A credential it cannot run on — a key whose protocol was changed under it, or whose model list was
+        // emptied — is left out with the reason the claim holds it with (QueueService.pausedPendingSessions).
         const refusal = (error as { getResponse?: () => { code?: string; message?: string } }).getResponse?.();
-        if (refusal?.code !== 'PROVIDER_ENGINE_INCOMPATIBLE' || !refusal.message) throw error;
-        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, refusal.message,
+        const held = credentialHoldMessage(refusal);
+        if (!held) throw error;
+        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, held,
           turnStateOf(s) === 'QUEUED' ? [{ id: s.id, error: s.error }] : []);
         continue;
       }
