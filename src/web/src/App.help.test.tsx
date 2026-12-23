@@ -109,7 +109,6 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: Array<{ url: string; auth: string | null }> = [];
 let sentTo: string[] = [];
-let currentHostname = 'localhost';
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
 
@@ -118,7 +117,7 @@ beforeEach(() => {
   localStorage.clear();
   requests = [];
   sentTo = [];
-  currentHostname = 'localhost';
+  document.documentElement.removeAttribute('data-homepage');
   votes = [];
   account = NEW_ACCOUNT;
   sessionAlive = true;
@@ -186,7 +185,6 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
-        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -486,8 +484,8 @@ describe('the /help home', () => {
     expect(jsonLd.url).toBe('https://orbitd.io/help');
   });
 
-  it('shows Pricing link in the help header on orbitd.io and renders without a footer', async () => {
-    currentHostname = 'orbitd.io';
+  it('shows Pricing link in the help header with the homepage on and renders without a footer', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/help');
 
     expect(

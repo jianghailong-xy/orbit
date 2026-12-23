@@ -32,6 +32,7 @@ func fetchKimiModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 	defer cancel()
 
 	cmd := engineCommandContext(cctx, providerKimi, "provider", "list", "--json")
+	configureSessionProcessTree(cmd)
 	// Read on the account kimiCatalogHome picks; this process's own environment is Default's.
 	if home := kimiCatalogHome(); home != "" {
 		cmd.Env = envWithValue(os.Environ(), "KIMI_CODE_HOME", home)

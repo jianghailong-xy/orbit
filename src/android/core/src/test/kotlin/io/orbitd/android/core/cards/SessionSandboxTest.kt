@@ -62,18 +62,15 @@ class SessionSandboxTest {
         assertNull(terminal.runsForSessionId)
     }
 
-    @Test fun everyCapturedImageShortensToItsLastNameAndTagWithTwelveDigitsOfDigest() {
+    @Test fun everyCapturedImageShortensToItsLastNameAndTag() {
         assertEquals("Run the apiserver pg specs for the canary fix", running.purposeLine)
-        assertEquals("orbit-sandbox @eeeeeeeeeeee", running.imageLine)
+        assertEquals("orbit-sandbox", running.image)
         assertNull(stopped.purposeLine)
-        assertEquals("postgres:17 @e711be2c7ff6", stopped.imageLine)
+        assertEquals("postgres:17", stopped.image)
         assertEquals("Try the release build on Ubuntu 24.04", terminal.purposeLine)
-        assertEquals("ubuntu:24.04 @bbbbbbbbbbbb", terminal.imageLine)
+        assertEquals("ubuntu:24.04", terminal.image)
         assertEquals("Build the web client", others.purposeLine)
-        assertEquals("web-builder:2 @dddddddddddd", others.imageLine)
-        // Before the registry has answered there is no digest; a reference pinned by digest says its own.
-        assertEquals("postgres:17", stopped.copy(imageDigest = null).imageLine)
-        assertEquals("orbit-sandbox @eeeeeeeeeeee", running.copy(imageDigest = null).imageLine)
+        assertEquals("web-builder:2", others.image)
         // A registry with a port and no path is not taken for a tag.
         assertEquals("orbit-sandbox",
             running.copy(imageRef = "10.66.0.1:5000/orbit-sandbox@${running.imageDigest}").image)
@@ -196,7 +193,7 @@ class SessionSandboxTest {
     @Test fun deletedOnlyIsNamedWithNoCountAndNoMark() {
         val row = folded(afterDelete.filter { it.deleted })!!
         val name = row.name as BackgroundRow.Name.One
-        assertEquals("postgres:17", name.item.name)
+        assertEquals("Linux · postgres:17", name.item.name)
         assertEquals(BackgroundRow.Mark.KILLED, name.item.mark)
         assertNull(row.countLine)
     }
@@ -219,7 +216,7 @@ class SessionSandboxTest {
         val rows = windowsRows("runningAndQueued")
         assertEquals(listOf("QUEUED", "RUNNING", "PURGED", "PURGED"), rows.map { it.state })
         for (row in rows) {
-            assertEquals("Windows · win11-dev", row.machineLine)
+            assertEquals("Windows · win11-dev", row.machineLabel)
             assertNull("a Windows machine keeps no disk", row.diskLine)
             assertTrue(row.isEphemeral)
         }
@@ -240,7 +237,7 @@ class SessionSandboxTest {
         // An Android device's reset reads the same (web W7); a Linux one stopping is stopping.
         assertEquals("Resetting", running.copy(state = "STOPPING", kind = "ANDROID", profile = "api36-phone").stateLine(windowsNow))
         assertEquals("Stopping", running.copy(state = "STOPPING", kind = "LINUX").stateLine(windowsNow))
-        assertEquals("Android · api36-phone", running.copy(kind = "ANDROID", profile = "api36-phone").machineLine)
+        assertEquals("Android · api36-phone", running.copy(kind = "ANDROID", profile = "api36-phone").machineLabel)
         assertEquals("Stopped · Files deleted", byYou.copy(stopReason = null, purgedAt = null).stateLine(windowsNow))
     }
 
@@ -254,12 +251,11 @@ class SessionSandboxTest {
         val running = byDisk(kindless("list"), 10)
         for (row in accountList + afterDelete) {
             assertNull(row.kind)
-            assertNull(row.machineLabel)
             assertFalse(row.isEphemeral)
-            assertEquals(row.imageLine, row.machineLine)
+            assertEquals("Linux · ${row.image}", row.machineLabel)
             assertNull("Linux keeps the tray's own stop body", row.stopMessage)
         }
-        assertEquals("postgres:17 @e711be2c7ff6", stopped.machineLine)
+        assertEquals("Linux · postgres:17", stopped.machineLabel)
         assertNotNull(running.diskLine)
         assertTrue(afterDelete.first { it.deleted }.stateLine(capturedNow).startsWith("Deleted"))
     }

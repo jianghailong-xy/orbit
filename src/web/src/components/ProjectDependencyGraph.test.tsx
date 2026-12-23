@@ -21,6 +21,7 @@ import {
   expandRunMarks,
   foldSettledMarks,
   layoutProjectDependencyGraph,
+  linkedProjectGraph,
   markStatus,
   projectGraphOverview,
   PROJECT_GRAPH_FOLD_HEIGHT,
@@ -56,6 +57,57 @@ const chain = (length: number, done: number): ProjectDependencyGraphResponse => 
 
 const overviewOf = (graph: ProjectDependencyGraphResponse, direction: 'LR' | 'TB' = 'LR') =>
   projectGraphOverview(layoutProjectDependencyGraph(graph, direction));
+
+describe('linkedProjectGraph', () => {
+  const task = (id: string, parentTaskId: string | null = null) => ({
+    kind: 'TASK' as const,
+    id,
+    taskId: id,
+    title: id,
+    status: 'OPEN',
+    parentTaskId,
+  });
+  const graphOf = (
+    marks: ProjectDependencyGraphResponse['marks'],
+    pairs: Array<[string, string]>,
+    taskCount = marks.length,
+  ): ProjectDependencyGraphResponse => ({
+    ...chain(0, 0),
+    marks,
+    edges: pairs.map(([sourceMarkId, targetMarkId]) => ({ sourceMarkId, targetMarkId })),
+    taskCount,
+  });
+  const ids = (graph: ProjectDependencyGraphResponse) => graph.marks.map((mark) => mark.id);
+
+  it('leaves out a task no dependency ties to anything, and does not count it', () => {
+    const linked = linkedProjectGraph(graphOf([task('a'), task('b'), task('loose')], [['a', 'b']]));
+    expect(ids(linked)).toEqual(['a', 'b']);
+    expect(linked.taskCount).toBe(2);
+    expect(linkedProjectGraph(graphOf([task('a'), task('b')], [])).marks).toEqual([]);
+  });
+
+  it('keeps or drops a parent and its subtasks together', () => {
+    const marks = [task('p'), task('p1', 'p'), task('p2', 'p'), task('q'), task('q1', 'q'), task('z')];
+    expect(ids(linkedProjectGraph(graphOf(marks, [['p1', 'z']])))).toEqual(['p', 'p1', 'p2', 'z']);
+  });
+
+  it('keeps a fold that holds dependencies of its own', () => {
+    const fold = { title: 'fold', statusCounts: {}, parentTaskId: null };
+    const linked = linkedProjectGraph(
+      graphOf(
+        [
+          { ...fold, kind: 'RUN', id: 'run:1', taskCount: 3, members: [], expandable: false },
+          { ...fold, kind: 'MOTIF', id: 'motif:1', taskCount: 6, instanceCount: 6, samples: [] },
+          { ...fold, kind: 'MOTIF', id: 'motif:2', taskCount: 6, instanceCount: 3, samples: [] },
+        ],
+        [],
+        15,
+      ),
+    );
+    expect(ids(linked)).toEqual(['run:1', 'motif:2']);
+    expect(linked.taskCount).toBe(9);
+  });
+});
 
 /** The project page's own strip, at a typical content width. */
 const STRIP = { width: 1100, height: 420 };

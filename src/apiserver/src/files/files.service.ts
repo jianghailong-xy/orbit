@@ -538,6 +538,8 @@ export class FilesService implements OnApplicationBootstrap {
   async createAttachment(
     upload: FileUpload,
     scope: {
+      /** The row's id, for a caller that derives it so that keeping the same file twice names one row. */
+      id?: string;
       ownerId: string;
       sessionId?: string | null;
       taskId?: string | null;
@@ -554,6 +556,7 @@ export class FilesService implements OnApplicationBootstrap {
     const createdAt = new Date();
     const row = await this.prisma.attachment.create({
       data: {
+        id: scope.id,
         ownerId: scope.ownerId,
         sessionId: scope.sessionId ?? null,
         taskId: scope.taskId ?? null,

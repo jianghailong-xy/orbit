@@ -109,7 +109,7 @@ const OWNER_FACING: readonly string[] = [
   'feishu/feishu-app.service.ts#saveAccess READ',
   'tasks/tasks.service.ts#assertPlanPreflight READ',
   'tasks/tasks.service.ts#assertPlanAuthorityUnchanged READ',
-  'sessions/sessions.service.ts#move RAW',
+  'sessions/sessions.service.ts#lockMoveRows RAW',
   // The coordinator doors (S5) and the raw reads the plan names.
   'projects/projects.service.ts#lockLiveAgent RAW',
   'projects/projects.service.ts#rebindCoordinator RAW',

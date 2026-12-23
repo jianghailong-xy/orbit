@@ -653,7 +653,7 @@ Where the code differs from §3.1–§3.6, or settles something they leave open.
 
 ### 3.9 Phase 1b as Built
 
-Where the code differs from §1.2 and §3.2–§3.4, or settles something they leave open. Migration `2376_landing_candidate_fast_carry`. The rules are read in `src/runner-go/landing_scopes.go`, the candidate is carried in `landing_fast_carry.go`, and the platform records it in `LandingCandidateService.attestFastCarry`.
+Where the code differs from §1.2 and §3.2–§3.4, or settles something they leave open. Migration `2380_landing_candidate_fast_carry`. The rules are read in `src/runner-go/landing_scopes.go`, the candidate is carried in `landing_fast_carry.go`, and the platform records it in `LandingCandidateService.attestFastCarry`.
 
 - **What counts as an overlap (§1.2, steps 4 and 5).** A carry is refused when any scope depends on both changes, not only when the candidate's own scopes depend on the target's. The checks that passed may read a third tree: a server spec that compares a runner file with a web file can fail on the two together while neither change breaks it alone. A path may be in several scopes, and all of them count.
 - **This repository's file (§1.2).**
@@ -677,7 +677,7 @@ Where the code differs from §1.2 and §3.2–§3.4, or settles something they l
 
 ### 3.10 Phase 1c as Built
 
-Where Phase 1c implements or refines §1.3, §3.2, and §3.7. Migration `2377_landing_candidate_durable_approval`.
+Where Phase 1c implements or refines §1.3, §3.2, and §3.7. Migration `2381_landing_candidate_durable_approval`.
 
 - **Canonical `candidatePatchDigest` (`src/runner-go/patch_digest.go`).** Computed over `git diff-tree -r -M` / `git diff` of `baseSha..candidateCommitSha` with prefix `orbit-patch-digest:v1\n`, paths sorted by UTF-8 byte order, normalized hunk headers (`@@`, dropping volatile line-number offsets), omitted non-binary `index` / `diff --git` lines, preserved mode/status/binary patches and hunk bodies byte-for-byte. Computed on `PREPARE_CANDIDATE` completion (with replay fallback from the `prepare-diff` event) and recomputed on `FAST_REBASE_AND_LAND`.
 - **Durable owner `/approve` columns (migration `2377`).** Adds nullable `candidate_patch_digest`, `approved_patch_digest`, `approved_policy_revision`, `approved_risk_level`, `approved_at`, `approved_by_user_id` (FK-free), `approved_gate_verdict`, and `approved_needs_owner_reason` with two-step `NOT VALID` + `VALIDATE CONSTRAINT` CHECK constraints (forbidding `PROMPT_INJECTION` in `approved_needs_owner_reason`). Owner `/approve` persists durable fields for `PASS` and `NEEDS_OWNER` (`OWNER_JUDGMENT`), skipping durable carryable fields for `PROMPT_INJECTION`.

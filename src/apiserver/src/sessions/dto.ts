@@ -350,13 +350,16 @@ export class RecordMergeReceiptDto {
 
 /**
  * `POST /sessions/:id/move` (docs/session-folders-move-design.md §5.4). A class, so the global
- * ValidationPipe decodes both ids from whichever spelling a client sends (`IsPublicId`).
+ * ValidationPipe decodes the ids from whichever spelling a client sends (`IsPublicId`).
  *
- * `workspaceId` omitted, or naming the session's own workspace, files it: `folderId` names a folder
+ * `machineId` selects a machine of the named workspace or the current one. Switching machines
+ * within this workspace keeps the folder unless the request explicitly changes it.
+ * Without a machine, `workspaceId` omitted or naming the current workspace files the session: `folderId` names a folder
  * of that workspace — or, null or omitted, none, which is how a session leaves its folder. Naming
  * another workspace moves the session there, into `folderId` (a folder of that workspace) or none.
  */
 export class MoveSessionDto {
+  @IsOptional() @IsPublicId() machineId?: string;
   @IsOptional() @IsPublicId() workspaceId?: string;
   @IsOptional() @IsPublicId() folderId?: string | null;
 }

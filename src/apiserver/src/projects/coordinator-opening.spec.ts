@@ -120,6 +120,18 @@ test('every form of the coordinator role keeps a task’s criteria inside what i
   }
 });
 
+// Tasks added mid-project were filed with no dependencies, so nothing waited for work it needed. The
+// exception matters as much: a repair that waits on the landings its item holds blocks both for good.
+test('every form of the coordinator role says to link the tasks it adds, and which links not to make', () => {
+  for (const form of EVERY_FORM) {
+    assert.match(form, /above all one you add while the project is running/);
+    assert.match(form, /Name that task in dependsOnTaskIds\./);
+    assert.match(form, /task_dependency_add \(taskId: the task that waits, dependsOnTaskId: the new one\)/);
+    assert.match(form, /Link only a real need, never just to connect the graph/);
+    assert.match(form, /A fix for an open item never depends on a task that item is holding up/);
+  }
+});
+
 // `task_start` is refused until the owner starts the project, and a coordinator that learns it
 // only from the refusal has already told the owner its tasks are running. The owner's card appears
 // only once the coordinator asks, so every form also says how to ask — and when.

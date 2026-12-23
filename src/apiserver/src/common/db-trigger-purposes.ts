@@ -327,7 +327,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_merge_receipt_immutable: {
     class: 'guard',
-    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except clearing its `task_id` with every other column unchanged but `checkpoint_id`, which the exception does not compare; clearing `checkpoint_id` alone is refused even when its own foreign key does it, so deleting a task whose checkpoint a receipt names is refused too.',
+    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except one that only clears `task_id`, `checkpoint_id` or both, which is what the receipt\'s own foreign keys do when a task is deleted with its checkpoints.',
   },
   session_phase_from_facts: {
     class: 'derived',
@@ -413,22 +413,6 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   task_convergence_decision_immutable_guard: {
     class: 'guard',
     purpose: 'Refuses any update of a convergence decision with `CONVERGENCE_DECISION_IMMUTABLE`.',
-  },
-  task_dependency_revision_bump_delete: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task that lost a dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_bump_insert: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task that gained a dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_bump_update: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task on either side of a changed dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_seed: {
-    class: 'derived',
-    purpose: 'Once per statement, inserts a `task_dependency_revision` row for each new task; no application code reads that counter.',
   },
   task_dispatch_epoch_bump_edges_delete: {
     class: 'derived',
