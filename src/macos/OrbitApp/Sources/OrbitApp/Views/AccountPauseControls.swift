@@ -137,13 +137,13 @@ struct AccountPauseSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .onChange(of: hours) { _, picked in editingHours = picked == nil }
                     if hours == nil {
                         LabeledContent("Hours") {
                             TextField("Hours", text: $customHours)
                                 .labelsHidden()
                                 .multilineTextAlignment(.trailing)
                                 .focused($editingHours)
+                                .onAppear { editingHours = true }
                                 #if os(iOS)
                                 .keyboardType(.decimalPad)
                                 #endif
