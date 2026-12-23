@@ -4105,6 +4105,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
       '2377_session_seed_from_record',
+      // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2378_feishu_quoted_message',
       // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
