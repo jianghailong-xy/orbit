@@ -409,7 +409,7 @@ func TestMacosSandboxCopyPaths(t *testing.T) {
 	}
 }
 
-// exec with no command is an interactive login shell; -w takes a POSIX directory.
+// exec with no command is an interactive login shell; a command is kept; -w takes a POSIX directory.
 func TestMacosSandboxExecDirectory(t *testing.T) {
 	for _, dir := range []string{"/Users/orbit/work", "/Users/orbit/work/src", "/tmp"} {
 		if opts, err := parseSandboxExecArgs([]string{"sbx-m", "-w", dir, "--", "ls"}); err != nil || opts.cwd != dir {
@@ -421,6 +421,9 @@ func TestMacosSandboxExecDirectory(t *testing.T) {
 	}
 	if opts, err := parseSandboxExecArgs([]string{"sbx-m"}); err != nil || opts.argv != nil || !opts.tty {
 		t.Errorf("no command: %+v %v, want the interactive login shell on a terminal", opts, err)
+	}
+	if opts, err := parseSandboxExecArgs([]string{"sbx-m", "--", "swift", "build"}); err != nil || strings.Join(opts.argv, " ") != "swift build" {
+		t.Errorf("with a command: %+v %v, want argv swift build", opts, err)
 	}
 }
 

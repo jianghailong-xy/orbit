@@ -568,13 +568,6 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 			if sessionID == "" {
 				return nil, errors.New("Mount options require a session with its own worktree.")
 			}
-			if name == "sandbox_wake" && mountfs.Supported() == nil {
-				// The mount check reads this session's checkout: a Windows sandbox, which never wakes, says so first. A
-				// machine that serves no mount refuses it in the check, with no server call.
-				if _, err := sandboxKindCheck(t, sessionID, getString(args, "id"), "wake"); err != nil {
-					return nil, fmt.Errorf("%s: %w", name, err)
-				}
-			}
 			if _, err := mountSocketCall(mountCheckOp, config); err != nil {
 				return nil, err
 			}

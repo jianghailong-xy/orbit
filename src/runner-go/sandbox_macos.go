@@ -17,7 +17,7 @@ const (
 	sandboxMacosFixedMessage = "A macOS sandbox's image and size come from its profile."
 )
 
-// macosJobArgv is how every runner-built command starts in a macOS sandbox: bash as a login shell, with the
+// macosBash is how every runner-built command starts in a macOS sandbox: bash as a login shell, with the
 // script after -lc.
 var macosBash = []string{"bash", "-lc"}
 
