@@ -249,6 +249,7 @@ private struct TeamMembersContent: View {
                     .font(.orbitSubtext)
                 }
                 .menuStyle(.button)
+                .menuIndicator(.hidden)
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .accessibilityLabel("Role of \(member.shownName): \(member.role.label)")
@@ -392,6 +393,20 @@ private struct InviteForm: View {
     }
 }
 
+extension EnvironmentValues {
+    /// On a phone's or an iPad's page under `teamAdminOnly`: its rows go off, and the page still scrolls. A list that
+    /// is itself disabled there does not.
+    @Entry var teamReadOnly = false
+}
+
+/// The form of a page that may be under `teamAdminOnly`.
+struct TeamForm<Content: View>: View {
+    @Environment(\.teamReadOnly) private var readOnly
+    @ViewBuilder let content: Content
+
+    var body: some View { Form { content.disabled(readOnly) } }
+}
+
 /// A page of the team's machines, keys or workspaces, for somebody who may read it and not change it: what it says stays in
 /// sight, under who can change it, and nothing on it can be pressed.
 private struct TeamAdminOnly: ViewModifier {
@@ -410,8 +425,15 @@ private struct TeamAdminOnly: ViewModifier {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
                 .accessibilityIdentifier("team-admin-only")
+                #if os(iOS)
+                content.environment(\.teamReadOnly, true)
+                #else
                 content.disabled(true).scrollDisabled(false)
+                #endif
             }
+            #if os(iOS)
+            .background(Color(uiColor: .systemGroupedBackground))
+            #endif
         } else {
             content
         }

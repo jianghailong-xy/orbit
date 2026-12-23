@@ -102,7 +102,7 @@ private struct RunnerEngineContent: View {
         let now = Date()
         let health = RunnerPageFormat.engines(runner).first { $0.engine == engine }
         let offline = RunnerPageFormat.isOffline(runner, now: now)
-        Form {
+        TeamForm {
             head(health, now: now)
             if engine == "dsh" {
                 dshSection(offline: offline)

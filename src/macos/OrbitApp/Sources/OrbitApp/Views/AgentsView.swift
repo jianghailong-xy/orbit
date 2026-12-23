@@ -4209,7 +4209,7 @@ struct AgentFormContent: View {
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
         // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
-        Form {
+        TeamForm {
             if inSettings && (subtitle != nil || onOpenWorkspace != nil) {
                 Section {
                     HStack(spacing: 12) {

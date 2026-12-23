@@ -101,7 +101,7 @@ struct CodexPoolPageView: View {
     private var card: WhoCanUseIt? { page.access.map { WhoCanUseIt(pool: $0, accounts: page.accounts) } }
 
     var body: some View {
-        Form {
+        TeamForm {
             head
             accountsSection
             if let card {
@@ -1625,7 +1625,7 @@ struct AccountPoolPageView: View {
     var health = AccountHealthRows()
 
     var body: some View {
-        Form {
+        TeamForm {
             Section {
                 HStack(spacing: 12) {
                     ProviderMark(provider: "claude", size: 30)
@@ -1736,7 +1736,7 @@ struct DeepSeekKeyPageView: View {
 
     var body: some View {
         let state = DeepSeekBalance.state(reading)
-        Form {
+        TeamForm {
             if DeepSeekBalance.applies(to: key) {
                 Section {
                     balance(state)
@@ -2137,7 +2137,7 @@ struct CursorKeyPageView: View {
 
     var body: some View {
         let check = CursorRuntime.keyCheck(key)
-        Form {
+        TeamForm {
             Section {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {

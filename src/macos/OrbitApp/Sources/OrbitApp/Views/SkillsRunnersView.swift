@@ -121,6 +121,7 @@ struct RunnersListView: View {
     var rowNavigation: SessionRowNavigation = .selection
     /// Which of the page's halves it shows.
     var part: Part = .all
+    @Environment(\.teamReadOnly) private var readOnly
     @State private var addingRunner = false
     @State private var pendingRemoval: Runner?
 
@@ -151,6 +152,7 @@ struct RunnersListView: View {
                     if !attention.isEmpty {
                         MachinesAndModelsNeedsYouSection(
                             items: attention, opensPools: opensPools, open: openAttention)
+                            .disabled(readOnly)
                     }
                 }
                 if part != .providers {
@@ -183,10 +185,13 @@ struct RunnersListView: View {
                 }
                 MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,
                                            open: opensPools ? push : nil)
+                    .disabled(readOnly)
                 MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                           cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                           open: opensPools ? push : nil, health: AccountHealthRows(runners))
+                    .disabled(readOnly)
                 modelRoutingSection
+                    .disabled(readOnly)
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
             .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
@@ -759,7 +764,7 @@ struct RunnerDetailContent: View {
                                                     managed: managed != nil)
             // The managed runner's heartbeat "offline" card is not repeated beside its shared state.
             .filter { !(managed != nil && $0.kind == .offline) }
-        Form {
+        TeamForm {
             head(now: now)
             if let managedDisplay, managedDisplay.kind != .available {
                 Section {
