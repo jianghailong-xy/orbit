@@ -73,6 +73,8 @@ function harness() {
   const prisma = {
     runnerPresence: { upsert: async () => ({}) },
     runner: runnerModel,
+    // A person's own runner has none (runners/team-logins.ts).
+    runnerLogin: { deleteMany: async () => ({ count: 0 }) },
     workspace: { findMany: async () => [] },
     codexRateLimitResetOperation: { findMany: async () => [] },
     // The Orbit name a removal takes with it, and a rename: neither is about the relay.

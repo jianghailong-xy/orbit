@@ -181,7 +181,6 @@ const ENGINE_ACTIONS: Record<string, (engine: string, account: string) => string
   REMOVE: (_, account) => `asked for ${account} to be removed from`,
   REMOVE_DEFAULT: (_, account) => `took ${account} out of use on`,
   RESTORE: (_, account) => `put ${account} back in use on`,
-  SET_DEFAULT: (engine) => `asked for another ${engine} account to be made the default on`,
   RENAME: (_, account) => `renamed ${account} on`,
   PAUSE: (_, account) => `paused ${account} on`,
   RESUME: (_, account) => `resumed ${account} on`,

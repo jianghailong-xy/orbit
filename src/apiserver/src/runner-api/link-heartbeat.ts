@@ -13,6 +13,7 @@ import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
 import { countCodexResetSnapshotWrite } from '../runners/codex-reset-metrics';
 import { RUNNER_SILENT_AFTER_MS } from '../runners/runner-presence';
 import { resourcesAfterBeatSql } from '../runners/runner-resources';
+import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 import { storableBranchSha } from '../tasks/owner-confirmation-review';
 import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
@@ -1142,6 +1143,7 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
            AND (r."login_status" IN ('pending', 'awaiting_code', 'awaiting_approval', 'cancelling')
              OR r."install_status" IN ('pending', 'installing')
              OR r."codex_account_remove_status" = 'pending'
+             OR ${OWES_SIGN_OUT_SQL}
              OR r."claude_account_swap_status" = 'pending'
              OR r."repo_cleanup_status" = 'pending'
              OR r."claude_history_status" IN ('pending', 'scanning')

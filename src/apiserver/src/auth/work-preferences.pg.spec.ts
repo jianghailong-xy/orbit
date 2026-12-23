@@ -21,6 +21,7 @@ import { sessionCreateAllowedBy } from '../runner-api/session-create-allowance';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
 import { privateWorkTeam, refusalOf } from '../test-support/private-work-team';
+import { signedIn, signedInReport } from '../test-support/runner-logins';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const MODEL = 'claude-opus-5-5';
@@ -35,7 +36,10 @@ test("a team's work runs with the preferences of the one who answers for it", { 
   await db.runner.update({ where: { id: runnerId }, data: {
     maxConcurrent: 4, runtimeDefaultModels: { claude: MODEL },
     modelCatalog: { claude: [{ value: MODEL, label: 'Opus 5.5', priority: 0, permissionModes: Object.values(PermissionMode) }] },
+    engines: [signedInReport('claude', [o])] as never,
   } });
+  // Whoever answers for it, it runs on the login of the one who asked (providers/runner-logins.ts).
+  await signedIn(db, runnerId, ownerId, 'claude', [o]);
 
   const set = [
     { person: m, mode: PermissionMode.ACCEPT_EDITS, enableOrchestration: true, modelRouting: true, cardFreeTaskCreates: 1, coordinatorLivenessWindowSeconds: 3_600 },

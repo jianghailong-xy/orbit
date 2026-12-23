@@ -27,6 +27,7 @@ import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { takeRunnersBack } from '../runners/added-runners.service';
+import { signOutLeaver } from '../runners/team-logins';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
@@ -441,7 +442,7 @@ export class AccountsService {
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
-    const { back, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, signOut, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
       const ended = await this.end(tx, accountId, userId, team.members, actorId);
@@ -449,6 +450,7 @@ export class AccountsService {
       return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
     this.realtime.markRunnerChanged(back.runners);
+    for (const id of signOut) this.realtime.notifyRunnerWake(id);
     for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
@@ -457,13 +459,14 @@ export class AccountsService {
   }
 
   async leave(accountId: string, userId: string) {
-    const { back, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, signOut, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
       const ended = await this.end(tx, accountId, userId, members, userId);
       await record(tx, userId, 'team.left', { accountId, passedOn: passedOn(ended.received) });
       return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
     this.realtime.markRunnerChanged(back.runners);
+    for (const id of signOut) this.realtime.notifyRunnerWake(id);
     for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
@@ -509,7 +512,8 @@ export class AccountsService {
 
   /**
    * Ends a membership. Answers which of their own runners the team had, theirs alone again, with the sessions a merge or a
-   * commit ended in there, and, for the word sent after the commit, who left and what of their work passed to whom.
+   * commit ended in there, the team's runners that have a login of theirs to sign out, and, for the word sent after the
+   * commit, who left and what of their work passed to whom.
    */
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>, actorId: string) {
     assertAnOwnerStays(members, userId);
@@ -517,7 +521,8 @@ export class AccountsService {
     const back = await takeRunnersBack(tx, userId, actorId, [accountId]);
     const received = await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
-    return { back, leaver: name, received };
+    const signOut = await signOutLeaver(tx, userId, accountId);
+    return { back, signOut, leaver: name, received };
   }
 
   /**

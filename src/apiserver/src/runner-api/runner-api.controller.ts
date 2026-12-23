@@ -85,7 +85,7 @@ import {
   ACCOUNT_MOVE_CAPABILITY,
   CLAUDE_ACCOUNT_MOVE_V1,
 } from '../providers/account-move-capability';
-import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar } from '../providers/account';
+import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar, DEFAULT_ACCOUNT } from '../providers/account';
 import { onRemovedDefault, sessionAccountPausedUntil, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
 import { loginsFor, RUNNER_LOGINS, type LoginWork } from '../providers/runner-logins';
 import { dispatchCodexResetCommand, receiveCodexResetResult } from './codex-reset-relay';
@@ -594,6 +594,7 @@ import {
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
+import { ACCOUNT_SIGN_OUT_V1, nextOwedSignOut, reportTeamSignIn } from '../runners/team-logins';
 import { readDirProbeResult } from '../runners/dir-probe';
 import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
@@ -3158,11 +3159,11 @@ export class RunnerApiController {
       }
       artifactRequests = await this.realtime.drainArtifactRequests(runner.id);
       loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link, providerHeader);
-      const removeRequest = await this.drainAccountRemoveRequest(runner.id);
+      const removeRequest = await this.drainAccountRemoveRequest(runner.id, capabilities);
       // Codex rides the field a control plane older than accounts-per-engine reads; every other
       // engine names itself. An old runner handed the generic field would remove a path under its
-      // own codex-accounts that never existed and report done. A sign-out of Default always names its
-      // engine: only a runner that reads the engine-named field declares it.
+      // own codex-accounts that never existed and report done. A sign-out always names its engine:
+      // only a runner that reads the engine-named field declares one.
       if ((removeRequest?.engine === 'codex' && removeRequest.action !== 'sign-out') || removeRequest === undefined) {
         // The codex-named field keeps the shape it always had: an older runner reads only account and
         // attempt, and the engine it is about is the field's own name. `moves` rides along for a runner
@@ -4378,8 +4379,15 @@ export class RunnerApiController {
    *
    * An abandoned request is swept here rather than by a timer: a runner offline past the window has
    * not removed anything, and the row would otherwise stay `pending` forever.
+   *
+   * With none in flight, a process that can (`account-sign-out/v1`) is handed the next login a member
+   * who left the team still has on the machine, to sign out.
    */
-  private async drainAccountRemoveRequest(runnerId: string): Promise<AccountRemoveCommand | undefined> {
+  private async drainAccountRemoveRequest(
+    runnerId: string,
+    /** The capabilities header as it arrived. */
+    capabilities: string | string[] | undefined,
+  ): Promise<AccountRemoveCommand | undefined> {
     const r = await this.prisma.runner.findUnique({
       where: { id: runnerId },
       select: {
@@ -4392,7 +4400,9 @@ export class RunnerApiController {
         accountRemoveForce: true,
       },
     });
-    if (r?.codexAccountRemoveStatus !== 'pending') return undefined;
+    if (r?.codexAccountRemoveStatus !== 'pending') {
+      return r && runnerSupportsCapability(capabilities, ACCOUNT_SIGN_OUT_V1) ? nextOwedSignOut(this.prisma, runnerId, r) : undefined;
+    }
     const started = r.codexAccountRemoveAt?.getTime() ?? 0;
     // A removal waiting on its sessions to move to another account waits out their turns, too.
     const moving = (r.codexAccountRemoveSessions?.length ?? 0) > 0;
@@ -4414,8 +4424,8 @@ export class RunnerApiController {
     // A row written before accounts-per-engine meant Codex.
     const engine = (r.accountRemoveEngine as LoginCommand['engine']) ?? 'codex';
     const attempt = r.codexAccountRemoveAt?.toISOString() ?? '';
-    // A sign-out of Default (RunnersService.signOutDefault) moves no session: the runner refuses while
-    // any runs on Default, or signs out under them when the person forced it.
+    // A sign-out (RunnersService.signOutDefault, nextOwedSignOut) moves no session: the runner refuses
+    // while any runs on the account, or signs out under them when it is forced.
     if (r.accountRemoveAction === 'sign-out') {
       return { engine, account, action: 'sign-out', attempt, ...(r.accountRemoveForce ? { force: true } : {}) };
     }
@@ -4465,14 +4475,15 @@ export class RunnerApiController {
    * Runner → control plane: what one account removal came to, naming its engine.
    *
    * The same report the codex-named route takes, for every engine whose store a removal can be in —
-   * including Codex, whose requests a current control plane hands over on the engine-tagged field.
+   * including Codex, whose requests a current control plane hands over on the engine-tagged field —
+   * and for a sign-out of Grok, which keeps one login and no store.
    */
   @UseGuards(RunnerAuthGuard)
   @Post('account-remove-result')
   @HttpCode(200)
   async accountRemoveResult(@CurrentRunner() runner: { id: string }, @Body() body: AccountRemoveResult) {
     const engine = body?.engine;
-    if (!isAccountEngine(engine)) {
+    if (!isLoginEngine(engine)) {
       throw new BadRequestException('Unknown engine');
     }
     return this.applyAccountRemoveResult(runner.id, body, engine);
@@ -4519,8 +4530,8 @@ export class RunnerApiController {
       ...(body.account ? { codexAccountRemoveAccount: body.account } : {}),
       ...(attempt ? { codexAccountRemoveAt: attempt } : {}),
     };
-    // A sign-out of Default (RunnersService.signOutDefault) leaves the account where it is: its sessions
-    // are not moved off it — the refusal lists them, and the person decides — and its Orbit name stays.
+    // A sign-out leaves the account where it is: its sessions are not moved off it — the refusal lists
+    // them, and the person decides — and its Orbit name stays.
     const row = await this.prisma.runner.findFirst({
       where: asked,
       select: { codexAccountRemoveAccount: true, accountRemoveAction: true },
@@ -4564,6 +4575,13 @@ export class RunnerApiController {
          WHERE "id" = ${runnerId}::uuid
            AND ("account_names" #> ARRAY[${engine}::text, ${body.account}::text] IS NOT NULL
                 OR "account_names" #> ARRAY[${FORMER_DEFAULT_KEY}::text, ${engine}::text, ${body.account}::text] IS NOT NULL)`;
+    }
+    // On a team's runner the account is no longer anybody's. One its member signed out is still theirs, to sign in again.
+    if (count > 0 && status === 'done' && row?.codexAccountRemoveAccount) {
+      const slot = row.codexAccountRemoveAccount;
+      await this.prisma.runnerLogin.deleteMany({
+        where: { runnerId, engine, slot, ...(signOut && slot !== DEFAULT_ACCOUNT ? { userId: null } : {}) },
+      });
     }
     return { ok: true, applied: count > 0 };
   }
@@ -4698,12 +4716,16 @@ export class RunnerApiController {
 
   /**
    * Runner → control plane: one step of the sign-in relay. Authenticated as the runner, and
-   * scoped to it, so a runner can only ever move its own row.
+   * scoped to it, so a runner can only ever move its own row. On a team's runner it records whose
+   * the account signing in is, too (reportTeamSignIn).
    */
   @UseGuards(RunnerAuthGuard)
   @Post('login-result')
   @HttpCode(200)
-  async loginResult(@CurrentRunner() runner: { id: string }, @Body() body: LoginResult) {
+  async loginResult(
+    @CurrentRunner() runner: { id: string; ownerId?: string; loginById?: string | null; loginEngine?: string | null },
+    @Body() body: LoginResult,
+  ) {
     const status = body?.status;
     if (status !== 'awaiting_code' && status !== 'awaiting_approval' && status !== 'done' && status !== 'failed') {
       throw new BadRequestException('Unknown login status');
@@ -4733,7 +4755,7 @@ export class RunnerApiController {
     // What the runner did with the owner's Use the runner's browser: kept while the link waits, and a waiting report
     // that says nothing of it (a rejected code's) leaves it as it was. Gone with the link.
     const browser = LOGIN_BROWSER_OUTCOMES.find((known) => known === body.browser) ?? null;
-    const { count } = await this.prisma.runner.updateMany({
+    const report: Prisma.RunnerUpdateManyArgs = {
       where: { id: runner.id, ...(attempt ? { loginAt: attempt, loginStatus: { not: 'cancelling' } } : {}) },
       data: {
         loginStatus: refused ? 'failed' : status,
@@ -4754,7 +4776,15 @@ export class RunnerApiController {
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),
       },
-    });
+    };
+    const { loginById, ownerId } = runner;
+    const engine = runner.loginEngine ?? 'claude';
+    // Grok keeps one login, its Default. Any other engine's Default is nobody's on a team's runner.
+    const slot = !isAccountEngine(engine) ? DEFAULT_ACCOUNT : body.account === DEFAULT_ACCOUNT ? undefined : body.account;
+    const count = loginById && ownerId
+      ? await reportTeamSignIn(this.prisma, this.logger, { id: runner.id, ownerId, loginById }, report,
+        attempt && slot && (waiting || status === 'done') ? { engine, slot, done: status === 'done' } : null)
+      : (await this.prisma.runner.updateMany(report)).count;
     // Whatever the runner says about the sign-in settles any code still held for it, as it clears
     // `login_code` above: an Antigravity code waits in memory, never in the row (login-code-relay.ts).
     if (count > 0) loginCodeRelay.drop(runner.id);

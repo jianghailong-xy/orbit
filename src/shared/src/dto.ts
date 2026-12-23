@@ -2695,15 +2695,17 @@ export interface AccountRemoveCommand {
   /** The engine whose account store holds the slot: `codex`, `claude`. Absent on the codex-named
    *  field older control planes hand over, which only ever meant Codex. */
   engine?: LoginEngine;
-  /** `default`, or the id of a slot the runner added. A sign-out names `default`. */
+  /** `default`, or the id of a slot the runner added. */
   account: string;
-  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes Default's login
-   *  credential and nothing else (docs/default-sign-out-design.md). Only a runner that declares
-   *  `<engine>-default-sign-out/v1` is handed a sign-out: an older one would read it as a removal of
-   *  Default, which it refuses. */
+  /** `remove` (also absent) takes an added slot off the machine; `sign-out` deletes the account's login
+   *  credential and nothing else (docs/default-sign-out-design.md). A sign-out of Default is handed only
+   *  to a runner that declares `<engine>-default-sign-out/v1`: an older one would read it as a removal of
+   *  Default, which it refuses. One of an added slot, or of Grok's one login (`default`), only to a runner
+   *  that declares `account-sign-out/v1`. */
   action?: AccountRemoveAction;
-  /** With `sign-out`: sign out although sessions are running on Default — the person confirmed after
-   *  a refusal named them. They fail on their next turn. */
+  /** With `sign-out`: sign out although sessions are running on the account — the person confirmed after
+   *  a refusal named them, or whose login it was left the team (docs/team-design.md §6.2). They fail on
+   *  their next turn. */
   force?: boolean;
   /** Identifies this removal (Runner.codexAccountRemoveAt), so a report can be matched to the
    *  request it answers. */
@@ -2734,8 +2736,8 @@ export interface AccountRemoveResult {
   account: string;
   /** `done` once the slot's directory and record are gone; `failed` with the machine's own reason
    *  — Default, a slot a live session is in, or a directory that would not go away. A sign-out is
-   *  `done` once Default's credential is gone, `failed` while sessions run on Default (unforced) or
-   *  when the credential stayed. */
+   *  `done` once the account's credential is gone, `failed` while sessions run on it (unforced), when
+   *  the credential stayed, or when a turn that would not end may still save it again (forced). */
   status: 'done' | 'failed';
   message?: string;
   /** The `attempt` of the request this reports on. */
@@ -3233,6 +3235,17 @@ export interface RunnerAccountRemoveState {
    *  it — one between turns at once, one in a turn when that turn ends. Absent while it waits on none
    *  (and from an older server). */
   moving?: number;
+}
+
+/**
+ * An engine login a member has on a team's runner, as the team's admins see it (docs/team-design.md §6.2): that it is
+ * there, and whose it is. `member` is null for one of somebody who left the team, until the runner has signed it out.
+ */
+export interface RunnerMemberLogin {
+  engine: LoginEngine;
+  member: { id: string; name: string } | null;
+  /** ISO 8601. */
+  signedInAt: string;
 }
 
 /** A session that keeps an account from being removed: what the runner's page lists and opens. */

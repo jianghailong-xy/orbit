@@ -163,7 +163,7 @@ test("a team's audit log: one entry for each change, by the person who made it, 
       where: { id: runnerId },
       data: {
         status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() + 3_600_000), capabilitiesReportedAt: new Date(),
-        capabilities: ['claude-default-sign-out/v1', 'claude-account-remove/v1', 'claude-account-swap/v1', 'claude-account-move/v1'],
+        capabilities: ['claude-account-login/v1', 'claude-default-sign-out/v1', 'claude-account-remove/v1'],
         engines: [{ engine: 'claude', installed: true, auth: 'yes', accounts: [account('default'), account('5ba4e000')] }],
       },
     });
@@ -174,16 +174,17 @@ test("a team's audit log: one entry for each change, by the person who made it, 
       [admin, 'PATCH', `${accounts}/5ba4e000`, { name: `${PRIVATE} renamed` }, /^renamed a Claude Code account on the runner “crane”$/],
       [owner, 'POST', `${accounts}/5ba4e000/pause`, { durationMinutes: 60 }, /^paused a Claude Code account on the runner “crane”$/],
       [owner, 'POST', `${accounts}/5ba4e000/pause`, { durationMinutes: null }, /^resumed a Claude Code account on the runner “crane”$/],
-      [admin, 'POST', `${accounts}/5ba4e000/set-default`, undefined, /^asked for another Claude Code account to be made the default on the runner “crane”$/],
       [admin, 'DELETE', `${accounts}/5ba4e000`, undefined, /^asked for a Claude Code account to be removed from the runner “crane”$/],
       [admin, 'DELETE', `${accounts}/default`, undefined, /^took the default Claude Code account out of use on the runner “crane”$/],
       [admin, 'POST', `${accounts}/default/restore`, undefined, /^put the default Claude Code account back in use on the runner “crane”$/],
       [owner, 'POST', `/runners/${runnerId}/install`, { engine: 'codex' }, /^asked for Codex to be installed on the runner “crane”$/],
     ];
     for (const [who, method, path, body, text] of steps) await adds(who, done(who, method, path, body), ['RUNNERS', text]);
-    // A member may do none of it.
-    for (const [, method, path, body] of steps) assert.equal((await api(member, method, `/api${path}`, body)).status, 403, `${method} ${path}`);
+    // A member may do none of it but sign in, for themselves (runners/team-logins.pg.spec.ts).
+    for (const [, method, path, body] of steps.slice(1)) assert.equal((await api(member, method, `/api${path}`, body)).status, 403, `${method} ${path}`);
     await adds(member, async () => undefined);
+    ok(await api(admin, 'DELETE', `/api/runners/${runnerId}/login`), 'their own sign-in');
+    await adds(member, done(member, 'POST', `/runners/${runnerId}/login`, { engine: 'claude' }), ['RUNNERS', /^started signing in to Claude Code on the runner “crane”$/]);
   });
 
   await t.test('providers and pools', async () => {
