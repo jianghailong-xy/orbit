@@ -1,0 +1,217 @@
+import { randomBytes } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
+import { BOT_MESSAGE_TOPIC, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH } from '../dingtalk-protocol';
+
+/** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
+interface WsSocket {
+  on(event: 'message', listener: (data: Buffer) => void): void;
+  on(event: 'close', listener: () => void): void;
+  send(data: string): void;
+  close(): void;
+  terminate(): void;
+}
+interface WsServer {
+  handleUpgrade(req: http.IncomingMessage, socket: Socket, head: Buffer, done: (ws: WsSocket) => void): void;
+  close(): void;
+}
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { WebSocketServer } = require('ws') as { WebSocketServer: new (options: { noServer: true }) => WsServer };
+
+/** A request as it arrived, its body parsed. */
+export interface FakeRequest {
+  path: string;
+  token: string | undefined;
+  body: Record<string, unknown>;
+  at: number;
+}
+
+/** What a client answered one pushed frame with. */
+export interface FakeAck {
+  code: number;
+  message: string;
+  headers: { contentType?: string; messageId?: string };
+  data: string;
+}
+
+export interface FakeConnection {
+  id: number;
+  clientId: string;
+  open: boolean;
+  subscriptions: unknown;
+}
+
+export interface FakeAnswer {
+  status: number;
+  contentType?: string;
+  body: string;
+}
+const json = (status: number, body: unknown): FakeAnswer => ({ status, body: JSON.stringify(body) });
+
+/** The token API's refusal of credentials, as `obtain-the-access-token-of-an-internal-app` lists it. */
+export const FAKE_BAD_CREDENTIALS = { code: 'invalidClientIdOrSecret', message: 'invalid clientId or clientSecret' } as const;
+/** The monthly quota, as `how-to-process-api-throttling-on-the-dingtalk-server` names it. */
+export const FAKE_OVER_QUOTA = { code: 'Forbidden.AccessDenied.ApiCountLimitForOrg', message: 'the organization has used its API calls' } as const;
+export const FAKE_THROTTLED = { code: 'Forbidden.AccessDenied.QpsLimitForAppkeyAndApi', message: 'too many calls a second' } as const;
+/** The two forms of the ban on an address, as the same page shows them. */
+export const FAKE_BANS: Readonly<Record<'html' | '1111', FakeAnswer>> = {
+  html: { status: 200, contentType: 'text/html', body: '<!DOCTYPE html><html><body>denied</body></html>' },
+  '1111': json(200, { status: 1111, wait: 5, source: 'x5', punish: 'deny', uuid: 'fake' }),
+};
+
+/**
+ * DingTalk for specs, on a port of the spec's own process: what the apiserver is pointed at with ORBIT_TEST_DINGTALK_API_URL
+ * (dingtalk-protocol.ts). It knows the internal apps a spec registers and speaks what is documented
+ * (docs/design/dingtalk-bot.md §1): the token trade, opening a Stream connection — a `ws://` endpoint on this same server and a
+ * ticket that works once — and sending to people. Every request is kept in `requests`, and every token and ticket handed
+ * out in `credentials`, so a spec can hold Orbit to never logging or storing one.
+ */
+export class FakeDingTalk {
+  private readonly server = http.createServer((req, res) => void this.handle(req, res));
+  private readonly wss = new WebSocketServer({ noServer: true });
+  private readonly sockets = new Map<number, WsSocket>();
+  private readonly pending = new Map<string, (ack: FakeAck) => void>();
+  private readonly tokens = new Map<string, string>();
+  private readonly tickets = new Map<string, { clientId: string; subscriptions: unknown }>();
+  private readonly secrets = new Map<string, string>();
+  readonly requests: FakeRequest[] = [];
+  readonly credentials: string[] = [];
+  /** Every connection ever opened, in order. */
+  readonly connections: FakeConnection[] = [];
+  /** The most connections one app had open at a moment. */
+  mostAtOnce = 0;
+  /** Set, it answers every request, as the ban on an address does. */
+  everything: FakeAnswer | null = null;
+  /** Sends answered with these before DingTalk takes one, in order. */
+  readonly nextSends: FakeAnswer[] = [];
+  /** Beside the processQueryKey of a send DingTalk took. */
+  sendLists: { invalidStaffIdList?: string[]; flowControlledStaffIdList?: string[] } = {};
+
+  constructor() {
+    this.server.on('upgrade', (req, socket, head) => this.upgrade(req, socket as Socket, head));
+  }
+
+  /** Make an app known, or change its secret. */
+  addApp(clientId: string, clientSecret: string): void {
+    this.secrets.set(clientId, clientSecret);
+  }
+
+  /** Every token handed out stops working. */
+  expireTokens(): void {
+    this.tokens.clear();
+  }
+
+  async start(): Promise<string> {
+    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', () => resolve()));
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  async stop(): Promise<void> {
+    for (const socket of this.sockets.values()) socket.terminate();
+    this.wss.close();
+    this.server.closeAllConnections();
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  requestsTo(path: string, clientId?: string): FakeRequest[] {
+    return this.requests.filter((r) => r.path === path && (clientId === undefined || r.body.clientId === clientId || r.body.appKey === clientId));
+  }
+
+  open(clientId?: string): FakeConnection[] {
+    return this.connections.filter((c) => c.open && (clientId === undefined || c.clientId === clientId));
+  }
+
+  /** The network drops an app's connections. */
+  drop(clientId: string): void {
+    for (const c of this.open(clientId)) this.sockets.get(c.id)?.terminate();
+  }
+
+  /** Push a message to the bot: `data` as DingTalk writes it, under a new `headers.messageId` each time. */
+  message(connection: FakeConnection, data: unknown, timeoutMs = 10_000): Promise<FakeAck> {
+    return this.push(connection, 'CALLBACK', BOT_MESSAGE_TOPIC, data, timeoutMs);
+  }
+
+  /** Push any frame, and resolve with its answer; rejects when none comes in time. */
+  push(connection: FakeConnection, type: string, topic: string, data: unknown, timeoutMs = 10_000): Promise<FakeAck> {
+    const messageId = `frame-${randomBytes(8).toString('hex')}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(messageId);
+        reject(new Error(`no answer to ${topic} within ${timeoutMs}ms`));
+      }, timeoutMs);
+      this.pending.set(messageId, (ack) => {
+        clearTimeout(timer);
+        this.pending.delete(messageId);
+        resolve(ack);
+      });
+      this.sockets.get(connection.id)!.send(JSON.stringify({
+        specVersion: '1.0',
+        type,
+        headers: { topic, messageId, contentType: 'application/json', time: String(Date.now()) },
+        data: JSON.stringify(data),
+      }));
+    });
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const request: FakeRequest = {
+      path: req.url ?? '',
+      token: req.headers['x-acs-dingtalk-access-token'] as string | undefined,
+      body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>,
+      at: Date.now(),
+    };
+    this.requests.push(request);
+    const answer = this.everything ?? this.answer(request);
+    res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json' });
+    res.end(answer.body);
+  }
+
+  private answer({ path, token, body }: FakeRequest): FakeAnswer {
+    const known = (id: unknown, secret: unknown) => typeof id === 'string' && this.secrets.has(id) && this.secrets.get(id) === secret;
+    const issue = () => {
+      const value = randomBytes(16).toString('hex');
+      this.credentials.push(value);
+      return value;
+    };
+    if (path === TOKEN_PATH) {
+      if (!known(body.appKey, body.appSecret)) return json(400, FAKE_BAD_CREDENTIALS);
+      const accessToken = issue();
+      this.tokens.set(accessToken, body.appKey as string);
+      return json(200, { accessToken, expireIn: 7200 });
+    }
+    if (path === OPEN_CONNECTION_PATH) {
+      if (!known(body.clientId, body.clientSecret)) return json(400, FAKE_BAD_CREDENTIALS);
+      const ticket = issue();
+      this.tickets.set(ticket, { clientId: body.clientId as string, subscriptions: body.subscriptions });
+      return json(200, { endpoint: `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}/connect`, ticket });
+    }
+    if (path === SEND_TO_USERS_PATH) {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      return this.nextSends.shift() ?? json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+    }
+    return json(404, { code: 'NotFound', message: path });
+  }
+
+  private upgrade(req: http.IncomingMessage, socket: Socket, head: Buffer): void {
+    const ticket = new URL(req.url ?? '', 'http://fake').searchParams.get('ticket') ?? '';
+    const holder = this.tickets.get(ticket);
+    this.tickets.delete(ticket);
+    if (!holder) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      return;
+    }
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
+      const connection: FakeConnection = { id: this.connections.length + 1, open: true, ...holder };
+      this.connections.push(connection);
+      this.sockets.set(connection.id, ws);
+      this.mostAtOnce = Math.max(this.mostAtOnce, this.open(connection.clientId).length);
+      ws.on('message', (data) => {
+        const ack = JSON.parse(data.toString('utf8')) as FakeAck;
+        this.pending.get(ack.headers.messageId ?? '')?.(ack);
+      });
+      ws.on('close', () => { connection.open = false; });
+    });
+  }
+}

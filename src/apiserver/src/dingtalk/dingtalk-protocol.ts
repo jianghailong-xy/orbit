@@ -1,0 +1,138 @@
+/**
+ * What Orbit relies on in DingTalk's answers and frames (docs/design/dingtalk-bot.md §1), in one place: its addresses, how a
+ * refusal, the monthly quota and the IP ban are recognised, and the fields read from a Stream frame. A detail the
+ * documentation leaves open, or that a real organization shows to differ (step S0), is changed here. Pure functions.
+ *
+ * Sources, under https://open.dingtalk.com/document/development/: `how-to-process-api-throttling-on-the-dingtalk-server`
+ * and `call-frequency-limit` (quota, limits, ban), `robot-message-type` and `develop-stream-mode-push-server` (20001);
+ * and https://open-dingtalk.github.io/developerpedia/docs/learn/stream/protocol/ (Stream).
+ */
+
+/** The API's address. A spec points it at the fake DingTalk with this variable, which nothing reads under NODE_ENV=production. */
+export const DINGTALK_TEST_API_ENV = 'ORBIT_TEST_DINGTALK_API_URL';
+export function dingtalkApiOrigin(): string {
+  const fake = process.env.NODE_ENV === 'production' ? undefined : process.env[DINGTALK_TEST_API_ENV]?.trim();
+  return fake ? fake.replace(/\/+$/, '') : 'https://api.dingtalk.com';
+}
+
+export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
+export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
+export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
+
+/** The Stream topic a message to the bot arrives on, the only one Orbit subscribes to so far. */
+export const BOT_MESSAGE_TOPIC = '/v1.0/im/bot/messages/get';
+
+type Json = Record<string, unknown>;
+const objectOf = (v: unknown): Json | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null);
+const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+
+/** DingTalk's text is kept to this many characters wherever it is repeated. */
+const MAX_TEXT = 500;
+
+export function parseObject(raw: string): Json | null {
+  try {
+    return objectOf(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** What one HTTP answer of DingTalk's means. */
+export type Verdict =
+  | { kind: 'ok'; body: Json }
+  /** This server's address is refused for five minutes, whatever it calls and as whichever app. */
+  | { kind: 'banned' }
+  /** The organization is over its monthly quota of API calls. */
+  | { kind: 'quota'; code: string; message: string }
+  /** One of the limits per second: nothing was done, and a second later it may be. */
+  | { kind: 'throttled'; code: string; message: string }
+  /** The access token is no longer good. */
+  | { kind: 'token'; code: string; message: string }
+  | { kind: 'refused'; code: string; message: string }
+  /** Not an answer DingTalk's API gives. */
+  | { kind: 'unreadable'; reason: string };
+
+/** The new API's codes, and the old API's numbers for the same. */
+const QUOTA_CODES: ReadonlySet<string> = new Set(['Forbidden.AccessDenied.ApiCountLimitForOrg', '90020']);
+const THROTTLE_CODES: ReadonlySet<string> = new Set([
+  'Forbidden.AccessDenied.QpsLimitForAppkeyAndApi', '90018', 'Forbidden.AccessDenied.QpsLimitForApi', '90002',
+]);
+const TOKEN_CODES: ReadonlySet<string> = new Set(['InvalidAuthentication', '40014']);
+
+/**
+ * Read an HTTP answer. The ban is documented both as an HTML page and as `{"status":1111,…}`, with no HTTP status given,
+ * so either counts whatever the status is; an API answer is never HTML. A refusal is `{code, message}`, or
+ * `{errcode, errmsg}` from the old API, where 0 is success.
+ */
+export function readAnswer(status: number, contentType: string, raw: string): Verdict {
+  const body = parseObject(raw);
+  if (!body) {
+    const html = /^\s*<(!doctype\s+html|html)\b/i.test(raw) || /^text\/html\b/i.test(contentType);
+    return html ? { kind: 'banned' } : { kind: 'unreadable', reason: `HTTP ${status} with something that is not JSON` };
+  }
+  if (text(body.status) === '1111') return { kind: 'banned' };
+  const errcode = text(body.errcode);
+  const code = text(body.code) || (errcode === '0' ? '' : errcode);
+  const ok = status >= 200 && status < 300;
+  if (ok && code === '') return { kind: 'ok', body };
+  const refusal = { code: (code || `HTTP ${status}`).slice(0, 200), message: (text(body.message) || text(body.errmsg)).slice(0, MAX_TEXT) };
+  if (QUOTA_CODES.has(code)) return { kind: 'quota', ...refusal };
+  if (THROTTLE_CODES.has(code)) return { kind: 'throttled', ...refusal };
+  if (TOKEN_CODES.has(code)) return { kind: 'token', ...refusal };
+  return { kind: 'refused', ...refusal };
+}
+
+/** One frame DingTalk pushes down a Stream connection. */
+export interface StreamFrame {
+  type: string;
+  topic: string;
+  messageId: string;
+  /** The payload as it came, a JSON string. */
+  data: string;
+}
+
+export function readFrame(raw: string): StreamFrame | null {
+  const frame = parseObject(raw);
+  const headers = objectOf(frame?.headers);
+  if (!frame || !headers) return null;
+  return { type: text(frame.type), topic: text(headers.topic), messageId: text(headers.messageId), data: text(frame.data) };
+}
+
+/** The answer to a frame. */
+export function frameReply(messageId: string, code: 200 | 404, data: string): string {
+  return JSON.stringify({ code, headers: { contentType: 'application/json', messageId }, message: code === 200 ? 'OK' : 'topic not found', data });
+}
+/** What a bot message is acknowledged with. */
+export const MESSAGE_ACK = '{"response": null}';
+
+/** What Orbit reads of a message to the bot as it arrives. */
+export interface InboundFacts {
+  /** `data.msgId`: the same on a redelivery, unlike the frame's `headers.messageId`. Null when there is none to go by. */
+  msgId: string | null;
+  robotCode: string | null;
+  /**
+   * The organization is over its quota, so the message came without its text: error code 20001. The two pages that
+   * describe it name the field differently (`errCode`, `errorCode`), so either counts.
+   */
+  overQuota: boolean;
+  chat: 'DIRECT' | 'GROUP' | 'OTHER';
+}
+
+export function readInbound(data: unknown): InboundFacts {
+  const d = objectOf(data) ?? {};
+  const msgId = text(d.msgId).trim();
+  const robotCode = text(d.robotCode).trim();
+  const conversation = text(d.conversationType);
+  return {
+    msgId: msgId !== '' && msgId.length <= 256 ? msgId : null,
+    robotCode: robotCode !== '' && robotCode.length <= 200 ? robotCode : null,
+    overQuota: [d.errCode, d.errorCode].some((code) => text(code) === '20001'),
+    chat: conversation === '1' ? 'DIRECT' : conversation === '2' ? 'GROUP' : 'OTHER',
+  };
+}
+
+/** The people a send named whom DingTalk did not deliver it to, though it answered 200 (§1, F10). */
+export function undeliveredTo(body: Json): { invalid: string[]; flowControlled: string[] } {
+  const ids = (v: unknown) => (Array.isArray(v) ? v.map(text).filter((id) => id !== '') : []);
+  return { invalid: ids(body.invalidStaffIdList), flowControlled: ids(body.flowControlledStaffIdList) };
+}

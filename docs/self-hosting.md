@@ -2069,6 +2069,8 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
 - **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
   wikis in Trash that are due.
 - **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
+- **DingTalk's connections**: every connected DingTalk app's one Stream connection, and the purge of its inbox's rows
+  settled 7 days ago. The next leader opens the connections again when this one stops.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
   `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the

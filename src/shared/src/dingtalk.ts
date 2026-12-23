@@ -1,0 +1,122 @@
+/**
+ * The DingTalk bot integration (docs/design/dingtalk-bot.md): each account connects its own DingTalk internal app.
+ * What the account's settings and the administrators' switch answer, shared by the apiserver and the clients.
+ */
+
+/** Where DingTalk's internal apps are made and managed: the developer console. */
+export const DINGTALK_CONSOLE_URL = 'https://open-dev.dingtalk.com/';
+
+/** The longest Client ID and Client Secret a save takes. DingTalk's own are far shorter. */
+export const DINGTALK_CLIENT_ID_MAX_LENGTH = 128;
+export const DINGTALK_CLIENT_SECRET_MAX_LENGTH = 256;
+
+/** The permission the app needs to send messages, as the developer console names it. */
+export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg'] as const;
+
+/**
+ * Orbit's one Stream connection of an app (§3.2): CONNECTING, CONNECTED, RETRYING after a failure or while DingTalk
+ * refuses this server's calls, or DISCONNECTED while no Orbit server holds it.
+ */
+export const DINGTALK_CONNECTION_STATES = ['CONNECTING', 'CONNECTED', 'RETRYING', 'DISCONNECTED'] as const;
+export type DingTalkConnectionState = (typeof DINGTALK_CONNECTION_STATES)[number];
+
+/**
+ * The account's app, as `GET /api/integrations/dingtalk` and every write answer it. Never the Client Secret in any
+ * form: only whether one is saved, and whether the server can still decrypt it.
+ */
+export interface DingTalkAppSettings {
+  clientId: string;
+  hasSecret: boolean;
+  /** A secret is saved and the current `PROVIDER_SECRET_KEY` cannot decrypt it: it has to be entered again. */
+  secretUnreadable: boolean;
+  /** The app's own switch: off, Orbit neither connects it nor sends through it. */
+  enabled: boolean;
+  /** The owner's userId in the app's organization and their name, once bound (§4). */
+  ownerStaffId: string | null;
+  ownerName: string | null;
+  connection: DingTalkConnectionState;
+  /** When Orbit tries again, while `connection` is RETRYING. */
+  nextAttemptAt: string | null;
+  lastConnectedAt: string | null;
+  lastMessageAt: string | null;
+  /** The last failure as DingTalk worded it, with its code; never a credential. */
+  lastError: string | null;
+  /**
+   * When DingTalk last said the organization is over its monthly API call quota (§6): a call refused for it, or a
+   * message that arrived without its text. Null once a message arrives whole or a send goes through again.
+   */
+  quotaExceededAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `GET /api/integrations/dingtalk`, and what `PUT`, `PATCH` and `DELETE` answer. */
+export interface DingTalkIntegration {
+  /** Whether this server lets accounts connect DingTalk bots: the administrators' switch. */
+  allowed: boolean;
+  /** Until when DingTalk refuses every call from this server (§6, the IP ban); null while it does not. */
+  pausedUntil: string | null;
+  /** The account's app; null while it has none. */
+  app: DingTalkAppSettings | null;
+}
+
+/** `PUT /api/integrations/dingtalk`: connect an app, or replace the one connected. */
+export interface DingTalkAppConnect {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** `PATCH /api/integrations/dingtalk`: what an account changes on the app it has. */
+export interface DingTalkAppChange {
+  enabled: boolean;
+}
+
+/**
+ * Why a `PUT` saved nothing (400): DingTalk would not trade the credentials for an access token
+ * (`DINGTALK_CREDENTIALS_REJECTED`, with DingTalk's own code and message), or it could not be asked
+ * (`DINGTALK_UNREACHABLE`, with neither).
+ */
+export const DINGTALK_CREDENTIAL_REFUSALS = ['DINGTALK_CREDENTIALS_REJECTED', 'DINGTALK_UNREACHABLE'] as const;
+export type DingTalkCredentialRefusalCode = (typeof DINGTALK_CREDENTIAL_REFUSALS)[number];
+
+export interface DingTalkCredentialRefusal {
+  code: DingTalkCredentialRefusalCode;
+  message: string;
+  dingtalkCode: string | null;
+  dingtalkMsg: string | null;
+}
+
+/** The 409 a `PUT` answers when another account of this server already connected the Client ID. */
+export const DINGTALK_APP_TAKEN = 'DINGTALK_APP_TAKEN';
+export const DINGTALK_APP_TAKEN_MESSAGE = 'This DingTalk app is already connected to another Orbit account.';
+
+/** The 403 a `PUT` answers while the administrators' switch is off. */
+export const DINGTALK_NOT_ALLOWED = 'DINGTALK_NOT_ALLOWED';
+export const DINGTALK_NOT_ALLOWED_MESSAGE = 'DingTalk bots are not turned on for this Orbit server.';
+
+/** The 404 an account's route answers while it has no app. */
+export const DINGTALK_NO_APP_MESSAGE = 'No DingTalk app is connected to this account.';
+
+/** The 409 `POST /api/integrations/dingtalk/test` answers while nobody is bound as the owner. */
+export const DINGTALK_NO_OWNER = 'DINGTALK_NO_OWNER';
+export const DINGTALK_NO_OWNER_MESSAGE =
+  'Nobody is connected as the owner of this DingTalk app yet, so there is no one to send a test message to.';
+
+/** `POST /api/integrations/dingtalk/test`: DingTalk accepted the message for the owner. */
+export interface DingTalkTestMessageResult {
+  sent: true;
+}
+
+/** `GET` and `PUT /api/admin/integrations/dingtalk`. */
+export interface DingTalkAdminSettings {
+  /** "Allow accounts to connect DingTalk bots": off until an administrator turns it on. */
+  allowed: boolean;
+  /** The apps accounts have connected, and how many of them are switched on: each is one connection of this server's. */
+  connectedApps: number;
+  enabledApps: number;
+}
+
+/** `PUT /api/admin/integrations/dingtalk`'s body. */
+export interface DingTalkAdminChange {
+  allowed: boolean;
+}
