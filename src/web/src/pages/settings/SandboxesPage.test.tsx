@@ -486,16 +486,17 @@ describe('Settings → Sandboxes: All sandboxes', () => {
 });
 
 describe('Settings → Sandboxes: the account\'s switch', () => {
-  it('is on for an account that never wrote it, and leads the page as Enable sandboxes', async () => {
+  it('is on for an account that never wrote it, and follows the types of sandbox as Enable sandboxes', async () => {
     await mount();
     expect('sandboxesEnabled' in (captured.me.preferences ?? {})).toBe(false);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
     expect(theSwitch().getAttribute('aria-label')).toBe('Enable sandboxes');
     const row = container.querySelector<HTMLElement>('[data-setting-anchor="sandboxesEnabled"]')!;
     expect(text(row.querySelector('.settings-row-title'))).toBe('Enable sandboxes');
-    // First under the page's heading, before this month's usage, in no section of its own.
+    // Under the page's heading and the types of sandbox, before this month's usage, in no section of its own.
     const page = container.querySelector('.sandboxes-page')!;
-    expect(page.children[1].contains(row)).toBe(true);
+    expect(text(page.children[1].querySelector('.settings-section-title'))).toBe('Sandbox types');
+    expect(page.children[2].contains(row)).toBe(true);
     expect(row.closest('.settings-section')).toBeNull();
     expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('Access');
     expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-description'))).toBe(
@@ -811,12 +812,15 @@ describe('Windows sandboxes in Settings', () => {
   });
 });
 
+/** This month's usage from an apiserver that does not say which types of sandbox it has turned on. */
+const { kinds: _kinds, ...usageBeforeKinds } = captured.usage;
+
 describe('Settings over a payload from an apiserver before kinds', () => {
   it('still bills and lists a Linux sandbox with its image, disk and 30 days', async () => {
     const old = captured.sandboxes.map(({ kind: _kind, profile: _profile, ...row }) => row as AccountSandboxView);
     expect(old.every((row) => !('kind' in row))).toBe(true);
     mockAccountPages(old);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    vi.mocked(sandboxUsage).mockResolvedValue(usageBeforeKinds);
     await mount();
     const row = billOf(live);
     expect(row.querySelector('[data-resource="disk"]')).not.toBeNull();
@@ -847,7 +851,7 @@ describe('Settings → Sandboxes: the types of sandbox', () => {
     expect(tiles().map((tile) => tile.getAttribute('data-kind'))).toEqual(['LINUX']);
     act(() => root.unmount());
     root = createRoot(container);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    vi.mocked(sandboxUsage).mockResolvedValue(usageBeforeKinds);
     await mount();
     expect(tiles()).toEqual([]);
     expect(container.textContent).not.toContain('Sandbox types');

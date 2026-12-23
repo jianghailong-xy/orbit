@@ -311,7 +311,9 @@ class AccountSandboxesTest {
         for (os in SandboxOs.entries) assertTrue(web.contains("${os.name}: { name: '${os.title}', use: '${os.use}' }"))
         val usage = Wire.json.parseToJsonElement("""{"asOf":"2026-12-22T00:00:00Z","kinds":["LINUX","WINDOWS","PLAN9"]}""")
         assertEquals(listOf("LINUX", "WINDOWS", "PLAN9"), AccountSandboxes.decodeUsage(usage).kinds)
-        assertEquals(emptyList<String>(), AccountSandboxes.decodeUsage(capture()["emptyUsage"]!!).kinds)
+        val captured = capture()["emptyUsage"] as JsonObject
+        assertEquals(listOf("LINUX"), AccountSandboxes.decodeUsage(captured).kinds)
+        assertEquals(emptyList<String>(), AccountSandboxes.decodeUsage(JsonObject(captured - "kinds")).kinds)
         assertEquals(SandboxOs.LINUX, SandboxOs.of(null))
         assertNull(SandboxOs.of("PLAN9"))
     }

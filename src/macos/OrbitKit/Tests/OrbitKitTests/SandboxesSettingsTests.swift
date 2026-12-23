@@ -393,7 +393,10 @@ final class SandboxesSettingsTests: XCTestCase {
         let usage = try JSONDecoder().decode(SandboxUsage.self, from: Data(
             #"{"asOf":"2026-12-22T00:00:00Z","months":[],"sandboxes":[],"kinds":["LINUX","WINDOWS"]}"#.utf8))
         XCTAssertEqual(usage.kinds, ["LINUX", "WINDOWS"])
-        XCTAssertNil(try capture().emptyUsage.kinds, "an older apiserver does not say")
+        XCTAssertEqual(try capture().emptyUsage.kinds, ["LINUX"])
+        let older = try JSONDecoder().decode(SandboxUsage.self, from: Data(
+            #"{"asOf":"2026-12-22T00:00:00Z","months":[],"sandboxes":[]}"#.utf8))
+        XCTAssertNil(older.kinds, "an older apiserver does not say")
         XCTAssertEqual(SandboxOS(kind: nil), .linux)
         XCTAssertNil(SandboxOS(kind: "PLAN9"))
     }
