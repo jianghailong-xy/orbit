@@ -51,6 +51,15 @@ public struct AccountSummary: Codable, Equatable, Sendable, Identifiable {
         self.waitingCount = waitingCount
     }
 
+    /// A team just created, renamed or joined comes without `waitingCount`: only `GET /accounts` counts.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), kind: try c.decode(AccountKind.self, forKey: .kind),
+                  name: try c.decode(String.self, forKey: .name), slug: try c.decodeIfPresent(String.self, forKey: .slug),
+                  role: try c.decode(AccountRole.self, forKey: .role), memberCount: try c.decode(Int.self, forKey: .memberCount),
+                  waitingCount: try c.decodeIfPresent(Int.self, forKey: .waitingCount) ?? 0)
+    }
+
     public var isTeam: Bool { kind == .team }
 
     public func isAccount(_ id: String?) -> Bool {
