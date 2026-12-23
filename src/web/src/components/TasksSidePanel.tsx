@@ -1439,11 +1439,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
             closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
             with no guide (no DeepSeek key, lib/guideSwitch). */}
-        {guideAvailable && <Tooltip content="Guide">
+        {guideAvailable && <Tooltip content="Assistant">
           <button
             type="button"
             className={`tp-guide${guideOpen ? ' active' : ''}`}
-            aria-label="Guide"
+            aria-label="Assistant"
             aria-pressed={guideOpen}
             onClick={() => {
               toggleGuide();

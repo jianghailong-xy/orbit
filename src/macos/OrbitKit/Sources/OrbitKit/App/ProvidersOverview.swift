@@ -83,7 +83,7 @@ public enum ProvidersOverview {
     public static func codexPoolValue(_ pool: ProviderPool, now: Date = Date(),
                                       timeZone: TimeZone = .current) -> PoolStatus? {
         guard !ProviderPools.readByMember(pool) else { return nil }
-        return ProviderPools.headGauge(pool)
+        return ProviderPools.headGauge(pool, now: now)
             ?? PoolStatus(label: ProviderPools.headline(pool, now: now, timeZone: timeZone), tone: .neutral)
     }
 }

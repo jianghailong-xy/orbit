@@ -1,0 +1,254 @@
+# Orbit Cloud deploys: preview URLs, then hosted services
+
+**Status:** **draft with owner rulings** (2026-12-22). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below. No production code changed yet; Milestone **P0** (lab spike) precedes implementation.
+
+An agent developing a web app, API, webhook receiver, or bot in an Orbit Cloud sandbox can expose it on a live HTTPS URL for the owner (and optionally the public) without manual server setup. Phase 1 adds minimal, ephemeral **preview URLs** on existing Linux sandboxes. Phase 2 extends the same ingress and confinement plane to **persistent hosted services** that outlive sessions, recover from crashes and node reboots, hold write-only owner secrets, and stream redacted logs.
+
+## Owner decisions (2026-12-22)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| C1 | Rollout scope | **Two phases:** Phase 1 delivers ephemeral dev/preview URLs on Linux sandboxes; Phase 2 adds persistent hosted services. |
+| C2 | Default visibility | **Owner-only behind Orbit auth** by default, with **opt-in public access** (for demos or webhooks) gated by an owner confirmation card in every permission mode. |
+| C3 | Preview domain & CDN | **Cloudflare-proxied wildcard** on a dedicated separate registrable domain (`*.PREVIEW_DOMAIN`, single-label hostnames, never under `orbitd.io`) so Cloudflare Universal SSL covers every route and provides edge DDoS shielding. |
+| C4 | Edge → Pod transport | **Per-Pod Ed25519 mTLS on TCP 7421** (`ALPN: orbit-ingress/1`), reusing the `mount_direct.go` key-pinning pattern and started only after `proveEgress` succeeds, layered over a per-Pod ingress NetworkPolicy and HMAC-signed route header. |
+| C5 | Phase 1 minimalism | **Keep Phase 1 minimal:** no Wake-on-HTTP in Phase 1 (stopped sandboxes render an Orbit interstitial linking back to the session), and no `X-Orbit-App-Token` header token (agents verify locally via `orbit sandbox exec <id> -- curl localhost:<port>`). |
+| C6 | Phase 2 storage & cutover | **Simpler single-PVC recreate first:** one chrooted PVC per service with recreate cutover (brief `503` + `Retry-After`) takes priority over multi-PVC blue-green or separate `/data` volumes. |
+
+Remaining operational knobs to confirm before rollout or Phase 2 start are collected in [§7](#7-remaining-open-decisions--milestones).
+
+---
+
+## 1. Product model and two-phase roadmap
+
+| Dimension | Phase 1: Sandbox preview URL | Phase 2: Hosted service |
+| --- | --- | --- |
+| What it is | An HTTP/WebSocket port on a running Linux sandbox given an HTTPS URL | A long-lived service with its own start command, independent of any session |
+| Primary records | `ManagedSandboxRoute` (child of `ManagedSandbox`) | `ManagedService`, `ManagedServiceRelease`, `ManagedServiceSecret`, `ManagedServiceRun` |
+| Lifetime | Follows the sandbox run (TTL 2 h default / 8 h max, 15 m idle, session end) | Runs until stopped or deleted; auto-restarts on crash and recovers after `.3` reboots |
+| URL stability | Stable per `(sandbox, port)` across stop/wake until the sandbox is purged | Stable per service across deploys and restarts |
+| Process startup | Started by the agent (`bg_run {sandbox}`) | Supervised by `orbit-sandbox-init` from the recorded start command |
+| Storage & deploy | Existing mutable sandbox PVC | Single chrooted PVC per service, recreate cutover first (C6) |
+| Secrets & agent shell | Full sandbox `exec`/`cp`; no dedicated secret store | **No agent `exec`/`cp`**; write-only secrets in `orbit-sandbox-init` RAM; redacted `service_logs` |
+| Namespace & quota | `orbit-cloud-sandboxes` (`sandbox-budget`) | New `orbit-cloud-services` (`service-budget`) |
+
+### Shared primitives (built once in Phase 1)
+
+- Separate registrable preview domain (`*.PREVIEW_DOMAIN`), Cloudflare-proxied wildcard DNS/TLS, and the gateway nginx server block.
+- Stateless edge proxy Pod (`orbit-preview-edge`) in `orbit-cloud-ingress` reached over WireGuard NodePort on `10.66.0.3`.
+- Per-Pod ingress NetworkPolicy (`expose-<id>`, owned by the run Pod, bounded by admission webhook) and `orbit-sandbox-init`'s Ed25519 mTLS loopback forwarder on TCP 7421.
+- Cross-origin owner-only auth handshake (`__Host-` cookie, stripped before reaching the Pod) and server-enforced public-access approval card, browser phishing interstitial, rate limits, and admin revoke.
+- gVisor (`runsc`) confinement, untouched `sandbox-egress`, and interval-based core-hour metering ([sandbox-usage.ts](../src/apiserver/src/managed-runners/sandbox-usage.ts)).
+
+### Where Phase 1 and Phase 2 diverge
+
+Phase 2 is not "a sandbox with infinite TTL". It separates lifecycle ownership (reconciler vs. session), resource accounting (`orbit-cloud-services` vs. `sandbox-budget`), process supervision (crash backoff + HTTP/TCP health check), and secret isolation (forbidding agent `exec`/`cp` and scrubbing logs in flight).
+
+---
+
+## 2. Architecture and request path
+
+### 2.1 Codebase and topology constraints
+
+- **Origin isolation is mandatory:** The web client stores `orbit_token` and `orbit_refresh` in `localStorage` ([src/web/src/api.ts](../src/web/src/api.ts)). Serving untrusted tenant HTML/JS on `orbitd.io` lets tenant JS steal the owner's full control-plane session. Using `*.orbitd.io` leaves tenant pages schemefully same-site with `orbitd.io` (allowing cookie tossing) and exceeds non-Enterprise Cloudflare Universal SSL for nested wildcards.
+- **Control plane vs. k3s topology:** `gateway` and `apiserver` run in Docker Compose on `10.66.0.4` (`orbit-prod`, behind Cloudflare), while sandbox Pods run on k3s CNI (`10.42.x.x`) on single-node `10.66.0.3` (`.3`, 8 CPU / 62 GiB) ([managed-runner-k3s-xfs-deployment.md](managed-runner-k3s-xfs-deployment.md)). NodePorts on `.3` bind only `10.66.0.3/32` (`nodeport-addresses`).
+- **Existing confinement boundaries:** `sandbox-egress` sets `ingress: []` ([network-policy.template.json](../deploy/managed-runner/sandbox/network-policy.template.json)), and `decidePodExecAdmission` refuses `pods/portforward` outright ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)). The one established ingress precedent is `mount-direct`: a per-sandbox `mount-peer-<id>` NetworkPolicy on TCP 7420, owned by the run Pod and checked by the admission webhook ([sandbox-mount-direct.ts](../src/apiserver/src/managed-runners/sandbox-mount-direct.ts), [deploy/managed-runner/mount-direct/README.md](../deploy/managed-runner/mount-direct/README.md)).
+
+### 2.2 Why the edge-proxy + `:7421` mTLS forwarder wins
+
+| Approach | Verdict |
+| --- | --- |
+| `pods/portforward` or `pods/proxy` through k3s `:6443` | **Rejected.** Reverses a deliberate admission refusal, sends payload bytes through the k3s API server and Node.js event loop, and breaks `namespaceSelector` / localhost-bound dev servers. |
+| Outbound tunnel from `orbit-sandbox-init` to Orbit | **Rejected.** Violates [sandbox-design.md](sandbox-design.md) §2 (no Orbit credential inside a sandbox; no private egress hole). |
+| **Gateway `auth_request` → WireGuard NodePort → `orbit-preview-edge` Pod → `:7421` mTLS in `orbit-sandbox-init` → `127.0.0.1:<port>`** | **Chosen (C4).** Keeps payload bytes off `apiserver` and k3s `:6443`, reaches dev servers bound to `127.0.0.1` (Vite, Next, Flask), preserves `sandbox-egress`, and matches the proven `mount-direct` pattern. |
+
+### 2.3 End-to-end request path
+
+```mermaid
+flowchart LR
+  Client["Browser / Webhook"] -->|"HTTPS *.PREVIEW_DOMAIN\n(Cloudflare proxied)"| GW["orbit-prod gateway\n(nginx on 10.66.0.4)"]
+  GW -->|"/.orbit/*"| API["orbit-apiserver\n(10.66.0.4)"]
+  GW -->|"auth_request\nGET /api/preview/authorize"| API
+  GW -->|"proxy_pass 10.66.0.3:<NodePort>\n+ HMAC X-Orbit-Preview-Target\n(cookies stripped)"| EDGE["orbit-preview-edge Pod\n(ns: orbit-cloud-ingress)"]
+  EDGE -->|"mTLS TCP 7421\n(Ed25519 pinned, ALPN orbit-ingress/1)\nNetworkPolicy: expose-<id>"| INIT["orbit-sandbox-init\n(gVisor Pod PID 1)"]
+  INIT -->|"loopback TCP"| APP["127.0.0.1:<port>\n(fallback podIP:<port>)"]
+```
+
+- **DNS & TLS (C3):** Dedicated registrable domain (`PREVIEW_DOMAIN`, e.g. `orbitd.app`), Cloudflare orange-cloud proxied wildcard `*.PREVIEW_DOMAIN` with single-label hostnames (≤ 63 chars, no nested dots):
+  - Phase 1: `https://p-<port>-<sandboxPublicId>.<PREVIEW_DOMAIN>` (or `<slug>-<12 hex>.<PREVIEW_DOMAIN>`).
+  - Phase 2: `https://<serviceName>--<accountSlug>.<PREVIEW_DOMAIN>`.
+- **Gateway (`gateway/nginx.conf` + `gateway/preview-listener/`):**
+  - Mounted via optional include glob (like `gateway/several-apiservers/`) so self-hosted deployments without previews are unaffected.
+  - Routes `/.orbit/*` directly to `apiserver:3000` (auth callback, interstitials, abuse report — never forwarded to tenant code).
+  - All other requests run an internal `auth_request` to `apiserver` `GET /api/preview/authorize`. On `200`, `apiserver` returns a short-lived HMAC-signed `X-Orbit-Preview-Target` naming `{ namespace, podIP, port, peerPubKey, routeId, exp }` and a sanitized `Cookie` header (with Orbit's `__Host-orbit_preview` cookie removed).
+  - Streaming config matches the `/api/sandboxes/*/exec` location in [gateway/nginx.conf](../gateway/nginx.conf): `proxy_http_version 1.1`, WebSocket `Upgrade`/`Connection` map, `proxy_buffering off`, `proxy_request_buffering off`, `proxy_cache off`, `gzip off` (no SSE buffering or BREACH oracle), `proxy_read_timeout 3600s`, `proxy_send_timeout 3600s`.
+  - Redacts `code=` on `/.orbit/auth` in `$logged_request` access logs.
+  - Adds `X-Robots-Tag: noindex, nofollow, noarchive` and strips/rewrites any `Domain=<PREVIEW_DOMAIN>` / `Domain=.<PREVIEW_DOMAIN>` attribute on upstream `Set-Cookie` headers so sibling subdomains cannot toss app cookies onto each other.
+  - Cloudflare operational notes: Cloudflare drops idle connections and caps request body size by plan; `orbit-preview-edge` sends periodic WebSocket control pings (30 s) toward the edge, and SSE apps should emit keepalive comments. No gRPC in Phase 1.
+- **Edge proxy (`orbit-preview-edge`):**
+  - Small stateless Go binary in `orbit-cloud-ingress`, running non-root (`uid 10001`), `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `automountServiceAccountToken: false` (zero Kubernetes credentials).
+  - Exposed on `.3` via a WireGuard-only NodePort Service (`externalTrafficPolicy: Local` on `10.66.0.3`).
+  - Verifies the HMAC on `X-Orbit-Preview-Target`, verifies expiry, and dials `podIP:7421` using Ed25519 mTLS pinned to `peerPubKey` from the signed header.
+- **Supervisor forwarder (`orbit-sandbox-init`):**
+  - Reuses the key-pinning TLS 1.3 helper structure from [src/sandbox-init/mount_direct.go](../src/sandbox-init/mount_direct.go) (`ALPN: orbit-ingress/1`, `tls.RequireAnyClientCert`, `VerifyConnection` pinning the edge proxy's Ed25519 public key; per-run Pod Ed25519 keypair generated or provisioned via `ctl expose` / `ctl configure-service`).
+  - Accepts connections on TCP 7421 **only after `proveEgress` succeeds** ([src/sandbox-init/serve.go](../src/sandbox-init/serve.go)), avoiding the 0.17–1.7 s gVisor policy apply window.
+  - Forwards only explicitly allow-listed ports to `127.0.0.1:<port>` (with fallback to `podIP:<port>`), returns a clean "nothing listening" error when the port is closed, and records `lastIngressAt` for idle accounting.
+  - Older base images without `ctl expose` answer `PREVIEW_BASE_IMAGE_TOO_OLD` until the next wake, matching `SANDBOX_MOUNT_DIRECT_UNSUPPORTED`.
+
+---
+
+## 3. Security, isolation, and auth
+
+### 3.1 Owner-only authentication across origins (default)
+
+No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
+
+1. **Unauthenticated browser visit (`GET https://<host>/path`):**
+   - For HTML navigations (`Accept: text/html`), `apiserver` sets `__Host-orbit_preview_nonce` (`HttpOnly; Secure; SameSite=Lax; Path=/.orbit/auth; Max-Age=300`) and redirects `302` to `https://orbitd.io/preview/open?host=<host>&state=<signed_rt_and_nonce_hash>`. Non-navigation `fetch`/WebSocket requests receive `401`.
+   - The `orbitd.io` SPA (using its `localStorage` bearer token) calls `POST /api/previews/grant` (`@UseGuards(JwtAuthGuard)`, `@PatForbidden`, `LOGIN` credential only — PATs, terminal credentials, impersonation tokens, and session guests are refused).
+   - If the route does not exist or belongs to another account, `apiserver` returns **`404`** (cross-account non-disclosure, matching [sandbox-control.ts](../src/apiserver/src/managed-runners/sandbox-control.ts)).
+   - For the owner, `apiserver` stores a single-use, 30–60 s SHA-256-hashed code bound to `(routeId, userId, host, nonceHash)` and redirects to `https://<host>/.orbit/auth?code=…&state=…`.
+   - `/.orbit/auth` verifies `__Host-orbit_preview_nonce` (defeating Login CSRF), atomically consumes the code, sets **`__Host-orbit_preview`** (`HttpOnly; Secure; SameSite=Lax; Path=/`, 8 h lifetime, bound to route and user), and redirects to validated relative path `rt`.
+2. **One-click open from Orbit clients:** Clicking **Open ↗** in Web/macOS/iOS/Android calls `POST /api/previews/grant` and opens `https://<host>/.orbit/auth?code=…` directly (30 s single-use code), working cleanly in mobile system browsers without requiring a separate sign-in on `orbitd.io`.
+3. **Header & WebSocket hygiene:**
+   - The gateway/apiserver strips `__Host-orbit_preview` from `Cookie` before forwarding to `orbit-preview-edge`, so tenant code and logs never see the cookie.
+   - Cookie-authenticated WebSocket upgrades verify `Origin: https://<host>` when `Origin` is present (CSWSH defense).
+4. **Agent verification in Phase 1 (C5):** No `X-Orbit-App-Token` in Phase 1; agents verify services locally with `orbit sandbox exec <id> -- curl localhost:<port>`.
+
+### 3.2 Opt-in public access and abuse controls
+
+- **Server-enforced owner approval card (all permission modes):** Runner routes (`/runner/*`) treat an omitted `X-Orbit-Session-Id` as the owner's terminal ([sandbox-design.md](sandbox-design.md) §1), so runner endpoints **never** write `visibility: 'PUBLIC'` directly. Requesting `visibility: "public"` files a server-backed owner confirmation card (`owner-requests`) answerable only with an owner `LOGIN` JWT — even in `Auto` or `Bypass` mode (refused outright in `Plan` and `Don't Ask`).
+- **Time-boxed in Phase 1:** Public preview links expire by default after **24 h** (max **7 days**).
+- **Admin switch:** Deployment-level switch (`Public previews: off / everyone`) beside `Admin → Sandboxes`, off by default until enabled by the administrator.
+- **Phishing & abuse mitigations:**
+  - Separate registrable domain isolates `orbitd.io`'s reputation; applying to the Public Suffix List (PSL) is recommended after launch.
+  - **HTML-only first-visit interstitial:** Unauthenticated browser navigations (`Accept: text/html` without `__Host-orbit_public_ack`) see an Orbit warning (*"User-hosted content on Orbit Cloud — not affiliated with Orbit. Never enter your Orbit credentials here."*) with a Continue button setting `__Host-orbit_public_ack` (24 h). Webhooks (`POST` from GitHub, Stripe, Feishu) and JSON/API requests pass straight through.
+  - `/.orbit/report` abuse endpoint, per-IP and per-host rate limits (`nginx limit_req` + `SharedRateLimiter`), concurrent stream cap, one-click admin revoke per route or account, and immediate revocation on `ACCOUNT_DISABLED`.
+
+### 3.3 NetworkPolicy and admission boundaries
+
+- **`sandbox-egress` is not edited.** Every sandbox and service Pod keeps `ingress: []` as its base policy and cannot dial private CIDRs, Ceph, kubelet, k3s API, runners, sibling Pods, or `sandbox-preview-edge`.
+- **`orbit-cloud-ingress` lockdown:** `orbit-preview-edge` has its own `NetworkPolicy` permitting ingress from `10.66.0.4/32` on the proxy port only, and egress **only on TCP 7421** to Pods labelled `orbit.dev/sandbox-pod=run` (in `orbit-cloud-sandboxes` and, in Phase 2, `orbit-cloud-services`) — zero internet, DNS, Ceph, runner, or k8s API egress.
+- **Per-Pod `expose-<id>` NetworkPolicy:** Identical structure to `buildMountPeerPolicy` in [sandbox-mount-direct.ts](../src/apiserver/src/managed-runners/sandbox-mount-direct.ts):
+  - `metadata.ownerReferences` points to the run Pod UID (so stopping/deleting the Pod deletes the policy automatically; a settle pass sweeps stale policies).
+  - Selects the run Pod by id + `orbit.dev/sandbox-pod=run`; `policyTypes: ["Ingress"]`; allows TCP 7421 from `orbit-cloud-ingress` / `orbit-preview-edge` only.
+  - Rewritten on wake if the sandbox retains exposed routes.
+  - The existing `orbit-sandbox-manager-mount-peer` Role already grants NetworkPolicy CRUD in `orbit-cloud-sandboxes`.
+- **Admission webhook ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)):**
+  - Add a sibling of `decideMountPeerPolicyAdmission` admitting `CREATE`/`DELETE` of `expose-<id>` only when PostgreSQL confirms an active route on a `RUNNING` Pod while previews are enabled, and refusing `UPDATE` or any touch of `sandbox-egress`.
+  - `pods/portforward` and `pods/attach` stay refused.
+  - Canary gains two probes: `orbit-preview-edge` reaches a canary's `:7421` with valid mTLS, and an unprivileged/wrong-key peer is refused.
+
+### 3.4 Phase 2 secrets handling
+
+Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-secrets.md](design/owner-request-secrets.md)) and authenticated encryption:
+
+- **Storage:** `ManagedServiceSecret` (`serviceId`, `ownerId`, `name` matching `^[A-Z][A-Z0-9_]{0,63}$`, `valueEnc`), encrypted via HKDF-SHA-256 (`orbit:service-secret:v1`) + AES-256-GCM with AAD `(secretId, serviceId, ownerId)`. Write-only: plaintext is never returned by any API; agents see secret names and set/missing status only.
+- **In-memory delivery:** Secrets are never placed in `Pod.spec.env`, Kubernetes `Secret` objects, or the Ceph RBD PVC. After `proveEgress` passes, `apiserver` runs `pods/exec` (`/.orbit/init ctl configure-service`) and streams the start spec and decrypted secrets over stdin into `orbit-sandbox-init` RAM (`PR_SET_DUMPABLE=0`), which injects them as environment variables for the supervised process.
+- **Agent isolation & log scrubbing:** Phase 2 forbids agent `exec` and `cp` into `orbit-cloud-services` Pods. `orbit-sandbox-init` passes child `stdout`/`stderr` through a streaming exact-value redactor (raw, base64, base64url, hex, URL-encoded) before writing rotated log files (64 MiB cap), so `service_logs` cannot leak production secrets. *(Caveat stated transparently to owners: the service's own code holds its secrets and has public internet egress.)*
+
+---
+
+## 4. Lifecycle, packaging, and cluster capacity
+
+### 4.1 Phase 1: minimal sandbox preview lifecycle (C5)
+
+- A route row lives while its sandbox is kept and serves traffic only while the sandbox is `RUNNING`.
+- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session — **no Wake-on-HTTP in Phase 1**.
+- **Idle & TTL ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** Owner-authenticated proxied requests count as activity for S12's 15-minute idle check (strictly capped by the sandbox's `stopsAt` TTL), whereas unauthenticated public requests do not keep a sandbox awake so bots cannot pin capacity.
+- Routes are purged automatically when their sandbox is deleted or recycled.
+
+### 4.2 Phase 2: single-PVC hosted services (C6)
+
+- **Packaging without nested Docker (gVisor S1):** Two initial sources, both populating the service's single chrooted Ceph RBD PVC (`svc-<serviceId>`):
+  1. **Promote from sandbox (`fromSandbox: { sandboxId }`):** Agent builds and previews inside a Phase 1 sandbox (using `orbit-sandbox` toolchains), then promotes that filesystem into the service's PVC (copy or Ceph RBD clone — lab spike P0 settles whether Ceph-CSI clone is available on `.3`, with a copier-Pod fallback).
+  2. **Public OCI image (`image`):** Resolved to `@sha256` digest and unpacked via the existing static unpack path.
+  *(Dockerfile builds wait for a kaniko-under-gVisor spike or the microVM track in [cloud-runner-microvm-evaluation.md](cloud-runner-microvm-evaluation.md).)*
+- **Deploy cutover (recreate first, C6):** On `service_deploy`, Orbit stops the current run Pod, waits for `VolumeAttachment` release, updates/rebuilds the PVC, starts the new run Pod, streams config + secrets via `ctl configure-service`, and waits for the HTTP/TCP health check. During the brief cutover window, the edge returns `503 Service Unavailable` with `Retry-After`.
+- **Supervision & crash recovery:** `orbit-sandbox-init` restarts the service process with exponential backoff (`1s → 60s`) and probes `127.0.0.1:<port>`. If the Pod dies (`OOMKilled` or `.3` node reboot), the apiserver reconciler recreates it automatically, tripping to `CRASH_LOOP` (and notifying the owner) after 5 Pod failures in 10 minutes.
+- **Logs:** `orbit-sandbox-init` writes redacted `stdout`/`stderr` to rotated ring files outside the chroot (64 MiB cap); `service_logs` reads them by offset/tail.
+- **Follow-ups (Phase 2.1, after single-PVC recreate is live):** Multi-PVC immutable revisions + instant rollback, separate `/data` PVC, zero-downtime blue-green cutover, and opt-in `scale_to_zero` with edge hold-and-wake.
+
+### 4.3 Cluster capacity and metering on `.3`
+
+- **Node reality:** `.3` (`workstation`, `10.66.0.3`) is a single 8 CPU / 62 GiB host running k3s, a Ceph monitor, up to 24–32 overcommitted runners (`orbit-cloud`), and `orbit-cloud-sandboxes` (`sandbox-budget`: `4 CPU`, `32 GiB`, `8 Pods`, `100 PVCs`, `1 TiB`).
+- **Phase 1 footprint:** Zero additional sandbox Pods; `orbit-preview-edge` sits in `orbit-cloud-ingress` at ~`100m` CPU / `128 MiB` RAM.
+- **Phase 2 footprint:** Separate `orbit-cloud-services` namespace + `service-budget` `ResourceQuota` (e.g. `2 CPU / 12 GiB / 16 Pods` carved from node headroom, or placed on worker node #2 when added), `0.25`-core steps (`1 GiB` memory limit, `4 GiB` disk), and an explicit per-account cap (e.g. 3–5 services) overriding the 2026-12-22 sandbox rule for 24/7 workloads.
+- **Metering & user expectations:** Core-hours metered via `ManagedServiceRun` intervals using [sandbox-usage.ts](../src/apiserver/src/managed-runners/sandbox-usage.ts) (a 0.25-core 24/7 service ≈ 180 core-hours/month). Phase 2 ships explicitly labeled beta/best-effort on `.3` (single node, no HA, shared egress IP).
+
+---
+
+## 5. Agent interface (MCP tools and CLI)
+
+All copy and tool descriptions are English. Phase 1 tools gate behind `ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED` (requires the sandbox switch); Phase 2 tools gate behind `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED` (off → tools omitted and routes return `404`).
+
+### 5.1 Phase 1 (minimal)
+
+| Tool / CLI | Inputs | Returns | Gate |
+| --- | --- | --- | --- |
+| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: **owner card always** (`LOGIN` JWT) |
+| `sandbox_unexpose` / `orbit sandbox unexpose <id> <port>` | `id`, `port` | `{ sandboxId, port, unexposed: true }` | Refused in Plan & Don't Ask |
+| `sandbox_list` | unchanged | Existing rows gain `previews[]` | — |
+
+Refusal codes match existing conventions: `SANDBOX_PREVIEWS_OFF`, `PREVIEW_PORT_INVALID`, `PREVIEW_PUBLIC_OFF`, `PREVIEW_BASE_IMAGE_TOO_OLD`. The `sandbox` guide topic notes: bind any address (including `127.0.0.1`), use a high port (`1024–65535`), verify via `orbit sandbox exec <id> -- curl localhost:<port>`, and treat URLs as owner-only unless the owner approves public access.
+
+### 5.2 Phase 2
+
+| Tool / CLI | Inputs | Returns | Gate |
+| --- | --- | --- | --- |
+| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
+| `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?` | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
+| `service_list`, `service_get`, `service_logs` | `id`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
+| `service_restart`, `service_stop`, `service_start` | `id` | Updated service receipt | Card in Default & Accept Edits; allowed in Auto & Bypass |
+| `service_delete` | `id` | Deletion receipt | **Owner card always** (destructive) |
+| `service_secret_request` | `id`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
+
+---
+
+## 6. Owner surface and controls
+
+Web ships first (matching S11); native clients follow.
+
+- **Session panel ([SessionSandboxesStrip.tsx](../src/web/src/components/SessionSandboxesStrip.tsx)):** Each exposed preview renders under its sandbox with **Open ↗** (one-click ticket grant), **Copy URL**, port, an **Only you** or **Public until …** chip, **Make public / Make private**, and **Remove**.
+- **Settings → Sandboxes ([SandboxesPage.tsx](../src/web/src/pages/settings/SandboxesPage.tsx)):** Active previews list across the account plus a per-account `previewsEnabled` switch (mirroring S19; agents may propose turning it off, never on).
+- **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
+- **Settings → Shared links:** Public previews and public services appear when queried with `?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW,SERVICE` (opt-in query parameter to stay backward-compatible with older iOS builds), giving one audit page to turn off any public link.
+- **Admin → Sandboxes / Services ([AdminSandboxesPage.tsx](../src/web/src/pages/AdminSandboxesPage.tsx)):** Deployment switch for public previews, Phase 2 caps (`Largest service CPU`, `Max services per account`), active public routes table with one-click **Revoke**, and per-account service core-hours in `Admin → Users`.
+
+---
+
+## 7. Remaining open decisions & milestones
+
+### 7.1 Open items to confirm before rollout / Phase 2
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| O1 | Exact registrable domain for `PREVIEW_DOMAIN` (Cloudflare zone) | Provision a dedicated domain (e.g. `orbitd.app`) and submit to the Public Suffix List after Phase 1 launch. |
+| O2 | Phase 1 public preview eligibility (given open sign-up, S18) | Admin switch default **off**; enable selectively or once abuse reporting & rate limits are verified. |
+| O3 | Phase 2 per-account cap & `.3` quota slice | Explicit ruling overriding 2026-12-22 sandbox unlimited rule: e.g. **max 3–5 services per account**, `orbit-cloud-services` quota **`2 CPU / 12 GiB / 16 Pods`**, `ADMIN_AND_ALLOWLIST` until a second worker node is added. |
+| O4 | Android & Windows sandboxes | Out of scope for Phase 1 & 2. |
+
+### 7.2 Phased implementation milestones
+
+#### Phase 1 — Ephemeral Sandbox Previews
+
+| # | Milestone | Delivers | Acceptance |
+| --- | --- | --- | --- |
+| **P0** | Lab spike | Prove `orbit-preview-edge` → `expose-<id>` NetworkPolicy → `orbit-sandbox-init` `:7421` Ed25519 mTLS → `127.0.0.1:<port>` under k3s + `kube-router` + gVisor with NodePort source-IP preservation; test WS/SSE through Cloudflare; check Ceph-CSI clone support on `.3` | HTTP, SSE, and WS succeed; wrong-key/non-edge peers refused; all `sandboxProbeTargets` still refused |
+| **P1** | Schema, switches & profile | `ManagedSandboxRoute` + auth code table, `ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`, `sandbox.preview { domain, edgeNamespace, hmacKey }` | Migrations & config specs pass |
+| **P2** | Supervisor `:7421` mTLS forwarder | `src/sandbox-init/` `ctl expose` / `ctl unexpose`, Ed25519 TLS 1.3 (`ALPN: orbit-ingress/1`) after `proveEgress`, `lastIngressAt` reporting; publish new `orbit-sandbox-base` | Go tests verify mTLS pinning, `127.0.0.1` forwarding, and refusal before `proveEgress` |
+| **P3** | Edge proxy & admission webhook | `src/preview-edge/` Go relay + `deploy/managed-runner/preview/` (`orbit-cloud-ingress`, lockdown NetworkPolicy, WireGuard NodePort) + `expose-<id>` admission decision in `managed-runner-admission.ts` | Admission specs refuse forged/unbacked policies and `sandbox-egress` edits |
+| **P4** | Apiserver auth, routes & public gate | `/api/preview/authorize`, `/api/previews/grant`, `/.orbit/auth`, `/.orbit/report`, `Cookie`/`Domain=` stripping, CSWSH `Origin` check, `expose-<id>` write/settle, owner-only idle extension, `LOGIN`-gated public approval card, HTML interstitial, rate limits | `pg.spec.ts`: cross-account grant returns `404`; `/runner/*` cannot set `PUBLIC` directly; cookie stripped; HTML interstitial shown on nav, skipped on webhook `POST` |
+| **P5** | Gateway config | `gateway/preview-listener/` server block + `several-apiservers` twin + access-log code redaction | Gateway config test; self-hosters without previews unaffected |
+| **P6** | Runner tools, CLI & guide | `sandbox_expose`, `sandbox_unexpose`, `sandbox_list` `previews[]` in `src/runner-go/sandbox_tools.go` & `sandbox_cli.go`; update `sandbox` guide | Go tool & CLI contract tests pass |
+| **P7** | Web UI & `.3` rollout | Preview chips on `SessionSandboxesStrip.tsx`, `Settings → Sandboxes` previews + switch, `Settings → Shared links` (`?kind=`), `Admin → Sandboxes` revoke; deploy to `.3` & `orbit-prod` with canary proofs and operator runbook | Web vitest + `copyLanguage.test.ts`; live `.3` canary + Vite HMR + public webhook + isolation checks pass |
+
+#### Phase 2 — Persistent Hosted Services (Single-PVC Recreate First)
+
+| # | Milestone | Delivers | Acceptance |
+| --- | --- | --- | --- |
+| **S1** | Schema, crypto & cluster kit | `ManagedService`, `ManagedServiceRelease`, `ManagedServiceSecret`, `ManagedServiceRun`; HKDF + AES-256-GCM secret store; `deploy/managed-runner/services/` (`orbit-cloud-services`, `service-budget`, RBAC, Pod/exec/NetPol webhooks) | Admission & crypto specs pass |
+| **S2** | Supervisor service mode & log redactor | `ctl configure-service` (in-memory secrets, backoff restart, HTTP/TCP health probe) + streaming exact-value secret scrubber writing 64 MiB rotated logs | Go tests: crash restarts with backoff; raw/base64/hex secrets redacted from logs |
+| **S3** | Service lifecycle & single-PVC recreate | `service-lifecycle.ts` & `service-sweep.ts`: `fromSandbox` promote + public OCI unpack, single-PVC recreate cutover (`503` + `Retry-After`), `.3` reboot auto-recovery, `CRASH_LOOP` circuit breaker, core-hour metering | `pg.spec.ts` (fake-kube): recreate cutover, reboot recovery, crash-loop notification, metering |
+| **S4** | Phase 2 MCP tools, CLI & cards | `service_create`, `service_deploy`, `service_list`, `service_get`, `service_logs`, `service_restart`, `service_stop`, `service_start`, `service_delete`, `service_secret_request` | Go contract & pg specs enforce owner cards on create/public/delete/secrets |
+| **S5** | Owner & Admin UI + `.3` rollout | `Settings → Services` (switch, usage charts, logs drawer, write-only secrets, controls), `Admin → Services` caps & revoke, `.3` rollout under `ADMIN_AND_ALLOWLIST` | End-to-end `.3` smoke: sandbox build → preview → `service_create` with secret → survives Pod deletion without leaking secret in `service_logs` |

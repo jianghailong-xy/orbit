@@ -390,11 +390,6 @@ class RunnerPageTest {
         assertEquals("~/src/app", RunnerPage.tildePath("/home/dev/src/app"))
         assertEquals("/srv/app", RunnerPage.tildePath("/srv/app"))
         assertEquals("https://one.example:8443", RunnerPage.origin("https://one.example:8443/orbit/"))
-        assertEquals(120, RunnerPage.pauseMinutes("2"))
-        assertEquals(90, RunnerPage.pauseMinutes("1.5"))
-        assertNull(RunnerPage.pauseMinutes("0.001"))
-        assertNull(RunnerPage.pauseMinutes("169"))
-        assertNull(RunnerPage.pauseMinutes("0"))
         val accounts = listOf(buildJsonObject { put("id", "default"); put("auth", "yes") },
             buildJsonObject { put("id", "1fda3f43"); put("auth", "no"); put("name", "Work") })
         assertEquals("Account 3", RunnerPage.defaultAccountName(accounts))
@@ -470,11 +465,12 @@ class RunnerPageTest {
 
     /** A13-6: rebuilding the flat snapshot without `accounts` left every added account "No quota reported" while Default read. */
     @Test fun aFlatPayloadKeepsEveryAddedAccountsOwnQuota() {
-        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c").map { it.percent })
-        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd").map { it.percent })
+        val now = java.time.Instant.parse("2026-10-06T22:00:00Z").toEpochMilli()
+        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c", now).map { it.percent })
+        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd", now).map { it.percent })
         assertEquals("Default's are the flat payload's own windows, not an added account's", listOf(84, 77),
-            RunnerPage.accountWindows(hpcRunner, "claude", "default").map { it.percent })
-        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c"))
+            RunnerPage.accountWindows(hpcRunner, "claude", "default", now).map { it.percent })
+        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c", now))
     }
 
     /** A13-5: one window per Engines row — the one that stops that login first — and every window on the engine page; with two
@@ -489,10 +485,10 @@ class RunnerPageTest {
               "codex":{"provider":"codex","primary":{"utilization":20,"windowDurationMins":300,"resetsAt":"${at(3)}"},
                 "accounts":{"1fda3f43":{"provider":"codex","primary":{"utilization":91,"windowDurationMins":300,"resetsAt":"${at(1)}"}}}}}}""").jsonObject
         assertEquals(listOf("Weekly · all models" to 98), RunnerPage.engineWindows(runner, "claude").map { it.label to it.percent })
-        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default").map { it.label })
+        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default", now.toEpochMilli()).map { it.label })
         // Work's 5 hours are nearly spent (91%): a new session starts on Default, whose window the row carries.
         assertEquals(listOf(20), RunnerPage.engineWindows(runner, "codex").map { it.percent })
-        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43").map { it.percent })
+        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43", now.toEpochMilli()).map { it.percent })
     }
 
     @Test fun aDraggedRowTakesTheNextPlaceOncePastHalfOfIt() {
@@ -692,5 +688,24 @@ class RunnerPageTest {
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("engineUpdateFailed", null)))?.fixing)
         assertEquals("another warning's agent is not this one's", AgentFixView(null, true, RunnerCopy.agentFixStarts("orbit-dev", "Claude Code")),
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("installFailed", "codex"))))
+    }
+
+    @Test fun aPauseWaitsForTheWeeklyResetItCanReach() {
+        val now = 1_790_000_000_000L
+        val hour = 3_600_000L
+        fun row(label: String, hours: Long?) = UsageRow(label, label, null, buildJsonObject {
+            put("utilization", 50); hours?.let { put("resetsAt", java.time.Instant.ofEpochMilli(now + it * hour).toString()) }
+        })
+        // The weekly one, although the 5-hour window resets later; of two weekly ones, the last.
+        assertEquals("Weekly · all models", RunnerPage.pauseReset(listOf(row("5-hour limit", 4), row("Weekly · all models", 2)), now)?.label)
+        assertEquals("Weekly · Opus", RunnerPage.pauseReset(listOf(row("Weekly · all models", 40), row("Weekly · Opus", 50)), now)?.label)
+        // Without a weekly one a pause can wait for, whichever it can: a month is out of its reach.
+        assertEquals("5h limit", RunnerPage.pauseReset(listOf(row("5h limit", 4), row("Monthly limit", 400)), now)?.label)
+        assertNull(RunnerPage.pauseReset(listOf(row("Weekly limit", -1), row("Monthly limit", 169), row("5h limit", null)), now))
+        assertEquals(60, RunnerPage.pauseMinutesUntil(now + hour, now))
+        assertEquals(61, RunnerPage.pauseMinutesUntil(now + hour + 1, now))
+        assertEquals(10_080, RunnerPage.pauseMinutesUntil(now + 168 * hour, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now + 168 * hour + 1, now))
     }
 }

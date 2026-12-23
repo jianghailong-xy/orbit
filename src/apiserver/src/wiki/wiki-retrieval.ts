@@ -460,7 +460,7 @@ export class WikiRetrieval {
   async searchDocs(ownerId: string, spaceId: string | null, q: string | undefined): Promise<WikiDocSearch> {
     const norm = normalizeSearchQuery(stripEmphasis(q ?? ''));
     if (!norm || looksLikePath(norm.raw) || !usableInLastPass(norm.raw)) {
-      return { searched: false, total: 0, hits: [] };
+      return { searched: false, total: 0, words: [], hits: [] };
     }
     return searchWikiDocs(this.prisma, { ownerId, spaceId }, norm);
   }

@@ -16,7 +16,7 @@ import { HELP_SEARCH_DEBOUNCE_MS } from './HelpArticlesPane';
 /**
  * The help drawer's Articles pane (docs/mocks/help-center/01-web.png ①–②): For this page by route, the article for a
  * visible error first, Learn more opening it in place, reading an article, and search as you type — which offers the
- * guide its words when nothing matches (board docs/mocks/guide-in-ask/04 ⑤), as an article ends with "Ask the guide
+ * guide its words when nothing matches (board docs/mocks/guide-in-ask/04 ⑤), as an article ends with "Ask the assistant
  * about this" (④ ④). The real drawer and both providers over a stand-in server.
  */
 
@@ -310,7 +310,7 @@ describe('reading an article in the drawer', () => {
     expect([...helpful.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Yes', 'No']);
     // The article ends by handing the reader to the guide (board guide-in-ask 04 ④ ④).
     expect(reading.lastElementChild!.className).toBe('guide-handoff');
-    expect(reading.lastElementChild!.textContent).toBe('Still not sure what to do?✦ Ask the guide about this');
+    expect(reading.lastElementChild!.textContent).toBe('Still not sure what to do?✦ Ask the assistant about this');
   });
 
   it('Did this help? sends the article\'s Yes / No, and only that; the last press is the one pressed', async () => {
@@ -346,9 +346,9 @@ describe('reading an article in the drawer', () => {
     expect(action.textContent).toBe('Open the machine ›');
   });
 
-  it('Ask the guide about this opens the guide holding the article, over the drawer it comes back to', async () => {
+  it('Ask the assistant about this opens the guide holding the article, over the drawer it comes back to', async () => {
     await readOffline('/tasks');
-    await click(buttonNamed('✦ Ask the guide about this'));
+    await click(buttonNamed('✦ Ask the assistant about this'));
     // The guide opens over the drawer, holding the article the reader was on as its chip.
     const guide = () => container.querySelector<HTMLElement>('aside.guide-panel');
     const ask = guide()!.querySelector<HTMLElement>('[data-help-pane="ask"]')!;
@@ -386,7 +386,7 @@ describe('search', () => {
     expect(first.querySelector('.help-res-category')!.textContent).toBe('Machines & engines');
     const rows = [...results.querySelectorAll<HTMLElement>('button')];
     expect(rows.at(-1)!.hasAttribute('data-help-ask')).toBe(true);
-    expect(rows.at(-1)!.querySelector('.help-art-title')!.textContent).toBe('Ask the guide “offline”');
+    expect(rows.at(-1)!.querySelector('.help-art-title')!.textContent).toBe('Ask the assistant “offline”');
   });
 
   it('offers the guide the same words when nothing matches, and it opens the guide with them', async () => {
@@ -396,7 +396,7 @@ describe('search', () => {
     const results = group('Search results')!;
     expect(results.querySelector('h3')!.textContent).toBe('No articles match');
     const ask = results.querySelector<HTMLElement>('[data-help-ask]')!;
-    expect(ask.textContent).toContain('Ask the guide “zzz”');
+    expect(ask.textContent).toContain('Ask the assistant “zzz”');
     expect(ask.textContent).toContain('It reads the articles and your account, and answers.');
     await click(ask);
     expect(container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!.dataset.helpQuery).toBe('zzz');
@@ -415,13 +415,13 @@ describe('search', () => {
 });
 
 describe('on a server with no DeepSeek key (§8 Q1 = A)', () => {
-  it('an article ends without Ask the guide about this, and a search offers no guide', async () => {
+  it('an article ends without Ask the assistant about this, and a search offers no guide', async () => {
     guideKey = false;
     await readOffline('/tasks');
     const reading = drawer().querySelector<HTMLElement>('.help-reading')!;
     expect(reading.querySelector('[aria-label="Did this help?"]')).not.toBeNull();
     expect(reading.querySelector('.guide-handoff')).toBeNull();
-    expect(reading.textContent).not.toContain('Ask the guide');
+    expect(reading.textContent).not.toContain('Ask the assistant');
     await unmountNow();
 
     await mount('/tasks');
@@ -430,7 +430,7 @@ describe('on a server with no DeepSeek key (§8 Q1 = A)', () => {
     const results = group('Search results')!;
     expect(results.querySelector('h3')!.textContent).toBe('No articles match');
     expect(results.querySelector('[data-help-ask]')).toBeNull();
-    expect(drawer().textContent).not.toContain('Ask the guide');
+    expect(drawer().textContent).not.toContain('Ask the assistant');
     expect(requests).toContain('/api/auth/capabilities');
   });
 });

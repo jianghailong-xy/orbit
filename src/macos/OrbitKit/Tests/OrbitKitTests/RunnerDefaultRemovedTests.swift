@@ -186,7 +186,7 @@ final class RunnerDefaultRemovedTests: XCTestCase {
         XCTAssertEqual(rows.map(\.auth), ["yes", "no"])
         XCTAssertEqual(rows.map(\.home), ["~/.orbit/codex-accounts/3fa91c2e", "~/.orbit/codex-accounts/7c21de40"])
         XCTAssertEqual(rows.map(\.signInAccount), [Self.work, Self.personal], "each signs in as itself")
-        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "codex", account: Self.work).map(\.window.utilization), [8])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "codex", account: Self.work, now: now).map(\.window.utilization), [8])
         XCTAssertEqual(RunnerPageFormat.removedDefaultLine(health), "Default · ~/.codex isn’t used by Orbit")
         // Each remaining account still has its own Remove.
         XCTAssertTrue(rows.allSatisfy { RunnerPageFormat.offersRemove($0, health: health, runner: runner) })

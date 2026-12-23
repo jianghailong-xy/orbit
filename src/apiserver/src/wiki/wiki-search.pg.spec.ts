@@ -1495,6 +1495,7 @@ const docsFor = async (h: Harness, who: Account, query: Record<string, string>) 
   (await ownerSearch(h, who, { include: 'docs', ...query })).body.docs as {
     searched: boolean;
     total: number;
+    words: string[];
     hits: Array<{ spaceSlug: string; docSlug: string; docTitle: string; sectionKey: string; sectionTitle: string; snippet: string | null }>;
   };
 
@@ -1543,6 +1544,7 @@ test('the owner searches the documents beside the entries', { skip, timeout: 240
   await t.test('sections that together hold every word, in the order of where they hold it', async () => {
     const docs = await docsFor(h, owner, { q: 'narwhal walrus', space: here });
     assert.equal(docs.searched, true);
+    assert.deepEqual(docs.words, ['narwhal', 'walrus']);
     assert.deepEqual(found(docs), [
       'walrus#feeding', // the document's title, by its best section
       'sessions#phrase', // the query as typed
@@ -1576,9 +1578,9 @@ test('the owner searches the documents beside the entries', { skip, timeout: 240
 
   await t.test('a path and a query too short leave the documents unsearched, and say so', async () => {
     for (const q of ['src/apiserver/src/wiki', 'wa', '会', '']) {
-      assert.deepEqual(await docsFor(h, owner, { q, space: here }), { searched: false, total: 0, hits: [] }, `for ${JSON.stringify(q)}`);
+      assert.deepEqual(await docsFor(h, owner, { q, space: here }), { searched: false, total: 0, words: [], hits: [] }, `for ${JSON.stringify(q)}`);
     }
-    assert.deepEqual(await docsFor(h, owner, { q: 'zebra', space: here }), { searched: true, total: 0, hits: [] });
+    assert.deepEqual(await docsFor(h, owner, { q: 'zebra', space: here }), { searched: true, total: 0, words: ['zebra'], hits: [] });
   });
 
   await t.test('a withdrawn sentence is neither matched nor shown', async () => {
