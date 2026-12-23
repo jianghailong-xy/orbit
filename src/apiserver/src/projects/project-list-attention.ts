@@ -9,7 +9,7 @@ import {
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { escalatesAt } from './open-item-escalation.service';
-import { openItemInWorkSessionHands, openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
+import { openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
 import { DONE_REQUEST_KIND } from './project-done-request';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -268,6 +268,7 @@ async function readOpenItems(
        -- not the coordinator until it is handed back — so it is no one's attention, whether or not the coordinator
        -- could take it.
        AND NOT ${openItemInWorkSessionHands('item')}
+       AND NOT ${openItemBeingRedone('item')}
        AND (item.kind <> 'DONE_REQUEST' OR proj."status" = 'OPEN')
        AND NOT (
          item.kind = 'PROMOTION_APPROVAL'
