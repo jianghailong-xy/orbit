@@ -872,7 +872,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
                         }
                     }
                 }
-                Text(reading ?: "$serverMax", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text(reading ?: AnnotatedString("$serverMax"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 // No padding after Edit, so it ends where the bar under it does.
                 TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${RunnerCopy.EDIT} ${RunnerCopy.MAX_CONCURRENT}" },

@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
@@ -84,12 +86,13 @@ internal fun Gauge(fraction: Float, tint: Color, modifier: Modifier = Modifier, 
 internal fun Gauge(runFraction: Float, queuedFraction: Float, tint: Color, modifier: Modifier = Modifier, height: Dp = 5.dp) {
     val run = runFraction.coerceIn(0f, 1f)
     val queued = queuedFraction.coerceIn(0f, 1f - run)
+    val amber = Ink.amber
     Box(modifier.fillMaxWidth().height(height).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         .semantics { progressBarRangeInfo = ProgressBarRangeInfo(run + queued, 0f..1f) }) {
         if (run > 0f) Box(Modifier.fillMaxWidth(run).fillMaxHeight().clip(CircleShape).background(tint))
         if (queued > 0f) Box(Modifier.fillMaxWidth().fillMaxHeight().clip(CircleShape)
             .drawBehind {
-                drawRoundRect(Ink.amber.copy(alpha = .35f), topLeft = Offset(size.width * run, 0f),
+                drawRoundRect(amber.copy(alpha = .35f), topLeft = Offset(size.width * run, 0f),
                     size = androidx.compose.ui.geometry.Size(size.width * queued, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
             })
     }
