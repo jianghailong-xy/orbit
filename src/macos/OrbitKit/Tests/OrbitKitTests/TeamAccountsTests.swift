@@ -245,9 +245,9 @@ final class TeamAccountsCopyTests: XCTestCase {
 
     /// The other clients compute the same colours (web, Android).
     func testATeamsColourComesFromItsName() {
-        XCTAssertEqual(["Acme", " acme ", "Lab", "Orbit", "团队", "Ops", "Design", "Payments"].map(TeamAccounts.colorIndex),
+        XCTAssertEqual(["Acme", " acme ", "Lab", "Orbit", "\u{56E2}\u{961F}", "Ops", "Design", "Payments"].map(TeamAccounts.colorIndex),
                        [7, 7, 4, 7, 5, 3, 7, 6])
-        XCTAssertEqual(["acme", " lab", "", "团队"].map(TeamAccounts.monogram), ["A", "L", "?", "团"])
+        XCTAssertEqual(["acme", " lab", "", "\u{56E2}\u{961F}"].map(TeamAccounts.monogram), ["A", "L", "?", "\u{56E2}"])
     }
 
     func testMineSaysWhoSeesTheRowAndWhoAskedForIt() {
