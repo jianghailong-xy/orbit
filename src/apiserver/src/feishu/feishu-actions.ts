@@ -131,7 +131,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-workspace-pick', route: 'CARD_ACTION', handler: 'feishu-direct.service.ts#handleCardAction', calls: [],
-    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId, put back in the inbox and routed afresh.',
+    scope: 'The button’s workspaceId: a workspace of the app’s ownerId, or answered as one that is gone. Its eventId: a message event of this appId that the clicker sent, put back in the inbox and routed afresh.',
   },
   {
     key: 'card-approval', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',

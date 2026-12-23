@@ -353,10 +353,14 @@ export class FeishuDirectService {
     // The message the picker answered goes back to the inbox, whose next poll routes it afresh, now with a default. Not
     // started here: the click is due an answer within 3 seconds. Its session's id is derived from the message, so two
     // clicks start one session. A card sent before buttons named their event, or a purged event, has nothing to start.
+    // Nor has a card another member of the team forwarded: its message is theirs, not the clicker's.
     const eventId = str(value.eventId);
     const requeued = eventId
       ? await this.prisma.feishuInboundEvent.updateMany({
-        where: { appId: app.appId, eventId, eventType: 'im.message.receive_v1', processedAt: { not: null } },
+        where: {
+          appId: app.appId, eventId, eventType: 'im.message.receive_v1', processedAt: { not: null },
+          payload: { path: ['event', 'sender', 'sender_id', 'open_id'], equals: app.ownerOpenId! },
+        },
         data: { processedAt: null, processedBy: null, leaseUntil: null, attempts: 0 },
       })
       : { count: 0 };
