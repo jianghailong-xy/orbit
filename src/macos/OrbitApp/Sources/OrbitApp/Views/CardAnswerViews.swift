@@ -13,6 +13,8 @@ struct CardAnswerer: Equatable {
 
 extension EnvironmentValues {
     @Entry var cardAnswerer: CardAnswerer? = nil
+    /// Set in a review, whose footer then holds the handover link with the buttons.
+    @Entry var cardHandOver: EquatableAction<WorkRef>? = nil
     /// The work the cards in a conversation are about, for the line that says who will see what they create.
     @Entry var cardWork: WorkRef? = nil
 }
@@ -20,6 +22,8 @@ extension EnvironmentValues {
 /// A card's buttons: the reader's to press, or off under whose answer the card waits for.
 struct CardAnswer<Content: View>: View {
     @Environment(\.cardAnswerer) private var answerer
+    @Environment(\.cardWork) private var work
+    @Environment(\.cardHandOver) private var handOver
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -27,6 +31,7 @@ struct CardAnswer<Content: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 AnswersToStrip(answerer: answerer)
                 content.disabled(true).environment(\.cardAnswerer, nil)
+                if let handOver, let work { HandOverLink { handOver(work) } }
             }
         } else {
             content
@@ -52,6 +57,22 @@ struct AnswersToStrip: View {
     }
 }
 
+private struct HandOverLink: View {
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button(TeamAccounts.handOver, action: action)
+                .buttonStyle(.plain)
+                .font(.orbitSubtext.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .accessibilityIdentifier("card-hand-over")
+            Text(TeamAccounts.handOverCaption).font(.orbitMeta).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Says who answers a card, and under it lets an Admin put somebody else in charge, who then decides in their own name.
 private struct AnsweredBy: ViewModifier {
     @Environment(AppModel.self) private var model: AppModel?
@@ -64,23 +85,15 @@ private struct AnsweredBy: ViewModifier {
     func body(content: Content) -> some View {
         let reader = model?.accounts.reader(model?.user)
         if let decider, let model, let said = TeamAccounts.answersTo(decider, byTurn: byTurn, reader: reader) {
+            let handsOver = !byTurn && !decider.admins
+                && TeamAccounts.handsOver(role: model.accounts.role, standing: work?.standing, reader: reader)
             VStack(alignment: .leading, spacing: 6) {
-                content.environment(\.cardAnswerer, CardAnswerer(
-                    said: said, waitingOn: TeamAccounts.waitingOn(decider, reader: reader),
-                    person: decider.admins ? nil : reader?.members?.member(decider.userId)))
-                if let work, !byTurn, !decider.admins,
-                   TeamAccounts.handsOver(role: model.accounts.role, standing: work.standing, reader: reader) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button(TeamAccounts.handOver) { handing = work }
-                            .buttonStyle(.plain)
-                            .font(.orbitSubtext.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                            .accessibilityIdentifier("card-hand-over")
-                        Text(TeamAccounts.handOverCaption).font(.orbitMeta).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, inReview ? 16 : 4)
-                    .padding(.bottom, inReview ? 8 : 0)
-                }
+                content
+                    .environment(\.cardAnswerer, CardAnswerer(
+                        said: said, waitingOn: TeamAccounts.waitingOn(decider, reader: reader),
+                        person: decider.admins ? nil : reader?.members?.member(decider.userId)))
+                    .environment(\.cardHandOver, handsOver && inReview ? EquatableAction(id: work?.id) { handing = $0 } : nil)
+                if handsOver, !inReview, let work { HandOverLink { handing = work }.padding(.horizontal, 4) }
             }
             .environment(\.cardWork, work)
             .sheet(item: $handing) { HandOverSheet(work: $0) }
@@ -181,6 +194,7 @@ struct HandOverSheet: View {
         .frame(width: 420, height: 380)
         #else
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         #endif
     }
 

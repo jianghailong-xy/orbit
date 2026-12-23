@@ -142,6 +142,7 @@ struct SessionAudienceSheet: View {
         .padding(.top, 8)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+        .presentationBackground(Color(uiColor: .systemBackground))
         #endif
     }
 

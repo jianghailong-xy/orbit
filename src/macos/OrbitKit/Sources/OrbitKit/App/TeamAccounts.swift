@@ -221,7 +221,7 @@ public enum TeamAccounts {
 
     public static let handOver = "Put someone else in charge…"
     public static let handOverCaption = "Shown to Admins, for shared work only."
-    public static let handOverTitle = "Put someone else in charge"
+    public static let handOverTitle = "Who decides"
     public static let putInCharge = "Put in charge"
 
     /// "“Annual plans” answers to Mei now. Whoever you choose decides from here on, in their own name."
