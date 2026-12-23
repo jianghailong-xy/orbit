@@ -127,6 +127,7 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SandboxesDailyChartShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WindowsSandboxShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/BetaUpdatesShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/RunnerTeamsShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WorktreeChangesColumnsShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/iOSTypographyShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/GuestQueuedMessagesShotsTests.swift

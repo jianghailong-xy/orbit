@@ -59,7 +59,7 @@ private struct RunnerTeamRow: View {
 }
 
 /// The card that adds the machine to a team, opens it to the rest of the team and takes it back.
-private struct RunnerTeamSheet: View {
+struct RunnerTeamSheet: View {
     /// As it was when the card opened: what a press changes shows on the row, not on a card on its way out.
     @State private var team: RunnerTeamView
     let card: RunnerTeamsAnswer.Card

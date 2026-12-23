@@ -29,8 +29,8 @@ final class RunnersModel {
     /// and the app's tick do not each read `/runners` (`AppModel.adoptRunnerRows`).
     @ObservationIgnored var onRead: (([Runner]) -> Void)?
 
-    init(baseURL: URL, tokenStore: TokenStore) {
-        api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+        api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
     }
 
     /// The server's address, where a row opens a web form (DeepSeek Harness's + Add key).
