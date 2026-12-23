@@ -141,6 +141,13 @@ struct AccountSwitchRow: View {
     var markOnly = false
     @State private var hovering = false
 
+    /// Below the row on both: a Mac names the row's edge, an iPad the popover's own.
+    #if os(iOS)
+    private static let arrowEdge = Edge.top
+    #else
+    private static let arrowEdge = Edge.bottom
+    #endif
+
     var body: some View {
         let accounts = model.accounts
         if let account = accounts.current {
@@ -151,7 +158,7 @@ struct AccountSwitchRow: View {
                 .accessibilityLabel("Account: \(account.name), \(account.isTeam ? "team" : "personal")")
                 .accessibilityHint(accounts.waitingElsewhere > 0 ? "Something is waiting on you in another account" : "")
                 .accessibilityIdentifier("account-row")
-                .popover(isPresented: $state.switching, arrowEdge: .bottom) { AccountSwitcher() }
+                .popover(isPresented: $state.switching, arrowEdge: Self.arrowEdge) { AccountSwitcher() }
         }
     }
 

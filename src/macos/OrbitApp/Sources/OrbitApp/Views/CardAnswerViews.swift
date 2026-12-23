@@ -173,7 +173,7 @@ struct HandOverSheet: View {
                     }
                 } header: {
                     Text(TeamAccounts.handOverLead(work, reader: reader))
-                        .font(.orbitProse).foregroundStyle(.secondary).textCase(nil)
+                        .font(.orbitProse).foregroundStyle(Color.secondary).textCase(nil)
                         .padding(.bottom, 6)
                 }
                 if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
