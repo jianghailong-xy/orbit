@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.orbitd.android.MainActivity
@@ -37,6 +38,7 @@ class ProjectsBriefDeviceTest {
     private val theme = InstrumentationRegistry.getArguments().getString("brief_theme") ?: "light"
     private val evidence get() = File(app.filesDir, "brief/$theme").also { it.mkdirs() }
     private val calls = CopyOnWriteArrayList<String>()
+    @Volatile private var projectsFail = false
     private val alpha = "34BriefWorkspaceAlpha1"
 
     private data class Fixture(val id: String, val title: String, val activeDaysAgo: Double, val blockers: List<Pair<String, Int>> = emptyList(),
@@ -89,9 +91,36 @@ class ProjectsBriefDeviceTest {
                 // "+7 more blockers on this project" opens the project's other blockers in place.
                 compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-more:${asking[0].id}"))
                 compose.onNodeWithTag("brief-more:${asking[0].id}").performClick()
-                await { exists(hasTestTag("brief-row:${asking[0].id}-b8")) }
+                compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-row:${asking[0].id}-b8"))
+                compose.onNodeWithTag("brief-row:${asking[0].id}-b8").assertIsDisplayed()
                 compose.onNodeWithTag("projects-brief").performScrollToIndex(0)
                 capture("03-brief-expanded")
+
+                // A refresh fails with the reader at the top: the banner and Retry are on screen, and nothing here scrolls to them.
+                failNextRefresh()
+                await { exists(hasText("19 things needed you, across 6 projects.")) }
+                settle()
+                capture("04-refresh-failed")
+                assertInsideWindow("brief-banner")
+                assertInsideWindow("brief-retry")
+
+                // Retry reads again; then a refresh fails with the reader scrolled down, who keeps their place.
+                projectsFail = false
+                compose.onNodeWithTag("brief-retry").performClick()
+                await { exists(hasText("19 things need you, across 6 projects.")) }
+                compose.onNodeWithTag("brief-banner").assertDoesNotExist()
+                val held = "brief-row:${asking[0].id}-b3"
+                compose.onNodeWithTag("projects-brief").performScrollToIndex(4)
+                settle()
+                val before = compose.onNodeWithTag(held).fetchSemanticsNode().positionInRoot
+                failNextRefresh()
+                settle()
+                SystemClock.sleep(2_000) // the failed read's state reaches the page after its response leaves the fixture
+                settle()
+                capture("05-refresh-failed-scrolled")
+                assertEquals(before, compose.onNodeWithTag(held).fetchSemanticsNode().positionInRoot)
+                compose.onNodeWithTag("projects-brief").performScrollToIndex(0)
+                assertInsideWindow("brief-banner")
                 assertTrue(calls.toString(), calls.none { it.startsWith("POST /api/projects") })
                 File(evidence, "result.txt").writeText("PASS\n")
             } catch (failure: Throwable) {
@@ -103,6 +132,24 @@ class ProjectsBriefDeviceTest {
                 File(evidence, "requests.txt").writeText(calls.joinToString("\n"))
             }
         }
+    }
+
+    /** The project list answers 500 from here on, and the page reads it again as its Activity starts again. */
+    private fun failNextRefresh() {
+        projectsFail = true
+        val reads = calls.count { it.startsWith("GET /api/projects") && !it.startsWith("GET /api/projects/") }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        await { calls.count { it.startsWith("GET /api/projects") && !it.startsWith("GET /api/projects/") } > reads }
+    }
+    private fun assertInsideWindow(tag: String) {
+        val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+        val window = compose.activity.window.decorView
+        val at = node.positionInWindow
+        assertTrue("$tag at $at, size ${node.size}, window ${window.width}x${window.height}", at.x >= 0 && at.y >= 0 &&
+            at.x + node.size.width <= window.width && at.y + node.size.height <= window.height)
+        // Drawn whole: nothing above it (the list's own edge included) cuts it off.
+        assertEquals(tag, node.size.height.toFloat(), node.boundsInWindow.height, 1f)
     }
 
     private fun ago(days: Double) = Instant.now().minusSeconds((days * 86_400).toLong()).toString()
@@ -132,6 +179,7 @@ class ProjectsBriefDeviceTest {
             if (path !in listOf("/api/auth/login", "/api/auth/logout")) assertEquals("Bearer brief-fixture-access", request.getHeader("Authorization"))
             val parts = path.removePrefix("/api/").split('/')
             val project = if (parts[0] == "projects" && parts.size >= 2) all.firstOrNull { io.orbitd.android.navigation.ObjectId.same(it.id, parts[1]) } else null
+            if (path == "/api/projects" && projectsFail) return MockResponse().setResponseCode(500)
             val body = when {
                 path == "/api/auth/login" -> """{"accessToken":"brief-fixture-access","refreshToken":"brief-fixture-refresh","user":{"id":"u1","email":"brief@example.test","name":"Brief fixture"}}"""
                 path == "/api/users/me" -> """{"id":"u1","email":"brief@example.test","name":"Brief fixture"}"""

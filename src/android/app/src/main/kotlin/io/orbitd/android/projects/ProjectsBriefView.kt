@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,9 +48,16 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     val groups = remember(drawn) { ProjectsBrief.view(drawn).groups }
     val warning = LocalOrbitColors.current.needsYou
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val list = rememberLazyListState()
+    // The list holds its first visible keyed item in place, so a banner inserted above it would land off screen: a reader at the top
+    // is kept at the top, and one who has scrolled down keeps their place.
+    DisposableEffect(view.banner != null) {
+        if (view.banner != null && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        onDispose {}
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
-        LazyColumn(Modifier.fillMaxSize().testTag("projects-brief"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("projects-brief"), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             view.banner?.let { banner -> item(key = "banner") {
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).background(warning.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
                     .padding(start = 12.dp, end = 4.dp).testTag("brief-banner"), verticalAlignment = Alignment.CenterVertically) {

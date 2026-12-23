@@ -10,6 +10,7 @@ import io.orbitd.android.core.cards.ProjectsBrief
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.*
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -126,5 +127,30 @@ class ProjectsBriefViewTest {
         compose.onNodeWithTag("brief-chip:ALL").assertIsSelected()
         compose.onNodeWithTag("brief-group:UNDER_WAY").assertExists()
         compose.onNodeWithTag("brief-group:NOT_STARTED").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h500dp")
+    fun failedRefreshShowsTheBannerAtTheTopAndHoldsAScrolledReader() {
+        val normal = caseInput("normal: the board")
+        val inputState = mutableStateOf(normal)
+        compose.setContent {
+            OrbitTheme {
+                ProjectsBriefPage(input = inputState.value, open = { _, _ -> }, rest = {}, retry = {}, retrying = false)
+            }
+        }
+
+        inputState.value = normal.copy(refreshFailed = true)
+        compose.onNodeWithTag("brief-banner").assertIsDisplayed()
+        compose.onNodeWithTag("brief-retry").assertIsDisplayed()
+
+        inputState.value = normal
+        compose.onNodeWithTag("projects-brief").performScrollToIndex(2)
+        val row = "brief-row:${ProjectsBrief.view(normal).groups.first().rows.first().itemId}"
+        val before = compose.onNodeWithTag(row).fetchSemanticsNode().positionInRoot
+        inputState.value = normal.copy(refreshFailed = true)
+        compose.waitForIdle()
+        assertEquals(before, compose.onNodeWithTag(row).fetchSemanticsNode().positionInRoot)
+        compose.onNodeWithTag("brief-banner").assertIsNotDisplayed()
     }
 }
