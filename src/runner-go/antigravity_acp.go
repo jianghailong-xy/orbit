@@ -610,9 +610,11 @@ type agyACPActiveTurn struct {
 	// unasked is what the mode refused without asking anyone since the turn's last prompt, and saidAt how much
 	// the agent had said when it did: agy ends the turn at such a refusal, saying nothing, so the turn is
 	// carried on by a prompt that tells the agent why (carryOnPastRefusal), at most modeRefusalPromptLimit times.
-	unasked        []string
-	saidAt         int
-	refusalCarries int
+	unasked          []string
+	saidAt           int
+	refusalCarries   int
+	handoffLeading   bool
+	handoffSessionID string
 
 	inlineError   string
 	usage         TokenUsage
@@ -771,6 +773,7 @@ type agyACPDriver struct {
 	stopTimer  *time.Timer
 	ctxPing    contextPinger
 	compaction *acpCompactionTracker
+	handoff    *sessionHandoff
 
 	// Tracks the last process-level settings so reloads know whether a live config update suffices
 	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
@@ -951,7 +954,13 @@ func (d *agyACPDriver) breakOnProjectConfig(err error) {
 }
 
 func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, google bool) (string, error) {
+	// A claim that seeds from Orbit's record starts a new conversation whatever conversation it names: the one it
+	// names is not here to resume, or the handoff never reached it (session_handoff.go). Check the job flag rather
+	// than d.handoff so a respawn after delivery resumes the newly seeded conversation.
 	requested := strings.TrimSpace(d.job.RuntimeSessionID)
+	if d.job.SeedFromRecord != nil {
+		requested = ""
+	}
 	var raw json.RawMessage
 	var err error
 	if requested != "" {
@@ -1266,11 +1275,17 @@ func (d *agyACPDriver) deliverTurn(resp *RunInboxResponse, text string) {
 		text = note + "\n\n" + text
 	}
 
+	// The handoff leads what Antigravity reads; the `user` event above stays the person's words alone.
+	text, handoffClaimed := d.handoff.lead(text)
+	handoffSessionID := d.sessionID
 	reqID, err := d.client.startPrompt(map[string]interface{}{
 		"sessionId": d.sessionID,
 		"prompt":    []map[string]interface{}{{"type": "text", "text": text}},
 	})
 	if err != nil {
+		if handoffClaimed {
+			d.handoff.release()
+		}
 		if d.turn == nil {
 			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
 		}
@@ -1282,6 +1297,10 @@ func (d *agyACPDriver) deliverTurn(resp *RunInboxResponse, text string) {
 	} else {
 		// The turn was held for a trust card: it is the same turn, and this is its first prompt.
 		d.turn.ownerReqID = reqID
+	}
+	if handoffClaimed {
+		d.turn.handoffLeading = true
+		d.turn.handoffSessionID = handoffSessionID
 	}
 	d.emit(evUserDelivery, map[string]interface{}{
 		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
@@ -1481,6 +1500,7 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 		// turn open until the steer finishes so the steer is acknowledged before turn completion,
 		// usage sums cleanly, and a single `evTurnEnd` closes the turn.
 		if settled.err == nil && parsed.StopReason != "cancelled" && !turn.interrupted {
+			d.settleHandoff(turn, true)
 			d.flushThinking(turn)
 			d.flushAssistantText(turn)
 			turn.addUsage(parsed.Usage)
@@ -1534,6 +1554,7 @@ func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACP
 	if err != nil {
 		return false
 	}
+	d.settleHandoff(turn, true)
 	d.flushThinking(turn)
 	d.flushAssistantText(turn)
 	turn.addUsage(parsed.Usage)
@@ -1993,6 +2014,20 @@ func (d *agyACPDriver) interrupt() {
 	}
 }
 
+// settleHandoff marks a handoff-leading turn's record as delivered to the conversation it went into, or
+// releases it for the next prompt when the turn did not answer cleanly.
+func (d *agyACPDriver) settleHandoff(turn *agyACPActiveTurn, delivered bool) {
+	if turn == nil || !turn.handoffLeading || d.handoff == nil {
+		return
+	}
+	turn.handoffLeading = false
+	if delivered && turn.handoffSessionID != "" {
+		d.handoff.delivered(turn.handoffSessionID)
+		return
+	}
+	d.handoff.release()
+}
+
 func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) {
 	turn := d.turn
 	if turn == nil {
@@ -2037,6 +2072,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		turn.failure = antigravityTurnFailureOf(nil, turn.inlineError, time.Now())
 		status, subtype, errText = stFailed, "error", turn.failure.Text
 	}
+	d.settleHandoff(turn, status == stSucceeded)
 
 	// Close any tool call left open when the turn ended early.
 	unansweredText := agyUnansweredToolText(status)
@@ -2160,6 +2196,7 @@ func runAntigravityACPSessionProcess(
 		ctx: ctx, t: t, job: job, execDir: execDir, uploads: uploadsDir(job.SessionID), scratchDir: scratchDir,
 		emit: emit, emitFor: emitFor, setTurn: setTurn, completeTurn: completeTurn,
 		compaction: newACPUpdateCompactionTracker(emit),
+		handoff:    newSessionHandoff(ctx, t, job, emit),
 	}
 	defer func() {
 		if d.stopTimer != nil {

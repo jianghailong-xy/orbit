@@ -140,6 +140,26 @@ test('capability blockers follow the mutation guard ordering', () => {
   }
 });
 
+test('a session moved by handoff has no runtime session id and still resumes, from the record', () => {
+  // handoffAfterMove (session-move.ts) clears the id and sets the flag; its next message starts a new conversation.
+  const moved = withSessionCapabilities(
+    resumable({ runtimeSessionId: null, numTurns: 1, seedFromRecord: { workspace: 'home', branch: 'orbit/ledger' } }),
+    NOW.getTime(),
+  );
+  assert.equal(moved.capabilities.resumeBlockedReason, null);
+  assert.equal(moved.capabilities.canResume, true);
+  assert.equal(moved.capabilities.canSend, true);
+  // An empty flag is still a flag: the move came from a workspace with no name or branch to give.
+  assert.equal(deriveSessionCapabilities(resumable({ runtimeSessionId: null, seedFromRecord: {} }), NOW.getTime()).canResume, true);
+  // Without it, a session that ran and lost its id still has no conversation to resume.
+  for (const seedFromRecord of [null, undefined]) {
+    assert.equal(
+      deriveSessionCapabilities(resumable({ runtimeSessionId: null, seedFromRecord }), NOW.getTime()).resumeBlockedReason,
+      'MISSING_CONTEXT',
+    );
+  }
+});
+
 test('lifecycle capabilities are orthogonal to execution state', () => {
   const completed = withSessionCapabilities(
     resumable({ completedAt: NOW, cancelRequestedAt: null }),

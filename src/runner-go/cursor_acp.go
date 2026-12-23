@@ -5,7 +5,7 @@ package main
 // Each Orbit session runs one resident `agent acp` of the pinned build, prepared by cursor_launch.go:
 // newline-delimited JSON-RPC 2.0 on stdio. The process is initialized once and its conversation opened
 // with session/new, whose id is the session's runtime session id; a later process of the same session
-// continues that conversation with session/load (§3.5) and never opens another in its place. One prompt
+// continues that conversation with session/load (§3.5), except for a move seeded from Orbit's record. One prompt
 // runs at a time: a session/prompt sent while another runs cancels it (§3.2), so a message that arrives
 // mid-turn waits here for the turn to settle, and a steer is refused. A stop is a session/cancel.
 //
@@ -1111,6 +1111,12 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		p.emit(evError, map[string]interface{}{"message": message})
 		return stFailed, true, false
 	}
+	// A move by handoff explicitly starts a fresh conversation, even if an earlier attempt
+	// opened one before the handoff reached it. Only an ordinary resume holds to its native id.
+	handoff := newSessionHandoff(p.ctx, p.t, p.job, p.emit)
+	if handoff != nil {
+		p.job.RuntimeSessionID = ""
+	}
 	// A conversation the session has talked in stays on the account or key it was opened on (D5): one its
 	// workspace has since been moved off is refused here, before anything starts or is checked.
 	identity := cursorCredentialIdentity(p.job)
@@ -1289,6 +1295,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	var promptWG sync.WaitGroup
 	defer func() { app.fail(errors.New("the Cursor CLI session loop stopped")); promptWG.Wait() }()
 	var activeID string
+	leading := false
 	// Whether the active turn was stopped here (cursorSettlementOutcome), and when the stop gives up on
 	// Cursor's answer. refused says why, when Orbit stopped it for leaving its permission mode.
 	stopped := false
@@ -1330,6 +1337,14 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			err = errors.New(app.redact(err.Error()))
 		}
 		req, ok := mapper.settle(done.turnID, result, err)
+		if leading {
+			leading = false
+			if ok && req.Status == stSucceeded {
+				handoff.delivered(sessionID)
+			} else {
+				handoff.release()
+			}
+		}
 		if ok {
 			// Recorded before it is reported: a redelivery after a crash in between is answered from here.
 			if err := ledger.settled(req); err != nil {
@@ -1436,6 +1451,13 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			return true
 		}
 		instructions = ""
+		// The handoff leads only the engine prompt. The user event above keeps the person's message.
+		if record, claimed := handoff.lead(""); claimed {
+			leading = true
+			if record != "" {
+				blocks = append([]map[string]interface{}{{"type": "text", "text": record + "\n\n"}}, blocks...)
+			}
+		}
 		bridge.begin(turnID)
 		promptedAt = time.Now()
 		promptWG.Add(1)

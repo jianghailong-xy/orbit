@@ -35,10 +35,12 @@ type openCodeTurnResult struct {
 	Subtype          string
 	Error            string
 	RuntimeSessionID string
-	Usage            *TokenUsage
-	ContextTokens    int
-	NumTurns         int
-	CostUSD          float64
+	// Started is whether a model step began: the prompt is in the conversation then, however the turn ends.
+	Started       bool
+	Usage         *TokenUsage
+	ContextTokens int
+	NumTurns      int
+	CostUSD       float64
 	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
 	Produced bool
 }
@@ -79,6 +81,12 @@ type openCodeInboxResult struct {
 // another turn. Runner shutdown stops polling but drains an active turn.
 func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), _ bool, bg *bgTailer, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
 	setTurn("")
+	// A claim that seeds from Orbit's record starts a new conversation, whatever id it names: the one it
+	// names is not here to resume, or the handoff never reached it (session_handoff.go).
+	handoff := newSessionHandoff(ctx, t, job, emit)
+	if handoff != nil {
+		job.RuntimeSessionID = ""
+	}
 	server := newOpenCodeSessionServer(ctx, job.SessionID)
 	defer server.close()
 	inboxCtx, stopInbox := contextUntilEither(ctx, shutdownCtx)
@@ -115,6 +123,9 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 	var activeID string
 	var activeCancel context.CancelCauseFunc
 	var activeDone <-chan openCodeTurnResult
+	// Whether the active turn's prompt leads with the handoff. Its goroutine writes it before it sends on
+	// activeDone, and finishTurn reads it after.
+	leading := false
 	endRequested := false
 	draining := false
 	ctxDone := ctx.Done()
@@ -172,6 +183,10 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			// Attachment fetches can each take tens of seconds. Keep them off the
 			// inbox goroutine so interrupt/end/shutdown can cancel this turn at once.
 			prepared := prepareOpenCodeTurn(turnCtx, t, job, &respCopy, shellCtx)
+			// The handoff leads what OpenCode reads; the `user` event above stays the person's words alone.
+			if turnCtx.Err() == nil {
+				prepared.Prompt, leading = handoff.lead(prepared.Prompt)
+			}
 			if turnCtx.Err() != nil {
 				done <- cancelledOpenCodeTurn(turnCtx, job.RuntimeSessionID)
 				return
@@ -185,6 +200,17 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 		turnID := activeID
 		if activeCancel != nil {
 			activeCancel(nil)
+		}
+		if leading {
+			leading = false
+			if result.RuntimeSessionID != "" && (result.Started || result.Status == stSucceeded) {
+				handoff.delivered(result.RuntimeSessionID)
+			} else {
+				// OpenCode never worked on the prompt. The next message carries the handoff again, into a new
+				// conversation: this one may hold the record already, and twice could overflow the model's window.
+				handoff.release()
+				result.RuntimeSessionID = ""
+			}
 		}
 		if result.RuntimeSessionID != "" {
 			job.RuntimeSessionID = result.RuntimeSessionID
@@ -1171,6 +1197,7 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		// Once this turn-scoped marker is flushed and persisted, the server can
 		// recognize a started turn even though OpenCode reports tool_use only after
 		// the tool finishes. A crash before the next event flush remains replayable.
+		result.Started = true
 		emit(evSystem, map[string]interface{}{"subtype": "step_start", "sessionId": sessionID})
 	case "text":
 		if text := firstString(part, "text"); text != "" {

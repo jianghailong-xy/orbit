@@ -519,7 +519,10 @@ import {
   branchAfterMove,
   branchIsMerged,
   changedFileCount,
+  handoffAfterMove,
   mergeTargetOf,
+  moveConversation,
+  moveIsHandoff,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
   moveTargetOf,
@@ -5496,6 +5499,7 @@ export class SessionsService {
       finishedAt: Date | null;
       cancelRequestedAt: Date | null;
       runtimeSessionId: string | null;
+      seedFromRecord: unknown;
       retryAt: Date | null;
       queuedReason: string | null;
       queuedActive: number | null;
@@ -5560,6 +5564,7 @@ export class SessionsService {
         s.import_source_cwd AS "importSourceCwd",
         s.cancel_requested_at AS "cancelRequestedAt",
         s.runtime_session_id AS "runtimeSessionId",
+        s.seed_from_record AS "seedFromRecord",
         -- When the auto-retry will re-send the message that a self-healing failure killed, or
         -- NULL when nothing is armed. On the list because a FAILED row with a retry pending is
         -- not an outcome yet: the clients read this to keep from announcing a failure the
@@ -5836,6 +5841,7 @@ export class SessionsService {
         finishedAt: r.finishedAt,
         cancelRequestedAt: r.cancelRequestedAt,
         runtimeSessionId: r.runtimeSessionId,
+        seedFromRecord: r.seedFromRecord,
         retryAt: r.retryAt,
         completedAt: r.completedAt,
         archivedAt: r.archivedAt,
@@ -5961,8 +5967,11 @@ export class SessionsService {
     // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
     const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
-    // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
-    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
+    // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields), nor the seed-from-record
+    // flag, read for the capabilities alone.
+    return sessions.map(({
+      finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, seedFromRecord: _seed, ...s
+    }) => {
       // "Runner unreachable": something executes for the session and its runner is offline by presence
       // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
       // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back. `runnerAway` says
@@ -14769,10 +14778,7 @@ export class SessionsService {
     const target = moveTargetOf(workspace, machineId);
     if (machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
-    const refusal = moveTargetRefusal(
-      { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
-      target,
-    );
+    const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
     if (refusal) throw new ConflictException(refusal);
     if (folderId) {
       const folder = await this.prisma.sessionFolder.findFirst({ where: { id: folderId, ownerId, workspaceId }, select: { id: true } });
@@ -14875,13 +14881,11 @@ export class SessionsService {
         throw new ConflictException('The session or machine changed during the move. Try again.');
       }
     } else {
-      const refusal = moveTargetRefusal(
-        { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
-        target,
-      );
+      const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
       if (refusal) throw new ConflictException(refusal);
     }
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
+    const sameRunner = target.runnerId === session.assignedRunnerId;
     await tx.session.update({
       where: { id },
       data: {
@@ -14913,11 +14917,17 @@ export class SessionsService {
         mergeTarget: null,
         mergeTargets: [],
         ...accountsAfterMove({
-          sameRunner: target.runnerId === session.assignedRunnerId,
+          sameRunner,
           session,
           from: session.workspace,
           runnerEngines: sourceRunner?.engines,
         }),
+        // A conversation its engine cannot take to where the session goes is handed over: the next claim starts a new
+        // one there, seeded from Orbit's record of this one (session-move.ts handoffAfterMove). A machine switch gets
+        // here only once the target confirmed the checkout, so one that fails leaves both columns as they were.
+        ...(runtime !== null && (session.seedFromRecord != null || moveIsHandoff(runtime, sameRunner))
+          ? handoffAfterMove(session, to.sync && sourceRunner ? runnerLabel(sourceRunner) : undefined)
+          : {}),
         // A session the region check held moves still queued, its message with it, and the sentence that named the
         // machine it left goes: the claim on the one it moved to holds it again only if that machine is in such a
         // region too (§11).
@@ -14977,6 +14987,8 @@ export class SessionsService {
     updatedAt: true,
     assignedRunnerId: true,
     branch: true,
+    // A handoff not taken yet: a move keeps the flag as it is (session-move.ts handoffAfterMove).
+    seedFromRecord: true,
     changedFiles: true,
     branchMerged: true,
     mergeTarget: true,
@@ -15007,6 +15019,8 @@ export class SessionsService {
       select: {
         env: true, claudeAccount: true, codexAccount: true, kimiAccount: true, cursorAccount: true, enableWorktree: true,
         defaultMergeTarget: true,
+        // Where a session handed over came from, for the note its handoff opens with (handoffAfterMove).
+        name: true,
       },
     },
     assignedRunner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
@@ -15062,8 +15076,7 @@ export class SessionsService {
       ? m.id === session.workspaceMachineId && m.runnerId === session.assignedRunnerId
       : m.runnerId === session.assignedRunnerId);
     let reason = verdict.reason;
-    if (runtime === AgentProvider.CODEX) reason = `Codex keeps this conversation on ${runnerName}`;
-    else if (!runner || !runnerIsOnline(runner)) reason = moveNeedsRunnerOnline(runner);
+    if (!runner || !runnerIsOnline(runner)) reason = moveNeedsRunnerOnline(runner);
     else if (!reason) {
       if (!runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) reason = `Update ${runnerName} to move sessions from here`;
       else if (!source) reason = 'The session’s machine is no longer in this workspace.';
@@ -15075,7 +15088,7 @@ export class SessionsService {
       const runnerOnline = runnerIsOnline(m.runner);
       const current = source?.id === m.id;
       const refusal = moveTargetRefusal(
-        { runtime, assignedRunnerId: session.assignedRunnerId, runnerName },
+        { runtime, assignedRunnerId: session.assignedRunnerId },
         { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner },
         { online: runnerOnline, git: m.workDirIsGit !== false && m.workDirExists !== false },
       );
@@ -15100,7 +15113,6 @@ export class SessionsService {
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
     const sourceRunner = session.assignedRunner;
-    const sourceRunnerName = sourceRunner ? runnerLabel(sourceRunner) : null;
     // Releasing is the old runner's to do — it commits what the session left uncommitted — so the move
     // of a held session needs it online (releaseForMove). A released one, or one already being let go, does not.
     const reason =
@@ -15173,13 +15185,9 @@ export class SessionsService {
           runnerName: w.runner ? runnerLabel(w.runner) : null,
           runnerOnline: w.runner ? runnerIsOnline(w.runner) : false,
           workDir: w.workDir,
-          reason: moveTargetRefusal(
-            { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunnerName ?? 'its runner' },
-            w,
-          ),
-          // The same runner carries the conversation to the new directory as it is; another one
-          // rebuilds it from Orbit's record (§5.2).
-          conversation: sameRunner ? 'continues' : 'rebuilt',
+          reason: moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, w),
+          // Carried as it is, rebuilt, or handed over to a new conversation: the engine's to say (§5.2).
+          conversation: moveConversation(runtime, sameRunner),
           folders: foldersOf(w.id),
           // Where a new coordinator could open instead, when the conversation cannot come along: the
           // landing conditions `coordinatorLanding` and `sessions.create` hold a workspace to.

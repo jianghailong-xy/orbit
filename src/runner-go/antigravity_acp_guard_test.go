@@ -65,6 +65,10 @@ func runFakeAgyACP(dir string) int {
 				_, _ = fmt.Fprintln(f, "prompt")
 				_ = f.Close()
 			}
+			if f, err := os.OpenFile(filepath.Join(dir, "prompt-params.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+				_ = json.NewEncoder(f).Encode(msg["params"])
+				_ = f.Close()
+			}
 			if os.Remove(filepath.Join(dir, "exit-on-prompt")) == nil {
 				return 1
 			}

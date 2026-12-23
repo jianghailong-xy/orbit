@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -946,6 +947,12 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 // when it is set, and waiting for the run's init event only when waitInit is.
 func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode, kimiHome, runtimeID string, waitInit bool) *kimiServerTestHarness {
 	t.Helper()
+	return startFakeKimiServerClaim(t, fake, permMode, kimiHome, &ClaimedSession{RuntimeSessionID: runtimeID}, nil, waitInit)
+}
+
+// startFakeKimiServerClaim is the harness for a claim of its own, whose session has history on record.
+func startFakeKimiServerClaim(t *testing.T, fake *fakeKimiEngine, permMode, kimiHome string, job *ClaimedSession, history []StoredEvent, waitInit bool) *kimiServerTestHarness {
+	t.Helper()
 	t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := &kimiServerTestHarness{
 		t:              t,
@@ -969,6 +976,8 @@ func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode,
 				_, _ = w.Write([]byte(`{}`))
 			case <-r.Context().Done():
 			}
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: history})
 		case strings.HasSuffix(r.URL.Path, "/approvals") && r.Method == http.MethodPost:
 			var body map[string]interface{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -992,19 +1001,14 @@ func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode,
 	}))
 	t.Cleanup(control.Close)
 
-	job := &ClaimedSession{
-		SessionID:        "kimi-proto-test",
-		SessionUUID:      "kimi-proto-test",
-		Provider:         providerKimi,
-		RuntimeSessionID: runtimeID,
-		Agent: AgentExecConfig{
-			Provider:       providerKimi,
-			PermissionMode: permMode,
-			Env: map[string]string{
-				"KIMI_CODE_HOME":     kimiHome,
-				"KIMI_MODEL_NAME":    "fake-model",
-				"KIMI_MODEL_API_KEY": "sk-test",
-			},
+	job.SessionID, job.SessionUUID, job.Provider = "kimi-proto-test", "kimi-proto-test", providerKimi
+	job.Agent = AgentExecConfig{
+		Provider:       providerKimi,
+		PermissionMode: permMode,
+		Env: map[string]string{
+			"KIMI_CODE_HOME":     kimiHome,
+			"KIMI_MODEL_NAME":    "fake-model",
+			"KIMI_MODEL_API_KEY": "sk-test",
 		},
 	}
 
@@ -1042,6 +1046,72 @@ func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode,
 		})
 	}
 	return h
+}
+
+func TestKimiServerSeedsNewSessionOnFirstAcceptedPrompt(t *testing.T) {
+	const fact = "The ledger is called Blue Finch."
+	job := &ClaimedSession{RuntimeSessionID: "old-session", SeedFromRecord: &SessionHandoffSeed{Workspace: "source"}, MaxSeq: 1}
+	fake := newFakeKimiEngine(t).withConflictsOn("refused", "refused-retry-1")
+	h := startFakeKimiServerClaim(t, fake, "auto", t.TempDir(), job, []StoredEvent{ev(1, evUser, map[string]interface{}{"text": fact})}, true)
+	defer h.endAndWait()
+
+	turn := func(id, message, status string) {
+		t.Helper()
+		h.inbox <- RunInboxResponse{Kind: "message", TurnID: id, Content: message}
+		c := h.waitCompletion(5 * time.Second)
+		if c.TurnID != id || c.Status != status || c.RuntimeSessionID != fakeKimiACPSession {
+			t.Fatalf("turn %s completed as %+v", id, c)
+		}
+	}
+	turn("refused", "Try this first.", stInterrupted)
+	if job.SeedFromRecord == nil {
+		t.Fatal("a rejected prompt consumed the handoff")
+	}
+	const question = "What is the ledger called?"
+	turn("ask", question, stSucceeded)
+	turn("follow-up", "Thanks.", stSucceeded)
+	if job.SeedFromRecord != nil {
+		t.Fatal("Kimi took the handoff but the claim still seeds on respawn")
+	}
+	readPrompt := func(n int) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(fake.rec, fmt.Sprintf("prompt-%d.json", n)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var blocks []struct{ Text string }
+		if err := json.Unmarshal(b, &blocks); err != nil {
+			t.Fatal(err)
+		}
+		var text strings.Builder
+		for _, block := range blocks {
+			text.WriteString(block.Text)
+		}
+		return text.String()
+	}
+	if prompt := readPrompt(1); !strings.HasPrefix(prompt, "Note from Orbit:") || !strings.Contains(prompt, fact) || !strings.HasSuffix(prompt, question) {
+		t.Errorf("first accepted prompt lacks the handoff before the question: %q", prompt)
+	}
+	if prompt := readPrompt(2); strings.Contains(prompt, fact) || !strings.HasSuffix(prompt, "Thanks.") {
+		t.Errorf("unexpected follow-up prompt: %q", prompt)
+	}
+	h.evMu.Lock()
+	defer h.evMu.Unlock()
+	handoffs, questions := 0, 0
+	for _, event := range h.events {
+		if event.typ == evUser && event.payload["text"] == question {
+			questions++
+		}
+		if event.typ == evSystem && event.payload["subtype"] == sessionHandoffSubtype {
+			handoffs++
+			if event.payload["sessionId"] != fakeKimiACPSession {
+				t.Errorf("handoff named the wrong conversation: %v", event.payload)
+			}
+		}
+	}
+	if handoffs != 1 || questions != 1 {
+		t.Errorf("got %d handoff events and %d plain questions, want one each", handoffs, questions)
+	}
 }
 
 func TestKimiServerProtocolMidTurnSteerAndChainedHandoff(t *testing.T) {

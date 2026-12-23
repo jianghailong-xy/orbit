@@ -1237,7 +1237,8 @@ func runFakeKimiServer(dir string) int {
 			mu.Unlock()
 			time.Sleep(time.Until(until))
 			var body struct {
-				PromptID string `json:"prompt_id"`
+				PromptID string                   `json:"prompt_id"`
+				Content  []map[string]interface{} `json:"content"`
 			}
 			if silentPrompts {
 				_ = json.Unmarshal(raw, &body)
@@ -1261,6 +1262,7 @@ func runFakeKimiServer(dir string) int {
 			}
 			mu.Lock()
 			idx := countPrompt()
+			recordFile(fmt.Sprintf("prompt-%d.json", idx), body.Content)
 			if ownOpen {
 				queued = true
 				queuedPromptID = body.PromptID

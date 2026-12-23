@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -857,10 +858,11 @@ type kimiServerActiveTurn struct {
 	hasPathImages     bool
 	retriedImagePaths bool
 	post              *kimiServerPromptPost // the latest prompt sent for this turn
-	wirePath    string
-	wireFrom    int64
-	attempts    int
-	conflicted  bool // its prompt was sent again after a 40927 (handlePromptConflict)
+	handoff           *sessionHandoff       // held until Kimi records the prompt or this turn ends unsent
+	wirePath          string
+	wireFrom          int64
+	attempts          int
+	conflicted        bool // its prompt was sent again after a 40927 (handlePromptConflict)
 	// promptIDs are the prompt_ids sent for this turn, its steers' included (promptIDFor): a Kimi turn that opens
 	// with one of them is this turn's (ownKimiTurnEvent).
 	promptIDs map[string]bool
@@ -1305,6 +1307,7 @@ type kimiServerDriver struct {
 	shellCalls     *openShellCalls
 	turns          *kimiTurnLedger
 	instructions   *kimiInstructionLedger
+	handoff        *sessionHandoff
 	gauge          *kimiUsageGauge
 	ctxPing        contextPinger
 	compaction     *acpCompactionTracker
@@ -1515,6 +1518,16 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	d.emit(evUser, userEvent)
 
 	turn := newKimiServerActiveTurn(d.ctx, resp.TurnID)
+	if record, claimed := d.handoff.lead(""); claimed {
+		turn.handoff = d.handoff
+		if record != "" {
+			lead := []map[string]interface{}{{"type": "text", "text": record + "\n\n"}}
+			prepared.content = append(lead, prepared.content...)
+			if prepared.hasPathImages() {
+				prepared.fallbackContent = append(lead, prepared.fallbackContent...)
+			}
+		}
+	}
 	turn.promptBody = map[string]interface{}{
 		"content":   prepared.content,
 		"prompt_id": d.promptIDFor(turn, resp.TurnID),
@@ -2194,6 +2207,12 @@ func (d *kimiServerDriver) handleItemEnded(turn *kimiServerActiveTurn, ev map[st
 	itemType := firstString(item, "type")
 	itemID := firstString(item, "item_id")
 	switch itemType {
+	case "user_message":
+		// A queued POST can still be withdrawn. The opener names the prompt Kimi actually put in its conversation.
+		if turn.handoff != nil && turn.post != nil && slices.Contains(stringSlice(item["prompt_ids"]), turn.post.id) {
+			turn.handoff.delivered(d.sessionID)
+			turn.handoff = nil
+		}
 	case "reasoning":
 		full := firstString(item, "text")
 		streamed := turn.itemStream[itemID]
@@ -2489,6 +2508,9 @@ func (d *kimiServerDriver) finishTurnClassified(ended *kimiServerTurnEnd, direct
 		return
 	}
 	turn.finishing = true
+	if turn.handoff != nil {
+		turn.handoff.release()
+	}
 	turn.closeUnsent()
 	turn.cancelAllInteractions()
 	if d.stopTimer != nil {
@@ -2655,6 +2677,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		emit(evError, map[string]interface{}{"message": "failed to prepare the Kimi home: " + err.Error()})
 		return stFailed, true, false
 	}
+	handoff := newSessionHandoff(ctx, t, job, emit)
+	if handoff != nil {
+		// A reclaim can name a conversation that never took the handoff. Skip its account carry and resume.
+		setRuntimeSessionID(job, "")
+	}
 	if job.RuntimeSessionID != "" {
 		var recorded string
 		if meta := readSessionMeta(filepath.Join(scratchDir, "meta.json")); meta != nil {
@@ -2709,6 +2736,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		onLeaseLost:    onLeaseLost,
 		shellCalls:     shellCalls,
 		turns:          turns,
+		handoff:        handoff,
 		gauge:          &kimiUsageGauge{},
 		compaction:     newACPUpdateCompactionTracker(emit),
 		client:         client,
@@ -2736,7 +2764,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 	}
 	d.sessionID = sessionID
 	turns.setSession(sessionID)
-	job.RuntimeSessionID = sessionID
+	setRuntimeSessionID(job, sessionID)
 	d.instructions = newKimiInstructionLedger(realHome, sessionID)
 	writeKimiSessionMeta(scratchDir, job, execDir)
 

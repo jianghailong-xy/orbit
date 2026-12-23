@@ -241,6 +241,33 @@ func TestKimiServerImagePathFallback(t *testing.T) {
 	}
 }
 
+// A moved session's record leads the prompt sent again with file paths when Kimi refuses its images by path.
+func TestKimiServerImagePathFallbackKeepsTheHandoff(t *testing.T) {
+	const fact = "The ledger is called Blue Finch."
+	job := &ClaimedSession{SeedFromRecord: &SessionHandoffSeed{Workspace: "source"}, MaxSeq: 1}
+	fake := newFakeKimiEngine(t).withRejectImagePath()
+	h := startFakeKimiServerClaim(t, fake, "auto", t.TempDir(), job, []StoredEvent{ev(1, evUser, map[string]interface{}{"text": fact})}, true)
+	defer h.endAndWait()
+	h.setAttachment("img", makeSizedTestPNG(t, 1024, 1))
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "What is this?",
+		Attachments: []TurnAttachment{{ID: "img", FileName: "shot.png", MimeType: "image/png"}}}
+	if c := h.waitCompletion(10 * time.Second); c.Status != stSucceeded {
+		t.Fatalf("completion = %+v, want succeeded", c)
+	}
+	bodies := fake.promptBodies()
+	if len(bodies) != 2 {
+		t.Fatalf("%d prompts sent, want 2", len(bodies))
+	}
+	for i, body := range bodies {
+		if strings.Count(body, fact) != 1 {
+			t.Errorf("prompt %d does not carry the record once: %s", i+1, body)
+		}
+	}
+	if job.SeedFromRecord != nil {
+		t.Error("Kimi took the record but the claim still seeds")
+	}
+}
+
 func TestKimiServerMidTurnSteerWithImages(t *testing.T) {
 	t.Run("path images", func(t *testing.T) {
 		fake := newFakeKimiEngine(t,
