@@ -2543,6 +2543,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'the 256-bit pollToken is the credential, found by its SHA-256 hash; once approved it reads only the single '
     + 'feishu_app row matching (decidedById, appId) and returns safe status booleans only — '
     + 'feishu/feishu-setup-sessions.service.ts:138',
+  'POST /auth/wechat/start': 'Binds a new login to the browser and tab — wechat.controller.ts:68',
+  'GET /auth/wechat/authorize': 'Trades a one-use link handoff for a browser-bound state — wechat.controller.ts:105',
+  'GET /auth/wechat/callback': 'Checks the state and callback cookie before issuing a ticket — wechat.controller.ts:126',
+  'POST /auth/wechat/exchange': 'Consumes a login ticket with the origin cookie and tab verifier — wechat.controller.ts:165',
   'GET /auth/google/start':
     'starts a Google sign-in flow of its own (a new row, a browser cookie); takes no id — google-login.service.ts:277',
   'GET /auth/google/callback':

@@ -11,6 +11,7 @@ import { DisabledAccounts } from './disabled-accounts';
 import { GoogleAuthController } from './google-auth.controller';
 import { GoogleLoginService } from './google-login.service';
 import { GoogleOAuthClient } from './google-oauth.client';
+import { WechatController } from './wechat.controller';
 import { AppleAuthController } from './apple-auth.controller';
 import { AppleLoginService } from './apple-login.service';
 import { AppleSignInClient } from './apple-sign-in';
@@ -53,6 +54,7 @@ import { SignInProvidersService } from './sign-in-providers.service';
     PatDeviceLoginController,
     GoogleAuthController,
     AppleAuthController,
+    WechatController,
     AdminSignInController,
   ],
   providers: [
