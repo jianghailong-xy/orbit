@@ -562,8 +562,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // the way `creatorId` names one.
   'requestedById',
   'responsibleId',
-  // The member whose own runner was added to a team (`added_runner`, migration 2410): a user, as the two above.
+  // The member whose own runner was added to a team (`added_runner`, migration 2410), and the one who asked for a main
+  // checkout request (migration 2412): users, as the two above.
   'personId',
+  'askedById',
   // The work named by a cross-account move request.
   'workId',
   'sentById',

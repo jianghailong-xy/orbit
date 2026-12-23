@@ -48,7 +48,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isHeldPastClaim } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { runnerAccountsSql, runnerRefusal, runnersIn } from '../runners/added-runner';
+import { runnerRefusal, runnersIn, runnerTakesSql } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 
@@ -155,6 +155,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
         ownerId,
         workspaceId,
         runnerId: runner.id,
+        askedById: person,
         root: health.root,
         op: 'snapshot',
         input: { root: health.root, ...(paths.length ? { diffPaths: paths } : {}), ...(sha ? { commit: sha } : {}) },
@@ -249,6 +250,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       ownerId,
       workspaceId,
       runnerId: runner.id,
+      askedById: person,
       root,
       op: 'action',
       requestId: request.requestId,
@@ -341,8 +343,9 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * What this beat hands the runner: its pending reads and actions, each claimed once (pending → claimed). Nothing
-   * for a runner without the capability, nor for a process that is draining — the one replacing it claims them — nor
-   * for a team its person took it back from: what was asked for there times out.
+   * for a runner without the capability, nor for a process that is draining — the one replacing it claims them. Nor
+   * what a member's own runner does not take of a team (runners/added-runner.ts), its person having taken it back or
+   * closed it since: that times out.
    */
   async dispatch(input: { runnerId: string; capabilities?: readonly string[]; draining?: boolean }): Promise<MainCheckoutRunnerRequest[]> {
     await this.expire({ runnerId: input.runnerId });
@@ -351,7 +354,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       UPDATE "main_checkout_request"
          SET "state" = 'claimed', "claimed_at" = now()
        WHERE "runner_id" = ${input.runnerId}::uuid
-         AND "owner_id" IN ${runnerAccountsSql(Prisma.sql`${input.runnerId}::uuid`)}
+         AND ${runnerTakesSql(Prisma.sql`${input.runnerId}::uuid`, Prisma.sql`"owner_id"`, Prisma.sql`"asked_by_id"`)}
          AND "state" = 'pending'
          AND "expires_at" > now()
       RETURNING "id", "op", "root", "input", "created_at" AS "createdAt", "expires_at" AS "expiresAt"

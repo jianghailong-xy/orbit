@@ -28,7 +28,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { queueLandingRetry } from '../projects/project-integration-job';
 import { RealtimeService } from '../realtime/realtime.service';
-import { runnersIn } from '../runners/added-runner';
+import { runnerRefusal, runnersIn } from '../runners/added-runner';
 import { SessionsService } from '../sessions/sessions.service';
 import { gitIdentityPausedWrites, gitIdentityResumeSettled } from './git-identity';
 import { resumePromotionAfterGitIdentity } from '../projects/project-promotion.service';
@@ -137,7 +137,10 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
       });
     }
 
-    await this.saveOnRunner(ownerId, payload, runnerName, name, email);
+    const refused = await runnerRefusal(this.prisma, runner.id, ownerId, actorId);
+    if (refused) throw refused;
+
+    await this.saveOnRunner(ownerId, actorId, payload, runnerName, name, email);
 
     const now = new Date();
     const settled = await withTransactionRetry(this.prisma, (tx) => tx.ownerRequest.updateMany({
@@ -158,7 +161,9 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
   }
 
   /** Send set_identity to the runner and wait for its result. Throws, with nothing settled, unless it was saved. */
-  private async saveOnRunner(ownerId: string, payload: GitIdentityPayload, runnerName: string, name: string, email: string) {
+  private async saveOnRunner(
+    ownerId: string, actorId: string, payload: GitIdentityPayload, runnerName: string, name: string, email: string,
+  ) {
     const requestId = `git-identity:${randomUUID()}`;
     const requestedAt = new Date();
     const expiresAt = new Date(requestedAt.getTime() + this.timeoutMs);
@@ -179,6 +184,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
           ownerId,
           workspaceId: payload.workspaceId,
           runnerId: payload.runnerId,
+          askedById: actorId,
           root: payload.root,
           op: 'action',
           requestId,

@@ -4158,7 +4158,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // and no `task`, evidence or preserved ledger table is touched.
       '2410_added_runner',
       // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
-      '2411_session_requester_claimed_idx'],
+      '2411_session_requester_claimed_idx',
+      // 2412 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
+      // `main_checkout_request` is none of the preserved relations.
+      '2412_main_checkout_asked_by'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -11525,6 +11525,8 @@ model MainCheckoutRequest {
   workspace   Workspace @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "main_checkout_request_workspace_fkey")
   /// No foreign key, as wiki_repo_op's: the runner is who it was handed to, not what it belongs to.
   runnerId    String    @map("runner_id") @db.Uuid
+  /// Who asked, which a member's own runner is handed it by until it is open (migration 2412). No foreign key either.
+  askedById   String?   @map("asked_by_id") @db.Uuid
   /// realpath of the checkout the runner reported (RunnerRepoHealth.root).
   root        String
   /// 'snapshot' | 'action'.
