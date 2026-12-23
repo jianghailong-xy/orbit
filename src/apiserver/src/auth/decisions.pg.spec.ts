@@ -33,7 +33,7 @@ import { IN_CHARGE, IN_CHARGE_UNNAMED } from './decision-cases';
 import { startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
 import { TEAM_ROLE_REQUIRED } from './team-role';
 import { TENANT_ISOLATION_CASES, type TenantCase, type TenantRequest } from './tenant-isolation-cases';
-import { WRITE_TRAP, censusFixtures, methodOf, pathOf, switchedOn, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, censusFixtures, methodOf, pathOf, switchedOn, takeSingletonSweeps, type CensusAccount } from './tenant-isolation-fixtures';
 import { NOT_IN_CHARGE } from './work-decisions';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -68,6 +68,9 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
   const teamId = await team('d', [[people.o, 'OWNER'], [people.m, 'OWNER'], [people.p, 'ADMIN'], [people.n, 'MEMBER']]);
   const [m, p, n] = [people.m, people.p, people.n].map((who): CensusAccount => ({ ...who, accountId: teamId }));
   const of = await tenant(m, 'd');
+  // From here the server's sweeps are stopped: every 30 seconds the reaper ends the sessions whose task is done, which the
+  // landings below have, and what it writes would be read as written by whoever was being refused just then.
+  await takeSingletonSweeps(sql, db);
   const now = new Date();
   const asM = async (method: string, at: string, body?: unknown): Promise<Reply> => ok(await api(m, method, `/api${at}`, body), `${method} ${at}`);
   const newSession = (title: string) => session(teamId, of.workspaceId, of.runnerId, title, m.userId);
