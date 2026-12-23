@@ -35,7 +35,7 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
   const told: PassedOn[] = [];
   const accounts = new AccountsService(prisma, {
     scheduleBadgeSync: (id: string) => badges.push(id), notifyWorkPassedOn: async (word: PassedOn) => { told.push(word); },
-  } as never, { changed: () => undefined } as never);
+  } as never, { changed: () => undefined } as never, { publishForUser: () => undefined, markRunnerChanged: () => undefined } as never);
   const schedule = async (person: string, what: string): Promise<string> =>
     (await db.schedule.create({ data: {
       ...by(person, what), intent: 'x', prompt: 'x', workspaceId, rule: {}, timezone: 'UTC', startAt: new Date(), accessLevel: 'CHECK_ONLY',
@@ -253,6 +253,7 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
     const failing = new AccountsService(
       db.$extends({ query: { activity: { create: async () => { throw new Error('the record failed'); } } } }) as never,
       { scheduleBadgeSync: () => undefined, notifyWorkPassedOn: async (word: PassedOn) => { told.push(word); } } as never, { changed: () => undefined } as never,
+      { publishForUser: () => undefined, markRunnerChanged: () => undefined } as never,
     );
     told.length = 0;
     await assert.rejects(failing.leave(ownerId, leaving), /the record failed/);

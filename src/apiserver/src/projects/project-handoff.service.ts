@@ -56,8 +56,8 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertEngineSession } from '../sessions/engine-session';
 import { returnSessionsToOpen } from '../sessions/return-to-open';
-import { CROSSING_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { CROSSING_FIELDS, queueOwnerCardTranslation, translatedInto, translationInto } from '../sessions/card-translation';
+import { workTranslation, type TranslationLanguages } from '../sessions/turn-translation';
 import { IN_FLIGHT_JOB_STATES, LANDING_JOB_KINDS } from './criterion-landing-reason';
 import { REQUEST_REOPEN_NEXT_STEP, criterionKeyOf } from './project-acceptance';
 import {
@@ -1043,7 +1043,7 @@ export class ProjectHandoffService {
   async listForProject(
     ownerId: string,
     projectId: string,
-    options: { state?: HandoffStoredState; limit?: number } = {},
+    options: { state?: HandoffStoredState; limit?: number; readerId?: string } = {},
   ): Promise<HandoffListRow[]> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -1100,8 +1100,14 @@ export class ProjectHandoffService {
         coordinatorSession: { deletedAt: Date | null } | null;
       } | null;
     }>;
-    await this.translateUntranslated(ownerId, rows).catch((error: Error) =>
-      this.log.warn(`queueing crossing translations failed: ${error.message}`));
+    const target = await workTranslation(this.prisma, ownerId, { projectId }, options.readerId).catch((error: Error) => {
+      this.log.warn(`queueing crossing translations failed: ${error.message}`);
+      return null;
+    });
+    if (target) this.translateUntranslated(ownerId, rows, target.langs, target.inTeam);
+    if (options.readerId !== ownerId) {
+      for (const row of rows) row.translation = translationInto(row.translation, target?.langs.owner) as OwnerCardTranslation | undefined;
+    }
     // A coordinator in Trash draws no card (the web skips a trashed conversation's cards), so the
     // row counts as having no conversation to be answered in.
     return this.withRequestDetail(ownerId, rows.map(({ fromProject, toProject, translation, ...row }) => ({
@@ -1127,8 +1133,11 @@ export class ProjectHandoffService {
   /** After a crossing is filed PENDING: queue its translation when the owner's translation is on. Never awaited and
    *  never a reason the filing fails. */
   translateFiled(ownerId: string, id: string): void {
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => { if (langs) this.queueTranslation(ownerId, id, langs); })
+    void this.prisma.projectHandoffApproval.findFirst({
+      where: { id, ownerId }, select: { toProjectId: true, fromProjectId: true },
+    })
+      .then((row) => row && workTranslation(this.prisma, ownerId, { projectId: row.toProjectId ?? row.fromProjectId }))
+      .then((target) => { if (target) this.queueTranslation(ownerId, id, target.langs, target.inTeam); })
       .catch((error: Error) => this.log.warn(`translating crossing ${id} failed to queue: ${error.message}`));
   }
 
@@ -1138,9 +1147,10 @@ export class ProjectHandoffService {
    * allows, since neither the state nor any guarded column moves — and the conversation that draws its card
    * redrawn, as when it was filed. Returns at once: true when it queued one.
    */
-  queueTranslation(ownerId: string, id: string, langs: TranslationLanguages): boolean {
+  queueTranslation(ownerId: string, id: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     const where = { id, ownerId, state: 'PENDING' };
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `crossing:${id}`,
       read: async () => {
         const row = await this.prisma.projectHandoffApproval.findFirst({
@@ -1161,16 +1171,15 @@ export class ProjectHandoffService {
    * Decision 1A: a PENDING crossing with no translation in the owner's current language gets one queued as the
    * list is read; one already tried in this language, failed or not, is left.
    */
-  private async translateUntranslated(
+  private translateUntranslated(
     ownerId: string,
     rows: ReadonlyArray<{ id: string; state: string; translation?: unknown }>,
-  ): Promise<void> {
+    langs: TranslationLanguages,
+    inTeam: boolean,
+  ): void {
     const pending = rows.filter((row) => row.state === 'PENDING');
-    if (pending.length === 0) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
-    if (!langs) return;
     for (const row of pending) {
-      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.id, langs);
+      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.id, langs, inTeam);
     }
   }
 

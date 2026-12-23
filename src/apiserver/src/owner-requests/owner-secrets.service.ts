@@ -14,10 +14,11 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { WORK_PEOPLE } from '../auth/work-people';
 import { visibleUnderSql } from '../auth/work-places';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { RealtimeService } from '../realtime/realtime.service';
 import { onlyPersonOf, runnerAccountsSql, runnerRefusal, runnersIn, runnerWorksForSql } from '../runners/added-runner';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
+import { translationInto } from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import {
@@ -970,7 +971,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
          AND (g."state" IN ('PENDING_DELIVERY', 'ACTIVE', 'REMOVING')
               OR (${withRemoved} AND g."state" = 'REMOVED' AND g."removed_at" > now() - interval '30 days'))
        ORDER BY g."created_at" DESC, g."id" DESC`;
-    const langs = rows.some((row) => row.translation) ? await translationLanguages(this.prisma, ownerId) : null;
+    const langs = rows.some((row) => row.translation) ? await translationLanguages(this.prisma, readerOf(viewerFrom(reader))) : null;
     const now = Date.now();
     return {
       grants: rows.map((row) => {
@@ -1067,7 +1068,7 @@ export function deliveryHintOf(
  * language and not failed; the title as filed otherwise.
  */
 export function ownerFacingTitle(title: string, translation: unknown, langs: TranslationLanguages | null): string {
-  const t = translation as { lang?: unknown; failed?: unknown; title?: unknown } | null | undefined;
+  const t = translationInto(translation, langs?.owner) as { lang?: unknown; failed?: unknown; title?: unknown } | null | undefined;
   if (!langs || !t || t.failed || t.lang !== langs.owner) return title;
   return typeof t.title === 'string' && t.title.trim() !== '' ? t.title : title;
 }

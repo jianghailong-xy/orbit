@@ -10,12 +10,28 @@ public protocol TokenStore: AnyObject, Sendable {
     /// active client is never forced to re-login. Stored alongside the access token, per host.
     func refreshToken(for serverURL: URL) -> String?
     func setRefreshToken(_ token: String?, for serverURL: URL)
+    /// The account this app acts in on that server (`X-Orbit-Account`), or nil for the person's own. Held here
+    /// because every client of a server is made from its token store; not a secret, and not kept across launches.
+    func actingAccount(for serverURL: URL) -> String?
+    func setActingAccount(_ id: String?, for serverURL: URL)
+}
+
+/// The lock-guarded map both stores keep their acting accounts in.
+final class ActingAccounts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: [String: String] = [:]
+    subscript(key: String) -> String? {
+        get { lock.lock(); defer { lock.unlock() }; return ids[key] }
+        set { lock.lock(); defer { lock.unlock() }; ids[key] = newValue }
+    }
 }
 
 public extension TokenStore {
     func tokenAsync(for serverURL: URL) async -> String? {
         token(for: serverURL)
     }
+    func actingAccount(for serverURL: URL) -> String? { nil }
+    func setActingAccount(_ id: String?, for serverURL: URL) {}
 }
 
 /// A sign-in the server accepted but the store didn't keep: the tokens aren't there when read back.
@@ -31,7 +47,10 @@ public final class InMemoryTokenStore: TokenStore, @unchecked Sendable {
     private var tokens: [String: String] = [:]
     private var refreshTokens: [String: String] = [:]
     private let lock = NSLock()
+    private let acting = ActingAccounts()
     public init() {}
+    public func actingAccount(for serverURL: URL) -> String? { acting[Self.key(serverURL)] }
+    public func setActingAccount(_ id: String?, for serverURL: URL) { acting[Self.key(serverURL)] = id }
     public func token(for serverURL: URL) -> String? {
         lock.lock(); defer { lock.unlock() }
         return tokens[Self.key(serverURL)]
@@ -77,6 +96,9 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     private var cachedRefreshTokens: [String: String] = [:]
     private var missingRefreshTokens: Set<String> = []
     private var refreshGenerations: [String: UInt64] = [:]
+    private let acting = ActingAccounts()
+    public func actingAccount(for serverURL: URL) -> String? { acting[account(serverURL)] }
+    public func setActingAccount(_ id: String?, for serverURL: URL) { acting[account(serverURL)] = id }
     public init(service: String = "com.orbit.client") { self.service = service }
 
     private func query(_ account: String) -> [String: Any] {

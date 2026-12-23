@@ -624,7 +624,7 @@ struct SessionFolderPage: View {
     /// The page's list in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
         SessionListScope(agentID: address.agentID, view: view, folderID: address.folderID,
-                         byTag: tagFilter != nil || groupByTag)
+                         byTag: tagFilter != nil || groupByTag, whose: app.accounts.sessionScope)
     }
 
     private var agent: Agent? {
@@ -783,7 +783,7 @@ struct SessionFolderPage: View {
         .task(id: listScope(view).source) {
             await app.agents?.loadSessions(listScope(view))
             await app.projects?.load()
-            guard view != .open else { return }
+            guard !listScope(view).isAppOpen else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await app.agents?.loadSessions(listScope(view))
             }

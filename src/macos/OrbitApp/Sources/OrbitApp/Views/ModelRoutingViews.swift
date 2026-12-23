@@ -33,7 +33,7 @@ struct ModelRoutingPage: View {
     @State private var open: Set<String> = []
 
     var body: some View {
-        Form {
+        TeamForm {
             Section {
                 Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)
                     .settingRow("modelRouting")

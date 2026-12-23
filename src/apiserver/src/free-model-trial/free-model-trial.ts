@@ -14,6 +14,7 @@ import { usableProviderScope } from '../providers/custom-provider';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
 import { openCodeFreeTrialCloudOn } from './free-model-trial-cloud-switch';
+import { usablePoolScope } from '../providers/usable-pools';
 
 /**
  * Whether an owner may be offered the OpenCode free-model trial on one of their runners (project
@@ -54,24 +55,23 @@ export async function freeModelTrialEligibility(
   return runner ? trialOnRunner(owner, runner, !!managed, workspace) : null;
 }
 
-type ModelFactsDb = Pick<Prisma.TransactionClient, 'runner' | 'modelProvider' | 'providerPool' | 'providerPoolPerson' | 'user'>;
+type ModelFactsDb = Pick<Prisma.TransactionClient, 'runner' | 'modelProvider' | 'providerPool' | 'user'>;
 
 type TrialAnswer = { eligible: true; reason: null } | { eligible: false; reason: FreeModelTrialReason };
 
 /** The owner's runners, and which real model the account itself has, if any: a sign-in, a key or a pool. */
 export async function ownerModels(db: ModelFactsDb, ownerId: string) {
-  const [runners, key, ownPool, sharedPool] = await Promise.all([
+  const [runners, key, pool] = await Promise.all([
     db.runner.findMany({ where: { ownerId }, select: { id: true, engines: true, accountNames: true, defaultRemoved: true } }),
     db.modelProvider.findFirst({
       where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { notIn: COMPATIBILITY_GUARD_SLUGS } }] },
       select: { id: true },
     }),
-    db.providerPool.findFirst({ where: { ownerId }, select: { id: true } }),
-    db.providerPoolPerson.findFirst({ where: { userId: ownerId }, select: { poolId: true } }),
+    db.providerPool.findFirst({ where: usablePoolScope(ownerId), select: { id: true } }),
   ]);
   const real: FreeModelTrialReason | null = runners.some((runner) => signedInEngines(runner).length > 0)
     ? 'ENGINE_SIGNED_IN'
-    : key ? 'MODEL_KEY' : ownPool || sharedPool ? 'ACCOUNT_POOL' : null;
+    : key ? 'MODEL_KEY' : pool ? 'ACCOUNT_POOL' : null;
   return { runners, real };
 }
 

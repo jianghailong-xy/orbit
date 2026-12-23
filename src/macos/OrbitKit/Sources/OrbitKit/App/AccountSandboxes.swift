@@ -171,12 +171,47 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let months: [SandboxMonthUsage]
     public let sandboxes: [SandboxShare]
     public let days: [SandboxDayUsage]?
+    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); nil from an older apiserver.
+    public let kinds: [String]?
 
-    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil) {
+    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
+                kinds: [String]? = nil) {
         self.asOf = asOf
         self.months = months
         self.sandboxes = sandboxes
         self.days = days
+        self.kinds = kinds
+    }
+}
+
+/// A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label).
+public enum SandboxOS: String, CaseIterable, Sendable {
+    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID"
+
+    /// A payload from before kinds is Linux; nil for a kind this build does not know.
+    public init?(kind: String?) {
+        self.init(rawValue: kind ?? "LINUX")
+    }
+
+    public var title: String {
+        switch self {
+        case .linux: return "Linux"
+        case .windows: return "Windows"
+        case .android: return "Android"
+        }
+    }
+
+    public var use: String {
+        switch self {
+        case .linux: return "Any container image"
+        case .windows: return "Installers and apps"
+        case .android: return "Phone or tablet"
+        }
+    }
+
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`).
+    static func label(kind: String?, detail: String?) -> String {
+        [SandboxOS(kind: kind)?.title, detail].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -184,6 +219,7 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
 public enum AccountSandboxes {
     // MARK: - Copy (web parity: SandboxesPage.tsx, sandboxRows.ts, settingsIndex.ts)
 
+    public static let sandboxTypesHeader = "Sandbox types"
     public static let pageDescription =
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     public static let enableTitle = "Enable sandboxes"
@@ -320,40 +356,21 @@ public enum AccountSandboxes {
         return line
     }
 
-    public static func imageParts(_ row: AccountSandbox) -> (image: String, digest: String?) {
-        let parts = row.imageRef.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
-        let named = String(parts[0])
-        let pinned = parts.count > 1 ? String(parts[1]) : nil
-        let short = named.split(separator: "/").last.map(String.init) ?? ""
-        let image = short.isEmpty ? row.imageRef : short
-        let full = row.imageDigest ?? pinned
-        let digest: String? = full.flatMap { raw in
-            guard !raw.isEmpty else { return nil }
-            let trimmed = raw.hasPrefix("sha256:") ? String(raw.dropFirst(7)) : raw
-            return String(trimmed.prefix(12))
-        }
-        return (image, digest)
+    /// The image's short name: its last path component with its tag, without the registry or a digest it carries.
+    public static func imageName(_ imageRef: String) -> String {
+        let named = imageRef.components(separatedBy: "@")[0]
+        let short = named.components(separatedBy: "/").last ?? ""
+        return short.isEmpty ? imageRef : short
     }
 
-    public static func imageLine(_ row: AccountSandbox) -> String {
-        let parts = imageParts(row)
-        return parts.digest.map { "\(parts.image) @\($0)" } ?? parts.image
+    /// What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image.
+    public static func machineDetail(_ row: AccountSandbox) -> String? {
+        guard row.isEphemeral else { return imageName(row.imageRef) }
+        return row.profile.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    public static func androidLabel(_ row: AccountSandbox) -> String? {
-        guard row.isAndroid else { return nil }
-        if let profile = row.profile, !profile.isEmpty {
-            return "Android · \(profile)"
-        }
-        return "Android"
-    }
-
-    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its
-    /// image (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
-    public static func machineLabel(_ row: AccountSandbox) -> String? {
-        guard row.isWindows else { return androidLabel(row) }
-        if let profile = row.profile, !profile.isEmpty { return "Windows · \(profile)" }
-        return "Windows"
+    public static func machineLabel(_ row: AccountSandbox) -> String {
+        SandboxOS.label(kind: row.kind, detail: machineDetail(row))
     }
 
     public static func billName(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
@@ -368,7 +385,7 @@ public enum AccountSandboxes {
         } else {
             day = ""
         }
-        return "\(machineLabel(row) ?? imageParts(row).image), made \(day)"
+        return "\(machineLabel(row)), made \(day)"
     }
 
     public static func diskLine(_ row: AccountSandbox) -> String {
@@ -622,7 +639,7 @@ public enum AccountSandboxes {
     }
 
     public static func deleteQuestion(_ row: AccountSandbox) -> (title: String, description: String) {
-        let image = imageParts(row).image
+        let image = imageName(row.imageRef)
         let used = row.diskUsedBytes == nil ? "its \(row.diskGiB) GB disk" : "its disk (\(diskLine(row)) used)"
         return (
             title: "Delete this sandbox (\(image))?",

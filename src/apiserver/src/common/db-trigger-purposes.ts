@@ -46,6 +46,18 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     class: 'event',
     purpose: 'Notifies the affected people on orbit_account_member when a team membership changes, so the server can refresh their account access.',
   },
+  account_member_team_pools: {
+    class: 'derived',
+    purpose: 'Keeps the people of a team’s Codex pools equal to the team’s members, an ADMIN or OWNER as pool ADMIN, when a membership starts, changes role or ends; a person taken out takes their pool keys, ChatGPT logins and session tokens with them.',
+  },
+  provider_pool_team_people: {
+    class: 'derived',
+    purpose: 'Makes the team’s members the people of a Codex pool made in a team or moved into one, reading them under the team’s account row FOR SHARE so that no membership change is missed.',
+  },
+  user_pool_usage: {
+    class: 'effect',
+    purpose: 'Deletes what a deleted user spent on the keys of personal accounts’ pools. In a team’s pool the rows stay, as the team’s record and what a key’s share cap counts, and their user id names nobody.',
+  },
   user_personal_account_insert: {
     class: 'effect',
     purpose: 'Creates a personal account with the user’s id and its OWNER membership when a user is inserted.',

@@ -843,7 +843,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(section, ["if workspaces.isEmpty {",
                                     "MachineSetupCopy.machineEmptyHere(machine: RunnerPageFormat.displayName(runner))",
                                     "Button(MachineSetupCopy.START_A_SESSION) { startSession() }",
-                                    "if !workspaces.isEmpty {", "Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)"],
+                                    "if !workspaces.isEmpty, model.accounts.manages {", "Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)"],
                           "the Workspaces section's empty state and footer")
         XCTAssertFalse(section.contains("RUNNER_WORKSPACES_FOOTER"), "the page no longer says on the web")
         let open = try slice(code(try runners()), from: "private func openWorkspace(_ id: String) {", to: "private func copy(")

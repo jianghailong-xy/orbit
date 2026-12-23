@@ -1,7 +1,8 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import type {
+  AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -253,8 +254,9 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import {
   askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
-import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, workAmong, type WorkReader, type WorkSeen, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
+import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
@@ -347,8 +349,10 @@ import {
   titleFromPrompt,
 } from './naming';
 import { enqueueRecap, type RecapOutcome } from './recap';
+import { answerersOf } from '../push/work-recipient';
 import { translate } from './translation';
-import { agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
+import { translationInto } from './card-translation';
+import { repliesForReader, translateApprovalCard, agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
 import {
   DRAIN_SKIPS_HELD,
   HELD_TURN_STATUS,
@@ -360,6 +364,8 @@ import {
   logOwnerTranslationFailure,
   readOptimizedTranslation,
   translationLanguages,
+  replyLanguages,
+  workTranslation,
   turnTranslationOf,
   turnTranslationQueue,
 } from './turn-translation';
@@ -2010,7 +2016,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !opts.helpAsk && !dto.shell && !attachmentsAlone
       && !opts.externalSender && !opts.fence && dto.prompt.trim() && !isSlashCommand(dto.prompt)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await translationLanguages(this.prisma, person))?.owner ?? null
       : null;
     const session = await (newWorkspace
       ? this.createInNewWorkspace(ownerId, newWorkspace, insertSession, {
@@ -5088,6 +5094,7 @@ export class SessionsService {
     // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
     // and tasks' rows, which the row's own version cannot see.
     const createdTasks = await readCreatedTasksActive(this.prisma, viewer, rows.map((row) => row.id));
+    const standing = await this.standingOf(viewer, rows);
     const nowMs = Date.now();
     return { questions: shortHash(account.questions ?? null), rows: rows.map((row) => {
       let unknown = false;
@@ -5108,6 +5115,8 @@ export class SessionsService {
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
         watching.has(row.id), shared.has(row.id), guests.has(row.id),
         createdTasks.get(row.id) ?? null,
+        // A task's or a project's visibility is its sessions' too, and is not in their own rows.
+        standing.get(row.id)?.details ?? null,
       ]);
       return {
         id: row.id,
@@ -6026,6 +6035,9 @@ export class SessionsService {
     const createdTasks = await readCreatedTasksActive(this.prisma, reader, rows.map((r) => r.id));
     // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
     const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
+    // In a team, who sees each and who is in charge. The door writes the same on every answer, which is after a
+    // `since=` read has compared its rows: read here too, so that sharing one is a change of its row.
+    const standing = await this.standingOf(viewerFrom(reader), rows);
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
     return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
@@ -6042,8 +6054,13 @@ export class SessionsService {
         sandboxQueued: sandboxQueued.has(s.id),
         runnerUnreachable: away !== null,
         runnerAway: away,
+        ...standing.get(s.id)?.details,
       };
     });
+  }
+
+  private async standingOf(viewer: WorkViewer, rows: readonly { id: string }[]) {
+    return seesAll(viewer) ? new Map<string, WorkSeen>() : workAmong(this.prisma, viewer, rows.map((row) => row.id), true);
   }
 
   /**
@@ -6757,14 +6774,14 @@ export class SessionsService {
    * handing all of it to whoever asked. Older events page in over getSharedEventPage, and newer
    * ones over getSharedEventsAfter.
    */
-  async getSharedTranscript(sessionId: string, opts: { limit?: number; maxPayload?: number } = {}) {
+  async getSharedTranscript(sessionId: string, opts: { guestId?: string; limit?: number; maxPayload?: number } = {}) {
     const head = await this.sharedHead(sessionId);
     // A share is another historical transcript reader, so it observes the same replay contract as
     // the authenticated page/SSE paths. In particular, do not expose live-only rows accidentally
     // persisted by an older API during a rolling deployment (or spend a public response on their
     // repeated foreground-shell snapshots). The page query is the owner's own (eventPage).
     const { events, hasMore } = await this.eventPage(sessionId, opts);
-    return { ...head, events, hasMore };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, events, hasMore });
   }
 
   /**
@@ -6779,10 +6796,10 @@ export class SessionsService {
    */
   async getSharedEventsAfter(
     sessionId: string,
-    opts: { after: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; after: number; limit?: number; maxPayload?: number },
   ) {
     const head = await this.sharedHead(sessionId);
-    return { ...head, ...(await this.eventPageAfter(sessionId, opts)) };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, ...(await this.eventPageAfter(sessionId, opts)) });
   }
 
   /**
@@ -6902,9 +6919,9 @@ export class SessionsService {
    *  owner's page. */
   async getSharedEventPage(
     sessionId: string,
-    opts: { before?: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; before?: number; limit?: number; maxPayload?: number },
   ) {
-    return this.eventPage(sessionId, opts);
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, await this.eventPage(sessionId, opts));
   }
 
   /**
@@ -6915,6 +6932,7 @@ export class SessionsService {
   async getSharedEventFull(
     sessionId: string,
     seq: number,
+    guestId?: string,
   ): Promise<{ seq: number; type: string; payload: unknown; turnId: string | null; ts: Date }> {
     const [row] = await this.prisma.$queryRaw<
       { seq: number; type: string; payload: unknown; turnId: string | null; createdAt: Date }[]
@@ -6926,7 +6944,8 @@ export class SessionsService {
         AND ${replayableEventSql}
     `;
     if (!row) throw new NotFoundException('event not found');
-    return { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    const event = { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    return (await repliesForReader(this.prisma, sessionId, guestId, undefined, { events: [event] })).events[0];
   }
 
   /**
@@ -8915,7 +8934,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const translateFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     // Retried whole. This is where a user turn serializes against the runner's claim and against
     // turnComplete, and every one of those decisions is taken from the Session row read under the
@@ -9442,7 +9461,7 @@ export class SessionsService {
   private async translateHeldTurn(ownerId: string, sessionId: string, turnId: string, prepared: string | null = null): Promise<void> {
     const turn = await this.prisma.conversationTurn.findFirst({
       where: { id: turnId, sessionId, status: HELD_TURN_STATUS, translationState: 'TRANSLATING' },
-      select: { displayPrompt: true, translationLang: true },
+      select: { displayPrompt: true, translationLang: true, sentById: true },
     });
     if (!turn) return;
     const original = turnTranslationOf({ ...turn, translationState: 'TRANSLATING' });
@@ -9452,8 +9471,10 @@ export class SessionsService {
       translated = prepared;
     } else if (original) {
       try {
-        // Into the agent language the account has now: a held turn records only the language it was written in.
-        const agent = await accountAgentLanguage(this.prisma, ownerId);
+        // A held turn records only the source language. A guest's turn belongs to the session's person.
+        const person = turn.sentById ?? (await answerersOf(this.prisma, ownerId, [{ sessionId }]))[0];
+        if (!person) throw new Error('The session has no translation settings.');
+        const agent = await accountAgentLanguage(this.prisma, person);
         translated = await translate(original.original, original.from, agent);
       } catch (error) {
         failure = error;
@@ -9618,18 +9639,18 @@ export class SessionsService {
    * the result comes as a TRANSLATION on the session's stream, and is written into the event's payload.
    */
   async retryReplyTranslation(ownerId: string, sessionId: string, seq: number): Promise<ReplyTranslationRetryResponse> {
-    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, sessionKind: true } });
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, ownerId: true, sessionKind: true, requestedById: true } });
     if (!session) throw new NotFoundException('session not found');
     // A landing has no replies to translate: an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
     const event = await this.prisma.runEvent.findUnique({
       where: { sessionId_seq: { sessionId, seq } },
-      select: { type: true, payload: true },
+      select: { type: true, payload: true, turnId: true },
     });
     if (!event || translatableText(event.type, event.payload) === null) {
       throw new NotFoundException('no reply to translate at this seq');
     }
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = (await replyLanguages(this.prisma, session, sessionId, event.turnId))?.langs;
     if (!langs) {
       throw new ConflictException({ code: 'TRANSLATION_OFF', message: 'Translation is off for this account.' });
     }
@@ -9707,7 +9728,7 @@ export class SessionsService {
     const content = dto?.content ?? '';
     const followUp = content.trim().length > 0 || (dto?.attachmentIds?.length ?? 0) > 0;
     // Settings › Translation: the follow-up's words are held until translated; the interrupt is not.
-    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null : null;
+    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null : null;
     // The runner's copy of the request, and the only thing it reads off an interrupt turn: the
     // follow-up the server filed separately, and the flag that says this interrupt also ends the
     // session's background work. Shaped like `setconfig`'s payload — a JSON object in `content`,
@@ -12008,7 +12029,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, readerId = ownerId): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, credential?: AuthCredential, readerId = ownerId): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -12025,10 +12046,21 @@ export class SessionsService {
     // In a team, whose answer each waits for (card-deciders.ts): everybody else reads the card with its buttons off.
     const deciders = await decidersFor(this.prisma, ownerId, readerId,
       readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown.filter((a) => a.status === 'PENDING')));
+    const langs = readerId !== ownerId && shown.length ? await translationLanguages(this.prisma, readerId) : null;
     const cards = shown.map((a) => {
+      if (readerId !== ownerId) {
+        const translation = translationInto(a.translation, langs?.owner);
+        if (!translation && langs && a.status === 'PENDING') {
+          translateApprovalCard(this.translationDeps(), id, a.id, a.input, langs, a.toolName, true);
+        }
+        a.translation = (translation ?? null) as Prisma.JsonValue;
+      }
       const decider = deciders.get(a.id);
       return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
     });
+    if (status === 'PENDING' && (!toolName || toolName === AGY_HOOKS_TRUST_TOOL_NAME)) {
+      cards.push(...await this.childTrustCards(ownerId, id, credential));
+    }
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
     const projects = await this.prisma.project.findMany({
@@ -12055,13 +12087,40 @@ export class SessionsService {
     const [askers, ...listed] = await Promise.all([
       askersOf(this.prisma, ownerId, waiting),
       // What an answer could still reach, as each conversation lists it.
-      ...[...new Set(waiting.map(({ sessionId }) => sessionId))].map((id) => this.listApprovals(ownerId, id, 'PENDING', undefined, readerId)),
+      ...[...new Set(waiting.map(({ sessionId }) => sessionId))].map((id) => this.listApprovals(ownerId, id, 'PENDING', undefined, undefined, readerId)),
     ]);
     const cards = new Map(listed.flat().map((card) => [card.id, card]));
     return waiting.flatMap(({ id, session }) => {
       const card = cards.get(id);
       return card ? [{ ...card, sessionTitle: session.title, requestedById: askers.get(id) ?? null }] : [];
     });
+  }
+
+  /**
+   * The hooks trust cards still asked by the sessions this one created (agy-refusal-notice.ts): their owner may never
+   * open those, so they can be answered here, where `decideApproval` takes them to the session that asked.
+   */
+  private async childTrustCards(ownerId: string, parentSessionId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+    const asked = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', ...this.ofCreatedSession(ownerId, parentSessionId, credential) },
+      include: { session: { select: { id: true, title: true, ...TURN_STATE_SELECT, engineTurnActive: true, runningBgShells: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const cards: ApprovalInfo[] = [];
+    for (const { session, ...card } of asked) {
+      if ((await this.stillBeingAsked(session, [card])).length === 0) continue;
+      cards.push({ ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' } });
+    }
+    return cards;
+  }
+
+  /** The hooks trust cards of the sessions `parentSessionId` created, inside the workspaces a token is confined to. */
+  private ofCreatedSession(ownerId: string, parentSessionId: string, credential?: AuthCredential) {
+    const confinedTo = credential?.kind === 'PAT' ? credential.workspaceIds : [];
+    return {
+      toolName: AGY_HOOKS_TRUST_TOOL_NAME,
+      session: { ownerId, parentSessionId, ...(confinedTo.length > 0 ? { workspaceId: { in: confinedTo } } : {}) },
+    };
   }
 
   /**
@@ -12144,6 +12203,7 @@ export class SessionsService {
       where: { id, ownerId },
       select: {
         id: true, workspaceId: true, sessionKind: true, ownerId: true, engine: true, provider: true, providerBuiltin: true,
+        parentSessionId: true,
         scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
       },
     });
@@ -12206,6 +12266,41 @@ export class SessionsService {
       where: { id: approvalId, sessionId: id },
       select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
+    if (!answering) {
+      // Or the hooks trust card of a session this one created, listed here as well (childTrustCards): decided there.
+      const child = await this.prisma.approval.findFirst({
+        where: { id: approvalId, ...this.ofCreatedSession(ownerId, id, credential) },
+        select: { sessionId: true, status: true },
+      });
+      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential);
+      if (child) throw new ConflictException('That session is no longer waiting for this answer.');
+    }
+    // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
+    // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
+    // Bypass for this session" is a no that also changes the session's mode, and belongs to no other card.
+    const trustCard = answering?.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+      ? (answering.input as unknown as AgyHooksTrustCardInput)
+      : null;
+    if (dto.useBypass != null && typeof dto.useBypass !== 'boolean') {
+      throw new BadRequestException('useBypass must be a boolean');
+    }
+    const useBypass = dto.useBypass === true;
+    if (useBypass && (!trustCard || dto.behavior !== 'deny')) {
+      throw new BadRequestException('useBypass goes only with "deny" on a hooks trust card (orbit_agy_hooks_trust)');
+    }
+    // A root runner is never handed Bypass: the press would decline the card and leave the message held for nothing.
+    if (useBypass && trustCard?.bypassUnavailable) {
+      throw new BadRequestException(AGY_HOOKS_TRUST_COPY.bypassUnavailable);
+    }
+    if (trustCard && dto.behavior === 'allow') {
+      if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
+      if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
+    }
+    // Before the decision, so a mode change that is refused leaves the card asking. The reload this queues waits for
+    // the held turn to end, so the runner moves that turn to Bypass on the answer itself (antigravity_acp_trust.go).
+    if (useBypass && answering?.status === 'PENDING') {
+      await this.updateConfig(ownerId, id, { permissionMode: 'bypassPermissions' }, credential);
+    }
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
     const checkOnlyRules = dto.behavior === 'allow' && !!dto.rememberRules?.length && !!answering
@@ -12225,10 +12320,10 @@ export class SessionsService {
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
     let english: { message?: string; answers?: QuestionAnswers } = { message: dto.message, answers: dto.answers };
     if (answering?.status === 'PENDING' && (dto.message !== undefined || dto.answers)) {
-      const langs = await translationLanguages(this.prisma, ownerId);
+      const langs = await translationLanguages(this.prisma, actorId);
       english = await agentDecision(
         answering.input,
-        answering.translation as unknown as ApprovalTranslation | null,
+        (actorId === ownerId ? answering.translation : translationInto(answering.translation, langs?.owner)) as ApprovalTranslation | null,
         dto,
         langs,
         { door: 'approval-decision', sessionId: id },
@@ -12247,7 +12342,8 @@ export class SessionsService {
         ...(answering && holdsWorkspaceWriteValues(answering.toolName)
           ? { input: withoutEnvValues(answering.input) as Prisma.InputJsonValue }
           : {}),
-        message: english.message ?? null,
+        ...(trustCard && useBypass ? { input: { ...trustCard, useBypass: true } as unknown as Prisma.InputJsonValue } : {}),
+        message: english.message ?? (useBypass ? AGY_HOOKS_USE_BYPASS_MESSAGE : null),
         answers: english.answers ? (english.answers as Prisma.InputJsonValue) : Prisma.DbNull,
         // Literal scheduled grants are matched here on every request. Never send them back as
         // engine patterns: wildcard characters in the approved command must remain literal.
@@ -12263,6 +12359,10 @@ export class SessionsService {
         decidedAt: new Date(),
       },
     });
+      // The approval itself, written with the yes that landed and by no other (agy-hook-trust.ts).
+      if (trustCard && status === 'ALLOWED' && landed.count > 0) {
+        await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
+      }
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
@@ -12295,6 +12395,16 @@ export class SessionsService {
         payload: { id: approvalId, behavior: dto.behavior },
         ts: new Date().toISOString(),
       });
+      // And off the session that created this one, which shows its hooks trust card too. No `behavior`: that hints
+      // the session's runner, and the parent's has nothing waiting for this.
+      if (trustCard && session.parentSessionId) {
+        this.realtime.publish(session.parentSessionId, {
+          seq: 0,
+          type: RunEventType.APPROVAL_RESOLVED,
+          payload: { id: approvalId, status },
+          ts: new Date().toISOString(),
+        });
+      }
     }
     return this.toApprovalInfo(a);
   }
@@ -12844,7 +12954,7 @@ export class SessionsService {
     const reviveOptimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const reviveHeldFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     const revived = await withTransactionRetry(this.prisma, async (tx) => {
       // THE RIGHT TO DO THIS, FIRST, and held to commit. A delivery whose lease was taken over

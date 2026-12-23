@@ -26,17 +26,15 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  */
 
 /**
- * Routes a member acting in a team is still refused on the team's own objects, and why. The pg spec holds each to its
- * 404, so the change that opens one takes it out of here.
+ * Routes a member acting in a team is refused on the team's own objects, and why: each the 403, or the 404 where they are
+ * told nothing of it, that the pg spec holds.
  */
-export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEntries([
-  ...['GET /providers/pools/:id/codex-login', 'POST /providers/pools/:id/codex-login', 'DELETE /providers/pools/:id/codex-login',
-    'DELETE /providers/pools/:id/codex-login/account'].map((route) => [route,
-    "a ChatGPT login is a person's, so the route asks for the caller among the pool's people, and a team's pool has none of "
-      + "its members there until team pools exist (docs/team-design.md §6.2, §9 phase 4; providers/codex-login.service.ts, poolOf)"]),
-  ...['GET /runners/:id/teams', 'PUT /runners/:id/teams/:teamId', 'DELETE /runners/:id/teams/:teamId'].map((route) => [route,
-    "only a person's own runner is added to a team, by them; a team's is its own already (docs/team-design.md §6.1; runners/added-runners.service.ts, theirs)"]),
-]);
+export const REFUSED_IN_A_TEAM: Readonly<Record<string, { status: 403 | 404; why: string }>> = {
+  'GET /providers/mine/:id/key': { status: 403, why: "nobody reads a team's key back (docs/team-design.md §6.2; providers/providers.service.ts, revealKey)" },
+  ...Object.fromEntries(['GET /runners/:id/teams', 'PUT /runners/:id/teams/:teamId', 'DELETE /runners/:id/teams/:teamId'].map((route) => [route, {
+    status: 404, why: "only a person's own runner is added to a team, by them; a team's is its own already (docs/team-design.md §6.1; runners/added-runners.service.ts, theirs)",
+  }])),
+};
 
 /**
  * Routes that still fail for a member acting in a team, and why. The pg spec holds each to its 500, so the change that
@@ -1118,13 +1116,15 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:335)',
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:344)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:366)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:366)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:339)',
+  'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends them.",
+  'POST /account/pools/:id/move-in': "The pool is locked as the GET reads it, by (id, the person), under the lock of a team they are an admin of (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends another person's.",
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:367)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:389)',
 
-  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:261)',
-  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:307)',
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:265)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:311)',
 
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':

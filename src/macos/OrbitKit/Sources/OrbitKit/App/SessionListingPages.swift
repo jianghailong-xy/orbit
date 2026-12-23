@@ -9,22 +9,28 @@ public struct SessionListScope: Hashable, Sendable {
     public let folderID: String?
     /// A tag filter or Group by Tag is on (`SessionListInputs.byTag`).
     public let byTag: Bool
+    /// Whose sessions, in a team (`WorkScope`).
+    public let whose: WorkScope
 
-    public init(agentID: String, view: SessionView, folderID: String? = nil, byTag: Bool = false) {
+    public init(agentID: String, view: SessionView, folderID: String? = nil, byTag: Bool = false, whose: WorkScope = .mine) {
         self.agentID = agentID
         self.view = view
         self.folderID = folderID
         self.byTag = byTag
+        self.whose = whose
     }
 
-    /// Whether the list is read from `GET /sessions/listing`: Completed and All, unless by tag. Open is the
-    /// app's snapshot, and the listing has neither a Trash view nor a tag.
-    public var isPaged: Bool { !byTag && (view == .completed || view == .all) }
+    /// Whether the app's own Open list holds these rows: the reader's own.
+    public var isAppOpen: Bool { view == .open && whose == .mine }
+
+    /// Whether the list is read from `GET /sessions/listing`: every view but Trash, unless by tag. The reader's
+    /// Open is the app's snapshot, and the listing has neither a Trash view nor a tag.
+    public var isPaged: Bool { !byTag && !isAppOpen && view != .trash }
 
     /// The list that is read for this one. A flat read is the whole workspace's, which a folder page and
     /// a tag narrow where they are drawn, so they share it.
     public var source: SessionListScope {
-        isPaged ? self : SessionListScope(agentID: agentID, view: view, byTag: byTag && (view == .completed || view == .all))
+        isPaged ? self : SessionListScope(agentID: agentID, view: view, byTag: byTag && !isAppOpen && view != .trash, whose: whose)
     }
 }
 

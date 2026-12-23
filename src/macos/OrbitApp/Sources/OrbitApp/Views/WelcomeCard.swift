@@ -107,7 +107,11 @@ struct NoMachineWelcomeGate<Fallback: View>: View {
 
     var body: some View {
         Group {
-            if welcomes == true {
+            if noMachine, let team = app.accounts.team, !app.accounts.manages {
+                // A machine is an owner's or an admin's to add: anyone else has no step to take here.
+                ContentUnavailableView(TeamAccounts.noMachine(team.name), systemImage: "desktopcomputer",
+                                       description: Text(TeamAccounts.noMachineHelp))
+            } else if welcomes == true {
                 NoMachineWelcomePage()
             } else {
                 fallback()

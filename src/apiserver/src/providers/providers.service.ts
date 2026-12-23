@@ -59,6 +59,10 @@ import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
+import { usablePoolScope } from './usable-pools';
+
+/** The refusal everybody gets who asks to read a team's key back. */
+export const TEAM_KEY_WRITE_ONLY = 'TEAM_KEY_WRITE_ONLY';
 
 /**
  * The slugs whose `model_provider` row is a compatibility guard, not a provider: migrations 0080, 0367
@@ -486,9 +490,7 @@ export class ProvidersService {
       },
     });
     const pools = await this.prisma.providerPool.findMany({
-      where: {
-        OR: [{ ownerId, shared: false }, { engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } }],
-      },
+      where: usablePoolScope(ownerId),
       orderBy: { createdAt: 'asc' },
       select: { id: true, slug: true, label: true, shared: true, engine: true, ownerId: true },
     });
@@ -581,9 +583,16 @@ export class ProvidersService {
   /** The stored key itself, decrypted — the one payload here that carries a key back to a browser,
    *  and only ever the caller's own. Nothing else can tell you which key a provider holds, so the
    *  alternative to showing it is re-pasting from the vendor to find out. Scoped like every write:
-   *  a shared row, or another user's, reads as not-found. */
-  async revealKey(ownerId: string, id: string) {
+   *  a shared row, or another user's, reads as not-found. A team's is shown to nobody, the admin who
+   *  typed it included: whoever could read it would keep it after leaving. */
+  async revealKey(ownerId: string, id: string, actorId = ownerId) {
     const row = await this.getScoped(ownerId, id);
+    if (ownerId !== actorId) {
+      throw new ForbiddenException({
+        code: TEAM_KEY_WRITE_ONLY,
+        message: "A team's key can't be read back. Save a new one to replace it.",
+      });
+    }
     if (!row.apiKeyEnc) throw new NotFoundException('provider has no API key');
     return { apiKey: decryptSecret(row.apiKeyEnc) };
   }
@@ -1017,8 +1026,8 @@ export class ProvidersService {
    *  added by the sign-in (CodexLoginService), never as a provider, so one that names providers is
    *  refused rather than quietly emptied of them. It starts with its owner among its people, as its ADMIN
    *  (migration 0358): the row the pool page's doors find them by when they add people and API keys to it
-   *  (SharedPoolsService). One made in a team starts with nobody: its people are the team's members only once
-   *  team pools exist (docs/team-design.md §6.2). */
+   *  (SharedPoolsService). One made in a team is the team's pool, a shared one, whose people are the team's
+   *  members (docs/team-design.md §6.2, migration 2401). */
   async createPool(ownerId: string, dto: CreateProviderPoolDto, actorId = ownerId) {
     const providerIds = [...new Set(dto.providerIds ?? [])];
     const engine = dto.engine ?? AgentProvider.CLAUDE;
@@ -1037,7 +1046,8 @@ export class ProvidersService {
           ownerId,
           engine,
           members: { createMany: { data: providerIds.map((providerId) => ({ providerId })) } },
-          ...(engine === AgentProvider.CODEX && actorId === ownerId ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : {}),
+          ...(engine !== AgentProvider.CODEX ? {}
+            : actorId === ownerId ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : { shared: true }),
         },
         select: POOL_SELECT,
       }),
@@ -1084,7 +1094,7 @@ export class ProvidersService {
     accountPauseUntil(durationMinutes); // Validate before looking up any account.
     const result = await this.prisma.$transaction(async (tx) => {
       const pool = await tx.providerPool.findFirst({
-        where: { id: poolId, OR: [{ ownerId: userId }, { people: { some: { userId } } }] },
+        where: { id: poolId, ...usablePoolScope(userId) },
         select: { ownerId: true, engine: true, people: { select: { userId: true, role: true } } },
       });
       if (!pool) throw new NotFoundException('pool not found');

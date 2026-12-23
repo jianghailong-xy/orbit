@@ -31,7 +31,7 @@ import {
   CONFIRMATION_REVIEW_FIELDS,
   queueOwnerCardTranslation,
 } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { workTranslation, type TranslationLanguages } from '../sessions/turn-translation';
 import { deliverOwedTaskTurn } from './owed-task-turn';
 import { latestOwnerConfirmationRequest } from './owner-confirmation-read';
 import {
@@ -249,10 +249,10 @@ export class OwnerConfirmationReviewService {
   /** After a REVIEW or PROBLEMS record is written: its translation for the owner, in the background, when their
    *  translation is on (decision 1A). Never awaited and never a reason the record fails. */
   private translateLater(ownerId: string, taskId: string, recordId: string, runSessionId: string): void {
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => {
-        if (langs) {
-          queueConfirmationRecordTranslation(this.prisma, { ownerId, taskId, recordId, runSessionId }, langs,
+    void workTranslation(this.prisma, ownerId, { taskId })
+      .then((target) => {
+        if (target) {
+          queueConfirmationRecordTranslation(this.prisma, { ownerId, taskId, recordId, runSessionId, inTeam: target.inTeam }, target.langs,
             () => this.publishMoved([{ ownerId, taskId, runSessionId }]));
         }
       })
@@ -602,12 +602,13 @@ async function bindReviewDelivery(
  */
 export function queueConfirmationRecordTranslation(
   prisma: PrismaService,
-  record: { ownerId: string; taskId: string; recordId: string; runSessionId: string },
+  record: { ownerId: string; taskId: string; recordId: string; runSessionId: string; inTeam?: boolean },
   langs: TranslationLanguages,
   published: () => void,
 ): boolean {
   const where = { id: record.recordId, ownerId: record.ownerId, kind: { in: ['REVIEW' as const, 'PROBLEMS' as const] } };
   return queueOwnerCardTranslation({
+    keepsEachLanguage: record.inTeam,
     key: `confirmation-record:${record.recordId}`,
     read: async () => {
       const row = await prisma.taskOwnerConfirmationReviewRecord.findFirst({

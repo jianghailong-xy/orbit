@@ -153,6 +153,7 @@ export class GuestSessionsController {
       {
         sinceSeq,
         maxPayload: parseMaxPayload(maxPayload),
+        guestId: user.actorId,
         ownTurns: () => this.guests.readOwnTurns(user.actorId, id),
         head: () => this.guests.streamHead(id),
       },

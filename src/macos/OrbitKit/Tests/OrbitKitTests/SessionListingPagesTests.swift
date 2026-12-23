@@ -32,6 +32,17 @@ final class SessionListingPagesTests: XCTestCase {
         XCTAssertEqual(scope(.trash).source, scope(.trash, folder: nil))
     }
 
+    func testATeamsOpenListIsReadAsPagesToo() {
+        func scope(_ view: SessionView, byTag: Bool = false) -> SessionListScope {
+            SessionListScope(agentID: "w1", view: view, byTag: byTag, whose: .team)
+        }
+        XCTAssertEqual(SessionView.allCases.filter { scope($0).isPaged }, SessionView.allCases.filter { $0 != .trash })
+        XCTAssertFalse(scope(.open).isAppOpen)
+        XCTAssertNotEqual(scope(.open).source, SessionListScope(agentID: "w1", view: .open).source)
+        XCTAssertEqual(scope(.open, byTag: true).source.whose, .team)
+        XCTAssertTrue(scope(.open, byTag: true).source.byTag, "read apart from the untagged pages")
+    }
+
     func testARowIsPatchedWhereverItIsDrawn() {
         let pages = [SessionListingPage(entries: [.session(session("a"))], next: "n"),
                      SessionListingPage(entries: [project("p1", coordinator: session("c")), project("p2", coordinator: nil)])]

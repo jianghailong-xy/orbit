@@ -30,7 +30,13 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 		// Default does: its writes refused, and the rest answered by the parent's mode (decideAntigravityToolCall).
 		child.Agent.PermissionMode = "default"
 	}
+	// No trust records, in any mode: an owner's approval of a hooks.json covers sessions on ACP, where what a hook's
+	// "allow" does beside Orbit's checks was measured (contract §3.7). It has not been for this headless agy.
 	if err := guardAntigravityProjectConfig(c.cwd, child.Agent.PermissionMode); err != nil {
+		// The parent's agent gets the error; its owner, whose decision it is, gets a line.
+		if notice := agySubagentRefusedNotice(c, err); notice != nil {
+			c.emit(evSystem, notice)
+		}
 		return ExecResult{Status: stFailed}, conversation, err
 	}
 	d := &agyDriver{

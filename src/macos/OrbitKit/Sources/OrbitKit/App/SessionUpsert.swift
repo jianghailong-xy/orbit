@@ -250,9 +250,9 @@ public extension Session {
                 // A session's engine never changes, and no summary or event carries it: the row's.
                 engine: engine,
                 provider: provider,
-                pendingApprovals: pendingApprovals ?? self.pendingApprovals,
+                pendingApprovals: pendingApprovals ?? allPendingApprovals,
                 waitingKind: waitingKind ?? self.waitingKind,
-                ownerItems: ownerItems ?? self.ownerItems,
+                ownerItems: ownerItems ?? allOwnerItems,
                 ownerRequests: ownerRequests ?? self.ownerRequests,
                 taskMoves: taskMoves ?? self.taskMoves,
                 taskId: taskId ?? self.taskId,
@@ -325,6 +325,9 @@ public extension Session {
                 projectMembership: projectMembership ?? self.projectMembership,
                 sessionKind: sessionKind, landing: landing,
                 sourceRef: sourceRef, engineStartedAt: engineStartedAt)
+        // Who sees it and who is in charge are the list's: no event carries them.
+        merged.standing = standing
+        merged.taskTitle = taskTitle
         // The queue's gate is the list query's alone, and no event carries it: kept while the row is
         // still queued, and dropped once it is not, so a later queue does not read an old gate.
         merged.coordinatorHandoff = coordinatorHandoff ?? self.coordinatorHandoff

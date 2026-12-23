@@ -81,7 +81,10 @@ struct SettingsMacSidebar: View {
                     // The web's sidebar from the identity row down (1100×720, pt down the window): the row 144–192, then
                     // each group 16 under the last, a 32 pt head and 36 pt rows: Personal 208, General 240.
                     profileRow
-                    group("Personal", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
+                    if let team = model.accounts.team {
+                        group(team.name, pages: [.teamMembers, .teamVisibility, .teamPushing])
+                    }
+                    group(model.accounts.team == nil ? "Personal" : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
                     group("Resources", pages: [.storage, .sandboxes].filter {
@@ -212,13 +215,15 @@ struct SettingsMacSidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 head("Machines") {
                     // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
-                    Button { addingRunner = true } label: {
-                        Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    if model.accounts.manages {
+                        Button { addingRunner = true } label: {
+                            Image(systemName: "plus").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Add a machine")
+                        .opacity(hoveringMachines ? 1 : 0)
                     }
-                    .buttonStyle(.plain)
-                    .help("Add a machine")
-                    .opacity(hoveringMachines ? 1 : 0)
                 }
                 if let cloud {
                     let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus)
@@ -507,7 +512,7 @@ struct SettingsMacContent: View {
         Group {
             if model.selectedSection == .runners {
                 if model.selectedRunnerID != nil {
-                    RunnerDetailView().centered()
+                    RunnerDetailView().teamAdminOnly().centered()
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
@@ -518,6 +523,7 @@ struct SettingsMacContent: View {
             } else if let id = nav.workspaceID {
                 // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
                 SettingsMacWorkspacePage(workspaceID: id)
+                    .teamAdminOnly()
                     .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -579,13 +585,16 @@ struct SettingsMacContent: View {
         case .profile: SettingsMacProfilePage()
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
-        case .secrets: SettingsMacSecretsPage()
+        case .secrets: SettingsMacSecretsPage().teamAdminOnly()
         case .github: SettingsMacGithubPage()
-        case .apiKeys: SettingsMacKeysPage()
-        case .pools: SettingsMacPoolsPage()
-        case .routing: SettingsMacRoutingPage()
+        case .apiKeys: SettingsMacKeysPage().teamAdminOnly()
+        case .pools: SettingsMacPoolsPage().teamAdminOnly()
+        case .routing: SettingsMacRoutingPage().teamAdminOnly()
         case .thisMac: SettingsMacThisMacPage()
         case .machines: EmptyView()
+        case .teamMembers: TeamSettingsPage(page: .members)
+        case .teamVisibility: TeamSettingsPage(page: .visibility)
+        case .teamPushing: TeamSettingsPage(page: .pushing)
         }
     }
 

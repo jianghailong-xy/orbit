@@ -161,7 +161,7 @@ final class ProjectDoneWiringTests: XCTestCase {
         let layout = code(try section(try source(Self.review), from: "struct ApprovalReviewLayout<",
                                       to: "struct ApprovalReviewSheet: View {"))
         XCTAssertTrue(layout.contains("} else if let target {"), "a preview needs a review target")
-        XCTAssertTrue(layout.contains("ApprovalHeader(symbol: symbol, title: title, tone: tone, badge: badge) content actions"),
+        XCTAssertTrue(layout.contains("ApprovalHeader(symbol: symbol, title: title, tone: tone, badge: badge) content CardAnswer { actions }"),
                       "without one the card is drawn whole: header, content, actions")
 
         let view = try source(Self.consoleView)

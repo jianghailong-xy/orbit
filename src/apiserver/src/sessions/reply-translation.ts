@@ -13,10 +13,12 @@ import {
   type TranslationEventPayload,
   type TranslationFailedBody,
 } from '@orbit/shared';
+import type { PrismaService } from '../prisma/prisma.service';
 import { AsyncWorkQueue } from '../common/async-work-queue';
+import { keptTranslations, translationInto } from './card-translation';
 import { cardTranslationSettled } from './card-translation-wait';
 import { translate, TranslationFailed } from './translation';
-import { logOwnerTranslationFailure, type TranslationLanguages } from './turn-translation';
+import { logOwnerTranslationFailure, translationLanguages, type TranslationLanguages } from './turn-translation';
 
 /**
  * Settings › Translation, what the agent says (task A2, decisions 2A and 3A; wire shapes in @orbit/shared
@@ -58,7 +60,7 @@ export interface TranslationDb {
   };
   approval: {
     findFirst(args: { where: { id: string; sessionId: string; status: 'PENDING' } }): PromiseLike<
-      { id: string; toolName: string; input: unknown; toolUseId: string | null; backgroundJobId: string | null; coordinatorFallback?: string | null } | null
+      { id: string; toolName: string; input: unknown; toolUseId: string | null; backgroundJobId: string | null; coordinatorFallback?: string | null; translation?: unknown } | null
     >;
     updateMany(args: { where: { id: string; sessionId: string; status: 'PENDING' }; data: { translation: never } }): PromiseLike<{ count: number }>;
   };
@@ -69,6 +71,37 @@ export interface TranslationDeps {
   publish(sessionId: string, event: NormalizedRunEvent): void;
   /** Builds the card an approval row raises (realtime.service approvalRequestEvent), with its translation. */
   approvalEvent(approval: { id: string; toolName: string; input: unknown; toolUseId: string | null; backgroundJobId: string | null; coordinatorFallback?: string | null; translation: ApprovalTranslation }): NormalizedRunEvent;
+}
+
+type TranscriptEvent = { type: string; payload: unknown };
+
+export function hasAgentTranslation(event: TranscriptEvent): boolean {
+  return event.type === RunEventType.TRANSLATION ||
+    ((event.type === RunEventType.ASSISTANT || event.type === RunEventType.PROMPT_SUGGESTION || event.type === RunEventType.APPROVAL_REQUEST)
+      && !!(event.payload as { translation?: unknown } | null)?.translation);
+}
+
+/** Replies have one translation. Only readers of its language get it. On a shared link there is no
+ *  signed-in reader. A USER event still says exactly what was delivered to the engine. */
+export async function repliesForReader<T extends { events: TranscriptEvent[] }>(
+  db: PrismaService, sessionId: string, readerId: string | undefined, ownerId: string | undefined, page: T,
+): Promise<T> {
+  if ((ownerId && readerId === ownerId) || !page.events.some(hasAgentTranslation)) return page;
+  if (!ownerId) {
+    const session = await db.session.findUnique({ where: { id: sessionId }, select: { owner: { select: { kind: true } } } });
+    if (session?.owner.kind === 'PERSONAL') return page;
+  }
+  const langs = readerId ? await translationLanguages(db, readerId) : null;
+  const events = page.events.flatMap((event) => {
+    if (!hasAgentTranslation(event)) return [event];
+    if (event.type === RunEventType.TRANSLATION) {
+      return langs && (event.payload as { lang: string }).lang === langs.owner ? [event] : [];
+    }
+    const { translation, ...original } = event.payload as Record<string, unknown>;
+    const shown = langs && translationInto(translation, langs.owner);
+    return [{ ...event, payload: shown ? { ...original, translation: shown } : original }];
+  });
+  return { ...page, events };
 }
 
 /** The text of an event that is translated, or null for every other: the workspace's own prose reply (an
@@ -92,10 +125,21 @@ function track(run: Promise<unknown>): void {
   inFlight.add(settled);
 }
 
+// Two readers can open the same card before either translation is stored. Serialize that card's
+// read/merge/write jobs so neither starts with the other's language missing.
+const pendingCards = new Map<string, Promise<unknown>>();
+
 /** Run `job` on the same bounded queue as replies and cards, tracked by `replyTranslationsSettled`. Returns at once;
  *  `job` must catch what it can fail with (a rejection is swallowed). For card-translation.ts. */
-export function queueTranslation(job: () => Promise<unknown>): void {
-  track(queue.run(job));
+export function queueTranslation(job: () => Promise<unknown>, card?: string): void {
+  if (!card) return track(queue.run(job));
+  const previous = pendingCards.get(card);
+  const run = previous ? previous.then(() => queue.run(job)) : queue.run(job);
+  const settled = run.catch(() => undefined).finally(() => {
+    if (pendingCards.get(card) === settled) pendingCards.delete(card);
+  });
+  pendingCards.set(card, settled);
+  track(settled);
 }
 
 /** Resolves once every translation this process has started so far has settled. For specs. */
@@ -326,6 +370,8 @@ async function translateOrbitCard(
   });
 }
 
+const translatingApprovals = new Set<string>();
+
 /** After a card was published to the owner: translate it, store it, publish it again. Returns at once. */
 export function translateApprovalCard(
   deps: TranslationDeps,
@@ -334,11 +380,18 @@ export function translateApprovalCard(
   input: unknown,
   langs: TranslationLanguages | null,
   toolName?: string | null,
+  keepsEachLanguage = false,
 ): void {
   if (!langs || !cardHasText(input, toolName)) return;
   // The Feishu card waiting for this translation (decision 3A) reads the approval again once it was tried.
-  track(queue.run(() => translateCardNow(deps, sessionId, approvalId, langs)
-    .finally(() => cardTranslationSettled(`approval:${approvalId}`, langs.owner))));
+  const key = `${approvalId}:${langs.owner}`;
+  if (translatingApprovals.has(key)) return;
+  translatingApprovals.add(key);
+  queueTranslation(() => translateCardNow(deps, sessionId, approvalId, langs, keepsEachLanguage)
+    .finally(() => {
+      translatingApprovals.delete(key);
+      cardTranslationSettled(`approval:${approvalId}`, langs.owner);
+    }), keepsEachLanguage ? `approval:${approvalId}` : undefined);
 }
 
 export async function translateCardNow(
@@ -346,19 +399,24 @@ export async function translateCardNow(
   sessionId: string,
   approvalId: string,
   langs: TranslationLanguages,
+  keepsEachLanguage = false,
 ): Promise<ApprovalTranslation | null> {
   const where = { id: approvalId, sessionId, status: 'PENDING' as const };
   const card = await deps.db.approval.findFirst({ where });
-  if (!card) return null;
+  if (!card || (keepsEachLanguage && translationInto(card.translation, langs.owner))) return null;
   let translation: ApprovalTranslation;
   try {
     translation = await translateCard(card.input, langs, card.toolName);
   } catch {
     translation = { lang: langs.owner, failed: true };
   }
+  const others = keepsEachLanguage
+    ? keptTranslations((await deps.db.approval.findFirst({ where }))?.translation).filter(({ lang }) => lang !== langs.owner)
+    : [];
+  const kept = others.length ? { ...translation, others } : translation;
   // Only a card still asking: an answered one is off every screen.
-  const written = await deps.db.approval.updateMany({ where, data: { translation: translation as never } });
-  if (written.count > 0) deps.publish(sessionId, deps.approvalEvent({ ...card, translation }));
+  const written = await deps.db.approval.updateMany({ where, data: { translation: kept as never } });
+  if (written.count > 0) deps.publish(sessionId, deps.approvalEvent({ ...card, translation: kept }));
   return translation;
 }
 

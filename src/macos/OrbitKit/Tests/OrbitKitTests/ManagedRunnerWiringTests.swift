@@ -86,7 +86,8 @@ final class ManagedRunnerWiringTests: XCTestCase {
         let poll = try slice(app, from: "private func pollFloors() async {", to: "\n    }")
         XCTAssertTrue(poll.contains("await managedRunner?.refreshIfDue()"))
         let logout = try slice(app, from: "func logout() {", to: "signedIn = false")
-        XCTAssertTrue(logout.contains("managedRunner?.reset()"))
+        XCTAssertTrue(logout.contains("leaveAccount()"))
+        XCTAssertTrue(try slice(app, from: "private func leaveAccount() {", to: "\n    }\n").contains("managedRunner?.reset()"))
     }
 
     func testEveryConsoleTheRegistryMakesIsHandedTheManagedRunner() throws {

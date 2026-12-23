@@ -16,10 +16,12 @@ final class SettingsHomeTests: XCTestCase {
     /// Resources (Storage and Sandboxes), then Machines, then Integrations, then Providers, then
     /// Workspaces; the pages the app has no page for left out.
     func testTheGroupsReadAsTheWebsNavDoes() {
-        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .resources, .machines, .integrations, .providers, .workspaces])
+        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .team, .resources, .machines, .integrations, .providers, .workspaces])
         // Providers has no header: its one row says that name. Machines' and Workspaces' rows are dynamic.
         XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header),
-                       ["Personal", "Resources", "Machines", "Integrations", nil, "Workspaces"])
+                       ["Personal", nil, "Resources", "Machines", "Integrations", nil, "Workspaces"])
+        // The team's own part, in a team only: the view heads it with the team's name.
+        XCTAssertEqual(SettingsHome.rows(.team), [.teamMembers, .teamVisibility, .teamPushing])
         XCTAssertEqual(SettingsHome.rows(.personal),
                        [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens])
         XCTAssertEqual(SettingsHome.rows(.resources), [.storage, .sandboxes])
@@ -101,7 +103,7 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(Set(rows.map(SettingsHome.systemImage)).count, rows.count, "two rows share a glyph")
         XCTAssertEqual(rows.map(SettingsHome.title),
                        ["General", "Notifications", "Appearance", "Storage", "Sandboxes", "Profile", "Shared links", "Access tokens",
-                        "GitHub", "Providers"])
+                        "GitHub", "Providers", "Members", "Visibility", "Pushing to GitHub"])
     }
 
     /// The rows that open a page open their own, titled as the row is; Appearance's menu opens nothing,

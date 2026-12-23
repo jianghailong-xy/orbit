@@ -480,6 +480,20 @@ tests pass, and so do the live ones (`go test -tags pi_live -run '^TestLivePi'`)
 **Existing installations.** A published `${ORBIT_HOME}/engines/pi/1.9.1` directory is never rewritten, so a machine
 that already installed PI keeps the old packages until the supported version moves.
 
+## domutils in the documentation link check (2026-12-23)
+
+[GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) and
+[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (both high; excessive CPU use) cover `domutils`
+through 4.0.2 and failed the Dependency audit job. The only path to it was development-only: `markdown-link-check`
+3.15.0 → `markdown-link-extractor` → `html-link-extractor` → `cheerio` 1.2.0, each the latest release. Overriding
+`domutils` to the patched 4.1 breaks `css-select` 5, and overriding that to 7 breaks `cheerio-select` 2.1.0.
+
+`scripts/check-docs.mjs` already checked each target and anchor itself and used the package only to list a document's
+links, so it now lists them from its own `markdown-it` rendering. `markdown-link-check`, its configuration file, the
+`css-what` override that only it needed and 65 lockfile entries are removed, and nothing is added. Over the 808 tracked
+Markdown files outside `docs/mocks/` and `docs/evidence/`, the new code finds every local link the old one did, and one
+more.
+
 ## Verification
 
 Run from a clean checkout:

@@ -607,13 +607,20 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const sharedPoolId = idOf(await as('POST', '/providers/shared-pools', { label: `${name} shared pool` }), 'a shared pool');
     ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/keys`, { label: `${name} key`, apiKey: `sk-proj-${name}-shared-${RUN}-0123456789` }), 'a shared key');
     const sharedPoolKeyId = (await db.poolApiKey.findFirstOrThrow({ where: { poolId: sharedPoolId } })).id;
-    const person = await account(`${name}-person`, 'MEMBER');
-    ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/people`, { email: person.email }), 'a person');
+    // A team's pool has the team's members in it already, and nobody is added to it or leaves it by itself.
+    let sharedPoolPersonId = teamMemberId;
+    if (!who.accountId) {
+      const person = await account(`${name}-person`, 'MEMBER');
+      ok(await as('POST', `/providers/shared-pools/${sharedPoolId}/people`, { email: person.email }), 'a person');
+      sharedPoolPersonId = person.userId;
+    }
     const invitee = await account(`${name}-invitee`, 'MEMBER');
     // Somebody else's pool this account was added to.
     const host = await account(`${name}-host`, 'MEMBER');
-    const joinedSharedPoolId = idOf(await api(host, 'POST', '/api/providers/shared-pools', { label: `${name} joined pool` }), 'a joined pool');
-    ok(await api(host, 'POST', `/api/providers/shared-pools/${joinedSharedPoolId}/people`, { email: who.email }), 'joining a pool');
+    const joinedSharedPoolId = who.accountId
+      ? sharedPoolId
+      : idOf(await api(host, 'POST', '/api/providers/shared-pools', { label: `${name} joined pool` }), 'a joined pool');
+    if (!who.accountId) ok(await api(host, 'POST', `/api/providers/shared-pools/${joinedSharedPoolId}/people`, { email: who.email }), 'joining a pool');
     const joinedTeamId = await team(`${name}-joined`, [[host, 'OWNER'], [who, 'MEMBER']]);
     const codexPoolId = idOf(await as('POST', '/providers/pools', { label: `${name} codex pool`, engine: 'codex' }), 'a codex pool');
 
@@ -1013,7 +1020,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       teamInviteId,
       joinedTeamId,
       sharedPoolKeyId,
-      sharedPoolPersonId: person.userId,
+      sharedPoolPersonId,
       watchId,
       watchDeliveryId,
       scheduleId,

@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -127,6 +127,20 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   requestTaskMoveOut(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.accounts.requestTaskMoveOut(user.ownerId, user.actorId, id);
+  }
+
+  /** The card for moving a shared pool of the caller's own into the team; the POST sends its `confirm` back. */
+  @Get('pools/:id/move-in')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  poolMoveCard(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.poolMoveCard(user.ownerId, user.actorId, id);
+  }
+
+  @Post('pools/:id/move-in')
+  @Reads('actorId', 'ownerId')
+  movePoolIn(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ConfirmPoolMoveDto) {
+    return this.accounts.movePoolIn(user.ownerId, user.actorId, id, dto.confirm);
   }
 
   @Get('move-requests')

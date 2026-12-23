@@ -103,6 +103,10 @@ RUN if [ -n "$GA_MEASUREMENT_ID" ]; then \
         /etc/nginx/conf.d/default.conf; \
     fi
 COPY --from=build /app/src/web/dist /usr/share/nginx/html
+# The public homepage is off unless the container's ORBIT_HOMEPAGE is true: homepage.sh, which the image's entrypoint
+# runs before nginx, puts the prerendered page back in the web root then.
+COPY src/web/homepage.sh /docker-entrypoint.d/40-homepage.sh
+RUN mkdir -p /usr/share/orbit && mv /usr/share/nginx/html/home.html /usr/share/orbit/home.html
 # The App Link and Associated Domains files (nginx.conf `/.well-known/`), copied as they are.
 COPY src/web/well-known /usr/share/nginx/html/.well-known
 COPY --from=binbuild /app/dist-bin /usr/share/nginx/html/dl

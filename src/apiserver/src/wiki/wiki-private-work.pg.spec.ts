@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { WIKI_MAINTENANCE_RULES } from '@orbit/shared';
+import { WIKI_MAINTENANCE_RULES, WIKI_PRIVATE_SOURCE_NOTICE } from '@orbit/shared';
 
 import { privateWorkTeam, WORD } from '../test-support/private-work-team';
 import { seedToolCalls } from '../test-support/tool-call-events';
@@ -150,5 +150,13 @@ test("a team's wiki gathers nothing of one member's private work", { skip: !URL,
     };
     await readTwice('another session', told(ourSession), [false, false], [true, true]);
     assert.deepEqual(await told(theirSession)(), [true, true]);
+  });
+
+  await t.test("a private session's proposal says who reads it once accepted, in the answer and in Review", async () => {
+    const said = async () => [
+      ...(await Promise.all([theirSession, ourSession].map(async (id) => (await wiki.proposalNotice(ownerId, id)).notice))),
+      (await wiki.listReview({ ownerId, people: [o] }, spaceId)).find((changeset) => changeset.sessionId === theirSession)?.notice,
+    ];
+    await readTwice('the notice', said, [WIKI_PRIVATE_SOURCE_NOTICE, undefined, WIKI_PRIVATE_SOURCE_NOTICE], [undefined, undefined, undefined]);
   });
 });

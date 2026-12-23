@@ -324,8 +324,9 @@ export class PromptOptimizerService {
    * workspace and project it names as the owner's own (404), then the context and one DeepSeek call
    * (422 on failure), queued behind at most PROMPT_OPTIMIZER_CONCURRENCY others.
    */
-  async optimize(ownerId: string, dto: PromptOptimizationRequest, opts: { timeoutMs?: number } = {}): Promise<PromptOptimization> {
-    const user = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+  async optimize(ownerId: string, dto: PromptOptimizationRequest, opts: { timeoutMs?: number; actorId?: string } = {}): Promise<PromptOptimization> {
+    const actorId = opts.actorId ?? ownerId;
+    const user = await this.prisma.user.findUnique({ where: { id: actorId }, select: { preferences: true } });
     const preferences = (user?.preferences ?? null) as { promptOptimizer?: unknown } | null;
     if (!promptOptimizerAvailable() || preferences?.promptOptimizer === false) {
       throw new ConflictException({ code: PROMPT_OPTIMIZER_OFF_CODE, message: 'The prompt optimizer is off for this account.' });
@@ -336,7 +337,7 @@ export class PromptOptimizerService {
       throw new BadRequestException(`The draft is longer than ${PROMPT_OPTIMIZER_MAX_DRAFT_CHARS} characters.`);
     }
     const context = await this.gatherContext(ownerId, draft, dto);
-    const languages = await translationLanguages(this.prisma, ownerId);
+    const languages = await translationLanguages(this.prisma, actorId);
     try {
       return await promptOptimizerQueue.run(() => optimizePrompt(draft, context, { languages, timeoutMs: opts.timeoutMs }));
     } catch (err) {
@@ -469,8 +470,8 @@ export class PromptOptimizerController {
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   optimize(@CurrentUser() user: AuthUser, @Body() dto: PromptOptimizationDto): Promise<PromptOptimization> {
-    return this.optimizer.optimize(user.ownerId, dto);
+    return this.optimizer.optimize(user.ownerId, dto, { actorId: user.actorId });
   }
 }

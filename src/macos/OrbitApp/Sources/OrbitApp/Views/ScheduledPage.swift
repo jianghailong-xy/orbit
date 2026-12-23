@@ -202,6 +202,8 @@ struct ScheduleRowModel: Identifiable {
     var scheduleID: String? = nil
     /// The run a run's (or a missed streak's) row stands for: the Mac tints that row when it was clicked.
     var runID: String? = nil
+    /// Who sees it and who is in charge, in a team.
+    var standing: WorkStanding? = nil
     /// A condition's row: the newest reading and its age, where a timed row shows its time (board ④ ②).
     var reading: ConditionDisplay.RowReading? = nil
     /// What the row stands for: its swipes and long-press menu act on it.
@@ -281,7 +283,7 @@ enum ScheduleTimelineRows {
                     repeats: underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule),
                     time: scheduleClock(run.plannedAt),
                     // A past run is drawn faint, as the web's `is-past` row.
-                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
+                    draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id, standing: s.standing,
                     kind: .run(s, run),
                     open: { Self.select(s.id, scheduled, run: run.id, openColumn: openColumn) })
             case .schedule(let s, let at):
@@ -304,6 +306,7 @@ enum ScheduleTimelineRows {
                         circle: circle,
                         title: s.title, line: parts.joined(separator: SC.separator), last: last, repeats: true,
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
+                        standing: s.standing,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
                         kind: .schedule(s),
                         open: { Self.select(s.id, scheduled, openColumn: openColumn) })
@@ -323,7 +326,7 @@ enum ScheduleTimelineRows {
                     end: ScheduleDisplay.endText(s, now: now, timezone: scheduled.timezone),
                     last: last,
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
-                    scheduleID: s.id,
+                    scheduleID: s.id, standing: s.standing,
                     kind: .schedule(s),
                     open: { Self.select(s.id, scheduled, openColumn: openColumn) })
             }
@@ -352,6 +355,19 @@ enum ScheduleTimelineRows {
     private static func pausedAt(_ detail: ScheduleDetailResponse?) -> Date? {
         detail?.history.first { $0.after["state"]?.stringValue == "PAUSED" }.flatMap { ScheduleDisplay.parse($0.createdAt) }
     }
+}
+
+/// Mine | Team over the timeline, each with what it lists counted.
+struct ScheduleScopeBar: View {
+    let scheduled: ScheduledModel
+
+    var body: some View {
+        WorkScopeBar(scope: scheduled.workScope, mine: count(scheduled.schedules), team: count(scheduled.teamSchedules)) {
+            scheduled.workScope = $0
+        }
+    }
+
+    private func count(_ schedules: [ScheduleView]) -> Int { schedules.filter { $0.state != "ENDED" }.count }
 }
 
 #if os(iOS)
@@ -394,7 +410,7 @@ struct ScheduledPage: View {
                 case .header:
                     header(scheduled).listRowSeparator(.hidden)
                 case .lead:
-                    Text(SC.Empty.lead)
+                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
                 case .example(let example):
@@ -420,6 +436,7 @@ struct ScheduledPage: View {
         }
         .listStyle(.plain)
         .softTopEdgeEffect()
+        .environment(\.workScope, scheduled.workScope)
         .environment(\.defaultMinListRowHeight, 0)
         .rowSwipeList(rowSwipe)
         // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
@@ -446,6 +463,7 @@ struct ScheduledPage: View {
         .scheduleRenameAlert($renaming, draft: $renameDraft)
         .toolbar {
             // The chat (board scheduled-chat 01 part 4 ①): a sheet on a phone, the third column on a wide iPad.
+            ToolbarItem(placement: .topBarTrailing) { PageAccountChip() }
             ToolbarItem(placement: .topBarTrailing) { ScheduledChatButton() }
         }
         .task {
@@ -503,7 +521,7 @@ struct ScheduledPage: View {
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
         if empty {
-            out += [.lead, .quickAdd] + SC.Empty.examples.map(PageRow.example)
+            out += scheduled.workScope == .team ? [.lead] : [.lead, .quickAdd] + SC.Empty.examples.map(PageRow.example)
         } else {
             for group in groups {
                 out.append(.group(group))
@@ -528,6 +546,7 @@ struct ScheduledPage: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("scheduled-count")
             }
+            ScheduleScopeBar(scheduled: scheduled)
             Menu {
                 Button(SC.Page.allWorkspaces) { scheduled.workspaceFilter = nil }
                 ForEach(scheduled.workspaces, id: \.id) { w in
@@ -614,7 +633,9 @@ struct ScheduledPage: View {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
                     }
                     if let last = row.last { ScheduleLastRunText(line: last) }
+                    TeamRowLine(standing: row.standing)
                 }
+                TeamRowMark(standing: row.standing)
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())

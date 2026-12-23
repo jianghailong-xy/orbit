@@ -83,6 +83,8 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
         let dependsOn: [DependencyEdge]?
         let dependedOnBy: [DependencyEdge]?
         let counts: TaskCounts?
+        /// Beside the task's own fields, so not one of the keys below.
+        var standing: WorkStanding? = nil
 
         enum CodingKeys: String, CodingKey {
             case id, title, description, status, assigneeId, listId, dueDate, engine, provider, model
@@ -108,11 +110,14 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
     private var storage: Storage
 
     public init(from decoder: Decoder) throws {
-        self.storage = Storage(try Fields(from: decoder))
+        var fields = try Fields(from: decoder)
+        fields.standing = WorkStanding.beside(decoder)
+        self.storage = Storage(fields)
     }
 
     public func encode(to encoder: Encoder) throws {
         try storage.fields.encode(to: encoder)
+        try storage.fields.standing?.encode(to: encoder)
     }
 
     public static func == (lhs: TaskItem, rhs: TaskItem) -> Bool {
@@ -126,6 +131,8 @@ public struct TaskItem: Codable, Equatable, Sendable, Identifiable {
         body(&storage.fields)
     }
 
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public var standing: WorkStanding? { storage.fields.standing }
     public var id: String { storage.fields.id }
     public var title: String { storage.fields.title }
     public var description: String? { storage.fields.description }

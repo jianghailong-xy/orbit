@@ -37,6 +37,14 @@ public enum Approvals {
     /// their yes. These carry the body about to be written rather than a preview.
     public static func isTaskCreate(toolName: String) -> Bool { toolName == "orbit_task_create" }
     public static func isProjectCreate(toolName: String) -> Bool { toolName == "orbit_project_create" }
+    /// Whether what a create files goes into a project, which then says who sees it.
+    public static func goesIntoProject(toolName: String?, input: JSONValue?) -> Bool {
+        guard !isProjectCreate(toolName: toolName ?? ""), let input else { return false }
+        let filed = { (value: JSONValue) in value["projectId"]?.stringValue?.isEmpty == false }
+        if filed(input) { return true }
+        guard case .array(let tasks)? = input["tasks"] else { return false }
+        return tasks.contains(where: filed)
+    }
     /// Ending one of a project's blockers: the one ask here that creates nothing. The blocker IS
     /// the project saying it needs a person, so the agent's part is to argue the condition is gone
     /// and the owner's is to agree or not. Web keys the same tool off `isBlockerResolve`.
@@ -90,6 +98,10 @@ public enum Approvals {
         toolName == "orbit_provider_create" || toolName == "orbit_provider_update"
             || toolName == "orbit_provider_delete"
     }
+    /// Antigravity found `.agents/hooks.json` in this session's folder: the owner reviews and trusts
+    /// this exact file (and the programs it runs) or switches the session to Bypass instead. Never
+    /// waived with a standing rule and never answered through the composer-decline flow.
+    public static func isAgyHooksTrust(toolName: String) -> Bool { toolName == "orbit_agy_hooks_trust" }
 
     /// Classify an approval into the card it renders as. Keyed on `toolName` — the reliable
     /// signal the control plane always sends — because the question/plan data is nested under
@@ -246,7 +258,8 @@ public enum Approvals {
         // after it a formality. (The blocker ask could not have worked with a rule anyway — it
         // comes from the runner's own gate, which asks every time whatever the engine holds.)
         if isQuestion(toolName: toolName) || isPlan(toolName: toolName)
-            || isOrbitAsk(toolName: toolName) || isProviderWrite(toolName: toolName) { return [] }
+            || isOrbitAsk(toolName: toolName) || isProviderWrite(toolName: toolName)
+            || isAgyHooksTrust(toolName: toolName) { return [] }
         if toolName == "Bash" {
             guard let cmd = input["command"]?.stringValue else { return [] }
             if input["orbitScheduleCheckOnly"]?.boolValue == true {

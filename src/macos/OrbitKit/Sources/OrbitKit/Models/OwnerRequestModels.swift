@@ -199,6 +199,8 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
     public let payload: JSONValue?
     /// CHANGE: the runner setting asked for, and its value when it was asked.
     public let changeSpec: OwnerRequestChangeSpec?
+    /// Who answers it, in a team only.
+    public private(set) var decider: CardDecider? = nil
 
     public init(id: String, kind: OwnerRequestKind, state: OwnerRequestState = .pending, title: String,
                 why: String, blocksTaskIds: [String] = [], ifUnanswered: String? = nil,
@@ -251,7 +253,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         case id, kind, state, title, why, blocksTaskIds, ifUnanswered, options, recommendedOption, steps
         case secretSpec, secretSpecs, secretScope, secretGrant, verifyHint, repoUrlNorm, workspaceId, expiresAt, askedBySessionId, projectId
         case browserSite, browserRunnerId, askedBySessionTitle
-        case resolvedAt, resolvedByUserId, resolutionNote, answer, resolvedClient, createdAt, translation, payload, changeSpec
+        case resolvedAt, resolvedByUserId, resolutionNote, answer, resolvedClient, createdAt, translation, payload, changeSpec, decider
     }
 
     public init(from decoder: Decoder) throws {
@@ -288,6 +290,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         translation = (try? c.decodeIfPresent(OwnerCardTranslation.self, forKey: .translation)) ?? nil
         payload = (try? c.decodeIfPresent(JSONValue.self, forKey: .payload)) ?? nil
         changeSpec = (try? c.decodeIfPresent(OwnerRequestChangeSpec.self, forKey: .changeSpec)) ?? nil
+        decider = (try? c.decodeIfPresent(CardDecider.self, forKey: .decider)) ?? nil
     }
 }
 

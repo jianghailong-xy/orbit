@@ -14,6 +14,7 @@ import OrbitKit
 /// (`ApprovalMetrics`): on iPhone these controls are the only way to answer, so every target is a
 /// real one, where macOS keeps the denser layout a pointer is fine with.
 struct ApprovalCard: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let console: ConsoleModel
     let approval: PendingApproval
 
@@ -28,6 +29,7 @@ struct ApprovalCard: View {
             UntranslatedDecisionRow(console: console, approval: approval)
         }
         .environment(\.approvalReviewTarget, .approval(id: approval.id))
+        .answeredBy(approval.decider, byTurn: TeamAccounts.answersByTurn(approval.toolName), work: app?.work(of: console.sessionID))
         #if os(macOS)
         .environment(\.askingSubagent, SubagentBlock.askingLine(approval, state: console.state,
                                                                 runs: console.subagentRuns))
@@ -193,6 +195,10 @@ struct ApprovalActions<Content: View>: View {
     }
 
     var body: some View {
+        CardAnswer { buttons }
+    }
+
+    @ViewBuilder private var buttons: some View {
         #if os(iOS)
         VStack(spacing: 10) { content() }
         #else
@@ -210,10 +216,12 @@ struct ApprovalActions<Content: View>: View {
 /// a fumbled tap and a deliberate one feel identical. No-op on macOS.
 private func decide(_ console: ConsoleModel, _ approval: PendingApproval,
                     _ behavior: ApprovalBehavior,
-                    answers: [String: [String]]? = nil, remember: Bool = false) {
+                    answers: [String: [String]]? = nil, remember: Bool = false,
+                    useBypass: Bool = false) {
     PlatformHaptics.tap()
     Task {
-        await console.decide(approval, behavior: behavior, answers: answers, remember: remember)
+        await console.decide(approval, behavior: behavior, answers: answers, remember: remember,
+                             useBypass: useBypass)
     }
 }
 
@@ -329,6 +337,11 @@ struct ToolApprovalCard: View {
         approval.input.flatMap { Approvals.providerWritePreview(toolName: approval.toolName ?? "", from: $0) }
     }
 
+    /// Antigravity `.agents/hooks.json` trust prompt: hooks, pinned executables, and raw file content.
+    private var agyHooksTrust: AgyHooksTrustPreview? {
+        approval.input.flatMap { Approvals.agyHooksTrustPreview(toolName: approval.toolName ?? "", from: $0) }
+    }
+
     /// The task's name on its card, web's `.create-title` on the Mac.
     #if os(macOS)
     private static var taskTitle: Font { .orbitProse.weight(.semibold) }
@@ -390,6 +403,14 @@ struct ToolApprovalCard: View {
     }
 
     var body: some View {
+        if let agyHooksTrust {
+            AgyHooksTrustCard(console: console, approval: approval, preview: agyHooksTrust)
+        } else {
+            toolCard
+        }
+    }
+
+    @ViewBuilder private var toolCard: some View {
         #if os(macOS)
         MacAskCard(title: toolCall.heading, face: macFace) { details } actions: { macActions }
         #else
@@ -486,6 +507,9 @@ struct ToolApprovalCard: View {
 
     @ViewBuilder private var details: some View {
         cardDetails
+        if batch != nil || create != nil {
+            CardWhereLine(decider: approval.decider, intoProject: Approvals.goesIntoProject(toolName: approval.toolName, input: approval.input))
+        }
         // A translated Orbit card's one foot: "Translated · Show original" flips the whole card.
         TranslationFootView(parts: Approvals.orbitCardFoot(approval, showOriginal: showOriginal)) { _ in
             showOriginal.toggle()
@@ -865,6 +889,138 @@ struct ToolApprovalCard: View {
     }
 }
 
+/// Antigravity `.agents/hooks.json` trust card (`orbit_agy_hooks_trust`), shared by macOS and iOS.
+/// Shows the hooks and pinned programs in full, lets the owner inspect the raw file even after the
+/// card can no longer be answered, and offers only Review and trust, Open/Hide file, and Use Bypass.
+private struct AgyHooksTrustCard: View {
+    @Environment(\.reviewRecord) private var record
+    let console: ConsoleModel
+    let approval: PendingApproval
+    let preview: AgyHooksTrustPreview
+    @State private var fileOpen = false
+
+    private var answerable: Bool {
+        record == nil
+            && console.approvalAnswers[approval.id] == nil
+            && console.state.pendingApprovals.contains { $0.id == approval.id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+            ApprovalHeader(symbol: "shield.lefthalf.filled",
+                           title: Approvals.agyHooksTrustTitle,
+                           tone: .orange,
+                           titleLines: 2)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(preview.lead)
+                    .font(.orbitProse)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(preview.hooks) { hook in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(hook.caption)
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(hook.command)
+                            .font(.orbitMono).foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !preview.executables.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Approvals.agyHooksTrustPinned)
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(preview.executables) { executable in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(executable.path)
+                                    .font(.orbitMono).foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text("sha256 \(executable.shortSha)")
+                                    .font(.orbitMonoFine).foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(Approvals.agyHooksTrustFootnote)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ApprovalActions {
+                Button {
+                    guard answerable else { return }
+                    decide(console, approval, .allow)
+                } label: {
+                    Text(Approvals.agyHooksTrustTrust).approvalActionLabel()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!answerable)
+
+                Button {
+                    PlatformHaptics.tap()
+                    fileOpen.toggle()
+                } label: {
+                    Text(fileOpen ? Approvals.agyHooksTrustHideFile : Approvals.agyHooksTrustOpenFile)
+                        .approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    guard answerable, !preview.bypassUnavailable else { return }
+                    decide(console, approval, .deny, useBypass: true)
+                } label: {
+                    Text(Approvals.agyHooksTrustUseBypass).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(!answerable || preview.bypassUnavailable)
+                .help(preview.bypassUnavailable
+                    ? Approvals.agyHooksTrustBypassUnavailable
+                    : Approvals.agyHooksTrustUseBypassHint)
+            }
+            if answerable {
+                Text(preview.bypassUnavailable
+                    ? "\(Approvals.agyHooksTrustWaiting) · \(Approvals.agyHooksTrustBypassUnavailable)"
+                    : Approvals.agyHooksTrustWaiting)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if fileOpen {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(preview.fileCaption)
+                        .font(.orbitMonoFine).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(preview.content)
+                        .font(.orbitMono).foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: ApprovalMetrics.rowRadius))
+            }
+        }
+        .approvalChrome(.orange)
+    }
+}
+
 /// One consequence line of a restructure, in the card's own accent. The batch and single-create
 /// cards draw theirs as `BatchImpactRowView`, with a mark per kind of consequence; a restructure's
 /// lines carry no kind, so they keep the pill.
@@ -936,6 +1092,7 @@ struct QuestionCard: View {
     @Environment(\.dismissApprovalReview) private var dismissReview
     /// Answered in this review: the question is drawn as its record, with what it sent ticked.
     @Environment(\.reviewRecord) private var record
+    @Environment(\.cardAnswerer) private var answerer
     @Environment(\.inApprovalReview) private var inReview
     #if os(macOS)
     /// Which question's own-answer field is being typed in: it draws the field's focused edge.
@@ -1130,8 +1287,9 @@ struct QuestionCard: View {
                     customField(q)
                     #endif
                 }
+                .disabled(answerer != nil)
                 #if os(iOS)
-                customField(q)
+                customField(q).disabled(answerer != nil)
                 #endif
                 #if os(macOS)
                 // Web's `.chat-q-multi`: grey words under the field.
@@ -1803,7 +1961,7 @@ private struct EvidenceDecisionFacts: View {
 /// The plain tool-call card's body (`ToolCallPreview`): one description line, the call in the
 /// transcript's own blocks — the `$` command, the diff — folded at 12 lines, and the settings that
 /// change the risk as chips under it. Web parity: `ToolCallBody`.
-private struct ToolCallBodyView: View {
+struct ToolCallBodyView: View {
     let preview: ToolCallPreview
     @State private var rawOpen = false
 
@@ -2824,6 +2982,7 @@ struct PlanCard: View {
 /// the address: `console` re-derives the standing from the server's read on every body pass, which
 /// is what makes the disabled state honest rather than a guess (OrbitKit `CriteriaDecision.swift`).
 struct DeliveredDecisionCardView: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let console: ConsoleModel
     let card: DeliveredDecisionCard
 
@@ -2889,6 +3048,9 @@ struct DeliveredDecisionCardView: View {
             }
         }
         .environment(\.approvalReviewTarget, .delivered(card))
+        // The project's and the task's own cards say nothing of who decides: whoever is in charge of the work does. The two
+        // kinds that carry it say so themselves (`OwnerRequestContent`, `ScheduleConsoleCard`).
+        .modifier(AnsweredByWhoeverIsInCharge(work: app?.work(of: console.sessionID), applies: !card.kind.saysWhoAnswers))
         // A card re-derives itself when it comes into view, on top of the reads the console runs
         // when it loads and when the stream reconnects: the question this card is about can be
         // answered in a browser while a phone is asleep, and the phone has to find that out by

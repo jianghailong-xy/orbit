@@ -2730,7 +2730,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// Tell claude where the written-to-disk uploads landed (absolute paths outside
 				// the worktree), so it reads them with its tools instead of expecting inline
 				// content it never received.
-				if note := claudeUploadNote(attRes.WrittenPaths, attRes.WrittenPDFs); note != "" {
+				if note := claudeUploadNote(attRes.WrittenPaths, attRes.WrittenPDFs, attRes.WrittenLargePDFs); note != "" {
 					if feedText != "" {
 						feedText = note + "\n\n" + feedText
 					} else {

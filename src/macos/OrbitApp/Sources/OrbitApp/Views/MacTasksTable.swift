@@ -81,6 +81,7 @@ struct MacTasksTable<Banners: View>: View {
                     .disabled(tasks.openingConsole)
                 }
                 Spacer(minLength: 0)
+                PageAccountChip()
             }
             // The pre-bar 44pt band centred on the 24pt head row; the view switch and rows keep their original spacing.
             .frame(height: MacChromeLayout.panelHeaderHeight)
@@ -88,16 +89,18 @@ struct MacTasksTable<Banners: View>: View {
             .padding(.top, 25 + 5)
             // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
             // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
+            WorkScopeBar(scope: tasks.workScope, mine: tasks.pageCounts?.total, team: tasks.teamTotal) { tasks.selectWorkScope($0) }
+                .padding(.top, 12)
             if hasLabels {
                 viewSwitch
                     .padding(.top, 16)
             }
-            if tasks.overview.total > 0 {
+            if tasks.showsTallies, tasks.overview.total > 0 {
                 progress
                     .padding(.top, 17)
                     .padding(.bottom, 4)
             }
-            if tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
+            if tasks.showsTallies, tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
                 scopeNote(inProjects)
                     .padding(.top, 4)
             }
@@ -314,8 +317,8 @@ struct MacTasksTable<Banners: View>: View {
         var filters: [TaskFilter] = [.all, .ongoing, .runnable, .running, .failed, .done]
         if tasks.filter == .cancelled { filters.append(.cancelled) }
         return MacSegmented(options: filters.map { filter in
-            MacSegmented<TaskFilter>.Option(value: filter, label: filter.title, count: overview.count(for: filter),
-                                            alarm: filter == .failed && overview.count(for: filter) > 0)
+            MacSegmented<TaskFilter>.Option(value: filter, label: filter.title, count: tasks.showsTallies ? overview.count(for: filter) : nil,
+                                            alarm: tasks.showsTallies && filter == .failed && overview.count(for: filter) > 0)
         }, selection: tasks.filter) { tasks.selectFilter($0) }
         .fixedSize()
     }
@@ -528,11 +531,16 @@ struct MacTasksTable<Banners: View>: View {
             }
         } else {
             let query = tasks.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            Text(query.isEmpty ? TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
+            Text(query.isEmpty ? emptyTitle
                                : TaskListCopy.noneMatch(query))
                 .font(.orbitSubtext)
                 .foregroundStyle(OrbitTokens.Palette.text3)
         }
+    }
+
+    private var emptyTitle: String {
+        if tasks.filter == .all, let nothing = model.accounts.nothingShared("task", in: tasks.workScope) { return nothing }
+        return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
     }
 
     private func row(_ task: TaskItem) -> some View {
@@ -630,6 +638,7 @@ private struct MacTaskRow: View {
                                 .lineLimit(1)
                                 .frame(width: 160, alignment: .leading)
                         }
+                        TeamRowMark(standing: task.standing, size: 22)
                     }
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -677,13 +686,16 @@ private struct MacTaskRow: View {
                                               queued: task.queued == true), let hold = task.accountHold {
                 TaskAccountHoldLine(hold: hold)
             }
+            // The state has a column of its own here.
+            TeamRowLine(standing: task.standing, waiting: TeamAccounts.taskWords(task).waiting)
         }
+        .padding(.vertical, task.standing == nil ? 0 : 6)
     }
 
     /// What the web says beside a title: waiting on the owner, under review, or when it starts.
     @ViewBuilder private var note: some View {
         switch TaskListLogic.rowPhrase(task) {
-        case .waitingForConfirmation?:
+        case .waitingForConfirmation? where task.standing == nil:
             Text(OwnerConfirmations.waitingForConfirmation).font(.orbitLabel).foregroundStyle(.orange)
         case .underReview?:
             Text(OwnerConfirmations.underReview).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)

@@ -394,7 +394,8 @@ final class ListFreshnessWiringTests: XCTestCase {
         XCTAssertTrue(reconnect.contains("guard appVisible else {\n            appPoll?.hint(version: nil, at: Date())\n"
                                          + "            VisibilityGate.app.read(\"app.reconnect\") { [weak self] in"))
         // What was owed is the account's: it goes with a sign-out or another instance.
-        XCTAssertTrue(try slice(app, from: "func logout() {", to: "\n    }\n").contains("VisibilityGate.app.forgetOwedReads()"))
+        XCTAssertTrue(try slice(app, from: "func logout() {", to: "\n    }\n").contains("leaveAccount()"))
+        XCTAssertTrue(try slice(app, from: "private func leaveAccount() {", to: "\n    }\n").contains("VisibilityGate.app.forgetOwedReads()"))
         XCTAssertTrue(try slice(app, from: "private func configure(_ url: URL) {", to: "\n    }\n").contains("VisibilityGate.app.forgetOwedReads()"))
     }
 

@@ -124,8 +124,8 @@ import {
   stillUnanswered,
   type OwnerPendingCriteriaDecisionQueue,
 } from './criteria-pending-decisions';
-import { CRITERIA_CHANGE_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { CRITERIA_CHANGE_FIELDS, queueOwnerCardTranslation, translatedInto, translationInto } from '../sessions/card-translation';
+import { workTranslation, translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import {
   PROJECT_TEXT_FIELDS,
   projectTextDigest,
@@ -1871,6 +1871,7 @@ export class ProjectsService {
     ownerId: string,
     projectId: string,
     actingSessionId?: string,
+    readerId = ownerId,
   ): Promise<OwnerPendingCriteriaDecisionQueue> {
     const refusal = refuseSessionAuthoredCriteriaDecision(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
@@ -1886,14 +1887,14 @@ export class ProjectsService {
     // Decision 1A: a pending proposal with no translation in the owner's current language gets one queued as it
     // is read; one already tried in this language, failed or not, is left.
     if (queue.pending.length > 0) {
-      await translationLanguages(this.prisma, ownerId)
-        .then((langs) => {
-          if (!langs) return;
-          for (const row of queue.pending) {
-            if (!translatedInto(row.translation, langs)) this.queueProposalTranslation(ownerId, projectId, row.intentId, langs);
-          }
-        })
-        .catch((error: Error) => this.logger.warn(`queueing proposal translations failed: ${error.message}`));
+      const langs = await translationLanguages(this.prisma, readerId).catch((error: Error) => {
+        this.logger.warn(`queueing proposal translations failed: ${error.message}`);
+        return null;
+      });
+      for (const row of queue.pending) {
+        if (langs && !translatedInto(row.translation, langs)) this.queueProposalTranslation(ownerId, projectId, row.intentId, langs, readerId !== ownerId);
+        if (readerId !== ownerId) row.translation = translationInto(row.translation, langs?.owner) as typeof row.translation;
+      }
     }
     return queue;
   }
@@ -1904,8 +1905,9 @@ export class ProjectsService {
    * translation is kept in project_criteria_change_translation beside it; the owner's pending criteria
    * decisions are then announced changed, as filing it was. Returns at once: true when it queued one.
    */
-  queueProposalTranslation(ownerId: string, projectId: string, intentId: string, langs: TranslationLanguages): boolean {
+  queueProposalTranslation(ownerId: string, projectId: string, intentId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `criteria-change:${intentId}`,
       read: async () => {
         const db = this.prisma as unknown as Prisma.TransactionClient;
@@ -1942,12 +1944,13 @@ export class ProjectsService {
    * alone; one made from older words is replaced. Once written, the project is announced changed, as an edit of it
    * is, so the clients read the document again. Returns at once: true when it queued one.
    */
-  queueProjectTextTranslation(ownerId: string, projectId: string, langs: TranslationLanguages): boolean {
+  queueProjectTextTranslation(ownerId: string, projectId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     // What read() saw, so write() attaches the ids and the digest of exactly the words that were translated.
     let ids: string[] = [];
     let texts: string[] = [];
     let digest = '';
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `project-text:${projectId}`,
       read: async () => {
         const project = await this.prisma.project.findFirst({
@@ -2991,7 +2994,7 @@ export class ProjectsService {
    * with the criterion it is about, which is what lets a card name the conversation and the work
    * that collide instead of showing a project that will not go green for no stated reason.
    */
-  async get(ownerId: string, id: string) {
+  async get(ownerId: string, id: string, readerId?: string) {
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
       omit: NOT_IN_THE_PROJECT_DOCUMENT,
@@ -3016,7 +3019,7 @@ export class ProjectsService {
       mainBranchMemory,
       moveRecord,
       rulings,
-      langs,
+      translationTarget,
       storedTextTranslation,
       landingPolicyRow,
     ] = await Promise.all([
@@ -3085,7 +3088,7 @@ export class ProjectsService {
       readLiveRulings(this.prisma, ownerId, id),
       // Settings › Translation (migration 1600): the owner's languages, one statement (none with no translator
       // configured), and the stored translation of the title and criteria, one statement by primary key.
-      translationLanguages(this.prisma, ownerId),
+      workTranslation(this.prisma, ownerId, { projectId: id }, readerId),
       this.prisma.projectTextTranslation.findUnique({ where: { projectId: id }, select: { translation: true } }),
       // The landing policy row (Agent-First Landing §10.3), one statement by its unique project id:
       // the ruler a coordinator reads before it proposes a change. Its upstream comes off the
@@ -3094,12 +3097,13 @@ export class ProjectsService {
     ]);
     // Served only in the owner's current language and while made from the words the project has now; otherwise one
     // is queued (decision 1A), and this read serves none.
+    const langs = translationTarget?.langs;
     const textTranslation = langs && usableProjectTextTranslation(
-      storedTextTranslation?.translation,
+      translationInto(storedTextTranslation?.translation, langs.owner),
       langs,
       projectTextDigest(project.title, project.acceptanceCriterionDefinitions),
     );
-    if (langs && !textTranslation) this.queueProjectTextTranslation(ownerId, id, langs);
+    if (langs && !textTranslation) this.queueProjectTextTranslation(ownerId, id, langs, translationTarget.inTeam);
     const landingAnswers = criterionLandingWithReasons(
       landingFacts,
       landingBranchesFor(codebase),
@@ -4291,8 +4295,8 @@ export class ProjectsService {
         this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CRITERIA_DECISIONS_CHANGED, id);
         // And translated for the owner in the background, when their translation is on (decision 1A).
         const { intentId } = held;
-        void translationLanguages(this.prisma, ownerId)
-          .then((langs) => { if (langs) this.queueProposalTranslation(ownerId, id, intentId, langs); })
+        void workTranslation(this.prisma, ownerId, { projectId: id })
+          .then((target) => { if (target) this.queueProposalTranslation(ownerId, id, intentId, target.langs, target.inTeam); })
           .catch((error: Error) => this.logger.warn(`translating proposal ${intentId} failed to queue: ${error.message}`));
       }
       // The criteria a project states are one of the two facts its `status` is projected from, and

@@ -69,7 +69,7 @@ public enum ScheduledChatLogic {
                            status: status.rawValue, open: !completed, completed: completed,
                            working: session.phase == .running || status == .running || status == .pending,
                            createdAt: session.createdAt, updatedAt: at, lastActiveAt: at, drafts: 0,
-                           needsYou: max(approvals, session.waitingOn == .person ? 1 : 0))
+                           needsYou: max(approvals, session.displayFacts.waitingOn == .person ? 1 : 0))
     }
 
     /// Newest spoken in first.

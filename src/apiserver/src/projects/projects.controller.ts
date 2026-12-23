@@ -128,9 +128,9 @@ export class ProjectsController {
 
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.projects.get(user.ownerId, id);
+    return this.projects.get(user.ownerId, id, user.actorId);
   }
 
   /**
@@ -330,7 +330,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/handoffs')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   listHandoffs(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -343,6 +343,7 @@ export class ProjectsController {
       );
     }
     return this.handoffs.listForProject(user.ownerId, id, {
+      readerId: user.actorId,
       state: state as HandoffStoredState | undefined,
       limit: limit ? Number(limit) : undefined,
     });
@@ -597,12 +598,12 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Get(':id/acceptance/criteria-decisions/pending')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   pendingCriteriaDecisions(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ) {
-    return this.projects.pendingCriteriaDecisions(user.ownerId, id);
+    return this.projects.pendingCriteriaDecisions(user.ownerId, id, undefined, user.actorId);
   }
 
   /**

@@ -1630,6 +1630,8 @@ interface EndedAutoRunMoment {
   taskEngine: string | null;
   taskProvider: string | null;
   modelRouting: boolean;
+  /** Whose spend a pool's share caps count (spenderOf). */
+  personId: string;
 }
 
 /**
@@ -13431,6 +13433,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
+      /** Whose spend a pool's share caps count (spenderOf). */
+      personId?: string;
       model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
@@ -13471,15 +13475,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ).map((w) => [w.id, w]),
     );
     const now = this.now();
-    // One pool read per owner's slug per pass, and one key read: null for a slug that is no key.
+    // One pool read per owner's slug and person per pass, and one key read: null for a slug that is no key.
     const pools = new Map<string, Date | null>();
     const keys = new Map<string, { subscription: boolean } | null>();
     for (const t of tasks) {
       const assignee = t.assignee;
       if (!assignee?.runnerId) continue;
-      const poolKey = `${t.ownerId}:${assignee.provider}`;
+      const person = t.personId ?? t.ownerId;
+      const poolKey = `${t.ownerId}:${person}:${assignee.provider}`;
       if (this.queue && !pools.has(poolKey)) {
-        pools.set(poolKey, await this.queue.accountPoolResumesAt(t.ownerId, assignee.provider, now));
+        pools.set(poolKey, await this.queue.accountPoolResumesAt(t.ownerId, assignee.provider, now, person));
       }
       const poolResumesAt = pools.get(poolKey);
       if (poolResumesAt) {
@@ -13560,6 +13565,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         taskEngine: string | null;
         taskProvider: string | null;
         modelRouting: boolean | null;
+        personId: string;
       }[]
     >`
       SELECT t.id, t.owner_id AS "ownerId", t.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
@@ -13567,7 +13573,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              NOT ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t'), true))} AS "cloneHeld",
              t.list_id AS "listId", e.epoch AS "dispatchEpoch", t.priority AS "priority",
              t.project_id AS "projectId", t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
+             COALESCE(t.responsible_id, t.owner_id) AS "personId"
       FROM task t
       ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
       LEFT JOIN runner r ON r.id = m.runner_id
@@ -13637,7 +13644,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              NOT ${Prisma.raw(taskMachineExistsSql('c.assignee_id', personSql('c'), true))} AS "cloneHeld",
              c.list_id AS "listId", e.epoch AS "dispatchEpoch", c.priority AS "priority",
              c.project_id AS "projectId", c.engine AS "taskEngine", c.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('COALESCE(c.responsible_id, c.owner_id)')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(c.responsible_id, c.owner_id)')} AS "modelRouting",
+             COALESCE(c.responsible_id, c.owner_id) AS "personId"
       FROM (
         SELECT t.id, t.owner_id, t.requested_by_id, t.responsible_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
                t.engine, t.provider,
@@ -13684,6 +13692,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return orderWithinLists(rows).map((row) => ({
       id: row.id,
       ownerId: row.ownerId,
+      personId: row.personId,
       model: starts.get(row.id)?.columns.model,
       assignee: {
         provider: engines.get(row.id)!.provider,
@@ -14002,7 +14011,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.deleted_at AS "deletedAt",
              run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
              t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
+             COALESCE(t.responsible_id, t.owner_id) AS "personId"
         FROM task t
         ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
         JOIN task_dispatch_epoch current_moment ON current_moment.task_id = t.id
@@ -14055,6 +14065,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const assigned = retryable.map((moment) => ({
       id: moment.id,
       ownerId: moment.ownerId,
+      personId: moment.personId,
       model: starts.get(moment.id)?.columns.model,
       assignee: {
         provider: engines.get(moment.id)!.provider,

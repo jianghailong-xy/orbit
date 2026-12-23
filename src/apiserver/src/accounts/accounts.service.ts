@@ -9,8 +9,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
+import { RunEventType } from '@orbit/shared';
 import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
@@ -30,6 +30,7 @@ import { takeRunnersBack } from '../runners/added-runners.service';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
+import { movePool, poolMoveCard } from './pool-move';
 import { putInCharge, workInCharge } from './work-handover';
 
 type Tx = Prisma.TransactionClient;
@@ -71,7 +72,7 @@ export class AccountsService {
     private readonly prisma: PrismaService,
     private readonly push: PushService,
     private readonly memberships: AccountMemberships,
-    @Optional() private readonly realtime?: RealtimeService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /**
@@ -345,6 +346,25 @@ export class AccountsService {
     }, loggedRetry(this.log, 'accounts.moveTaskIn'));
   }
 
+  /** What moving the caller's shared pool into the team changes, to confirm (accounts/pool-move.ts). */
+  async poolMoveCard(accountId: string, actorId: string, poolId: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      return poolMoveCard(tx, actorId, accountId, poolId);
+    }, loggedRetry(this.log, 'accounts.poolMoveCard'));
+  }
+
+  async movePoolIn(accountId: string, actorId: string, poolId: string, confirm: string) {
+    const people = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'ADMIN');
+      const had = await movePool(tx, actorId, accountId, poolId, confirm);
+      await record(tx, actorId, 'team.pool_moved_in', { accountId, poolId });
+      return had;
+    }, loggedRetry(this.log, 'accounts.movePoolIn'));
+    for (const reader of [accountId, ...people]) this.realtime.publishForUser(reader, RunEventType.PROVIDER_CHANGED, poolId);
+    return { id: poolId, accountId };
+  }
+
   async requestTaskMoveOut(accountId: string, actorId: string, taskId: string) {
     return withTransactionRetry(this.prisma, async (tx) => {
       await this.lockTeam(tx, accountId, actorId, 'MEMBER');
@@ -421,8 +441,8 @@ export class AccountsService {
       await record(tx, actorId, 'team.member_removed', { accountId, userId });
       return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
-    this.realtime?.markRunnerChanged(back.runners);
-    for (const id of back.ended) this.realtime?.publishSessionUpdated(id);
+    this.realtime.markRunnerChanged(back.runners);
+    for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     void this.push.notifyWorkPassedOn({ accountId, ...passed });
@@ -436,8 +456,8 @@ export class AccountsService {
       await record(tx, userId, 'team.left', { accountId });
       return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
-    this.realtime?.markRunnerChanged(back.runners);
-    for (const id of back.ended) this.realtime?.publishSessionUpdated(id);
+    this.realtime.markRunnerChanged(back.runners);
+    for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     void this.push.notifyWorkPassedOn({ accountId, ...passed });
