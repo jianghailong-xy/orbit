@@ -5876,6 +5876,17 @@ final class AppModel {
         show(.console(sessionID: id, origin: .list), agent: agent)
     }
 
+    #if os(macOS)
+    /// A blocked merge's Chat about this, pressed outside the coordinator's conversation: that conversation opens with
+    /// its composer armed, as web's `coordinatorChatPath` does.
+    func chatAboutMerge(_ view: ProjectPromotionView, item: ProjectOpenItemRow?, coordinator: Session) {
+        let id = PublicID.toPublic(coordinator.id)
+        let agent = (coordinator.agent?.id ?? coordinator.agentId).map(PublicID.toPublic) ?? agentID(for: id)
+        consoleRegistry?.model(for: id, agentID: agent).startPromotionReply(view, item: item)
+        openProjectCoordinator(sessionID: id, agentID: agent)
+    }
+    #endif
+
     /// Open one wiki entry's page from outside the Wiki's home — an `orbit-wiki:` link. On a phone a
     /// link in a conversation pushes it over that console, so the back swipe returns to it; anywhere
     /// else it opens in the Wiki section, the home at the root and the entry on top.

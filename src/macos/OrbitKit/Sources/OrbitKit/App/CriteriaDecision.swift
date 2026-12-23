@@ -486,15 +486,38 @@ public struct CriteriaDecisionResult: Codable, Equatable, Sendable {
     public let resultingSeal: String
     /// True for an APPROVE and only an APPROVE: whether any criterion actually moved.
     public let applied: Bool
+    /// Where the answer went; nil when no session asked for the change, or from an older server.
+    public let reply: CriteriaDecisionReply?
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
-                baseSeal: String, resultingSeal: String, applied: Bool) {
+                baseSeal: String, resultingSeal: String, applied: Bool,
+                reply: CriteriaDecisionReply? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
         self.applied = applied
+        self.reply = reply
+    }
+}
+
+/// Where Orbit sent the answer to the session that asked for the change: `SESSION`, `TASK_COMMENT`
+/// when that session had already ended, or `NOT_SENT` with the reason.
+public struct CriteriaDecisionReply: Codable, Equatable, Sendable {
+    public let channel: String
+    public let sessionTitle: String?
+    public let taskTitle: String?
+    public let sentAt: String?
+    public let reason: String?
+
+    public init(channel: String, sessionTitle: String? = nil, taskTitle: String? = nil,
+                sentAt: String? = nil, reason: String? = nil) {
+        self.channel = channel
+        self.sessionTitle = sessionTitle
+        self.taskTitle = taskTitle
+        self.sentAt = sentAt
+        self.reason = reason
     }
 }
 
@@ -1155,6 +1178,30 @@ public enum CriteriaDecisions {
     public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date()) -> String {
         let verdict = settled.decision == .approve ? "Approved" : "Refused"
         return "✓ \(verdict) by you at \(receiptClock(settled.decidedAt, now: now))"
+    }
+
+    public static let replySentToSession = "sent to the proposing session"
+    public static let replyWrittenOnTask = "the proposing session had ended — written on its task"
+    /// Web's `REPLY_NOT_SENT`, by the door's own code.
+    public static let replyNotSent = [
+        "SESSION_GONE": "not sent — the proposing session no longer exists",
+        "SESSION_ENDED_WITHOUT_TASK": "not sent — the proposing session had ended and ran no task",
+        "DELIVERY_FAILED": "not sent — the reply could not be delivered",
+    ]
+
+    /// Where the proposing session was told, after the receipt's line: the lead web draws bold, and
+    /// the rest. Web's `ReplyReceipt`. Nil for a channel this client does not know.
+    public static func replyClause(_ reply: CriteriaDecisionReply,
+                                   now: Date = Date()) -> (lead: String, rest: String)? {
+        func to(_ title: String?) -> String {
+            " (\(title ?? "")) at \(receiptClock(reply.sentAt ?? "", now: now))"
+        }
+        switch reply.channel {
+        case "SESSION": return (replySentToSession, to(reply.sessionTitle))
+        case "TASK_COMMENT": return (replyWrittenOnTask, to(reply.taskTitle))
+        case "NOT_SENT": return ("", replyNotSent[reply.reason ?? ""] ?? "not sent")
+        default: return nil
+        }
     }
 
     /// A receipt's moment: the reader's short clock when it is today, `M/D` before it otherwise —

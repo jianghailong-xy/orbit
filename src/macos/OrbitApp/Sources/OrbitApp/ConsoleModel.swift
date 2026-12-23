@@ -6282,6 +6282,15 @@ final class ConsoleModel {
             placeholder: ExceptionCards.chatPlaceholder)
     }
 
+    /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
+    /// the merge and what holds it carried in front of it.
+    func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: PromotionCards.chatContext(projectTitle: projectTitle, view: view, item: item)),
+            banner: PromotionCards.chatBanner(view),
+            placeholder: ExceptionCards.chatPlaceholder)
+    }
+
     /// Talk about a request this session filed for the owner instead of answering it: the next
     /// composer send is an ordinary turn to this session, with the request named in front of it. The
     /// card stays, and its own buttons stay the ways out.
@@ -6420,6 +6429,8 @@ final class ConsoleModel {
     /// candidate (`PromotionCards.blockedByLine`). Kept as last read, and read only while one is
     /// blocked: the three states that are not blocked have nothing to look past.
     private(set) var promotionLandings: [ProjectLandTask] = []
+    /// Why a candidate asks, for the Mac's review (`PromotionCards.askReason`). Nil until its settings are read.
+    private(set) var promotionAskReason: String?
     /// The criteria themselves, carried on the confirmation card: confirming a set the reader
     /// cannot read is the "signed unread" the whole path exists to prevent.
     private(set) var projectCriteria: [ProjectCriteriaDocument.Item] = []
@@ -6527,6 +6538,8 @@ final class ConsoleModel {
     /// publishing a question once it is answered, and keeps at most its verdict, so this is the
     /// one copy of what was asked — kept as long as this console is.
     private(set) var answeredDecisions: [String: AnsweredDecision] = [:]
+    /// Where each criteria answer pressed here was sent, by proposal: the door says it once.
+    private(set) var criteriaReplies: [String: CriteriaDecisionReply] = [:]
     /// The coordinator's questions answered HERE, by item id. A question's record reads the same
     /// whoever answered it, and the review sheet has to tell them apart: its own press leaves it a
     /// moment later, and an answer from another end does not.
@@ -6910,6 +6923,14 @@ final class ConsoleModel {
                                                 : .escalatedItem(itemID: row.itemId),
                         placement: DeliveryAnchor.exception(row, items: state.items))
             }
+            #if os(macOS)
+            // One whose handling has ended keeps its card, saying how, as the browser's does. The
+            // phone folds its settled items instead.
+            for row in ExceptionCards.settled(items) {
+                deliver(.escalatedItem(itemID: row.itemId),
+                        placement: DeliveryAnchor.exception(row, items: state.items))
+            }
+            #endif
         }
         // `do` rather than `try?`, because this door answers `null` for "asking nothing" and `try?`
         // would flatten that into the same nil a failed read gives (SE-0230). The two are opposite
@@ -6928,6 +6949,13 @@ final class ConsoleModel {
                let integration = try? await api.projectIntegration(projectID) {
                 promotionLandings = integration.landTasks
             }
+            #if os(macOS)
+            if PromotionCards.stage(current) == .askingYou,
+               let integration = try? await api.projectIntegration(projectID) {
+                promotionAskReason = PromotionCards.askReason(current, line: integration.line,
+                                                              deliveryMode: integration.deliveryMode)
+            }
+            #endif
             if let current, let stage = PromotionCards.stage(current) {
                 // A merge that has HAPPENED is neither asking nor telling anything now: it is a
                 // record, and the conversation draws it where it happened (`adoptPromotionReceipts`
@@ -7787,6 +7815,7 @@ final class ConsoleModel {
                 CriteriaDecisions.request(row: row, decision: decision))
             answeredDecisions[DeliveredDecisionCard(kind: .criteriaDecision(intentID: row.intentId)).id] =
                 .criteria(row, decision, resultingSeal: result.applied ? result.resultingSeal : nil, at: Date())
+            criteriaReplies[row.intentId] = result.reply
             close(.criteriaDecision(intentID: row.intentId))
             // The card that was answered HERE gives way to its receipt, which the re-read below
             // draws where the decision happened (`adoptReceipts`). Nothing is written locally: left
@@ -8617,6 +8646,22 @@ final class ConsoleModel {
         } catch {
             statusMessage = "\(ExceptionCards.abandonFailed) — \(APIClient.failureReason(error))."
         }
+    }
+
+    /// Cancel task: recorded as cancelled, and the exceptions it opened close with it.
+    func cancelItemTask(_ row: ProjectOpenItemRow) async {
+        guard let taskID = row.taskId, ExceptionCards.addressed(row, .cancelTask) else { return }
+        do {
+            _ = try await api.updateTask(taskID, UpdateTaskRequest(status: .cancelled))
+            await refreshRulerQuestions(force: true)
+        } catch {
+            statusMessage = "\(ExceptionCards.taskNotCancelled) — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Bring a delivered exception's card into view.
+    func revealItem(_ itemID: String) {
+        requestScroll(to: DeliveredDecisionCard(kind: .escalatedItem(itemID: itemID)).id)
     }
 
     /// Accept (§10.8): the owner's answer to work that reached main without their confirmation. It

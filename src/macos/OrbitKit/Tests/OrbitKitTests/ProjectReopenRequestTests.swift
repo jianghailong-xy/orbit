@@ -79,6 +79,20 @@ final class ProjectReopenRequestTests: XCTestCase {
         XCTAssertEqual(OwnerRequests.outcomeLine(declined, runner: ""), "Declined: “Not now”")
         let done = try decode(pending.replacingOccurrences(of: #""state":"PENDING""#, with: #""state":"DONE","resolvedAt":"2026-11-23T14:02:00Z""#))
         XCTAssertTrue(OwnerRequests.outcomeLine(done, runner: "").hasPrefix("Reopened · Nov "))
+        XCTAssertTrue(ProjectReopenCopy.reopenedLine(done).hasPrefix("↺ Reopened “Share to Orbit” · Nov "))
+    }
+
+    /// The Mac's card says what the web's says under the project and at its foot.
+    func testTheMacsCardSaysTheWebsOwnLines() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let web = try String(contentsOf: root.appendingPathComponent("src/web/src/lib/projectReopen.ts"), encoding: .utf8)
+        XCTAssertTrue(web.contains("openProject: '\(ProjectReopenCopy.openProject)'"))
+        XCTAssertTrue(web.contains("foot: '\(ProjectReopenCopy.foot)'"))
+        let card = try String(contentsOf: root.appendingPathComponent(
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectReopenViews.swift"), encoding: .utf8)
+        XCTAssertTrue(card.contains("Button(ProjectReopenCopy.openProject)"))
+        XCTAssertTrue(card.contains("Text(ProjectReopenCopy.foot)"))
     }
 
     func testTheProjectPageFindsItsPendingRequest() throws {

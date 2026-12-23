@@ -829,7 +829,20 @@ struct SessionProjectPage: View {
         // Hosted here rather than by the card or the row, so a poll redrawing either cannot dismiss
         // what the owner is reading. The review is the coordinator conversation's own sheet.
         .sheet(item: $promotionReview) { target in
+            #if os(macOS)
+            if let merge {
+                PromotionReviewSheet(source: merge, promotionID: target.id, askReason: mergeAskReason(merge),
+                                     onLetAgentPush: { openProject() },
+                                     onChat: coordinator.map { coordinator in
+                                         { app.chatAboutMerge($0, item: $1, coordinator: coordinator) }
+                                     },
+                                     onOpenCoordinator: coordinator.map { coordinator in
+                                         { openMember(coordinator) }
+                                     })
+            }
+            #else
             if let merge { PromotionReviewSheet(source: merge, promotionID: target.id) }
+            #endif
         }
         // The start card over this page, from the project page's own store, read afresh as it opens:
         // this page holds none of the criteria, the plan or the line it is set from.
@@ -1074,9 +1087,7 @@ struct SessionProjectPage: View {
                     },
                     // Why it asks — a main line, where no merge happens by itself — and the way to
                     // stop it asking: How it runs, on the project's page (owner decision 2026-11-10).
-                    askReason: PromotionCards.askReason(
-                        merge.current, line: app.projectSessionsIntegration?.line,
-                        deliveryMode: app.projectSessionsIntegration?.deliveryMode),
+                    askReason: mergeAskReason(merge),
                     onLetAgentPush: { openProject() },
                     blockedBy: merge.current.flatMap { view in
                         app.projectSessionsIntegration.flatMap {
@@ -1102,6 +1113,11 @@ struct SessionProjectPage: View {
                     })
             }
         }
+    }
+
+    private func mergeAskReason(_ merge: ProjectMergeModel) -> String? {
+        PromotionCards.askReason(merge.current, line: app.projectSessionsIntegration?.line,
+                                 deliveryMode: app.projectSessionsIntegration?.deliveryMode)
     }
 
     /// This page's live landing — never another project's, held for the moment after an address change.

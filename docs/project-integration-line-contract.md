@@ -2640,7 +2640,7 @@ The full record: landing <landingSessionId>.
 | 这条会话的工作结算（P-M1 的 finish 路径：`/finalize` → `settleDeliveredIdentityAfterFinish` → `settleDeliveredIdentity(WORK_FINISHED)`），重新冻结出的 `delivered_sha` ≠ 失败作业的 `source_sha`，任务仍 DONE | **再落一代**（这就是 J-T1c，本条是它的实现） | 身份由结算按 §10.5 O-L4 重新冻结（W5 已清掉旧的；**不给 O-L4 开例外**）；经 `queueLandingRetry` 入队下一代（§12.4 的 `retry_*` 写法）；待办用 `markOpenItemsHandling` 点名这一条记 H1（`handling_job_id`、`handling_session_id` = 任务会话；`markEarlierLandingItemsHandling` 只管重开，不用）。`MAIN` 线：`delivered_sha` 变了不触发 M-T6，所以走 `CHECK_PROMOTION` 的重检路径（`retry_kind_chk` 已允许），旧候选按 M-T6 被取代，新候选 `source_sha` = 新的 `delivered_sha`；M-T6 关掉旧候选名下 OPEN 的失败待办时，**交给任务会话的那一条（H1 记了 `handling_session_id` = 任务会话的）除外**：它保持 OPEN、处理中，直到新的 `CHECK_PROMOTION` / 落地结果按 W-T3 / W-T4 结案；旧候选名下其余 OPEN 的失败待办照 M-T6 现在的写法关掉 |
 | 同上，重新冻结出的身份与失败作业的 `source_sha` 相同（没有新提交） | **交回** `NO_NEW_COMMIT` | 写 `work_session_returned_at` 与原因；待办从此刻起按 §4.4 X-D4 投给协调会话，`waiting_since` 与 `escalate_at` 从此刻算；payload 增 `workSession: { sessionId, rounds, lastMessage }`（`lastMessage` 是会话这一轮最后说的话，同修订 32 `TASK_RUN_STOPPED` 的取法） |
 | 这一轮失败或被打断；会话在送达前后被结束、删除；W6 的 resume 或钩子抛错；原 runner 不可用或 checkout 重建失败（R3） | **交回** `TURN_FAILED` / `SESSION_ENDED` | 同上；立即交回，先按 P-M1 的 finish 路径把清掉的交付身份重新冻结回来（不给 O-L4 开例外） |
-| 任务被重开、取消、移走（J-T8 的叫停事实） | **交回** `TASK_MOVED_ON`，随即按 §4.2 的既有事实关闭 | 同上；不投递 |
+| 任务被重开、取消、移走（J-T8 的叫停事实） | **交回** `TASK_MOVED_ON`，随即按 §4.2 的既有事实关闭。重开的，返工期间（`openItemBeingRedone`：任务的工作会话还开着、新一代落地在途，或还在等它开跑）待办仍 OPEN，但不在协调会话、owner 或孤儿巡查面前，`open_item_hand_over` 拒绝（`OPEN_ITEM_BEING_REDONE`），列在「Being fixed by its session」下 | 返工期间不投递；返工失败或中途停下，按 X-D4 投递给协调会话 |
 
 再落的那一代成功：J-T5 与 H2 照旧把待办写成 `RESOLVED / HANDLED`，`resolved_by_session_id` = 任务会话。协调会话从头到尾没有被叫醒，待办出现在它的 `settled` 读里（H5）。
 
