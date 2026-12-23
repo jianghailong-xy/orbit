@@ -104,6 +104,22 @@ export class MacReadiness {
     return macs.length > 0 && macs.every((mac) => mac.locked);
   }
 
+  /** Every configured Mac reports its console locked now, or readiness already knew. */
+  async everyConsoleLocked(): Promise<boolean> {
+    if (this.allLocked()) return true;
+    const { config } = this.hosts;
+    if (!config?.enabled || config.hosts.length === 0) return false;
+    for (const host of config.hosts) {
+      try {
+        const info = await this.hosts.channel(host.name).info();
+        if (info.consoleLocked !== true) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** No Mac is proven, and one waits for a slot to prove itself in: a create is queued at the call. */
   async waitingForRoom(): Promise<boolean> {
     return (await this.proven()).length === 0 && [...this.macs.values()].some((mac) => mac.unusable === null && mac.untested && mac.waiting);
