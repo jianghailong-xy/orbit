@@ -893,14 +893,24 @@ export class SandboxControl {
     return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
 
-  /** An HTTPS preview of one of its ports (sandbox-preview.ts). At either door, `public` only asks the owner. */
-  async expose(caller: SandboxCaller, sandboxId: string, dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
+  /** An HTTPS preview of one of its ports (sandbox-preview.ts). At the runner door, `public` only asks the owner; at the owner's LOGIN door, `public` grants directly. */
+  async expose(caller: SandboxCaller, sandboxId: string, dto: SandboxExposeDto, ownerDirectPublic = false): Promise<{ preview: SandboxPreviewView }> {
     const { previews } = this.lifecycle();
     const session = await this.callingSession(caller);
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     this.refuseInMode(session, 'expose');
     await this.refuseIneligible(caller.accountId);
-    return { preview: await previews.expose({ accountId: caller.accountId, sandboxId, sessionId: session?.id ?? null, port: dto.port, visibility: dto.visibility }) };
+    return {
+      preview: await previews.expose({
+        accountId: caller.accountId,
+        sandboxId,
+        sessionId: session?.id ?? null,
+        port: dto.port,
+        visibility: dto.visibility,
+        ownerDirectPublic,
+        publicMinutes: dto.publicMinutes,
+      }),
+    };
   }
 
   /** Takes a port's preview away, whichever switch is off: closing one is always allowed. */

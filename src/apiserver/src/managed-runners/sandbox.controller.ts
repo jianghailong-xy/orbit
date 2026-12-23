@@ -5,6 +5,7 @@ import {
   Controller,
   Delete,
   ExecutionContext,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -13,9 +14,11 @@ import {
   Param,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import type { ManagedSandboxKind, Runner } from '@prisma/client';
+import type { Request } from 'express';
 import { ModuleRef } from '@nestjs/core';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -25,6 +28,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
+import { actingSession } from '../wiki/wiki.controller';
 import {
   SandboxControl,
   SandboxCreateDto,
@@ -263,8 +267,15 @@ export class OwnerSandboxController {
 
   @Post(':id/expose')
   @HttpCode(200)
-  expose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
-    return this.control.expose(this.sandboxCaller(user), id, dto);
+  expose(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
+    const ownerDirectPublic = dto.visibility === 'public';
+    if (ownerDirectPublic && (user.credential?.kind !== 'LOGIN' || actingSession(req.headers) !== null)) {
+      throw new ForbiddenException({
+        code: 'PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED',
+        message: 'Only the account owner, signed in without an acting session, can make this preview public.',
+      });
+    }
+    return this.control.expose(this.sandboxCaller(user), id, dto, ownerDirectPublic);
   }
 
   @Post(':id/unexpose')
