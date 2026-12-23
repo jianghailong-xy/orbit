@@ -25,7 +25,7 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 | F2 | Over the quota, **inbound messages arrive without their text**, with error code 20001. Upgrading or buying an add-on ends it | `development/develop-stream-mode-push-server`, `development/robot-message-type` | The bot is down in both directions, and can recover mid-month |
 | F3 | On the standard edition, 20 calls a second per app per API. Per egress IP, 10,000 calls in 20 s, then **every API is refused for 5 minutes**, answered as HTML or `{"status":1111,…}`. There is also a limit per API across all of DingTalk (90002) | same as F1, `development/call-frequency-limit` | One account can cut off every account on a deployment |
 | F4 | **One Stream service per Client ID at a time** | `development/intelligent-assistant-with-interactive-card-use-tutorial`, troubleshooting | Feishu's "every replica connects" does not carry over |
-| F5 | An unacknowledged message is pushed again after 60 s, with a **new** `headers.messageId` and the same `data.msgId`. Seen **once**, with no third push in 3.5 minutes. A card click behaves the same and keeps its `eventId` | S0 (§7.1) | Deduplicate on `data.msgId`, and clicks on `eventId`. One repeat is not a delivery guarantee |
+| F5 | An unacknowledged message is pushed again after 60 s, with a **new** `headers.messageId` and the same `data.msgId`. Seen **once**, with no third push in 3.5 minutes. A card click behaves the same and keeps its `eventId` | S0 (§7.1) | Deduplicate on `data.msgId`, and clicks on `eventId`. One repeat is not a delivery guarantee, and nothing is repeated that was sent while no connection was open |
 | F6 | No topic API was found. A quoted reply carries `originalProcessQueryKey`, which the docs do not describe. It equals the id the send returned; for a `sessionWebhook` reply there is none to compare. The connector reports ids that are missing or conflict | S0 (§7.1); connector `src/messages/quoted-reference.ts` | §5 routes on this id, with a safe refusal |
 | F7 | Cards can be sent as JSON with no template: `POST /v1.0/card/ai/instances/createAndDeliver`, `PUT /v1.0/card/ai/instances/update`. Needs `AICard.Instance.Write` and client 8.5.10+ | `development/json-build-card`, `development/api-createanddeliveraicard` | No per-owner template work |
 | F8 | What a bot's JSON card sends back on a click is **not documented**. In practice it has the outer fields `userId` and `corpId`, as template cards do | S0 (§7.1); `development/event-callback-card` | Approvals can live on a card (§4) |
@@ -57,8 +57,10 @@ Feishu's card spec, and each transport finds its own target. Housekeeping alerts
 
 - A small client on `ws` (already a dependency) rather than the SDK, because of F12 and because the settings page needs DingTalk's
   real failure reason. The protocol is one POST for an endpoint and ticket, then JSON frames.
-- **The `ControlPlaneLeader` holds every app's connection** (F4). Takeover is within 5 seconds in an ordinary deploy; the 60 s
-  redelivery should cover messages in the gap, and a click lost in it is pressed again. Reconnects after a takeover are spread out.
+- **The `ControlPlaneLeader` holds every app's connection** (F4). Takeover is within 5 seconds in an ordinary deploy. **What
+  arrives while no connection is open is lost** (§7.1, answer 6): the 60 s redelivery is only for what a connection received and
+  did not acknowledge. Neither DingTalk nor Orbit shows the sender an error, so the gap has to be
+  short. A lost click can be pressed again; a lost message has to be sent again. Reconnects after a takeover are spread out.
 - Sharing the connections between replicas waits until one process cannot hold them all.
 
 ### 3.3 Data
@@ -84,8 +86,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
 - **S0 tied JSON card clicks to a person, so approvals live on the card.** Should DingTalk stop naming the clicker, approvals
-  become a link to Orbit (D4). Template cards are not the fallback: each owner would have to import, publish and re-publish one, and the public shared templates belong to third parties, who could change
-  what an approval says.
+  become a link to Orbit (D4). Template cards are not the fallback: each owner would have to import, publish and re-publish one,
+  and the public shared templates belong to third parties, who could change what an approval says.
 
 ## 5. Which session a message belongs to
 
@@ -208,7 +210,20 @@ Paid calls showed 0 although 4 plain sends and 7 cards had been delivered that d
 may be free. **A later reading is pending.** The page does not name the edition; its limits of 10,000 calls and 20 concurrent
 requests are the standard edition's.
 
-**6. While no connection is open: pending.**
+**6. A message and a click made while no connection is open are lost.** The connection was closed from 09:29:57 to 09:31:53. In that
+time the owner sent two messages and clicked two buttons on a card, one of each soon after the close and one of each after a prompt at
+09:31:07, and then confirmed all four to the bot. None had arrived by 09:52, although the 60 s repeat of the later pair would have
+fallen after the reconnect. The app showed the owner no error. The log around the gap, condensed:
+
+```text
+09:29:56.791 socket closed
+09:31:06.998 prompt for the second message and click sent through sessionWebhook: {"errcode": 0, "errmsg": "ok"}
+09:31:53.506 socket open
+09:46:56.257 next frame received: text "s0 did gap 1 and deny and gap 2 and allow"
+09:47:34.036 next frame received: text "s0 no error"
+```
+
+Not tested: a message that was pushed to a connection which then dropped before acknowledging it.
 
 **Redelivery (F5).** Each was left unacknowledged for 3.5 minutes on an open connection, and came exactly twice:
 
