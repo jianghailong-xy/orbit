@@ -330,7 +330,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
-  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'refreshConsoleLocks'>;
+  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'refreshConsoleLocks' | 'hasUnlockedMacBesides'>;
   afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -1013,15 +1013,12 @@ export class SandboxLifecycle {
         refusal = await this.macs.create(macHost, row.id, row.macosProfile ?? MACOS_DEFAULT_PROFILE);
       }
       if (refusal instanceof MacChannelError && refusal.code === 'CONSOLE_LOCKED') {
-        if (await this.readiness?.macos?.refreshConsoleLocks()) {
-          await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
-          return true;
-        }
+        await this.readiness?.macos?.refreshConsoleLocks();
         const refusedOn = row.macHost;
-        if (refusedOn !== null && (await this.freeMac({ ...row, macHost: null }, refusedOn)) !== null) {
+        if (refusedOn !== null && this.readiness?.macos?.hasUnlockedMacBesides(refusedOn)) {
           if (!(await inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, { macHost: null }, { macHost: refusedOn })))) return true;
           row = { ...row, macHost: null };
-          if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${refusedOn} refused a create while locked; it is queued for another Mac`);
+          if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${refusedOn} refused a locked create; it is queued for another Mac`);
           return false;
         }
         await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
