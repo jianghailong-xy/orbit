@@ -3101,19 +3101,27 @@ final class ConsoleModel {
             && !pendingAttachments.isEmpty && wikiChat?.create == nil
     }
 
+    /// Whether the session's turn is running now. The stream says so only to a console that was open when
+    /// the turn started (no stored event does), so one opened mid-turn goes by the server's record, until
+    /// the stream ends the turn: a record read before that must not keep it running.
+    var turnRunning: Bool {
+        if state.status == .running { return true }
+        return serverStatus == .running && !state.status.isTerminal && !detached && TurnHead.newestIsOpen(state)
+    }
+
     /// Whether to show a "working" row at the transcript tail: the agent owes a response it hasn't
     /// begun to stream. This fills the send→first-token gap where the message page would otherwise
     /// look inert — the native port of web's "Waiting for the agent…" note (AgentView.tsx),
     /// generalized to follow-ups on an existing session. Shown while a turn is in flight — `sending`
     /// covers the POST round-trip, `awaitingReply` bridges to the live `RUNNING` status, and
-    /// `state.status == .running` covers the rest — and suppressed the moment the tail already
+    /// `turnRunning` covers the rest — and suppressed the moment the tail already
     /// animates on its own (a streaming assistant/thinking block or a running tool) or an approval
     /// card is pending, since each of those already signals the state.
     var showWorkingIndicator: Bool {
         guard !isDraft else { return false }
         // Held for the Claude region, nothing is working on its message (web parity).
         guard !regionHeld else { return false }
-        guard sending || awaitingReply || state.status == .running else { return false }
+        guard sending || awaitingReply || turnRunning else { return false }
         guard state.pendingApprovals.isEmpty else { return false }
         // Nothing works under a message the server has not taken yet.
         guard !state.tailIsSending else { return false }
