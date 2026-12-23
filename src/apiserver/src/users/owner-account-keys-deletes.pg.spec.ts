@@ -132,6 +132,10 @@ test('deleting a user and purging an account do what they did with the owner_id 
     const purged = await purge(now);
     assert.deepEqual(purged, await purge(before));
     assert.ok(purged.result, 'it was purged');
-    assert.deepEqual(naming(purged.left), []);
+    // But for its team's own record that it left, which keeps the bare id (account-purge-team.pg.spec.ts, HISTORY).
+    const { activity, ...rest } = purged.left;
+    assert.deepEqual(naming(rest), []);
+    const kept = activity.filter((row) => row.includes(full.userId));
+    assert.ok(kept.length === 1 && kept[0].includes('team.left'), kept.join('\n'));
   });
 });
