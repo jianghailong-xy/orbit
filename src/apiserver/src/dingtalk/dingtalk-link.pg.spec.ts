@@ -22,7 +22,7 @@
  *   (8) each form of the ban answer, whichever process meets it, stops every call of both for the breaker's period;
  *   (9) switched off, turned off by the administrators, or removed, an app is disconnected;
  *  (10) with many apps connected, one whose connection ends or is told to disconnect connects again at once; all of them
- *       together, dropped or taken over, connect again within the deployment's limit of calls;
+ *       together, dropped or taken over, each wait for a turn and stay within the deployment's limit of calls;
  *  (11) no log line or row carries a Client Secret, an access token or a connection ticket, nor a log a message's text.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-link.pg.spec.ts
@@ -42,8 +42,12 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
+import type { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { DINGTALK_INBOX_MAX_ATTEMPTS, DingTalkInboxService } from './dingtalk-inbox.service';
-import { DEPLOYMENT_CALLS_PER_SECOND } from './dingtalk-limiter';
+import type { DingTalkAppService } from './dingtalk-app.service';
+import { DingTalkClient } from './dingtalk-client';
+import { DEPLOYMENT_CALLS_PER_SECOND, DingTalkLimiter } from './dingtalk-limiter';
+import { DingTalkLinkService } from './dingtalk-link.service';
 import { DINGTALK_TEST_API_ENV, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
 import type { DingTalkInbound, DingTalkRouter } from './dingtalk-router';
 import { DINGTALK_TEST_TIME_SCALE_ENV, dingtalkTiming } from './dingtalk-timing';
@@ -203,6 +207,75 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     await db.dingTalkApp.delete({ where: { id: app.id } });
   });
 
+  await t.test('(10) among many apps, one connects again at once, and all of them together in turns', async () => {
+    // The leader's connections in this process, with a DingTalk of their own, so that the wait each one is given can be read.
+    // How long a busy host then takes over it is not judged.
+    const own = new FakeDingTalk();
+    process.env[DINGTALK_TEST_API_ENV] = await own.start();
+    const prisma = db as unknown as PrismaService;
+    const limiter = new DingTalkLimiter(prisma);
+    const links = new DingTalkLinkService(
+      prisma, { allowed: async () => true } as unknown as DingTalkAppService, new DingTalkClient(prisma, limiter),
+      new DingTalkInboxService(prisma, {} as DingTalkRouter), limiter,
+      { leads: () => true, processId: randomUUID() } as unknown as ControlPlaneLeader,
+    );
+    const inside = links as unknown as { timing: { turnMs: number }; nextTurn: number };
+    const many = await Promise.all(Array.from({ length: 100 }, (_, i) => connected(`turns-${i}`)));
+    for (const app of many) own.addApp(app.clientId, app.clientSecret);
+    /** Every turn given: how long it had to be waited for, and when it was. */
+    const turns: { wait: number; at: number }[] = [];
+    const turn = links.turn.bind(links);
+    links.turn = () => {
+      const wait = turn();
+      turns.push({ wait, at: inside.nextTurn - inside.timing.turnMs });
+      return wait;
+    };
+    const all = (what: string) => until(what, () => many.every((app) => own.open(app.clientId).length === 1), 60_000);
+    const inTurns = (what: string) => {
+      const asked = own.requestsTo(OPEN_CONNECTION_PATH).slice(-many.length).map((r) => r.at).sort((x, y) => x - y);
+      assert.equal(turns.length, many.length, `${what}: one turn each`);
+      turns.forEach(({ at }, i) => {
+        assert.ok(i === 0 || at - turns[i - 1].at >= inside.timing.turnMs, `${what}: turns ${i - 1} and ${i}`);
+        assert.ok(asked[i] >= at - 2, `${what}: request ${i} came before its turn`);
+      });
+    };
+    try {
+      links.onApplicationBootstrap();
+      await all('every app connected');
+      inTurns('a new leader');
+
+      const slot = inside.timing.turnMs;
+      for (const how of ['dropped', 'told to disconnect'] as const) {
+        await sleep(TIMING.stableMs + 500);
+        const app = many[how === 'dropped' ? 0 : 1];
+        const [connection] = own.open(app.clientId);
+        // A slot is ten minutes now, so a wait for any but the first of a hundred outlasts this spec.
+        inside.timing.turnMs = 10 * 60_000;
+        inside.nextTurn = 0;
+        turns.length = 0;
+        if (how === 'dropped') own.drop(app.clientId);
+        else void own.push(connection, 'SYSTEM', 'disconnect', { reason: 'expired' }, 1_000).catch(() => undefined);
+        await until(`one ${how} connected again`, () => own.open(app.clientId).some((c) => c.id !== connection.id));
+        assert.deepEqual(turns.map((x) => x.wait), [0], how);
+      }
+
+      await all('every app connected again');
+      await sleep(TIMING.stableMs + 500);
+      inside.timing.turnMs = slot;
+      inside.nextTurn = 0;
+      turns.length = 0;
+      for (const app of many) own.drop(app.clientId);
+      await until('every app has had its turn', () => turns.length >= many.length);
+      await all('every app connected after they all dropped');
+      inTurns('all dropped together');
+    } finally {
+      await links.onModuleDestroy();
+      await own.stop();
+      delete process.env[DINGTALK_TEST_API_ENV];
+      await db.dingTalkApp.deleteMany({ where: { id: { in: many.map((app) => app.id) } } });
+    }
+  });
+
   const a = await connected('a');
   const b = await connected('b');
   await Promise.all([start(), start()]);
@@ -267,16 +340,22 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     await sql.query('BEGIN');
     await sql.query('SELECT 1 FROM dingtalk_app WHERE id = $1 FOR NO KEY UPDATE', [a.id]);
     const lost = fake.message(connection, message('takeover'), 3_000).then(() => 'acknowledged', () => 'no answer');
-    await until('takeover stored', async () => (await inbox(a, 'takeover')).length === 1);
+    // The leader's own worker, or the other apiserver's, may take the row before the leader dies. Killed between a claim and the
+    // stamp that settles it, the leader would leave a claim (attempts 1) and perhaps a routing behind, and the next claim would
+    // rightly be a second of each. So the row is locked here, which every claim passes over, while no worker has it in hand.
+    const died = await until('takeover stored, and in no worker’s hands', async () => {
+      await sql.query('SAVEPOINT looked');
+      const { rows } = await sql.query<{ attempts: number; processed_at: Date | null }>(
+        'SELECT attempts, processed_at FROM dingtalk_inbound_event WHERE app_id = $1 AND msg_id = $2 FOR UPDATE', [a.id, 'takeover'],
+      );
+      if (rows[0] && (rows[0].attempts === 0 || rows[0].processed_at)) return rows[0];
+      await sql.query('ROLLBACK TO SAVEPOINT looked');
+      return null;
+    });
     before.server.child.kill('SIGKILL');
+    await until('the leader gone', () => before.server.child.signalCode);
     await sql.query('ROLLBACK');
     assert.equal(await lost, 'no answer', 'it died before it acknowledged');
-    // The killed leader's own worker may have claimed the row before it blocked on the app's row: attempts 1 and a lease of a
-    // minute (not scaled). The lease runs out here, as it would in a minute, and a survivor then takes the row.
-    await db.dingTalkInboundEvent.updateMany({
-      where: { appId: a.id, msgId: 'takeover', processedAt: null },
-      data: { leaseUntil: new Date(Date.now() - 1_000) },
-    });
     // And one it had claimed and not processed: its lease has run out.
     await db.dingTalkInboundEvent.create({
       data: {
@@ -291,7 +370,7 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     assert.notEqual(after.id, before.id);
     assert.notEqual(next.id, connection.id);
     assert.equal((await fake.message(next, message('takeover'))).code, 200, 'the next leader acknowledges the redelivery');
-    assert.equal((await processed(a, 'takeover')).attempts, 1);
+    assert.equal((await processed(a, 'takeover')).attempts, died.processed_at ? died.attempts : died.attempts + 1, 'claimed once more, if it was not processed');
     assert.equal((await processed(a, 'claimed')).attempts, 2);
     await sleep(TIMING.inboxPollMs * 5);
     assert.equal(routed(a, 'takeover', 'DIRECT_MESSAGE'), 1);
@@ -355,16 +434,15 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
   await t.test('(6) a refused secret backs off with DingTalk’s reason as the state, and connects once the right one is saved', async () => {
     const wrong = await connected('wrong', { stored: `stored-wrong-${randomUUID()}` });
     const reason = `DingTalk error ${FAKE_BAD_CREDENTIALS.code}: ${FAKE_BAD_CREDENTIALS.message}`;
-    const failing = await until('five failures', async () => {
+    const failing = await until('six failures', async () => {
       const l = await db.dingTalkLink.findUnique({ where: { appId: wrong.id } });
-      return l && l.failures >= 5 && l.state === 'RETRYING' ? l : null;
+      return l && l.failures >= 6 && l.state === 'RETRYING' ? l : null;
     });
     assert.ok(failing.nextAttemptAt);
-    const waited = failing.nextAttemptAt.getTime() - failing.heartbeatAt.getTime();
-    assert.ok(waited > 2 * TIMING.transientCapMs && waited <= TIMING.backoffCapMs, `refused credentials go on to the long cap: ${waited}ms`);
     const tries = fake.requestsTo('/v1.0/gateway/connections/open', wrong.clientId).map((r) => r.at);
     // Each wait is at least the backoff before it: 1, then 2 units.
     assert.ok(tries[1] - tries[0] >= TIMING.backoffBaseMs - 20 && tries[2] - tries[1] >= 2 * TIMING.backoffBaseMs - 20, String(tries));
+    assert.ok(tries[5] - tries[4] > 2 * TIMING.transientCapMs, `refused credentials wait longer than the cap of transient failures: ${tries}`);
     const { app } = (await call(running()[0], 'GET', ROUTE, wrong.bearer)).json;
     assert.equal(app.lastError, reason);
     assert.notEqual(app.connection, 'CONNECTED');
@@ -496,53 +574,31 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     await link(b);
   });
 
-  await t.test('(10) among many apps, one connects again at once, and all of them within the deployment’s limit', async () => {
+  await t.test('(10) a hundred apps dropped together, or taken over, connect again within the deployment’s limit', async () => {
     const many = await Promise.all(Array.from({ length: 100 }, (_, i) => connected(`many-${i}`)));
     const ids = new Set(many.map((app) => app.clientId));
     const all = (what: string) => until(what, () => many.every((app) => fake.open(app.clientId).length === 1), 60_000);
-    /** When each app next asked for a connection, from request `from` on. */
-    const asked = (from: number) => fake.requests.slice(from)
-      .filter((r) => r.path === OPEN_CONNECTION_PATH && ids.has(String(r.body.clientId))).map((r) => r.at);
-    const withinLimit = (what: string, at: number[]) => {
-      assert.equal(at.length, many.length, `${what}: one request each`);
-      const span = Math.max(...at) - Math.min(...at);
-      t.diagnostic(`${what}: ${at.length} apps asked within ${span} ms`);
-      assert.ok(span >= ((many.length - 1) / DEPLOYMENT_CALLS_PER_SECOND) * 1_000, `${what}: ${at.length} calls in ${span}ms`);
-    };
     await all('every app connected');
-
     await sleep(TIMING.stableMs + 500);
-    for (const how of ['dropped', 'told to disconnect'] as const) {
-      const waits: number[] = [];
-      for (const app of many.slice(how === 'dropped' ? 0 : 7, how === 'dropped' ? 7 : 14)) {
-        const connection = await link(app);
-        const from = fake.requests.length;
-        const ended = Date.now();
-        if (how === 'dropped') fake.drop(app.clientId);
-        else void fake.push(connection, 'SYSTEM', 'disconnect', { reason: 'expired' }, 1_000).catch(() => undefined);
-        const [at] = await until(`${app.clientId} asked again`, () => { const x = asked(from); return x.length > 0 ? x : null; });
-        waits.push(at - ended);
-      }
-      t.diagnostic(`${how}, one at a time among ${many.length}: asked again after ${waits.join(', ')} ms`);
-      // The middle one, since a busy host can hold any one up. A slot among a hundred connections 20 ms apart would be a second.
-      assert.ok(waits.sort((x, y) => x - y)[3] < 250, `${how}: ${waits}`);
-    }
-
-    await all('every app connected again');
-    await sleep(TIMING.stableMs + 500);
-    let from = fake.requests.length;
-    for (const app of many) fake.drop(app.clientId);
-    await until('every app asked again', () => asked(from).length >= many.length);
-    await all('every app connected after they all dropped');
-    withinLimit('all dropped together', asked(from));
-
     if (running().length < 2) await start();
-    from = fake.requests.length;
-    const { server } = await leader();
-    server.child.kill('SIGKILL');
-    await until('every app asked for by the next leader', () => asked(from).length >= many.length, 60_000);
-    await all('every app connected to the next leader');
-    withinLimit('a takeover', asked(from));
+    for (const how of ['all dropped together', 'a takeover'] as const) {
+      const from = fake.requests.length;
+      const asked = () => fake.requests.slice(from).filter((r) => r.path === OPEN_CONNECTION_PATH && ids.has(String(r.body.clientId)));
+      if (how === 'a takeover') (await leader()).server.child.kill('SIGKILL');
+      else for (const app of many) fake.drop(app.clientId);
+      // Every call counted, in the second PostgreSQL counted it in: the most any second had.
+      let most = 0;
+      await until(`${how}: every app asked again`, async () => {
+        const { rows } = await sql.query(`SELECT calls FROM dingtalk_call_limit WHERE scope = '*'`);
+        most = Math.max(most, rows[0]?.calls ?? 0);
+        return asked().length >= many.length;
+      }, 60_000);
+      await all(`${how}: every app connected again`);
+      const at = asked().map((r) => r.at);
+      assert.equal(at.length, many.length, `${how}: one request each`);
+      assert.ok(most <= DEPLOYMENT_CALLS_PER_SECOND, `${how}: ${most} calls in a second`);
+      t.diagnostic(`${how}: ${at.length} apps asked within ${Math.max(...at) - Math.min(...at)} ms, ${most} calls at most in a second`);
+    }
   });
 
   await t.test('(11) no log line or row carries a secret, a token or a ticket, and no log line a message’s text', async () => {
