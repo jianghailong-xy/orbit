@@ -57,10 +57,12 @@ Feishu's card spec, and each transport finds its own target. Housekeeping alerts
 
 - A small client on `ws` (already a dependency) rather than the SDK, because of F12 and because the settings page needs DingTalk's
   real failure reason. The protocol is one POST for an endpoint and ticket, then JSON frames.
-- **The `ControlPlaneLeader` holds every app's connection** (F4). Takeover is within 5 seconds in an ordinary deploy. **What
-  arrives while no connection is open is lost** (§7.1, answer 6): the 60 s redelivery is only for what a connection received and
-  did not acknowledge. Neither DingTalk nor Orbit shows the sender an error, so the gap has to be
-  short. A lost click can be pressed again; a lost message has to be sent again. Reconnects after a takeover are spread out.
+- **The `ControlPlaneLeader` holds every app's connection** (F4). A takeover takes time: a waiting replica asks for the lock every
+  5 s, the DingTalk module looks at it every 1 s, then connections open 0.1 s apart, up to 30 s in all. A host that vanishes is
+  noticed only after about 25 s. These are S1's figures; the task that shortens the gaps before S3 reports the final ones.
+- **What arrives while no connection is open is lost** (§7.1, answer 6). The 60 s redelivery only repeats what a connection received
+  and did not acknowledge. **The remedy is short gaps;** users get no notice of one in the first release. DingTalk shows the sender
+  no error either. A lost click can be pressed again; a lost message has to be sent again.
 - Sharing the connections between replicas waits until one process cannot hold them all.
 
 ### 3.3 Data
