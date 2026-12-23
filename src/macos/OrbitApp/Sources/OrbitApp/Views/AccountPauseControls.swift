@@ -112,47 +112,57 @@ struct AccountPauseSheet: View {
         self.save = save
     }
 
-    @State private var hours = 2
-    @State private var custom = false
+    /// The preset picked, in hours; nil is Custom, which reads `customHours`.
+    @State private var hours: Int? = 2
     @State private var customHours = "2"
+    @FocusState private var editingHours: Bool
     @State private var saving = false
     @State private var failure: String?
 
-    private var minutes: Int? { custom ? AccountPause.minutes(hours: customHours) : hours * 60 }
+    private var minutes: Int? { hours.map { $0 * 60 } ?? AccountPause.minutes(hours: customHours) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text(name).font(.headline)
-                    Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
-                }
-                Section("Pause for") {
-                    Picker("Duration", selection: $hours) {
-                        ForEach([1, 2, 4, 8], id: \.self) { Text("\($0)h").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: hours) { _, _ in custom = false }
-                    Toggle("Custom duration", isOn: $custom)
-                    if custom {
-                        TextField("Hours", text: $customHours)
-                            #if os(iOS)
-                            .keyboardType(.decimalPad)
-                            #endif
-                        Text("1 minute to 168 hours").font(.orbitMeta).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(name).font(.headline)
+                        Text(scope).font(.orbitListSubtitle).foregroundStyle(.secondary)
                     }
                 }
                 Section {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        if let minutes {
-                            let resumes = context.date.addingTimeInterval(Double(minutes) * 60)
-                            Label("Automatically resumes at \(resumes.formatted(date: .abbreviated, time: .shortened))",
-                                  systemImage: "clock")
-                                .font(.orbitListSubtitle)
+                    Picker("Duration", selection: $hours) {
+                        ForEach([1, 2, 4, 8], id: \.self) { Text("\($0)h").tag(Int?.some($0)) }
+                        Text("Custom").tag(Int?.none)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .onChange(of: hours) { _, picked in editingHours = picked == nil }
+                    if hours == nil {
+                        LabeledContent("Hours") {
+                            TextField("Hours", text: $customHours)
+                                .labelsHidden()
+                                .multilineTextAlignment(.trailing)
+                                .focused($editingHours)
+                                #if os(iOS)
+                                .keyboardType(.decimalPad)
+                                #endif
                         }
                     }
-                    Text("Skip this account for new turns. Any running turn will finish normally.")
-                        .font(.orbitListSubtitle).foregroundStyle(.secondary)
+                } header: {
+                    Text("Pause for")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let minutes {
+                            TimelineView(.periodic(from: .now, by: 30)) { context in
+                                let resumes = context.date.addingTimeInterval(Double(minutes) * 60)
+                                Text("Automatically resumes at \(resumes.formatted(date: .abbreviated, time: .shortened)).")
+                            }
+                        } else {
+                            Text("Enter 1 minute to 168 hours, in whole minutes.").foregroundStyle(Color.red)
+                        }
+                        Text("Skip this account for new turns. Any running turn will finish normally.")
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -180,6 +190,10 @@ struct AccountPauseSheet: View {
         .frame(minWidth: 440, minHeight: 440)
         #endif
         .presentationDetents([.medium, .large])
+        #if os(iOS)
+        // Opaque: the iOS 26 glass sheet otherwise shows the account rows through the form.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        #endif
     }
 
     private var failed: Binding<Bool> {
