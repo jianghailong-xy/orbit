@@ -81,23 +81,25 @@ describe('public/theme-boot.js', () => {
   });
 
   it.each([
-    ['orbitd.io', '/', null, 'public'],
-    ['orbitd.io', '/', 'token', 'app'],
-    ['self-hosted.example', '/', null, null],
-    ['orbitd.io', '/workspaces/abc', null, null],
-    ['orbitd.io', '/sessions/abc', 'token', null],
-    ['self-hosted.example', '/login', null, 'public'],
-    ['self-hosted.example', '/enroll', null, 'public'],
-    ['self-hosted.example', '/setup', null, 'public'],
-    ['orbitd.io', '/privacy', 'token', 'public'],
-    ['orbitd.io', '/download', null, 'public'],
-    ['orbitd.io', '/help', null, 'public'],
-    ['orbitd.io', '/help/start/welcome', 'token', 'public'],
-    ['orbitd.io', '/s/tok123', null, 'public'],
-    ['orbitd.io', '/settings', null, null],
-  ])('on %s%s with token %s, sets data-boot=%s', (host, path, token, expected) => {
-    vi.stubGlobal('location', { hostname: host, pathname: path });
+    ['on', '/', null, 'public'],
+    ['on', '/', 'token', 'app'],
+    [null, '/', null, null],
+    ['on', '/workspaces/abc', null, null],
+    ['on', '/sessions/abc', 'token', null],
+    [null, '/login', null, 'public'],
+    [null, '/enroll', null, 'public'],
+    [null, '/setup', null, 'public'],
+    ['on', '/privacy', 'token', 'public'],
+    ['on', '/download', null, 'public'],
+    ['on', '/help', null, 'public'],
+    ['on', '/help/start/welcome', 'token', 'public'],
+    ['on', '/s/tok123', null, 'public'],
+    ['on', '/settings', null, null],
+  ])('with data-homepage=%s, %s with token %s sets data-boot=%s', (homepage, path, token, expected) => {
+    vi.stubGlobal('location', { pathname: path });
     document.documentElement.removeAttribute('data-boot');
+    document.documentElement.removeAttribute('data-homepage');
+    if (homepage) document.documentElement.setAttribute('data-homepage', homepage);
     if (token) localStorage.setItem('orbit_token', token);
     prefersDark(false);
     run();
