@@ -29,7 +29,7 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
   const { db, prisma, sql, o, m, ownerId, user, member, workspaceId, by, session, task, project } = await privateWorkTeam(t, URL);
   const [admin, owner, viewer, outsider] = [await member('ADMIN'), await member('OWNER'), await member('VIEWER'), await user()];
   const badges: string[] = [];
-  const accounts = new AccountsService(prisma, { scheduleBadgeSync: (id: string) => badges.push(id) } as never, { changed: () => undefined } as never);
+  const accounts = new AccountsService(prisma, { scheduleBadgeSync: (id: string) => badges.push(id) } as never, { changed: () => undefined } as never, { publishForUser: () => undefined } as never);
   const schedule = async (person: string, what: string): Promise<string> =>
     (await db.schedule.create({ data: {
       ...by(person, what), intent: 'x', prompt: 'x', workspaceId, rule: {}, timezone: 'UTC', startAt: new Date(), accessLevel: 'CHECK_ONLY',
