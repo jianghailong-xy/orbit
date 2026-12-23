@@ -144,6 +144,14 @@ export const PERSONAL_SETTINGS = {
     'Sandboxes',
     'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.',
   ),
+  // Settings › Sandboxes (docs/cloud-services-design.md §6): the account's own preview switch, beside Sandboxes.
+  // Agents may propose turning it off, never on (settingsTiers.ts tier 3).
+  previewsEnabled: setting(
+    'previewsEnabled',
+    '/settings/sandboxes',
+    'Previews',
+    'Agents can expose a port of a running Linux sandbox on a preview URL for this account. Turning this off removes the preview tools from their sessions.',
+  ),
   storedFiles: setting(
     'storedFiles',
     '/settings/storage',

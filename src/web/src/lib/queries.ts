@@ -209,6 +209,9 @@ export interface UserPreferences {
   /** Whether agents may create and wake Orbit Cloud sandboxes for this account (Settings › Sandboxes,
    *  docs/sandbox-design.md §3). Absent means on; turning it off stops every running sandbox. */
   sandboxesEnabled?: boolean;
+  /** Whether agents may expose preview URLs for this account's running Linux sandboxes
+   *  (Settings › Sandboxes, docs/cloud-services-design.md §6). Absent means on. */
+  previewsEnabled?: boolean;
   /** How many tasks a session creates before each create is carded; absent = 8, 0 = every one. */
   cardFreeTaskCreates?: number | null;
   /** Smart model selection for the whole account — the Suggested tiers and the Agent switch that

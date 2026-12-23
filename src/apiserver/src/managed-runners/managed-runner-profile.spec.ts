@@ -360,6 +360,44 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
   }
 });
 
+test('the sandbox preview section is optional, and a complete one is accepted as it is', () => {
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.ok(profile.sandbox?.preview, 'the fixture carries a preview section');
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(profile)), { ok: true, profile });
+  const { preview: _preview, ...noPreview } = profile.sandbox!;
+  const without = { ...profile, sandbox: noPreview };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(without)), { ok: true, profile: without }, 'absent: no previews');
+});
+
+test('every sandbox preview field is checked, and a malformed value is refused', () => {
+  const withPreview = (change: (preview: Record<string, any>) => void) => {
+    const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
+    change(profile.sandbox.preview);
+    return parseManagedRunnerProfile(profile);
+  };
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['not an object', (p) => (p.preview = 'on'), /sandbox\.preview must be an object with domain, edgeNamespace, hmacKey and edgePublicKey/],
+    ['an unknown field', (p) => (p.preview.edge = 'orbit-cloud-ingress'), /sandbox\.preview\.edge is not a preview field/],
+    ['no domain', (p) => delete p.preview.domain, /sandbox\.preview\.domain must be a non-empty string/],
+    ['a bare label', (p) => (p.preview.domain = 'preview'), /sandbox\.preview\.domain must name a registrable domain with a dot/],
+    ['no dot', (p) => (p.preview.domain = 'LOCALHOST'), /sandbox\.preview\.domain must be a DNS subdomain/],
+    ['orbitd.io', (p) => (p.preview.domain = 'tenant.orbitd.io'), /sandbox\.preview\.domain must not be orbitd\.io/],
+    ['no edge namespace', (p) => delete p.preview.edgeNamespace, /sandbox\.preview\.edgeNamespace must be a non-empty string/],
+    ['a namespace that is no label', (p) => (p.preview.edgeNamespace = 'Orbit_Preview'), /sandbox\.preview\.edgeNamespace must be a DNS label/],
+    ['no HMAC key', (p) => delete p.preview.hmacKey, /sandbox\.preview\.hmacKey must be a non-empty string/],
+    ['a short HMAC key', (p) => (p.preview.hmacKey = 'abc'), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['an HMAC key that is no hex', (p) => (p.preview.hmacKey = 'g'.repeat(64)), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['no edge public key', (p) => delete p.preview.edgePublicKey, /sandbox\.preview\.edgePublicKey must be a non-empty string/],
+    ['a short edge public key', (p) => (p.preview.edgePublicKey = 'abc'), /sandbox\.preview\.edgePublicKey must be the 64 lowercase hex digits/],
+    ['a placeholder domain', (p) => (p.preview.domain = 'REPLACE_ME'), /sandbox\.preview\.domain is still a placeholder/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withPreview(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+});
+
 test('the optional sandbox example is the section\'s shape, and is refused as it stands', () => {
   const example = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8'));
   const keys = (value: unknown, prefix = ''): string[] =>
