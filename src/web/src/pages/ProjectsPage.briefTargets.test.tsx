@@ -146,7 +146,7 @@ const CASES: Case[] = [
     attention: ownerItem('COORDINATOR_QUESTION'),
     reads: {
       [itemsPath]: openItems({
-        needsYou: [ownerRow('q1', 'COORDINATOR_QUESTION', { question: { question: 'Which index?' } })],
+        needsYou: [ownerRow('q1', 'COORDINATOR_QUESTION', { question: { question: 'Which index?', options: [] } })],
       }),
     },
     lands: page('question-q1'),
