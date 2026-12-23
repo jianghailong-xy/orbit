@@ -18,10 +18,11 @@ body { margin: 0; background: #e9ebef; }
 .nav.rail { width: 56px; } .rail .tp-user { flex-direction: column; } .rail .tp-user-trigger { flex: none; width: 100%; justify-content: center; padding: 0; } .rail .tp-user-name, .rail .lbl { display: none; }
 .pair { display: flex; gap: 20px; align-items: flex-start; }
 .nohit .tp-guide::after { display: none; }
+.now .tp-guide { width: 28px; height: 28px; border-radius: 7px; font-size: 14px; }
 /* A: labelled button */
-.a .tp-guide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--guide-strong); font: 500 13px/1 inherit; font-family: inherit; }
+.a .tp-guide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--guide-strong); font-family: inherit; font-size: 14px; }
 .a .tp-guide::after { inset: -4px -8px -4px -6px; }
-.a.rail .tp-guide { width: 40px; padding: 0; } .mk { font-size: 15px; color: var(--guide); }
+.a.rail .tp-guide { width: 40px; padding: 0; } .now .mk { font-size: 14px; } .mk { font-size: 15px; color: var(--guide); }
 /* B: large icon */
 .b .tp-guide { width: 40px; height: 40px; border-radius: 9px; font-size: 19px; } .b .tp-guide::after { inset: -2px -8px -2px -6px; } .b .mk { font-size: 19px; }
 /* C: own row */
@@ -43,8 +44,8 @@ ${cls.includes('rail') ? '' : '<div class="list"><div class="tp-item"><span clas
 <button class="tp-guide${open ? ' active' : ''}"><span class="mk">✦</span>${/\b[ac]\b/.test(cls) ? '<span class="lbl">Guide</span>' : ''}</button></div></div>`;
 const opts = [
  ['now nohit', 'Before', '', 'The original button: an unlabelled mark in a 28px tile.'],
- ['a', 'A · Labelled button', 'Recommended', 'Says what it is without hovering and stays beside the account. Long account names are cut sooner.'],
- ['b', 'B · Larger icon', '', 'The smallest change, with the most room for the name. Still unlabelled until hovered.'],
+ ['a', 'A · Labelled button', '', 'Says what it is without hovering and stays beside the account. Long account names are cut sooner.'],
+ ['b', 'B · Larger icon', 'Chosen', 'The smallest change, with the most room for the name. Still unlabelled until hovered.'],
  ['c', 'C · Its own row', '', 'The largest target, and names keep the full width. Takes 40px from the workspace list.'],
 ];
 cols.innerHTML = opts.map(([c, t, tag, s]) => `<div class="opt" id="o-${c[0]}"><h2>${t}${tag ? `<span class="tag">${tag}</span>` : ''}</h2><p class="sub">${s}</p>
