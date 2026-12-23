@@ -388,9 +388,14 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     assert.deepEqual(threaded.replies, []);
     assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId, content: 'In a thread now' } }), 1);
     assert.deepEqual((await dm(DAVE, 'let me in', receipt)).replies, [NOT_LINKED]);
+    // One started on an answer quotes that answer to the agent.
+    const answer = replyRequests(carol!.messageId).find((r) => (r.body as { msg_type: string }).msg_type === 'interactive')!.answeredWith!;
+    await dm(CAROL, 'Is that enough?', answer, { expectReply: false });
+    const quoting = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: carol!.sessionId, content: 'Is that enough?' } });
+    assert.equal(quoting.quotedMessage, 'The build host has 41 GB free.');
     // The same reply handled again: no second turn, no second activity.
     await again(reply.eventId);
-    assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId } }), before + 2, 'still one more turn, and the thread\'s');
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: carol!.sessionId } }), before + 3, 'still one more turn, and the threads\'');
     assert.equal((await activities('feishu.open.session.turn', reply.messageId)).length, 1, 'still one activity');
 
     // A reply to a message no chain of hers starts from.
