@@ -554,11 +554,9 @@ final class WikiModel {
         if topicEntries[slug] != entries { topicEntries[slug] = entries }
     }
 
-    /// The entries a query finds in the space on screen.
-    func search(_ query: String) async -> [WikiSearchHit] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        return (try? await api.wikiSearch(trimmed, spaceID: currentSpace?.id))?.hits ?? []
+    /// What a query finds in the space on screen; nil when the search failed.
+    func search(_ query: String) async -> WikiSearchResponse? {
+        try? await api.wikiSearch(query.trimmingCharacters(in: .whitespacesAndNewlines), spaceID: currentSpace?.id)
     }
 
     /// Health of the space on screen, for the macOS directory column's Activity alarm dot.

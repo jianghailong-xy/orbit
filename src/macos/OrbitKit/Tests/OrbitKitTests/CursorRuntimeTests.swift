@@ -168,8 +168,8 @@ final class CursorRuntimeTests: XCTestCase {
         let lines = RunnerPageFormat.accountLines(health, usage: usage)
         XCTAssertEqual(lines.map(\.name), ["Default", "Team"])
         XCTAssertEqual(lines.map(\.subtitle), ["Free plan · ~/.orbit/cursor/default", "Pro plan · ~/.orbit/cursor-accounts/\(team)"])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(ready, engine: "cursor", account: "default"), [])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(ready, engine: "cursor", account: team).map(\.percent), [34])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(ready, engine: "cursor", account: "default", now: now), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(ready, engine: "cursor", account: team, now: now).map(\.percent), [34])
         XCTAssertEqual(CursorRuntime.usageUnavailable(plan: "Free"),
                        "Usage unavailable — Cursor doesn’t report how many of the Free plan’s requests are left.")
         XCTAssertEqual(CursorRuntime.usageUnavailable(plan: "Pro"),

@@ -3023,7 +3023,7 @@
   "listSearchWikiFoundSections": "{count, plural, one {# 个章节} other {# 个章节}}",
   "listSearchWikiFootPath": "仅搜索条目：文件路径不搜索文档。",
   "listSearchWikiFootShort": "仅搜索条目：输入更多内容以搜索文档。",
-  "approvalSettingsTheGuide": "向导",
+  "approvalSettingsTheGuide": "助手",
   "folderLoadFailed": "无法加载会话。",
   "folderShowAll": "显示全部 {count} 个",
   "folderCollapse": "收起 {name}",

@@ -467,11 +467,12 @@ class RunnerPageTest {
 
     /** A13-6: rebuilding the flat snapshot without `accounts` left every added account "No quota reported" while Default read. */
     @Test fun aFlatPayloadKeepsEveryAddedAccountsOwnQuota() {
-        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c").map { it.percent })
-        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd").map { it.percent })
+        val now = java.time.Instant.parse("2026-10-06T22:00:00Z").toEpochMilli()
+        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c", now).map { it.percent })
+        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd", now).map { it.percent })
         assertEquals("Default's are the flat payload's own windows, not an added account's", listOf(84, 77),
-            RunnerPage.accountWindows(hpcRunner, "claude", "default").map { it.percent })
-        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c"))
+            RunnerPage.accountWindows(hpcRunner, "claude", "default", now).map { it.percent })
+        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c", now))
     }
 
     /** A13-5: one window per Engines row — the one that stops that login first — and every window on the engine page; with two
@@ -486,10 +487,10 @@ class RunnerPageTest {
               "codex":{"provider":"codex","primary":{"utilization":20,"windowDurationMins":300,"resetsAt":"${at(3)}"},
                 "accounts":{"1fda3f43":{"provider":"codex","primary":{"utilization":91,"windowDurationMins":300,"resetsAt":"${at(1)}"}}}}}}""").jsonObject
         assertEquals(listOf("Weekly · all models" to 98), RunnerPage.engineWindows(runner, "claude").map { it.label to it.percent })
-        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default").map { it.label })
+        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default", now.toEpochMilli()).map { it.label })
         // Work's 5 hours are nearly spent (91%): a new session starts on Default, whose window the row carries.
         assertEquals(listOf(20), RunnerPage.engineWindows(runner, "codex").map { it.percent })
-        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43").map { it.percent })
+        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43", now.toEpochMilli()).map { it.percent })
     }
 
     @Test fun aDraggedRowTakesTheNextPlaceOncePastHalfOfIt() {

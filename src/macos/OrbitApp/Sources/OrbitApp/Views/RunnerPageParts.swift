@@ -189,7 +189,9 @@ struct RunnerWindowRow: View {
         let warn = row.nearLimit
         VStack(alignment: .leading, spacing: 4) {
             if let group = row.groupLabel {
-                Text(ComposerWords(l10n).windowGroup(group)).font(.orbitLabel.weight(.semibold))
+                Text(ComposerWords(l10n).windowGroup(group))
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(ComposerWords(l10n).window(row.label))
@@ -418,7 +420,7 @@ struct RunnerEngineRow: View {
                     }
                     if !windows.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(windows) { row in
+                            ForEach(PlanUsageDisplayGroup.headed(windows, provider: health.engine)) { row in
                                 RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now, l10n: l10n))
                             }
                         }

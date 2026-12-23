@@ -50,7 +50,7 @@ import './HelpAsk.css';
  * A new conversation in the guide's panel (docs/mocks/guide-in-ask 04 ④; help-center board 02 ①): the guide says
  * what it does, suggested questions from the page and its errors, and the composer with the page attached as a chip.
  * The server answers on its own DeepSeek key; the person only asks. `query` is a question handed over from a Help
- * center search, `article` the article "Ask the guide about this" was pressed on.
+ * center search, `article` the article "Ask the assistant about this" was pressed on.
  */
 export function NewAsk({
   query,

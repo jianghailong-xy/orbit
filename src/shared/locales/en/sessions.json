@@ -3023,7 +3023,7 @@
   "listSearchWikiFoundSections": "{count, plural, one {# section} other {# sections}}",
   "listSearchWikiFootPath": "Entries only: a file path does not search documents.",
   "listSearchWikiFootShort": "Entries only: type more to search documents.",
-  "approvalSettingsTheGuide": "the guide",
+  "approvalSettingsTheGuide": "the assistant",
   "folderLoadFailed": "Couldn’t load sessions.",
   "folderShowAll": "Show all {count}",
   "folderCollapse": "Collapse {name}",

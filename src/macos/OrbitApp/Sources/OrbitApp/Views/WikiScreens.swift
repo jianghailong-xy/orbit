@@ -164,6 +164,7 @@ struct WikiHomeView: View {
             openActivity: { open(.wikiActivity) },
             openShare: { sharing = true },
             openDoc: { slug in go(.doc(slug: slug, section: nil)) },
+            openSection: { slug, key in go(.doc(slug: slug, section: key)) },
             openArticle: { topic in go(.article(topic: topic, part: 0)) },
             openBrowse: { go(.browse) },
             openIndex: { go(.index) },

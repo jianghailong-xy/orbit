@@ -57,6 +57,7 @@ import { readOwnerDecisionSignals } from './owner-decision-signal';
 import { readPendingAddressees } from './pending-addressees';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { criterionKeyOf } from './project-acceptance';
+import { lineSyncDedupeKey } from './line-sync-hold';
 import { derivedUuid } from './project-dispatch-identity';
 import { conversationIsOver } from './project-open-item';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -1234,6 +1235,44 @@ test('a waiting TASK_FAILED exception item on an ended coordinator pauses the pr
         where: { itemId: item.id, sessionId: replacement.sessionId, returnedAt: null },
       });
       assert.equal(deliveries.length, 1, 'the waiting exception item was delivered to the replacement coordinator');
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+test('a line-sync conflict, which names no task, on an ended coordinator pauses the project, notifies once, and is listed for its Resume',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'line-sync-ended');
+      await endCoordinator(stack, w);
+      // No evidence and no task's exception waits: the conflict is the only thing that does.
+      const item = await stack.db.projectOpenItem.create({
+        data: {
+          projectId: w.projectId, ownerId: w.ownerId, kind: 'INTEGRATION_CONFLICT', state: 'OPEN',
+          assignee: 'COORDINATOR', assigneeReason: 'DEFAULT', taskId: null,
+          dedupeKey: lineSyncDedupeKey(`line-sync-ended:${w.projectId}`),
+          title: 'Merge conflict: syncing main into the project branch',
+          payload: { subject: 'LINE', phase: 'MAIN_SYNC', heldTaskIds: [w.taskId] },
+          waitingSince: new Date(), assignedAt: new Date(),
+        },
+      });
+
+      const reports = await pass(stack, w);
+      assert.deepEqual(reports.map((one) => [one.orphanKey, one.taskIds]),
+        [[coordinatorEndedKey(w.coordinatorSessionId), [w.taskId]]]);
+      assert.equal((await pause(stack.db, w.projectId)).pausedReason, 'COORDINATOR_ENDED');
+      const sent = pushes(stack, w);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0]!.args.body, 'Its coordinator has ended and an exception is waiting for it.');
+      assert.equal(sent[0]!.args.sessionId, w.coordinatorSessionId);
+
+      // What the Resume coordinator card lists; the conflict stays the coordinator's, not a card of the owner's.
+      const listed = await stack.openItems.list(w.ownerId, w.projectId);
+      assert.deepEqual(listed.withCoordinator.map((row) => row.itemId), [item.id]);
+
+      await pass(stack, w);
+      assert.equal(pushes(stack, w).length, 1, 'told once');
     } finally {
       await stack.db.$disconnect();
     }

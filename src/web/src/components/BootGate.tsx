@@ -22,7 +22,7 @@ import {
   setupStatusQuery,
 } from '../lib/queries';
 import { placedByOwnFiling } from '../lib/sessionFolders';
-import { conversationListPage } from '../lib/sessionFolderPreview';
+import { conversationListPage, readOpenFolders } from '../lib/sessionFolderPreview';
 import { recordAtOf } from '../lib/transcriptDeepLink';
 import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
@@ -278,16 +278,34 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const folderPage = page ? (routeId(page) ?? null) : null;
   const listing = !!workspaceId && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);
-  const listDecided = warm && !!runnerId && folders.isFetched && projects.isFetched;
+  // A GitHub workspace's list is read across its machines, so the console's key names none: only the workspaces
+  // list says which kind it is.
+  const listRunnerId = (workspaces.data ?? []).some((w) => w.id === workspaceId && w.source === 'GITHUB') ? null : runnerId;
+  const listDecided = warm && !!runnerId && workspaces.isFetched && folders.isFetched && projects.isFetched;
   const scopedPage = useQuery({
-    ...sessionsQuery({ runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
+    ...sessionsQuery({ runnerId: listRunnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
     enabled: listDecided && !listing,
   });
   const scopedListing = useInfiniteQuery({
-    ...sessionListingQuery({ runnerId, workspaceId, view: 'open', folderId: folderPage }),
+    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId, view: 'open', folderId: folderPage }),
     enabled: listDecided && listing,
   });
   const scopedSessions = listing ? scopedListing : scopedPage;
+  // The rows of the folders open in place on that list, read beside it: left to their rows, which mount with the
+  // console, they started only once the list had landed, and could still be loading at the 8 s backstop. Not
+  // a milestone: the mounted rows take up the read in flight, and useFirstReadsLanded holds the splash for it.
+  const client = useQueryClient();
+  const warmsOpenFolders = listDecided && listing && folderPage === null;
+  useEffect(() => {
+    if (!warmsOpenFolders || !workspaceId) return;
+    const open = readOpenFolders(workspaceId);
+    for (const folder of folders.data ?? []) {
+      if (folder.workspaceId !== workspaceId || !open.has(folder.id)) continue;
+      void client.prefetchInfiniteQuery(sessionListingQuery({ runnerId: listRunnerId, workspaceId, view: 'open', folderId: folder.id }));
+    }
+    // Once, as the list's own read starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmsOpenFolders]);
 
   // Per-route readiness milestones (besides the mounted app). The signed-out setup check
   // waits on a single query. For a deep link the third milestone waits on the scoped list

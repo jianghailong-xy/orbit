@@ -1654,10 +1654,11 @@ internal object RunnerPage {
     private fun nextAccount(runner: JsonObject, health: JsonObject, nowMs: Long) = EngineAccounts.toStartOn(health.list("accounts"),
         EngineAccounts.usage(health.text("engine"), runner), nowMs, defaultRemoved = removedDefault(health) != null)
 
-    /** One account's own windows, all of them: Default's are the engine snapshot's, another's its entry under `accounts`. */
-    fun accountWindows(runner: JsonObject, engine: String, account: String): List<UsageRow> =
+    /** One account's own windows, all of them, as they stand at [nowMs] (currentUsageRows, as the usage sheet reads them):
+     * Default's are the engine snapshot's, another's its entry under `accounts`. */
+    fun accountWindows(runner: JsonObject, engine: String, account: String, nowMs: Long): List<UsageRow> =
         if (claudeRegionBlocked(runner, engine)) emptyList()
-        else accountSnapshot(EngineAccounts.usage(engine, runner), account)?.let(::usageRows).orEmpty()
+        else accountSnapshot(EngineAccounts.usage(engine, runner), account)?.let { currentUsageRows(it, nowMs) }.orEmpty()
 
     /** A Cursor CLI account's usage limit met this period, and until when (cursorUsageLimit), off the runner's report of the engine. */
     fun cursorSpent(runner: JsonObject, account: String, nowMs: Long): CursorSpent? =

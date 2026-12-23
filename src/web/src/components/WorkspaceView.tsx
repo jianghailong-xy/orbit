@@ -13211,7 +13211,7 @@ export function WorkspaceView({
     shownEngine,
     engineTitle,
     smartRoute,
-    providerSwitchable: providerSwitchChoices.length > 1 || accountsOffered,
+    providerRowShown: providerSwitchChoices.length > 1 || accountsOffered || providerSwitchChoices[0]?.kind === 'key',
     providerMenuOpen,
     setProviderMenuOpen,
     shownKeyGone,
@@ -17612,7 +17612,7 @@ export function composerModelMenuItems({
   shownEngine,
   engineTitle,
   smartRoute,
-  providerSwitchable,
+  providerRowShown,
   providerMenuOpen,
   setProviderMenuOpen,
   shownKeyGone,
@@ -17641,8 +17641,8 @@ export function composerModelMenuItems({
   /** The menu's title: the engine the session runs on (`engineTitleFor`). */
   engineTitle: ReturnType<typeof engineTitleFor>;
   smartRoute: Pick<TaskRunRoute, 'level' | 'reasons'> | null;
-  /** Another credential the session's engine runs, or another of the runner's accounts, to switch to. */
-  providerSwitchable: boolean;
+  /** There is another credential or account to switch to, or the only credential is a key, which the row names. */
+  providerRowShown: boolean;
   providerMenuOpen?: boolean;
   setProviderMenuOpen?: (open: boolean) => void;
   shownKeyGone: { status: string } | null;
@@ -17727,11 +17727,11 @@ export function composerModelMenuItems({
           { key: 'smart-route-divider', type: 'separator' as const },
         ]
       : []),
-    // Only when there is somewhere to go: another credential the session's engine runs — a key, a
-    // pool, its own sign-in — or another of the runner's accounts. One entry means no switch is
-    // possible, and the row is left out rather than shown inert — the common case, one Claude sign-in
-    // and no keys.
-    ...(providerSwitchable
+    // When there is somewhere to go: another credential the session's engine runs — a key, a pool, its
+    // own sign-in — or another of the runner's accounts. A lone sign-in is left out rather than shown
+    // inert; a lone key is named, since nothing else here says which key the session spends (DeepSeek
+    // Harness has no sign-in, so one DeepSeek key is all it lists).
+    ...(providerRowShown
       ? [
           {
             key: 'provider',

@@ -3,6 +3,7 @@ package io.orbitd.android.cards
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -29,6 +31,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Projects
@@ -194,6 +198,8 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
     ) {
         files.forEachIndexed { idx, file ->
             var bitmap by remember(file.fileId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+            var stored by remember(file.fileId) { mutableStateOf<ByteArray?>(null) }
+            var viewing by remember(file.fileId) { mutableStateOf(false) }
             LaunchedEffect(resources, file.fileId) {
                 if (resources == null || !file.mimeType.startsWith("image/")) return@LaunchedEffect
                 bitmap = try {
@@ -201,6 +207,7 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                         resources.handle,
                         ApiRequest(listOf("attachments", file.fileId), maxResponseBytes = 10L * 1024 * 1024),
                     ).body
+                    stored = bytes
                     withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(bytes) }, maxDimension = 1024) }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { null }
@@ -220,7 +227,9 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                         contentDescription = file.label ?: file.name,
                         alignment = Alignment.TopCenter,
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(6.dp)),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button) { viewing = true }
+                            .testTag("$key:evidence:$idx:image"),
                     )
                 }
                 Text(
@@ -238,6 +247,9 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            stored?.takeIf { viewing }?.let { bytes ->
+                ImageViewer(listOf(ImageViewerPage(file.fileId, file.name, file.mimeType) { bytes })) { viewing = false }
             }
         }
     }

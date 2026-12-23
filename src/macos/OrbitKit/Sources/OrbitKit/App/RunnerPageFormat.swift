@@ -627,11 +627,12 @@ public enum RunnerPageFormat {
     /// One account's own windows: Default's are the engine snapshot's, another's its entry under
     /// `accounts` (`CodexAccounts.snapshot`, web `codexAccountSnapshot`) — Antigravity's snapshot being
     /// the one its engine health carries (`CodexAccounts.usage`), where Default's buckets are there only
-    /// while the runner's own Google sign-in is.
-    public static func accountWindows(_ runner: Runner, engine: String, account: String) -> [PlanUsageRow] {
+    /// while the runner's own Google sign-in is. As they stand at `now` (`currentRows`), as the usage
+    /// sheet reads them.
+    public static func accountWindows(_ runner: Runner, engine: String, account: String, now: Date) -> [PlanUsageRow] {
         guard !claudeRegionBlocked(runner, engine: engine) else { return [] }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
-        return CodexAccounts.snapshot(usage, account: account)?.rows ?? []
+        return CodexAccounts.snapshot(usage, account: account)?.currentRows(at: now) ?? []
     }
 
     /// The one window an open Engines group's account row shows (web `AccountRow`'s QuotaCell): the one
@@ -672,7 +673,7 @@ public enum RunnerPageFormat {
     public static func accountQuotaReadFailure(_ runner: Runner, engine: String, account: String, auth: String,
                                                now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> QuotaReadFailure? {
         guard engine == "antigravity", auth != "no",
-              accountWindows(runner, engine: engine, account: account).isEmpty else { return nil }
+              accountWindows(runner, engine: engine, account: account, now: now).isEmpty else { return nil }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
               !failed.message.isEmpty else { return nil }

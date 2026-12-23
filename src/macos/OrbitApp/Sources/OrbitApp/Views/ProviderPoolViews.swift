@@ -182,7 +182,7 @@ struct CodexPoolPageView: View {
             }
         } header: {
             PoolSectionHeader(title: CodexPoolPage.accountsHeader(l10n), count: page.accountsCount,
-                              trailing: ProviderPools.headline(pool, now: now, l10n: l10n), reading: ProviderPools.headGauge(pool, l10n: l10n))
+                              trailing: ProviderPools.headline(pool, now: now, l10n: l10n), reading: ProviderPools.headGauge(pool, now: now, l10n: l10n))
         } footer: {
             Text(page.howSentence(l10n) + " " + l10n.t(OrbitL10n.Settings.poolPausedSkippedFooter))
         }
@@ -1146,7 +1146,7 @@ private struct CodexAccountRow: View {
 
     var body: some View {
         let status = ProviderPools.memberStatus(member, now: now, l10n: l10n)
-        let windows = CodexLoginPool.windows(login)
+        let windows = CodexLoginPool.windows(login, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 ProviderMark(provider: "codex", size: 28)
@@ -1667,7 +1667,7 @@ struct AccountPoolPageView: View {
                 }
             } header: {
                 PoolSectionHeader(title: ProviderPools.accountsHeader(l10n), trailing: ProviderPools.headline(pool, now: now, l10n: l10n),
-                                  reading: ProviderPools.headGauge(pool, l10n: l10n))
+                                  reading: ProviderPools.headGauge(pool, now: now, l10n: l10n))
             } footer: {
                 Text(ProviderPools.accountsFooter(l10n) + " " + ProvidersOverview.editOnWeb(l10n))
             }
@@ -1685,7 +1685,7 @@ private struct AccountRow: View {
 
     var body: some View {
         let status = ProviderPools.memberStatus(member, now: now, l10n: l10n)
-        let quota = ProviderPools.memberQuota(member)
+        let quota = ProviderPools.memberQuota(member, now: now)
         HStack(alignment: .top, spacing: 12) {
             ProviderMark(provider: member.slug, size: 28, brandKey: member.presetSlug, label: member.label)
                 .padding(.top, 2)

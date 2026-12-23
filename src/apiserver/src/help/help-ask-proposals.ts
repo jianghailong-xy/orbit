@@ -36,7 +36,7 @@ export function splitProposal(answer: string): { text: string; proposal: GuidePr
   return { text, proposal };
 }
 
-/** The reason the model gave, as a card shows it under "The guide's reason": one line, cut short. */
+/** The reason the model gave, as a card shows it under "The assistant's reason": one line, cut short. */
 export function proposalReason(fields: Readonly<Record<string, unknown>>): string {
   return typeof fields.reason === 'string' ? fields.reason.replace(/\s+/gu, ' ').trim().slice(0, 300) : '';
 }

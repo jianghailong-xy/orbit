@@ -284,7 +284,7 @@ private struct MacSessionRowHighlight: ViewModifier {
 
     func body(content: Content) -> some View {
         let selected = isSelected
-        let activeHover = hovering || menuOpen
+        let activeHover = (hovering && !OrbitExclusiveRowHover.isOnHeldRow) || menuOpen
         let showHairline = rowShowsHairline && !selected && !activeHover && !nextRowHighlighted
         content
             .orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)

@@ -1,6 +1,7 @@
 import { QueryClientContext } from '@tanstack/react-query';
 import type { GuideFailure } from '@orbit/shared';
 import { createHelpAsk } from './help/helpAsk';
+import { useLocale } from './locale';
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -8,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 export interface GuideAt {
   /** A question a new conversation starts from (a Help center search hands its words over). */
   query?: string | null;
-  /** An article's slug, held as a new conversation's context ("Ask the guide about this"). */
+  /** An article's slug, held as a new conversation's context ("Ask the assistant about this"). */
   article?: string | null;
   /** The conversation to show (◷ past conversations), or null for a new one. */
   askSession?: string | null;
@@ -80,6 +81,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   // Not useQueryClient: App is drawn signed out with no QueryClientProvider (App.loginNext.test.tsx), and there the
   // guide is disabled and refreshes nothing.
   const qc = useContext(QueryClientContext);
+  const { t } = useLocale();
   const [state, setState] = useState<GuideState>(CLOSED);
   const { top } = useRightSlot();
   const open = enabled && top?.id === 'guide';
@@ -88,7 +90,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
 
   const openGuide = useCallback((at?: GuideAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
     setState((prev) => {
       // A session named continues that one; a question or an article handed over, or null, starts a new one.
       if (at?.askSession) return { ...CLOSED, draft: prev.draft, askSession: at.askSession, history: false };
@@ -97,11 +99,11 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
       }
       return prev;
     });
-  }, [enabled]);
+  }, [enabled, t]);
 
   const explainFailure = useCallback((failure: GuideFailure) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'guide', backLabel: t('common.guideTitle'), onEvict: noop }, 'push');
     setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
     void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
       ({ id }) => {
@@ -110,7 +112,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
       },
       () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),
     );
-  }, [enabled, qc]);
+  }, [enabled, qc, t]);
 
   const closeGuide = useCallback(() => { if (openRef.current) rightSlot.back(); }, []);
   const toggleGuide = useCallback(() => {

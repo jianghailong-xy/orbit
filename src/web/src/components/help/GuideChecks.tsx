@@ -7,7 +7,7 @@ import { useToast } from '../../lib/toast';
 
 // The guide's machine checks in its panel (docs/mocks/guide-in-ask board 02 ③; docs/guide-in-ask-design.md §4.4, §6):
 // the offer the person ticks and collects from, then what the machine collected, which they read before sending it.
-// Nothing here reaches the guide's model until Send to the guide is pressed.
+// Nothing here reaches the guide's model until Send to the assistant is pressed.
 
 /** Why a machine cannot collect, in the board's words. */
 function unavailableWords(offer: GuideCheckOffer, t: Translator['t']): { title: string; detail: string } | null {
@@ -117,7 +117,7 @@ function CollectedCheck({ result }: { result: GuideCheckResult }) {
 
 /**
  * One collection: waiting on the machine, collected and read before it is sent, or sent. Discard deletes what was
- * collected; Send to the guide is the only thing that puts it in front of the model.
+ * collected; Send to the assistant is the only thing that puts it in front of the model.
  */
 export function GuideCheckView({ askId, check, busy }: { askId: string; check: GuideCheck; busy: boolean }) {
   const { t, resolved } = useLocale();

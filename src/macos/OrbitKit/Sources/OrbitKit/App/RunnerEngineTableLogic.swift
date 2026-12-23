@@ -262,7 +262,7 @@ public enum RunnerEngineTableLogic {
             }
             if !windows.isEmpty {
                 let stale = staleLine(fetchedAt: snapshot.fetchedAt, online: online, now: now, timeZone: timeZone, l10n: l10n)
-                return .windows(windows, stale: stale, next: next)
+                return .windows(PlanUsageDisplayGroup.headed(windows, provider: engine), stale: stale, next: next)
             }
         }
         if kind == .signedIn, engine == CursorRuntime.engine {

@@ -244,12 +244,12 @@ private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: su
             Text(l10n.t(Settings.poolAccountPoolTitle), style = MaterialTheme.typography.titleMedium)
             Text(ProviderPools.availability(pool, now, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
-        PoolHeader(l10n.t(Settings.poolAccountsHeader), null, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, l10n))
+        PoolHeader(l10n.t(Settings.poolAccountsHeader), null, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, now, l10n))
         FormSection(footer = ProviderPools.accountsFooter(l10n) + " " + DeepSeekBalance.editOnWeb(l10n)) {
             pool.members.forEachIndexed { index, member ->
                 if (index > 0) HorizontalDivider()
                 val status = ProviderPools.memberStatus(member, now, l10n = l10n)
-                val quota = ProviderPools.memberQuota(member)
+                val quota = ProviderPools.memberQuota(member, now)
                 Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
@@ -328,7 +328,7 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                     Modifier.fillMaxWidth()) { Text(page.addLabel) }
             }
         }
-        PoolHeader(l10n.t(Settings.poolAccountsHeader), page.accountsCount, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, l10n))
+        PoolHeader(l10n.t(Settings.poolAccountsHeader), page.accountsCount, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, now, l10n))
         FormSection(footer = page.howSentence + " " + l10n.t(Settings.poolPausedSkippedFooter)) {
             page.emptyNote?.let { Text(it, Modifier.padding(vertical = 8.dp), color = Ink.muted) }
             pool.members.forEachIndexed { index, member ->
@@ -467,7 +467,7 @@ private fun CodexAccountRow(member: PoolMember, login: JsonObject, next: Boolean
                             canSignOut: Boolean, contributor: String?, now: Long, signInAgain: () -> Unit, signOut: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val status = ProviderPools.memberStatus(member, now, l10n = l10n)
-    val windows = CodexLogins.windows(login)
+    val windows = CodexLogins.windows(login, now)
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

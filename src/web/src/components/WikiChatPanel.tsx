@@ -897,7 +897,7 @@ function useChatToolbar({
     engineTitle: engineTitleFor(engine),
     smartRoute: null,
     // Another provider or account is the full session page's (design §4.1).
-    providerSwitchable: false,
+    providerRowShown: false,
     shownKeyGone: null,
     shownProviderValue: provider,
     providerMenuGroups: [],
