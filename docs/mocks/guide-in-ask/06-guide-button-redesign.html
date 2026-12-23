@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<title>Guide in Ask · 06 · A bigger Guide button</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+html, body { height: auto; overflow: visible; }
+body { margin: 0; background: #e9ebef; }
+.board { width: 1480px; padding: 36px 40px 40px; box-sizing: border-box; color: #1f2329; font-family: Inter, 'Liberation Sans', Arial, sans-serif; }
+.nav, .nav button { font-family: inherit; }
+.board h1 { font-size: 26px; margin: 0 0 8px; } .board .lead { font-size: 15px; line-height: 1.5; margin: 0 0 26px; color: #4e545d; }
+.cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; align-items: start; }
+.opt h2 { font-size: 17px; margin: 0 0 4px; } .opt .sub { font-size: 13px; line-height: 1.45; color: #646a73; height: 58px; margin: 0; }
+.tag { font-size: 11px; font-weight: 600; background: #5b43d6; color: #fff; border-radius: 5px; padding: 2px 7px; margin-left: 6px; vertical-align: 2px; }
+.cap { font-size: 12px; font-weight: 600; color: #646a73; margin: 16px 0 6px; }
+.nav { width: 264px; box-sizing: border-box; background: var(--canvas, var(--bg-raised)); border-radius: 10px; overflow: hidden; color: var(--text-1); box-shadow: 0 0 0 1px #0001; }
+.nav .list { padding: 8px 8px 6px; } .nav .tp-item:hover { background: none; }
+.nav .av { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+.nav.rail { width: 56px; } .rail .tp-user { flex-direction: column; } .rail .tp-user-trigger { flex: none; width: 100%; justify-content: center; padding: 0; } .rail .tp-user-name, .rail .lbl { display: none; }
+.pair { display: flex; gap: 20px; align-items: flex-start; }
+.nohit .tp-guide::after { display: none; }
+/* A: labelled button */
+.a .tp-guide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--guide-strong); font: 500 13px/1 inherit; font-family: inherit; }
+.a .tp-guide::after { inset: -4px -8px -4px -6px; }
+.a.rail .tp-guide { width: 40px; padding: 0; } .mk { font-size: 15px; color: var(--guide); }
+/* B: large icon */
+.b .tp-guide { width: 40px; height: 40px; border-radius: 9px; font-size: 19px; } .b .tp-guide::after { inset: -2px -8px -2px -6px; } .b .mk { font-size: 19px; }
+/* C: own row */
+.c .tp-user { flex-direction: column; align-items: stretch; gap: 4px; } .c .tp-user-trigger { flex: none; order: 2; }
+.c .tp-guide { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 12px; font-family: inherit; font-size: 14px; color: var(--guide-strong); } .c .tp-guide::after { inset: 0; }
+.c.rail .tp-user { align-items: center; } .c.rail .tp-guide { width: 40px; padding: 0; justify-content: center; }
+.hov .tp-guide { background: var(--guide-tint-hover); }
+.hit .tp-guide::before { content: ''; position: absolute; inset: var(--hit); outline: 1.5px dashed #e0457b; border-radius: 4px; }
+.now.hit { --hit: 0px; } .a.hit { --hit: -4px -8px -4px -6px; } .b.hit { --hit: -2px -8px -2px -6px; } .c.hit { --hit: 0px; }
+.size { font-size: 13px; margin: 8px 0 0; } .size b { color: #c22c63; }
+</style></head><body><div class="board">
+<h1>A bigger Guide button</h1>
+<p class="lead">Today's 28px mark is a small target, and its name shows only on hover. Three redesigns, drawn at the default sidebar width (264px). The dashed outline is the clickable area.</p>
+<div class="cols" id="cols"></div></div>
+<script>
+const nav = (cls, open, theme) => `<div class="nav ${cls}" ${theme ? 'data-theme="dark"' : ''}>
+${cls.includes('rail') ? '' : '<div class="list"><div class="tp-item"><span class="tp-label">website</span></div><div class="tp-item"><span class="tp-label">mobile-app</span></div></div>'}
+<div class="tp-user"><button class="tp-user-trigger"><span class="av">MC</span><span class="tp-user-name">miachen.design</span></button>
+<button class="tp-guide${open ? ' active' : ''}"><span class="mk">✦</span>${/\b[ac]\b/.test(cls) ? '<span class="lbl">Guide</span>' : ''}</button></div></div>`;
+const opts = [
+ ['now nohit', 'Before', '', 'The original button: an unlabelled mark in a 28px tile.'],
+ ['a', 'A · Labelled button', 'Recommended', 'Says what it is without hovering and stays beside the account. Long account names are cut sooner.'],
+ ['b', 'B · Larger icon', '', 'The smallest change, with the most room for the name. Still unlabelled until hovered.'],
+ ['c', 'C · Its own row', '', 'The largest target, and names keep the full width. Takes 40px from the workspace list.'],
+];
+cols.innerHTML = opts.map(([c, t, tag, s]) => `<div class="opt" id="o-${c[0]}"><h2>${t}${tag ? `<span class="tag">${tag}</span>` : ''}</h2><p class="sub">${s}</p>
+<div class="cap">Clickable area</div><div class="target">${nav(c + ' hit')}</div><p class="size"></p>
+<div class="cap">Hover</div>${nav(c + ' hov')}<div class="cap">Guide open</div>${nav(c, true)}
+<div class="cap">Dark</div><div class="dk">${nav(c, false, true)}</div><div class="cap">Collapsed sidebar</div>${nav(c + ' rail')}</div>`).join('');
+// Render with --allow-file-access-from-files, or the stylesheet can't be read. The dark tokens live on :root, so copy them onto the dark samples.
+for (const r of [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }))
+  if (r.selectorText === ":root[data-theme='dark']" || r.selectorText === ':root[data-theme="dark"]')
+    for (const el of document.querySelectorAll('.dk .nav')) for (const p of r.style) if (p.startsWith('--')) el.style.setProperty(p, r.style.getPropertyValue(p));
+// Sizes are read from the laid-out outline, which matches the ::after that takes the presses.
+for (const o of document.querySelectorAll('.opt')) {
+  const g = o.querySelector('.target .tp-guide'), b = getComputedStyle(g, '::before'), w = Math.round(parseFloat(b.width)), h = Math.round(parseFloat(b.height)), nm = o.querySelector('.target .tp-user-name');
+  o.querySelector('.size').innerHTML = `<b>${w} × ${h}px</b> · ${(w * h / 784).toFixed(1)}× the original`; o.dataset.cut = nm.scrollWidth > nm.clientWidth;
+}
+</script></body></html>
