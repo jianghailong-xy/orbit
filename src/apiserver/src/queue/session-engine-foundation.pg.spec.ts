@@ -727,12 +727,12 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     assert.equal(await internals.runtimeTakesLegacySteer(db, await row(onCodex)), true);
     const claudeSession = await session(at, (await key(owner)).slug, { engine: AgentProvider.CLAUDE, status: RunStatus.RUNNING });
     assert.equal(await internals.runtimeTakesLegacySteer(db, await row(claudeSession)), true);
-    // A Kimi session on a disabled Moonshot key is still a Kimi session: its move is refused as one.
+    // A Kimi session on a disabled Moonshot key is still a Kimi session: it moves as one.
     const moonshot = await key(owner, { runtime: 'kimi', enabled: false });
     const onKimi = await session(at, moonshot.slug, { status: RunStatus.CANCELLED });
     const subject = await internals.readMoveSubject(db, owner, onKimi);
     assert.equal(subject.runtime, AgentProvider.KIMI);
-    assert.equal(subject.verdict.reason, "Moving Kimi sessions isn't supported yet.");
+    assert.equal(subject.verdict.reason, null);
     const unknown = await session(at, 'gone-key', { status: RunStatus.CANCELLED });
     assert.equal((await internals.readMoveSubject(db, owner, unknown)).verdict.reason, MOVE_REFUSAL.ENGINE_UNKNOWN);
     const recorded = await session(at, 'gone-key', { engine: AgentProvider.CLAUDE, status: RunStatus.CANCELLED });

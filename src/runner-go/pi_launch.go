@@ -255,6 +255,9 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 	} else {
 		spec.SessionFile = filepath.Join(root, "session.jsonl")
 		args = append(args, "--session", spec.SessionFile)
+		if err := piRetargetSessionCwd(spec.SessionFile, cwd); err != nil {
+			return piLaunchSpec{}, fmt.Errorf("PI_CONFIG_CONFLICT: the session file cannot follow the workspace: %w", err)
+		}
 	}
 	// Orbit's instructions go in a file: PI reads an existing path's contents, and an argument has a size limit.
 	promptPath := filepath.Join(gateDir, "system-prompt.md")
@@ -301,4 +304,36 @@ func piProcessEnv(job *ClaimedSession, spec piLaunchSpec) []string {
 	env = browserOpenerEnv(env, job.BrowserEnabled)
 	return append(env, "PI_OFFLINE=1", "PI_CODING_AGENT_DIR="+spec.AgentDir,
 		piGateEnvVar+"="+filepath.Join(spec.Root, "gate", "config.json"))
+}
+
+// piRetargetSessionCwd points an existing conversation file at the directory it now runs in. PI works in the cwd its
+// header records, not the process's, when --session opens a file (SessionManager.open takes no override from the
+// CLI), so a session moved to another workspace on this runner would go on working in the old one, or refuse to start
+// once that directory is gone. Only the header's cwd changes; every entry after it is kept as written.
+func piRetargetSessionCwd(file, cwd string) error {
+	data, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	line, rest, _ := strings.Cut(string(data), "\n")
+	var header map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &header) != nil {
+		return nil
+	}
+	var kind, was string
+	_ = json.Unmarshal(header["type"], &kind)
+	_ = json.Unmarshal(header["cwd"], &was)
+	if kind != "session" || was == cwd {
+		return nil
+	}
+	if header["cwd"], err = json.Marshal(cwd); err != nil {
+		return err
+	}
+	updated, err := json.Marshal(header)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(file, append(append(updated, '\n'), rest...), 0o600)
 }
