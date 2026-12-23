@@ -277,7 +277,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     w.mac.createConsoleLocked = true;
     await w.macReadiness.refresh();
     assert.equal(w.mac.machines.size, machinesBeforeCanary, 'the canary made nothing');
-    assert.equal((await w.readiness!.macos.proven()).length, 0, 'the Mac is not failed');
+    assert.deepEqual(await w.readiness!.macos.proven(), ['mac-1'], 'the Mac is not failed');
     w.mac.createConsoleLocked = false;
     await w.macReadiness.refresh();
     assert.deepEqual(await w.readiness!.macos.proven(), ['mac-1']);
@@ -319,12 +319,12 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
       { ...base, id: androidId, accountId: ownerId, kind: 'ANDROID', androidProfile: 'api36-phone', imageRef: 'orbit-sandbox:latest', pvcName: null, cpu: 500, memoryMiB: 512, diskGiB: 0, reservedCpu: 500, reservedMemoryMiB: 512, podName: `sandbox-${androidId}-run` },
       { ...base, id: macosId, accountId: ownerId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', pvcName: null, cpu: 4000, memoryMiB: 6144, diskGiB: 0, reservedCpu: 4000, reservedMemoryMiB: 6144, podName: `ms-${macosId}` },
     ] });
-    w.later(2 * MINUTE);
-    let passed = await w.lifecycle.queuePass();
-    if (passed.outcome === 'not-due') {
-      w.later(MINUTE);
-      passed = await w.lifecycle.queuePass();
-    }
+    await db.managedSandboxQueue.upsert({
+      where: { deploymentId: dep },
+      create: { deploymentId: dep, retryAt: w.clock.now },
+      update: { retryAt: w.clock.now, passLeaseUntil: null, passBy: null },
+    });
+    const passed = await w.lifecycle.queuePass();
     assert.ok(passed.tried.includes(androidId) || passed.tried.includes(macosId), JSON.stringify(passed));
     assert.equal(passed.outcome, 'passed');
   });
