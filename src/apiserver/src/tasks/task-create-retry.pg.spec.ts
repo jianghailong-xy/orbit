@@ -144,8 +144,8 @@ test('a Task create that loses a deadlock re-runs whole and commits once', { ski
    * `seedLockFixture` is the deadlock harness's world and coordinates nothing — it is about lock
    * order, not about projects. Since L3, an agent session that files INTO a project must hold that
    * project's scope, so a session with no binding is refused before it ever reaches the lock this
-   * file is about. Bound here rather than in the shared fixture: the barrier scripts and
-   * `dependency-revision.pg.spec` read that fixture too, and none of them makes this write.
+   * file is about. Bound here rather than in the shared fixture: the barrier scripts read that
+   * fixture too, and none of them makes this write.
    */
   async function bindCoordinator(ids: FixtureIds): Promise<void> {
     await admin.query(

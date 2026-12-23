@@ -421,7 +421,8 @@ place of the record, which stays as it is:
 
 `STORAGE_FENCE`, a persistent blocklist of the daemon's client instead of a power-off, is accepted only with a usable
 record: its `start.daemon.watcher` address and nonce must be in `blocklistedClients`. For a missing, malformed or
-identity-free record, or an uncertain open whose watcher was never recorded, only `NODE_POWER_OFF` counts.
+identity-free record, or an uncertain open whose watcher was never recorded, only `NODE_POWER_OFF` counts. `NODE_REBOOT`
+does not apply to VM storage and is always refused here: a node that only rebooted still has to be powered off and kept out.
 
 ### 6. A generation refused for another generation's credential
 

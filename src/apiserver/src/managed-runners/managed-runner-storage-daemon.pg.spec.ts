@@ -14,12 +14,14 @@
  *       the daemon the record's start part names;
  *   (3) the same receipts stand in for a record that stays NOT_STOPPED after an observed stop;
  *   (4) the shape that counts is the retired generation's, whatever is selected for the next one;
- *   (5) an operator's switch to a restored volume waits for that daemon too;
+ *   (5) an operator's switch to a restored volume waits for that daemon too, and with no stop observed takes only a
+ *       receipt that covers it;
  *   (6) a generation with no usable record — missing, malformed, or bound to something else — waits too, saying which
  *       receipt releases it: the power-off of the node its Pod ran on, and no other receipt;
  *   (7) a VM Pod whose volume does not mount: the reason is on the mapping while it waits; once its daemon's record is
  *       sealed STOPPED the Pod is deleted and the next generation starts, within the attempts and the backoff; a record
  *       the plugin left NOT_STOPPED while Ceph was away ends no wait until the plugin itself seals it;
+ *   (8) a NODE_REBOOT receipt never stands in for the daemon of a VM generation; for a runc one it works;
  *   and nowhere does the manager write a record or a receipt.
  */
 import assert from 'node:assert/strict';
@@ -33,7 +35,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { TEST_VM_CONFIG } from '../test-support/managed-runner-profile.fixture';
 import { IDLE, managedRunnerWorld } from '../test-support/managed-runner-world';
-import type { ConfigMap, PersistentVolumeClaim, Pod, Secret } from './kube-client';
+import type { ConfigMap, PersistentVolume, PersistentVolumeClaim, Pod, Secret } from './kube-client';
 import { FENCING_RECEIPT_KIND } from './managed-runner-fencing';
 import {
   GENERATION_ANNOTATION,
@@ -183,7 +185,10 @@ test('storage daemon stop record: a direct-attached generation is retired only o
       const ops = new Set(w.cluster.calls.filter((c) => c.kind === 'daemonrecords' || c.kind === 'configmaps').map((c) => c.op));
       assert.deepEqual([...ops].filter((op) => op !== 'get'), [], 'the manager only reads records and receipts');
     };
-    return { w, ownerId, mapping, podName, select, stoppedRecord, writeRecord, removeRecord, plantRaw: (data: Record<string, string>) => plant('daemonrecords', recordName, data), leaveReceipt, crash, held, replaced, readOnly };
+    // What a receipt names: the record's start part, or for a runc generation, which has none, its node and its PV's image.
+    const attributes = [...w.cluster.persistentVolumes.values()].find((pv: PersistentVolume) => pv.metadata.uid === mapping.pvUid)!.spec.csi!.volumeAttributes!;
+    const start = started ? JSON.parse(started).start : { node: { name: 'node-a', uid: 'node-a-uid' }, image: { pool: attributes.pool, name: attributes.imageName } };
+    return { w, ownerId, mapping, podName, select, start, stoppedRecord, writeRecord, removeRecord, plantRaw: (data: Record<string, string>) => plant('daemonrecords', recordName, data), leaveReceipt, crash, held, replaced, readOnly };
   }
   type Pilot = Awaited<ReturnType<typeof pilot>>;
   const run = (name: string, body: (t: TestContext) => Promise<void>) => t.test(name, body);
@@ -206,10 +211,12 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     p.writeRecord(p.stoppedRecord());
   }
 
+  type Method = 'NODE_POWER_OFF' | 'STORAGE_FENCE' | 'NODE_REBOOT';
+  const RESULT = { NODE_POWER_OFF: 'POWERED_OFF', STORAGE_FENCE: 'CLIENTS_BLOCKLISTED', NODE_REBOOT: 'NODE_REBOOTED' };
+
   /** An operator's receipt for the pilot's predecessor, on `method`'s terms, with `change` made to it. */
-  function receipt(p: Pilot, method: 'NODE_POWER_OFF' | 'STORAGE_FENCE', change: Change = () => undefined) {
-    const { mapping: m, w } = p;
-    const { start } = p.stoppedRecord();
+  function receipt(p: Pilot, method: Method, change: Change = () => undefined) {
+    const { mapping: m, w, start } = p;
     const at = (seconds: number) => new Date(w.clock.ms - seconds * 1000).toISOString();
     const r: any = {
       schemaVersion: 1,
@@ -222,18 +229,20 @@ test('storage daemon stop record: a direct-attached generation is retired only o
       action: { performedBy: 'operator@example.invalid', performedAt: at(180), description: 'fenced', reference: 'CHG-1' },
       verification: {
         observedBy: 'on-call@example.invalid', observedAt: at(60), evidenceReference: 'REC-1',
-        result: method === 'NODE_POWER_OFF' ? 'POWERED_OFF' : 'CLIENTS_BLOCKLISTED',
+        result: RESULT[method],
       },
-      ...(method === 'NODE_POWER_OFF'
-        ? { nodePowerOff: { mechanism: 'BMC', quarantined: true, quarantineReference: 'node-a tainted out-of-service' } }
-        : {
-          storageFence: {
-            procedureReference: 'client-fence-v1',
-            blocklistedClients: [{ address: '192.0.2.10:0/5', nonce: '5' }, { ...start.daemon.watcher }],
-            osdMapEpoch: 7, propagationVerifiedAt: at(90), persistent: true, expiresAt: null, rejoinPolicy: 'after a reinstall',
-          },
-        }),
     };
+    if (method === 'NODE_POWER_OFF') r.nodePowerOff = { mechanism: 'BMC', quarantined: true, quarantineReference: 'node-a tainted out-of-service' };
+    if (method === 'NODE_REBOOT') {
+      r.nodeReboot = { rebootedAt: at(180), bootedAt: at(120), bootId: randomUUID(), storageWatchersVerifiedNoneAt: at(90), evidenceReference: 'rbd status: no watchers' };
+    }
+    if (method === 'STORAGE_FENCE') {
+      r.storageFence = {
+        procedureReference: 'client-fence-v1',
+        blocklistedClients: [{ address: '192.0.2.10:0/5', nonce: '5' }, { ...start.daemon.watcher }],
+        osdMapEpoch: 7, propagationVerifiedAt: at(90), persistent: true, expiresAt: null, rejoinPolicy: 'after a reinstall',
+      };
+    }
     change(r);
     return r;
   }
@@ -251,6 +260,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     ['STORAGE_FENCE', 'another node of that name', (r) => void (r.predecessor.nodeUid = 'other'), /predecessor\.nodeUid is "other"/],
   ];
   const ONLY_POWER_OFF = /method STORAGE_FENCE cannot be checked: blk-\S+-1 names no client .*only NODE_POWER_OFF covers it/;
+  const NO_REBOOT = /method NODE_REBOOT does not apply to a direct-attached volume/;
   const notStopped: Change = HELD.find(([label]) => label === 'NOT_STOPPED')![1];
 
   await run('(1a) a restart waits on every record but the STOPPED one of its own daemon', async () => {
@@ -474,6 +484,53 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     p.readOnly();
   });
 
+  await run('(5b) with no stop observed, the switch takes only a receipt that covers the daemon', async () => {
+    for (const recorded of [true, false]) {
+      const p = await pilot();
+      const { w, ownerId, mapping } = p;
+      const label = recorded ? 'a recorded daemon' : 'no record';
+      if (recorded) p.writeRecord(p.stoppedRecord((r) => void (r.stop = null)));
+      else p.removeRecord();
+      const claim = w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', mapping.pvcName)!;
+      w.cluster.remove('persistentvolumeclaims', mapping.pvcName);
+      assert.equal(await w.primary.reconcile(mapping.id), 'FAILED', label);
+      w.cluster.remove('pods', p.podName);
+      const failed = await w.mappingOf(ownerId);
+      assert.deepEqual([(failed.lastError as { code: string }).code, failed.podUid, failed.fencingReceipt], ['PVC_MISSING', mapping.podUid, null], label);
+      const { name, namespace, labels, annotations } = claim.metadata;
+      const { volumeName: _bound, ...spec } = claim.spec;
+      const restored = w.cluster.plant<PersistentVolumeClaim>('persistentvolumeclaims', { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name, namespace, labels, annotations }, spec });
+      const request = () => w.primary.switchVolume({
+        mappingId: mapping.id, actorId: ownerId, revision: failed.revision, volumeUid: restored.metadata.uid!, confirmReplacement: false, reason: 'restored', idempotencyKey: randomUUID(),
+      });
+      const refused = async (cause: RegExp, why: string) => {
+        await assert.rejects(request(), (e: any) => e.check === 'RECORDED_VOLUME_IN_USE' && cause.test(e.detail), `${label}: ${why}`);
+        const now = await w.mappingOf(ownerId);
+        assert.deepEqual([now.generation, now.podUid, now.pvcUid, now.revision, now.fencingReceipt], [mapping.generation, mapping.podUid, mapping.pvcUid, failed.revision, null], `${label}: ${why}: nothing written`);
+      };
+      await refused(/^nothing proves Pod .* stopped$/, 'no receipt');
+      const wrong: Array<[Method, Change, RegExp]> = [
+        ['NODE_REBOOT', () => undefined, NO_REBOOT],
+        ['NODE_POWER_OFF', (r) => void (r.predecessor.nodeName = 'node-b'), /predecessor\.nodeName is "node-b"/],
+        recorded
+          ? ['NODE_POWER_OFF', (r) => void (r.predecessor.nodeUid = 'node-a-before-its-reinstall'), /predecessor\.nodeUid is .*, not the daemon record's/]
+          : ['STORAGE_FENCE', () => undefined, ONLY_POWER_OFF],
+        ...(recorded ? [['STORAGE_FENCE', (r: any) => void r.storageFence.blocklistedClients.pop(), /does not list the storage daemon's client/] as [Method, Change, RegExp]] : []),
+      ];
+      for (const [method, change, cause] of wrong) {
+        p.leaveReceipt(receipt(p, method, change));
+        await refused(cause, method);
+      }
+      p.leaveReceipt(receipt(p, 'NODE_POWER_OFF'));
+      const { mapping: switched } = await request();
+      assert.deepEqual([switched.managementState, switched.generation, switched.podUid, switched.pvcUid], ['SLEEPING', mapping.generation + 1, null, restored.metadata.uid], label);
+      const proof = switched.fencingReceipt as { kind: string; receipt: { method: string }; daemon?: { node: unknown }; unrecordedDaemon?: { node: { name: string } } };
+      assert.deepEqual([proof.kind, proof.receipt.method, (proof.daemon ?? proof.unrecordedDaemon)!.node],
+        ['FENCING_RECEIPT', 'NODE_POWER_OFF', recorded ? p.start.node : { name: 'node-a', uid: null }], `${label}: the daemon it covered is recorded with it`);
+      p.readOnly();
+    }
+  });
+
   /** Every way a generation is left with no usable record of its daemon, the Pod's node still not in doubt. */
   const UNRECORDED: Array<[label: string, leave: (p: Pilot) => void, cause: RegExp]> = [
     ['missing', (p) => p.removeRecord(), /daemon record blk-\S+-1: missing;/],
@@ -575,6 +632,34 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     await unplaced.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', /missing; no receipt releases it: the mapping recorded no node$/, 'no node');
     unplaced.leaveReceipt(receipt(unplaced, 'NODE_POWER_OFF', (r) => void (r.predecessor.nodeName = 'node-a')));
     await unplaced.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover/, 'no node, a receipt for some node');
+  });
+
+  await run('(8) a node reboot releases a runc generation and never a VM one', async () => {
+    for (const recorded of [true, false]) {
+      const label = recorded ? 'a recorded daemon' : 'no record';
+      const leave = (p: Pilot) => (recorded ? p.writeRecord(p.stoppedRecord(notStopped)) : p.removeRecord());
+      const gone = await pilot();
+      gone.w.cluster.remove('pods', gone.podName);
+      leave(gone);
+      assert.equal(await gone.w.primary.reconcile(gone.mapping.id), 'FENCING');
+      gone.leaveReceipt(receipt(gone, 'NODE_REBOOT'));
+      await gone.held('FENCING', 'FENCING_RECEIPT_INVALID', NO_REBOOT, `${label}, Pod gone unobserved`);
+
+      const stopped = await pilot();
+      await stopped.crash();
+      leave(stopped);
+      stopped.leaveReceipt(receipt(stopped, 'NODE_REBOOT'));
+      await stopped.held('WAITING', WAIT, NO_REBOOT, `${label}, stop observed`);
+    }
+
+    const runc = await pilot(false);
+    runc.w.cluster.remove('pods', runc.podName);
+    assert.equal(await runc.w.primary.reconcile(runc.mapping.id), 'FENCING');
+    runc.w.cluster.volumeAttachments.clear();
+    runc.leaveReceipt(receipt(runc, 'NODE_REBOOT'));
+    const proof = (await runc.replaced()).fencingReceipt as { kind: string; receipt: { method: string }; daemon?: unknown; unrecordedDaemon?: unknown };
+    assert.deepEqual([proof.kind, proof.receipt.method, proof.daemon, proof.unrecordedDaemon], ['FENCING_RECEIPT', 'NODE_REBOOT', undefined, undefined]);
+    assert.equal(runc.w.cluster.count('get', 'daemonrecords'), 0, 'no record is read for a volume its host attaches');
   });
 
   /** What the kubelet says of a mount the storage plugin refused, and the plugin's answer once the record is sealed. */

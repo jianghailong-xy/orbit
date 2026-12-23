@@ -8,7 +8,8 @@ import { testManagedRunnerProfile } from '../test-support/managed-runner-profile
 import type { PersistentVolume, PersistentVolumeClaim } from './kube-client';
 import { KubernetesBackend } from './kubernetes-backend';
 import { managedRunnerReason } from './managed-runner-manager';
-import { buildManagedPvc, managedPvcName } from './managed-runner-resources';
+import { buildManagedPvc, managedFencingReceiptName, managedPvcName } from './managed-runner-resources';
+import { FENCING_RECEIPT_KEY, FENCING_RECEIPT_KIND } from './managed-runner-fencing';
 import { recordedVolume, volumeSwitchStateProblem } from './managed-runner-volume-switch';
 
 // An administrator's switch of a runner's data volume to a restored one: the mapping states it may happen in, and
@@ -233,4 +234,70 @@ test('volume-switch accepts a replacement claim on the new className while exist
   assert.equal(found.volume.uid, ssdClaim.metadata.uid);
   assert.equal(found.problem, null);
   assert.equal(found.foreign, null);
+});
+
+test('readFencingReceipt validates an operator receipt without a backing PV when switching a replaced volume', async () => {
+  const { kube, backend } = cluster();
+  const m = mapping({ podName: `mr-${RUNNER}`, podUid: 'dead-pod-uid', nodeName: 'node-a', generation: 4 });
+  const predecessor = {
+    runnerId: RUNNER,
+    generation: 4,
+    podName: `mr-${RUNNER}`,
+    podUid: 'dead-pod-uid',
+    nodeName: 'node-a',
+    pvcUid: m.pvcUid!,
+    volumeHandle: m.volumeHandle!,
+  };
+  assert.equal(await backend.readFencingReceipt(m, predecessor, null, NOW), null);
+
+  const receipt = {
+    schemaVersion: 1,
+    kind: FENCING_RECEIPT_KIND,
+    method: 'NODE_POWER_OFF',
+    predecessor: {
+      ...predecessor,
+      nodeUid: 'node-a-uid',
+      rbdImage: { pool: 'kubernetes', image: 'csi-vol-old' },
+    },
+    action: {
+      performedBy: 'operator',
+      performedAt: '2026-10-18T07:50:00.000Z',
+      description: 'node rebooted and verified off',
+      reference: 'inc-1',
+    },
+    verification: {
+      observedBy: 'operator',
+      observedAt: '2026-10-18T07:55:00.000Z',
+      result: 'POWERED_OFF',
+      evidenceReference: 'console-1',
+    },
+    nodePowerOff: {
+      mechanism: 'BMC',
+      quarantined: true,
+      quarantineReference: 'taint-1',
+    },
+  };
+  kube.plant('configmaps', {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: { name: managedFencingReceiptName(RUNNER) },
+    data: { [FENCING_RECEIPT_KEY]: JSON.stringify(receipt) },
+  });
+  const ok = (await backend.readFencingReceipt(m, predecessor, null, NOW))!;
+  assert.equal(ok.verdict.ok, true);
+  if (ok.verdict.ok) {
+    assert.equal(ok.verdict.proof.kind, 'FENCING_RECEIPT');
+    assert.equal(ok.verdict.proof.predecessor.podUid, 'dead-pod-uid');
+  }
+
+  // Wrong generation in the ConfigMap is rejected.
+  kube.remove('configmaps', managedFencingReceiptName(RUNNER));
+  kube.plant('configmaps', {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: { name: managedFencingReceiptName(RUNNER) },
+    data: { [FENCING_RECEIPT_KEY]: JSON.stringify({ ...receipt, predecessor: { ...receipt.predecessor, generation: 3 } }) },
+  });
+  const bad = (await backend.readFencingReceipt(m, predecessor, null, NOW))!;
+  assert.equal(bad.verdict.ok, false);
 });

@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.179.0, Claude Code 2.1.354 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.6.6, Kimi Code 2.10.2, Antigravity CLI 1.6.1,
+package snapshot and every engine Orbit runs: Codex 0.179.0, Claude Code 2.1.356 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.6.7, Kimi Code 2.10.2, Antigravity CLI 1.6.2,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -409,7 +409,7 @@ record of its storage daemon (ConfigMap `blk-<runner-uuid>-<generation>` in `orb
 match that record's `start` part: `nodeName` and `nodeUid` are its `node`, `rbdImage` its `image`, and a
 `STORAGE_FENCE` lists its `daemon.watcher` address and nonce among `blocklistedClients`, both exactly as
 written there. When that record is missing, malformed or not this predecessor's, only a `NODE_POWER_OFF` of the
-recorded node is accepted. The receipt is read both while the mapping is `FENCING` and while it waits on
+recorded node is accepted. `NODE_REBOOT` does not apply to a VM-shaped runner. The receipt is read both while the mapping is `FENCING` and while it waits on
 `STORAGE_DAEMON_NOT_STOPPED`, and the mapping's `lastError.detail` names the receipt that releases the wait.
 The operator's runbook still has to remove the stale Pod object and attachment (`node.kubernetes.io/out-of-service`); the gate waits for both. A
 Pod whose node cannot report keeps the manager's finalizer, and so its object, however it is

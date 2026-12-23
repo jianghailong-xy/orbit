@@ -46,9 +46,10 @@ export const UNSETTLED_SESSION_STATUSES: RunStatus[] = [RunStatus.PENDING, RunSt
  * QueueService.trySessionClaim, by the runner lease routes (RunnerApiController takeover-leases and
  * activate-leases, beside assertDeclaredLeaseSupport), by the inbox's account-pause fence
  * (RunnerApiController.dequeueTurn) and by the reaper's hold of an auto-run task's run for its lost runner, which
- * writes a v5 handoff marker on a row it keeps held (ReaperService.forceFinalize, sessions/lost-runner-run.ts). A
- * server terminal revive's v5 handoff marker is not a lease, and clearing one never is. Any new writer of those
- * transitions declares it too, or it fails on every session there is.
+ * writes a v5 handoff marker on a row it keeps held (ReaperService.forceFinalize, sessions/lost-runner-run.ts
+ * declareHoldLease, which declares the session's engine too, for the guards above). A server terminal revive's v5
+ * handoff marker is not a lease, and clearing one never is. Any new writer of those transitions declares it too, or it
+ * fails on every session there is.
  */
 
 /**
