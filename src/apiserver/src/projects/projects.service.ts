@@ -3090,7 +3090,8 @@ export class ProjectsService {
       readLiveRulings(this.prisma, ownerId, id),
       // Settings › Translation (migration 1600): the owner's languages, one statement (none with no translator
       // configured), and the stored translation of the title and criteria, one statement by primary key.
-      workTranslation(this.prisma, ownerId, { projectId: id }, readerId),
+      // With no reader, the languages are those of who answers for the project, named on the row read above.
+      workTranslation(this.prisma, ownerId, { projectId: id }, readerId ?? personOf(project)),
       this.prisma.projectTextTranslation.findUnique({ where: { projectId: id }, select: { translation: true } }),
       // The landing policy row (Agent-First Landing §10.3), one statement by its unique project id:
       // the ruler a coordinator reads before it proposes a change. Its upstream comes off the

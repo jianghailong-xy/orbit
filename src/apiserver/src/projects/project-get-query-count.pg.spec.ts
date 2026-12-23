@@ -347,8 +347,8 @@ test('the project detail read costs the same number of statements at either size
   /** The read under test, with the statements it sent. */
   async function measure(projectId: string) {
     statements.reset();
-    // With its reader, as the route sends it. Without one, the translation looks up who answers for the project too.
-    const read = await projects.get(ownerId, projectId, ownerId) as unknown as {
+    // With no reader, as the runner's route sends it: who answers for the project comes off the row already read.
+    const read = await projects.get(ownerId, projectId) as unknown as {
       acceptanceCriteriaItems: StatedCriterion[];
       _count: { tasks: number };
       tasksByStatus: Record<string, number>;
