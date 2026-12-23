@@ -11,7 +11,6 @@ import {
   daysInMonth,
   shiftMonth,
   accountDiskLine,
-  androidLabel,
   billName,
   coreHoursLine,
   coreHoursNumber,
@@ -142,8 +141,8 @@ describe('the bill\'s words', () => {
     const kept = captured.sandboxes.find((row) => row.state === 'STOPPED')!;
     expect(billName(kept)).toBe('Try the release build on Ubuntu 24.04');
     const day = new Date(kept.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    expect(billName({ ...kept, purpose: null })).toBe(`ubuntu:24.04, made ${day}`);
-    expect(billName({ ...kept, purpose: '   ' })).toBe(`ubuntu:24.04, made ${day}`);
+    expect(billName({ ...kept, purpose: null })).toBe(`Linux · ubuntu:24.04, made ${day}`);
+    expect(billName({ ...kept, purpose: '   ' })).toBe(`Linux · ubuntu:24.04, made ${day}`);
   });
 
   it('says what is adding to the month: how many run, their cores, and the core-hours an hour', () => {
@@ -339,7 +338,7 @@ describe('Android sandbox rows from the apiserver', () => {
   it('uses the Android profile and never promises disk retention for a discarded device', () => {
     const rows = androidPayloads.purged.account.items as AccountSandboxView[];
     const expired = rows.find((row) => row.stopReason === 'TTL')!;
-    expect(androidLabel(expired)).toBe('Android · api36-phone');
+    expect(machineLabel(expired)).toBe('Android · api36-phone');
     expect(accountDiskLine(expired)).toBeNull();
     expect(timeLine(expired, Date.parse(expired.purgedAt!))).toBeNull();
     expect(deletedLine(expired)).toMatch(/^Stopped: its time ran out · Device discarded on /);
@@ -397,14 +396,19 @@ describe('Windows sandbox rows from the apiserver', () => {
 });
 
 describe('a Linux row from an apiserver before kinds', () => {
-  it('reads as Linux: no machine label, its disk, and Stopping for any stop', () => {
+  it('reads as Linux: its image under that name, its disk, and Stopping for any stop', () => {
     const rows = (linuxPayloads.list as SandboxView[]).map(({ kind: _kind, profile: _profile, ...row }) => row as SandboxView);
     for (const row of rows) {
-      expect(machineLabel(row)).toBeNull();
+      expect(machineLabel(row)).toMatch(/^Linux · [a-z-]+(:[\d.]+)?$/);
       expect(accountDiskLine(row)).toMatch(/GB/);
       expect(stateLine({ ...row, state: 'STOPPING', stopReason: null })).toBe('Stopping');
     }
     const stopped = rows.find((row) => row.state === 'STOPPED')!;
     expect(timeLine(stopped, Date.parse(stopped.createdAt))).toMatch(/^Disk kept until /);
+  });
+
+  it('names no system for a kind this build does not know, rather than calling it Linux', () => {
+    const row = { ...(linuxPayloads.list as SandboxView[])[0], kind: 'PLAN9' } as unknown as SandboxView;
+    expect(machineLabel(row)).toBe('postgres:17');
   });
 });
