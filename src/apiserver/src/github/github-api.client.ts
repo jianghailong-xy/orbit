@@ -343,10 +343,10 @@ export class GithubClient {
     return { fullName: answer.full_name, defaultBranch: typeof answer.default_branch === 'string' ? answer.default_branch : '' };
   }
 
-  /** The open pull requests from `head` (a branch of this repository) into `base`. */
-  async openPullRequests(token: string, fullName: string, head: string, base: string): Promise<GithubPullRequestRef[]> {
+  /** The open pull requests from `head` (a branch of this repository) into `base`, or into any branch without one. */
+  async openPullRequests(token: string, fullName: string, head: string, base?: string): Promise<GithubPullRequestRef[]> {
     const owner = fullName.split('/')[0] ?? '';
-    const query = new URLSearchParams({ state: 'open', head: `${owner}:${head}`, base, per_page: '10' });
+    const query = new URLSearchParams({ state: 'open', head: `${owner}:${head}`, ...(base ? { base } : {}), per_page: '10' });
     const answer = await this.api<Array<Record<string, unknown>>>('GET', `/repos/${fullName}/pulls?${query}`, `Bearer ${token}`);
     return (Array.isArray(answer) ? answer : []).map(pullRequestRef).filter((ref): ref is GithubPullRequestRef => ref !== null);
   }
@@ -453,6 +453,14 @@ export class GithubClient {
     if (!response.ok) throw new GithubCallError(response.status, null);
     const text = await response.text();
     return text.length > maxBytes ? text.slice(text.length - maxBytes) : text;
+  }
+
+  /** GET the branches whose name starts with `prefix`, as full refs. GitHub answers them all at once: it has no pages. */
+  async matchingBranchRefs(token: string, fullName: string, prefix: string): Promise<string[]> {
+    const answer = await this.api<Array<{ ref?: unknown }>>(
+      'GET', `/repos/${fullName}/git/matching-refs/heads/${prefix.split('/').map(encodeURIComponent).join('/')}`, `Bearer ${token}`,
+    );
+    return (Array.isArray(answer) ? answer : []).map((row) => String(row.ref ?? '')).filter((ref) => ref.startsWith(`refs/heads/${prefix}`));
   }
 
   /** DELETE the landing branch once its pull request merged or closed (§4.8). Already gone (404, 422) is done too. */

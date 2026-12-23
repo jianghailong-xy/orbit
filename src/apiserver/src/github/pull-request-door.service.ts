@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Prisma, type GithubPullRequest } from '@prisma/client';
 import {
+  LANDING_REF_PREFIX,
   uuidToBase62,
   type IntegrationCheckResult,
   type IntegrationJobResultRequest,
@@ -9,7 +10,7 @@ import {
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
-import { RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
 import { recordCommittedIntegrationJobEvent } from '../projects/project-integration-event';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -57,12 +58,17 @@ export const REREAD_WITHOUT_DELIVERIES_MS = 60_000;
 export const DELIVERIES_QUIET_AFTER_MS = 60 * 60_000;
 /** The most pull requests one tick reads. */
 export const REREAD_BATCH = 50;
+/** The most branches of merged and closed pull requests one tick deletes, and how long one it could not waits (§4.8). */
+export const BRANCH_CLEANUP_BATCH = 20;
+export const BRANCH_CLEANUP_RETRY_MS = 60 * 60_000;
 
 /** How often one row's read may repeat back to back when a merge it made needs reading again. */
 const READS_PER_ADVANCE = 3;
 
 /** The most failed required checks one J-T16 records, each with its log. */
 const FAILED_CHECKS_KEPT = 3;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What GitHub said that ends the attempt waiting on a pull request without landing it (§4.2). */
 type PullRequestFailure =
@@ -93,6 +99,11 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
   private readonly again = new Set<string>();
   private timer?: ReturnType<typeof setInterval>;
   private ticking?: Promise<unknown>;
+  /** This process's one sweep of the landing branches nothing tracks, once it leads. */
+  private sweeping?: Promise<unknown>;
+  private stopped = false;
+  /** The merged or closed pull requests whose branch was not deleted, and when each is tried again. */
+  private readonly branchRetryAt = new Map<string, number>();
   /** The clock the re-read's cadence reads; a spec sets its own. */
   now: () => Date = () => new Date();
 
@@ -118,6 +129,9 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     onLandingSettled(this.prisma, (landingId) => void this.retireForLanding(landingId));
     this.timer = setInterval(() => {
       if (this.leader && !this.leader.leads()) return;
+      // Here rather than at boot: a process takes the lead only once the one it replaces let go of it.
+      this.sweeping ??= this.sweepUntrackedBranches()
+        .catch((error) => this.logger.warn(`the sweep of untracked landing branches stopped: ${describe(error)}`));
       if (this.ticking) return;
       this.ticking = this.tick()
         .catch((error) => this.logger.error(`the re-read stopped and runs again in a minute: ${(error as Error)?.message}`))
@@ -127,8 +141,9 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
-    await this.ticking;
+    await Promise.all([this.ticking, this.sweeping]);
   }
 
   /**
@@ -266,6 +281,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
   /**
    * §4.7's slow re-read: every open pull request not read for ten minutes while deliveries are arriving, or for a minute
    * when none has arrived in the last hour. Time decides when Orbit looks; GitHub's answer decides what changes (G3).
+   * Then a few of the branches that merged and closed ones left behind (§4.8).
    */
   async tick(now: Date = this.now()): Promise<number> {
     const [last] = await this.prisma.$queryRaw<Array<{ at: Date | null }>>(Prisma.sql`
@@ -279,7 +295,92 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       take: REREAD_BATCH,
     });
     for (const row of due) await this.reread(row.id);
+    await this.deleteLeftBranches(now);
     return due.length;
+  }
+
+  /**
+   * §4.8: the branches of merged and closed pull requests not yet known to be gone: a delete GitHub did not take, one a
+   * person closed, and every one from before Orbit recorded it. A row whose branch is in use, or that GitHub refuses,
+   * waits an hour, so that it does not hold back the ones behind it.
+   */
+  private async deleteLeftBranches(now: Date): Promise<void> {
+    for (const [id, at] of this.branchRetryAt) if (at <= now.getTime()) this.branchRetryAt.delete(id);
+    const left = await this.prisma.githubPullRequest.findMany({
+      where: { state: { in: ['MERGED', 'CLOSED'] }, headBranchDeletedAt: null, id: { notIn: [...this.branchRetryAt.keys()] } },
+      orderBy: { id: 'asc' },
+      take: BRANCH_CLEANUP_BATCH,
+    });
+    const app = left.length > 0 ? await this.config.credentials() : null;
+    if (!app) return;
+    for (const row of left) {
+      this.branchRetryAt.set(row.id, now.getTime() + BRANCH_CLEANUP_RETRY_MS);
+      try {
+        const token = await this.token(app, row);
+        const fullName = await this.repositoryName(token, row.githubRepoId.toString());
+        if (await this.landingRefInUse(row.githubRepoId, row.headRef)) continue;
+        if (!(await this.deleteLandingBranch(row, token, fullName))) continue;
+        await this.branchDeleted(row.id);
+        this.branchRetryAt.delete(row.id);
+      } catch (error) {
+        this.logger.warn(`landing branch of pull request #${row.number} not deleted: ${describe(error)}`);
+      }
+    }
+  }
+
+  /**
+   * §4.8, once per process, by the one that leads: the `orbit/land/*` branches on GitHub that nothing here is using,
+   * such as those of attempts that opened no pull request. One with an open pull request this Orbit has no row for is
+   * left alone, since deleting its branch would close it: another Orbit may land into the same repository. A repository
+   * GitHub refuses is left for the next boot.
+   */
+  async sweepUntrackedBranches(): Promise<void> {
+    const app = await this.config.credentials();
+    if (!app) return;
+    const repositories = await this.prisma.workspace.findMany({
+      where: { githubInstallationId: { not: null }, githubRepoId: { not: null } },
+      distinct: ['githubInstallationId', 'githubRepoId'],
+      select: { githubInstallationId: true, githubRepoId: true },
+    });
+    for (const { githubInstallationId, githubRepoId } of repositories) {
+      const repository = { installationId: githubInstallationId as bigint, githubRepoId: githubRepoId as bigint };
+      try {
+        const token = await this.token(app, repository);
+        const fullName = await this.repositoryName(token, repository.githubRepoId.toString());
+        for (const ref of await this.github.matchingBranchRefs(token, fullName, branchOf(LANDING_REF_PREFIX))) {
+          if (this.stopped || (this.leader && !this.leader.leads())) return;
+          if ((await this.github.openPullRequests(token, fullName, branchOf(ref))).length > 0) continue;
+          // Last, right before the delete: an attempt may have been handed this branch while GitHub answered.
+          if (await this.landingRefInUse(repository.githubRepoId, ref)) continue;
+          await this.github.deleteBranch(token, fullName, branchOf(ref));
+        }
+      } catch (error) {
+        this.logger.warn(`untracked landing branches of repository ${repository.githubRepoId} not swept: ${describe(error)}`);
+      }
+    }
+  }
+
+  /**
+   * Whether anything may still need this landing branch: an open pull request on it, a landing in flight, or a session's
+   * Merge. A branch is named after its landing's session, or the session that merges, and every attempt uses it again,
+   * so a pull request that is over says nothing about its branch.
+   */
+  private async landingRefInUse(githubRepoId: bigint, ref: string): Promise<boolean> {
+    if (await this.prisma.githubPullRequest.count({
+      where: { githubRepoId, headRef: ref, state: { in: ['OPENING', 'OPEN'] } },
+    }) > 0) return true;
+    const key = ref.slice(LANDING_REF_PREFIX.length);
+    const sessionId = UUID.test(key) ? key : null;
+    // A job is given its branch when a runner takes it: one still queued is found by its landing.
+    const landing = sessionId
+      ? await this.prisma.projectLanding.findUnique({ where: { sessionId }, select: { id: true } })
+      : null;
+    if (await this.prisma.projectIntegrationJob.count({
+      where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, OR: [{ landingRef: ref }, ...(landing ? [{ landingId: landing.id }] : [])] },
+    }) > 0) return true;
+    return sessionId !== null && await this.prisma.session.count({
+      where: { id: sessionId, mergeStatus: { in: ['pending', 'pull_request'] } },
+    }) > 0;
   }
 
   /** One read. Answers whether the row is worth reading again at once: a merge this read made. */
@@ -337,11 +438,13 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         if (!(await this.waitedOn(row))) return false;
         await this.fail(row, reading, { kind: 'TARGET_MOVED', counted: false, condition: verdict.condition });
         return false;
-      case 'CLOSED':
+      case 'CLOSED': {
         // Before the attempt ends: its next one pushes the same branch, which this must not delete.
-        if (!(await this.branchInUse(row))) await this.deleteLandingBranch(row, token, fullName);
+        const deleted = !(await this.branchInUse(row)) && (await this.deleteLandingBranch(row, token, fullName));
         await this.fail(row, reading, { kind: 'CLOSED' });
+        if (deleted) await this.branchDeleted(row.id);
         return false;
+      }
       case 'HEAD_CHANGED':
         if (!(await this.waitedOn(row))) return false;
         await this.fail(row, reading, { kind: 'HEAD_CHANGED' });
@@ -639,13 +742,29 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     } else if (row.sessionId) {
       await this.landSessionMerge(row, reading, mergedBy, mergeMethod);
     }
-    await this.deleteLandingBranch(row, token, fullName);
+    if (await this.deleteLandingBranch(row, token, fullName)) await this.branchDeleted(row.id);
   }
 
-  /** The landing branch of a pull request that is over (§4.8). Best-effort: what ended with it does not wait on this. */
-  private async deleteLandingBranch(row: GithubPullRequest, token: string, fullName: string): Promise<void> {
-    await this.github.deleteBranch(token, fullName, branchOf(row.headRef))
-      .catch((error) => this.logger.warn(`landing branch of pull request #${row.number} not deleted: ${describe(error)}`));
+  /**
+   * The landing branch of a pull request that is over (§4.8), and whether it is gone. Best-effort: what ended with it
+   * does not wait on this, and the re-read deletes what is left.
+   */
+  private async deleteLandingBranch(row: GithubPullRequest, token: string, fullName: string): Promise<boolean> {
+    try {
+      await this.github.deleteBranch(token, fullName, branchOf(row.headRef));
+      return true;
+    } catch (error) {
+      this.logger.warn(`landing branch of pull request #${row.number} not deleted: ${describe(error)}`);
+      return false;
+    }
+  }
+
+  /** The branch of a merged or closed pull request is gone from GitHub: the re-read has nothing left to delete. */
+  private async branchDeleted(id: string): Promise<void> {
+    await this.prisma.githubPullRequest.updateMany({
+      where: { id, state: { in: ['MERGED', 'CLOSED'] }, headBranchDeletedAt: null },
+      data: { headBranchDeletedAt: this.now() },
+    });
   }
 
   /** Whether an attempt under way may push this subject's landing branch: deleted under it, no pull request opens from it. */
@@ -734,7 +853,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     }
     await this.prisma.githubPullRequest.updateMany({
       where: { id: row.id, state: row.state },
-      data: { state: 'CLOSED', closedBy, closedAt: this.now(), observedAt: this.now(), condition: null },
+      data: { state: 'CLOSED', closedBy, closedAt: this.now(), observedAt: this.now(), condition: null, headBranchDeletedAt: this.now() },
     });
   }
 
