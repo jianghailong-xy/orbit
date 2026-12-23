@@ -8,6 +8,7 @@ import type { SessionMoveTargets } from '@orbit/shared';
 import type { Runner } from './TasksSidePanel';
 import { ToastViewport } from './ToastViewport';
 import { clearToasts } from '../lib/toastStore';
+import { setConversationProjectPage } from '../lib/conversationProjectPage';
 import * as listingRules from '../../../apiserver/src/sessions/session-listing';
 import { answerListing } from '../test/sessionListingAnswer';
 
@@ -31,6 +32,7 @@ vi.mock('../api', async (importOriginal) => {
     deleteSessionFolder: vi.fn(),
     moveSession: vi.fn(),
     completeSession: vi.fn(),
+    completeProjectSessions: vi.fn(),
     getSessionMoveTargets: vi.fn(),
     endSession: vi.fn(),
     createInteractiveSession: vi.fn(),
@@ -337,6 +339,12 @@ beforeEach(() => {
     rows = rows.filter((r) => r.id !== id);
     return { id, lifecycleState: 'COMPLETED' };
   });
+  vi.mocked(apiModule.completeProjectSessions).mockReset();
+  vi.mocked(apiModule.completeProjectSessions).mockImplementation(async (projectId) => {
+    const before = rows.length;
+    rows = rows.filter((r) => (r as { projectMembership?: { projectId: string } }).projectMembership?.projectId !== projectId);
+    return { completed: before - rows.length } as never;
+  });
   vi.mocked(apiModule.getSessionMoveTargets).mockReset();
   vi.mocked(apiModule.getSessionMoveTargets).mockResolvedValue(TARGETS);
   vi.mocked(apiModule.endSession).mockReset();
@@ -371,6 +379,7 @@ beforeEach(() => {
       if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
       return reply([]);
     }
+    if (path.endsWith('/criteria-decisions/pending')) return reply({ pending: [], settled: [] });
     if (path.startsWith('/tasks/evidence-decisions/pending')) {
       return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
     }
@@ -401,7 +410,7 @@ afterEach(async () => {
   client = null;
   container = null;
   try {
-    await act(async () => clearToasts());
+    await act(async () => { clearToasts(); setConversationProjectPage(null); });
     if (mountedRoot) await act(async () => mountedRoot.unmount());
   } finally {
     if (mountedClient) {
@@ -700,6 +709,41 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(NOTES.id));
     // Loose one was open on the right, so completing a non-open folder row leaves Loose one open.
     expect(location).toBe(`/sessions/${LOOSE.id}`);
+  });
+
+  it.each(['selected coordinator', 'open menu'] as const)('completes a DONE project inside an expanded folder with ⌘D from its %s', async (from) => {
+    const PROJECT_ID = pid(970);
+    const membership = { projectId: PROJECT_ID, projectTitle: 'Ship it', projectStatus: 'DONE' };
+    const coordinator = row(971, 'Ship it', {
+      folderId: RELEASE.id,
+      lastTurnAt: '2026-10-03T07:30:00Z',
+      projectId: PROJECT_ID,
+      projectTitle: 'Ship it',
+      projectMembership: { ...membership, role: 'COORDINATOR' },
+    });
+    const member = row(972, 'Ship it task', {
+      folderId: RELEASE.id,
+      lastTurnAt: '2026-10-03T07:20:00Z',
+      projectMembership: { ...membership, role: 'TASK' },
+    });
+    rows = [LOOSE, coordinator, member, BUILD, CURSOR];
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Tag the build', 'Ship it']));
+
+    const projectRow = mounted().querySelectorAll<HTMLElement>('.session-folder-preview .session-row')[1];
+    if (from === 'open menu') {
+      await click(projectRow.querySelector('button[aria-label="Project actions"]'), 'the project row menu button');
+      await until(() => expect(menuItem('Complete')).toBeTruthy());
+    } else {
+      await click(projectRow, 'the project row');
+      await until(() => expect(location).toContain(`/sessions/${coordinator.id}`));
+    }
+    await pressCmdD();
+    await until(() => expect(apiModule.completeProjectSessions).toHaveBeenCalledWith(PROJECT_ID));
+    expect(apiModule.completeSession).not.toHaveBeenCalled();
+    await until(() => expect(childTitles()).toEqual(['Tag the build']));
+    await until(() => expect(location).toBe(`/sessions/${from === 'open menu' ? LOOSE.id : BUILD.id}`));
   });
 
   it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {

@@ -4,6 +4,8 @@
   height: var(--app-vh);
   overflow-x: hidden;
   overflow-y: auto;
+  /* Kept whether or not the page scrolls, so the top bar stays put from one public page to the next. */
+  scrollbar-gutter: stable;
   background: var(--bg-base);
   color: var(--text-1);
   font-size: 15px;
@@ -840,6 +842,7 @@
 .home-choice:focus-visible,
 button.home-btn:focus-visible,
 button.home-send:focus-visible,
+.home-mtray-act:focus-visible,
 .home-demo-reset:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -2289,6 +2292,16 @@ button.home-send:disabled {
   padding: 12px 14px;
 }
 
+/* Held at its first height once a visitor has pressed something: what the demo adds scrolls in here. */
+.home-mbody--held {
+  flex: none;
+  overflow-y: auto;
+}
+
+.home-mbody--held > * {
+  flex-shrink: 0;
+}
+
 .home-me--desk {
   max-width: 460px;
   margin-left: auto;
@@ -2337,6 +2350,10 @@ button.home-send:disabled {
   width: 22px;
   height: 22px;
   font-size: 10px;
+}
+
+.home-mcomposer:focus-within {
+  border-color: var(--brand-border);
 }
 
 /* Desktop two-column project & session workspace */
@@ -2453,6 +2470,14 @@ button.home-send:disabled {
   padding: 8px 10px 10px;
 }
 
+.home-mbody .home-demo-entry + .home-demo-reply {
+  margin-top: 8px;
+}
+
+.home-mbody .home-demo-reply + .home-mtray {
+  margin-top: 12px;
+}
+
 /* Queued / steer pending tray above mobile composer */
 .home-mtray {
   margin-top: auto;
@@ -2473,19 +2498,60 @@ button.home-send:disabled {
 }
 
 .home-mtray-act {
+  position: relative;
   margin-left: auto;
   padding: 1px 7px;
   border: 1px solid var(--brand-border);
   border-radius: 999px;
   background: var(--brand-tint);
   color: var(--brand);
+  font: inherit;
   font-size: 10.5px;
   font-weight: 500;
+  cursor: pointer;
+}
+
+/* The pill is small; a finger gets a larger target than it draws. */
+.home-mtray-act::after {
+  position: absolute;
+  inset: -12px;
+  content: '';
 }
 
 .home-mtray p {
   margin-top: 4px;
   color: var(--text-1);
+}
+
+.home-mdiff {
+  margin-top: 8px;
+  padding: 6px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  overflow-x: auto;
+  font: 400 11px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  white-space: pre;
+}
+
+.home-mdiff > div {
+  width: max-content;
+  min-width: 100%;
+  padding: 0 8px;
+}
+
+.home-mdiff-file {
+  color: var(--text-3);
+}
+
+.home-mdiff-del {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.home-mdiff-add {
+  background: var(--success-bg);
+  color: var(--success);
 }
 
 /* ---- Pricing ---- */
