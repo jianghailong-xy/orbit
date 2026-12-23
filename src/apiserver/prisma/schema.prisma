@@ -398,6 +398,8 @@ model User {
   managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
+  /// Single-use preview auth codes granted to it (migration 2378; docs/cloud-services-design.md §3.1).
+  managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
@@ -3034,6 +3036,8 @@ model Session {
   runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
   managedSandboxExecs      ManagedSandboxExec[]
   managedSandboxEvents     ManagedSandboxEvent[]
+  /// Preview routes this session created (migration 2378; docs/cloud-services-design.md §4.1).
+  createdManagedSandboxRoutes ManagedSandboxRoute[] @relation("ManagedSandboxRouteCreatedBy")
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -12271,6 +12275,8 @@ model ManagedSandbox {
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
+  /// Preview routes exposing its ports (migration 2378; docs/cloud-services-design.md §4.1).
+  routes                ManagedSandboxRoute[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
   /// The per-account caps and the lists a tool reads.
@@ -12398,4 +12404,60 @@ model ManagedSandboxRun {
 
   @@index([sandboxId, startedAt])
   @@map("managed_sandbox_run")
+}
+
+/// Who a preview route serves (docs/cloud-services-design.md §3): the owner behind Orbit auth by
+/// default, or anyone while a time-boxed public grant is in force (gated by an owner card, never
+/// written by a runner route). Migration 2378.
+enum ManagedSandboxRouteVisibility {
+  OWNER
+  PUBLIC
+}
+
+/// One HTTPS preview route exposing a port of a running Linux sandbox (docs/cloud-services-design.md
+/// §4.1; migration 2378). The row lives while its sandbox is kept and serves traffic only while the
+/// sandbox is RUNNING; purging or deleting the sandbox cascades. `host` is the single-label
+/// hostname under PREVIEW_DOMAIN. `pendingPublicApproval` marks a runner-requested PUBLIC route
+/// waiting on the owner's card; `revokedAt` ends serving at once.
+model ManagedSandboxRoute {
+  id                    String                         @id @default(uuid(7)) @db.Uuid
+  sandboxId             String                         @map("sandbox_id") @db.Uuid
+  sandbox               ManagedSandbox                 @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  port                  Int
+  host                  String
+  visibility            ManagedSandboxRouteVisibility  @default(OWNER)
+  publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
+  pendingPublicApproval Boolean                        @default(false) @map("pending_public_approval")
+  createdBySessionId    String?                        @map("created_by_session_id") @db.Uuid
+  createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  lastIngressAt         DateTime?                      @map("last_ingress_at") @db.Timestamptz(3)
+  revokedAt             DateTime?                      @map("revoked_at") @db.Timestamptz(3)
+  createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  authCodes             ManagedSandboxRouteAuthCode[]
+
+  @@unique([sandboxId, port], map: "managed_sandbox_route_sandbox_port_key")
+  @@unique([host], map: "managed_sandbox_route_host_key")
+  @@index([sandboxId])
+  @@map("managed_sandbox_route")
+}
+
+/// A single-use owner-auth handshake code for a preview route (docs/cloud-services-design.md §3.1;
+/// migration 2378). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
+/// redeemed, and expired rows are swept.
+model ManagedSandboxRouteAuthCode {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  codeHash   String              @unique @map("code_hash")
+  routeId    String              @map("route_id") @db.Uuid
+  route      ManagedSandboxRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  userId     String              @map("user_id") @db.Uuid
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  host       String
+  nonceHash  String              @map("nonce_hash")
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([routeId])
+  @@index([expiresAt])
+  @@map("managed_sandbox_route_auth_code")
 }
