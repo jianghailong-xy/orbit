@@ -98,21 +98,29 @@ func ensureClaudeTranscript(ctx context.Context, t *Transport, job *ClaimedSessi
 		logln("transcript rebuild: cannot resolve transcript path:", err)
 		return true
 	}
+	// A session switched to this machine from another had its last turns there, so a conversation found
+	// here is one it left behind on an earlier stay: set aside, never resumed, and rebuilt below whole.
+	arrived := arrivedByMachineMove(job.SessionID)
+	if arrived {
+		if err := os.Rename(path, path+".before-move"); err != nil && !os.IsNotExist(err) {
+			logln("transcript rebuild: cannot set aside the conversation left here before", job.SessionID, "moved:", err)
+		}
+	}
 	// A session moved to another of this machine's workspaces left its conversation under the
 	// directory it last ran in: carry that across whole, where the rebuild below would shorten a long
 	// one. Asked before the conversation here is trusted, because a session moved back finds the copy
 	// it left here, without the turns it had since.
-	if carryMovedClaudeConversation(base, job, execDir, path) {
+	if !arrived && carryMovedClaudeConversation(base, job, execDir, path) {
 		return true
 	}
 	// A session moved to another of this machine's Claude accounts left its conversation in the one it
 	// ran on: carry that across whole, where the rebuild below would shorten a long one. Asked before the
 	// conversation here is trusted for the same reason: a session moved back to an account finds the copy
 	// it left here, without the turns it had on the other account since.
-	if carryClaudeConversation(base, execDir, job.SessionUUID, path) {
+	if !arrived && carryClaudeConversation(base, execDir, job.SessionUUID, path) {
 		return true
 	}
-	if claudeTranscriptHasConversation(path) {
+	if !arrived && claudeTranscriptHasConversation(path) {
 		return true
 	}
 	events, err := fetchStoredEvents(ctx, t, job.SessionID)
@@ -123,6 +131,7 @@ func ensureClaudeTranscript(ctx context.Context, t *Transport, job *ClaimedSessi
 	msgs, storedSummary, storedCut := replayMessagesFromEvents(events)
 	if len(msgs) == 0 {
 		logln("transcript rebuild: no replayable history for session", job.SessionID)
+		settleMachineMoveArrival(job.SessionID)
 		return false
 	}
 	cut, summary := planReplay(msgs, storedSummary, storedCut, func(head []replayMessage) string {
@@ -141,6 +150,7 @@ func ensureClaudeTranscript(ctx context.Context, t *Transport, job *ClaimedSessi
 		logln("transcript rebuild: cannot write transcript:", err)
 		return true
 	}
+	settleMachineMoveArrival(job.SessionID)
 	logln("transcript rebuild: restored", len(msgs), "messages for", job.SessionID,
 		"("+strconv.Itoa(cut), "summarized behind a compact boundary)")
 	// No client renders this, but it is the durable answer to "why did the agent forget the
@@ -663,8 +673,14 @@ func withCompactPreamble(summary string) string {
 
 // movedSessionNote tells the agent of a rebuilt conversation that the session is not where that
 // conversation happened: what it read there may not be what is on disk here. "" when this machine's
-// record of the session shows no change of directory.
+// record of the session shows no change of directory. After a machine switch the branch is here too
+// (session_machine_move_conversation.go).
 func movedSessionNote(job *ClaimedSession, cwd string) string {
+	if arrivedByMachineMove(job.SessionID) {
+		return "Note from Orbit: this session was moved here from another machine of the same workspace. Its working " +
+			"directory is now " + cwd + ". " + movedBranchNote(job.Branch) + ". File contents shown earlier in this " +
+			"conversation may be stale, so re-read files before relying on their contents."
+	}
 	meta := readSessionMeta(filepath.Join(runDir(job.SessionID), "meta.json"))
 	if meta == nil || !meta.ArrivedWithHistory && (meta.PreviousWorkDir == "" || meta.PreviousWorkDir == cwd) {
 		return ""

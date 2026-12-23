@@ -294,6 +294,36 @@ test('a handoff move clears the runtime session id and sets the flag to where th
   );
 });
 
+test('a machine switch names the machine it left, until a move to another workspace leaves the code there after all', () => {
+  const home = { branch: 'orbit/ledger-a1b2c3', workspace: { name: 'wikova home' } };
+  const switched = { machine: 'wikova', branch: 'orbit/ledger-a1b2c3' };
+  assert.deepEqual(handoffAfterMove({ ...home, seedFromRecord: null }, 'wikova'), { runtimeSessionId: null, seedFromRecord: switched });
+  // Switched again before the handoff was taken: the branch came along both times.
+  assert.deepEqual(handoffAfterMove({ ...home, seedFromRecord: switched }, 'mac-mini'), { runtimeSessionId: null });
+  // After a workspace move the code is where that move left it, and a switch does not bring it.
+  assert.deepEqual(handoffAfterMove({ ...home, seedFromRecord: { workspace: 'notes' } }, 'wikova'), { runtimeSessionId: null });
+  assert.deepEqual(
+    handoffAfterMove({ ...home, seedFromRecord: switched }),
+    { runtimeSessionId: null, seedFromRecord: { workspace: 'wikova home', branch: 'orbit/ledger-a1b2c3' } },
+  );
+  assert.deepEqual(sessionHandoffSeedOf(switched), switched, 'the claim hands the machine on');
+});
+
+test('a machine switch needs a runner that reads the seed for every engine but Claude', () => {
+  const facts = { online: true, git: true };
+  const update = 'Update Mac mini to move sessions here';
+  for (const runtime of Object.values(AgentProvider)) {
+    const session = { runtime, assignedRunnerId: 'source' };
+    assert.equal(
+      moveTargetRefusal(session, moveTarget(['session-machine-move/v1']), facts),
+      runtime === AgentProvider.CLAUDE ? null : update,
+      runtime,
+    );
+    assert.equal(moveTargetRefusal(session, moveTarget(['session-machine-move/v1', 'session-handoff/v1']), facts), null, runtime);
+    assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1']), facts), update, runtime);
+  }
+});
+
 test('the claim hands on what a stored flag says of where the session came from, and nothing else', () => {
   assert.deepEqual(sessionHandoffSeedOf({ workspace: 'wikova home', branch: 'orbit/ledger' }), { workspace: 'wikova home', branch: 'orbit/ledger' });
   assert.deepEqual(sessionHandoffSeedOf({ workspace: '', branch: 7, extra: 'x' }), {});

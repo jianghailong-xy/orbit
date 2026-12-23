@@ -152,7 +152,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 **交接标记和能力。** 光是“没有运行时会话 id”分不清新会话和搬来的会话，所以另有标记：
 
-1. 交接式的搬家在同一条 UPDATE 里清空 `session.runtime_session_id`，把 `session.seed_from_record`（迁移 2376）写成 `{workspace, branch}`，即从哪里搬来。标记还没被用掉时又搬一次，标记保持不变：之前的工作还在最初那个地方。
+1. 交接式的搬家在同一条 UPDATE 里清空 `session.runtime_session_id`，把 `session.seed_from_record`（迁移 2377）写成 `{workspace, branch}`，即从哪里搬来。标记还没被用掉时又搬一次，标记保持不变：之前的工作还在最初那个地方。同一 Workspace 内换机器写的是 `{machine, branch}`，见 5.8。
 2. 认领会话时把标记作为 `seedFromRecord` 交给 runner。runner 看到它，不管手里有没有旧 id，都新开对话并带上交接。
 3. 引擎收下那条消息后，runner 发系统事件 `session_handoff`（带新对话的 id）。服务端据此清掉标记、存下新 id，以后照常续接。
 4. 会做这件事的 runner 声明 `session-handoff/v1`。交接式的搬家要求目标 runner 同时有 `session-move/v1` 和 `session-handoff/v1`；原样接上和 Claude 的重建只要前者。
@@ -215,9 +215,33 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 ### 5.7 这一期不做
 
-- 代码跟着搬（推送分支、跨机器传改动）。
+- Moving code between different workspaces. Switching machines within one workspace is covered by §5.8.
 - Kimi、Grok、Antigravity、DeepSeek Harness、Cursor CLI、OpenCode 在同一台 runner 上原样接上（现在用交接）。
 - 换 runner 时重建 PI 自己的会话文件（现在用交接）。
+
+### 5.8 Switching machines in the same workspace
+
+The conversation keeps its session ID, workspace and branch name. Both machines must be online, advertise `session-machine-move/v1` and share a Git origin. The runner declares the capability in `X-Orbit-Runner-Capabilities` and the link Hello. The server keeps the old assignment until the new machine confirms the checkout.
+
+1. **Release and push.** Give each attempt a fresh `moveSyncId`. End a held session with `MOVED` and include that ID in the response to the source runner's final `POST /runner/sessions/:id/takeover-leases`. This check runs whether the end arrived through the inbox or a heartbeat. Omit the ID for a cross-workspace move, which also uses `MOVED` but leaves the code behind.
+   The runner checkpoints pending work and pushes the actual tip to `refs/orbit/session-move/<publicSessionId>` on origin with an explicit lease. The `/release` (or legacy `/finalize`) body echoes `moveSyncId` and reports `moveSyncRef` and `moveSyncSha` on success or `moveSyncError` on failure. Require the matching successful report. The ordinary `branchSha` can exclude the checkpoint.
+2. **Confirm the target.** Send a `fetch` command in the target's heartbeat response. The target fetches into a private ref, verifies the full commit SHA and checks out the branch. A returning session can fast-forward its old checkout. Conflicting commits or pending changes block the switch. The runner records the received tip locally, syncs managed storage and tries to delete the remote ref with a lease on that SHA. A failed cleanup is logged and a later push can replace the leftover ref.
+3. **Reassign.** Only accept `fetched` from the selected target for the same attempt, session, ref and SHA. Recheck the session is still released and unchanged under lock before writing the new machine and runner. Pass `moveSyncRef` and `moveSyncSha` on claim/reclaim until the new checkout is recorded. A matching local receipt allows reuse after remote cleanup and keeps the transferred checkpoint in history. Without that receipt the runner must fetch and verify again. It refuses a failed checkout with `SESSION_MOVE_SYNC_FAILED`.
+
+#### The conversation
+
+A switch changes the runner, so §5.2's rule applies with `moveIsHandoff(runtime, false)`. Claude is rebuilt from Orbit's record under the same session id, without a seed. Every other engine (Codex, PI, Kimi, Grok, Antigravity, DeepSeek Harness, Cursor CLI, OpenCode) is handed over: step 3's UPDATE also clears `runtime_session_id` and sets `seed_from_record`, and the target must advertise `session-handoff/v1` or the switch is refused with `Update <runner> to move sessions here`. A refused or failed switch changes neither column.
+
+The branch comes along, so the seed is `{machine, branch}` rather than `{workspace, branch}`, and both the handoff's note and the rebuild's say the branch is checked out here with the uncommitted changes committed on it, and that files git ignores stayed on the other machine. If the session moves to another workspace before that handoff is taken, the code is left behind after all and the seed becomes that workspace's. A handoff still waiting from a workspace move keeps its seed through a switch.
+
+A session can return to a machine it ran on before. The Claude conversation left there lacks the turns since, so the runner marks each switch in the session's run directory and rebuilds instead of resuming it (`session_machine_move_conversation.go`).
+
+#### Heartbeat fields
+
+- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires both sync fields. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
+- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
+
+A missing origin, failed capture, push or fetch, SHA mismatch, or missing confirmation leaves the assignment on the old machine. Its branch remains available. A failed verification leaves the remote ref in place. Return the failure reason to the person switching machines.
 
 ## 6. 分两期做
 

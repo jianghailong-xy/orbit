@@ -26,7 +26,7 @@ final class SessionWorkspaceMoveTests: XCTestCase {
            "conversation":"continues",
            "folders":[{"id":"f-bugs","name":"Bugs","sessionCount":12},{"id":"f-infra","name":"Infra","sessionCount":3}]},
           {"workspaceId":"w-wikids","name":"Wikids AI 游戏模拟器","provider":"codex","runnerId":"r-mac",
-           "runnerName":"mac-mini","runnerOnline":true,"workDir":"/Users/me/wikids","reason":"Codex keeps this conversation on wikova",
+           "runnerName":"mac-mini","runnerOnline":true,"workDir":"/Users/me/wikids","reason":"Update mac-mini to move sessions here",
            "conversation":"rebuilt","folders":[]},
           {"workspaceId":"w-site","name":"site","provider":"claude","runnerId":"r-mac","runnerName":"mac-mini",
            "runnerOnline":true,"workDir":"/Users/me/site","reason":"mac-mini can't run Codex",
@@ -64,7 +64,7 @@ final class SessionWorkspaceMoveTests: XCTestCase {
         XCTAssertEqual(wikova.conversation, .continues)
         XCTAssertEqual(wikova.folders.map(\.name), ["Bugs", "Infra"])
         XCTAssertEqual(wikova.id, "w-wikova")
-        XCTAssertEqual(answer.targets[1].reason, "Codex keeps this conversation on wikova")
+        XCTAssertEqual(answer.targets[1].reason, "Update mac-mini to move sessions here")
         XCTAssertEqual(answer.targets[1].conversation, .rebuilt)
     }
 
@@ -115,7 +115,7 @@ final class SessionWorkspaceMoveTests: XCTestCase {
         let rows = SessionWorkspaceMoveLogic.rows(try codexAnswer(), providerName: names)
         XCTAssertEqual(rows.map(\.id), ["w-wikova", "w-wikids", "w-site"])
         XCTAssertEqual(rows.map(\.isEnabled), [true, false, false])
-        XCTAssertEqual(rows.map(\.detail), ["Codex · wikova", "Codex keeps this conversation on wikova",
+        XCTAssertEqual(rows.map(\.detail), ["Codex · wikova", "Update mac-mini to move sessions here",
                                             "mac-mini can't run Codex"])
         XCTAssertNil(SessionWorkspaceMoveLogic.groupReason(try codexAnswer()))
     }

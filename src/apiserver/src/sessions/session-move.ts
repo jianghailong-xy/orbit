@@ -8,6 +8,7 @@
 import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed, type SessionMoveTarget } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
+import { SESSION_MACHINE_MOVE_V1 } from './session-machine-move';
 import { makeBranchName } from './naming';
 import { branchName } from '../projects/project-criterion-landing';
 import { isReleased, releaseWasFailure } from '../common/session-release';
@@ -162,9 +163,10 @@ export interface MoveTargetFacts {
 }
 
 export function moveTargetOf<R extends NonNullable<MoveTargetFacts['runner']>>(
-  workspace: { enabled: boolean; machines: { id: string; runnerId: string; workDir: string; runner: R }[] },
+  workspace: { enabled: boolean; machines: { id: string; runnerId: string; workDir: string; runner: R; schedulingMode?: string }[] },
+  machineId?: string,
 ) {
-  const machine = workspace.machines[0];
+  const machine = workspace.machines.find(m => machineId ? m.id === machineId : m.schedulingMode !== 'MANUAL');
   return {
     enabled: workspace.enabled,
     machineId: machine?.id ?? null,
@@ -186,20 +188,28 @@ export function runnerLabel(runner: { name: string; displayName: string | null }
 export function moveTargetRefusal(
   session: { runtime: AgentProvider | null; assignedRunnerId: string | null },
   target: MoveTargetFacts,
+  machine?: { online: boolean; git: boolean },
 ): string | null {
   if (!target.enabled) return 'This workspace is disabled.';
   if (!target.runnerId || !target.runner) return 'This workspace has no runner.';
   if (session.runtime === null) return MOVE_REFUSAL.ENGINE_UNKNOWN;
   const runner = runnerLabel(target.runner);
+  if (machine) {
+    if (target.runnerId === session.assignedRunnerId) return 'This session is already on this machine.';
+    if (!machine.online) return `${runner} is offline.`;
+    if (!target.runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) return `Update ${runner} to move sessions here`;
+    if (!machine.git) return `${runner} needs a shared Git remote to move sessions here.`;
+  }
   // As the New Session picker reads the report: an engine the runner says is not installed. No report,
   // or none for this engine, is a runner too old to say — not one that cannot run it.
   const engine = sanitizeRunnerEngines(target.runner.engines)?.find((entry) => entry.engine === session.runtime);
   if (engine && !engine.installed) return `${runner} can't run ${RUNTIME_LABEL[session.runtime]}`;
-  // Every move needs the checkout checks (§5.5). A handoff also needs a runner that reads the seed: a Codex thread
-  // lives in the account directory of the machine that ran it, so on another runner it is handed over (moveIsHandoff).
+  // A move to another workspace needs the checkout checks (§5.5); a machine switch asked for its own capability above.
+  // A handoff also needs a runner that reads the seed: a Codex thread lives in the account directory of the machine
+  // that ran it, so on another runner it is handed over (moveIsHandoff).
   const { capabilities } = target.runner;
   const handoff = moveIsHandoff(session.runtime, target.runnerId === session.assignedRunnerId);
-  if (!capabilities.includes(SESSION_MOVE_V1) || (handoff && !capabilities.includes(SESSION_HANDOFF_V1))) {
+  if ((!machine && !capabilities.includes(SESSION_MOVE_V1)) || (handoff && !capabilities.includes(SESSION_HANDOFF_V1))) {
     return `Update ${runner} to move sessions here`;
   }
   return null;
@@ -246,22 +256,31 @@ export function moveConversation(runtime: AgentProvider | null, sameRunner: bool
 }
 
 /**
- * What a move that hands the conversation over (moveIsHandoff) writes: the runtime session id goes, since the
- * conversation it names is not one the engine can open where the session is going, and the seed-from-record flag is
- * set, to where the session came from for the note its handoff opens with. A flag already set stays as it is: that
- * handoff has not been taken yet, so the conversation, and the work done in it, are still where it says. A claim that
- * carries the flag starts the engine's new-session path, and the runner's `session_handoff` event clears it.
+ * What a move writes when the session's next conversation is a new one, seeded from Orbit's record (moveIsHandoff, or a
+ * handoff still waiting from an earlier move). The runtime session id goes, since the conversation it names is not one
+ * the engine can open where the session is going, and the seed-from-record flag is set, to where the session came from
+ * for the note its handoff opens with. A claim that carries the flag starts the engine's new-session path, and the
+ * runner's `session_handoff` event clears it.
+ *
+ * `fromMachine` names the machine a switch within the workspace (§5.8) leaves: the branch goes with the session, so the
+ * flag names the machine instead of the workspace, and the note says the code came along. A move to another workspace
+ * leaves the code behind.
+ *
+ * A flag already set stays as it is: that handoff has not been taken yet, so the conversation, and the work done in it,
+ * are still where it says. One a machine switch set is the exception when the session then moves to another workspace:
+ * the code that came along is left there after all, so the flag names that workspace.
  */
-export function handoffAfterMove(session: {
-  seedFromRecord: unknown;
-  branch: string | null;
-  workspace: { name: string } | null;
-}) {
-  if (session.seedFromRecord != null) return { runtimeSessionId: null };
+export function handoffAfterMove(
+  session: { seedFromRecord: unknown; branch: string | null; workspace: { name: string } | null },
+  fromMachine?: string,
+) {
+  const waiting = session.seedFromRecord != null;
+  const codeLeftNow = !fromMachine && !!sessionHandoffSeedOf(session.seedFromRecord).machine;
+  if (waiting && !codeLeftNow) return { runtimeSessionId: null };
   return {
     runtimeSessionId: null,
     seedFromRecord: {
-      ...(session.workspace?.name ? { workspace: session.workspace.name } : {}),
+      ...(fromMachine ? { machine: fromMachine } : session.workspace?.name ? { workspace: session.workspace.name } : {}),
       ...(session.branch ? { branch: session.branch } : {}),
     },
   };
@@ -272,6 +291,7 @@ export function sessionHandoffSeedOf(stored: unknown): SessionHandoffSeed {
   const seed = stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
   return {
     ...(typeof seed.workspace === 'string' && seed.workspace ? { workspace: seed.workspace } : {}),
+    ...(typeof seed.machine === 'string' && seed.machine ? { machine: seed.machine } : {}),
     ...(typeof seed.branch === 'string' && seed.branch ? { branch: seed.branch } : {}),
   };
 }
