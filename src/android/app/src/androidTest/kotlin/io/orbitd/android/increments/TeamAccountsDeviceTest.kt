@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.os.SystemClock
 import androidx.compose.ui.test.*
 import io.orbitd.android.push.PushMessage
+import java.time.Instant
 import java.util.UUID
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Test
@@ -27,7 +28,12 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     private val web = "34A2TeamWorkspaceWeb01"
     private val project = "34A2TeamProjectPlans01"
     private val schedule = "34A2TeamScheduleSweep1"
-    override val ids get() = listOf(acme, lab, harbor, mei, login, plans, rotate, approvalMine, approvalMei, web, project, schedule, workspace, runner)
+    override val ids get() = listOf(acme, lab, harbor, mei, login, plans, rotate, approvalMine, approvalMei, web, project, schedule, loginTask, workspace, runner)
+
+    private val loginTask = "34A2TeamTask0000000002"
+    /** Times that stay as they are from one read to the next: a row that moved would be a new wait. */
+    private val began = Instant.now()
+    private fun at(minutes: Long) = began.minusSeconds(minutes * 60).toString()
 
     @Volatile private var created = false
     @Volatile private var joined = false
@@ -55,7 +61,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         val people = if (account == harbor) listOf(member("u1", "OWNER", "Hailong")) else if (account == lab) listOf(member("u9", "OWNER", "Ines"),
             member("u1", "MEMBER", "Hailong"), member(mei, "MEMBER", "Mei")) else listOf(member("u2", "OWNER", "Ada"), member("u1", "ADMIN", "Hailong"),
             member(mei, "MEMBER", "Mei"), member("u3", "MEMBER", "Jonas"), member("u4", "MEMBER", "Priya"), member("u5", "VIEWER", "Sam"))
-        val invites = if (invited) """{"id":"i1","email":"lee@acme.test","role":"MEMBER","expiresAt":"${ago(-60 * 24 * 7)}"}""" else ""
+        val invites = if (invited) """{"id":"i1","email":"lee@acme.test","role":"MEMBER","expiresAt":"${at(-60 * 24 * 7)}"}""" else ""
         return """{"members":${people.joinToString(",", "[", "]")},"invites":[$invites]}"""
     }
 
@@ -63,9 +69,9 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         ""","visibility":"${if (shared) "TEAM" else "PRIVATE"}","requestedById":"$asked","responsibleId":"$inCharge","handedOverToOwners":false"""
     private fun session(id: String, title: String, standing: String, status: String = "AWAITING_INPUT", pending: Int = 0, at: Long = 4, more: String = "") =
         """{"id":"$id","title":"$title","status":"$status","runState":"$status","lifecycleState":"OPEN","provider":"claude","engine":"claude",
-        "model":"claude-opus-5-5","assignedRunnerId":"$runner","agentId":"$workspace","agent":{"id":"$workspace","name":"acme-api"},"createdAt":"${ago(90)}",
-        "lastTurnAt":"${ago(at)}","listedAt":"${ago(at)}","pendingApprovals":$pending,"capabilities":{"canSend":true,"canComplete":true},"tags":[]$standing$more}"""
-    private fun loginRow() = session(login, "Fix login redirect", standing(loginShared), pending = 1, more = ""","lastAssistantText":"Recorded. Shall I start it?"""")
+        "model":"claude-opus-5-5","assignedRunnerId":"$runner","agentId":"$workspace","agent":{"id":"$workspace","name":"acme-api"},"createdAt":"${at(90)}",
+        "lastTurnAt":"${at(at)}","listedAt":"${at(at)}","pendingApprovals":$pending,"capabilities":{"canSend":true,"canComplete":true},"tags":[]$standing$more}"""
+    private fun loginRow() = session(login, "Fix login redirect", standing(loginShared), pending = 1, more = ""","taskId":"$loginTask","taskTitle":"Fix login redirect after Google sign-in","lastAssistantText":"Recorded. Shall I start it?"""")
     private fun plansRow() = session(plans, "Annual plans", standing(true, mei, mei), pending = 1, at = 12, more = ""","lastAssistantText":"The pricing table needs a decision."""")
     private fun rotateRow() = session(rotate, "Rotate the staging certificates", standing(true, "u9", "u1"), pending = 1, at = 1)
     private fun teamSessions(everyone: Boolean) = listOfNotNull(loginRow(), session("34A2TeamSessionRetry01", "Try the new retry policy", standing(false), at = 40,
@@ -75,35 +81,35 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         .filter { !everyone || loginShared || "\"id\":\"$login\"" !in it }.joinToString(",", "[", "]")
 
     private fun approval(id: String, session: String, title: String, decider: String) = """[{"id":"$id","sessionId":"$session","toolName":"orbit_task_create",
-        "status":"PENDING","createdAt":"${ago(2)}","input":{"title":"$title","assigneeId":"$workspace","startNow":true},"decider":$decider}]"""
+        "status":"PENDING","createdAt":"${at(2)}","input":{"title":"$title","assigneeId":"$workspace","startNow":true},"decider":$decider}]"""
     private fun transcript(id: String) = page(if (id == plans) listOf(
-        event(1, "user", """{"text":"Add yearly prices to the billing page."}""", ago(14), "t1"),
-        event(2, "assistant", """{"text":"The yearly prices are on a branch. Showing them needs a task of its own, which waits for an answer."}""", ago(13), "t1"))
-        else listOf(event(1, "user", """{"text":"File a task for the login redirect bug and start it."}""", ago(5), "t1"),
-        event(2, "assistant", """{"text":"The redirect drops the return address after Google sign-in. I can file it and start it on acme-api."}""", ago(4), "t1")))
+        event(1, "user", """{"text":"Add yearly prices to the billing page."}""", at(14), "t1"),
+        event(2, "assistant", """{"text":"The yearly prices are on a branch. Showing them needs a task of its own, which waits for an answer."}""", at(13), "t1"))
+        else listOf(event(1, "user", """{"text":"File a task for the login redirect bug and start it."}""", at(5), "t1"),
+        event(2, "assistant", """{"text":"The redirect drops the return address after Google sign-in. I can file it and start it on acme-api."}""", at(4), "t1")))
 
     private fun task(id: String, title: String, standing: String, more: String = "") = """{"id":"34A2TeamTask00000000$id","title":"$title","status":"OPEN","priority":0,
-        "createdAt":"${ago(200)}","updatedAt":"${ago(6)}","creatorType":"USER","sessions":[],"dependsOn":[],"dependedOnBy":[]$standing$more}"""
+        "createdAt":"${at(200)}","updatedAt":"${at(6)}","creatorType":"USER","sessions":[],"dependsOn":[],"dependedOnBy":[]$standing$more}"""
     private fun tasks(everyone: Boolean) = listOfNotNull(
         task("01", "Rotate the staging certificates", standing(true, mei), ""","awaitingOwnerConfirmation":true"""),
-        task("02", "Fix login redirect after Google sign-in", standing(false), ""","running":true,"runningSince":"${ago(9)}"""").takeUnless { everyone },
+        task("02", "Fix login redirect after Google sign-in", standing(false), ""","running":true,"runningSince":"${at(9)}"""").takeUnless { everyone },
         task("03", "Try the new retry policy", standing(false)).takeUnless { everyone },
-        task("04", "Upgrade Postgres to 17", standing(true), ""","running":true,"runningSince":"${ago(31)}""""),
+        task("04", "Upgrade Postgres to 17", standing(true), ""","running":true,"runningSince":"${at(31)}""""),
         task("05", "Annual plans on the billing page", standing(true, mei, mei), ""","awaitingOwnerConfirmation":true""").takeIf { everyone },
         task("06", "Write the billing guide", standing(true, "u3", "u3")).takeIf { everyone },
-        task("07", "Move the nightly backups", standing(true, "u2", "u4"), ""","running":true,"runningSince":"${ago(3)}"""").takeIf { everyone })
+        task("07", "Move the nightly backups", standing(true, "u2", "u4"), ""","running":true,"runningSince":"${at(3)}"""").takeIf { everyone })
     private fun projects(everyone: Boolean) = listOfNotNull(
-        """{"id":"34A2TeamProjectLogin01","title":"One sign-in for every app","status":"OPEN","goal":"","lastActivityAt":"${ago(9)}",
+        """{"id":"34A2TeamProjectLogin01","title":"One sign-in for every app","status":"OPEN","goal":"","lastActivityAt":"${at(9)}",
             "buckets":{"running":2,"ready":1,"blocked":0,"awaitingVerification":0,"done":4,"cancelled":0}${standing(false)}}""".takeUnless { everyone },
-        """{"id":"$project","title":"Annual plans","status":"OPEN","goal":"","lastActivityAt":"${ago(12)}",
+        """{"id":"$project","title":"Annual plans","status":"OPEN","goal":"","lastActivityAt":"${at(12)}",
             "buckets":{"running":1,"ready":3,"blocked":0,"awaitingVerification":0,"done":2,"cancelled":0}${standing(true, mei, mei)}}""".takeIf { everyone },
-        """{"id":"34A2TeamProjectPg00001","title":"Postgres 17","status":"OPEN","goal":"","lastActivityAt":"${ago(31)}",
+        """{"id":"34A2TeamProjectPg00001","title":"Postgres 17","status":"OPEN","goal":"","lastActivityAt":"${at(31)}",
             "buckets":{"running":1,"ready":0,"blocked":1,"awaitingVerification":0,"done":6,"cancelled":0}${standing(true)}}""").joinToString(",", "[", "]")
     private fun schedules(everyone: Boolean) = (listOf(Triple(schedule, "Nightly spec sweep", standing(true))) +
         if (everyone) listOf(Triple("34A2TeamScheduleCost01", "Weekly cost report", standing(true, mei, mei))) else listOf(Triple("34A2TeamScheduleNotes1", "Release notes draft", standing(false))))
         .joinToString(",", """{"schedules":[""", """],"runs":[],"waitingTasks":[]}""") { (id, title, standing) ->
             """{"id":"$id","title":"$title","rule":{"kind":"DAILY","time":"09:00"},"timezone":"UTC","workspaceId":"$workspace","workspaceName":"acme-api",
-            "state":"ACTIVE","nextDueAt":"${ago(-600)}"$standing}""" }
+            "state":"ACTIVE","nextDueAt":"${at(-600)}"$standing}""" }
 
     override fun answer(req: Req): MockResponse? {
         val everyone = req.q("scope") == "team"
@@ -125,7 +131,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
             "account/visibility-default" -> json("""{"visibility":"$newWork"}""")
             "account/members/u1/visibility-default" -> { newWork = if ("TEAM" in req.body) "TEAM" else "PRIVATE"; json("""{"visibility":"$newWork"}""") }
             "account/approvals" -> json("[]")
-            "account/work/session/$login/visibility" -> { loginShared = "TEAM" in req.body; json("""{"visibility":"TEAM"}""") }
+            "account/work/task/$loginTask/visibility" -> { loginShared = "TEAM" in req.body; json("""{"visibility":"TEAM"}""") }
             "sessions" -> if (req.method != "GET") null else json(when {
                 req.q("view") != "open" && req.q("view") != null -> "[]"
                 req.account == lab -> "[${rotateRow()}]"
@@ -179,6 +185,12 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         awaitTag("account-acme")
         verify("what waits in the others is counted", exists(hasContentDescription("1 waiting on you"), unmerged = true))
         capture("12-switch-sheet")
+        compose.onNodeWithTag("account-lab").performClick()
+        await("Lab, with the drawer closed") { app.accounts.state.value.team?.name == "Lab" && exists(hasText("Rotate the staging certificates"), unmerged = true) }
+        compose.mainClock.advanceTimeBy(1_000)
+        capture("12b-switched")
+        compose.onNodeWithTag("work-scope:TEAM").performClick()
+        await("a tap on the page") { app.accounts.state.value.sessionScope.name == "TEAM" }
     }
 
     /** Board 3 ⑬: the account on the page, on a card and in the composer; another account's notification opens that account. */
@@ -195,7 +207,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         val payload = """{"title":"Task needs your confirmation · Lab","body":"Rotate the staging certificates","kind":"decision-card","sessionID":"$rotate",
             "accountID":"$lab","accountName":"Lab"}"""
         val data = mapOf("version" to "1", "type" to "alert", "registrationKey" to UUID.randomUUID().toString(), "eventId" to UUID.randomUUID().toString(),
-            "notificationKey" to "decision-$rotate", "sentAt" to ago(0), "payload" to payload)
+            "notificationKey" to "decision-$rotate", "sentAt" to at(0), "payload" to payload)
         verify("the alert of Lab is shown", app.push.notifications.show(PushMessage.parse(data)!!, data))
         SystemClock.sleep(1_200)
         capture("13-session-notification")
@@ -246,6 +258,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         compose.onNodeWithTag("session-audience").performClick()
         awaitTag("session-audience-change")
         awaitText("Share with Acme")
+        awaitText("Sharing includes its task", substring = true)
         capture("20-who-can-see")
         compose.onNodeWithTag("session-audience-change").performClick()
         await("the title without its lock") { exists(hasContentDescription("Fix login redirect, shared with the team")) }
@@ -284,9 +297,10 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
                 await("the choice sent") { newWork == "TEAM" }
             }
         }
-        drawer()
-        compose.onNodeWithTag("drawer:settings").performClick()
-        awaitText("Visibility")
+        compose.runOnIdle { app.accounts.switchTo(app.accounts.state.value.current!!,
+            route = io.orbitd.android.navigation.OrbitRoute(io.orbitd.android.navigation.Destination.SETTINGS)) }
+        awaitText("Pushing to GitHub")
+        compose.onNodeWithText("Visibility").performScrollTo()
         capture("22d-settings-home")
     }
 
