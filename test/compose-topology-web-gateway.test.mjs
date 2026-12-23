@@ -11,9 +11,13 @@
 //   - nginx's consistent hash places a server by its name, so the addresses of one name (the alias every apiserver
 //     answers to) would be taken in turn. The session streams use plain hash.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -354,3 +358,136 @@ test('the viewer\'s access_token never reaches the gateway\'s access log', () =>
   assert.equal(logged, 'GET /api/runners/34z8OKBXxDRYsIZwzJ35E/browser/vnc HTTP/1.1');
   assert.ok(!logged.includes(token));
 });
+
+// Exercise each image's actual config, replacing only deployment addresses and file paths.
+// Unix sockets keep the probes local and let concurrent runs use independent upstreams.
+const nginx = process.env.NGINX_BIN || 'nginx';
+const noNginx = !process.env.NGINX_BIN && spawnSync(nginx, ['-v']).error?.code === 'ENOENT';
+
+for (const image of ['gateway', 'web']) {
+  test(`${image} nginx protects WeChat requests, referrers and failure responses`, {
+    skip: noNginx && 'install nginx or set NGINX_BIN for the isolated routing and log check',
+  }, async (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'wx-log-'));
+    let pid;
+    t.after(() => {
+      if (pid) process.kill(pid, 'SIGTERM');
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const socket = (name) => `unix:${dir}/${name}.sock`;
+    const fixture = (image === 'gateway' ? main : read('src/web/nginx.conf'))
+      .replaceAll('listen 80;', `listen ${socket('entry')};`).replace('listen  [::]:80;', '')
+      .replace('listen 8081;', `listen ${socket('metrics')};`)
+      .replaceAll('/etc/nginx/', `${dir}/includes/`)
+      .replaceAll('/var/log/nginx/access.log', `${dir}/access.log`)
+      .replaceAll('/usr/share/nginx/html', dir)
+      .replace(/set \$apiserver apiserver:3000;/g, `set $apiserver ${socket('api')}:;`)
+      .replace('set $web orbit-web:80;', `set $web ${socket('spa')}:;`)
+      .replace('server apiserver:3000 ', `server ${socket('api')} `)
+      .replaceAll('http://apiserver:3000', `http://${socket('api')}:`);
+    // The stub identifies the selected handler and echoes only to the test client.
+    const stub = (name, status) => `server {
+      listen ${socket(name)};
+      access_log off;
+      add_header X-Handler ${name} always;
+      add_header X-Received-URI $request_uri always;
+      add_header Referrer-Policy origin always;
+      if ($http_x_test_failure) { return 403; }
+      return ${status};
+    }`;
+    writeFileSync(path.join(dir, 'index.html'), 'test shell');
+    writeFileSync(path.join(dir, 'nginx.conf'), `
+      master_process off; pid ${dir}/pid; error_log ${dir}/error.log;
+      events {} http {
+        lingering_close off; large_client_header_buffers 4 8k;
+        client_body_temp_path body; proxy_temp_path proxy; fastcgi_temp_path fastcgi;
+        uwsgi_temp_path uwsgi; scgi_temp_path scgi;
+        ${fixture}
+        ${stub('api', '302 /login')} ${stub('spa', '200')}
+      }`);
+    const args = ['-p', dir, '-c', 'nginx.conf'];
+    execFileSync(nginx, [...args, '-t'], { stdio: 'pipe' });
+    execFileSync(nginx, args, { stdio: 'ignore' });
+    pid = Number(readFileSync(path.join(dir, 'pid'), 'utf8'));
+
+    const request = (url, referer, headers = {}) => new Promise((resolve, reject) => {
+      get({ socketPath: path.join(dir, 'entry.sock'), path: url, agent: false,
+        headers: { Referer: referer, ...headers } }, (res) => {
+        let body = '';
+        res.setEncoding('utf8').on('data', (chunk) => { body += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      }).on('error', reject);
+    });
+    const urls = [
+      '/api/auth/wechat/callback?code=WX_MARK_CODE&state=WX_MARK_STATE',
+      '/api/auth/wechat/authorize?handoff=WX_MARK_HANDOFF',
+      '/login?wechat_ticket=WX_MARK_LOGIN',
+      '/settings/profile?wechat_ticket=WX_MARK_PROFILE',
+    ];
+    const expected = [];
+    for (const [i, url] of urls.entries()) {
+      const referer = 'https://orbit.invalid' + urls[(i + 1) % urls.length];
+      const api = url.startsWith('/api/');
+      for (const failure of [false, true]) {
+        // A missing SPA shell exercises an internal redirect failure. Both stub handlers can refuse a request.
+        if (failure && !api && image === 'web') unlinkSync(path.join(dir, 'index.html'));
+        const res = await request(url, referer, failure ? { 'X-Test-Failure': '1' } : {});
+        if (api || image === 'gateway') {
+          assert.equal(res.headers['x-handler'], api ? 'api' : 'spa');
+          assert.equal(res.headers['x-received-uri'], url);
+          assert.equal(res.status, failure ? 403 : api ? 302 : 200);
+        } else if (failure) {
+          assert.equal(res.status, 500);
+          writeFileSync(path.join(dir, 'index.html'), 'test shell');
+        } else {
+          assert.equal(res.status, 200);
+          assert.equal(res.body, 'test shell');
+        }
+        assert.equal(res.headers['referrer-policy'], 'no-referrer');
+        expected.push({ path: url.split('?')[0], status: res.status, referer: referer.split('?')[0] });
+      }
+    }
+    // An unrelated request can carry a sensitive referrer. Keep its own diagnostic query.
+    const control = await request('/api/control?cursor=visible', 'https://orbit.invalid' + urls[2]);
+    assert.equal(control.headers['referrer-policy'], 'origin');
+    expected.push({ path: '/api/control?cursor=visible', status: 302, referer: 'https://orbit.invalid/login' });
+    for (const url of ['/api/events?access_token=WX_MARK_SSE', '/api/sandboxes/one/exec?cmd=WX_MARK_EXEC']) {
+      const res = await request(url, 'https://orbit.invalid' + urls[3]);
+      expected.push({ path: url.split('?')[0], status: res.status, referer: 'https://orbit.invalid/settings/profile' });
+    }
+
+    // A native upstream failure leaks request context to error_log independently of log_format.
+    // Verify that boundary inside the disposable fixture and keep failure status in access.log.
+    unlinkSync(path.join(dir, 'api.sock'));
+    const failure = await request(urls[0], 'https://orbit.invalid' + urls[1]);
+    assert.equal(failure.status, 502);
+    assert.equal(failure.headers['referrer-policy'], 'no-referrer');
+    expected.push({ path: '/api/auth/wechat/callback', status: 502, referer: 'https://orbit.invalid/api/auth/wechat/authorize' });
+
+    // nginx can answer before location selection (and before any proxy or SPA rewrites).
+    const rejected = await request(urls[2], 'https://orbit.invalid' + urls[3], { 'X-Large': 'x'.repeat(24000) });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.headers['referrer-policy'], 'no-referrer');
+    expected.push({ path: '/login', status: 400, referer: 'https://orbit.invalid/settings/profile' });
+    const tooLong = await request(urls[2] + 'x'.repeat(24000), 'https://orbit.invalid');
+    assert.equal(tooLong.status, 414);
+    assert.equal(tooLong.headers['referrer-policy'], 'no-referrer');
+
+    process.kill(pid, 'SIGQUIT');
+    for (let i = 0; i < 200 && existsSync(path.join(dir, 'pid')); i++) await delay(10);
+    assert.ok(!existsSync(path.join(dir, 'pid')), 'nginx finished writing the logs');
+    pid = undefined;
+    const access = readFileSync(path.join(dir, 'access.log'), 'utf8');
+    assert.ok(!access.includes('WX_MARK_'), 'synthetic authorization data in access log');
+    const lines = access.trimEnd().split('\n');
+    assert.equal(lines.length, expected.length + 1);
+    assert.match(lines.at(-1), /" 414 /);
+    expected.forEach(({ path, status, referer }, i) => {
+      assert.ok(lines[i].includes(`"GET ${path} HTTP/1.1" ${status} `), lines[i]);
+      assert.ok(lines[i].includes(`"${referer}"`), lines[i]);
+      if (image === 'gateway') assert.match(lines[i], / [\d.]+ [\d.:-]+ [0-9a-f]{32}$/);
+    });
+    const nativeError = readFileSync(path.join(dir, 'error.log'), 'utf8');
+    t.diagnostic(`Native error_log contains the synthetic callback marker: ${nativeError.includes('WX_MARK_CODE')}`);
+  });
+}

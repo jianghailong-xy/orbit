@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { apiserverLogger, currentRequestId, JsonRequestLogger, requestIdContext } from './request-log';
 
 /** What `write` printed to stdout and stderr while it ran, line by line. */
@@ -47,6 +47,23 @@ test('a line written while a request is served is one JSON object carrying its X
   assert.equal(line.level, 'warn');
   assert.equal(line.context, 'SlowRequestInterceptor');
   assert.equal(line.message, 'POST /api/sessions 812ms');
+});
+
+test('WeChat request context keeps the correlation ID on warnings and errors without serializing the URL or referer', () => {
+  const url = '/api/auth/wechat/callback?code=WX_MARK_CODE&state=WX_MARK_STATE';
+  const referer = 'https://orbit.invalid/settings/profile?wechat_ticket=WX_MARK_TICKET';
+  const req = { url, originalUrl: url, headers: { referer, 'x-request-id': NGINX_ID } };
+  const logger = new JsonRequestLogger();
+  const lines = captured(() => requestIdContext(req as unknown as Request, {} as Response, () => {
+    assert.equal(req.url, url);
+    logger.warn('GET /api/auth/wechat/callback 812ms', 'SlowRequestInterceptor');
+    logger.error('Request failed', 'Error: Request failed', 'ExceptionsHandler');
+  }));
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    assert.equal(JSON.parse(line).requestId, NGINX_ID);
+    assert.doesNotMatch(line, /WX_MARK_/);
+  }
 });
 
 test('the id follows the request across an await', async () => {

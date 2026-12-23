@@ -38,6 +38,25 @@ function locationDirectives(prefix: string): string[] {
     .filter(Boolean);
 }
 
+describe('nginx: WeChat access logs and referrers', () => {
+  it('uses the redacted format for the SPA and the API proxy', () => {
+    const format = conf.match(/^log_format orbit_web ([^;]+);/m)?.[1];
+    expect(format).toContain('"$logged_request"');
+    expect(format).toContain('"$logged_referer"');
+    expect(format).not.toMatch(/\$(?:request\b|request_uri|args|query_string|http_referer)/);
+    expect(conf).toContain('access_log /var/log/nginx/access.log orbit_web;');
+    for (const prefix of ['/', '/api/']) {
+      expect(locationDirectives(prefix).some(d => d.startsWith('access_log '))).toBe(false);
+    }
+    expect(locationDirectives('/api/')).toContain('proxy_pass http://apiserver:3000');
+  });
+
+  it('applies the referrer policy to errors and keeps it through the SPA fallback', () => {
+    expect(conf).toContain('add_header Referrer-Policy $response_referrer_policy always;');
+    expect(locationDirectives('/')).toContain('add_header Referrer-Policy $shell_referrer_policy always');
+  });
+});
+
 describe('nginx: a public share page', () => {
   const share = locationDirectives('/s/');
 
@@ -169,11 +188,11 @@ describe('nginx: the pages\' Content-Security-Policy', () => {
     expect(loads.get('form-action')).toEqual(["'self'"]);
   });
 
-  it('leaves every other answer as it was: nothing at server level, nothing in another block', () => {
+  it('keeps the shell CSP out of the server and other locations', () => {
     // A server-level add_header would reach `location /api/`, which has none of its own, and put a
     // second policy on the files the apiserver answers with `Content-Security-Policy: sandbox`.
     const serverLevel = conf.replace(/#[^\n]*/g, '').replace(/location[^{]*\{[^}]*\}/g, '');
-    expect(serverLevel).not.toContain('add_header');
+    expect(serverLevel).not.toContain('add_header Content-Security-Policy');
     for (const block of ['/api/', '/assets/', '= /theme-boot.js', '/dl/', '= /healthz']) {
       expect(policyOf(locationDirectives(block))).toEqual([]);
     }
@@ -203,7 +222,7 @@ describe('nginx: the managed runner browser\'s viewer', () => {
     expect(map).toBe("default upgrade; '' close;");
   });
 
-  it('writes no access log: the owner\'s login rides in the query, and this image logs the whole request line', () => {
+  it('writes no access log: the owner\'s login rides in the query', () => {
     expect(viewer).toContain('access_log off');
     // Nothing at server or http level turns it back on for this location.
     expect(viewer.filter((d) => d.startsWith('access_log'))).toEqual(['access_log off']);
