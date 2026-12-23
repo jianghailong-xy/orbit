@@ -83,6 +83,8 @@ export interface TurnCards {
   sessionReplies?: SessionReplyCard[];
   /** Somebody outside Orbit sent the turn (a Feishu group's member, migration 0502): who, never their open_id. */
   externalSender?: ExternalMessageFrom;
+  /** The start of the message a Feishu reply was made to (`conversation_turn.quoted_message`): drawn over the words. */
+  repliedTo?: string;
 }
 
 /**
@@ -108,6 +110,7 @@ export async function readTurnCards(
     senderSessionId: string | null;
     externalSenderSource?: string | null;
     externalSenderName?: string | null;
+    quotedMessage?: string | null;
   }>,
 ): Promise<Map<string, TurnCards>> {
   const cards = new Map<string, TurnCards>();
@@ -186,6 +189,7 @@ export async function readTurnCards(
   for (const turn of turns) {
     const externalSender = externalSenderOf(turn);
     if (externalSender) add(turn.id, { externalSender });
+    if (turn.quotedMessage) add(turn.id, { repliedTo: turn.quotedMessage });
   }
   // The outcomes of this session's own requests that a turn hands back (contract §4.2), read off the
   // request rows by the key of the turn they ride on. That is not only a reply turn: an outcome held

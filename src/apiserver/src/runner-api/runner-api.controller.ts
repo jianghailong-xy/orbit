@@ -10512,7 +10512,7 @@ export class RunnerApiController {
             where: { sessionId, id: { in: userTurnIds } },
             select: {
               id: true, content: true, clientTurnId: true, senderSessionId: true,
-              externalSenderSource: true, externalSenderName: true,
+              externalSenderSource: true, externalSenderName: true, quotedMessage: true,
               displayPrompt: true, translationState: true, translationLang: true,
               senderClient: true, senderClientDetail: true,
             },
@@ -10559,7 +10559,7 @@ export class RunnerApiController {
         e.payload = withConfirmationReviewRequest(e.payload, cards?.confirmationReviewRequest ?? null);
         e.payload = withConfirmationReturn(e.payload, cards?.confirmationReturn ?? null);
         e.payload = withConfirmationAnswers(e.payload, cards?.confirmationAnswers ?? null);
-        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun'] as const) {
+        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun', 'repliedTo'] as const) {
           e.payload = withTurnCard(e.payload, field, cards?.[field] ?? null);
         }
         e.payload = withSessionMessage(e.payload, cards?.sessionMessage ?? null);

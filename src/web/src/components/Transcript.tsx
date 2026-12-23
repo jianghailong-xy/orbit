@@ -198,6 +198,8 @@ import { parseProjectStarted } from '../lib/projectStarted';
 import { ProjectStartedCard } from './ProjectStartedCard';
 import { parseSessionMessage, parseSessionMessageNarrower } from '../lib/sessionMessage';
 import { externalSenderLabel, parseExternalSender } from '../lib/externalSender';
+import { plainPreview } from '../lib/plainPreview';
+import { useClampHides } from '../lib/useClampHides';
 import {
   parseConfirmationAnswers,
   parseConfirmationReturn,
@@ -976,6 +978,9 @@ type TextNode = {
   // beside the echo (`externalSender`, lib/externalSender): still a bubble, headed `From Feishu · <name>`
   // so it does not read as the owner's own.
   externalSender?: ExternalMessageFrom;
+  // The start of the message a Feishu reply was made to, as the control plane recorded it beside the echo
+  // (`repliedTo`, apiserver sessions/turn-cards.ts): quoted at the top of the bubble.
+  repliedTo?: string;
   // The reader's own words on a page where the conversation is somebody else's — the guest page
   // (pages/GuestSessionPage), which marks the guest's own echoes `sentByReader`: headed `You`.
   sentByReader?: boolean;
@@ -1851,6 +1856,7 @@ function buildTranscript(
             startedCard,
             sessionMessage,
             externalSender,
+            repliedTo: typeof p.repliedTo === 'string' && p.repliedTo.trim() ? p.repliedTo : undefined,
             sentByReader: p.sentByReader === true || undefined,
             sessionReplies,
             reviewRequest,
@@ -4430,6 +4436,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
         // queued card too, which is drawn as the same card its echo becomes.
         data-turn-id={node.turnId}
       >
+        {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
         <TurnAttachments node={node} />
         {node.shell ? (
           <code className="chat-queued-cmd">!{shownText}</code>
@@ -4495,6 +4502,28 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
         </div>
       )}
     </div>
+  );
+}
+
+// The message a Feishu reply answers, at the top of the reply's bubble: two lines, and a press shows the rest
+// when there is more. Plain text, as a session row previews a message; the message itself is in the transcript.
+function RepliedToQuote({ text }: { text: string }) {
+  const exp = useContext(ExportCtx);
+  const [open, setOpen] = useState(!!exp);
+  const box = useRef<HTMLSpanElement>(null);
+  const shown = plainPreview(text) || text;
+  const hides = useClampHides(box, null, shown);
+  return (
+    <button
+      type="button"
+      className="chat-replied-to"
+      disabled={!!exp || !(hides || open)}
+      aria-expanded={hides || open ? open : undefined}
+      onClick={() => setOpen((was) => !was)}
+    >
+      <span className="chat-replied-to-head">Replying to</span>
+      <span ref={box} className={open ? 'chat-replied-to-text is-open' : 'chat-replied-to-text'}>{shown}</span>
+    </button>
   );
 }
 
