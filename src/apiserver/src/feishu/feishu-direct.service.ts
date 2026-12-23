@@ -137,7 +137,8 @@ export function refusalWords(error: HttpException): string {
  *   - A new message opens a session in the app's default workspace through `SessionsService.create`, with no
  *     permission mode, so the account's default applies (as for a PAT, docs/personal-access-token-design.md §5.1).
  *     The bot answers the message with `Started · <title> · <workspace>`, and the message's chain is S's. Without a
- *     default workspace it answers with a card to choose one, and the click writes `defaultWorkspaceId`. A refusal
+ *     default workspace it answers with a card to choose one, and the click writes `defaultWorkspaceId` and puts the
+ *     message back in the inbox, which then starts it as any new message. A refusal
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
  *     made.
  *   - `help` and `status` answer; a kind of message the bot cannot read (a sticker, a card)
@@ -184,7 +185,7 @@ export class FeishuDirectService {
       await this.status(app, message);
       return;
     }
-    await this.start(app, actor, message, message.text);
+    await this.start(app, actor, eventId, message, message.text);
   }
 
   /**
@@ -340,10 +341,20 @@ export class FeishuDirectService {
       : null;
     if (!workspace) return { toast: { type: 'error', content: FEISHU_DIRECT_REPLIES.workspaceGone } };
     await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
+    // The message the picker answered goes back to the inbox, whose next poll routes it afresh, now with a default. Not
+    // started here: the click is due an answer within 3 seconds. Its session's id is derived from the message, so two
+    // clicks start one session. A card sent before buttons named their event, or a purged event, has nothing to start.
+    const eventId = str(value.eventId);
+    const requeued = eventId
+      ? await this.prisma.feishuInboundEvent.updateMany({
+        where: { appId: app.appId, eventId, eventType: 'im.message.receive_v1', processedAt: { not: null } },
+        data: { processedAt: null, processedBy: null, leaseUntil: null, attempts: 0 },
+      })
+      : { count: 0 };
     this.logger.log(`the owner of Feishu app ${app.appId} chose workspace ${workspace.id} as the default`);
     return {
       toast: { type: 'success', content: FEISHU_DIRECT_REPLIES.workspaceChosen(workspace.name) },
-      card: { type: 'raw', data: renderWorkspaceChosenCard(workspace.name) },
+      card: { type: 'raw', data: renderWorkspaceChosenCard(workspace.name, requeued.count > 0) },
     };
   }
 
@@ -404,12 +415,12 @@ export class FeishuDirectService {
   }
 
   /** A new message: a session in the default workspace, and the receipt (§7.3, 2). */
-  private async start(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, text: string): Promise<void> {
+  private async start(app: FeishuDirectApp, actor: FeishuActor, eventId: string, message: DirectMessage, text: string): Promise<void> {
     const workspace = app.defaultWorkspaceId
       ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
       : null;
     if (!workspace) {
-      await this.offerWorkspaces(app, message);
+      await this.offerWorkspaces(app, eventId, message);
       return;
     }
     // Derived from the message, so the same event handled again finds the session the first handling made.
@@ -447,7 +458,7 @@ export class FeishuDirectService {
   }
 
   /** No default workspace: a card to choose one, or how to make one. */
-  private async offerWorkspaces(app: FeishuDirectApp, message: DirectMessage): Promise<void> {
+  private async offerWorkspaces(app: FeishuDirectApp, eventId: string, message: DirectMessage): Promise<void> {
     const workspaces = await this.prisma.workspace.findMany({
       where: { ownerId: app.ownerId, ...VISIBLE_WORKSPACE, enabled: true },
       // The order the workspace list shows them in (workspaces.service.ts).
@@ -459,7 +470,7 @@ export class FeishuDirectService {
       await this.owner.replyTo(app, message.messageId, FEISHU_DIRECT_REPLIES.noWorkspace);
       return;
     }
-    await this.replyCard(app, message.messageId, 'workspace-picker', renderWorkspacePickerCard(workspaces));
+    await this.replyCard(app, message.messageId, 'workspace-picker', renderWorkspacePickerCard(workspaces, eventId));
   }
 
   /** `status`: the sessions waiting on the owner, the owner items in them, each with Open in Orbit. */

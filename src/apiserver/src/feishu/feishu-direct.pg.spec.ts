@@ -6,7 +6,7 @@
  * is held to:
  *
  *   (1) with no default workspace, a new message is answered with a card to choose one; the owner's click on a
- *       workspace of their own writes defaultWorkspaceId, and a click naming another account's workspace writes nothing;
+ *       workspace of their own writes defaultWorkspaceId and starts that message there, once, and a click naming another account's workspace writes nothing;
  *   (2) a new message opens a session in the default workspace, in the account's default permission mode, and the bot
  *       answers that message with `Started · <title> · <workspace>`; the chain is the session's (feishu_thread) and the
  *       start is recorded as an activity with credential_kind FEISHU;
@@ -210,7 +210,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
 
   let started: { messageId: string; eventId: string; sessionId: string } | undefined;
 
-  await t.test('(1) no default workspace: a card to choose one; the click writes it, another account\'s workspace writes nothing', async () => {
+  await t.test('(1) no default workspace: a card to choose one; the click writes it and starts the message, another account\'s workspace writes nothing', async () => {
     const hello = await dm({ text: 'Fix the export bug' });
     const [picker] = repliesTo(hello.messageId);
     assert.equal(picker!.body && (picker!.body as { msg_type: string }).msg_type, 'interactive');
@@ -227,6 +227,21 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.ok(chosen.card, 'the picker is redrawn');
     assert.ok(!JSON.stringify(chosen.card).includes('"button"'), 'with no buttons');
     assert.equal((await appRow()).defaultWorkspaceId, main.id);
+
+    // The message that was answered with the picker starts by itself, and a second click starts nothing more.
+    const receipt = await until('the receipt of the message', () => textsTo(hello.messageId).find((words) => words?.startsWith('Started · ')));
+    const [session, ...more] = await sessionsIn(main.id);
+    assert.equal(more.length, 0);
+    assert.equal(session!.id, feishuDerivedUuid('feishu-session', X.appId, hello.messageId));
+    assert.equal(session!.prompt, 'Fix the export bug');
+    assert.equal(receipt, `Started · ${session!.title} · ${main.name}`);
+    await processed(hello.eventId);
+    await click(buttons.find((b) => b.text.content === main.name)!.behaviors[0].value);
+    await processed(hello.eventId);
+    assert.equal((await sessionsIn(main.id)).length, 1, 'a second click starts no second session');
+    // The cases below count the sessions of the workspace from none.
+    await db.feishuThread.deleteMany({ where: { sessionId: session!.id } });
+    await db.session.delete({ where: { id: session!.id } });
   });
 
   await t.test('(2) a new message opens a session in the default workspace, in the account\'s mode, answered in the same chain', async () => {

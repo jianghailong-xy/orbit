@@ -35,19 +35,25 @@ function card(title: string, template: string, elements: Element[]): FeishuDirec
   };
 }
 
-/** No default workspace yet: one button per workspace; a click makes it the default (§7.3). */
-export function renderWorkspacePickerCard(workspaces: ReadonlyArray<{ id: string; name: string }>): FeishuDirectCard {
+/**
+ * No default workspace yet: one button per workspace; a click makes it the default and starts the message the card
+ * answers, which `eventId` names (§7.3).
+ */
+export function renderWorkspacePickerCard(workspaces: ReadonlyArray<{ id: string; name: string }>, eventId: string): FeishuDirectCard {
   return card('Choose a default workspace', 'blue', [
-    text('New messages here start a session in your default workspace. Choose one, then send your message again.'),
+    text('New messages here start a session in your default workspace. Choose one to start your message there.'),
     ...workspaces.slice(0, DIRECT_CARD_MAX_ENTRIES).map((w) =>
-      button(w.name, { type: 'callback', value: { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: w.id } })),
+      button(w.name, { type: 'callback', value: { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: w.id, eventId } })),
   ]);
 }
 
-/** The picker once a workspace was chosen: what the default is now, and no buttons. */
-export function renderWorkspaceChosenCard(name: string): FeishuDirectCard {
+/**
+ * The picker once a workspace was chosen: what the default is now, and no buttons. `starting` is false when the message
+ * it answered is no longer kept, so it has to be sent again.
+ */
+export function renderWorkspaceChosenCard(name: string, starting: boolean): FeishuDirectCard {
   return card('Default workspace set', 'green', [
-    text(`New messages here start a session in ${name}. Send your message again to start one.`),
+    text(`New messages here start a session in ${name}. ${starting ? 'Starting one for your message now.' : 'Send your message again to start one.'}`),
   ]);
 }
 

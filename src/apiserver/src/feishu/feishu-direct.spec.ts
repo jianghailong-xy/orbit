@@ -77,16 +77,18 @@ test('the receipt reads Started · <title> · <workspace>', () => {
 });
 
 test('the workspace picker offers a button per workspace whose click names it; once chosen, no buttons', () => {
-  const card = renderWorkspacePickerCard([{ id: 'w-1', name: 'orbit' }, { id: 'w-2', name: 'docs' }]);
+  const card = renderWorkspacePickerCard([{ id: 'w-1', name: 'orbit' }, { id: 'w-2', name: 'docs' }], 'ev-1');
   const buttons = card.body.elements.filter((e) => e.tag === 'button');
   assert.deepEqual(buttons.map((b) => b.text.content), ['orbit', 'docs']);
   assert.deepEqual(buttons.map((b) => b.behaviors[0].value), [
-    { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: 'w-1' },
-    { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: 'w-2' },
+    { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: 'w-1', eventId: 'ev-1' },
+    { kind: DEFAULT_WORKSPACE_ACTION, workspaceId: 'w-2', eventId: 'ev-1' },
   ]);
-  const chosen = JSON.stringify(renderWorkspaceChosenCard('orbit'));
+  const chosen = JSON.stringify(renderWorkspaceChosenCard('orbit', true));
   assert.ok(!chosen.includes('"button"'));
   assert.ok(chosen.includes('orbit'));
+  assert.ok(!chosen.includes('again'), 'the message is started, not asked for again');
+  assert.ok(JSON.stringify(renderWorkspaceChosenCard('orbit', false)).includes('Send your message again'));
 });
 
 test('status lists each waiting session with its owner items and Open in Orbit; nothing waiting says so', () => {
