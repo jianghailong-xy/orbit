@@ -4148,7 +4148,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2390_decided_by_a_person',
       // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
       // written, no trigger is added, and no `task` or ledger table is touched.
-      '2391_member_push_as_me_answer'],
+      '2391_member_push_as_me_answer',
+      // 2400 drops NOT NULL from `session`.`creator_id` and the foreign keys to `user` of `project_promotion`.
+      // `confirmed_by_user_id` and `task_legacy_evidence_import`.`imported_by_id`, whose ids stay. The import's rows, its
+      // immutability trigger and its other keys are as they were; no row is written and no preserved trigger/function changes.
+      '2400_purge_leaves_team_work'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
