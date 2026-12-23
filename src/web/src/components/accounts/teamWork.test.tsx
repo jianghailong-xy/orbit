@@ -10,7 +10,7 @@ vi.mock('../../api', async (importOriginal) => ({
 const { api, ApiError } = await import('../../api');
 const { CardActionButton, CardActions } = await import('../CardAction');
 const { useListScope } = await import('../../lib/listScope');
-const { AnsweredBy, WhereLine, WorkAccessMenu } = await import('./WorkInCharge');
+const { AnsweredBy, useRowWaitsOn, WhereLine, WorkAccessMenu } = await import('./WorkInCharge');
 const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
 const { AccountSwitcher } = await import('./AccountSwitcher');
 const { TaskAccess } = await import('./MoveTask');
@@ -324,5 +324,41 @@ describe('what an opened project waits for', () => {
     await drawIn(OWN, [OWN, acme()], null);
     expect(await projectOpenItemsPath(client, 'other')).toBe('/projects/other/open-items');
     expect(reads.mock.calls.filter(([path]) => path === '/projects/other')).toHaveLength(0);
+  });
+});
+
+describe("the row of somebody else's conversation that asks", () => {
+  const Row = ({ asks = true }: { asks?: boolean }) => <p>{useRowWaitsOn({ id: 's1', responsibleId: MEI }, asks) ?? 'mine to answer'}</p>;
+  const served = (mine: object[], team: object[], approvals: object[] = []) =>
+    vi.mocked(api).mockImplementation((async (path: string) => {
+      if (path.startsWith('/owner-requests')) return { requests: path.includes('scope=team') ? team : mine };
+      if (path === '/account/approvals') return approvals;
+      return { members: PEOPLE, invites: [] };
+    }) as never);
+  const admins = (you: boolean) => ({ id: 'r1', askedBySessionId: 's1', decider: { userId: null, admins: true, you } });
+
+  it('names who the card waits for, and leaves the row as it is where that is the reader', async () => {
+    served([], []);
+    await drawIn(acme(), [OWN, acme()], <Row />);
+    expect(text()).toContain('Waiting on Mei');
+    await clear();
+    // About the team's own machines: an admin's, whoever's conversation it is asked in.
+    served([], [admins(false)]);
+    await drawIn(acme(), [OWN, acme()], <Row />);
+    expect(text()).toContain('Waiting on an admin');
+    await clear();
+    served([admins(true)], []);
+    await drawIn(acme('ADMIN'), [OWN, acme('ADMIN')], <Row />);
+    expect(text()).toContain('mine to answer');
+    await clear();
+    served([], [], [{ id: 'a1', sessionId: 's1' }]);
+    await drawIn(acme(), [OWN, acme()], <Row />);
+    expect(text()).toContain('mine to answer');
+  });
+
+  it('asks the server nothing where nothing waits', async () => {
+    served([], []);
+    await drawIn(acme(), [OWN, acme()], <Row asks={false} />);
+    expect(vi.mocked(api).mock.calls.filter(([path]) => /owner-requests|approvals/.test(path))).toHaveLength(0);
   });
 });

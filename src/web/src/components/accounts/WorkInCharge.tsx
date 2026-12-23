@@ -1,11 +1,13 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { CaretDownOutlined } from '@ant-design/icons';
 import type { Decider } from '@orbit/shared';
 import { api } from '../../api';
 import { roleAtLeast, useCurrentAccount, useSeveralAccounts, useTeam, type Account } from '../../lib/accounts';
 import { WAITING_ON_YOU } from '../../lib/ownerRequests';
-import { isMe, teamRefusal, useTeamPeople, type Visibility, type WorkAccess } from '../../lib/teamAccount';
+import { ownerRequestsQuery } from '../../lib/queries';
+import { isMe, teamRefusal, useTeamPeople, waitingApprovalsQuery, type Visibility, type WorkAccess } from '../../lib/teamAccount';
+import { sameResourceId } from '../../lib/watches';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
@@ -151,6 +153,22 @@ export function useWaitingOn(): string {
   const { nameOf } = useTeamPeople();
   if (!decider || decider.you) return WAITING_ON_YOU;
   return `Waiting on ${decider.admins ? 'an admin' : nameOf(decider.userId) ?? 'nobody yet'}`;
+}
+
+/**
+ * Who the cards of somebody else's conversation wait for, said on its row: null when one is the reader's to answer. Not
+ * always the one in charge of the conversation: a card about the team's own machines or settings waits for an admin.
+ */
+export function useRowWaitsOn(session: { id: string; responsibleId?: string | null }, asks: boolean): string | null {
+  const { nameOf } = useTeamPeople();
+  const of = (id: string | null | undefined) => !!id && sameResourceId(id, session.id);
+  const mine = useQuery({ ...ownerRequestsQuery('open'), enabled: asks }).data?.requests ?? [];
+  const team = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: asks }).data?.requests ?? [];
+  const approvals = useQuery({ ...waitingApprovalsQuery(), enabled: asks }).data ?? [];
+  const requests = [...mine, ...team].filter((one) => of(one.askedBySessionId));
+  if (approvals.some((one) => of(one.sessionId)) || requests.some((one) => one.decider?.you)) return null;
+  const decider = requests.find((one) => one.decider)?.decider;
+  return decider?.admins ? 'Waiting on an admin' : `Waiting on ${nameOf(decider?.userId ?? session.responsibleId) ?? 'another member'}`;
 }
 
 /** A card's buttons: the reader's to press, or off under whose answer the card waits for. */

@@ -891,9 +891,9 @@ import {
 import { useProjectIntegration } from '../lib/pollOwner';
 import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
 import { useListScope, type ListScope } from '../lib/listScope';
-import { useTeamPeople, waitsOnAnother, type Visibility } from '../lib/teamAccount';
+import { waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
-import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
+import { AnsweredBy, answersToMe, useDeciderOf, useRowWaitsOn, WorkAccessMenu, type WorkRef } from './accounts/WorkInCharge';
 import { AudiencePill, MineTeam, useNewWorkVisibility, WorkMark } from './accounts/WorkVisibility';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
@@ -2278,9 +2278,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const { nameOf } = useTeamPeople();
-  const ownLine = openable && (actionSession.pendingApprovals ?? 0) > 0 && waitsOnAnother(actionSession)
-    ? { text: `Waiting on ${nameOf(actionSession.responsibleId) ?? 'another member'}`, tone: 'preview' as const }
+  const asksAnother = openable && (actionSession.pendingApprovals ?? 0) > 0 && waitsOnAnother(actionSession);
+  const waitsOn = useRowWaitsOn(actionSession, asksAnother);
+  const ownLine = asksAnother && waitsOn
+    ? { text: waitsOn, tone: 'preview' as const }
     : sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
