@@ -83,6 +83,10 @@ const both = <Line>(first: string, second: string, routes: Readonly<Record<strin
 
 /** The routes whose cross-account case is read by hand, each with a request that names a private piece of work or a row under one. */
 export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => TenantRequest>> = {
+  // The positive control must leave the private fixture private for the reads that follow it.
+  'PATCH /account/work/:kind/:id/visibility': (of) => ({ params: { kind: 'task', id: of.taskId }, body: { visibility: 'PRIVATE' } }),
+  'POST /account/work/task/:id/move-out': (of) => on(of.taskId),
+
   'GET /conditions/:id': (of) => on(of.rows.conditionId),
 
   // ── schedules ──
@@ -395,6 +399,14 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',
+      'GET /account/visibility-default',
+      'GET /account/move-requests',
+      'GET /owner-requests/account-settings',
+      'POST /owner-requests/:id/apply-account-settings',
+      'POST /account/work/task/:id/move-in',
+      'POST /account/move-requests/:id/approve',
+      'POST /account/move-requests/:id/decline',
+      'PATCH /account/members/:userId/visibility-default',
       'GET /session-tags',
       'GET /session-folders',
       'GET /task-lists/:id/revisions',
@@ -525,6 +537,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
 
 /** The routes the door leaves to a rule of their own (`@HiddenWork`, work-visibility.interceptor.ts), or takes hidden work out of the request on. */
 export const LEFT_TO_THE_ROUTE: readonly string[] = [
+  'POST /owner-requests/:id/apply-account-settings',
   'GET /sessions/project-placement',
   'POST /link-previews',
   ...Object.keys(PRIVATE_ROW_CASES).filter((route) => route.includes(' /guest-sessions/')),

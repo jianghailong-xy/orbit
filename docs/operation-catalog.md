@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `c1d829c115ad6757540b2b85e14129d8eba3da80116837bc4a0b2dee2eca2432`.
+> Content hash: `ed516bb8e3ab3e43086b0b7239e87cfb4544e83cdfb6895a0f918ed99b313340`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -146,8 +146,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `session_search` | session | low | no | none | no | read | runs | orchestration | orchestration — `orbit session search` | Search sessions by their text. |
 | `session_send` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session send` | Send a message to a session. |
 | `session_turns` | session | low | no | none | no | read | runs | orchestration | absent | Read a range of a session's turns. |
-| `settings_get` | account | low | no | none | no | read | runs | always | session — `orbit settings get` | Read the owner's Settings a conversation can propose a change to, with their tiers. |
-| `settings_propose` | account | high | yes | owner | no | none | runs | always | session — `orbit settings propose` | Propose a change to the owner's own Settings, on a card only they can save. |
+| `settings_get` | account | low | no | none | no | read | runs | always | session — `orbit settings get` | Read person and account Settings a conversation can propose, with their scopes and tiers. |
+| `settings_propose` | account | high | yes | owner | no | none | runs | always | session — `orbit settings propose` | Propose a change to person or account Settings, on a card the appropriate member or administrator confirms. |
 | `subagent_rate` | subagent | medium | yes | none | no | none | runs | always | session — `orbit subagent rate` | Rate how useful a SubAgent's result was. |
 | `task_attribution` | task | low | no | none | no | read | runs | always | always — `orbit task attribution` | Read where a task counts, where it was noticed, and what is blocking it. |
 | `task_await` | watch | medium | yes | none | no | caller_key | runs | watch_switch | session+watch_switch — `orbit task await` | Be woken when tasks finish, or as soon as one fails. |
@@ -214,7 +214,7 @@ Plan reads, waits and asks the owner, and refuses every other write. These are t
 | `schedule_update` | runs | changes a schedule inside what the owner allowed, or asks them on a card; it changes no code |
 | `schedule_wakeup` | runs | schedules this session's own next turn; it changes no work |
 | `session_await` | runs | waits on Orbit's own work for this session; a wait changes no work |
-| `settings_propose` | runs | puts a settings card in front of the owner; nothing is written until they save it |
+| `settings_propose` | runs | puts up a settings card; the person or an account administrator confirms it |
 | `subagent_rate` | runs | records what this session made of a SubAgent's result; it changes no work |
 | `task_await` | runs | waits on Orbit's own work for this session; a wait changes no work |
 | `watch_cancel` | runs | stops a wait of this session's own |

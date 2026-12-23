@@ -5,8 +5,9 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { TeamRole } from '../auth/team-role';
 import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, InviteMemberDto, TeamNameDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, InviteMemberDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -78,6 +79,61 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   changeRole(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: ChangeRoleDto) {
     return this.accounts.changeRole(user.ownerId, user.actorId, userId, dto.role);
+  }
+
+  @Get('visibility-default')
+  @Reads('actorId', 'ownerId')
+  visibilityDefault(@CurrentUser() user: AuthUser) {
+    return this.accounts.visibilityDefault(user.ownerId, user.actorId);
+  }
+
+  @Patch('members/:userId/visibility-default')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  setVisibilityDefault(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: WorkVisibilityDto) {
+    return this.accounts.setVisibilityDefault(user.ownerId, user.actorId, userId, dto.visibility);
+  }
+
+  @Patch('work/:kind/:id/visibility')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  setWorkVisibility(@CurrentUser() user: AuthUser, @Param('kind') kind: WorkKind, @Param('id', PublicIdPipe) id: string, @Body() dto: WorkVisibilityDto) {
+    return this.accounts.setWorkVisibility(user.ownerId, user.actorId, kind, id, dto.visibility);
+  }
+
+  @Post('work/task/:id/move-in')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  moveTaskIn(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.moveTaskIn(user.actorId, user.ownerId, id);
+  }
+
+  @Post('work/task/:id/move-out')
+  @TeamRole('MEMBER')
+  @Reads('actorId', 'ownerId')
+  requestTaskMoveOut(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.requestTaskMoveOut(user.ownerId, user.actorId, id);
+  }
+
+  @Get('move-requests')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  moveRequests(@CurrentUser() user: AuthUser) {
+    return this.accounts.moveRequests(user.ownerId, user.actorId);
+  }
+
+  @Post('move-requests/:id/approve')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  approveMove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.decideTaskMoveOut(user.ownerId, user.actorId, id, true);
+  }
+
+  @Post('move-requests/:id/decline')
+  @TeamRole('ADMIN')
+  @Reads('actorId', 'ownerId')
+  declineMove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.decideTaskMoveOut(user.ownerId, user.actorId, id, false);
   }
 
   @Delete('members/:userId')

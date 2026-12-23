@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { askerOf, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
-import { hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -25,6 +25,7 @@ import {
   SessionRunSource,
   Task,
   TaskComment,
+  type WorkVisibility,
 } from '@prisma/client';
 import {
   AgentProvider,
@@ -4636,6 +4637,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey,
       await this.pausedListIds(ownerId, [dto.listId]),
       criterionDeclaration,
+      await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId),
       forkColumns,
     );
     // Initial edges and their task must become visible atomically. Taking the same owner lock
@@ -5060,6 +5062,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     heldListIds: ReadonlySet<string>,
     /** Migration 0232: what `dto.criterionKey` resolved to, or null when nothing was declared. */
     criterionDeclaration: { criterionDefinitionId: string; criterionRevision: number } | null,
+    visibility: WorkVisibility,
     /** Migration 0615: the fork `resolveTaskFork` checked, or null/absent for a task not forked. */
     fork?: TaskForkColumns | null,
   ): Prisma.TaskUncheckedCreateInput {
@@ -5075,6 +5078,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       creatorType: creator?.type ?? CreatorType.USER,
       creatorId: creator?.id ?? requestedById ?? ownerId,
       requestedById,
+      visibility,
       creatorSessionId: sessionId,
       idempotencyKey,
       assigneeId: dto.assigneeId,
@@ -5848,6 +5852,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // serialization point and one order for all three.
     const hasSupersessions = items.some((item) => !!item.supersedesTaskId);
     const heldListIds = await this.pausedListIds(ownerId, items.map((item) => item.listId));
+    const visibility = await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId);
     // Retried whole, exactly as `create` is and for the same reason: PostgreSQL aborts a deadlock
     // victim's transaction entirely, so the only correct response is to run all of it again from a
     // new snapshot. Everything a retry must not re-derive is already outside the closure — the
@@ -5980,6 +5985,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               idempotencyKey,
               heldListIds,
               criterionDeclarations.get(index) ?? null,
+              visibility,
               forkColumns.get(index) ?? null,
             ),
           }));
@@ -8645,6 +8651,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     //
     // Opt-in rather than "skip when a cursor is set", because `counts` is a required field for
     // already-shipped native clients.
+    const badgeViewer = viewer.listMine ?? viewer;
+    const badgeWhere = { ...scopedWhere, ...seenWhere(badgeViewer, 'task') };
     const wantCounts = countsMode === undefined;
     const wantTotal = countsMode !== 'none';
     // On the Ready tab the filtered total IS the runnable count; count it once and share it.
@@ -8664,12 +8672,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // badge, so that case still needs its own count.
       // The full counts block already carries the Ready total. In `counts=total` mode it does not,
       // so Ready still needs its one authoritative count instead of falling back to page length.
-      !wantTotal || (runnableOnly && !search && wantCounts)
+      !wantTotal || (runnableOnly && !search && wantCounts && !viewer.listMine)
         ? undefined
         : runnableOnly
           ? this.runnableTaskCount(viewer, scopedWhere, search)
           : this.prisma.task.count({ where: filteredWhere }),
-      wantCounts ? this.scopeCounts(viewer, scopedWhere) : undefined,
+      wantCounts ? this.scopeCounts(badgeViewer, badgeWhere) : undefined,
     ]);
 
     const hasMore = rows.length > limit;

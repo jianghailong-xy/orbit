@@ -4124,6 +4124,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2376_member_work_visibility',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2380_owner_account_help_ask_probe'],

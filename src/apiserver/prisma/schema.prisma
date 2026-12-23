@@ -641,8 +641,11 @@ model Account {
   driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  preferences         Json @default("{}")
+
   members         AccountMember[]
   invites         AccountInvite[]
+  workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2343)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
   // database, which could not hold for a team: the triggers of 2342 keep the pair. `account.create` and `upsert` must be
@@ -766,11 +769,29 @@ model AccountMember {
   addedById String?     @map("added_by_id") @db.Uuid
   addedBy   User?       @relation("AccountMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
   removedAt DateTime?   @map("removed_at") @db.Timestamptz(3)
+  newWorkVisibility WorkVisibility @default(PRIVATE) @map("new_work_visibility")
 
   @@id([accountId, userId])
   @@index([userId])
   @@index([addedById])
   @@map("account_member")
+}
+
+/// An explicit request to take work out of a team. The admin view carries only these facts.
+model WorkMoveRequest {
+  id String @id @default(uuid(7)) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  workId String @map("work_id") @db.Uuid
+  kind String
+  requestedById String @map("requested_by_id") @db.Uuid
+  decidedById String? @map("decided_by_id") @db.Uuid
+  state String @default("PENDING")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+
+  @@index([accountId, state])
+  @@map("work_move_request")
 }
 
 /// An invitation to a team by email (docs/team-design.md §4, §9 phase 3; migration 2356). Open until it is accepted,
@@ -2352,6 +2373,7 @@ model Session {
   /// Who in a team sees it (§7.1). Read only on a session that stands alone: one that works for a task, a project or a
   /// schedule follows that. Every read goes through auth/work-visibility.ts.
   visibility           WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   assignedRunnerId     String?   @map("assigned_runner_id") @db.Uuid
   assignedRunner       Runner?   @relation(fields: [assignedRunnerId], references: [id])
   workspaceId          String?   @map("workspace_id") @db.Uuid
@@ -4597,6 +4619,7 @@ model Project {
   responsibleId String?        @map("responsible_id") @db.Uuid
   responsible   User?          @relation("ProjectResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
   visibility    WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
 
   /// What this project is trying to achieve, in words. Optional: a project is often filed before
   /// anyone can state the outcome precisely, and refusing to record it until then loses the only
@@ -7162,6 +7185,7 @@ model Task {
   responsibleId    String?     @map("responsible_id") @db.Uuid
   responsible      User?       @relation("TaskResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
   visibility       WorkVisibility @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   // The session an in-session agent created this task from (real FK, optional; null for
   // user-created tasks). Deleting the session detaches but keeps the task. Lets the task
   // detail page link back to its origin run.
@@ -11644,6 +11668,7 @@ model Schedule {
   responsibleId            String?             @map("responsible_id") @db.Uuid
   responsible              User?               @relation("ScheduleResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
   visibility               WorkVisibility      @default(PRIVATE)
+  handedOverToOwners Boolean @default(false) @map("handed_over_to_owners")
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   endedAt                  DateTime?           @map("ended_at") @db.Timestamptz(3)

@@ -13,6 +13,11 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   OWNER: [],
   /** Runners, providers, pools, agents, secrets, integrations and members. */
   ADMIN: [
+    'GET /owner-requests/account-settings',
+    'POST /owner-requests/:id/apply-account-settings',
+    'GET /account/move-requests',
+    'POST /account/move-requests/:id/approve',
+    'POST /account/move-requests/:id/decline',
     'PATCH /account',
     'POST /account-health/:id/check',
     'POST /help/ask/:id/actions/:actionId/approve',
@@ -49,7 +54,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /managed-runner/update-now',
     'POST /managed-runner/wake',
     'POST /owner-requests/:id/apply',
-    'POST /owner-requests/:id/apply-settings',
     'POST /owner-requests/:id/git-identity',
     'POST /owner-requests/:id/secret',
     'POST /owner-requests/:id/secret/revoke',
@@ -117,6 +121,11 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   ],
   /** Everything else that writes. A scheduled task given LAND access needs an ADMIN (schedules/schedules.service.ts). */
   MEMBER: [
+    'POST /account/work/task/:id/move-in',
+    'POST /account/work/task/:id/move-out',
+    'POST /owner-requests/:id/apply-settings',
+    'PATCH /account/members/:userId/visibility-default',
+    'PATCH /account/work/:kind/:id/visibility',
     'POST /access-tokens',
     'DELETE /access-tokens/:id',
     'POST /access-tokens/device/:userCode/approve',

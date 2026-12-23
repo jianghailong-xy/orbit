@@ -21,15 +21,17 @@ import { UpdatePreferencesDto } from '../users/dto';
 
 /** One proposed change as the card and its payload hold it: the value in force when filed, and the new one. */
 export interface SettingsChangeEntry {
-  key: TieredSettingKey;
+  key: TieredSettingKey | 'newWorkVisibility';
   from: unknown;
   to: unknown;
   tier: SettingTier;
 }
 
 /** A SETTINGS_CHANGE request's payload column. */
-export interface SettingsChangePayload {
-  changes: SettingsChangeEntry[];
+export interface SettingsChangePayload<Key extends SettingsChangeEntry['key'] = TieredSettingKey> {
+  changes: Array<SettingsChangeEntry & { key: Key }>;
+  scope?: 'person' | 'account';
+  personId?: string;
 }
 
 /** A proposal that cannot be filed as sent; the route answers 400 with its message. */
@@ -82,11 +84,11 @@ export async function validateSettingsChanges(changes: Record<string, unknown>):
 }
 
 /** The same value, as a setting reads it: a map's key order and a provider list's order do not matter. */
-export function sameSettingValue(key: TieredSettingKey, a: unknown, b: unknown): boolean {
+export function sameSettingValue(key: SettingsChangeEntry['key'], a: unknown, b: unknown): boolean {
   return canonical(key, a) === canonical(key, b);
 }
 
-function canonical(key: TieredSettingKey, value: unknown): string {
+function canonical(key: SettingsChangeEntry['key'], value: unknown): string {
   if (key === 'subagentBlockedProviders' && Array.isArray(value)) return JSON.stringify([...new Set(value)].sort());
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
@@ -103,8 +105,8 @@ function canonical(key: TieredSettingKey, value: unknown): string {
 export function settingsChangeEntries(
   preferences: Readonly<Record<string, unknown>>,
   proposed: Partial<Record<TieredSettingKey, unknown>>,
-): SettingsChangeEntry[] {
-  const entries: SettingsChangeEntry[] = [];
+): Array<SettingsChangeEntry & { key: TieredSettingKey }> {
+  const entries: Array<SettingsChangeEntry & { key: TieredSettingKey }> = [];
   for (const key of Object.keys(proposed) as TieredSettingKey[]) {
     const from = settingValueInForce(key, preferences);
     const to = key === 'defaultModels'
@@ -118,7 +120,7 @@ export function settingsChangeEntries(
 
 /** Step 3: the keys only the owner may change this way (design §3.2). Any one refuses the whole proposal. */
 export function wideningKeys(entries: readonly SettingsChangeEntry[]): TieredSettingKey[] {
-  return entries.filter((entry) => widensAgentReach(entry.key, entry.from, entry.to)).map((entry) => entry.key);
+  return entries.flatMap((entry) => entry.key !== 'newWorkVisibility' && widensAgentReach(entry.key, entry.from, entry.to) ? [entry.key] : []);
 }
 
 /**
@@ -126,7 +128,7 @@ export function wideningKeys(entries: readonly SettingsChangeEntry[]): TieredSet
  * not compared: the owner declined the change, not the value it would have replaced.
  */
 export function sameSettingsChanges(declined: unknown, entries: readonly SettingsChangeEntry[]): boolean {
-  const changes = (declined as Partial<SettingsChangePayload> | null)?.changes;
+  const changes = (declined as Partial<SettingsChangePayload<SettingsChangeEntry['key']>> | null)?.changes;
   if (!Array.isArray(changes) || changes.length !== entries.length) return false;
   return entries.every((entry) => changes.some((was) => was?.key === entry.key && sameSettingValue(entry.key, was.to, entry.to)));
 }
@@ -139,8 +141,15 @@ export function settingsChangeDeclinedMessage(declinedAt: Date, reason: string |
 }
 
 /** One setting as `GET /runner/settings` reads it (design §7): its value in force, tier and Settings row. */
+/** Defaults that belong to the account and shared resources; the other preferences belong to the person. */
+export function settingScope(key: TieredSettingKey): 'person' | 'account' {
+  return (['defaultModel', 'defaultModels', 'optimizeFor', 'relaxBlockedPins', 'coordinatorLivenessWindowSeconds', 'sandboxesEnabled'] as TieredSettingKey[]).includes(key)
+    ? 'account' : 'person';
+}
+
 export interface SettingView {
   key: TieredSettingKey;
+  scope: 'person' | 'account';
   tier: SettingTier;
   value: unknown;
   title: string;
@@ -152,6 +161,7 @@ export interface SettingView {
 export function settingsView(preferences: Readonly<Record<string, unknown>>): SettingView[] {
   return ([1, 2, 3] as const).flatMap((tier) => SETTING_TIER_KEYS[tier].map((key) => ({
     key,
+    scope: settingScope(key),
     tier,
     value: settingValueInForce(key, preferences),
     title: SETTING_ROWS[key].title,

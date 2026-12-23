@@ -64,7 +64,7 @@ import { ScheduleRunsService } from './schedule-runs.service';
 import { scheduleRunView } from './schedule-views';
 import { SchedulesService, type ScheduleActor } from './schedules.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
-import { viewerOf } from '../auth/work-visibility';
+import { listViewerOf, viewerOf } from '../auth/work-visibility';
 
 type Headers = { headers: Record<string, string | string[] | undefined> };
 
@@ -128,15 +128,15 @@ export class SchedulesController {
   @Get('schedules')
   @PatScope('sessions:read', READ)
   @Reads('actorId', 'ownerId')
-  list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('workspaceId', PublicIdPipe) workspaceId?: string) {
-    return this.reads.list(viewerOf(user), { state, workspaceId, timeline: true });
+  list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('workspaceId', PublicIdPipe) workspaceId?: string, @Query('scope') scope?: string) {
+    return this.reads.list(listViewerOf(user, scope), { state, workspaceId, timeline: true });
   }
 
   @Get('schedules/drafts')
   @PatScope('sessions:read', READ)
   @Reads('actorId', 'ownerId')
-  drafts(@CurrentUser() user: AuthUser) {
-    return this.reads.drafts(viewerOf(user));
+  drafts(@CurrentUser() user: AuthUser, @Query('scope') scope?: string) {
+    return this.reads.drafts(listViewerOf(user, scope));
   }
 
   /**
@@ -327,8 +327,8 @@ export class SchedulesController {
   @Get('schedule-requests')
   @PatScope('sessions:read', READ)
   @Reads('actorId', 'ownerId')
-  requests(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('kind') kind?: string) {
-    return this.reads.requests(viewerOf(user), { state, kind });
+  requests(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('kind') kind?: string, @Query('scope') scope?: string) {
+    return this.reads.requests(listViewerOf(user, scope), { state, kind });
   }
 
   @Get('schedule-requests/:id')

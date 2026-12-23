@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { settingValueInForce } from '@orbit/shared';
 import { mergePreferences, recordDefaultPermissionModeChange, withChangedBy } from '../users/preferences-merge';
@@ -16,16 +16,42 @@ import { sameSettingValue, type SettingsChangeEntry } from './settings-change';
 export async function applySettingsChanges(
   tx: Prisma.TransactionClient,
   card: {
-    ownerId: string; requestId: string; askedBySessionId: string | null; askedByHelpAskId?: string;
+    ownerId: string; account?: boolean; teamId?: string; actorId?: string; personId?: string; requestId: string; askedBySessionId: string | null; askedByHelpAskId?: string;
     changes: readonly SettingsChangeEntry[];
   },
   now: Date,
   client: string | null,
 ): Promise<void> {
+  if (card.teamId) {
+    if (!card.actorId) throw new ForbiddenException('A team settings decision needs a member');
+    await tx.$queryRaw`SELECT id FROM account WHERE id = ${card.teamId}::uuid FOR NO KEY UPDATE`;
+    const member = await tx.accountMember.findFirst({
+      where: { accountId: card.teamId, userId: card.actorId, removedAt: null },
+      select: { role: true },
+    });
+    if (!member || (card.account
+      ? !['ADMIN', 'OWNER'].includes(member.role)
+      : card.actorId !== card.personId || card.ownerId !== card.actorId || member.role === 'VIEWER')) {
+      throw new ForbiddenException('Only the person may confirm their settings, and only an admin may confirm account settings');
+    }
+  }
+  const visibility = card.changes.find((change) => change.key === 'newWorkVisibility');
+  if (visibility) {
+    if (!card.teamId || card.changes.length !== 1 || (visibility.to !== 'PRIVATE' && visibility.to !== 'TEAM')) {
+      throw new ForbiddenException('Only the member can change their visibility default');
+    }
+    const updated = await tx.accountMember.updateMany({
+      where: { accountId: card.teamId, userId: card.ownerId, removedAt: null, newWorkVisibility: visibility.from as 'PRIVATE' | 'TEAM' },
+      data: { newWorkVisibility: visibility.to },
+    });
+    if (!updated.count) throw new ConflictException('Visibility of new work changed since it was proposed');
+    await tx.activity.create({ data: { actorId: card.ownerId, type: 'team.visibility_default_changed', payload: { accountId: card.teamId, visibility: visibility.to }, credentialKind: 'LOGIN' } });
+    return;
+  }
   const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
-    SELECT "preferences" FROM "user" WHERE "id" = ${card.ownerId}::uuid FOR NO KEY UPDATE`;
+    SELECT "preferences" FROM ${Prisma.raw(card.account ? 'account' : '"user"')} WHERE "id" = ${card.ownerId}::uuid FOR NO KEY UPDATE`;
   const current = (row?.preferences ?? {}) as Record<string, unknown>;
-  const stale = card.changes.filter((change) => !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
+  const stale = card.changes.filter((change) => change.key === 'newWorkVisibility' || !sameSettingValue(change.key, settingValueInForce(change.key, current), change.from));
   if (stale.length > 0) {
     throw new ConflictException({
       code: SETTINGS_STALE,
@@ -41,6 +67,10 @@ export async function applySettingsChanges(
     at: now.toISOString(),
     from: from.get(key),
   }));
-  await tx.user.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
-  await recordDefaultPermissionModeChange(tx, card.ownerId, current, preferences, { senderClient: client ?? undefined });
+  if (card.account) {
+    await tx.account.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
+  } else {
+    await tx.user.update({ where: { id: card.ownerId }, data: { preferences: preferences as Prisma.InputJsonValue } });
+    await recordDefaultPermissionModeChange(tx, card.ownerId, current, preferences, { senderClient: client ?? undefined });
+  }
 }

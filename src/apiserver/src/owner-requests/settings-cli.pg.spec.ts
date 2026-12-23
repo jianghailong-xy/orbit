@@ -11,7 +11,7 @@
  *
  * THE CASES
  * =========
- *   (1) `orbit settings get --json` reads every proposable key with its value in force, tier, title and
+ *   (1) `orbit settings get --json` reads every proposable key with its value in force, scope, tier, title and
  *       orbit-settings: link, through `GET /runner/settings`;
  *   (2) `orbit settings propose --set … --why … --json` files a PENDING SETTINGS_CHANGE card with the server's title
  *       and `{ changes: [{ key, from, to, tier }] }`, and writes no preference;
@@ -130,10 +130,11 @@ test('orbit settings: propose files a card, the owner applies it, get reads the 
   const preferences = async (acc: Account) =>
     ((await db.user.findUniqueOrThrow({ where: { id: acc.ownerId }, select: { preferences: true } })).preferences ?? {}) as Record<string, unknown>;
 
-  await t.test('(1) orbit settings get reads every proposable key with its tier, title and link', () => {
+  await t.test('(1) orbit settings get reads every proposable key with its scope, tier, title and link', () => {
     const doc = json(orbit(a, ['settings', 'get', '--json']));
     assert.deepEqual(settingOf(doc, 'translationEnabled'),
-      { key: 'translationEnabled', tier: 1, value: false, title: settingOf(doc, 'translationEnabled')!.title, path: '/settings/general', link: 'orbit-settings:translationEnabled' });
+      { key: 'translationEnabled', scope: 'person', tier: 1, value: false, title: settingOf(doc, 'translationEnabled')!.title, path: '/settings/general', link: 'orbit-settings:translationEnabled' });
+    assert.equal(settingOf(doc, 'defaultModel')!.scope, 'account');
     assert.equal(settingOf(doc, 'theme')!.value, 'dark');
     assert.deepEqual(
       { tier: settingOf(doc, 'enableOrchestration')!.tier, value: settingOf(doc, 'enableOrchestration')!.value, title: settingOf(doc, 'enableOrchestration')!.title },
