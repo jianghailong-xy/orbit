@@ -238,3 +238,123 @@
   gap: 8px;
   margin-top: 12px;
 }
+
+/* Who sees a piece of work, and who is in charge of it. */
+.work-lock {
+  flex: none;
+  font-size: 0.92em;
+}
+.work-line,
+.work-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  vertical-align: middle;
+}
+.work-line {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-in-charge {
+  display: inline-flex;
+  flex: none;
+}
+.mine-team-count {
+  margin-left: 5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What a card says about its account: where a create goes, or whose answer the card waits for. */
+.card-where,
+.card-answers-to > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.card-where .work-lock {
+  margin-right: 4px;
+}
+.approval-card > .card-where,
+.approval-card > .card-answers-to {
+  margin: 0 14px 12px;
+}
+.card-answers-to > p {
+  margin-top: 0;
+}
+.card-hand-over {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.card-hand-over:hover {
+  text-decoration: underline;
+}
+
+/* Who sees the open item, beside its title. */
+.work-access {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+button.work-access {
+  cursor: pointer;
+}
+button.work-access:hover,
+button.work-access[data-popup-open] {
+  background: var(--bg-hover);
+}
+.work-access > .anticon-caret-down {
+  color: var(--text-3);
+  font-size: 9px;
+}
+.share-what {
+  margin: 0;
+  color: var(--text-1);
+}
+.share-note {
+  margin: 12px 0 0;
+  color: var(--text-2);
+}
+
+/* In the session list: whose conversations it shows, and the lock on a private row. */
+.session-scope {
+  flex: none;
+  padding: 0 0 8px;
+}
+.session-scope .orbit-segmented {
+  width: 100%;
+}
+.session-private {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}

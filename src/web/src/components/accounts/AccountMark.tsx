@@ -39,12 +39,12 @@ export function PersonMark({ name, size }: { name: string; size: number }) {
   return <Avatar size={size} aria-hidden className="account-own" style={{ fontSize: Math.round(size * 0.46) }}>{initial(name)}</Avatar>;
 }
 
-/** An account's name with its mark. */
+/** An account with its mark: a team by its name, a person's own as Personal. */
 export function AccountChip({ account }: { account: Pick<Account, 'kind' | 'name'> }) {
   return (
     <span className="account-chip" data-kind={account.kind} style={teamVars(account)}>
       <AccountMark account={account} size={16} />
-      <span className="account-chip-name">{account.name}</span>
+      <span className="account-chip-name">{account.kind === 'TEAM' ? account.name : 'Personal'}</span>
     </span>
   );
 }

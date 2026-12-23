@@ -7,6 +7,7 @@ import {
   accountBase, accountsNow, currentAccount, enterAccount, lastAccountId, rememberedAccounts,
   rememberLastAccount, setAccounts, splitAccountPath, type Account,
 } from '../../lib/accounts';
+import { resetListScopes } from '../../lib/listScope';
 import { createAppQueryClient } from '../../lib/queryClient';
 import { resetSettingsReturn } from '../../lib/settingsReturn';
 import { useToast } from '../../lib/toast';
@@ -85,6 +86,7 @@ export function AccountRoot({ children }: { children: (opening: boolean) => Reac
     enterAccount(account);
     // Where Settings goes back to is an address in the account left behind.
     resetSettingsReturn();
+    resetListScopes();
     setPlace({ kind: 'open', account });
   }, []);
 

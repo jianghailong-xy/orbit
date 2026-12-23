@@ -91,6 +91,7 @@ import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
 import { trackApiCall } from './lib/analytics';
 import { accountHeaders, accountQuery } from './lib/accounts';
+import type { WorkAccess } from './lib/teamAccount';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -620,6 +621,8 @@ export const getTaskRoutingReport = (opts: { since?: string; agentId?: string })
  *  is derived server-side) and/or pin a runner; the first message seeds the prompt. */
 export const createInteractiveSession = (body: {
   prompt: string;
+  /** In a team, who sees it: `PRIVATE` is this person alone. Omitted is their own setting there. */
+  visibility?: 'PRIVATE' | 'TEAM';
   assignedRunnerId?: string;
   workspaceId?: string;
   /** The engine picked on the New Session screen — the CLI the session runs on for good: `claude`,
@@ -1163,7 +1166,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession' | 'decider' | 'sessionTitle' | 'requestedById'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -2319,7 +2322,7 @@ export interface TaskRunRoute {
 /** A single session's detail, as returned by GET /sessions/:id. Only the fields the web
  *  reads are typed; `branch`/`baseSha`/`changedFiles`/`isolationStatus` carry the
  *  per-session git worktree result (null until the runner reports completion). */
-export interface SessionDetail {
+export interface SessionDetail extends WorkAccess {
   id: string;
   /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial" for
    *  the whole session. Optional, because an older server does not send it. */

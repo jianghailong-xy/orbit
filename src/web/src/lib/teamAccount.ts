@@ -7,6 +7,16 @@ import { routeId } from './idCodec';
 
 export type Visibility = 'PRIVATE' | 'TEAM';
 
+/** What a piece of a team's work says of itself wherever it is listed or opened. A personal account's says none of it. */
+export interface WorkAccess {
+  /** Who sees it in effect: a task in a project says what the project does. */
+  visibility?: Visibility;
+  requestedById?: string | null;
+  responsibleId?: string | null;
+  /** Its person left, and the owners answer for it together. */
+  handedOverToOwners?: boolean;
+}
+
 export interface TeamMember {
   userId: string;
   role: AccountRole;
@@ -46,6 +56,13 @@ export const pushAsMeQuery = () => ({
 /** The signed-in person's id, in the spelling every id here is compared in. */
 export const myId = (): string | null => routeId(tokenUserId());
 export const isMe = (userId: string | null | undefined): boolean => !!userId && routeId(userId) === myId();
+
+/**
+ * Whether what waits on a person here waits on somebody else: in a team a shared conversation is listed for everybody,
+ * and only the one in charge of it is asked. False in a personal account, whose rows name nobody.
+ */
+export const waitsOnAnother = (work: WorkAccess): boolean =>
+  !!work.visibility && !!work.responsibleId && !work.handedOverToOwners && !isMe(work.responsibleId);
 
 /** The people of the team on screen, to put a name to an id. Empty in a personal account, which has one. */
 export function useTeamPeople(): { members: TeamMember[]; nameOf: (userId: string | null | undefined) => string | null } {

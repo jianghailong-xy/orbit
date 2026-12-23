@@ -1,5 +1,5 @@
 import { LANDING_CHECK_COPY } from '../lib/landingCheck';
-import { Fragment, useRef, useState, type JSX } from 'react';
+import { Fragment, useRef, useState, type JSX, type ReactNode } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApprovalInfo, PermissionRule } from '../api';
@@ -33,6 +33,7 @@ import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 import { encodeId } from '../lib/idCodec';
 import { Link } from 'react-router-dom';
+import { AnswersTo, answersByTurn, answersToMe, WhereLine, type WorkRef } from './accounts/WorkInCharge';
 
 /**
  * What the card says once nothing is listening for its answer.
@@ -187,6 +188,12 @@ function StartWhenFacts({ lines }: { lines: StartWhenCardLines }): JSX.Element {
  */
 const isTaskCreate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_task_create';
 const isProjectCreate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_project_create';
+
+/** Whether the tasks a card creates go into a project, which then says who sees them. */
+function goesIntoProject(a: ApprovalInfo): boolean {
+  const input = (a.input ?? {}) as { projectId?: unknown; tasks?: Array<{ projectId?: unknown } | null> };
+  return !isProjectCreate(a) && (!!input.projectId || (Array.isArray(input.tasks) && input.tasks.some((task) => !!task?.projectId)));
+}
 
 interface CreateInput {
   isProject: boolean;
@@ -893,8 +900,15 @@ export function ApprovalPanel({
   rememberable = true,
   subagent = null,
   untranslated,
+  work = null,
+  onHandedOver,
 }: {
   approval: ApprovalInfo;
+  /** In a team, the work this card's conversation goes by: who sees what it creates, and what an admin may put
+   *  somebody else in charge of. */
+  work?: WorkRef | null;
+  /** Somebody else was put in charge from here: the card is read again. */
+  onHandedOver?: () => void;
   /** For a card a SubAgent asked: its delegate call's description, '' when unknown. Drawn as a grey line above the
    *  card (docs/subagent-design.md §5.3). Null for a card the session asked itself. */
   subagent?: string | null;
@@ -914,6 +928,13 @@ export function ApprovalPanel({
 }): JSX.Element {
   const isQuestion = approval.toolName === 'AskUserQuestion';
   const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
+  // Whether it still waits for an answer, and whether that answer is this person's to give: in a team a card is its
+  // own person's, and everybody else sees it with its buttons off.
+  const waiting = answerable;
+  answerable = waiting && answersToMe(approval);
+  const answersTo = waiting && approval.decider
+    ? <AnswersTo decider={approval.decider} work={work} byTurn={answersByTurn(approval.toolName)} onHandedOver={onHandedOver} />
+    : null;
   const narrow = useIsMobile();
   const [reviewOpen, setReviewOpen] = useState(false);
   // One flip for the whole card (board 04-owner-cards, mark A), never persisted.
@@ -978,6 +999,8 @@ export function ApprovalPanel({
         approval={approval}
         onDecide={onDecide}
         answerable={answerable}
+        waiting={waiting}
+        answersTo={answersTo}
         onChatAbout={onChatAbout}
         untranslated={untranslated}
       />
@@ -1059,7 +1082,7 @@ export function ApprovalPanel({
   return (
     <ReviewCard enabled={compact} title={heading}
       summary={plainCall ? toolCallSummary(approval.toolName, approval.input) : markdownToPlainLines(plan || create?.prose || '')}
-      meta={!answerable ? 'No longer waiting for an answer' : undefined}
+      meta={!waiting ? 'No longer waiting for an answer' : undefined}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div ref={anchor} className={plainCall ? 'approval-card is-tool-call' : 'approval-card'}>
       {subagent !== null && (
@@ -1112,7 +1135,15 @@ export function ApprovalPanel({
           <CardTranslationFoot flipped={cardOriginal} onFlip={() => setCardOriginal((v) => !v)} />
         )}
       </div>
-      {!answerable && <UnanswerableNote />}
+      {waiting && (batch || create) && (
+        <WhereLine
+          visibility={work?.visibility}
+          project={goesIntoProject(approval)}
+          decider={approval.decider}
+        />
+      )}
+      {answersTo}
+      {!waiting && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className={rules.length > 0 ? 'approval-actions has-remember-scope' : 'approval-actions'}>
         <CardActionButton
@@ -1746,12 +1777,19 @@ function QuestionForm({
   approval,
   onDecide,
   answerable,
+  waiting,
+  answersTo,
   onChatAbout,
   untranslated,
 }: {
   approval: ApprovalInfo;
   onDecide: OnDecide;
+  /** Whether this person's answer reaches anybody. */
   answerable: boolean;
+  /** Whether anybody's does. */
+  waiting: boolean;
+  /** Whose it is, when it is somebody else's. */
+  answersTo: ReactNode;
   onChatAbout?: (id: string, question: string, about: string) => void;
   untranslated?: HeldDecision;
 }): JSX.Element {
@@ -1811,7 +1849,7 @@ function QuestionForm({
   return (
     <ReviewCard title="Claude has a question for you"
       summary={questions.map((question) => question.question ?? '').join(' · ')}
-      meta={!answerable ? 'No longer waiting for an answer' : `${questions.length} question${questions.length === 1 ? '' : 's'}`}
+      meta={!waiting ? 'No longer waiting for an answer' : `${questions.length} question${questions.length === 1 ? '' : 's'}`}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card">
       <div className="approval-head">❓ Claude has a question for you</div>
@@ -1857,7 +1895,8 @@ function QuestionForm({
           })}
         </div>
       </div>
-      {!answerable && <UnanswerableNote />}
+      {answersTo}
+      {!waiting && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className="approval-actions">
         {/* Unanswered questions cannot be submitted, so the control that would submit them is not
