@@ -1319,7 +1319,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                        close: () -> Unit, landed: () -> Unit, rename: () -> Unit, remove: () -> Unit, pause: () -> Unit, resume: () -> Unit,
                        openSession: (String) -> Unit, regionBlocked: Boolean = false, setDefault: (() -> Unit)? = null,
                        setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null) {
-    val windows = RunnerPage.accountWindows(runner, engine, line.id)
+    val windows = RunnerPage.accountWindows(runner, engine, line.id, now)
     val removal = RunnerPage.removal(runner.obj("accountRemove"), engine, line.id)
     val paused = RunnerPage.isPaused(line.pausedUntil, now)
     val canSignIn = RunnerPage.canSignIn(runner, engine)

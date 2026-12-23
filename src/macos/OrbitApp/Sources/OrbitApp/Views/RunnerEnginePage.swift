@@ -433,7 +433,7 @@ private struct RunnerEngineContent: View {
         let unknown = line.auth == "unknown"
         // No reading is shown for a check that got no answer: the snapshot beside it may be older
         // than the account's last sign-out (web's QuotaCell).
-        let windows = unknown ? [] : RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)
+        let windows = unknown ? [] : RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: now)
         let alone = (runner.engines?.first(where: { $0.engine == engine })?.accounts?.count ?? 0) < 2
         // A Cursor CLI account a turn met Cursor's limit on is spent until its usage resets, which no
         // reading says (web's "Spent · resets …").
