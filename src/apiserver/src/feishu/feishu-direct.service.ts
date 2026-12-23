@@ -19,6 +19,7 @@ import {
   type FeishuDirectCard,
 } from './cards/feishu-direct-cards';
 import { FeishuAttachments } from './feishu-attachments';
+import { registerBotMessage } from './feishu-bot-message';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
 import { groupReason } from './feishu-group.service';
 import { messageContentOf, type FeishuMessageFile } from './feishu-message-content';
@@ -132,7 +133,8 @@ export function refusalWords(error: HttpException): string {
  *
  *   - A reply (the event carries root_id / parent_id) to a message that belongs to session S — an alert card in
  *     `feishu_message`, or a chain in `feishu_thread` — is a turn of S through `SessionsService.createTurn`, exactly as
- *     the iOS banner's Reply sends one: the words alone, no intent. Whatever that refuses (S ended, S in Trash) is
+ *     the iOS banner's Reply sends one: the words alone, no intent. A thread started on the bot's own receipt or answer
+ *     is such a chain too (feishu-bot-message.ts). Whatever that refuses (S ended, S in Trash) is
  *     what the App would be told, and the bot answers it. The chain is registered for S, and spoken in now.
  *   - A new message opens a session in the app's default workspace through `SessionsService.create`, with no
  *     permission mode, so the account's default applies (as for a PAT, docs/personal-access-token-design.md §5.1).
@@ -277,7 +279,7 @@ export class FeishuDirectService {
       }
     }, loggedRetry(this.logger, 'feishuDirect.openStarted'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from someone else's direct message`);
-    await this.replyText(app, message.messageId, 'started', FEISHU_OPEN_DIRECT_REPLIES.started(opened.title));
+    await this.receipt(app, message, FEISHU_OPEN_DIRECT_REPLIES.started(opened.title));
     return true;
   }
 
@@ -286,11 +288,12 @@ export class FeishuDirectService {
     const openId = actor.credential.openId;
     const roots = [message.rootId, message.parentId].filter((id): id is string => id !== undefined);
     // Only a chain this sender opened in this chat: never the owner's chains, nor an alert card.
-    const thread = await this.prisma.feishuThread.findFirst({
+    const threads = await this.prisma.feishuThread.findMany({
       where: { appId: app.appId, ownerId: app.ownerId, chatId: message.chatId, rootMessageId: { in: roots }, openAccessOpenId: openId },
-      orderBy: { createdAt: 'desc' },
       select: { sessionId: true, rootMessageId: true },
     });
+    // The chain's root before the message replied to, which may be the bot's own and have a row too.
+    const thread = threads.find((t) => t.rootMessageId === message.rootId) ?? threads[0];
     if (!thread) {
       await this.replyText(app, message.messageId, 'not-linked', FEISHU_OPEN_DIRECT_REPLIES.notLinked);
       return;
@@ -454,7 +457,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.replyText(app, message.messageId, 'started', FEISHU_DIRECT_REPLIES.started(opened.title, workspace.name));
+    await this.receipt(app, message, FEISHU_DIRECT_REPLIES.started(opened.title, workspace.name));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */
@@ -530,13 +533,24 @@ export class FeishuDirectService {
     });
   }
 
-  private async replyText(app: FeishuDirectApp, messageId: string, purpose: string, words: string): Promise<void> {
+  /** The receipt of a session started from `message`: a thread started on it is the session's too. */
+  private async receipt(app: FeishuDirectApp, message: DirectMessage, words: string): Promise<void> {
+    const receiptId = await this.replyText(app, message.messageId, 'started', words);
+    if (receiptId) await registerBotMessage(this.prisma, { appId: app.appId, chatId: message.chatId, rootMessageId: message.messageId }, receiptId);
+  }
+
+  /** Answers with the id of the message sent; null when Feishu did not take it. */
+  private async replyText(app: FeishuDirectApp, messageId: string, purpose: string, words: string): Promise<string | null> {
     const credentials = credentialsOf(app);
-    if (!credentials) return;
+    if (!credentials) return null;
     const result = await this.outbound.reply(credentials, messageId, { msgType: 'text', content: { text: words } }, {
       uuid: feishuDedupeUuid('direct-reply', app.appId, messageId, purpose),
     });
-    if (!result.ok) this.logger.warn(`feishu app ${app.appId}: a reply was not delivered (code ${result.feishuCode ?? result.status})`);
+    if (!result.ok) {
+      this.logger.warn(`feishu app ${app.appId}: a reply was not delivered (code ${result.feishuCode ?? result.status})`);
+      return null;
+    }
+    return result.messageId;
   }
 
   private async replyCard(app: FeishuDirectApp, messageId: string, purpose: string, card: FeishuDirectCard): Promise<void> {
