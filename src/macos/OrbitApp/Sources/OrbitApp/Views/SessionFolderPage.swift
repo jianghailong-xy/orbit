@@ -400,15 +400,16 @@ private struct MacFolderRowHighlight: ViewModifier {
             .onHover { inside in
                 hovering = inside
                 if !inside { (hoveringMore, hoveringToggle) = (false, false) }
+                if pinned { return OrbitExclusiveRowHover.setOnHeldRow(hoverID, hovering: inside) }
                 let hovering = $hovering, hoveringMore = $hoveringMore, hoveringToggle = $hoveringToggle
-                let pinned = pinned
                 OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
-                    // The rows passing under a held row see the pointer too, and don't take its hover.
-                    if pinned { return }
                     hovering.wrappedValue = false
                     hoveringMore.wrappedValue = false
                     hoveringToggle.wrappedValue = false
                 }
+            }
+            .onDisappear {
+                if pinned { OrbitExclusiveRowHover.setOnHeldRow(hoverID, hovering: false) }
             }
             .orbitListRow(selected: holdsOpenSession, hovered: lit)
             .environment(\.orbitListRowHorizontalInset, 0)
@@ -499,7 +500,8 @@ struct MacFolderNoteRow: View {
                         Text(SessionFolderCopy.showAll(count))
                         Image(systemName: "chevron.right").font(.orbitMicroLabel).accessibilityHidden(true)
                     }
-                    .foregroundStyle(hovering ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                    .foregroundStyle(hovering && !OrbitExclusiveRowHover.isOnHeldRow
+                                     ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
                     .frame(maxWidth: .infinity, minHeight: OrbitTextScale.points(32), alignment: .leading)
                     .contentShape(Rectangle())
                 }
