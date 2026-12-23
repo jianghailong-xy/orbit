@@ -1,7 +1,7 @@
 # DingTalk bot integration: design proposal
 
 > **Status:** Approved by the owner on 2026-12-23: D1 to D4 as recommended (§8), after two rounds of review by Gemini 4 Carbon
-> and Claude Fable 5.2 (§9). Nothing is implemented. S0 still needs a DingTalk organization from the owner.
+> and Claude Fable 5.2 (§9). S0 ran on a real organization the same day; its answers are in §7.1.
 > **Builds on:** `docs/feishu-bot-design.md` (the settled Feishu design; cited as "Feishu §n").
 
 ## 0. Summary
@@ -11,8 +11,8 @@ DingTalk's **Stream mode**, an outbound WebSocket, so no public address is neede
 sessions by direct message, gets alerts, and allows or denies tool calls on a card. Groups come second.
 
 Identity and approval boundaries follow Feishu's. What differs is what DingTalk forces: a monthly call quota, no topics,
-one connection per app, and cards whose click payload is not documented. **The first step is a spike on a real tenant,
-because the approval design depends on its answers.**
+one connection per app, and cards whose click payload is not documented. **The first step was a spike on a real tenant,
+because the approval design depends on its answers (§7.1).**
 
 ## 1. What DingTalk does differently
 
@@ -25,12 +25,12 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 | F2 | Over the quota, **inbound messages arrive without their text**, with error code 20001. Upgrading or buying an add-on ends it | `development/develop-stream-mode-push-server`, `development/robot-message-type` | The bot is down in both directions, and can recover mid-month |
 | F3 | On the standard edition, 20 calls a second per app per API. Per egress IP, 10,000 calls in 20 s, then **every API is refused for 5 minutes**, answered as HTML or `{"status":1111,…}`. There is also a limit per API across all of DingTalk (90002) | same as F1, `development/call-frequency-limit` | One account can cut off every account on a deployment |
 | F4 | **One Stream service per Client ID at a time** | `development/intelligent-assistant-with-interactive-card-use-tutorial`, troubleshooting | Feishu's "every replica connects" does not carry over |
-| F5 | An unacknowledged message is pushed again after about 60 s, with a **new** `headers.messageId` and the same `data.msgId` | SDK comment; connector `src/utils/utils-legacy.ts` | Deduplicate on `data.msgId` |
-| F6 | No topic API was found. Quoted replies carry `isReplyMsg` and `repliedMsg`, which the docs do not describe; the ids can be missing or conflict | connector `src/messages/quoted-reference.ts` | §5 needs its own rule, with a safe refusal |
+| F5 | An unacknowledged message is pushed again after 60 s, with a **new** `headers.messageId` and the same `data.msgId`. Seen **once**, with no third push in 3.5 minutes. A card click behaves the same and keeps its `eventId` | S0 (§7.1) | Deduplicate on `data.msgId`, and clicks on `eventId`. One repeat is not a delivery guarantee |
+| F6 | No topic API was found. A quoted reply carries `originalProcessQueryKey`, which the docs do not describe. It equals the id the send returned; for a `sessionWebhook` reply there is none to compare. The connector reports ids that are missing or conflict | S0 (§7.1); connector `src/messages/quoted-reference.ts` | §5 routes on this id, with a safe refusal |
 | F7 | Cards can be sent as JSON with no template: `POST /v1.0/card/ai/instances/createAndDeliver`, `PUT /v1.0/card/ai/instances/update`. Needs `AICard.Instance.Write` and client 8.5.10+ | `development/json-build-card`, `development/api-createanddeliveraicard` | No per-owner template work |
-| F8 | What a bot's JSON card sends back on a click is **not documented**, the clicker's id included. Template cards document `userId` and `corpId` | `development/json-card-listen-to-interaction-events`, `development/event-callback-card` | Decides whether approvals can live on a card (S0) |
+| F8 | What a bot's JSON card sends back on a click is **not documented**. In practice it has the outer fields `userId` and `corpId`, as template cards do | S0 (§7.1); `development/event-callback-card` | Approvals can live on a card (§4) |
 | F9 | Card callbacks must be answered in **2 seconds**, without calling the update API inside the callback | `development/event-callback-card` | Acknowledge, then update |
-| F10 | Card updates are idempotent by `outUpdateId`; creates appear to be by `outTrackId`. Plain sends have no idempotency key, and can report success with the recipient in `flowControlledStaffIdList` or `invalidStaffIdList` | `development/robot-update-aicard`, `development/api-createanddeliveraicard`, `development/chatbots-send-one-on-one-chat-messages-in-batches` | HTTP 200 is not delivery (§6) |
+| F10 | Card updates are documented as idempotent by `outUpdateId`. **Creates are not idempotent by `outTrackId`: a repeat delivers a second card.** Plain sends have no idempotency key, and can report success with the recipient in `flowControlledStaffIdList` or `invalidStaffIdList` | S0 (§7.1); `development/robot-update-aicard`, `development/chatbots-send-one-on-one-chat-messages-in-batches` | HTTP 200 is not delivery (§6) |
 | F11 | `senderStaffId` is empty until the app is published, and for people outside the org | `development/robot-message-type` | No binding without it |
 | F12 | The SDK swallows connection failures, logs through `console`, and prints its config, secret included, in debug mode | SDK `dist/client.mjs` | §3.2 |
 
@@ -66,8 +66,9 @@ Feishu's card spec, and each transport finds its own target. Housekeeping alerts
 First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_inbound_event`, `dingtalk_connect_code`,
 `dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route`.
 
-- Messages are unique on `(app_id, data.msgId)`. A card click has no documented id; it is safe to repeat because a decision
-  applies only while the approval is still pending.
+- Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
+  It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending.
+- `dingtalk_message` keeps the id each send returned: `processQueryKey` for a message, `carrierId` for a card (§5).
 - Store first, then acknowledge.
 - `FEISHU` is also a value outside its module, and each place needs `DINGTALK`: `AuthCredential`, credential kinds on `approval` and
   `activity`, `session.opened_by`, `sender_client` (`turn-sender-client.ts`, `session-tree-sql.ts`), an allowed-actions list like
@@ -77,24 +78,31 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 
 - A one-time code made in Orbit and sent to the bot by direct message binds the owner by `senderStaffId`. Without that id, binding is
   refused with "publish the app first"; the encrypted `senderId` is never used instead.
-- Only the owner's click counts. The clicker is read from the callback's outer fields, never from the card's own parameters, and a
-  callback without one is refused. Cards are sent with forwarding off and `userIdType: 1`.
+- Only the owner's click counts. The clicker is the callback's outer `userId`, never the card's own parameters (`value`, `content`),
+  and a callback without one is refused. With `userIdType: 1` it equals the `senderStaffId` the owner was bound by; the outer
+  `corpId` must equal the bound `senderCorpId` too. Cards are sent with forwarding off.
+- The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
-- **If S0 shows JSON card clicks cannot be tied to a person, approvals are a link to Orbit.** Template cards are not the fallback: each
-  owner would have to import, publish and re-publish one, and the public shared templates belong to third parties, who could change
+- **S0 tied JSON card clicks to a person, so approvals live on the card.** Should DingTalk stop naming the clicker, approvals
+  become a link to Orbit (D4). Template cards are not the fallback: each owner would have to import, publish and re-publish one, and the public shared templates belong to third parties, who could change
   what an approval says.
 
 ## 5. Which session a message belongs to
 
 A direct chat has one **current session**: the last one started there, or continued by quoting.
 
-1. A quoted reply to a message Orbit sent goes to that message's session, which becomes current.
-2. A quote with missing, conflicting or unknown ids goes nowhere, and the bot says so.
+1. A quoted reply to a message Orbit sent goes to that message's session, which becomes current. The match is
+   `originalProcessQueryKey` against the stored `processQueryKey` or `carrierId`, within the same app and conversation.
+2. A quote with a missing or unknown id goes nowhere, and the bot says so. `originalMsgId` and `repliedMsg` are not used to route:
+   no send returns that id.
 3. `/new <text>` starts a session.
 4. An unquoted message continues the current session only if it is live **and no other session has posted in the chat since the owner
    last spoke**, or within a few seconds of the message's own `createAt`.
 5. With no live current session, an unquoted message starts one, unless a session has posted since the owner last spoke.
 6. In every other case nothing is sent, and the bot asks the owner to quote a message or use `/new`.
+
+**Every message that can be continued by quoting is sent through the send API, not `sessionWebhook`,** because a webhook reply returns
+no id to match. The webhook is only for messages that belong to no session, such as "quote a message or use `/new`".
 
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
@@ -111,7 +119,8 @@ quoted message are used, never its text.
 - **IP ban:** one limiter for the deployment, well under F3, and a cap per app. A `1111` or HTML answer stops all DingTalk calls for
   5 minutes.
 - **Delivery:** the result lists are checked, not just the status. A refusal that proves nothing was delivered is retried with backoff.
-  A send with no answer is not retried, to avoid duplicates, and is recorded as "delivery unknown" where the owner can see it.
+  A send with no answer is not retried, to avoid duplicates; that includes a card create, whose `outTrackId` does not prevent a second
+  card. It is recorded as "delivery unknown" where the owner can see it.
 - Nothing here can hold up turn-complete (Feishu §7.5).
 
 ## 7. Steps
@@ -134,7 +143,79 @@ quoted message are used, never its text.
 5. Do opening a connection and replying through `sessionWebhook` count against the quota?
 6. What happens to a message and a click while no connection is open?
 
-If the answer to 2 is no, rules 1 and 2 of §5 cannot work and D2 has to be decided again.
+If the answer to 2 is no, rules 1 and 2 of §5 cannot work and D2 has to be decided again. **It is yes, so D2 stands.**
+
+### 7.1 S0 answers (2026-12-23)
+
+Taken from one internal organization with a published internal app, over one Stream connection, with a script that is not in the
+repository. Ids are replaced by labels: the same label is the same value. Fields that add nothing are left out.
+
+**1. A click names the clicker.** It arrives on topic `/v1.0/card/instances/callback`, in a group and in a direct chat:
+
+```json
+{"type": "actionCallback", "outTrackId": "<track 1>", "userIdType": 1, "userId": "<staff A>", "corpId": "<corp 1>",
+ "spaceType": "im", "spaceId": "<conversation 1>",
+ "value": {"eventId": "<event 1>", "bizContext": {"which": "s0-group"},
+           "conversationContextDTO": {"openConversationId": "<conversation 1>"}, "triggerTimestamp": 1798013491492,
+           "a2uiEvent": {"action": {"name": "s0_allow", "context": {"which": "allow", "card": "s0-group"},
+                                    "surfaceId": "s0-group", "sourceComponentId": "allow"}}}}
+```
+
+`value` and an identical `content` arrive as JSON strings. `<staff A>` is the `senderStaffId` of the same person's messages. Nothing
+in the callback says which copy of a card was clicked. **A second person's click: pending.**
+
+**2. Quoted replies carry the id the send returned,** in groups and in direct chats:
+
+| Quoted message | The send returned | The quote's `originalProcessQueryKey` |
+|---|---|---|
+| Plain message, `groupMessages/send` and `oToMessages/batchSend` | `processQueryKey` = `<key 1>` | `<key 1>` |
+| Card, `card/ai/instances/createAndDeliver` | `carrierId` = `<key 2>` | `<key 2>` |
+| Reply through `sessionWebhook` (group only) | `{"errcode": 0, "errmsg": "ok"}`, no id | an id that matches nothing |
+
+```json
+{"conversationType": "1", "msgId": "<msg 2>", "senderStaffId": "<staff A>", "senderCorpId": "<corp 1>",
+ "originalProcessQueryKey": "<key 1>", "originalMsgId": "<msg 1>",
+ "text": {"content": "<text>", "isReplyMsg": true,
+          "repliedMsg": {"msgId": "<msg 1>", "msgType": "text", "senderId": "<bot>", "createdAt": 1798016730338,
+                         "content": {"text": "S0 message 2 (direct, send)"}}}}
+```
+
+A quoted card has `msgType: "interactiveCard"`. No send returned `<msg 1>`.
+
+**3. `senderStaffId` is present in direct messages, and the organization matches.** A direct message (`conversationType: "1"`) had
+`senderStaffId: "<staff A>"` and `senderCorpId` = `chatbotCorpId` = `<corp 1>`, the same value as a click's `corpId`. `robotCode`
+equalled the Client ID in every message.
+
+**4. Repeating a create with the same `outTrackId` delivers twice.** The identical request, sent again within a second, was accepted,
+and two cards appeared in the chat:
+
+```json
+{"success": true, "result": {"outTrackId": "<track 2>", "deliverResults": [{"spaceType": "IM_ROBOT", "success": true, "carrierId": "<key 2>"}]}}
+{"success": true, "result": {"outTrackId": "<track 2>", "deliverResults": [{"spaceType": "IM_ROBOT", "success": true, "carrierId": "<key 3>"}]}}
+```
+
+A create for a user that does not exist also answered HTTP 200 and `success: true`; only `deliverResults[0].success` was false, with
+`errorMsg: "spaceId is illegal"`.
+
+**5. Quota: provisional.** The console's usage page has a counter for paid API calls and another for "Webhook and Stream usage".
+
+| Reading | Paid API calls | Webhook and Stream usage |
+|---|---|---|
+| Before 30 connection opens and 10 `sessionWebhook` replies | 0 of 10,000 | 11, unlimited |
+| About a minute after | 0 of 10,000 | 12, unlimited |
+
+Paid calls showed 0 although 4 plain sends and 7 cards had been delivered that day, so the page may update late or those calls
+may be free. **A later reading is pending.** The page does not name the edition; its limits of 10,000 calls and 20 concurrent
+requests are the standard edition's.
+
+**6. While no connection is open: pending.**
+
+**Redelivery (F5).** Each was left unacknowledged for 3.5 minutes on an open connection, and came exactly twice:
+
+| | First | Second |
+|---|---|---|
+| Message | 09:05:28, frame `<frame 1>`, `msgId` `<msg 3>` | 09:06:28, frame `<frame 2>`, `msgId` `<msg 3>` |
+| Click | 08:11:35, frame `<frame 3>`, `eventId` `<event 2>` | 08:12:35, frame `<frame 4>`, `eventId` `<event 2>` |
 
 ## 8. Decisions (owner, 2026-12-23: all as recommended)
 
