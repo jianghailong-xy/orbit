@@ -142,7 +142,7 @@ private struct RunnerEngineContent: View {
         }
         .sheet(item: $pausing) { line in
             AccountPauseSheet(name: line.name, scope: Self.pauseScope,
-                              windows: RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)) { minutes in
+                              windows: RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: Date())) { minutes in
                 await pause(line, minutes: minutes)
             }
         }
