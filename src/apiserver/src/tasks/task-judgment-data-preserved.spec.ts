@@ -4148,7 +4148,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2390_decided_by_a_person',
       // 2391 adds two nullable columns and their CHECK to `account_member`: a member's answer to Push as me. No row is
       // written, no trigger is added, and no `task` or ledger table is touched.
-      '2391_member_push_as_me_answer'],
+      '2391_member_push_as_me_answer',
+      // 2410 makes `added_runner`, a member's own runner added to a team, adds `person_id` and the generated
+      // `runner_owner_id` to `workspace_machine`, and re-points that table's runner key. No trigger or function is added,
+      // and no `task`, evidence or preserved ledger table is touched.
+      '2410_added_runner',
+      // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
+      '2411_session_requester_claimed_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

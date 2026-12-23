@@ -89,6 +89,19 @@ export const LOCK_ORDER = [
       + 'the purge takes the row here and not when its user delete reaches it.',
   },
   {
+    rank: 13,
+    relation: 'added_runner',
+    modes: "FOR UPDATE (opening and closing a member's own runner, taking it back, deleting it) · FOR KEY SHARE (a machine attached to it) · INSERT/DELETE (with the runner or the membership)",
+    why:
+      'After `account` (12), under whose lock a team\'s members change: a runner is added, opened, closed and taken back by '
+      + 'somebody who is a member while it commits (runners/added-runners.service.ts), and goes back when they leave '
+      + '(accounts.service.ts#end, account-closure.ts). Before `workspace` (15) and `workspace_machine` (18): taking one back '
+      + 'takes the row, then the workspaces with a machine there, then those machines, which its DELETE reaches through '
+      + '`workspace_machine_added_runner_fkey` ON DELETE CASCADE, and last the sessions (30) whose merge nobody has picked '
+      + 'up. A machine attached to such a runner names the row through that key, so the attach takes it FOR KEY SHARE before '
+      + 'its workspace (I4), and a runner delete takes it before the workspaces it finds.',
+  },
+  {
     rank: 15,
     relation: 'workspace, model_provider',
     modes: 'FOR SHARE (unit L4 plan preflight; the workspace a SessionsService.move names) · FOR KEY SHARE (task.assignee_id FK)',
