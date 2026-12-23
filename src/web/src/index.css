@@ -5280,6 +5280,9 @@ button.toast--pill:focus-visible {
   .chat-error-card,
   .chat-session-card,
   .owner-request-card,
+  .owner-request-resolved,
+  .owner-request-snoozed,
+  .settings-change-folded,
   .cu-rc-card
 ) {
   max-width: var(--chat-card-max);
