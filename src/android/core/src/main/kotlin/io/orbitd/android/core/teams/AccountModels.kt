@@ -70,6 +70,8 @@ enum class WorkVisibility {
     @SerialName("PRIVATE") ONLY_ME,
     @SerialName("TEAM") TEAM;
     val wire: String get() = if (this == ONLY_ME) "PRIVATE" else "TEAM"
+
+    companion object { fun of(wire: String?): WorkVisibility? = entries.firstOrNull { it.wire == wire } }
 }
 
 enum class WorkKind(val wire: String) { SESSION("session"), TASK("task"), PROJECT("project"), SCHEDULE("schedule") }
@@ -92,8 +94,8 @@ data class WorkStanding(
     companion object {
         /** The fields sit on the row itself. */
         fun of(row: JsonObject?): WorkStanding? {
-            val visibility = when (row?.text("visibility")) { "PRIVATE" -> WorkVisibility.ONLY_ME; "TEAM" -> WorkVisibility.TEAM; else -> return null }
-            return WorkStanding(visibility, row.text("requestedById"), row.text("responsibleId"),
+            val visibility = WorkVisibility.of(row?.text("visibility")) ?: return null
+            return WorkStanding(visibility, row!!.text("requestedById"), row.text("responsibleId"),
                 (row["handedOverToOwners"] as? JsonPrimitive)?.booleanOrNull)
         }
     }

@@ -96,6 +96,8 @@ sealed interface TeamResult<out T> {
 
 /** One for the whole process, pointed at a new handle on each change of account ([enter]). Used from the main thread. */
 class AccountsStore(private val session: AuthSession, private val scope: CoroutineScope,
+    /** Who sees a piece of work, or who is in charge of it, was changed here: what says so is read again. */
+    private val workChanged: () -> Unit = {},
     private val now: () -> Long = SystemClock::elapsedRealtime) {
     private val mutable = MutableStateFlow(AccountsState())
     val state = mutable.asStateFlow()
@@ -263,8 +265,9 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     suspend fun revoke(invite: AccountInvite): String? = write(thenRead = true) { it.revokeInvite(invite.id) }
     suspend fun setRole(role: AccountRole, member: AccountMember): String? = write(thenRead = true) { it.setRole(member.userId, role) }
     suspend fun remove(member: AccountMember): String? = write(thenRead = true) { it.removeMember(member.userId) }
-    suspend fun setVisibility(work: WorkRef, visibility: WorkVisibility): String? = write { it.setVisibility(work, visibility) }
-    suspend fun putInCharge(work: WorkRef, member: AccountMember): String? = write { it.putInCharge(work, member.userId) }
+    suspend fun setVisibility(work: WorkRef, visibility: WorkVisibility): String? = changeWork { it.setVisibility(work, visibility) }
+    suspend fun putInCharge(work: WorkRef, member: AccountMember): String? = changeWork { it.putInCharge(work, member.userId) }
+    private suspend fun changeWork(work: suspend (AccountsApi) -> Unit): String? = write(work = work).also { if (it == null) workChanged() }
 
     private suspend fun write(thenRead: Boolean = false, work: suspend (AccountsApi) -> Unit): String? =
         when (val result = attempt { work(it); if (thenRead) load() }) {

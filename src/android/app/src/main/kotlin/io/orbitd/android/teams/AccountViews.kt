@@ -83,7 +83,7 @@ fun teamInk(name: String): Color = TeamAccounts.palette[TeamAccounts.colorIndex(
 }
 
 /** The person's own picture, once read: other people are drawn with a letter. */
-private val LocalOwnPhoto = compositionLocalOf<Bitmap?> { null }
+internal val LocalOwnPhoto = compositionLocalOf<Bitmap?> { null }
 
 /** The accounts of the signed-in person for everything under it, and what an account puts over the whole app: the sheet that switches
  * it, and an invitation a link opened. Both outlive the shell, which is rebuilt with each change of account. */

@@ -56,7 +56,7 @@ open class OrbitApplication : Application() {
     /** Account-scoped live + persisted index of unsent Composer drafts for existing sessions. */
     val sessionDrafts = io.orbitd.android.composer.SessionDraftIndex()
     /** The accounts the signed-in person is in, and the one the app shows (docs/team-design.md). */
-    val accounts by lazy { AccountsStore(session, processScope) }
+    val accounts by lazy { AccountsStore(session, processScope, workChanged = { realtime.refreshSession(); realtime.refreshDirectory() }) }
     val push: io.orbitd.android.push.PushController by lazy { createPush() }
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null

@@ -8,6 +8,8 @@ import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerState
 import io.orbitd.android.core.promptoptimizer.optimizePrompt
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
@@ -660,7 +662,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             } finally { if (id != null) mutable.update { it.copy(withdrawing = it.withdrawing - id) } }
         }
     }
-    private fun failure(e: Exception) = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e) else directoryError(e)
+    private fun failure(e: Exception) = TeamAccounts.refusal(e) ?: if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e) else directoryError(e)
     /** [words] back in the box under what it holds, the cursor after them. */
     private fun ComposerDraft.under(words: String): ComposerDraft {
         val next = if (text.isBlank()) words else "$text\n\n$words"
@@ -846,6 +848,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
         launch { persist() }
         loadCatalog()
+    }
+
+    /** Who will see the session this draft starts, in a team. */
+    fun pickVisibility(visibility: WorkVisibility) {
+        if (target == null || state.value.draft.pending != null || state.value.draft.createdSessionId != null) return
+        mutable.update { it.copy(draft = it.draft.copy(resumeConfig = JsonObject(it.draft.resumeConfig + ("visibility" to JsonPrimitive(visibility.wire))))) }
+        launch { persist() }
     }
 
     fun hold(values: JsonObject) {

@@ -139,6 +139,9 @@ import io.orbitd.android.projects.CrossingCards
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.cards.runnerNames
 import io.orbitd.android.core.cards.OwnerRequests
+import io.orbitd.android.teams.PageAccountChip
+import io.orbitd.android.teams.SessionAudienceSheet
+import io.orbitd.android.teams.SessionTitleCapsule
 import io.orbitd.android.watch.SessionWatches
 import io.orbitd.android.watch.WatchStore
 import io.orbitd.android.watch.rememberSessionTitles
@@ -1228,6 +1231,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         val menuDetail by rememberUpdatedState(snapshotDetail)
         val menuWritable by rememberUpdatedState(state.session?.fresh == true && data.fresh)
         val menuProjectId by rememberUpdatedState(projectId)
+        val headerWork by rememberUpdatedState(work)
+        var audience by rememberSaveable(route.id) { mutableStateOf(false) }
+        if (audience && work != null) SessionAudienceSheet(work) { audience = false }
         if (chat == null) PageBar.Bind(route, title = null, folds = foldsForFind, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
@@ -1236,9 +1242,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }, label = "header-capsule") { (handing, waitingNow) ->
                 if (handing) HandingOverCapsule()
                 else if (waitingNow && here != null) WaitingCapsule(here) { showWaiting(here.rowId) }
-                else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
+                else if (offTail && question.value != null) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
+                // In a team the middle names the session, with the lock of a private one, and opens who can see it.
+                else headerWork?.let { SessionTitleCapsule(menuSession?.title?.takeIf(String::isNotBlank) ?: "Session", it) { audience = true } }
             }
         }, actions = {
+            // Beside the project's sessions button the bar has room for the account's mark alone.
+            PageAccountChip(Modifier.padding(start = 6.dp), maxWidth = 92.dp, markOnly = menuProjectId != null)
             if (menuProjectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }
             SessionMenu(menuSession, menuDetail, link, menuWritable, actions, open, { action = it }, { settings = true }, leave, find = { findState.open() })
         })

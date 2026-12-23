@@ -29,6 +29,7 @@ import io.orbitd.android.R
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.*
+import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.directory.DirectoryWorkspace
 import io.orbitd.android.directory.Folder
@@ -44,6 +45,7 @@ import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
 import io.orbitd.android.projects.CoordinatorDraft
 import io.orbitd.android.projects.ProjectApi
+import io.orbitd.android.teams.NewSessionAudience
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
@@ -212,6 +214,9 @@ fun NewSessionComposer(
                                 model.pickMachine(machine?.runnerId)
                             }
                         }
+                        // A coordinator is seen by whoever sees its project.
+                        if (coordinatorFor == null) NewSessionAudience(WorkVisibility.of(state.draft.resumeConfig.text("visibility")), choosable,
+                            Modifier.padding(top = 14.dp), model::pickVisibility)
                     }
                     if (choosingEngine) EngineChoices(model, state, effective, handle.account.server, openRunner) { choosingEngine = false }
                 }

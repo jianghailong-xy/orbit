@@ -48,6 +48,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.directory.SessionDisplay
 import io.orbitd.android.directory.SessionDisplayState
 import io.orbitd.android.directory.SessionMarkChips
@@ -62,6 +63,10 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.*
 import io.orbitd.android.projects.TaskDependencyGraphView
 import io.orbitd.android.taskprojects.*
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -413,8 +418,13 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     // No account that could run it can run now: the fuller block, with the way to the account.
                     TaskAccountHold.of(task)?.takeIf { task["hold"].let { h -> h == null || h is JsonNull } }?.let { TaskAccountHoldNote(it, open) }
                     io.orbitd.android.schedule.TaskWaitingLine(io.orbitd.android.core.schedule.TaskStartWhenView.parse(task["startWhen"]))
-                    ActionRow(row, canStart, enabled, task, assigneeHasRunner, open, run = ::runTask,
-                        confirmDone = { mutate { api.confirmOwner(id, revisionOf(task)) } })
+                    // In a team only the person in charge confirms it.
+                    val confirms = row.leading == TaskActionRow.Leading.ConfirmDone
+                    AnsweredBy(whoeverIsInCharge(WorkStanding.of(task)).takeIf { confirms }, null) {
+                        AnswersToStrip()
+                        ActionRow(row, canStart, enabled, task, assigneeHasRunner, open, run = ::runTask,
+                            confirmDone = { mutate { api.confirmOwner(id, revisionOf(task)) } })
+                    }
                 }
             }
             // The check that settles this row, under the row it checks.
@@ -651,7 +661,7 @@ private fun ActionRow(row: TaskActionRow, canStart: Boolean, enabled: Boolean, t
                 colors = ButtonDefaults.buttonColors(containerColor = needsYou)) { Text(OwnerConfirmationCopy.waitingForConfirmation, maxLines = 1) }
             is TaskActionRow.Leading.UnderReview -> OutlinedButton(onClick = { open(OrbitRoute(Destination.SESSION, leading.sessionId)) }, modifier.testTag("task-owner-review")) {
                 Text("◷ ${OwnerConfirmationCopy.underReview}", maxLines = 1) }
-            TaskActionRow.Leading.ConfirmDone -> OutlinedButton(onClick = confirmDone, modifier.testTag("task-confirm-done"), enabled = enabled) { Text(OwnerConfirmationCopy.confirmAction, maxLines = 1) }
+            TaskActionRow.Leading.ConfirmDone -> OutlinedButton(onClick = confirmDone, modifier.testTag("task-confirm-done"), enabled = enabled && LocalCardAnswerer.current == null) { Text(OwnerConfirmationCopy.confirmAction, maxLines = 1) }
         }
     } }
     val trailing: (@Composable (Modifier, Boolean) -> Unit)? = row.trailing?.let { trailing -> { modifier, prominent ->
