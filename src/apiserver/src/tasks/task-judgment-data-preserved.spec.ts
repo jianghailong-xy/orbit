@@ -4045,6 +4045,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or

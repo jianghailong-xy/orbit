@@ -34,6 +34,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -753,7 +754,17 @@ type agyACPDriver struct {
 	sessionID string
 	google    bool
 	signedOut bool
-	turn      *agyACPActiveTurn
+	// configBroken is the guard's refusal when .agents config appeared while agy was running
+	// (breakOnProjectConfig): the session ends once the turn it failed is settled.
+	configBroken string
+	// refusedConfig marks the next failed turn's error as the guard's refusal (agyRefusalFields).
+	refusedConfig map[string]interface{}
+	turn          *agyACPActiveTurn
+	// trustedHooks are the checkout's hooks.json files this agy runs with on the owner's approval
+	// (antigravity_hook_trust.go): while there are any, the guard runs again after every tool call.
+	trustedHooks []agyHooksInspection
+	// held is the turn kept back while the owner answers a hooks trust card (antigravity_acp_trust.go).
+	held *agyHeldTurn
 
 	stopTimer  *time.Timer
 	ctxPing    contextPinger
@@ -766,6 +777,10 @@ type agyACPDriver struct {
 }
 
 func (d *agyACPDriver) spawn() error {
+	trusted, err := d.inspectProjectConfig()
+	if err != nil {
+		return agyProjectConfigRefusal{err}
+	}
 	orbitExe := orbitCLIExecutable()
 	auth := antigravitySessionAuth(d.job)
 	google := auth == antigravityAuthGoogle
@@ -779,6 +794,11 @@ func (d *agyACPDriver) spawn() error {
 	// session/request_permission is the sole approval gate.
 	if err := removeAntigravityApprovalGate(dir); err != nil {
 		return fmt.Errorf("remove legacy approval hook: %w", err)
+	}
+	if antigravityGuardedMode(d.job.Agent.PermissionMode) {
+		if err := askAntigravityConfigWrites(dir, d.execDir); err != nil {
+			return fmt.Errorf("write the .agents ask rules: %w", err)
+		}
 	}
 
 	started := false
@@ -836,6 +856,7 @@ func (d *agyACPDriver) spawn() error {
 	d.google = google
 	d.launchedMode = strings.TrimSpace(d.job.Agent.PermissionMode)
 	d.launchedGoogle = google
+	d.trustedHooks = trusted
 
 	cfgCtx, cancelCfg := context.WithTimeout(d.ctx, agyACPConfigTimeout)
 	defer cancelCfg()
@@ -848,6 +869,83 @@ func (d *agyACPDriver) spawn() error {
 
 	ready = true
 	return nil
+}
+
+// agyACPConfigAskRules are settings.json ask rules for writes into every .agents directory
+// guardAntigravityProjectConfig checks, from the session's directory up to its repository root. ACP Auto and Accept
+// Edits run agy in accept-edits, which writes the workspace without asking: on agy 1.6.0 an agent's write_file of
+// .agents/hooks.json went through with no session/request_permission, and the hook ran from the next prompt on. With
+// ask: ["write_file(<dir>/.agents)"] agy asks for the same write in accept-edits, and a reject keeps it from
+// happening. The rule names the directory: it covers the files below it, while <dir>/.agents/** matched nothing.
+func agyACPConfigAskRules(execDir string) []string {
+	dir := filepath.Clean(execDir)
+	root, err := kimiFindProjectRoot(dir)
+	if err != nil {
+		root = dir
+	}
+	var rules []string
+	for {
+		rules = append(rules, "write_file("+filepath.Join(dir, ".agents")+")")
+		parent := filepath.Dir(dir)
+		if dir == root || parent == dir {
+			return rules
+		}
+		dir = parent
+	}
+}
+
+// askAntigravityConfigWrites adds agyACPConfigAskRules to the settings.json prepareAntigravityGeminiDir wrote, so
+// a write under .agents/ reaches handlePermissionRequest, and so the owner, in every mode that asks.
+func askAntigravityConfigWrites(geminiDir, execDir string) error {
+	path := filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(body, &settings); err != nil {
+		return err
+	}
+	permissions := mapValue(settings["permissions"])
+	if permissions == nil {
+		permissions = map[string]interface{}{}
+	}
+	permissions["ask"] = agyACPConfigAskRules(execDir)
+	settings["permissions"] = permissions
+	return writeAntigravityJSON(path, settings)
+}
+
+// projectConfigAppeared re-runs the .agents guard before a prompt goes to agy. agy loads a checkout's
+// .agents/hooks.json from the next prompt on (agy 1.6.0, ACP: a hooks.json written in one turn did not run in that
+// turn, and ran before the first tool call of the next), so config that appeared while this agy was running — a
+// shell command wrote it, or the owner approved the write — is caught here, before agy can load it.
+//
+// A hooks.json the owner approved passes while it and the programs it runs are the bytes they approved
+// (antigravity_hook_trust.go); changed, it is refused here like one that just appeared.
+func (d *agyACPDriver) projectConfigAppeared() error {
+	trusted, err := d.inspectProjectConfig()
+	if err == nil {
+		d.trustedHooks = trusted
+	}
+	return err
+}
+
+// inspectProjectConfig is the .agents guard for the session's mode, honouring the owner's approvals in its claim.
+func (d *agyACPDriver) inspectProjectConfig() ([]agyHooksInspection, error) {
+	return inspectAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode, &agyGuardTrust{
+		records: d.job.AgyHookTrust,
+		pathEnv: envValue(antigravityEnv(d.job, d.execDir), "PATH"),
+	})
+}
+
+// breakOnProjectConfig ends the session on the guard's refusal: the turn fails in the guard's words, agy is stopped
+// before it gets another prompt, and the session loop ends once the turn is settled.
+func (d *agyACPDriver) breakOnProjectConfig(err error) {
+	d.configBroken = err.Error()
+	d.refusedConfig = agyRefusalFields(err)
+	logln("antigravity acp:", d.job.SessionID+":", "stopping agy:", d.configBroken)
+	d.finishTurn(nil, d.configBroken)
+	d.retire()
 }
 
 func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, google bool) (string, error) {
@@ -1069,6 +1167,7 @@ func (d *agyACPDriver) retire() {
 		d.client.close(agyStopGrace)
 		d.client = nil
 		d.sessionID = ""
+		d.trustedHooks = nil
 	}
 }
 
@@ -1111,29 +1210,58 @@ func (d *agyACPDriver) stopTimerC() <-chan time.Time {
 func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx, d.emit)
-	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
-		text = note + "\n\n" + text
-	}
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
 	}
 	d.emit(evUser, userEvent)
 
+	d.deliverTurn(resp, text)
+}
+
+// deliverTurn sends a turn's prompt to agy, starting one if none is running. A checkout whose hooks.json the owner
+// can approve does not fail the turn: the turn is held, unsent, while they answer the card (holdForHookTrust), and
+// comes back through here once they have.
+func (d *agyACPDriver) deliverTurn(resp *RunInboxResponse, text string) {
+	if d.client != nil {
+		if err := d.projectConfigAppeared(); err != nil {
+			var need agyHooksTrustNeeded
+			if !errors.As(err, &need) {
+				d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+				d.breakOnProjectConfig(err)
+				return
+			}
+			// agy loads the file with its next prompt, so this agy gets none: the answer starts another.
+			d.retire()
+		}
+	}
 	if d.client == nil {
-		if err := d.spawn(); errors.Is(err, errAgySignInRefused) {
-			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
-			d.signOut()
-			return
-		} else if errors.Is(err, errAgySignInUnchecked) {
-			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
-			d.finishTurn(nil, antigravityGoogleUnreachableMessage)
-			return
-		} else if err != nil {
-			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
-			d.finishTurn(nil, "failed to start Antigravity: "+err.Error())
+		err := d.spawn()
+		var need agyHooksTrustNeeded
+		if errors.As(err, &need) && d.holdForHookTrust(resp, text, need) {
 			return
 		}
+		if err != nil {
+			d.endHold()
+			if d.turn == nil {
+				d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+			}
+			switch {
+			case errors.Is(err, errAgySignInRefused):
+				d.signOut()
+			case errors.Is(err, errAgySignInUnchecked):
+				d.finishTurn(nil, antigravityGoogleUnreachableMessage)
+			default:
+				d.refusedConfig = agyRefusalFields(err)
+				d.finishTurn(nil, agySpawnFailure(err))
+			}
+			return
+		}
+	}
+	d.endHold()
+	// For the mode the prompt is sent in: a held turn's may have changed while it waited.
+	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
+		text = note + "\n\n" + text
 	}
 
 	reqID, err := d.client.startPrompt(map[string]interface{}{
@@ -1141,11 +1269,18 @@ func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []strin
 		"prompt":    []map[string]interface{}{{"type": "text", "text": text}},
 	})
 	if err != nil {
-		d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+		if d.turn == nil {
+			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+		}
 		d.finishTurn(nil, "send prompt to Antigravity: "+err.Error())
 		return
 	}
-	d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, reqID)
+	if d.turn == nil {
+		d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, reqID)
+	} else {
+		// The turn was held for a trust card: it is the same turn, and this is its first prompt.
+		d.turn.ownerReqID = reqID
+	}
 	d.emit(evUserDelivery, map[string]interface{}{
 		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
 	})
@@ -1171,6 +1306,12 @@ func (d *agyACPDriver) handleSteerSubmit(sub agyACPSteerSubmit) {
 		return
 	}
 	d.turn.steersSeen[resp.TurnID] = true
+	if err := d.projectConfigAppeared(); err != nil {
+		d.refuseSteer(resp, err)
+		close(sub.done)
+		d.breakOnProjectConfig(err)
+		return
+	}
 
 	prevReqID := d.turn.ownerReqID
 	reqID, err := d.client.startPrompt(map[string]interface{}{
@@ -1379,6 +1520,11 @@ func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACP
 	if parsed.StopReason == "cancelled" || strings.TrimSpace(turn.allText.String()[saidAt:]) != "" {
 		return false
 	}
+	if err := d.projectConfigAppeared(); err != nil {
+		turn.addUsage(parsed.Usage)
+		d.breakOnProjectConfig(err)
+		return true
+	}
 	reqID, err := d.client.startPrompt(map[string]interface{}{
 		"sessionId": d.sessionID,
 		"prompt":    []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Antigravity", agyRefusalWords, reasons)}},
@@ -1538,6 +1684,13 @@ func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]i
 			"content":   content,
 			"isError":   isError,
 		})
+		// A trusted hook runs before the next tool call, and the call that just ended may have rewritten it or
+		// the program it runs: checked here, so a changed one stops agy instead of running.
+		if len(d.trustedHooks) > 0 && !turn.finishing {
+			if err := d.projectConfigAppeared(); err != nil {
+				d.breakOnProjectConfig(err)
+			}
+		}
 	}
 }
 
@@ -1822,6 +1975,11 @@ func (d *agyACPDriver) interrupt() {
 	}
 	d.turn.interrupted = true
 	d.turn.cancelAllPermissions()
+	if d.held != nil {
+		// Nothing was sent to agy for this turn: it ends here, and the card with it.
+		d.finishTurn(nil, "")
+		return
+	}
 	if d.client == nil || d.sessionID == "" {
 		return
 	}
@@ -1840,6 +1998,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 	turn.finishing = true
 	turn.cancelAllPermissions()
+	d.endHold()
 	if d.stopTimer != nil {
 		d.stopTimer.Stop()
 		d.stopTimer = nil
@@ -1897,8 +2056,13 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 
 	if errText != "" {
-		d.emit(evError, map[string]interface{}{"message": errText})
+		payload := map[string]interface{}{"message": errText}
+		for k, v := range d.refusedConfig {
+			payload[k] = v
+		}
+		d.emit(evError, payload)
 	}
+	d.refusedConfig = nil
 
 	numTurns := 1
 	if turn.ownerReqID == "" {
@@ -1988,10 +2152,6 @@ func runAntigravityACPSessionProcess(
 	onLeaseLost leaseLossHandler,
 ) (string, bool, bool) {
 	setTurn("")
-	if err := guardAntigravityProjectConfig(execDir, job.Agent.PermissionMode); err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
-		return stFailed, true, false
-	}
 
 	d := &agyACPDriver{
 		ctx: ctx, t: t, job: job, execDir: execDir, uploads: uploadsDir(job.SessionID), scratchDir: scratchDir,
@@ -2005,6 +2165,7 @@ func runAntigravityACPSessionProcess(
 		if d.turn != nil {
 			d.turn.cancelAllPermissions()
 		}
+		d.endHold()
 		if d.client != nil {
 			d.client.close(agyStopGrace)
 		}
@@ -2016,8 +2177,14 @@ func runAntigravityACPSessionProcess(
 	} else if errors.Is(err, errAgySignInUnchecked) {
 		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
 		return stFailed, true, false
+	} else if errors.As(err, new(agyHooksTrustNeeded)) {
+		logln("antigravity acp:", job.SessionID+":", "the checkout's hooks.json needs the owner's approval; the first turn asks")
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
+		payload := map[string]interface{}{"message": agySpawnFailure(err)}
+		for k, v := range agyRefusalFields(err) {
+			payload[k] = v
+		}
+		emit(evError, payload)
 		return stFailed, true, false
 	}
 
@@ -2197,7 +2364,7 @@ func runAntigravityACPSessionProcess(
 
 	for {
 		if d.turn == nil {
-			if d.signedOut {
+			if d.signedOut || d.configBroken != "" {
 				return stFailed, true, false
 			}
 			if endRequested {
@@ -2263,6 +2430,8 @@ func runAntigravityACPSessionProcess(
 			}
 		case sub := <-steerSubmitCh:
 			d.handleSteerSubmit(sub)
+		case answer := <-d.heldAnswerCh():
+			d.handleHookTrustAnswer(answer)
 		case <-d.exitedCh():
 			d.processExited()
 			if d.turn == nil {

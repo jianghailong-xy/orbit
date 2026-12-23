@@ -1,7 +1,8 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import type {
+  AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -248,6 +249,7 @@ import {
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import type { AuthCredential } from '../common/current-user.decorator';
+import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
@@ -11860,7 +11862,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -11875,6 +11877,9 @@ export class SessionsService {
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
     const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
       this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    if (status === 'PENDING' && (!toolName || toolName === AGY_HOOKS_TRUST_TOOL_NAME)) {
+      cards.push(...await this.childTrustCards(ownerId, id, credential));
+    }
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
     const projects = await this.prisma.project.findMany({
@@ -11883,6 +11888,33 @@ export class SessionsService {
     });
     const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
     return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
+  }
+
+  /**
+   * The hooks trust cards still asked by the sessions this one created (agy-refusal-notice.ts): their owner may never
+   * open those, so they can be answered here, where `decideApproval` takes them to the session that asked.
+   */
+  private async childTrustCards(ownerId: string, parentSessionId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+    const asked = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', ...this.ofCreatedSession(ownerId, parentSessionId, credential) },
+      include: { session: { select: { id: true, title: true, ...TURN_STATE_SELECT, engineTurnActive: true, runningBgShells: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const cards: ApprovalInfo[] = [];
+    for (const { session, ...card } of asked) {
+      if ((await this.stillBeingAsked(session, [card])).length === 0) continue;
+      cards.push({ ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' } });
+    }
+    return cards;
+  }
+
+  /** The hooks trust cards of the sessions `parentSessionId` created, inside the workspaces a token is confined to. */
+  private ofCreatedSession(ownerId: string, parentSessionId: string, credential?: AuthCredential) {
+    const confinedTo = credential?.kind === 'PAT' ? credential.workspaceIds : [];
+    return {
+      toolName: AGY_HOOKS_TRUST_TOOL_NAME,
+      session: { ownerId, parentSessionId, ...(confinedTo.length > 0 ? { workspaceId: { in: confinedTo } } : {}) },
+    };
   }
 
   /**
@@ -11963,6 +11995,7 @@ export class SessionsService {
       where: { id, ownerId },
       select: {
         id: true, workspaceId: true, sessionKind: true, ownerId: true, engine: true, provider: true, providerBuiltin: true,
+        parentSessionId: true,
         scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
       },
     });
@@ -12018,6 +12051,41 @@ export class SessionsService {
       where: { id: approvalId, sessionId: id },
       select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
+    if (!answering) {
+      // Or the hooks trust card of a session this one created, listed here as well (childTrustCards): decided there.
+      const child = await this.prisma.approval.findFirst({
+        where: { id: approvalId, ...this.ofCreatedSession(ownerId, id, credential) },
+        select: { sessionId: true, status: true },
+      });
+      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential);
+      if (child) throw new ConflictException('That session is no longer waiting for this answer.');
+    }
+    // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
+    // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
+    // Bypass for this session" is a no that also changes the session's mode, and belongs to no other card.
+    const trustCard = answering?.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+      ? (answering.input as unknown as AgyHooksTrustCardInput)
+      : null;
+    if (dto.useBypass != null && typeof dto.useBypass !== 'boolean') {
+      throw new BadRequestException('useBypass must be a boolean');
+    }
+    const useBypass = dto.useBypass === true;
+    if (useBypass && (!trustCard || dto.behavior !== 'deny')) {
+      throw new BadRequestException('useBypass goes only with "deny" on a hooks trust card (orbit_agy_hooks_trust)');
+    }
+    // A root runner is never handed Bypass: the press would decline the card and leave the message held for nothing.
+    if (useBypass && trustCard?.bypassUnavailable) {
+      throw new BadRequestException(AGY_HOOKS_TRUST_COPY.bypassUnavailable);
+    }
+    if (trustCard && dto.behavior === 'allow') {
+      if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
+      if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
+    }
+    // Before the decision, so a mode change that is refused leaves the card asking. The reload this queues waits for
+    // the held turn to end, so the runner moves that turn to Bypass on the answer itself (antigravity_acp_trust.go).
+    if (useBypass && answering?.status === 'PENDING') {
+      await this.updateConfig(ownerId, id, { permissionMode: 'bypassPermissions' }, credential);
+    }
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
     const checkOnlyRules = dto.behavior === 'allow' && !!dto.rememberRules?.length && !!answering
@@ -12059,7 +12127,8 @@ export class SessionsService {
         ...(answering && holdsWorkspaceWriteValues(answering.toolName)
           ? { input: withoutEnvValues(answering.input) as Prisma.InputJsonValue }
           : {}),
-        message: english.message ?? null,
+        ...(trustCard && useBypass ? { input: { ...trustCard, useBypass: true } as unknown as Prisma.InputJsonValue } : {}),
+        message: english.message ?? (useBypass ? AGY_HOOKS_USE_BYPASS_MESSAGE : null),
         answers: english.answers ? (english.answers as Prisma.InputJsonValue) : Prisma.DbNull,
         // Literal scheduled grants are matched here on every request. Never send them back as
         // engine patterns: wildcard characters in the approved command must remain literal.
@@ -12075,6 +12144,10 @@ export class SessionsService {
         decidedAt: new Date(),
       },
     });
+      // The approval itself, written with the yes that landed and by no other (agy-hook-trust.ts).
+      if (trustCard && status === 'ALLOWED' && landed.count > 0) {
+        await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
+      }
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
@@ -12107,6 +12180,16 @@ export class SessionsService {
         payload: { id: approvalId, behavior: dto.behavior },
         ts: new Date().toISOString(),
       });
+      // And off the session that created this one, which shows its hooks trust card too. No `behavior`: that hints
+      // the session's runner, and the parent's has nothing waiting for this.
+      if (trustCard && session.parentSessionId) {
+        this.realtime.publish(session.parentSessionId, {
+          seq: 0,
+          type: RunEventType.APPROVAL_RESOLVED,
+          payload: { id: approvalId, status },
+          ts: new Date().toISOString(),
+        });
+      }
     }
     return this.toApprovalInfo(a);
   }

@@ -6453,8 +6453,10 @@ final class ConsoleModel {
         }
     }
 
+    /// `useBypass` is the Antigravity hooks-trust card's Use Bypass for this session.
     func decide(_ approval: PendingApproval, behavior: ApprovalBehavior,
                 answers: [String: [String]]? = nil, remember: Bool = false,
+                useBypass: Bool = false,
                 sendAsWritten: Bool = false) async {
         var rules: [PermissionRule]?
         if remember, behavior == .allow, !executesDsh, let input = approval.input {
@@ -6465,8 +6467,10 @@ final class ConsoleModel {
         reducer.removeApproval(id: approval.id)
         publishStateNow()
         approvalAnswers[approval.id] = .sending
-        let req = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
+        // Use Bypass sends its own body; every other press sends the one it always has, with no useBypass key in it at all.
+        let own = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
                                           sendAsWritten: sendAsWritten ? true : nil)
+        let req = useBypass ? Approvals.agyHooksTrustUseBypassRequest : own
         do {
             try await api.decideApproval(sessionID: sessionID, approvalID: approval.id, req)
             untranslatedDecisions[approval.id] = nil

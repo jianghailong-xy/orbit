@@ -49,6 +49,7 @@ TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput | engines | Unix-only file: O
 TestOpenCodeRealBinaryStartupLimits | engines | Unix-only file: OpenCode's start-up limits on opt-in real binaries, through the fixture of the /bin/sh fakes [opencode_startup_unix_test.go]
 TestOpenCodeFailedTurnSendsItsOwnErrorBesideTheReply | engines | Unix-only file: failed OpenCode turns through a /bin/sh fake [opencode_failure_session_test.go]
 TestParseIOPressureAvg60 | env/PATH | Linux-only file: machine resources read from /proc and cgroups; this one only parses text, but its parser is in machine_resources_linux.go [machine_resources_linux_test.go]
+TestManagedRunnerStopEndsTheCatalogProbeItInterrupts | not Windows | not built on Windows: stops a managed runner's Linux Pod process mid catalog read and reads the probe's processes in /proc; a Windows runner is self-registered [managed_stop_catalog_test.go]
 
 # Built on Windows, and not passing there.
 TestKimiSkipsRegionProbeWhenSignedOutWithCredentials | not Windows | skips itself on Windows: a Linux managed image test; managed runners run only in a Linux image [tool_versions_test.go]
