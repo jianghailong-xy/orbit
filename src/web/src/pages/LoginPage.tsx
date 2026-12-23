@@ -21,6 +21,7 @@ import {
   startGoogleSignIn,
   takeGoogleSignIn,
 } from '../lib/googleSignIn';
+import { finishWechat, startWechat, wechatLoginNext } from '../lib/wechat';
 import { servesPublicHome } from '../lib/publicHome';
 import './LoginPage.css';
 
@@ -48,6 +49,7 @@ export function loginDestination(next: string | null): string {
 
 /** Whether a new person can open an account from this page, and with what — aligned with iPhone LoginView. */
 function signupLineFor(methods: SignInMethods | null): string | null {
+  if (methods?.wechat && methods.wechatSignup) return 'New to Orbit? Continue with WeChat to create an account.';
   const apple = Boolean(methods?.appleWeb && methods?.appleSignup);
   const google = Boolean(methods?.google && methods?.googleSignup);
   if (apple && google) return 'New to Orbit? Continue with Apple or Google to create an account.';
@@ -78,6 +80,7 @@ export function LoginPage() {
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   // Leaving for Google or Apple, or back with a ticket and exchanging it.
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [wechatBusy, setWechatBusy] = useState(false);
   const [appleBusy, setAppleBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -99,6 +102,25 @@ export function LoginPage() {
     return () => {
       live = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ticket = params.get('wechat_ticket');
+    const failure = params.get('wechat_error');
+    if (ticket === null && failure === null) return;
+    const next = wechatLoginNext();
+    window.history.replaceState(window.history.state, '', next ? `/login?next=${encodeURIComponent(loginDestination(next))}` : '/login');
+    setWechatBusy(true);
+    finishWechat<AuthResponse>(failure ? null : ticket, false)
+      .then(({ result, next }) => {
+        setSession(result);
+        location.href = loginDestination(next);
+      })
+      .catch(err => {
+        setError(failure === 'failed' ? 'WeChat could not verify your sign-in. Try again.' : err.message || 'Try signing in with WeChat again.');
+        setWechatBusy(false);
+      });
   }, []);
 
   // Back from Google (§4.2, §8.1): /login?google_ticket=T, or /login?google_error=CODE.
@@ -190,6 +212,7 @@ export function LoginPage() {
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        setWechatBusy(false);
         setGoogleBusy(false);
         setAppleBusy(false);
       }
@@ -199,7 +222,7 @@ export function LoginPage() {
   }, []);
 
   const continueWithApple = async () => {
-    if (busy || googleBusy || appleBusy) return;
+    if (busy || googleBusy || appleBusy || wechatBusy) return;
     setAppleBusy(true);
     setError(null);
     try {
@@ -213,8 +236,20 @@ export function LoginPage() {
     }
   };
 
+  const continueWithWechat = async () => {
+    if (busy || googleBusy || appleBusy || wechatBusy) return;
+    setWechatBusy(true);
+    setError(null);
+    try {
+      await startWechat(false, new URLSearchParams(window.location.search).get('next'));
+    } catch {
+      setError('Could not start WeChat sign-in. Try again in this tab.');
+      setWechatBusy(false);
+    }
+  };
+
   const continueWithGoogle = async () => {
-    if (busy || googleBusy || appleBusy) return;
+    if (busy || googleBusy || appleBusy || wechatBusy) return;
     setGoogleBusy(true);
     setError(null);
     try {
@@ -227,7 +262,7 @@ export function LoginPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || googleBusy || appleBusy || !email || !password) return;
+    if (busy || googleBusy || appleBusy || wechatBusy || !email || !password) return;
     setBusy(true);
     setError(null);
     try {
@@ -326,13 +361,22 @@ export function LoginPage() {
               </div>
             )}
 
-            <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
+            <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || wechatBusy || !email || !password}>
               {busy ? 'Signing in…' : 'Sign In'}
             </button>
 
-            {(appleOffered || googleOffered) && (
+            {(appleOffered || googleOffered || methods?.wechat) && (
               <>
                 <div className="login-or">or</div>
+                {methods?.wechat && (
+                  <>
+                    <Button className="login-google" size="large" loading={wechatBusy}
+                      disabled={busy || googleBusy || appleBusy} onClick={continueWithWechat}>
+                      Continue with WeChat
+                    </Button>
+                    <p className="login-signup">Already have an Orbit account? Sign in to it first and connect WeChat from your profile.</p>
+                  </>
+                )}
                 {appleOffered && (
                   <Button
                     className="login-apple"

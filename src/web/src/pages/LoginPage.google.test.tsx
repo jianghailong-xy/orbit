@@ -55,7 +55,9 @@ beforeEach(() => {
       const answer =
         url === '/api/auth/methods'
           ? methods
-          : url === '/api/auth/google/exchange'
+          : url === '/api/auth/wechat/start'
+            ? ok({ authorizationUrl: 'https://example.invalid/qr' })
+          : url === '/api/auth/google/exchange' || url === '/api/auth/wechat/exchange'
             ? exchange
             : url === '/api/auth/login'
               ? passwordLogin
@@ -487,5 +489,47 @@ describe('back from Google with google_error', () => {
     await until(() => alertText() !== null, 'an error shown');
 
     expect(addressBar()).toBe('/login');
+  });
+});
+
+describe('WeChat on the same login page', () => {
+  const button = () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Continue with WeChat');
+
+  it('keeps WeChat off when discovery does not offer it', async () => {
+    await open('/login');
+    expect(button()).toBeUndefined();
+  });
+
+  it('starts the QR flow with this tab’s destination and offers signup only when open', async () => {
+    methods = ok({ password: true, wechat: true, wechatSignup: true });
+    const sent = recordNavigation();
+    await open('/login?next=' + encodeURIComponent(NEXT));
+    expect(googleButton()).toBeUndefined();
+    expect(signupLine()?.textContent).toContain('WeChat');
+    expect(button()?.type).toBe('button');
+    await act(async () => button()!.click());
+    await until(() => sent.assigned.length > 0, 'QR navigation');
+    expect(sent.assigned).toEqual(['https://example.invalid/qr']);
+    expect(JSON.parse(sessionStorage.getItem('orbit_wechat_flow')!).next).toBe(NEXT);
+  });
+
+  it.each([[NEXT, NEXT], ['//example.invalid', '/']])('scrubs the ticket before exchange and validates %s', async (next, target) => {
+    methods = ok({ password: true, wechat: true, wechatSignup: false });
+    sessionStorage.setItem('orbit_wechat_flow', JSON.stringify({ codeVerifier: VERIFIER, link: false, next }));
+    const sent = recordNavigation();
+    await open('/login?wechat_ticket=ticket');
+    expect(requests.find(r => r.url === '/api/auth/wechat/exchange')?.addressBar).not.toContain('ticket');
+    expect(signupLine()).toBeUndefined();
+    expect(signedIn()).toBe(true);
+    expect(sent.href).toEqual([target]);
+  });
+
+  it('preserves next after cancellation without exchanging a ticket', async () => {
+    sessionStorage.setItem('orbit_wechat_flow', JSON.stringify({ codeVerifier: VERIFIER, link: false, next: NEXT }));
+    await open('/login?wechat_error=cancelled');
+    expect(alertText()).toContain('cancelled');
+    expect(addressBar()).toBe('/login?next=' + encodeURIComponent(NEXT));
+    expect(sessionStorage.getItem('orbit_wechat_flow')).toBeNull();
+    expect(requests.map(r => r.url)).toEqual(['/api/auth/methods']);
   });
 });

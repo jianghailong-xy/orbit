@@ -512,7 +512,7 @@ export function AdminUsersPage() {
       startImpersonation(accessToken);
       location.href = '/';
     },
-    onError: (e: Error, { user }) => message.error(`Couldn't view Orbit as ${user.email}`, e.message),
+    onError: (e: Error, { user }) => message.error(`Couldn't view Orbit as ${accountLabel(user)}`, e.message),
   });
   const openViewAs = (u: AdminUser) => {
     setReason('');
@@ -860,7 +860,7 @@ function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => v
     >
       <div className="admin-user-form admin-drive-quota">
         <div className="admin-drive-quota-who">
-          {nameOf(user)} · {user.email}
+          {nameOf(user)} · {accountLabel(user)}
         </div>
         <div className="admin-drive-quota-use">
           Uses <strong>{formatBinarySize(used)}</strong> of Drive: files, their older versions and Trash.
@@ -985,7 +985,7 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
     >
       <div className="admin-user-form admin-drive-quota">
         <div className="admin-drive-quota-who">
-          {nameOf(user)} · {user.email}
+          {nameOf(user)} · {accountLabel(user)}
         </div>
         {read.isPending ? (
           <Spinner />
@@ -1083,7 +1083,7 @@ function UserWikiDocs({ user, onClose }: { user: AdminUser; onClose: () => void 
   return (
     <Dialog
       className="admin-user-dialog"
-      title={`Update wiki documents — ${user.email}`}
+      title={`Update wiki documents — ${accountLabel(user)}`}
       open
       onClose={onClose}
       footer={
@@ -1151,7 +1151,7 @@ function UserAccessTokens({ user }: { user: AdminUser }) {
     mutationFn: (token: AccessToken) => revokeUserAccessToken(user.id, token.id),
     onSuccess: (_, token) => {
       void qc.invalidateQueries({ queryKey: key });
-      message.success('Token revoked', `${user.email}’s “${token.name}” stopped working.`);
+      message.success('Token revoked', `${accountLabel(user)}’s “${token.name}” stopped working.`);
     },
     onError: (e: Error) => message.error("Couldn't revoke the token", e.message),
   });

@@ -13,6 +13,16 @@ export async function startWechat(link: boolean, next: string | null = null) {
   location.assign(authorizationUrl);
 }
 
+// Restore the destination before spending the ticket, including on cancellation.
+export function wechatLoginNext(): string | null {
+  try {
+    const flow = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    return flow?.link === false && typeof flow.next === 'string' ? flow.next : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function finishWechat<T>(ticket: string | null, link: boolean) {
   const raw = sessionStorage.getItem(key);
   sessionStorage.removeItem(key);

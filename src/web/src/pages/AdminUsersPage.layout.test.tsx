@@ -189,6 +189,13 @@ async function activeTip(email: string): Promise<string | null | undefined> {
 }
 
 describe('Admin → Users · one row an account', { timeout: 60_000 }, () => {
+  it('identifies WeChat-only accounts by ID and omits email-based password reset', async () => {
+    users[1] = { ...users[1], email: '', signInMethods: { password: false, google: null, wechat: true } };
+    await open();
+    expect(cellOf('U2', 'Sign-in')?.textContent).toBe('WeChat');
+    expect(await menuOf('U2')).not.toContain(RESET_PASSWORD);
+  });
+
   it('says how many accounts there are, who each is, and when each last used Orbit', async () => {
     await open();
     expect(container!.querySelector('.settings-header-description')?.textContent).toBe('4 accounts · 2 administrators · 1 disabled');
