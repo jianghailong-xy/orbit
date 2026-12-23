@@ -1,5 +1,8 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.teams.WorkKind
+import io.orbitd.android.core.teams.WorkRef
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +29,8 @@ import io.orbitd.android.core.landing.UpdateProjectLandingPolicyBody
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.management.CodexSignInText
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -312,7 +317,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }.map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
-    StartProjectCard(doc.text("id").orEmpty(), doc.text("title").orEmpty(), asked = false, askedAgo = null, request = request, criteria = criteria,
+    ProjectAnsweredBy(doc, inReview = true) { StartProjectCard(doc.text("id").orEmpty(), doc.text("title").orEmpty(), asked = false, askedAgo = null, request = request, criteria = criteria,
         plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)),
         // A project nobody coordinates yet gets its first coordinator from its start, and the card says so.
         hasCoordinator = doc.text("coordinatorSessionId") != null,
@@ -329,7 +334,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
                 }
             }
         }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(state.integration), lastChoice = ProjectMainBranch.lastChoice(state.integration),
-        graph = graph, close = close, closeTag = "project-start-cancel")
+        graph = graph, close = close, closeTag = "project-start-cancel") }
 }
 
 /** "Review and start" — the coordinator's request to start, over the project's sessions page (`RequestedStartProjectSheet`, A05-7):
@@ -389,7 +394,7 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
                 .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
             val parsed = graph?.let(DependencyGraph::of)
-            StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
+            ProjectAnsweredBy(doc, inReview = true) { StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
                 request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
                 hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
                 draft = draft, onDraft = { edited = it },
@@ -406,7 +411,7 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
                 }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
                 graph = parsed, close = close, closeTag = "project-start-request-cancel", translationFoot = if (translated != null) ({
                     CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
-                }) else null)
+                }) else null) }
         } else {
             StartReviewTitleBar(close, "project-start-request-cancel", closeEnabled = !starting)
             val failed = failure
@@ -467,7 +472,7 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
     Dialog(onDismissRequest = { if (!writing) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.94f).testTag("project-done-sheet"), shape = MaterialTheme.shapes.large) {
             Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProjectDoneCard(doc, row, confirmation?.obj("confirmation")?.text("confirmedAt"), ProjectDone.openItemsCount(state.openItems),
+                ProjectAnsweredBy(doc.takeUnless { ProjectDone.recorded(it, record) }) { ProjectDoneCard(doc, row, confirmation?.obj("confirmation")?.text("confirmedAt"), ProjectDone.openItemsCount(state.openItems),
                     ProjectDone.runningCount(doc), record, sealRead = row?.obj("doneRequest") != null || (digest != null && doneCheck != null), now = now, enabled = enabled,
                     error = error, tag = "project-done", doneCheck = doneCheck, actions = actions,
                     onRecord = {
@@ -480,9 +485,19 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
                     trailing = { TextButton(onClick = close, enabled = !writing, modifier = Modifier.testTag("project-done-cancel")) {
                         Text(if (record == null) "Cancel" else "Done") } },
                     escalated = escalated, ownerInitiated = row == null, coordinatorEnded = !hasCoordinator,
-                    onAskCoordinatorToLand = askToLand, onCancel = close)
+                    onAskCoordinatorToLand = askToLand, onCancel = close) }
                 if (unread && row == null) Note(StartProjectCopy.unreadSeal)
             }
         }
     }
 }
+
+/** A project's own card on its page: it answers to whoever is in charge of the project. */
+@Composable
+private fun ProjectAnsweredBy(doc: JsonObject?, inReview: Boolean = false, content: @Composable () -> Unit) {
+    val work = projectWork(doc)
+    AnsweredBy(whoeverIsInCharge(work?.standing), work, inReview = inReview, content = content)
+}
+
+/** In a team, the project as the work its cards are about. */
+internal fun projectWork(doc: JsonObject?): WorkRef? = WorkStanding.of(doc)?.let { WorkRef(WorkKind.PROJECT, doc!!.text("id").orEmpty(), doc.text("title").orEmpty(), it) }

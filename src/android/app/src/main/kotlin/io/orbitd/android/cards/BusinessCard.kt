@@ -1,5 +1,7 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,6 +37,9 @@ import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.schedule.StartWhenCardLines
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.CardWhereLine
+import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.translation.AnswerNotTranslated
 import io.orbitd.android.tasks.TaskReopen
@@ -114,6 +119,8 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                 }, reopen = if (CardVerb.REOPEN_TASK in card.actions && enabled) ({ confirming = CardVerb.REOPEN_TASK }) else null,
                 recorded = recorded != null, asked = card, hooksFileOpen = hooksFileOpen)
         }
+        if (card.key.startsWith("approval:") && card.family in setOf(CardFamily.CREATE, CardFamily.BATCH)) CardWhereLine(CardDecider.of(card.source),
+            TeamAccounts.goesIntoProject(card.source.text("toolName"), card.source.obj("input")))
         if (recorded == null && (owned != null || OrbitCardTranslation.translated(card))) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         if (card.family == CardFamily.QUESTION && recorded != null) QuestionAnswered(card, recorded)
         if (recorded == null) CardDiscussion.context(card)?.let { context ->
@@ -179,6 +186,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
     }
     val doors: @Composable ColumnScope.() -> Unit = doors@{
         if (batchPage != null) return@doors
+        AnswersToStrip()
         // Settings › Translation (3A, 1A): the answer's words could not be translated, so nothing was recorded — send it again, or as
         // it was written (422 TRANSLATION_FAILED).
         val untranslated = lastVerb?.takeIf { result.response?.text("code") == Translation.FAILED_CODE && !result.busy }
@@ -244,7 +252,10 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         // A record's buttons are gone: the review draws who did what in their place.
         if (recorded == null) {
             HorizontalDivider()
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = doors)
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                doors()
+                ReviewHandOverLink()
+            }
         }
     } else Column(
         Modifier.fillMaxWidth().testTag(card.key).alpha(if (dimmed) 0.72f else 1f)

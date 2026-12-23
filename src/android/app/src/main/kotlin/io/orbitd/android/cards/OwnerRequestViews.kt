@@ -1,5 +1,6 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,9 @@ import io.orbitd.android.directory.DirectoryRunner
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.directory.rememberDirectoryData
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.translation.AnswerNotTranslated
 import io.orbitd.android.translation.CardTranslationFoot
@@ -114,7 +118,10 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     var later by remember(request.id) { mutableStateOf(false) }
     LaunchedEffect(request.kind) { if (request.kind == OwnerRequests.SECRET) store.loadSavedSecrets() }
 
-    val closed = OwnerRequests.pastDeadline(request, now)
+    val answerer = LocalCardAnswerer.current
+    val past = OwnerRequests.pastDeadline(request, now)
+    // Nothing on it can be pressed: its time is up, or it waits for somebody else.
+    val closed = past || answerer != null
     val grant = request.secretGrant.takeIf { request.kind == OwnerRequests.SECRET }
     val delivering = grant?.state == "PENDING_DELIVERY"
     val removing = grant?.state == "REMOVING"
@@ -177,7 +184,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(8.dp).background(tone, RoundedCornerShape(50)))
-            Text(OwnerRequests.waitingOnYou, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
+            Text(answerer?.waitingOn ?: OwnerRequests.waitingOnYou, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
             Spacer(Modifier.weight(1f))
             Text(OwnerRequests.askedLine(request, now), Modifier.testTag("$tag:asked"), style = MaterialTheme.typography.labelSmall, color = secondary)
         }
@@ -283,11 +290,11 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                         if (state.savedSecrets.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(OwnerRequests.useSaved, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall, color = secondary)
                             state.savedSecrets.forEach { secret ->
-                                AssistChip(onClick = { value = ""; save = false; savedId = secret.id }, label = { Text(secret.label) },
+                                AssistChip(onClick = { value = ""; save = false; savedId = secret.id }, label = { Text(secret.label) }, enabled = answerer == null,
                                     modifier = Modifier.testTag("$tag:saved:${secret.id}"))
                             }
                         }
-                        Row(Modifier.fillMaxWidth().toggleable(save, role = Role.Checkbox) { save = it }.testTag("$tag:save"),
+                        Row(Modifier.fillMaxWidth().toggleable(save, enabled = answerer == null, role = Role.Checkbox) { save = it }.testTag("$tag:save"),
                             verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(save, null)
                             Text(OwnerRequests.saveToAccount, style = MaterialTheme.typography.bodySmall)
@@ -305,9 +312,9 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
         if (request.kind == OwnerRequests.DECISION) {
             val options = request.options.orEmpty()
             options.forEachIndexed { index, option ->
-                Row(Modifier.fillMaxWidth().selectable(chosen == index, role = Role.RadioButton) { chosen = if (chosen == index) null else index }
+                Row(Modifier.fillMaxWidth().selectable(chosen == index, enabled = answerer == null, role = Role.RadioButton) { chosen = if (chosen == index) null else index }
                     .testTag("$tag:option:$index"), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(chosen == index, null)
+                    RadioButton(chosen == index, null, enabled = answerer == null)
                     Column(Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(option.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
@@ -331,6 +338,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             untranslatedWhy?.first, untranslatedWhy?.second) }
         if (translated != null) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal }, Modifier.testTag("$tag:translation-foot"))
 
+        AnswersToStrip()
         if (request.kind == OwnerRequests.WIKI_CREATE) WikiCreateActions(request, store, tag, enabled = !busy && !closed, focus,
             chat = discuss?.takeIf { !closed }?.let { { it(OwnerRequests.chatContext(request) + "\n\n") } }) { door -> press(door) }
         else if (request.kind == OwnerRequests.BROWSER_SIGN_IN) BrowserSignInActions(request, store, tag, enabled = !busy && !closed, focus) { door -> press(door) }
@@ -343,18 +351,18 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 TextButton(onClick = { declining = false }) { Text(OwnerRequests.keepIt) }
             }
         } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (delivering) OutlinedButton(onClick = { press { cancelSecret(request.id) } }, Modifier.testTag("$tag:cancel"), enabled = !busy) {
+            if (delivering) OutlinedButton(onClick = { press { cancelSecret(request.id) } }, Modifier.testTag("$tag:cancel"), enabled = !busy && answerer == null) {
                 Text(OwnerRequests.cancel)
             } else Button(onClick = ::pressPrimary, (if (request.kind == OwnerRequests.MANUAL_STEP || request.kind == OwnerRequests.CONFIRM)
                 Modifier.focusRequester(focus) else Modifier).testTag("$tag:primary"), enabled = ready && !busy && !closed && !removing) {
                 Text(keys?.let { OwnerRequests.provideKeys(it.size) } ?: OwnerRequests.primary(request.kind))
             }
-            if (discuss != null && !closed) OutlinedButton(onClick = { discuss(OwnerRequests.chatContext(request) + "\n\n") },
-                Modifier.testTag("$tag:chat")) { Text(OwnerRequests.chatAction) }
+            if (discuss != null && !past) OutlinedButton(onClick = { discuss(OwnerRequests.chatContext(request) + "\n\n") },
+                Modifier.testTag("$tag:chat"), enabled = answerer == null) { Text(OwnerRequests.chatAction) }
             TextButton(onClick = { declining = true }, Modifier.testTag("$tag:decline"), enabled = !closed) { Text(OwnerRequests.declineLabel(request.kind)) }
             val choices = OwnerRequests.snoozeChoices(request, now)
             Box {
-                TextButton(onClick = { later = true }, Modifier.testTag("$tag:later"), enabled = choices.isNotEmpty()) { Text(OwnerRequests.remindLater) }
+                TextButton(onClick = { later = true }, Modifier.testTag("$tag:later"), enabled = choices.isNotEmpty() && answerer == null) { Text(OwnerRequests.remindLater) }
                 OrbitDropdownMenu(later, { later = false }) {
                     choices.forEach { choice ->
                         DropdownMenuItem(text = { Text(choice.label) }, onClick = {
@@ -409,11 +417,11 @@ private fun SecretKeyEntry(key: OwnerRequestSecretKey, draft: OwnerRequests.Secr
             if (saved.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(OwnerRequests.useSaved, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall, color = secondary)
                 saved.forEach { secret ->
-                    AssistChip(onClick = { onDraft(draft.copy(value = "", save = false, savedId = secret.id)) }, label = { Text(secret.label) },
+                    AssistChip(onClick = { onDraft(draft.copy(value = "", save = false, savedId = secret.id)) }, label = { Text(secret.label) }, enabled = enabled,
                         modifier = Modifier.testTag("$tag:saved:${secret.id}"))
                 }
             }
-            Row(Modifier.fillMaxWidth().toggleable(draft.save, role = Role.Switch) { onDraft(draft.copy(save = it)) }.testTag("$tag:save"),
+            Row(Modifier.fillMaxWidth().toggleable(draft.save, enabled = enabled, role = Role.Switch) { onDraft(draft.copy(save = it)) }.testTag("$tag:save"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(draft.save, null)
                 Text(OwnerRequests.saveToAccount, style = MaterialTheme.typography.bodySmall)
@@ -664,7 +672,7 @@ internal fun runnerNames(runners: List<DirectoryRunner>): (String?) -> String = 
  * conversation onto ([OwnerRequestLinks]) is shown whole even if it was put off, brought into view and its input focused. */
 @Composable
 fun OwnerRequestInConversation(request: OwnerRequest, store: OwnerRequestStore, runner: (String?) -> String, open: (String) -> Unit,
-    sessionId: String? = null, discuss: ((String) -> Unit)? = null) {
+    sessionId: String? = null, discuss: ((String) -> Unit)? = null, work: WorkRef? = null) {
     val snoozes by OwnerRequestSnoozes.of(LocalContext.current).state.collectAsState()
     val context = LocalContext.current
     // Drawn again when the reminder falls due.
@@ -682,6 +690,6 @@ fun OwnerRequestInConversation(request: OwnerRequest, store: OwnerRequestStore, 
     when {
         !request.pending -> OwnerRequestResolved(request, store, runner, now)
         until > now.toEpochMilli() -> OwnerRequestSnoozed(request, until, now)
-        else -> OwnerRequestCard(request, store, runner, open, now, focusInput = focused, discuss = discuss)
+        else -> AnsweredBy(request.decider, work) { OwnerRequestCard(request, store, runner, open, now, focusInput = focused, discuss = discuss) }
     }
 }

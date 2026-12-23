@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.teams.AnswersToStrip
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.projects.CoordinatorChange
@@ -119,6 +120,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             if (whoFixes) Text(ExceptionCards.whoFixesClock(row), Modifier.testTag("${card.key}:clock"), style = MaterialTheme.typography.labelSmall,
                 color = secondary)
         }
+        AnswersToStrip()
         if (whoFixes) {
             WhoFixesBody(card, enabled, fresh, result, mergeCard, projectName, escalationSeconds, coordinator, open, discuss, main, ::pressFor,
                 markHandled = { asking = true }, cancel = { cancelling = true })

@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.directory.ProjectMergeCard
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
@@ -185,6 +187,7 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text("Working…", style = MaterialTheme.typography.labelLarge)
                 }
+                if (stage == PromotionStage.ASKING_YOU || stage == PromotionStage.MERGING) AnswersToStrip()
                 when (stage) {
                     PromotionStage.ASKING_YOU -> {
                         Button(onClick = confirm, enabled = pressable && PromotionCards.confirmable(view),
@@ -212,6 +215,7 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
                     }
                     else -> Unit
                 }
+                ReviewHandOverLink()
             }
         }
     }

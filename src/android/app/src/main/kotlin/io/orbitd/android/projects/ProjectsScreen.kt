@@ -68,6 +68,7 @@ import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
 import io.orbitd.android.taskprojects.*
 import io.orbitd.android.tasks.OfflineNote
+import io.orbitd.android.teams.AnsweredBy
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -582,10 +583,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         itemKeys.clear()
         val tracked = TrackedListScope(this, itemKeys)
         tracked.addAll(reopenAsks, { "reopen:${it.id}" }) { ask ->
-            Box(Modifier.padding(top = 8.dp)) { ProjectReopenCard(ask, ownerRequests, onProjectPage = true, reopened = { scope.launch { load() } }) }
+            Box(Modifier.padding(top = 8.dp)) { AnsweredBy(ask.decider, projectWork(doc)) { ProjectReopenCard(ask, ownerRequests, onProjectPage = true, reopened = { scope.launch { load() } }) } }
         }
         tracked.addAll(policyChangeAsks, { "landing-policy-change:${it.id}" }) { ask ->
-            Box(Modifier.padding(top = 8.dp)) { LandingPolicyChangeCard(ask, ownerRequests, onApplied = { scope.launch { load() } }) }
+            Box(Modifier.padding(top = 8.dp)) { AnsweredBy(ask.decider, projectWork(doc)) { LandingPolicyChangeCard(ask, ownerRequests, onApplied = { scope.launch { load() } }) } }
         }
         val statusActions = ProjectPage.menuStatusActions(status, started)
         ProjectPageListLogic.rows.forEach { block -> when (block) {

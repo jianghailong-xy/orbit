@@ -1,5 +1,7 @@
 package io.orbitd.android.core.teams
 
+import io.orbitd.android.core.cards.objects
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.sameId
 import java.net.URI
@@ -10,6 +12,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.ceil
 
 /** What the app draws of a person's accounts and of a team's work (docs/mocks/team-accounts, boards 3 and 5; OrbitKit
@@ -129,6 +132,12 @@ object TeamAccounts {
     private val workCards = setOf("orbit_task_create", "orbit_task_batch", "orbit_project_create", "orbit_dag_change",
         "orbit_blocker_resolve", "orbit_integration_skip_merge_check", "orbit_project_update_integration")
     fun answersByTurn(toolName: String?): Boolean = toolName.orEmpty() !in workCards
+
+    /** Whether what this card creates is seen by whoever sees a project: the call files it, or one of its tasks, into one. */
+    fun goesIntoProject(toolName: String?, input: JsonObject?): Boolean {
+        fun filed(row: JsonObject) = !row.text("projectId").isNullOrEmpty()
+        return input != null && toolName != "orbit_project_create" && (filed(input) || input.objects("tasks").any(::filed))
+    }
 
     /** Who a card answers to, or null where that is the reader (or nobody says). */
     fun answersTo(decider: CardDecider?, reader: Reader?, byTurn: Boolean = false): String? {

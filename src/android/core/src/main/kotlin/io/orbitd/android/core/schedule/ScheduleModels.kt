@@ -1,5 +1,6 @@
 package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.teams.CardDecider
 import kotlinx.serialization.json.*
 
 // Scheduled tasks (docs/scheduled-tasks-design.md §9.1): the shapes the REST doors answer with
@@ -521,6 +522,8 @@ data class ScheduleCard(
     val notice: String? = null,
     val proposed: JsonObject? = null,
     val envelope: ScheduleCardEnvelope? = null,
+    /** In a team, the member the card answers to. */
+    val decider: CardDecider? = null,
 ) {
     val isCreate: Boolean get() = kind == "CREATE"
     val isPending: Boolean get() = state == "PENDING"
@@ -550,6 +553,7 @@ data class ScheduleCard(
                 notice = o.scheduleText("notice"),
                 proposed = o.scheduleObject("proposed"),
                 envelope = ScheduleCardEnvelope.parse(o["envelope"]),
+                decider = CardDecider.of(o),
             )
         }
     }
