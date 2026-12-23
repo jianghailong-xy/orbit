@@ -129,6 +129,7 @@ func (d *agyACPDriver) handleHookTrustAnswer(answer agyHookTrustAnswer) {
 // failHeldTurn ends the held turn on the guard's refusal.
 func (d *agyACPDriver) failHeldTurn() {
 	if held := d.held; held != nil {
+		d.failureCode = agyRefusalCode(held.need)
 		d.finishTurn(nil, held.need.Error())
 	}
 }

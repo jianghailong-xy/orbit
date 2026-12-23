@@ -370,6 +370,37 @@ type kimiServerTestHarness struct {
 	approvalMu     sync.Mutex
 	approvalSeen   chan map[string]interface{}
 	approvalAnswer chan ApprovalDecisionResponse
+
+	attMu       sync.Mutex
+	attachments map[string][]byte
+}
+
+func (h *kimiServerTestHarness) setAttachment(id string, data []byte) {
+	h.attMu.Lock()
+	defer h.attMu.Unlock()
+	if h.attachments == nil {
+		h.attachments = map[string][]byte{}
+	}
+	h.attachments[id] = data
+}
+
+func (h *kimiServerTestHarness) serveAttachment(w http.ResponseWriter, r *http.Request) bool {
+	const marker = "/attachments/"
+	idx := strings.Index(r.URL.Path, marker)
+	if idx < 0 {
+		return false
+	}
+	attID := r.URL.Path[idx+len(marker):]
+	h.attMu.Lock()
+	data, ok := h.attachments[attID]
+	h.attMu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(data)
+	return true
 }
 
 func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, execDir, runtimeID, permMode string) *kimiServerTestHarness {
@@ -413,6 +444,7 @@ func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, 
 				_, _ = w.Write([]byte(`{"status":"PENDING"}`))
 			case <-r.Context().Done():
 			}
+		case h.serveAttachment(w, r):
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -760,14 +792,24 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	kimiHome := t.TempDir()
 	workDir := t.TempDir()
 
-	// Step 1: Create a legacy conversation using `kimi acp`.
+	// Step 1: Create a legacy conversation using `kimi acp`, through a per-session home as the ACP driver ran it
+	// (kimi_acp.go: the real home's stores, then an overlay under the run's scratch dir, removed when the run ends).
+	// The server below resumes it through an overlay of its own, after that one is gone — production's path for a
+	// conversation's first resume over the server transport.
+	if err := ensureKimiHomeStores(kimiHome); err != nil {
+		t.Fatal(err)
+	}
+	acpHome, err := prepareKimiHomeOverlay(t.TempDir(), kimiHome)
+	if err != nil {
+		t.Fatal(err)
+	}
 	llm.push(kimiMockTextReply("ACP_TURN_ONE_OK", ""))
 	acpCtx, acpCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer acpCancel()
 	cmd := exec.CommandContext(acpCtx, bin, "acp")
 	cmd.Dir = workDir
 	cmd.Env = append(os.Environ(),
-		"KIMI_CODE_HOME="+kimiHome,
+		"KIMI_CODE_HOME="+acpHome,
 		"KIMI_MODEL_NAME=fake-model",
 		"KIMI_MODEL_API_KEY=sk-test",
 		"KIMI_MODEL_PROVIDER_TYPE=kimi",
@@ -816,6 +858,16 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	_ = stdin.Close()
 	acpCancel()
 	_ = cmd.Wait()
+	if err := removeKimiHomeOverlay(acpHome); err != nil {
+		t.Fatal(err)
+	}
+	dir := kimiSessionDirIn(kimiHome, legacySID)
+	if dir == "" {
+		t.Fatalf("legacy conversation %s is not in the real Kimi home %s: the overlay kept it", legacySID, kimiHome)
+	}
+	if state, err := os.ReadFile(kimiSessionStatePath(dir)); err == nil && strings.Contains(string(state), acpHome) {
+		t.Logf("legacy conversation's record names the removed ACP overlay %s, as production's did", acpHome)
+	}
 
 	// Step 2: Resume the legacy ACP session in `kimi server` and verify history + :cancel!
 	llm.push(
@@ -830,6 +882,9 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	cRes := h.waitCompletion(20 * time.Second)
 	if cRes.Status != stSucceeded || !strings.Contains(cRes.Result, "RESUMED_FROM_ACP_OK") {
 		t.Fatalf("resumed turn = %+v, want RESUMED_FROM_ACP_OK", cRes)
+	}
+	if cRes.RuntimeSessionID != legacySID {
+		t.Fatalf("resumed turn ran in conversation %q, want the legacy one %q", cRes.RuntimeSessionID, legacySID)
 	}
 	if llm.callCount() < 2 {
 		t.Fatalf("expected >= 2 LLM calls, got %d", llm.callCount())
@@ -884,6 +939,13 @@ func TestKimiServerRealQuotaErrorClassifiesUsageLimit(t *testing.T) {
 
 func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode string) *kimiServerTestHarness {
 	t.Helper()
+	return startFakeKimiServerHarnessFor(t, fake, permMode, t.TempDir(), "", true)
+}
+
+// startFakeKimiServerHarnessFor is startFakeKimiServerHarness on Kimi home kimiHome, resuming conversation runtimeID
+// when it is set, and waiting for the run's init event only when waitInit is.
+func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode, kimiHome, runtimeID string, waitInit bool) *kimiServerTestHarness {
+	t.Helper()
 	t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := &kimiServerTestHarness{
 		t:              t,
@@ -923,6 +985,7 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 				_, _ = w.Write([]byte(`{"status":"PENDING"}`))
 			case <-r.Context().Done():
 			}
+		case h.serveAttachment(w, r):
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -930,14 +993,15 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 	t.Cleanup(control.Close)
 
 	job := &ClaimedSession{
-		SessionID:   "kimi-proto-test",
-		SessionUUID: "kimi-proto-test",
-		Provider:    providerKimi,
+		SessionID:        "kimi-proto-test",
+		SessionUUID:      "kimi-proto-test",
+		Provider:         providerKimi,
+		RuntimeSessionID: runtimeID,
 		Agent: AgentExecConfig{
 			Provider:       providerKimi,
 			PermissionMode: permMode,
 			Env: map[string]string{
-				"KIMI_CODE_HOME":     t.TempDir(),
+				"KIMI_CODE_HOME":     kimiHome,
 				"KIMI_MODEL_NAME":    "fake-model",
 				"KIMI_MODEL_API_KEY": "sk-test",
 			},
@@ -972,9 +1036,11 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 		h.done <- status
 	}()
 
-	h.waitForEvent(10*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
-		return typ == evSystem && p["subtype"] == "init" && p["runtime"] == "server"
-	})
+	if waitInit {
+		h.waitForEvent(10*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
+			return typ == evSystem && p["subtype"] == "init" && p["runtime"] == "server"
+		})
+	}
 	return h
 }
 
@@ -1172,14 +1238,69 @@ func TestKimiServerProtocolAnswersHeartbeatPings(t *testing.T) {
 	}
 }
 
+// A lost server is ENGINE_EXITED whatever the turn had done, and `admission` says whether it had done anything: that
+// pair is all the control plane reads to send the message once more (true) or never again (false).
+func TestKimiServerLostServerSaysWhetherAnythingRan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a terminated process as an exit status, not a signal")
+	}
+	kill := map[string]interface{}{"killSelf": true}
+	cases := []struct {
+		name      string
+		before    []map[string]interface{}
+		admission bool
+	}{
+		{name: "nothing ran", admission: true},
+		{
+			name: "after a reply",
+			before: []map[string]interface{}{{
+				"sessionUpdate": "agent_message_chunk",
+				"content":       map[string]interface{}{"type": "text", "text": "working"},
+			}},
+		},
+		{
+			name: "after a tool call",
+			before: []map[string]interface{}{{
+				"sessionUpdate": "tool_call", "toolCallId": "call_1", "title": "Bash",
+				"rawInput": map[string]interface{}{"command": "touch made-by-the-turn"},
+			}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeKimiEngine(t, append(append([]map[string]interface{}{}, tc.before...), kill)...)
+			h := startFakeKimiServerHarness(t, fake, "auto")
+			h.inbox <- RunInboxResponse{TurnID: "turn-lost", Kind: "message", Content: "go"}
+			c := h.waitCompletion(10 * time.Second)
+			if c.TurnID != "turn-lost" || c.Status != stFailed {
+				t.Fatalf("completion = %+v, want the turn failed", c)
+			}
+			if c.FailureCode != failureCodeEngineExited {
+				t.Errorf("failure code = %q, want %q", c.FailureCode, failureCodeEngineExited)
+			}
+			if c.Admission == nil || *c.Admission != tc.admission {
+				t.Errorf("admission = %v, want %v", c.Admission, tc.admission)
+			}
+			select {
+			case <-h.done:
+			case <-time.After(10 * time.Second):
+				h.cancel()
+				<-h.done
+			}
+		})
+	}
+}
+
 // Losing kimi server mid-turn fails the turn with what actually happened: how the process exited
-// (with its last stderr lines), or that the connection ended while the process kept running.
+// (with its last stderr lines), or that the connection ended while the process kept running. A server
+// that exited is the ENGINE_EXITED code (failure_code.go); a dropped connection names none.
 func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 	cases := []struct {
-		name    string
-		step    map[string]interface{}
-		want    []string
-		notWant []string
+		name     string
+		step     map[string]interface{}
+		want     []string
+		notWant  []string
+		wantCode string
 	}{
 		{
 			name: "connection drops, process lives",
@@ -1187,15 +1308,17 @@ func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 			want: []string{"connection ended during this turn while the process kept running", "fake drop"},
 		},
 		{
-			name: "killed",
-			step: map[string]interface{}{"killSelf": true},
-			want: []string{"kimi server exited during this turn (", "killed"},
+			name:     "killed",
+			step:     map[string]interface{}{"killSelf": true},
+			want:     []string{"kimi server exited during this turn (", "killed"},
+			wantCode: failureCodeEngineExited,
 		},
 		{
-			name:    "exits with stderr",
-			step:    map[string]interface{}{"exitCode": 3, "stderrLines": 30},
-			want:    []string{"kimi server exited during this turn (exit status 3)", "fake stderr line 11", "fake stderr line 30"},
-			notWant: []string{"fake stderr line 10\n"},
+			name:     "exits with stderr",
+			step:     map[string]interface{}{"exitCode": 3, "stderrLines": 30},
+			want:     []string{"kimi server exited during this turn (exit status 3)", "fake stderr line 11", "fake stderr line 30"},
+			notWant:  []string{"fake stderr line 10\n"},
+			wantCode: failureCodeEngineExited,
 		},
 	}
 	for _, tc := range cases {
@@ -1215,6 +1338,9 @@ func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 			c := h.waitCompletion(10 * time.Second)
 			if c.TurnID != "turn-lost" || c.Status != stFailed {
 				t.Fatalf("completion = %+v, want the turn failed", c)
+			}
+			if c.FailureCode != tc.wantCode {
+				t.Errorf("failure code = %q, want %q", c.FailureCode, tc.wantCode)
 			}
 			for _, w := range tc.want {
 				if !strings.Contains(c.Error, w) {
