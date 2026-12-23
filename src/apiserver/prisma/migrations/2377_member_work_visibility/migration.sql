@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
--- 2376: visibility defaults, handing work to the OWNERs and moving work (docs/team-design.md §7).
+-- 2377: visibility defaults, handing work to the OWNERs and moving work (docs/team-design.md §7).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -51,7 +51,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2376: a table was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2376_member_work_visibility) and deploy again.'
+        RAISE EXCEPTION '2377: a table was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2377_member_work_visibility) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);
