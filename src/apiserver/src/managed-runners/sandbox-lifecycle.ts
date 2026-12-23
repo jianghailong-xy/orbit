@@ -330,7 +330,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
-  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven'>;
+  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'allLocked'>;
   afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -998,7 +998,7 @@ export class SandboxLifecycle {
           }
           macHost = await this.freeMac(row);
           if (macHost === null) {
-            if (this.readiness?.macos.allLocked()) {
+            if (this.readiness?.macos?.allLocked()) {
               await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
               return true;
             }
@@ -1013,7 +1013,7 @@ export class SandboxLifecycle {
         refusal = await this.macs.create(macHost, row.id, row.macosProfile ?? MACOS_DEFAULT_PROFILE);
       }
       if (refusal instanceof MacChannelError && refusal.code === 'CONSOLE_LOCKED') {
-        if (this.readiness?.macos.allLocked() || this.macs.names.length <= 1) {
+        if (this.readiness?.macos?.allLocked() || this.macs.names.length <= 1) {
           await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
           return true;
         }
