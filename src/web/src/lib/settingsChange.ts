@@ -35,7 +35,7 @@ export const SETTINGS_CHANGE_COPY = {
   turnedOff: 'Turned off from',
   setFrom: 'Set from',
   aConversation: 'a conversation',
-  theGuide: 'the guide',
+  theGuide: 'the assistant',
 } as const;
 
 /** One change on a card, as the request's payload holds it (apiserver owner-requests/settings-change.ts). */

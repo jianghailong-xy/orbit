@@ -6,7 +6,7 @@ import { useToast } from '../../lib/toast';
 
 // The guide's machine checks in its panel (docs/mocks/guide-in-ask board 02 ③; docs/guide-in-ask-design.md §4.4, §6):
 // the offer the person ticks and collects from, then what the machine collected, which they read before sending it.
-// Nothing here reaches the guide's model until Send to the guide is pressed.
+// Nothing here reaches the guide's model until Send to the assistant is pressed.
 
 /** Why a machine cannot collect, in the board's words. */
 function unavailableWords(offer: GuideCheckOffer): { title: string; detail: string } | null {
@@ -114,7 +114,7 @@ function CollectedCheck({ result }: { result: GuideCheckResult }) {
 
 /**
  * One collection: waiting on the machine, collected and read before it is sent, or sent. Discard deletes what was
- * collected; Send to the guide is the only thing that puts it in front of the model.
+ * collected; Send to the assistant is the only thing that puts it in front of the model.
  */
 export function GuideCheckView({ askId, check, busy }: { askId: string; check: GuideCheck; busy: boolean }) {
   const qc = useQueryClient();
@@ -149,7 +149,7 @@ export function GuideCheckView({ askId, check, busy }: { askId: string; check: G
   return (
     <div className="guide-check" data-guide-check-state={check.state}>
       <div className="guide-check-heading">
-        {check.state === 'sent' ? 'Sent to the guide' : 'Collected'} from {check.machine} · {clock(check.collectedAt)}
+        {check.state === 'sent' ? 'Sent to the assistant' : 'Collected'} from {check.machine} · {clock(check.collectedAt)}
       </div>
       <div className="guide-card guide-check-results">
         {check.results.map((result) => (
@@ -159,7 +159,7 @@ export function GuideCheckView({ askId, check, busy }: { askId: string; check: G
       {check.state === 'collected' && (
         <div className="guide-card-foot">
           <button type="button" className="guide-card-text" disabled={pressing} onClick={() => void discard()}>Discard</button>
-          <button type="button" className="guide-card-primary" disabled={pressing || busy} onClick={() => void send()}>Send to the guide</button>
+          <button type="button" className="guide-card-primary" disabled={pressing || busy} onClick={() => void send()}>Send to the assistant</button>
         </div>
       )}
     </div>
