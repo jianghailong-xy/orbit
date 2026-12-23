@@ -53,20 +53,11 @@ data class SessionSandbox(
     /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
     val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS"
 
-    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
-    val machineLabel: String?
-        get() {
-            val name = when (kind) {
-                "WINDOWS" -> "Windows"
-                "ANDROID" -> "Android"
-                else -> return null
-            }
-            return profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
-        }
+    /** What it runs, after its system's name: an Android or Windows machine's profile, else its image. */
+    val machineDetail: String? get() = if (isEphemeral) profile?.takeIf { it.isNotEmpty() } else image
 
-    /** The machine said once: its label for Android and Windows, else the image with its digest. */
-    val machineLine: String get() = machineLabel ?: imageLine
+    /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`). */
+    val machineLabel: String get() = SandboxOs.label(kind, machineDetail)
 
     /** What Stop's question says for an Android or Windows machine (web `ephemeralStopCopy`); null for Linux, whose words
      *  are the panel's own. */
@@ -88,22 +79,7 @@ data class SessionSandbox(
     val purposeLine: String? get() = purpose?.trim()?.takeIf { it.isNotEmpty() }
 
     /** The image's short name: the reference's last path component with its tag, without the registry or a pin it carries. */
-    val image: String
-        get() {
-            val named = imageRef.substringBefore('@')
-            val short = named.substringAfterLast('/')
-            return short.ifEmpty { imageRef }
-        }
-
-    /** The start of its digest ("sha256:" left off), twelve digits; null before the registry has answered. */
-    private val digest: String?
-        get() {
-            val full = imageDigest ?: imageRef.substringAfter('@', "").takeIf { imageRef.contains('@') }
-            return full?.removePrefix("sha256:")?.take(12)?.takeIf { it.isNotEmpty() }
-        }
-
-    /** The image said once: "orbit-sandbox @5653ad480628", just the short name while there is no digest. */
-    val imageLine: String get() = digest?.let { "$image @$it" } ?: image
+    val image: String get() = AccountSandboxes.imageName(imageRef)
 
     /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. Null
      *  for an Android or Windows machine, which keeps no disk (web `accountDiskLine`). */
@@ -214,7 +190,7 @@ data class SessionSandbox(
             val inputs = rows.map { row ->
                 BackgroundRow.Input(
                     shellId = row.id,
-                    command = row.machineLabel ?: row.image,
+                    command = row.machineLabel,
                     description = row.purposeLine,
                     startedSeq = parse(row.createdAt)?.toEpochMilli() ?: 0L,
                     status = if (row.rank == 0) "running" else if (row.state == "FAILED") "failed" else "killed",
