@@ -9,6 +9,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
 import { AccountMemberships } from '../auth/account-memberships';
@@ -24,6 +25,8 @@ import { githubConnected, PUSH_AS_ME_UNANSWERED } from '../github/landing-person
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { takeRunnersBack } from '../runners/added-runners.service';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { TEAM_LAST_OWNER } from './last-team-owner';
@@ -68,6 +71,7 @@ export class AccountsService {
     private readonly prisma: PrismaService,
     private readonly push: PushService,
     private readonly memberships: AccountMemberships,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -410,23 +414,27 @@ export class AccountsService {
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
-    await withTransactionRetry(this.prisma, async (tx) => {
+    const runners = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
-      await this.end(tx, accountId, userId, team.members);
+      const back = await this.end(tx, accountId, userId, team.members, actorId);
       await record(tx, actorId, 'team.member_removed', { accountId, userId });
+      return back;
     }, loggedRetry(this.log, 'accounts.removeMember'));
+    this.realtime?.markRunnerChanged(runners);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     return { userId, removed: true };
   }
 
   async leave(accountId: string, userId: string) {
-    await withTransactionRetry(this.prisma, async (tx) => {
+    const runners = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
-      await this.end(tx, accountId, userId, members);
+      const back = await this.end(tx, accountId, userId, members, userId);
       await record(tx, userId, 'team.left', { accountId });
+      return back;
     }, loggedRetry(this.log, 'accounts.leave'));
+    this.realtime?.markRunnerChanged(runners);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     return { accountId, left: true };
@@ -468,10 +476,13 @@ export class AccountsService {
     return { id, responsibleId: userId };
   }
 
-  private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>): Promise<void> {
+  /** Ends the membership. Answers which of their own runners the team had: they are theirs alone again. */
+  private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>, actorId: string): Promise<string[]> {
     assertAnOwnerStays(members, userId);
+    const back = await takeRunnersBack(tx, userId, actorId, [accountId]);
     await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
+    return back;
   }
 
   /**

@@ -2247,6 +2247,35 @@ export interface RunnerRegionView {
   checkedAt: string;
 }
 
+/** A member's own runner in one team they are in (docs/team-design.md §6.1): what PUT and DELETE /runners/:id/teams/:teamId answer. */
+export interface RunnerTeamView {
+  /** The team. */
+  id: string;
+  name: string;
+  /** Null while the runner is not added to it. */
+  addedAt: string | null;
+  /** It takes every member's work there, not only its person's. */
+  opened: boolean;
+  /** What the runner does for the team now, in words. */
+  line: string;
+}
+
+/** GET /runners/:id/teams, for the runner's own person: the teams they are in, and what the card that adds it to one says. */
+export interface RunnerTeamsAnswer {
+  teams: RunnerTeamView[];
+  card: { files: string; own: string; open: string; openHint: string; takeBack: string };
+}
+
+/** GET /runners/added: a runner one of the team's members added to it. */
+export interface AddedRunnerView {
+  id: string;
+  name: string;
+  online: boolean;
+  person: { id: string; name: string };
+  opened: boolean;
+  addedAt: string;
+}
+
 /** The owner's Check again as a heartbeat response carries it, RunnerHeartbeatResponse
  *  `regionCheckRequest` (contract §7): check the Claude region now. Its HEARTBEAT_DELIVERIES entry
  *  (apiserver runner-api/link-heartbeat.ts) says how a beat over the runner link learns of it. */

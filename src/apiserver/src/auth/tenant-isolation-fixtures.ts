@@ -614,6 +614,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const host = await account(`${name}-host`, 'MEMBER');
     const joinedSharedPoolId = idOf(await api(host, 'POST', '/api/providers/shared-pools', { label: `${name} joined pool` }), 'a joined pool');
     ok(await api(host, 'POST', `/api/providers/shared-pools/${joinedSharedPoolId}/people`, { email: who.email }), 'joining a pool');
+    const joinedTeamId = await team(`${name}-joined`, [[host, 'OWNER'], [who, 'MEMBER']]);
     const codexPoolId = idOf(await as('POST', '/providers/pools', { label: `${name} codex pool`, engine: 'codex' }), 'a codex pool');
 
     const watchId = idOf(
@@ -1010,6 +1011,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       inviteeEmail: invitee.email,
       teamMemberId,
       teamInviteId,
+      joinedTeamId,
       sharedPoolKeyId,
       sharedPoolPersonId: person.userId,
       watchId,

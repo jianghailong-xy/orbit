@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 661 |
+| `user` | 665 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1054** |
+| **Total** | **1058** |
 
 ## Public routes
 
@@ -533,6 +533,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runners/:id/self-update` | path `id` | `RunnersController.requestSelfUpdate` |
 | `POST` | `/api/runners/:id/self-update/now` | body `Object`; path `id` | `RunnersController.updateSelfNow` |
 | `POST` | `/api/runners/:id/self-update/postpone` | body `Object`; path `id` | `RunnersController.postponeSelfUpdate` |
+| `GET` | `/api/runners/:id/teams` | path `id` | `AddedRunnersController.teams` |
+| `DELETE` | `/api/runners/:id/teams/:teamId` | path `id`, `teamId` | `AddedRunnersController.takeBack` |
+| `PUT` | `/api/runners/:id/teams/:teamId` | body `AddedRunnerDto`; path `id`, `teamId` | `AddedRunnersController.put` |
+| `GET` | `/api/runners/added` | — | `AddedRunnersController.list` |
 | `GET` | `/api/runners/device/:userCode` | path `userCode` | `RunnersController.deviceInfo` |
 | `POST` | `/api/runners/device/:userCode/approve` | path `userCode` | `RunnersController.approveDevice` |
 | `POST` | `/api/runners/device/:userCode/deny` | path `userCode` | `RunnersController.denyDevice` |

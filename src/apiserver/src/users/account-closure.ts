@@ -7,6 +7,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
+import { takeRunnersBack } from '../runners/added-runners.service';
 
 /** How long after closing an account its content is erased by the purge (what the apps tell the person). */
 export const ACCOUNT_PURGE_DAYS = 30;
@@ -110,6 +111,7 @@ export class AccountClosure {
       const memberOf = await tx.accountMember.findMany({
         where: { userId, accountId: { not: userId }, removedAt: null }, select: { accountId: true }, orderBy: { accountId: 'asc' },
       });
+      await takeRunnersBack(tx, userId, userId, memberOf.map(({ accountId }) => accountId));
       for (const { accountId } of memberOf) await handoverMemberWork(tx, accountId, userId);
       await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
       // Their address, on the invitations they accepted and the ones still waiting for them.

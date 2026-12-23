@@ -71,6 +71,7 @@ import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
 import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
 import { deleteRunnerWithWorkspaces } from './runner-deletion';
+import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
@@ -243,6 +244,7 @@ export class RunnersService {
         // the row, so a client never has to wait for GET /managed-runner to name it.
         // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
         managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
+        ...SHARED_RUNNER,
       },
     });
     // How many slots each runner is currently using, so the list can show
@@ -316,6 +318,8 @@ export class RunnersService {
       presence,
       region,
       managedRunner,
+      owner,
+      addedTo,
       ...r
     }, index) => ({
       ...r,
@@ -360,6 +364,8 @@ export class RunnersService {
       ),
       online: runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence }, now),
       activeSessions: activeByRunner.get(r.id) ?? 0,
+      // What its page says of private work there, where other members' agents run on the machine too; else null.
+      sharedNotice: sharedRunnerNotice({ owner, addedTo }),
       // Only on a runner draining for its self-update: the viewer's turns the drain waits for.
       ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
       // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).

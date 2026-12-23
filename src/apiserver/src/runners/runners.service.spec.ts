@@ -4,6 +4,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
+import { SHARED_RUNNER } from './added-runner';
 import { RunnersService } from './runners.service';
 
 const RUNNER_ORDER = [
@@ -213,6 +214,8 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       installCommand: true,
       installMessage: true,
       installMode: true,
+      // Whether other members' agents run on it too (runners/added-runner.ts sharedRunnerNotice).
+      ...SHARED_RUNNER,
       // The account-removal relay, beside the install one: the Providers page reads a machine's
       // refusal from here (RunnerCodexAccountRemoveState).
       accountRemoveEngine: true,
