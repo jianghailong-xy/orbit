@@ -603,10 +603,23 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
   // sooner, the editor can mount in the same commit that removes the menu, whose focus return then
   // still lands on More, blurring (and so closing) the editor.
   const renameOnFocus = useRef(false);
+  const renameTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (renameTimer.current !== null) window.clearTimeout(renameTimer.current);
+  }, []);
   const rename = () => {
     renameOnFocus.current = true;
     // Chosen before focus entered the menu: More still has it, so its return is made a real move.
     if (moreRef?.current && document.activeElement === moreRef.current) moreRef.current.blur();
+    // If the closing menu never returns focus to More (for example, focus had not entered the
+    // menu yet after another row's menu closed), open the editor once the close microtask settles.
+    if (renameTimer.current !== null) window.clearTimeout(renameTimer.current);
+    renameTimer.current = window.setTimeout(() => {
+      renameTimer.current = null;
+      if (!renameOnFocus.current) return;
+      renameOnFocus.current = false;
+      onRename?.();
+    }, 0);
   };
   const menu = (controls?: AccountPauseControls) => {
     const items: MenuItem[] = [
@@ -649,6 +662,10 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
           onFocus={() => {
             if (!renameOnFocus.current) return;
             renameOnFocus.current = false;
+            if (renameTimer.current !== null) {
+              window.clearTimeout(renameTimer.current);
+              renameTimer.current = null;
+            }
             onRename?.();
           }} />}
       />
