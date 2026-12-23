@@ -481,7 +481,7 @@ private struct RunnerEngineContent: View {
             }
             if !windows.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(windows) { row in
+                    ForEach(PlanUsageDisplayGroup.headed(windows, provider: engine)) { row in
                         RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now))
                     }
                 }
