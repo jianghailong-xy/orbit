@@ -178,6 +178,51 @@ WeChat login. `wechatLink` permits a profile to offer explicit linking on either
 hosts reaching this deployment get password only. Direct provider requests on the wrong site
 must return 403 before any redirect, cookie or ticket exchange.
 
+#### WeChat pilot log verification
+
+The gateway and web nginx access logs omit the query on four routes and strip the query from
+incoming `Referer` log fields on every route. Proxy requests still carry the original query.
+All four routes send `Referrer-Policy: no-referrer`, including on redirects and errors. The API
+request logger adds a request ID, and slow-request warnings use the registered route template.
+
+| Request to exercise | Expected handler in an isolated copy |
+| --- | --- |
+| `/api/auth/wechat/callback?code=WX_MARK_CODE&state=WX_MARK_STATE` | API callback. With test configuration and no binding cookie, redirects to the expired login page. |
+| `/api/auth/wechat/authorize?handoff=WX_MARK_HANDOFF` | API authorize. The invalid handoff receives 400. |
+| `/login?wechat_ticket=WX_MARK_LOGIN` | Web login shell, including its scripts and styles. |
+| `/settings/profile?wechat_ticket=WX_MARK_PROFILE` | Web profile shell on the site where linking started. |
+
+**Deployment controls.** Native nginx `error_log` can write the original request, upstream URL
+and incoming referrer when a connection fails. The access-log format does not filter those
+lines. A higher severity threshold alone does not redact them. Before the pilot, direct native
+errors from both servers to a filter that drops request context **before the first persistent
+write**, or discard that raw stream and use the sanitized access log for status, timings and
+request IDs. Check container stderr, its log driver, local files and collector spools as well as
+the final log store. Apply the same field exclusions to CDN, WAF, ingress, APM, analytics and
+outbound proxy diagnostics. Exclude raw URLs, referrers, redirect `Location`, cookies, auth
+headers and request/response bodies from capture. The outbound WeChat exchange URL also carries
+the AppSecret. Keep debug tracing off. [nginx access logs](https://nginx.org/en/docs/http/ngx_http_log_module.html)
+and [native error logs](https://nginx.org/en/docs/ngx_core_module.html#error_log).
+
+1. From the checkout on a test machine with nginx installed, run
+   `NGINX_BIN=nginx node --test test/compose-topology-web-gateway.test.mjs`.
+   Require both nginx marker tests to run. They use private Unix sockets, two upstream stand-ins
+   and a temporary web root. The native-error observation identifies the stream the operator must control.
+2. With the release owner, repeat the four requests above in an isolated pilot-equivalent stack
+   with synthetic credentials, the intended proxy and collector settings, and no real provider traffic.
+   Record the UTC start and end times. Use each URL as the incoming `Referer` on another request,
+   including an ordinary asset. In a browser, load each ticket page and inspect its asset and API
+   requests for an absent `Referer`. Check each sensitive response for `Referrer-Policy: no-referrer`.
+   Repeat with a refused handoff and a deliberately unavailable **isolated** upstream for a 502.
+3. At each hop, locate the expected requests by time, route, status and request ID where available.
+   Include an ordinary `/api/auth/methods?cursor=visible` as a positive control for log collection.
+   Search every retained sink and export for each literal `WX_MARK_` value from the table. For
+   local exports, `rg -a -l -F 'WX_MARK_' <export-directory>` must report zero matching files
+   (exit 1). Confirm delivery through the end of the test window before interpreting zero matches.
+4. Give the release owner the revision, time window, routes, status codes, per-sink match counts
+   and coverage gaps. Keep the live QR scan on hold if a marker is found or a sink cannot be
+   verified. The release task owns authorization for the tester, provider credentials and live scan.
+
 ### Drive storage
 
 Attachment bytes live outside PostgreSQL: one copy per content, named by its sha256 ([design](drive-design.md)).
