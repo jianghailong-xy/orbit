@@ -32455,6 +32455,7 @@ button.agent-progress-agent:hover {
 }
 .account-pause-custom {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
