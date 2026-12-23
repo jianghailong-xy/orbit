@@ -32,6 +32,9 @@ import QuartzCore
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
+    /// The Mac's running mark, the web sidebar's: a blue dot on the corner. The caller leaves it off under the
+    /// offline and low-disk badges, which win the corner; the iPhone and iPad rows never pass it.
+    var running: Bool = false
     var diskHeld: Bool = false
     var waiting: Int = 0
     /// The waiting clock's words (`QueuedCapacity.waitingMarkHint`).
@@ -104,7 +107,17 @@ struct WorkspaceFolderIcon: View {
             .foregroundStyle(selected ? Color.accentColor : .primary)
             #endif
             .overlay(alignment: .bottomTrailing) {
-                if let managed, managed.kind != .available {
+                if running {
+                    #if os(macOS)
+                    // `.tp-workspace-icon-running`, as the Scheduled row's.
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 6, height: 6)
+                        .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
+                        .offset(x: 3, y: 2)
+                        .help("Running")
+                    #endif
+                } else if let managed, managed.kind != .available {
                     if managed.tone == .progress {
                         explained(ProgressView()
                             .controlSize(.mini)
@@ -146,15 +159,15 @@ struct WorkspaceFolderIcon: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
-            .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
+            .accessibilityLabel(running ? "Session running" : managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
+            .accessibilityHidden(!running && managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
 
 /// The shared first-level Workspace row used by iPhone, iPad and Mac navigation. Runner is
 /// descriptive metadata, never a disclosure parent; the trailing slot carries at most one live
-/// state, with user attention taking precedence over background work. On the Mac a row with no
-/// state shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
+/// state, with user attention taking precedence over background work. On the Mac running is a dot
+/// on the icon instead, as on the web, and a row with nothing in that slot shows its faint ⌘1…⌘9 shortcut there while ⌘ is held (`shortcut`, 0-based; nil otherwise).
 /// An empty `runnerLabel` leaves the runner off the row. With `runnerOnHover` it shows only while
 /// the pointer is on the row, and whole, the name giving way (the Mac's sidebar, board
 /// docs/mocks/workspace-runner-label E1); off the Mac nothing hovers, so such a row never names it.
@@ -206,8 +219,15 @@ struct WorkspaceNavigationRow: View {
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
+        #if os(macOS)
+        let runningDot = running && !offlineNow && !diskHeld
+        let runningSpinner = false
+        #else
+        let runningDot = false
+        let runningSpinner = status == .running
+        #endif
         HStack(spacing: Self.iconGap) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, running: runningDot, diskHeld: diskHeld,
                                 waiting: running ? 0 : capacityHeld,
                                 waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
@@ -242,12 +262,12 @@ struct WorkspaceNavigationRow: View {
             Spacer(minLength: 6)
             if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
-            } else if status == .running {
+            } else if runningSpinner {
                 // Same reading as the session row's cue: background work stays neutral so the
                 // amber count above is the only thing in this column asking for you.
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
-            } else if let managedRow, managedRow.kind != .available {
+            } else if let managedRow, managedRow.kind != .available, !running {
                 Text(managedRow.label)
                     .font(.orbitMeta)
                     .foregroundStyle(managedRow.ink)
