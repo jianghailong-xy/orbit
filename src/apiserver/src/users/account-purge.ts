@@ -122,8 +122,8 @@ const TEAM_ACTIVITY = `(a.type NOT IN ('${EMAIL_SENT_ACTIVITY}', '${EMAIL_FAILED
  * Before the transaction, because it calls Kubernetes: the account's sandboxes are deleted, their Pods and
  * volumes with them (managed-runners/sandbox-account-deletion.ts). While one of them cannot be, the account is
  * left as it is for the next sweep. And, in a short transaction of its own because a team is working on those rows, what
- * its teams' work names it by through a foreign key is cleared (`leaveTeamWork`), so that the long one below holds none of
- * them.
+ * its teams' work names it by through a foreign key is cleared, and its runners where a team's session ran on one it had
+ * added there (`leaveTeamWork`), so that the long one below holds none of them.
  *
  * The transaction, in order:
  *  1. The `user` row FOR UPDATE (rank 10, as the closure takes it), re-read under the lock: an account not
@@ -258,8 +258,8 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Clear the person's id where a foreign key holds a team's work to them, and answer how many rows that was. The keys but
-   * `session.creator_id` would do it themselves when the `user` row goes (ON DELETE SET NULL). Locks in rank order
+   * Clear the person's id, and their runners', where a foreign key holds a team's work to them, and answer how many rows that
+   * was. The keys but `session.creator_id` would do it themselves when that row goes (ON DELETE SET NULL). Locks in rank order
    * (common/lock-order.ts): the `user` row (10), the teams (12), then their sessions (30), whose turns go with them,
    * projects (40), tasks (50) and schedules, each in one statement sorted by id.
    */
@@ -276,12 +276,16 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
       SELECT 1 FROM (SELECT s.id FROM session s
         WHERE s.owner_id = ANY (${teams}::uuid[])
           AND (${userId}::uuid IN (s.creator_id, s.requested_by_id, s.responsible_id)
+               OR s.assigned_runner_id IN (SELECT r.id FROM runner r WHERE r.owner_id = ${userId}::uuid)
                OR EXISTS (SELECT 1 FROM conversation_turn c WHERE c.session_id = s.id AND c.sent_by_id = ${userId}::uuid))
         ORDER BY s.id FOR UPDATE) held`;
     let rows = await tx.$executeRaw`
       UPDATE session SET creator_id = NULLIF(creator_id, ${userId}::uuid), requested_by_id = NULLIF(requested_by_id, ${userId}::uuid),
              responsible_id = NULLIF(responsible_id, ${userId}::uuid)
        WHERE owner_id = ANY (${teams}::uuid[]) AND ${userId}::uuid IN (creator_id, requested_by_id, responsible_id)`;
+    rows += await tx.$executeRaw`
+      UPDATE session SET assigned_runner_id = NULL
+       WHERE owner_id = ANY (${teams}::uuid[]) AND assigned_runner_id IN (SELECT id FROM runner WHERE owner_id = ${userId}::uuid)`;
     rows += await tx.$executeRaw`
       UPDATE conversation_turn SET sent_by_id = NULL
        WHERE sent_by_id = ${userId}::uuid AND session_id IN (SELECT id FROM session WHERE owner_id = ANY (${teams}::uuid[]))`;
