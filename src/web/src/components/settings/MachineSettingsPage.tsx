@@ -81,7 +81,6 @@ import {
   runnerRunningOf,
   runnerRunningNow,
   runnerMaxBelowRunning,
-  runnerUpdatedFromTo,
   runnerVersionUpdatingTo,
   runnerWorkspaceRunning,
 } from '../../lib/runnerCopy';
@@ -117,7 +116,6 @@ interface MachineWorkspace {
 
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
 const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
-
 
 const fmtTime = (d: string | null | undefined, language: UiLanguage): string =>
   d
@@ -229,6 +227,11 @@ export function MachineSettingsPage() {
   const workspaces = runnerId ? workspacesOnRunner(workspacesQ.data ?? [], runnerId) : [];
   // Each workspace's sessions in flight, for its row's "N running" — the sidebar's own tallies.
   const sessionCounts = useQuery(workspaceSessionCountsQuery()).data ?? [];
+  const runningIn = (workspaceId: string) => sessionCounts.find((count) => count.workspaceId === workspaceId)?.running ?? 0;
+  // Those with something running first, then by name; never by how many, which would keep moving the rows.
+  const listedWorkspaces = [...workspaces].sort(
+    (a, b) => Number(runningIn(b.id) > 0) - Number(runningIn(a.id) > 0) || a.name.localeCompare(b.name),
+  );
   // The newest runner release anyone can see: this instance's /dl/version.json, or any of the
   // account's runners, whichever is newer.
   const latestVersion = latestRunnerVersion(useQuery(publishedRunnerVersionQuery()).data, runners.data ?? []);
@@ -462,7 +465,8 @@ export function MachineSettingsPage() {
   const managedWaiting = !!managedRow && managedRow.kind !== 'available' && !version;
   // Orbit Cloud's version line: the build it runs (`Build 95884b1 · Nov 16`), never "Kept up to date by Orbit".
   const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome, t) : null;
-  const versionNote = (() => {
+  // `next`: the note names the release that waits, so it isn't read as being about the version beside it.
+  const versionNote = ((): { text: string; warn: boolean; next?: boolean } | null => {
     // Orbit rolls the managed runner's image; its Update card (managed.status.update) says when one waits.
     if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: t('settings.managedRunnerUpdatedByOrbit'), warn: false } : null;
     if (!version || !latestVersion) return null;
@@ -478,28 +482,29 @@ export function MachineSettingsPage() {
       return { text: runnerVersionUpdatingTo(target, t), warn: true };
     }
     const state = runner.selfUpdate?.state;
-    if (state === 'heldByRollout') return { text: t('settings.runnerVersionNotRolledOut'), warn: false };
+    if (state === 'heldByRollout') return { text: `${latestVersion} ${t('settings.runnerVersionNotRolledOut')}`, warn: false, next: true };
     if (state === 'enabled' || state === 'waitingForIdle') {
       const quiet = runner.selfUpdate?.quietWindowSeconds;
       return {
-        text: quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet), t) : t('settings.runnerVersionInstallsWhenIdle'),
+        text: `${latestVersion} ${quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet), t) : t('settings.runnerVersionInstallsWhenIdle')}`,
         warn: false,
+        next: true,
       };
     }
     if (state) return null;
-    return runner.runsAsRoot ? { text: t('settings.runnerVersionInstallsWhenIdle'), warn: false } : null;
+    return runner.runsAsRoot ? { text: `${latestVersion} ${t('settings.runnerVersionInstallsWhenIdle')}`, warn: false, next: true } : null;
   })();
-  // The last update it installed into itself, for a runner that reports it: when, and its versions.
+  // How it came to the version it runs, under Version, for a runner that reports the last update it
+  // installed into itself. Nothing when it has been moved to another version by hand since.
   const lastUpdate = (() => {
     const report = runner.selfUpdate;
     // A managed runner never installs a release into itself: Orbit replaces its image.
-    if (!report || isManaged) return null;
-    const versions =
-      report.lastUpdatedFrom && report.lastUpdatedTo
-        ? runnerUpdatedFromTo(report.lastUpdatedFrom, report.lastUpdatedTo, t)
-        : report.lastUpdatedTo;
-    const parts = [report.lastUpdatedAt ? fmtTime(report.lastUpdatedAt, resolved) : null, versions];
-    return parts.filter(Boolean).join(t('settings.runnerLineSeparator')) || '—';
+    if (!report?.lastUpdatedAt || isManaged) return null;
+    if (report.lastUpdatedTo && report.lastUpdatedTo !== version) return null;
+    const updated = report.lastUpdatedFrom
+      ? t('settings.runnerUpdatedFrom', { version: report.lastUpdatedFrom })
+      : t('settings.runnerUpdated');
+    return [updated, fmtTime(report.lastUpdatedAt, resolved)].join(t('settings.runnerLineSeparator'));
   })();
   // The Update card's Update Now… (interrupting the turns in flight) replaces About's Update Runner Now,
   // which only asks for an earlier check, on a runner that takes it.
@@ -1070,8 +1075,8 @@ export function MachineSettingsPage() {
           </SettingsCard>
         ) : (
           <SettingsCard>
-            {workspaces.map((workspace) => {
-              const running = sessionCounts.find((count) => count.workspaceId === workspace.id)?.running ?? 0;
+            {listedWorkspaces.map((workspace) => {
+              const running = runningIn(workspace.id);
               return (
                 <Link
                   key={workspace.id}
@@ -1118,38 +1123,35 @@ export function MachineSettingsPage() {
               </span>
             }
           />
-          <SettingsRow anchor="hostname" title={t('settings.runnerAboutHostname')} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={t('settings.runnerAboutVersion')}
+            description={lastUpdate ?? undefined}
             control={
               <span className="machine-about-value">
                 {managedBuild ?? (isManaged && !isReleaseVersion(version) ? '—' : (version ?? '—'))}
-                {versionNote && <small className={versionNote.warn ? 'warn' : undefined}>{versionNote.text}</small>}
+                {versionNote && <small className={versionNote.warn ? 'warn' : versionNote.next ? 'next' : undefined}>{versionNote.text}</small>}
               </span>
             }
           />
-          {lastUpdate && (
-            <SettingsRow title={t('settings.runnerAboutLastUpdate')} control={<span className="machine-about-value">{lastUpdate}</span>} />
-          )}
-          <SettingsRow title={t('settings.runnerAboutRunsAs')} control={<span className="machine-about-value">{runsAs}</span>} />
+          <SettingsRow
+            title={t('settings.runnerAboutRunsAs')}
+            description={runner.runsAsRoot ? t('settings.runnerRootNoBypassHere') : undefined}
+            control={<span className="machine-about-value">{runsAs}</span>}
+          />
           <SettingsRow
             title={t('settings.runnerAboutReposFolder')}
-            control={<span className="machine-about-value">{runner.reposRoot || '—'}</span>}
-          />
-          <SettingsRow
-            title={t('settings.runnerAboutLastCheckIn')}
             control={
-              <span className="machine-about-value">{runner.lastHeartbeatAt ? ago(runner.lastHeartbeatAt, nowMs, t) : '—'}</span>
+              <span className="machine-about-value">
+                {runner.reposRoot ? <code className="machine-workdir">{tildePath(runner.reposRoot)}</code> : '—'}
+              </span>
             }
           />
+          <SettingsRow anchor="hostname" title={t('settings.runnerAboutHostname')} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={t('settings.runnerAboutRegistered')}
             control={<span className="machine-about-value">{fmtDate(runner.enrolledAt, resolved)}</span>}
           />
         </SettingsCard>
-        {/* Root costs one permission mode: claude refuses Bypass under root. Said here because the
-            picker only ever drops it without a word. */}
-        {runner.runsAsRoot && <div className="rd-hint">{t('settings.runnerRootNoBypass')}</div>}
       </SettingsSection>
 
       {!isManaged && (

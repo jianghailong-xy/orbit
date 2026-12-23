@@ -2473,7 +2473,10 @@ export interface MessageParams {
   "settings.runnerRunsAsRoot": undefined;
   "settings.runnerRunsAsRegularUser": undefined;
   "settings.runnerRootNoBypass": undefined;
+  "settings.runnerRootNoBypassHere": undefined;
   "settings.runnerUpdatedFromTo": { from: string; to: string };
+  "settings.runnerUpdatedFrom": { version: string };
+  "settings.runnerUpdated": undefined;
   "settings.runnerRotateToken": undefined;
   "settings.runnerRotateTokenFooter": undefined;
   "settings.runnerRemove": undefined;

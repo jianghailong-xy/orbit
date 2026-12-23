@@ -2038,7 +2038,10 @@ extension OrbitL10n {
         public static let runnerRunsAsRoot = "settings.runnerRunsAsRoot"
         public static let runnerRunsAsRegularUser = "settings.runnerRunsAsRegularUser"
         public static let runnerRootNoBypass = "settings.runnerRootNoBypass"
+        public static let runnerRootNoBypassHere = "settings.runnerRootNoBypassHere"
         public static let runnerUpdatedFromTo = "settings.runnerUpdatedFromTo"
+        public static let runnerUpdatedFrom = "settings.runnerUpdatedFrom"
+        public static let runnerUpdated = "settings.runnerUpdated"
         public static let runnerRotateToken = "settings.runnerRotateToken"
         public static let runnerRotateTokenFooter = "settings.runnerRotateTokenFooter"
         public static let runnerRemove = "settings.runnerRemove"
@@ -2289,7 +2292,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2285)
+        var m = [String: [Node]](minimumCapacity: 2288)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4414,7 +4417,10 @@ extension OrbitL10n {
         m["settings.runnerRunsAsRoot"] = [.text("root")]
         m["settings.runnerRunsAsRegularUser"] = [.text("regular user")]
         m["settings.runnerRootNoBypass"] = [.text("Runs as root, so sessions here can’t use Bypass permissions.")]
+        m["settings.runnerRootNoBypassHere"] = [.text("Sessions here can’t use Bypass permissions.")]
         m["settings.runnerUpdatedFromTo"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["settings.runnerUpdatedFrom"] = [.text("Updated from "), .arg("version")]
+        m["settings.runnerUpdated"] = [.text("Updated")]
         m["settings.runnerRotateToken"] = [.text("Rotate Token…")]
         m["settings.runnerRotateTokenFooter"] = [.text("Replaces this runner’s credential. It stays offline until the new token is in its ~/.orbit/config.json and it restarts.")]
         m["settings.runnerRemove"] = [.text("Remove Runner")]
@@ -4474,12 +4480,12 @@ extension OrbitL10n {
         m["settings.attentionNoCliSignedInDetail"] = [.text("Nothing can run on this machine until one is. "), .arg("cli"), .text(" is installed here.")]
         m["settings.attentionNoCliSignedInDetailMany"] = [.text("Nothing can run on this machine until one is. "), .arg("clis"), .text(" are installed here.")]
         m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" signed out")]
-        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" is signed out")]
-        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions fail until you sign in again.")]
-        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions fail until you sign in again.")]
     }
 
     private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
+        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" is signed out")]
+        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions fail until you sign in again.")]
+        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions fail until you sign in again.")]
         m["settings.runnerRepair"] = [.text("Repair")]
         m["settings.runnerGitMerge"] = [.text("a merge")]
         m["settings.runnerGitRebase"] = [.text("a rebase")]
@@ -4577,12 +4583,12 @@ extension OrbitL10n {
         m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" postponed until "), .arg("until")]
         m["settings.runnerUpdateLater"] = [.text("Later")]
         m["settings.runnerUpdateChange"] = [.text("Change")]
-        m["settings.runnerUpdateLaterHour"] = [.text("Postpone 1 hour")]
-        m["settings.runnerUpdateLaterTonight"] = [.text("Postpone until tonight")]
-        m["settings.runnerUpdateLaterTomorrow"] = [.text("Postpone until tomorrow")]
     }
 
     private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
+        m["settings.runnerUpdateLaterHour"] = [.text("Postpone 1 hour")]
+        m["settings.runnerUpdateLaterTonight"] = [.text("Postpone until tonight")]
+        m["settings.runnerUpdateLaterTomorrow"] = [.text("Postpone until tomorrow")]
         m["settings.runnerUpdateLaterUntil"] = [.text("until "), .arg("clock")]
         m["settings.runnerUpdatePostponedToast"] = [.text("Update postponed until "), .arg("clock"), .text(" — the runner takes work again.")]
         m["settings.runnerUpdatePostponeFailed"] = [.text("Couldn’t postpone the update")]
@@ -4671,7 +4677,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2285)
+        var m = [String: [Node]](minimumCapacity: 2288)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -6796,7 +6802,10 @@ extension OrbitL10n {
         m["settings.runnerRunsAsRoot"] = [.text("root")]
         m["settings.runnerRunsAsRegularUser"] = [.text("普通用户")]
         m["settings.runnerRootNoBypass"] = [.text("以 root 身份运行，因此此处的会话无法使用绕过权限模式。")]
+        m["settings.runnerRootNoBypassHere"] = [.text("此处的会话无法使用绕过权限模式。")]
         m["settings.runnerUpdatedFromTo"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["settings.runnerUpdatedFrom"] = [.text("已从 "), .arg("version"), .text(" 更新")]
+        m["settings.runnerUpdated"] = [.text("已更新")]
         m["settings.runnerRotateToken"] = [.text("轮换令牌…")]
         m["settings.runnerRotateTokenFooter"] = [.text("替换此运行器的凭据。在将新令牌写入其 ~/.orbit/config.json 并重启前，它将保持离线。")]
         m["settings.runnerRemove"] = [.text("移除运行器")]
@@ -6856,12 +6865,12 @@ extension OrbitL10n {
         m["settings.attentionNoCliSignedInDetail"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("cli"), .text("。")]
         m["settings.attentionNoCliSignedInDetailMany"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("clis"), .text("。")]
         m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" 未登录")]
-        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" 已退出登录")]
-        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
-        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
     }
 
     private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
+        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" 已退出登录")]
+        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
+        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
         m["settings.runnerRepair"] = [.text("修复")]
         m["settings.runnerGitMerge"] = [.text("合并操作")]
         m["settings.runnerGitRebase"] = [.text("变基操作")]
@@ -6959,12 +6968,12 @@ extension OrbitL10n {
         m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" 已推迟至 "), .arg("until")]
         m["settings.runnerUpdateLater"] = [.text("稍后")]
         m["settings.runnerUpdateChange"] = [.text("更改")]
-        m["settings.runnerUpdateLaterHour"] = [.text("推迟 1 小时")]
-        m["settings.runnerUpdateLaterTonight"] = [.text("推迟至今晚")]
-        m["settings.runnerUpdateLaterTomorrow"] = [.text("推迟至明天")]
     }
 
     private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
+        m["settings.runnerUpdateLaterHour"] = [.text("推迟 1 小时")]
+        m["settings.runnerUpdateLaterTonight"] = [.text("推迟至今晚")]
+        m["settings.runnerUpdateLaterTomorrow"] = [.text("推迟至明天")]
         m["settings.runnerUpdateLaterUntil"] = [.text("至 "), .arg("clock")]
         m["settings.runnerUpdatePostponedToast"] = [.text("更新已推迟至 "), .arg("clock"), .text(" — 运行器已恢复接收任务。")]
         m["settings.runnerUpdatePostponeFailed"] = [.text("无法推迟更新")]

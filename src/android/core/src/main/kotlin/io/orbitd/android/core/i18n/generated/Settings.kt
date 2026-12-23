@@ -2041,7 +2041,10 @@ object Settings {
     const val runnerRunsAsRoot = "settings.runnerRunsAsRoot"
     const val runnerRunsAsRegularUser = "settings.runnerRunsAsRegularUser"
     const val runnerRootNoBypass = "settings.runnerRootNoBypass"
+    const val runnerRootNoBypassHere = "settings.runnerRootNoBypassHere"
     const val runnerUpdatedFromTo = "settings.runnerUpdatedFromTo"
+    const val runnerUpdatedFrom = "settings.runnerUpdatedFrom"
+    const val runnerUpdated = "settings.runnerUpdated"
     const val runnerRotateToken = "settings.runnerRotateToken"
     const val runnerRotateTokenFooter = "settings.runnerRotateTokenFooter"
     const val runnerRemove = "settings.runnerRemove"
@@ -4389,7 +4392,10 @@ private fun putSettingsEn20(m: MutableMap<String, List<Node>>) {
     m["settings.runnerRunsAsRoot"] = listOf(Node.Text("root"))
     m["settings.runnerRunsAsRegularUser"] = listOf(Node.Text("regular user"))
     m["settings.runnerRootNoBypass"] = listOf(Node.Text("Runs as root, so sessions here can’t use Bypass permissions."))
+    m["settings.runnerRootNoBypassHere"] = listOf(Node.Text("Sessions here can’t use Bypass permissions."))
     m["settings.runnerUpdatedFromTo"] = listOf(Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["settings.runnerUpdatedFrom"] = listOf(Node.Text("Updated from "), Node.Arg("version"))
+    m["settings.runnerUpdated"] = listOf(Node.Text("Updated"))
     m["settings.runnerRotateToken"] = listOf(Node.Text("Rotate Token…"))
     m["settings.runnerRotateTokenFooter"] = listOf(Node.Text("Replaces this runner’s credential. It stays offline until the new token is in its ~/.orbit/config.json and it restarts."))
     m["settings.runnerRemove"] = listOf(Node.Text("Remove Runner"))
@@ -4449,12 +4455,12 @@ private fun putSettingsEn20(m: MutableMap<String, List<Node>>) {
     m["settings.attentionNoCliSignedInDetail"] = listOf(Node.Text("Nothing can run on this machine until one is. "), Node.Arg("cli"), Node.Text(" is installed here."))
     m["settings.attentionNoCliSignedInDetailMany"] = listOf(Node.Text("Nothing can run on this machine until one is. "), Node.Arg("clis"), Node.Text(" are installed here."))
     m["settings.attentionSignedOutShort"] = listOf(Node.Arg("engine"), Node.Text(" signed out"))
-    m["settings.attentionSignedOutTitle"] = listOf(Node.Arg("engine"), Node.Text(" is signed out"))
-    m["settings.attentionSignedOutDetail"] = listOf(Node.Arg("workspace"), Node.Text(" runs on this machine’s "), Node.Arg("engine"), Node.Text(" login — its sessions fail until you sign in again."))
-    m["settings.attentionSignedOutDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" run on this machine’s "), Node.Arg("engine"), Node.Text(" login — their sessions fail until you sign in again."))
 }
 
 private fun putSettingsEn21(m: MutableMap<String, List<Node>>) {
+    m["settings.attentionSignedOutTitle"] = listOf(Node.Arg("engine"), Node.Text(" is signed out"))
+    m["settings.attentionSignedOutDetail"] = listOf(Node.Arg("workspace"), Node.Text(" runs on this machine’s "), Node.Arg("engine"), Node.Text(" login — its sessions fail until you sign in again."))
+    m["settings.attentionSignedOutDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" run on this machine’s "), Node.Arg("engine"), Node.Text(" login — their sessions fail until you sign in again."))
     m["settings.runnerRepair"] = listOf(Node.Text("Repair"))
     m["settings.runnerGitMerge"] = listOf(Node.Text("a merge"))
     m["settings.runnerGitRebase"] = listOf(Node.Text("a rebase"))
@@ -4552,12 +4558,12 @@ private fun putSettingsEn21(m: MutableMap<String, List<Node>>) {
     m["settings.runnerUpdatePostponedTitle"] = listOf(Node.Arg("version"), Node.Text(" postponed until "), Node.Arg("until"))
     m["settings.runnerUpdateLater"] = listOf(Node.Text("Later"))
     m["settings.runnerUpdateChange"] = listOf(Node.Text("Change"))
-    m["settings.runnerUpdateLaterHour"] = listOf(Node.Text("Postpone 1 hour"))
-    m["settings.runnerUpdateLaterTonight"] = listOf(Node.Text("Postpone until tonight"))
-    m["settings.runnerUpdateLaterTomorrow"] = listOf(Node.Text("Postpone until tomorrow"))
 }
 
 private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerUpdateLaterHour"] = listOf(Node.Text("Postpone 1 hour"))
+    m["settings.runnerUpdateLaterTonight"] = listOf(Node.Text("Postpone until tonight"))
+    m["settings.runnerUpdateLaterTomorrow"] = listOf(Node.Text("Postpone until tomorrow"))
     m["settings.runnerUpdateLaterUntil"] = listOf(Node.Text("until "), Node.Arg("clock"))
     m["settings.runnerUpdatePostponedToast"] = listOf(Node.Text("Update postponed until "), Node.Arg("clock"), Node.Text(" — the runner takes work again."))
     m["settings.runnerUpdatePostponeFailed"] = listOf(Node.Text("Couldn’t postpone the update"))
@@ -4645,7 +4651,7 @@ private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
     m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text(". Approvals and the agent’s questions still come only to you."))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2285) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2288) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -6769,7 +6775,10 @@ private fun putSettingsZhHans20(m: MutableMap<String, List<Node>>) {
     m["settings.runnerRunsAsRoot"] = listOf(Node.Text("root"))
     m["settings.runnerRunsAsRegularUser"] = listOf(Node.Text("普通用户"))
     m["settings.runnerRootNoBypass"] = listOf(Node.Text("以 root 身份运行，因此此处的会话无法使用绕过权限模式。"))
+    m["settings.runnerRootNoBypassHere"] = listOf(Node.Text("此处的会话无法使用绕过权限模式。"))
     m["settings.runnerUpdatedFromTo"] = listOf(Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["settings.runnerUpdatedFrom"] = listOf(Node.Text("已从 "), Node.Arg("version"), Node.Text(" 更新"))
+    m["settings.runnerUpdated"] = listOf(Node.Text("已更新"))
     m["settings.runnerRotateToken"] = listOf(Node.Text("轮换令牌…"))
     m["settings.runnerRotateTokenFooter"] = listOf(Node.Text("替换此运行器的凭据。在将新令牌写入其 ~/.orbit/config.json 并重启前，它将保持离线。"))
     m["settings.runnerRemove"] = listOf(Node.Text("移除运行器"))
@@ -6829,12 +6838,12 @@ private fun putSettingsZhHans20(m: MutableMap<String, List<Node>>) {
     m["settings.attentionNoCliSignedInDetail"] = listOf(Node.Text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), Node.Arg("cli"), Node.Text("。"))
     m["settings.attentionNoCliSignedInDetailMany"] = listOf(Node.Text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), Node.Arg("clis"), Node.Text("。"))
     m["settings.attentionSignedOutShort"] = listOf(Node.Arg("engine"), Node.Text(" 未登录"))
-    m["settings.attentionSignedOutTitle"] = listOf(Node.Arg("engine"), Node.Text(" 已退出登录"))
-    m["settings.attentionSignedOutDetail"] = listOf(Node.Arg("workspace"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 重新登录前其会话将会失败。"))
-    m["settings.attentionSignedOutDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 重新登录前其会话将会失败。"))
 }
 
 private fun putSettingsZhHans21(m: MutableMap<String, List<Node>>) {
+    m["settings.attentionSignedOutTitle"] = listOf(Node.Arg("engine"), Node.Text(" 已退出登录"))
+    m["settings.attentionSignedOutDetail"] = listOf(Node.Arg("workspace"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 重新登录前其会话将会失败。"))
+    m["settings.attentionSignedOutDetailMany"] = listOf(Node.Arg("workspaces"), Node.Text(" 使用此机器的 "), Node.Arg("engine"), Node.Text(" 登录 — 重新登录前其会话将会失败。"))
     m["settings.runnerRepair"] = listOf(Node.Text("修复"))
     m["settings.runnerGitMerge"] = listOf(Node.Text("合并操作"))
     m["settings.runnerGitRebase"] = listOf(Node.Text("变基操作"))
@@ -6932,12 +6941,12 @@ private fun putSettingsZhHans21(m: MutableMap<String, List<Node>>) {
     m["settings.runnerUpdatePostponedTitle"] = listOf(Node.Arg("version"), Node.Text(" 已推迟至 "), Node.Arg("until"))
     m["settings.runnerUpdateLater"] = listOf(Node.Text("稍后"))
     m["settings.runnerUpdateChange"] = listOf(Node.Text("更改"))
-    m["settings.runnerUpdateLaterHour"] = listOf(Node.Text("推迟 1 小时"))
-    m["settings.runnerUpdateLaterTonight"] = listOf(Node.Text("推迟至今晚"))
-    m["settings.runnerUpdateLaterTomorrow"] = listOf(Node.Text("推迟至明天"))
 }
 
 private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
+    m["settings.runnerUpdateLaterHour"] = listOf(Node.Text("推迟 1 小时"))
+    m["settings.runnerUpdateLaterTonight"] = listOf(Node.Text("推迟至今晚"))
+    m["settings.runnerUpdateLaterTomorrow"] = listOf(Node.Text("推迟至明天"))
     m["settings.runnerUpdateLaterUntil"] = listOf(Node.Text("至 "), Node.Arg("clock"))
     m["settings.runnerUpdatePostponedToast"] = listOf(Node.Text("更新已推迟至 "), Node.Arg("clock"), Node.Text(" — 运行器已恢复接收任务。"))
     m["settings.runnerUpdatePostponeFailed"] = listOf(Node.Text("无法推迟更新"))
@@ -7025,7 +7034,7 @@ private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
     m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text("。审批和代理的提问仍只会发送给你。"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2285) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2288) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
