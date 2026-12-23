@@ -1,0 +1,423 @@
+/**
+ * Sandbox preview routes against a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty
+ * (sandbox-preview.ts; docs/cloud-services-design.md §2.3, §2.4, §3.3, §4.1):
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-preview.pg.spec.ts
+ *
+ * The sandbox world's lifecycle and sweep over the fake sandbox namespace, whose NetworkPolicy webhook is the real
+ * review reading this database, with the deployment's real `sandbox-egress` installed in it. The run Pod's `ctl expose`,
+ * `ctl unexpose` and `ctl status` are played (sandbox-world.ts); the forwarder itself is Go's (src/sandbox-init).
+ *
+ *   1. Expose on a running sandbox: the port let through the supervisor, the policy exactly the builder's, the run's
+ *      key on the row. Asked again it is the same route.
+ *   2. Refusals, none of which writes a route or a policy: another account 404 for expose and unexpose, a port out of
+ *      bounds, an Android device, public access while it is off, either switch off, a base image without `ctl expose`.
+ *   3. Public access is only ever asked for: no call writes PUBLIC.
+ *   4. The webhook, as the manager's identity: a forged or an unbacked expose policy, an update, and any touch of
+ *      `sandbox-egress` are refused.
+ *   5. A stop and a wake: the same URL, the new run's key, the policy written for the new run Pod; one the supervisor
+ *      refused at the wake is opened by the next sweep; after a seed, as after a start.
+ *   6. The settle pass: a policy no live route backs goes, a missing one comes back, a port no route names is closed.
+ *      The account's switch turned off closes everything.
+ *   7. Unexpose: the port and its route go, the policy with the last one; a revoked route stays revoked.
+ *   8. A delete, an expiry and a recycle take the routes with the sandbox.
+ *   9. Idle (S12): the owner's visit holds the sandbox, up to its TTL; a public visitor's does not.
+ *  10. Isolation: through all of that `sandbox-egress` is as it was, no policy but `expose-<id>` was written, and the
+ *      run Pod is the same Pod it is without a preview.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import type { PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
+
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import type { NetworkPolicy } from './kube-client';
+import { reviewPolicyAdmission } from './managed-runner-admission.controller';
+import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
+import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { buildExposePolicy, previewHost } from './sandbox-preview';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+const EGRESS = JSON.parse(readFileSync(path.resolve(__dirname, '../../../..', 'deploy/managed-runner/sandbox/network-policy.template.json'), 'utf8')) as NetworkPolicy;
+
+async function refused(work: Promise<unknown>, status: number, code: string | null, says?: RegExp): Promise<void> {
+  await assert.rejects(work, (error: { getStatus?: () => number; getResponse?: () => unknown }) => {
+    const body = error.getResponse?.() as { code?: string; message?: string };
+    assert.deepEqual([error.getStatus?.(), body?.code ?? null], [status, code], String(error));
+    if (says) assert.match(body.message ?? '', says);
+    return true;
+  });
+}
+
+test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  const db: PrismaClient = prismaClientFor(url);
+  t.after(async () => {
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  await verifyCoordinatorPgIdentity(sql);
+
+  const world = async (options: Parameters<typeof sandboxWorld>[1] = {}) => {
+    const w = await sandboxWorld(db, { previews: true, ...options });
+    // The operator's, not the manager's: the webhook is sent only the manager's requests.
+    await w.cluster.sandboxClient({ username: 'kubernetes-admin' }).networkPolicies.create(structuredClone(EGRESS));
+    await w.sweepNow();
+    assert.equal(await w.readiness?.refusal(), null, 'ready');
+    return w;
+  };
+  const expose = (w: SandboxWorld, accountId: string, sandboxId: string, port: number, visibility?: 'owner' | 'public') =>
+    w.lifecycle.previews.expose({ accountId, sandboxId, sessionId: null, port, visibility });
+  const unexpose = (w: SandboxWorld, accountId: string, sandboxId: string, port: number) => w.lifecycle.previews.unexpose({ accountId, sandboxId, port });
+  const routes = (sandboxId: string) => db.managedSandboxRoute.findMany({ where: { sandboxId }, orderBy: { port: 'asc' } });
+  const policy = (w: SandboxWorld, id: string) => w.cluster.object<NetworkPolicy>('networkpolicies', `expose-${id}`);
+  const openPorts = (w: SandboxWorld, id: string) => [...w.forwarderOf(sandboxRunPodName(id)).ports].sort((a, b) => a - b);
+  /** The path is open for exactly `ports`: at the supervisor, and in one policy, exactly the builder's for this run Pod. */
+  const openFor = async (w: SandboxWorld, id: string, ports: number[]) => {
+    assert.deepEqual(openPorts(w, id), ports, 'the supervisor lets through');
+    const found = policy(w, id);
+    if (ports.length === 0) return assert.equal(found, undefined, 'no policy');
+    const expected = buildExposePolicy({ namespace: w.kube.namespace, deploymentId: w.lifecycle.deploymentId, sandboxId: id, runPodUid: w.runPodOf(id)!.metadata.uid!, edgeNamespace: w.sandbox.preview!.edgeNamespace });
+    assert.ok(found, 'its policy');
+    const { name, namespace, labels, ownerReferences } = found.metadata;
+    assert.deepEqual({ apiVersion: found.apiVersion, kind: found.kind, metadata: { name, namespace, labels, ownerReferences }, spec: found.spec }, expected);
+    const row = await w.row(id);
+    for (const route of (await routes(id)).filter((r) => ports.includes(r.port))) {
+      assert.equal(route.peerPublicKey, w.forwarderOf(sandboxRunPodName(id)).pubKey, "this run's key");
+      assert.equal(route.peerRunStartedAt?.getTime(), row.runStartedAt!.getTime());
+    }
+  };
+  const viewOf = async (w: SandboxWorld, id: string) => (await w.lifecycle.previews.viewsOf([await w.row(id)])).get(id) ?? [];
+  const stop = async (w: SandboxWorld, accountId: string, id: string) => {
+    await w.lifecycle.stop(accountId, id, 'OWNER');
+    return w.drive(id, 'STOPPED');
+  };
+  const wake = async (w: SandboxWorld, accountId: string, id: string) => {
+    await w.lifecycle.wake({ accountId, sandboxId: id, runsForSessionId: null });
+    return w.drive(id, 'RUNNING');
+  };
+
+  await t.test("(1) expose on a running sandbox: the port, the builder's policy and the run's key", async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const first = await expose(w, accountId, id, 5173);
+    assert.deepEqual(first, {
+      id: (await routes(id))[0].id, sandboxId: id, url: `https://${previewHost(id, 5173, 'preview.invalid')}`, port: 5173,
+      visibility: 'owner', state: 'LIVE', publicUntil: null, pendingPublicApproval: false,
+    });
+    await openFor(w, id, [5173]);
+    const uid = policy(w, id)!.metadata.uid;
+    assert.deepEqual(await expose(w, accountId, id, 5173), first, 'the same route');
+    await expose(w, accountId, id, 8080);
+    await openFor(w, id, [5173, 8080]);
+    assert.equal(policy(w, id)!.metadata.uid, uid, 'one policy a sandbox, kept as it is');
+    assert.deepEqual((await viewOf(w, id)).map((p) => [p.port, p.state]), [[5173, 'LIVE'], [8080, 'LIVE']]);
+  });
+
+  await t.test('(2) refusals write no route and no policy', async () => {
+    const w = await world({ kvm: true });
+    const accountId = await w.account();
+    const stranger = await w.account();
+    const { id } = await w.running(accountId, null);
+    const clean = async (what: string) => {
+      assert.deepEqual(await routes(id), [], what);
+      await openFor(w, id, []);
+    };
+    await refused(expose(w, stranger, id, 3000), 404, null, /sandbox not found/);
+    await refused(expose(w, accountId, '0196a3c4-1b2d-7e3f-8a4b-000000000000', 3000), 404, null, /sandbox not found/);
+    for (const port of [0, 80, 1023, 65_536, 3000.5, Number.NaN, 7420, 7421]) await refused(expose(w, accountId, id, port), 400, 'PREVIEW_PORT_INVALID');
+    await refused(expose(w, accountId, id, 3000, 'public'), 403, 'PREVIEW_PUBLIC_OFF');
+    await clean('refused before anything');
+
+    const device = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, kind: 'ANDROID' });
+    await refused(expose(w, accountId, device.id, 3000), 400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED');
+    assert.deepEqual(await routes(device.id), []);
+
+    await db.user.update({ where: { id: accountId }, data: { preferences: { previewsEnabled: false } } });
+    await refused(expose(w, accountId, id, 3000), 403, 'SANDBOX_PREVIEWS_OFF', /turned off for this account in Settings/);
+    await db.user.update({ where: { id: accountId }, data: { preferences: {} } });
+    const off = await sandboxWorld(db, { sameDeploymentAs: w });
+    await refused(expose(off, accountId, id, 3000), 404, 'SANDBOX_PREVIEWS_OFF');
+    await clean('a switch off');
+
+    const pod = sandboxRunPodName(id);
+    w.supervisors.set(pod, { exposeRefusal: { exitCode: 2, stderr: 'usage: orbit-sandbox-init ctl status|...' } });
+    await refused(expose(w, accountId, id, 3000), 409, 'PREVIEW_BASE_IMAGE_TOO_OLD', /Stop and wake it/);
+    await clean('an older base image');
+    w.supervisors.set(pod, { exposeRefusal: { exitCode: 125, stderr: 'orbit-sandbox-init: too many ports are exposed' } });
+    await refused(expose(w, accountId, id, 3000), 409, 'PREVIEW_EXPOSE_FAILED', /did not expose port 3000: too many ports are exposed\./);
+    w.supervisors.delete(pod);
+    // The cluster refuses the policy: the port the supervisor had opened is closed again.
+    const admission = w.cluster.policyAdmission;
+    w.cluster.policyAdmission = async () => ({ allowed: false, message: 'refused in this spec' });
+    await refused(expose(w, accountId, id, 3000), 503, 'PREVIEW_EXPOSE_FAILED');
+    w.cluster.policyAdmission = admission;
+    await clean('a policy the cluster refused');
+
+    await expose(w, accountId, id, 3000);
+    await refused(unexpose(w, stranger, id, 3000), 404, null, /sandbox not found/);
+    await openFor(w, id, [3000]);
+  });
+
+  await t.test('(3) public access is asked for, never written', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    w.lifecycle.previews.publicPreviews = async () => true;
+    const row = async () => (await routes(id)).map((r) => [r.visibility, r.pendingPublicApproval, r.publicUntil]);
+    const asked = await expose(w, accountId, id, 3000, 'public');
+    assert.deepEqual([asked.visibility, asked.pendingPublicApproval, asked.state], ['owner', true, 'LIVE']);
+    assert.deepEqual(await row(), [['OWNER', true, null]], 'a new route');
+    await expose(w, accountId, id, 3000);
+    assert.deepEqual(await row(), [['OWNER', true, null]], 'the question stays');
+    await expose(w, accountId, id, 3000, 'owner');
+    assert.deepEqual(await row(), [['OWNER', false, null]], 'taken back');
+    await expose(w, accountId, id, 3000, 'public');
+    assert.deepEqual(await row(), [['OWNER', true, null]], 'a route that was there');
+  });
+
+  await t.test('(4) the webhook refuses a forged or unbacked expose policy, an update, and any touch of sandbox-egress', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const manager = w.kube.networkPolicies;
+    const build = (over: object = {}) => buildExposePolicy({ namespace: w.kube.namespace, deploymentId: w.lifecycle.deploymentId, sandboxId: id, runPodUid: w.runPodOf(id)!.metadata.uid!, edgeNamespace: w.sandbox.preview!.edgeNamespace, ...over });
+    await assert.rejects(manager.create(build()), /NO_LIVE_PREVIEW/, 'no route backs it');
+    await expose(w, accountId, id, 3000);
+    await manager.delete(`expose-${id}`);
+    const wide = build();
+    wide.spec.ingress = [{}];
+    await assert.rejects(manager.create(wide), /NOT_THE_EXPOSE_POLICY/, 'open to anyone');
+    const egress = build();
+    egress.spec.policyTypes = ['Ingress', 'Egress'];
+    egress.spec.egress = [{}];
+    await assert.rejects(manager.create(egress), /NOT_THE_EXPOSE_POLICY/, 'an egress rule');
+    await assert.rejects(manager.create(build({ edgeNamespace: 'orbit-cloud' })), /NOT_THE_EXPOSE_POLICY/, 'another peer');
+    await assert.rejects(manager.create(build({ sandboxId: accountId })), /NO_RUNNING_SANDBOX/, 'no such sandbox');
+    await assert.rejects(manager.delete('sandbox-egress'), /NOT_A_MOUNT_PEER_POLICY/, 'its delete');
+    await assert.rejects(manager.create(structuredClone(EGRESS)), /NOT_A_MOUNT_PEER_POLICY/, 'its create');
+    const review = (operation: string, object: NetworkPolicy) =>
+      reviewPolicyAdmission(db as unknown as PrismaService, w.profile, { enabled: true }, {
+        uid: 'u', operation, namespace: w.kube.namespace, name: object.metadata.name, userInfo: { username: w.sandbox.context.username }, object, oldObject: object,
+        resource: { group: 'networking.k8s.io', version: 'v1', resource: 'networkpolicies' },
+      } as PolicyAdmissionRequest);
+    for (const object of [build(), EGRESS]) assert.equal((await review('UPDATE', object)).allowed, false, `an update of ${object.metadata.name}`);
+    assert.deepEqual(w.cluster.object<NetworkPolicy>('networkpolicies', 'sandbox-egress')!.spec, EGRESS.spec);
+    await manager.create(build());
+
+    await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: new Date() } });
+    await manager.delete(`expose-${id}`);
+    await assert.rejects(manager.create(build()), /NO_LIVE_PREVIEW/, 'a revoked route backs nothing');
+  });
+
+  await t.test("(5) a wake opens the routes again, with the new run's key and a policy for the new run Pod", async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const { url: before } = await expose(w, accountId, id, 5173);
+    const [{ peerPublicKey: firstKey }] = await routes(id);
+    const firstPod = w.runPodOf(id)!.metadata.uid;
+
+    await stop(w, accountId, id);
+    assert.deepEqual((await viewOf(w, id)).map((p) => [p.url, p.state]), [[before, 'STOPPED']], 'the route is kept, and closed');
+    // Asked for while it is stopped: kept, and opened with the others on the wake.
+    assert.equal((await expose(w, accountId, id, 8080)).state, 'STOPPED');
+    // The fake cluster collects no garbage, so the first run's policy is still there: the wake replaces it.
+    assert.equal(policy(w, id)!.metadata.ownerReferences![0].uid, firstPod);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.notEqual(w.runPodOf(id)!.metadata.uid, firstPod);
+    await openFor(w, id, [5173, 8080]);
+    assert.notEqual((await routes(id))[0].peerPublicKey, firstKey);
+    assert.deepEqual((await viewOf(w, id)).map((p) => [p.port, p.state]), [[5173, 'LIVE'], [8080, 'LIVE']]);
+    assert.equal((await viewOf(w, id))[0].url, before, 'the same URL');
+
+    // The supervisor refuses at the wake: the sandbox runs all the same, the route is not called open, and a sweep opens it.
+    await stop(w, accountId, id);
+    await w.sweepNow();
+    assert.equal(policy(w, id), undefined, 'the settle pass took the stopped sandbox\'s policy');
+    w.supervisors.set(sandboxRunPodName(id), { exposeRefusal: { exitCode: 125, stderr: 'orbit-sandbox-init: not yet' } });
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.deepEqual((await viewOf(w, id)).map((p) => p.state), ['STARTING', 'STARTING']);
+    w.supervisors.delete(sandboxRunPodName(id));
+    await w.sweepNow();
+    await openFor(w, id, [5173, 8080]);
+
+    // A sandbox that seeds is RUNNING when its seed ends: a port asked for before that opens then.
+    const sessionId = await w.session(accountId);
+    const seeded = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', seed: true });
+    assert.equal((await expose(w, accountId, seeded.id, 3000)).state, 'STARTING');
+    await w.drive(seeded.id, 'UNPACKING');
+    await w.lifecycle.advance(seeded.id);
+    w.cluster.stopPod(sandboxUnpackPodName(seeded.id), 0);
+    await w.drive(seeded.id, 'SEEDING');
+    await openFor(w, seeded.id, []);
+    await w.lifecycle.seedEnded(accountId, seeded.id, null);
+    await openFor(w, seeded.id, [3000]);
+  });
+
+  await t.test('(6) the settle pass brings ports and policies to what the live routes say', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const { id: gone } = await w.running(accountId, null);
+    await expose(w, accountId, id, 3000);
+    await expose(w, accountId, gone, 3000);
+    await stop(w, accountId, gone);
+    assert.ok(policy(w, gone), 'left behind');
+    // A policy someone deleted, a port no route names, and a route the supervisor forgot.
+    await w.kube.networkPolicies.delete(`expose-${id}`);
+    const { ports } = w.forwarderOf(sandboxRunPodName(id));
+    ports.delete(3000);
+    ports.add(9999);
+    await w.sweepNow();
+    await openFor(w, id, [3000]);
+    assert.equal(policy(w, gone), undefined, 'no RUNNING sandbox backs it');
+    assert.equal((await routes(gone)).length, 1, 'its route is kept');
+
+    await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: w.clock.now } });
+    await w.sweepNow();
+    await openFor(w, id, []);
+    await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: null } });
+    await w.sweepNow();
+    await openFor(w, id, [3000]);
+
+    await db.user.update({ where: { id: accountId }, data: { preferences: { previewsEnabled: false } } });
+    await w.sweepNow();
+    await openFor(w, id, []);
+    await db.user.update({ where: { id: accountId }, data: { preferences: {} } });
+    await w.sweepNow();
+    await openFor(w, id, [3000]);
+    // The deployment's switch, turned off with a restart: the next process's sweep closes everything too.
+    const off = await sandboxWorld(db, { sameDeploymentAs: w });
+    await off.lifecycle.previews.reconcile(id, openPorts(w, id));
+    await off.lifecycle.previews.settle();
+    await openFor(w, id, []);
+    assert.equal(w.logs.filter((l) => l.level === 'error').length, 0);
+  });
+
+  await t.test('(7) unexpose closes the port and its route, and the policy with the last one', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    await expose(w, accountId, id, 3000);
+    await expose(w, accountId, id, 8080);
+    assert.deepEqual(await unexpose(w, accountId, id, 3000), { sandboxId: id, port: 3000, unexposed: true });
+    await openFor(w, id, [8080]);
+    assert.deepEqual((await routes(id)).map((r) => r.port), [8080]);
+    await refused(unexpose(w, accountId, id, 3000), 404, 'PREVIEW_NOT_FOUND');
+    // Closing is not refused by a switch that is off.
+    await db.user.update({ where: { id: accountId }, data: { preferences: { previewsEnabled: false } } });
+    await unexpose(w, accountId, id, 8080);
+    await openFor(w, id, []);
+    await db.user.update({ where: { id: accountId }, data: { preferences: {} } });
+
+    await expose(w, accountId, id, 8080);
+    await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: w.clock.now } });
+    await refused(expose(w, accountId, id, 8080), 403, 'PREVIEW_REVOKED');
+    await unexpose(w, accountId, id, 8080);
+    await openFor(w, id, []);
+    assert.equal((await viewOf(w, id))[0].state, 'REVOKED', 'the revoke is not taken off by taking the route away');
+    await refused(expose(w, accountId, id, 8080), 403, 'PREVIEW_REVOKED');
+  });
+
+  await t.test('(8) a delete, an expiry and a recycle take the routes with the sandbox', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id: deleted } = await w.running(accountId, null);
+    await expose(w, accountId, deleted, 3000);
+    await w.lifecycle.delete(accountId, deleted, 'OWNER');
+    assert.equal((await w.row(deleted)).state, 'PURGED');
+    assert.deepEqual(await routes(deleted), []);
+    await refused(expose(w, accountId, deleted, 3000), 404, null);
+    await w.sweepNow();
+    assert.equal(policy(w, deleted), undefined);
+
+    const { id: recycled } = await w.running(accountId, null);
+    await expose(w, accountId, recycled, 3000);
+    await stop(w, accountId, recycled);
+    const { SandboxLifecycle } = await import('./sandbox-lifecycle.js');
+    const atLimit = new SandboxLifecycle(db, w.kube, w.profile, { resolve: async () => { throw new Error('unused'); } }, { now: () => w.clock.now, keptLimit: 1, log: { log() {}, warn() {}, error() {} } });
+    await atLimit.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
+    assert.deepEqual([(await w.row(recycled)).purgeReason, await routes(recycled)], ['RECYCLED', []]);
+
+    const other = await w.account();
+    const { id: expired } = await w.running(other, null);
+    await expose(w, other, expired, 3000);
+    await stop(w, other, expired);
+    assert.equal((await routes(expired)).length, 1, 'kept while the sandbox is');
+    w.later(31 * DAY);
+    await w.lifecycle.purgeExpired();
+    assert.deepEqual([(await w.row(expired)).purgeReason, await routes(expired)], ['EXPIRED', []]);
+  });
+
+  await t.test("(9) idle: the owner's visit holds the sandbox up to its TTL, a public visitor's does not", async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id: visited, stopsAt } = await w.running(accountId, null, { ttlMinutes: 60 });
+    const { id: publicOnly } = await w.running(accountId, null, { ttlMinutes: 60 });
+    const at = (ms: number) => new Date(w.clock.now.getTime() + ms).toISOString();
+    for (const id of [visited, publicOnly]) await expose(w, accountId, id, 3000);
+    w.later(14 * MINUTE);
+    w.supervisors.set(sandboxRunPodName(visited), { lastIngressAt: { owner: at(-MINUTE) } });
+    w.supervisors.set(sandboxRunPodName(publicOnly), { lastIngressAt: { public: at(0) } });
+    w.later(MINUTE);
+    // Both have run 15 minutes with no command: only the owner's visit counts.
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: publicOnly, reason: 'IDLE' }]);
+    assert.equal((await w.row(visited)).lastActiveAt?.toISOString(), at(-2 * MINUTE), "active at the owner's last byte, not now");
+    // From that byte 15 minutes on, and not a minute more.
+    w.later(12 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, []);
+    // A visit that goes on, and a supervisor's clock ahead of ours: active now, and never later than now.
+    w.supervisors.set(sandboxRunPodName(visited), { lastIngressAt: { owner: at(DAY) } });
+    await w.sweepNow();
+    assert.equal((await w.row(visited)).lastActiveAt?.toISOString(), w.clock.now.toISOString());
+    while (w.clock.now.getTime() + 5 * MINUTE < stopsAt!.getTime()) {
+      w.later(5 * MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, []);
+    }
+    assert.equal((await w.row(visited)).stopsAt?.getTime(), stopsAt!.getTime(), 'no visit moves its stop time');
+    w.later(5 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: visited, reason: 'TTL' }]);
+  });
+
+  await t.test('(10) isolation is unchanged: sandbox-egress, the run Pod, and every policy the manager wrote', async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const pod = structuredClone(w.runPodOf(id));
+    const egress = structuredClone(w.cluster.object<NetworkPolicy>('networkpolicies', 'sandbox-egress'));
+    const from = w.cluster.calls.length;
+    await expose(w, accountId, id, 3000);
+    assert.deepEqual(w.runPodOf(id), pod, 'the run Pod is not touched');
+    await w.sweepNow();
+    await stop(w, accountId, id);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    await openFor(w, id, [3000]);
+    // The Pod a wake makes with a preview is the Pod it makes without one, but for what the cluster says of each.
+    assert.deepEqual(w.runPodOf(id)!.spec, pod!.spec);
+    const { uid: _uid, resourceVersion: _version, creationTimestamp: _created, ...meta } = pod!.metadata as unknown as Record<string, unknown>;
+    const { uid: _uid2, resourceVersion: _version2, creationTimestamp: _created2, ...wokenMeta } = w.runPodOf(id)!.metadata as unknown as Record<string, unknown>;
+    assert.deepEqual(wokenMeta, meta);
+    await unexpose(w, accountId, id, 3000);
+    await openFor(w, id, []);
+    assert.deepEqual(w.cluster.object('networkpolicies', 'sandbox-egress'), egress, 'not written, not replaced');
+    const written = w.cluster.calls.slice(from).filter((call) => 'kind' in call && call.kind === 'networkpolicies' && (call.op === 'create' || call.op === 'delete' || call.op === 'patch'));
+    assert.ok(written.length > 0);
+    assert.deepEqual([...new Set(written.map((call) => call.name))], [`expose-${id}`]);
+  });
+});
