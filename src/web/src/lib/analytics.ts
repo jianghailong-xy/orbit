@@ -80,10 +80,10 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'a', 'access-tokens', 'account', 'activity', 'admin', 'agents', 'appearance', 'az', 'browse', 'browser', 'c',
   'change', 'cli-login', 'connect-group', 'd', 'delete-account', 'delete-data', 'documents', 'download', 'drive', 'e', 'email', 'enroll',
   'feishu', 'files', 'following', 'g', 'general', 'github', 'guide', 'help', 'help-feedback', 'infrastructure',
-  'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'model-tiers', 'new', 'notifications',
+  'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'members', 'model-tiers', 'new', 'notifications',
   'plan', 'pools', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
   'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
-  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'team', 'team-invite', 'tiers', 'trash', 'waiting',
+  'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'team', 'team-invite', 'tiers', 'trash', 'visibility', 'waiting',
   'whats-new', 'wiki', 'wikis', 'workspaces',
 ]);
 

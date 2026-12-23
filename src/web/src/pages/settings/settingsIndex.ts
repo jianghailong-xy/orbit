@@ -16,6 +16,13 @@ export const PERSONAL_PAGES = [
   { path: '/settings/secrets', label: 'Secrets' },
 ] as const;
 
+/** A team's own part of Settings (docs/mocks/team-accounts 4 ⑱ and 7 ㉕㉙), under its name. Not there in a personal account. */
+export const TEAM_PAGES = [
+  { path: '/settings/team/members', label: 'Members' },
+  { path: '/settings/team/visibility', label: 'Visibility' },
+  { path: '/settings/team/github', label: 'Pushing to GitHub' },
+] as const;
+
 /**
  * The Resources group of Settings: account-level storage and Orbit Cloud sandboxes. Each page is left out of the nav
  * while the server has that feature off, and the group hides when neither is available.

@@ -37,6 +37,7 @@ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
+import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
 import { StorageFilesPage } from './pages/drive/StorageFilesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
@@ -434,6 +435,11 @@ export function App() {
             <Route path="integrations/feishu" element={<FeishuIntegrationPage />} />
             {/* Connecting a Feishu group, opened from the bot's card with its one-time ticket (docs/feishu-bot-design.md §8.1). */}
             <Route path="integrations/feishu/connect-group" element={<FeishuConnectGroupPage />} />
+            {/* The team's own part: a personal account has none, and these lead to General there. */}
+            <Route path="team" element={<Navigate to="/settings/team/members" replace />} />
+            <Route path="team/members" element={<TeamMembersPage />} />
+            <Route path="team/visibility" element={<TeamVisibilityPage />} />
+            <Route path="team/github" element={<TeamPushPage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}

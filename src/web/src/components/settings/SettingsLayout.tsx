@@ -40,6 +40,8 @@ import {
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
+  EyeOutlined,
+  TeamOutlined,
   PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -85,12 +87,16 @@ import {
   PERSONAL_PAGES,
   PROFILE_PAGE,
   RESOURCE_PAGES,
+  TEAM_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 
+import { roleAtLeast, useTeam } from '../../lib/accounts';
+import { teamVars } from '../accounts/AccountMark';
+import { TeamAdminOnly } from '../accounts/TeamAdminOnly';
 import type { Runner } from '../TasksSidePanel';
 import { SettingChangedLine, SettingChangedLineSlot } from './SettingChangedLine';
 import { around, searchSettings, type SettingsHit, type SettingsHitGroup } from './settingsSearch';
@@ -117,6 +123,13 @@ const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode>
 const INTEGRATION_ICONS: Record<(typeof INTEGRATION_PAGES)[number]['path'], ReactNode> = {
   '/settings/integrations/feishu': <ApiOutlined />,
   '/settings/integrations/github': <GithubOutlined />,
+};
+
+/** The team's rows' icons. */
+const TEAM_ICONS: Record<(typeof TEAM_PAGES)[number]['path'], ReactNode> = {
+  '/settings/team/members': <TeamOutlined />,
+  '/settings/team/visibility': <EyeOutlined />,
+  '/settings/team/github': <GithubOutlined />,
 };
 
 /** Below this width (board-6) the nav is a page of its own at /settings, and each page opens full width. */
@@ -201,7 +214,7 @@ export function SettingsLayout() {
                 </button>
               )}
               <SettingChangedLineSlot.Provider value={SettingChangedLine}>
-                <Outlet />
+                <TeamAdminOnly><Outlet /></TeamAdminOnly>
               </SettingChangedLineSlot.Provider>
             </div>
           </main>
@@ -252,6 +265,9 @@ function useFoundRowFlash(): void {
 
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
   const navigate = useNavigate();
+  const team = useTeam();
+  // The team's machines, keys and workspaces are its owners' and admins' to change.
+  const manages = !team || roleAtLeast(team.role, 'ADMIN');
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
   // Null while the server has the wiki off for this account: then there is no Wikis group at all.
@@ -323,7 +339,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const addWorkspace = () => navigate(runners.length > 0 ? '/settings/workspaces/new' : '/settings/machines/new');
 
   return (
-    <nav className="settings-nav autohide-scrollbar" aria-label="Settings" style={sidebarWidthStyle()}>
+    <nav className="settings-nav autohide-scrollbar" aria-label="Settings" data-team={team ? '' : undefined} style={{ ...sidebarWidthStyle(), ...teamVars(team) }}>
       <button type="button" className="settings-back" onClick={() => navigate(settingsReturnPath())}>
         <LeftOutlined />
         <span>Back to Orbit</span>
@@ -363,11 +379,19 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           </span>
         </NavLink>
 
-        <NavGroup title="Personal">
+        <NavGroup title={team ? 'You' : 'Personal'}>
           {PERSONAL_PAGES.map((page) => (
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
           ))}
         </NavGroup>
+
+        {team && (
+          <NavGroup title={team.name}>
+            {TEAM_PAGES.map((page) => (
+              <NavRow key={page.path} to={page.path} icon={TEAM_ICONS[page.path]} label={page.label} />
+            ))}
+          </NavGroup>
+        )}
 
         {resourcePages.length > 0 && (
           <NavGroup title="Resources">
@@ -385,7 +409,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
         <NavGroup
           title="Machines"
-          add={{ label: 'Add a machine', onClick: () => navigate('/settings/machines/new') }}
+          add={manages ? { label: 'Add a machine', onClick: () => navigate('/settings/machines/new') } : undefined}
           empty={runners.length === 0 && !managed?.display.ensure}
         >
           {managed?.display.ensure && (
@@ -412,7 +436,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
         <NavGroup
           title="Providers"
-          add={{ label: 'Connect a provider', onClick: () => navigate('/settings/providers/new') }}
+          add={manages ? { label: 'Connect a provider', onClick: () => navigate('/settings/providers/new') } : undefined}
           empty={keyCount === 0 && poolCount === 0}
         >
           {keyCount === 0 && poolCount === 0 ? (
@@ -446,7 +470,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           )}
         </NavGroup>
 
-        <NavGroup title="Workspaces" add={{ label: 'New workspace', onClick: addWorkspace }} empty={workspaces.length === 0}>
+        <NavGroup title="Workspaces" add={manages ? { label: 'New workspace', onClick: addWorkspace } : undefined} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
         </NavGroup>
 

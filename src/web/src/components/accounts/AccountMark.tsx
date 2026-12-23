@@ -34,6 +34,11 @@ function OwnMark({ name, size }: { name: string; size: number }) {
   );
 }
 
+/** Another person of a team: round, as every person is. Only one's own picture can be read, so theirs is a letter. */
+export function PersonMark({ name, size }: { name: string; size: number }) {
+  return <Avatar size={size} aria-hidden className="account-own" style={{ fontSize: Math.round(size * 0.46) }}>{initial(name)}</Avatar>;
+}
+
 /** An account's name with its mark. */
 export function AccountChip({ account }: { account: Pick<Account, 'kind' | 'name'> }) {
   return (

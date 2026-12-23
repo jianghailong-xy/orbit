@@ -53,6 +53,9 @@
   background: var(--team);
   content: '';
 }
+.settings-nav[data-team] {
+  box-shadow: inset 0 3px 0 var(--team);
+}
 .account-row {
   position: relative;
   display: flex;
@@ -148,4 +151,90 @@
 .account-dialog-lead {
   margin: 0 0 16px;
   color: var(--text-2);
+}
+
+/* The team's pages in Settings. */
+.team-person,
+.team-person-controls,
+.team-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.team-role {
+  color: var(--text-2);
+}
+.team-invite {
+  padding: 12px 0;
+}
+.team-invite > .orbit-text-control {
+  flex: 1;
+  min-width: 0;
+}
+.team-error {
+  margin: 0;
+  padding: 0 0 12px;
+  color: var(--error);
+}
+.team-note {
+  margin: 12px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.team-choices.orbit-radio-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.team-choices .team-choice.orbit-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.team-choice:has([data-checked]) {
+  border-color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--text-1);
+}
+.team-choice .orbit-radio {
+  flex: none;
+  margin-top: 3px;
+}
+.team-choice .orbit-choice-label {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  white-space: normal;
+}
+.team-choice-title {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.team-choice-description {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.team-admin-only {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+}
+
+/* A question in "Waiting on you". */
+.waiting-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.waiting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
