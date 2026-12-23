@@ -1191,6 +1191,11 @@ fileprivate final class SessionRowHoverCell {
     var active = false
 }
 
+@Observable
+fileprivate final class HeldRowHover {
+    var id: UUID?
+}
+
 /// Keeps hover chrome on at most one list row at a time. Inside a `List` (`NSTableView`),
 /// SwiftUI's `.onHover` can miss a row's exit event (a fast pointer, a scroll under a still
 /// pointer, a menu taking the mouse), which left several rows drawn as hovered at once. A row
@@ -1200,6 +1205,16 @@ enum OrbitExclusiveRowHover {
     private static var owner: (id: UUID, clear: () -> Void)?
     private static var sessionHoverCells: [String: SessionRowHoverCell] = [:]
     private static var activeSessionKeys: Set<String> = []
+    private static let heldRow = HeldRowHover()
+
+    /// The pointer is on the folder row held over the list's rows (`MacPinnedFolder`). A row passing under it
+    /// sees the pointer too: it keeps its own hover, but doesn't draw it until the pointer leaves the held row.
+    /// Read it only from a hovered row, so that no other row redraws when it changes.
+    static var isOnHeldRow: Bool { heldRow.id != nil }
+
+    static func setOnHeldRow(_ id: UUID, hovering: Bool) {
+        if hovering { heldRow.id = id } else if heldRow.id == id { heldRow.id = nil }
+    }
 
     static func set(_ id: UUID, hovering: Bool, clear: @escaping () -> Void) {
         if hovering {

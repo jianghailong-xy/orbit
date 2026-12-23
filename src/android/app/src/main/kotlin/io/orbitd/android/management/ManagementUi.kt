@@ -75,7 +75,7 @@ internal fun Gauge(fraction: Float, tint: Color, modifier: Modifier = Modifier, 
 @Composable
 internal fun UsageWindowRow(row: UsageRow, resets: String?, withGroup: Boolean = false) {
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (withGroup) row.groupLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+        if (withGroup) row.groupLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink.muted) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
             Text(row.reading, style = MaterialTheme.typography.labelMedium, color = Ink.muted)

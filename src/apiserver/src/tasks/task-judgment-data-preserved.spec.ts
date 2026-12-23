@@ -4139,15 +4139,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2376_member_work_visibility',
       // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
       '2376_session_machine_move',
-      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
-      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
-      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
-      '2376_member_work_visibility',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record',
       // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
       // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2380_owner_account_help_ask_probe',

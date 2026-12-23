@@ -53,6 +53,30 @@ final class TurnHeadTests: XCTestCase {
         XCTAssertEqual(heads(r, running: false), [])
     }
 
+    /// What a console opened mid-turn goes by, beside the server's record: no stored event says a turn runs.
+    func testTheNewestTurnIsOpenUntilItsOwnEnd() {
+        var r = TranscriptReducer()
+        r.apply(user(1, "2026-11-11T10:00:00Z", turn: "t1"))
+        r.apply(reply(2, "2026-11-11T10:00:05Z"))
+        XCTAssertNotEqual(r.state.status, .running)
+        XCTAssertTrue(TurnHead.newestIsOpen(r.state))
+        r.apply(end(3, "2026-11-11T10:01:00Z"))
+        XCTAssertFalse(TurnHead.newestIsOpen(r.state))
+        r.apply(user(4, "2026-11-11T10:02:00Z", turn: "t2"))
+        XCTAssertTrue(TurnHead.newestIsOpen(r.state), "an earlier turn's end does not close it")
+        r.apply(end(5, "2026-11-11T10:03:00Z"))
+        XCTAssertFalse(TurnHead.newestIsOpen(r.state))
+    }
+
+    /// A long turn's opening message can lie above the loaded window.
+    func testATurnOpenedAboveTheWindowIsOpenUntilAnEndArrives() {
+        var r = TranscriptReducer()
+        r.apply(reply(50, "2026-11-11T10:00:05Z"))
+        XCTAssertTrue(TurnHead.newestIsOpen(r.state))
+        r.apply(end(51, "2026-11-11T10:01:00Z"))
+        XCTAssertFalse(TurnHead.newestIsOpen(r.state))
+    }
+
     func testOnlyTheNewestOpenTurnTicks() {
         var r = TranscriptReducer()
         r.apply(user(1, "2026-11-11T10:00:00Z", turn: "t1"))     // its end never loaded

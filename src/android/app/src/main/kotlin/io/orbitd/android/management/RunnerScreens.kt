@@ -1,6 +1,7 @@
 package io.orbitd.android.management
 
 import io.orbitd.android.composer.WelcomeCopy
+import io.orbitd.android.composer.headedUsageRows
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -949,7 +950,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             next?.let { Text(AccountCopy.next(it), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             val windows = RunnerPage.engineWindows(runner, engine, now)
             if (windows.isNotEmpty()) Column(Modifier.padding(top = if (next == null) 8.dp else 4.dp)) {
-                windows.forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
+                headedUsageRows(windows, engine).forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
             }
         }
         if (opens) Chevron()
@@ -1322,7 +1323,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                        close: () -> Unit, landed: () -> Unit, rename: () -> Unit, remove: () -> Unit, pause: () -> Unit, resume: () -> Unit,
                        openSession: (String) -> Unit, regionBlocked: Boolean = false, setDefault: (() -> Unit)? = null,
                        setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null) {
-    val windows = RunnerPage.accountWindows(runner, engine, line.id)
+    val windows = RunnerPage.accountWindows(runner, engine, line.id, now)
     val removal = RunnerPage.removal(runner.obj("accountRemove"), engine, line.id)
     val paused = RunnerPage.isPaused(line.pausedUntil, now)
     val canSignIn = RunnerPage.canSignIn(runner, engine)
@@ -1381,7 +1382,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                 }
             }
         }
-        if (windows.isNotEmpty()) windows.forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
+        if (windows.isNotEmpty()) headedUsageRows(windows, engine).forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
         else if (line.envKey) Text(AccountCopy.ENV_KEY_LINE, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         // Cursor reports no usage for this account, or only 0%, which is no reading (contract §11): under its plan's name, no number at
         // all rather than one Orbit made up (iOS 2 ③).

@@ -3891,7 +3891,9 @@ export async function applyIntegrationJobResult(
         } : {}),
         // §4.7 H4: when this job is a rerun whose item the clock handed to the owner while it ran, the
         // failure it opens stays theirs — the coordinator's rerun does not carry the decision back.
-        heldByOwner: await ownerHoldOnHandledItems(tx, job.id),
+        // Not the line-sync item: it is about the project branch, not the task work the owner was handed,
+        // so it starts with the coordinator, which files the sync task (2026-12-23).
+        heldByOwner: lineSync ? null : await ownerHoldOnHandledItems(tx, job.id),
         workSessionId,
         roundsExhausted: handOff?.roundsExhausted ?? null,
         payload: {

@@ -440,7 +440,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Cloud Machine');
     expect(pricing!.textContent).toContain('2 cores · 4 GiB · 256 GiB disk');
     expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk');
-    expect(pricing!.textContent).toContain('4c · 8 GiB · 512 GiB disk / seat');
+    expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk / seat');
     expect(pricing!.textContent).not.toContain('Cloud Runner');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');

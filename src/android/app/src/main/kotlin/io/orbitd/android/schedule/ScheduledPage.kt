@@ -8,6 +8,11 @@ import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.navigation.OrbitRoute
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -115,6 +120,9 @@ fun ScheduleCircleGlyph(view: ScheduleDisplay.CircleView, size: Dp = 22.dp) {
         Icon(painterResource(R.drawable.ic_gauge), null, Modifier.size(size).testTag("schedule-gauge").clearAndSetSemantics { }, tint = tint)
         return
     }
+    // One turn takes the web's 1.2 s. Read only while drawing, so a turning arc recomposes nothing.
+    val turn = if (view.circle == ScheduleDisplay.Circle.running) rememberInfiniteTransition(label = "schedule-running")
+        .animateFloat(0f, 360f, infiniteRepeatable(tween(1_200, easing = LinearEasing)), label = "schedule-running") else null
     Box(Modifier.size(size).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = 1.5.dp.toPx()
@@ -126,7 +134,7 @@ fun ScheduleCircleGlyph(view: ScheduleDisplay.CircleView, size: Dp = 22.dp) {
                 ScheduleDisplay.Circle.open, ScheduleDisplay.Circle.done -> ring(secondary.copy(alpha = 0.45f))
                 ScheduleDisplay.Circle.running -> {
                     ring(secondary.copy(alpha = 0.25f))
-                    drawArc(accent, -90f, 108f, false, Offset(inset, inset), arcSize, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(accent, (turn?.value ?: 0f) - 90f, 108f, false, Offset(inset, inset), arcSize, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
                 }
                 ScheduleDisplay.Circle.new -> drawCircle(green)
                 ScheduleDisplay.Circle.failed -> drawCircle(red)

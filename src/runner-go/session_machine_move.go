@@ -166,6 +166,9 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	}
 	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
 	_, _ = git(repo, "update-ref", "-d", absentRefName(id))
+	if err := recordMachineMove(id, preflight, received); err != nil {
+		return "", errors.New("Could not record the session's move to this machine.")
+	}
 	if !received {
 		if _, err := git(repo, "update-ref", receivedMoveRef(id), sha); err != nil {
 			return "", errors.New("Could not record the moved session's checkout.")

@@ -41,7 +41,7 @@ import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-c
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
-import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel } from './preset-overlay';
+import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel, type PresetBackedRow } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
 import {
   firstRuntimeCatalogModel,
@@ -587,6 +587,28 @@ export function engineIncompatible(
   });
 }
 
+/** Whether a session on `engine` would have no model to run on this key: its own list is empty, and only
+ *  DeepSeek Harness lists its own catalogue whatever the key's list says. */
+export function keyHasNoModelFor(engine: AgentProvider, row: PresetBackedRow): boolean {
+  return engine !== AgentProvider.DSH && ownsNoModels(row);
+}
+
+/** The refusal for a key with no model of its own (docs/mocks/provider-key-no-models). */
+export function noModelsConfigured(slug: string): BadRequestException {
+  return new BadRequestException({ code: 'PROVIDER_NO_MODELS', message: noModelsRefusal(slug), provider: slug });
+}
+
+/**
+ * The sentence a session waits with when `refusal` is one its owner fixes on the key itself — a protocol its
+ * engine cannot run, an empty model list — or null for any other. The session goes back to waiting with it
+ * and runs once the key is fixed (QueueService.pausedPendingSessions holds it until then).
+ */
+export function credentialHoldMessage(refusal: { code?: string; message?: string } | null | undefined): string | null {
+  return refusal?.code === 'PROVIDER_ENGINE_INCOMPATIBLE' || refusal?.code === 'PROVIDER_NO_MODELS'
+    ? refusal.message || null
+    : null;
+}
+
 /**
  * Whether an OpenCode session may spend this configured key (shared `openCodeKeys`): enabled, on a
  * dialect OpenCode speaks — every one a configured key can speak but a Cursor key's — and holding an API
@@ -883,8 +905,8 @@ export function resolveProviderExec(args: {
     // A key with no model of its own has nothing to run on: the fallbacks below would hand its endpoint
     // the engine's default (Claude Opus), which it does not serve. DeepSeek Harness lists its own catalogue
     // whatever the key's list says, and a pool's minted row names no list at all.
-    if (space !== AgentProvider.DSH && !customRow.codexLogin && ownsNoModels(customRow)) {
-      throw new BadRequestException(noModelsRefusal(customRow.slug ?? args.declaredProvider ?? ''));
+    if (!customRow.codexLogin && keyHasNoModelFor(space, customRow)) {
+      throw noModelsConfigured(customRow.slug ?? args.declaredProvider ?? '');
     }
     const pin = nonBlankModel(space, sessionModel);
     const retired = retiredPin(customRow, space, args, pin);

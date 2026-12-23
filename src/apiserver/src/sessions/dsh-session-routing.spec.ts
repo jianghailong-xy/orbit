@@ -6,7 +6,7 @@ import { isReleasedStatus } from '../common/session-release';
 import { encryptSecret } from '../providers/provider-crypto';
 import { resolveProviderExec } from '../providers/custom-provider';
 import { SessionsService } from './sessions.service';
-import { sessionMoveVerdict, type SessionMoveFacts } from './session-move';
+import { moveIsHandoff, sessionMoveVerdict, type SessionMoveFacts } from './session-move';
 import { writtenWord } from '../test-support/session-word';
 
 process.env.PROVIDER_SECRET_KEY = 'dsh-session-routing-test-key';
@@ -334,7 +334,7 @@ test('dsh compatibility: other built-in engine creation and runtime routes remai
   }
 });
 
-test('dsh admission: Harness history cannot move to a different workspace', () => {
+test('dsh admission: Harness history can move to a different workspace by handoff', () => {
   const verdict = sessionMoveVerdict({
     runtime: AgentProvider.DSH, turnState: null, finishedAt: new Date(), deletedAt: null,
     completedAt: null, importSourceCwd: null, taskId: null,
@@ -342,5 +342,7 @@ test('dsh admission: Harness history cannot move to a different workspace', () =
     runningBgShells: [], liveApprovals: 0, queuedTurns: 0, mergeStatus: null,
     commitStatus: null, mergeRecoveryOpen: false, retryAt: null,
   } satisfies SessionMoveFacts);
-  assert.equal(verdict.reason, "Moving DeepSeek Harness sessions isn't supported yet.");
+  assert.deepEqual(verdict, { reason: null, needsEnd: false });
+  assert.equal(moveIsHandoff(AgentProvider.DSH, true), true);
+  assert.equal(moveIsHandoff(AgentProvider.DSH, false), true);
 });

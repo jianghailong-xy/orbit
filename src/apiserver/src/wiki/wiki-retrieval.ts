@@ -4,6 +4,7 @@ import {
   WIKI_LIMITS,
   WIKI_VOUCHED_TRUST,
   type WikiAnchorState,
+  type WikiDocSearch,
   type WikiSearchHit,
   type WikiSearchMatch,
   type WikiSearchRow,
@@ -21,6 +22,7 @@ import {
   stripEmphasis,
   type NormalizedSearchQuery,
 } from '../sessions/search-query';
+import { searchWikiDocs } from './wiki-doc-search';
 
 /**
  * Orbit Wiki's retrieval (design §6, contract `searchMatches`).
@@ -448,6 +450,19 @@ export class WikiRetrieval {
     ]);
     const hits = await this.rank(request.viewer ?? request.ownerId, fused, take, request.include ?? []);
     return { q: norm?.raw ?? '', semantic: false, hits };
+  }
+
+  /**
+   * The documents beside the entries, for the owner door alone (contract `docs.reads.search`). A path is a
+   * question about entries, and a query below the last pass's floor is a name still being typed: both leave the
+   * documents unsearched and say so, which is not the same answer as finding nothing.
+   */
+  async searchDocs(ownerId: string, spaceId: string | null, q: string | undefined): Promise<WikiDocSearch> {
+    const norm = normalizeSearchQuery(stripEmphasis(q ?? ''));
+    if (!norm || looksLikePath(norm.raw) || !usableInLastPass(norm.raw)) {
+      return { searched: false, total: 0, words: [], hits: [] };
+    }
+    return searchWikiDocs(this.prisma, { ownerId, spaceId }, norm);
   }
 
   /**

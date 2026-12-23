@@ -181,7 +181,7 @@ struct CodexPoolPageView: View {
             }
         } header: {
             PoolSectionHeader(title: CodexPoolPage.accountsHeader, count: page.accountsCount,
-                              trailing: ProviderPools.headline(pool, now: now), reading: ProviderPools.headGauge(pool))
+                              trailing: ProviderPools.headline(pool, now: now), reading: ProviderPools.headGauge(pool, now: now))
         } footer: {
             Text(page.howSentence + " Paused accounts are skipped for everyone in this pool.")
         }
@@ -1138,7 +1138,7 @@ private struct CodexAccountRow: View {
 
     var body: some View {
         let status = ProviderPools.memberStatus(member, now: now)
-        let windows = CodexLoginPool.windows(login)
+        let windows = CodexLoginPool.windows(login, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 ProviderMark(provider: "codex", size: 28)
@@ -1656,7 +1656,7 @@ struct AccountPoolPageView: View {
                 }
             } header: {
                 PoolSectionHeader(title: ProviderPools.accountsHeader, trailing: ProviderPools.headline(pool, now: now),
-                                  reading: ProviderPools.headGauge(pool))
+                                  reading: ProviderPools.headGauge(pool, now: now))
             } footer: {
                 Text(ProviderPools.accountsFooter + " " + ProvidersOverview.editOnWeb)
             }
@@ -1673,7 +1673,7 @@ private struct AccountRow: View {
 
     var body: some View {
         let status = ProviderPools.memberStatus(member, now: now)
-        let quota = ProviderPools.memberQuota(member)
+        let quota = ProviderPools.memberQuota(member, now: now)
         HStack(alignment: .top, spacing: 12) {
             ProviderMark(provider: member.slug, size: 28, brandKey: member.presetSlug, label: member.label)
                 .padding(.top, 2)

@@ -332,7 +332,7 @@ export class HelpAskActions {
         const body = error instanceof ConflictException ? (error.getResponse() as { code?: string }) : null;
         if (body?.code !== SETTINGS_STALE) throw error;
         await this.expire(actionId, 'PENDING', 'The setting changed before the card was approved.');
-        throw stale('This setting changed since the guide proposed it. Nothing was written.');
+        throw stale('This setting changed since the assistant proposed it. Nothing was written.');
       }
       // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
       if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
@@ -372,7 +372,7 @@ export class HelpAskActions {
     const written = await this.prisma.ownerRequest.updateMany({
       where: { id: actionId, ownerId, askedByHelpAskId: askId, state: 'PENDING' },
       // A declined request says why (`owner_request_declined_reason_chk`); a Dismiss has one reason.
-      data: { state: 'DECLINED', resolvedAt: new Date(), resolvedByUserId: ownerId, resolvedClient: client, resolutionNote: 'Dismissed in the guide.' },
+      data: { state: 'DECLINED', resolvedAt: new Date(), resolvedByUserId: ownerId, resolvedClient: client, resolutionNote: 'Dismissed in the assistant.' },
     });
     if (written.count !== 1) throw notPending(row.state);
   }

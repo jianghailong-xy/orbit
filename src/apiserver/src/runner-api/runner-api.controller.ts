@@ -485,12 +485,14 @@ import { markFreeModelFailures } from './free-model-unavailable';
 import {
   accountPoolRuntime,
   adminOnlyProviderRefusal,
+  credentialHoldMessage,
   isBuiltinProvider,
   openCodeKeyRows,
   resolveProviderExec,
   usableProviderScope,
 } from '../providers/custom-provider';
-import { runtimeInitSessionId } from './runtime-init';
+import { runtimeInitSessionId, sessionHandoffSeeded } from './runtime-init';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { bgLaunchConfirmed, bgLaunchKind } from './bg-launch-receipt';
 import { enginePhaseAfter, enginePhaseSinceAfter, engineStreamedIn, engineTurnActiveAfter } from './engine-turn';
 import { hasSessionActivity } from './session-activity';
@@ -799,6 +801,8 @@ const INGEST_SESSION_SELECT = {
   // The release column: a released session's events are refused (common/session-release.ts).
   finishedAt: true,
   runtimeSessionId: true,
+  // A handoff not taken yet: the runner's `session_handoff` event clears it (sessionHandoffSeeded).
+  seedFromRecord: true,
   // Read under the row lock so the three conditional writes this transaction used to
   // issue as separate guarded statements can be decided here instead. Nothing can move
   // them between this read and the single write ingestEvents makes: the row is held FOR UPDATE.
@@ -1000,6 +1004,7 @@ const INGESTED_SESSION_COLUMNS: Record<string, { column: string; type: 'text' | 
   poolSwitchNotice: { column: 'pool_switch_notice', type: 'text' },
   lastTurnAt: { column: 'last_turn_at', type: 'timestamp' },
   runtimeSessionId: { column: 'runtime_session_id', type: 'text' },
+  seedFromRecord: { column: 'seed_from_record', type: 'jsonb' },
   engineStartedAt: { column: 'engine_started_at', type: 'timestamp' },
   lastAssistantText: { column: 'last_assistant_text', type: 'text' },
   lastToolUse: { column: 'last_tool_use', type: 'text' },
@@ -5190,11 +5195,12 @@ export class RunnerApiController {
       try {
         exec = resolveExec(s.model);
       } catch (error) {
-        // A credential its engine cannot run — a key whose protocol was changed under it — is left
-        // out with the reason the claim holds it with (QueueService.pausedPendingSessions).
+        // A credential it cannot run on — a key whose protocol was changed under it, or whose model list was
+        // emptied — is left out with the reason the claim holds it with (QueueService.pausedPendingSessions).
         const refusal = (error as { getResponse?: () => { code?: string; message?: string } }).getResponse?.();
-        if (refusal?.code !== 'PROVIDER_ENGINE_INCOMPATIBLE' || !refusal.message) throw error;
-        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, refusal.message,
+        const held = credentialHoldMessage(refusal);
+        if (!held) throw error;
+        await this.markProviderUpgradeRequired(runner.id, { id: s.id }, held,
           turnStateOf(s) === 'QUEUED' ? [{ id: s.id, error: s.error }] : []);
         continue;
       }
@@ -5325,6 +5331,8 @@ export class RunnerApiController {
         title: s.title,
         sessionUuid: runtime.sessionUuid,
         maxSeq: maxSeqs.get(s.id) ?? 0,
+        // cf. the claim path: a handoff its new conversation has not taken yet is seeded again.
+        ...(s.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(s.seedFromRecord) } : {}),
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step
         // inside this claim before the spawn (a runner restarted mid-import resumes it here).
         importSourceCwd: s.importSourceCwd ?? undefined,
@@ -10690,6 +10698,16 @@ export class RunnerApiController {
       if (!session.runtimeSessionId) {
         const runtimeId = runtimeInitSessionId(durable);
         if (runtimeId) sessionData.runtimeSessionId = runtimeId;
+      }
+      // The engine took the first prompt of the conversation a handoff move seeded (runner session_handoff.go): the flag
+      // that had the claim seed it is spent, and that conversation is the one every later claim resumes — stored over
+      // whatever an init filled in above or before, which may name a conversation the handoff never reached.
+      if (session.seedFromRecord != null) {
+        const seeded = sessionHandoffSeeded(durable);
+        if (seeded) {
+          sessionData.seedFromRecord = Prisma.DbNull;
+          sessionData.runtimeSessionId = seeded;
+        }
       }
 
       // Denormalize the latest assistant reply onto the session for the list's preview

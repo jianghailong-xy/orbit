@@ -158,7 +158,7 @@ export const apiCases = {
     'P1 cursor preflight: a new session nobody named a mode for starts in one Cursor CLI keeps',
     'P1 cursor preflight: a mode the caller names has to be one Cursor CLI keeps',
     'P1 cursor preflight: resume and reconfiguration refuse a runner that withdrew the declaration, or a mode Cursor CLI refuses',
-    'P1 cursor preflight: a Cursor CLI session does not move to another workspace',
+    'P1 cursor preflight: a released Cursor CLI session can move to another workspace',
   ],
   // OpenCode: 0080 and its claim guard.
   'queue/opencode-migration-guard': [

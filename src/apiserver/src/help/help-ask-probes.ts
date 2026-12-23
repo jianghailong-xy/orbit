@@ -319,7 +319,7 @@ export class HelpAskProbes {
     const row = await this.prisma.helpAskProbe.findFirst({ where: { id: checkId, askId, ownerId }, select: CHECK_SELECT });
     if (!row) throw new NotFoundException('no such collection');
     if (dropped.count === 0 && row.state !== 'DISCARDED') {
-      throw new ConflictException({ code: GUIDE_CHECK_NOT_READY, message: 'These checks were already sent to the guide.' });
+      throw new ConflictException({ code: GUIDE_CHECK_NOT_READY, message: 'These checks were already sent to the assistant.' });
     }
     return checkOf(row);
   }
@@ -339,7 +339,7 @@ export class HelpAskProbes {
     if (!row) throw new NotFoundException('no such collection');
     throw new ConflictException({
       code: GUIDE_CHECK_NOT_READY,
-      message: row.state === 'SENT' ? 'These checks were already sent to the guide.' : 'There is nothing collected to send.',
+      message: row.state === 'SENT' ? 'These checks were already sent to the assistant.' : 'There is nothing collected to send.',
     });
   }
 

@@ -5,8 +5,98 @@ import OrbitKit
 // whole request, ended it is one line saying how, who and when. Every word comes from OrbitKit's
 // `OwnerRequests`; web parity: `components/OwnerRequestCard.tsx`.
 
-private extension Color {
-    static let ownerRequestAccent = Color.orange
+/// A request card's colours and spacing: web's tokens on the Mac, the phone's own washes on the phone.
+private enum RequestLook {
+    #if os(macOS)
+    private typealias Palette = OrbitTokens.Palette
+    static let dot = Palette.warningSolid
+    static let waiting = Palette.warning
+    static let head = Palette.warningBg
+    static let line = Palette.warningBorder
+    static let edge = Palette.warningBorder
+    static let fill = Palette.bgRaised
+    static let inset = Palette.fillMuted
+    static let headPadding: CGFloat = 8
+    static let bodySpacing: CGFloat = 10
+    static let bodyPadding = EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+    static let titleFont = Font.orbitProjectCardTitle
+    static let waitingFont = Font.orbitProse.weight(.semibold)
+    static let unansweredFont = Font.orbitProseAside
+    #else
+    static let dot = Color.orange
+    static let waiting = Color.orange
+    static let head = Color.orange.opacity(0.10)
+    static let line = Color.orange.opacity(0.35)
+    static let edge = Color.orange.opacity(0.45)
+    static let fill = Color.orange.opacity(0.03)
+    static let inset = Color.secondary.opacity(0.08)
+    static let headPadding: CGFloat = 10
+    static let bodySpacing: CGFloat = 12
+    static let bodyPadding = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+    static let titleFont = Font.headline
+    static let waitingFont = Font.orbitLabel.weight(.semibold)
+    static let unansweredFont = Font.orbitLabel
+    #endif
+}
+
+extension View {
+    /// A request card's quiet way out: web's `.owner-request-link` on the Mac.
+    @ViewBuilder func requestLink() -> some View {
+        #if os(macOS)
+        buttonStyle(.plain).font(.orbitProseAside.weight(.semibold))
+            .foregroundStyle(OrbitTokens.Palette.text2).padding(.horizontal, 8)
+        #else
+        buttonStyle(.borderless)
+        #endif
+    }
+
+    /// The way back out of a decline form: web's second button on the Mac.
+    @ViewBuilder func keepAction() -> some View {
+        #if os(macOS)
+        cardAction(.secondary)
+        #else
+        buttonStyle(.borderless)
+        #endif
+    }
+
+    /// A request that has been answered, as one row: web's `.settings-change-folded` on the Mac.
+    @ViewBuilder func foldedRequestRow(done: Bool = false) -> some View {
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: 10)
+        font(.orbitSubtext)
+            .foregroundStyle(done ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OrbitTokens.Palette.bgRaised, in: shape)
+            .overlay { shape.strokeBorder(done ? OrbitTokens.Palette.successSolid.opacity(0.4) : OrbitTokens.Palette.border) }
+        #else
+        font(.orbitSubtext).padding(.vertical, 8)
+        #endif
+    }
+
+    /// The box the web draws a request's own form in (`.owner-request-change`, `.owner-request-git-identity`).
+    @ViewBuilder fileprivate func macRequestBox() -> some View {
+        #if os(macOS)
+        padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(OrbitTokens.Palette.border) }
+        #else
+        self
+        #endif
+    }
+
+    /// A task, or a saved secret, to press inside a request card: web's `.owner-request-chip` on the Mac.
+    @ViewBuilder fileprivate func macRequestChip() -> some View {
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: 6)
+        fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.brand)
+            .padding(.horizontal, 8).padding(.vertical, 1)
+            .background(OrbitTokens.Palette.brandTint, in: shape)
+            .overlay { shape.strokeBorder(OrbitTokens.Palette.brandBorder) }
+            .contentShape(shape)
+        #else
+        self
+        #endif
+    }
 }
 
 /// One request wherever it is drawn: whole, folded for later, or as its summary.
@@ -117,27 +207,22 @@ struct OwnerRequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Divider().overlay(Color.ownerRequestAccent.opacity(0.35))
-            VStack(alignment: .leading, spacing: 12) {
+            Divider().overlay(RequestLook.line)
+            VStack(alignment: .leading, spacing: RequestLook.bodySpacing) {
                 if request.kind == .browserSignIn {
                     Text(BrowserSignInCopy.eyebrow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 titleRow
                 // A landing policy change shows the change first and the coordinator's reason after it.
                 if !request.why.isEmpty && request.kind != .landingPolicyChange {
-                    Text(Self.markdown(request.kind == .browserSignIn ? "“\(request.why)”" : request.why))
-                        .font(.orbitProse)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    why
                 }
                 TranslationFootView(parts: source.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                     showOriginal.toggle()
                 }
                 facts
                 kindContent.disabled(answerer != nil)
-                if let hint = request.verifyHint {
-                    Text(OwnerRequests.verifyHint(hint)).font(.orbitLabel).foregroundStyle(.secondary)
-                }
+                if let hint = request.verifyHint { verifyHint(hint) }
                 if let failure {
                     Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -152,16 +237,20 @@ struct OwnerRequestCard: View {
                 CardAnswer { if declining { declineForm } else { actions } }
                 if let unanswered = request.ifUnanswered {
                     Text("\(Text(OwnerRequests.ifNobodyAnswers).bold()) \(unanswered)")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .font(RequestLook.unansweredFont).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .background(RequestLook.inset, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
-            .padding(16)
+            .padding(RequestLook.bodyPadding)
         }
-        .background(Color.ownerRequestAccent.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.ownerRequestAccent.opacity(0.45)))
+        .background(RequestLook.fill, in: RoundedRectangle(cornerRadius: 12))
+        #if os(macOS)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        #endif
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RequestLook.edge))
         .accessibilityIdentifier("owner-request-\(request.id)")
         .task(id: request.id) {
             if request.kind == .secret { await model.loadSavedSecrets() }
@@ -169,22 +258,53 @@ struct OwnerRequestCard: View {
         }
     }
 
+    /// The asking session's reason, with its Markdown drawn whole on the Mac as the web draws it. A sign-in's is quoted.
+    @ViewBuilder private var why: some View {
+        #if os(macOS)
+        if request.kind == .browserSignIn {
+            whyLine
+        } else {
+            MarkdownView(source: request.why).font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        #else
+        whyLine
+        #endif
+    }
+
+    private var whyLine: some View {
+        Text(Self.markdown(request.kind == .browserSignIn ? "“\(request.why)”" : request.why))
+            .font(.orbitProse)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func verifyHint(_ hint: String) -> some View {
+        Text(OwnerRequests.verifyHint(hint)).font(.orbitLabel).foregroundStyle(.secondary)
+            #if os(macOS)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RequestLook.inset, in: RoundedRectangle(cornerRadius: 6))
+            #endif
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            Circle().fill(Color.ownerRequestAccent).frame(width: 8, height: 8)
-            Text(answerer?.waitingOn ?? OwnerRequests.waitingOnYou).font(.orbitLabel.weight(.semibold))
-                .foregroundStyle(Color.ownerRequestAccent)
+            Circle().fill(RequestLook.dot).frame(width: 8, height: 8)
+            Text(answerer?.waitingOn ?? OwnerRequests.waitingOnYou).font(RequestLook.waitingFont)
+                .foregroundStyle(RequestLook.waiting)
             Spacer(minLength: 8)
             Text(OwnerRequests.askedLine(request)).font(.orbitLabel).foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(Color.ownerRequestAccent.opacity(0.10))
+        .padding(.horizontal, 16).padding(.vertical, RequestLook.headPadding)
+        .background(RequestLook.head)
     }
 
     private var titleRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(request.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(request.title).font(RequestLook.titleFont).fixedSize(horizontal: false, vertical: true)
             OwnerRequestKindTag(kind: request.kind)
         }
     }
@@ -207,8 +327,13 @@ struct OwnerRequestCard: View {
                                                                   overPage: opensTasksOverPage)
                                 } label: {
                                     Text(model.taskTitle(id))
+                                        #if os(macOS)
+                                        .lineLimit(1).truncationMode(.tail)
+                                        .macRequestChip()
+                                        #else
                                         .padding(.horizontal, 8).padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.10), in: Capsule())
+                                        #endif
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.accentColor)
@@ -302,6 +427,7 @@ struct OwnerRequestCard: View {
                 Text(paused).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
+        .macRequestBox()
         .disabled(busy || closed)
     }
 
@@ -326,6 +452,7 @@ struct OwnerRequestCard: View {
                 Text(effect).font(.orbitLabel).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .macRequestBox()
     }
 
     @ViewBuilder private var changeStepper: some View {
@@ -401,8 +528,12 @@ struct OwnerRequestCard: View {
     /// notice for all of them, and the keys delivered together or not at all.
     /// The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do.
     private func keysFailed(_ grant: OwnerRequestSecretGrant, _ count: Int, detail: String) -> some View {
+        failed(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count), detail: detail)
+    }
+
+    private func failed(_ title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count)).bold()
+            Text(title).bold()
             Text(detail)
         }
         .font(.orbitLabel).foregroundStyle(.red)
@@ -496,24 +627,7 @@ struct OwnerRequestCard: View {
                     #endif
                     .focused($field, equals: .key(index))
                     .accessibilityIdentifier("owner-request-secret-\(index)")
-                if !model.savedSecrets.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        Text(OwnerRequests.useSavedPrefix).font(.orbitLabel).foregroundStyle(.secondary)
-                        ForEach(model.savedSecrets) { saved in
-                            Button {
-                                draft.wrappedValue.value = ""
-                                draft.wrappedValue.save = false
-                                draft.wrappedValue.savedID = saved.id
-                            } label: {
-                                Text(saved.label).font(.orbitLabel)
-                                    .padding(.horizontal, 9).padding(.vertical, 2)
-                                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                }
+                savedChips(draft)
                 Toggle(OwnerRequests.saveToAccount, isOn: draft.save)
                     .font(.orbitLabel)
                     #if os(macOS)
@@ -527,6 +641,32 @@ struct OwnerRequestCard: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    /// The saved secrets to choose from, under a key's field.
+    @ViewBuilder private func savedChips(_ draft: Binding<OwnerRequests.SecretDraft>) -> some View {
+        if !model.savedSecrets.isEmpty {
+            FlowLayout(spacing: 6) {
+                Text(OwnerRequests.useSavedPrefix).font(.orbitLabel).foregroundStyle(.secondary)
+                ForEach(model.savedSecrets) { saved in
+                    Button {
+                        draft.wrappedValue.value = ""
+                        draft.wrappedValue.save = false
+                        draft.wrappedValue.savedID = saved.id
+                    } label: {
+                        Text(saved.label).font(.orbitLabel)
+                            #if os(macOS)
+                            .macRequestChip()
+                            #else
+                            .padding(.horizontal, 9).padding(.vertical, 2)
+                            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+                            #endif
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var singleSecret: some View {
@@ -545,9 +685,13 @@ struct OwnerRequestCard: View {
             }
         } else if let spec = request.secretSpec {
             VStack(alignment: .leading, spacing: 8) {
-                if grant?.state == .removed, grant?.endReason == "DELIVERY_FAILED" {
+                if let grant, grant.state == .removed, grant.endReason == "DELIVERY_FAILED" {
+                    #if os(macOS)
+                    failed(OwnerRequests.deliveryFailed(runner), detail: grant.removalNote ?? OwnerRequests.enterItAgain)
+                    #else
                     Label(OwnerRequests.deliveryFailed(runner), systemImage: "exclamationmark.triangle.fill")
                         .font(.orbitLabel).foregroundStyle(.red)
+                    #endif
                 } else if OwnerRequests.removalToTell(grant), let grant {
                     Text(OwnerRequests.grantLine(grant, runner: runner) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }
@@ -568,6 +712,9 @@ struct OwnerRequestCard: View {
                         #endif
                         .focused($field, equals: .secret)
                         .accessibilityIdentifier("owner-request-secret")
+                    #if os(macOS)
+                    savedChips($draft)
+                    #endif
                     Toggle(OwnerRequests.saveToAccount, isOn: $draft.save)
                         .font(.orbitLabel)
                         #if os(macOS)
@@ -597,14 +744,39 @@ struct OwnerRequestCard: View {
     }
 
     private var kindActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ApprovalActions {
-                doors
-                chat
+        actionRows {
+            doors
+            chat
+        } exits: {
+            Button(OwnerRequests.declineLabel(request.kind)) {
+                declining = true
+                field = .reason
             }
-            HStack(spacing: 12) { exits }
+            .requestLink().disabled(closed)
+            Spacer(minLength: 0)
+            remindMenu
+        }
+    }
+
+    /// The answers, then the ways out: one row on the Mac while it fits, as the web's is, and two elsewhere.
+    private func actionRows(@ViewBuilder answers: @escaping () -> some View,
+                            @ViewBuilder exits: @escaping () -> some View) -> some View {
+        let stacked = VStack(alignment: .leading, spacing: 10) {
+            ApprovalActions(content: answers)
+            HStack(spacing: 12) { exits() }
+        }
+        #if os(macOS)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                answers()
+                exits()
+            }
+            stacked
         }
         .lineLimit(1)
+        #else
+        return stacked.lineLimit(1)
+        #endif
     }
 
     /// Chat about this: on any pending card in its conversation (an `onChat` to hand it to), none past the deadline.
@@ -617,7 +789,7 @@ struct OwnerRequestCard: View {
             } label: {
                 Text(Approvals.chatAction).approvalActionLabel()
             }
-            .buttonStyle(.bordered)
+            .cardAction(.secondary)
             .accessibilityIdentifier("owner-request-chat")
         }
     }
@@ -627,19 +799,20 @@ struct OwnerRequestCard: View {
                 Button { run { try await model.cancelSecret(request) } } label: {
                     Text(OwnerRequests.cancel).approvalActionLabel()
                 }
-                .buttonStyle(.bordered).disabled(busy)
+                .cardAction(.secondary).disabled(busy)
             } else {
                 Button { pressPrimary() } label: {
                     Text(keys.map { OwnerRequests.provideKeys($0.count) } ?? OwnerRequests.primaryLabel(request.kind))
                         .bold().approvalActionLabel()
                 }
-                .buttonStyle(.borderedProminent)
+                .cardAction(.primary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || grant?.state == .removing
                           || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
                                                      identity: GitIdentityCopy.body(name: gitName, email: gitEmail),
                                                      keyDrafts: keyDrafts))
                 .accessibilityIdentifier("owner-request-primary")
+                #if os(iOS)
                 if request.kind == .secret, keys == nil, draft.savedID == nil, let saved = model.savedSecrets.first {
                     Button {
                         draft.value = ""
@@ -650,16 +823,11 @@ struct OwnerRequestCard: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                #endif
             }
     }
 
-    @ViewBuilder private var exits: some View {
-            Button(OwnerRequests.declineLabel(request.kind)) {
-                declining = true
-                field = .reason
-            }
-            .buttonStyle(.borderless).disabled(closed)
-            Spacer(minLength: 0)
+    private var remindMenu: some View {
             OrbitMenu(align: .trailing, minWidth: 180) {
                 for choice in OwnerRequests.snoozeChoices(request) {
                     OrbitMenuAction(choice.label, systemImage: "clock") {
@@ -673,7 +841,7 @@ struct OwnerRequestCard: View {
                 }
                 .font(.orbitLabel)
                 #if os(macOS)
-                .foregroundStyle(OrbitTokens.Palette.text2)
+                .foregroundStyle(OrbitTokens.Palette.text3)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
@@ -687,61 +855,39 @@ struct OwnerRequestCard: View {
     }
 
     private var wikiCreateActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ApprovalActions {
-                Button {
-                    run {
-                        try await model.createWiki(request)
-                        await appModel.wiki?.loadSpaces()
-                    }
-                } label: {
-                    Text(OwnerRequests.primaryLabel(request.kind)).bold().approvalActionLabel()
+        actionRows {
+            Button {
+                run {
+                    try await model.createWiki(request)
+                    await appModel.wiki?.loadSpaces()
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+            } label: {
+                Text(OwnerRequests.primaryLabel(request.kind)).bold().approvalActionLabel()
+            }
+            .cardAction(.primary)
+            .keyboardShortcut(.defaultAction)
+            .disabled(busy || closed)
+            .accessibilityIdentifier("owner-request-primary")
+            Button { changingSettings = true } label: {
+                Text(WikiStartCopy.changeSettings).approvalActionLabel()
+            }
+            .cardAction(.secondary)
+            .disabled(busy || closed || appModel.wiki == nil)
+            .accessibilityIdentifier("owner-request-wiki-settings")
+            chat
+        } exits: {
+            #if os(macOS)
+            Spacer(minLength: 0)
+            #endif
+            Button(WikiStartCopy.notHere) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }
+                .requestLink()
                 .disabled(busy || closed)
-                .accessibilityIdentifier("owner-request-primary")
-                Button { changingSettings = true } label: {
-                    Text(WikiStartCopy.changeSettings).approvalActionLabel()
-                }
-                .buttonStyle(.bordered)
-                .disabled(busy || closed || appModel.wiki == nil)
-                .accessibilityIdentifier("owner-request-wiki-settings")
-                chat
-            }
-            HStack(spacing: 12) {
-                Button(WikiStartCopy.notHere) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }
-                    .buttonStyle(.borderless)
-                    .disabled(busy || closed)
-                    .accessibilityIdentifier("owner-request-not-here")
-                Spacer(minLength: 0)
-                OrbitMenu(align: .trailing, minWidth: 180) {
-                    for choice in OwnerRequests.snoozeChoices(request) {
-                        OrbitMenuAction(choice.label, systemImage: "clock") {
-                            model.snooze(request.id, for: choice.seconds)
-                        }
-                    }
-                } label: { isOpen in
-                    HStack(spacing: 4) {
-                        Text(OwnerRequests.remindLater)
-                        Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
-                    }
-                    .font(.orbitLabel)
-                    #if os(macOS)
-                    .foregroundStyle(OrbitTokens.Palette.text2)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
-                                in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-                    #else
-                    .foregroundStyle(Color.accentColor)
-                    #endif
-                }
-                .fixedSize()
-                .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
-            }
+                .accessibilityIdentifier("owner-request-not-here")
+            #if os(iOS)
+            Spacer(minLength: 0)
+            remindMenu
+            #endif
         }
-        .lineLimit(1)
         .sheet(isPresented: $changingSettings) {
             if let wiki = appModel.wiki {
                 WikiCreateSheet(wiki: wiki, workspaceID: request.workspaceId, created: { await model.load() })
@@ -762,20 +908,20 @@ struct OwnerRequestCard: View {
                 } label: {
                     Text(BrowserSignInCopy.openBrowser).bold().approvalActionLabel()
                 }
-                .buttonStyle(.borderedProminent)
+                .cardAction(.primary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
                 Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {
                     Text(BrowserSignInCopy.imSignedIn).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(busy || closed)
                 .accessibilityIdentifier("owner-request-signed-in")
                 Button { run { try await model.decline(request, reason: BrowserSignInCopy.notNow) } } label: {
                     Text(BrowserSignInCopy.notNow).approvalActionLabel()
                 }
-                .buttonStyle(.bordered)
+                .cardAction(.secondary)
                 .disabled(busy || closed)
                 .accessibilityIdentifier("owner-request-not-now")
                 chat
@@ -798,9 +944,9 @@ struct OwnerRequestCard: View {
                     }
                     decline(asWritten: false)
                 }
-                .buttonStyle(.borderedProminent)
+                .cardAction(.primary)
                 .disabled(busy || closed || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(OwnerRequests.keepIt) { declining = false }.buttonStyle(.borderless)
+                Button(OwnerRequests.keepIt) { declining = false }.keepAction()
             }
         }
     }
@@ -909,10 +1055,18 @@ struct OwnerRequestKindTag: View {
     let kind: OwnerRequestKind
     var body: some View {
         Text(OwnerRequests.kindTag(kind))
+            #if os(macOS)
+            .font(.orbitCaps)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+            #else
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.4)))
+            #endif
     }
 }
 
@@ -1161,17 +1315,96 @@ struct OwnerRequestResolvedLine: View {
     }
 
     private var icon: (String, Color) {
+        #if os(macOS)
+        let done = OrbitTokens.Palette.successSolid, declined = OrbitTokens.Palette.error, quiet = OrbitTokens.Palette.text3
+        #else
+        let done = Color.green, declined = Color.red, quiet = Color.secondary
+        #endif
         switch request.state {
-        case .done: return ("checkmark.circle.fill", .green)
-        case .declined: return ("xmark.circle.fill", .red)
-        case .expired: return ("clock", .secondary)
-        case .withdrawn, .pending: return ("arrow.uturn.backward.circle", .secondary)
+        case .done: return ("checkmark.circle.fill", done)
+        case .declined: return ("xmark.circle.fill", declined)
+        case .expired: return ("clock", quiet)
+        case .withdrawn, .pending: return ("arrow.uturn.backward.circle", quiet)
         }
     }
 
+    private var progress: ResolutionProgress? { resolutionTurns?.progress[PublicID.toPublic(request.id)] }
+
     var body: some View {
+        #if os(macOS)
+        macRow
+        #else
+        phoneRow
+        #endif
+    }
+
+    #if os(macOS)
+    /// Web's `.owner-request-resolved`: what was asked and how it ended on the left, who and when at the right.
+    private var macRow: some View {
         let grant = OwnerRequests.resolvedGrant(request)
-        HStack(alignment: .top, spacing: 12) {
+        let device = OwnerRequests.deviceLabel(request.resolvedClient)
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return HStack(spacing: 10) {
+            Image(systemName: icon.0).foregroundStyle(icon.1).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(request.title).font(.orbitProse.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .help(request.title)
+                Group {
+                    Text(OwnerRequests.outcomeLine(request, runner: runner))
+                        .help(OwnerRequests.outcomeLine(request, runner: runner))
+                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) { Text(line).help(line) }
+                }
+                .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
+                if let failure { Text(failure).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.error).help(failure) }
+            }
+            .lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if grant?.state == .active { revokeButton.requestLink() }
+            VStack(alignment: .trailing, spacing: 2) {
+                // With the turn's progress under it the device moves into the tip, so the column stays two lines.
+                Text(OwnerRequests.byLine(request)).help(progress == nil ? "" : device ?? "")
+                if let progress { progressLine(progress) } else if let device { Text(device) }
+            }
+            .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+            .fixedSize()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(OrbitTokens.Palette.bgRaised, in: shape)
+        .overlay {
+            shape.strokeBorder(request.state == .done ? OrbitTokens.Palette.successSolid.opacity(0.4)
+                                                      : OrbitTokens.Palette.border)
+        }
+        .accessibilityIdentifier("owner-request-\(request.id)")
+    }
+    #endif
+
+    private func progressLine(_ progress: ResolutionProgress) -> some View {
+        HStack(spacing: 0) {
+            Text(progress.line { OwnerConfirmations.receiptTime($0) })
+            if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
+                Text(" · ")
+                Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
+                    .buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+                    .accessibilityIdentifier("owner-request-\(request.id)-send-now")
+            }
+        }
+    }
+
+    private var revokeButton: some View {
+        Button(OwnerRequests.revoke) {
+            busy = true
+            Task { @MainActor in
+                do { try await model.revokeSecret(request) } catch { failure = error.localizedDescription }
+                busy = false
+            }
+        }
+        .disabled(busy)
+    }
+
+    #if os(iOS)
+    private var phoneRow: some View {
+        let grant = OwnerRequests.resolvedGrant(request)
+        return HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon.0).foregroundStyle(icon.1).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.title).font(.orbitSubtext.weight(.semibold))
@@ -1179,34 +1412,17 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                let progress = resolutionTurns?.progress[PublicID.toPublic(request.id)]
                 Text([OwnerRequests.byLine(request), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if let progress {
-                    HStack(spacing: 0) {
-                        Text(progress.line { OwnerConfirmations.receiptTime($0) }).foregroundStyle(.secondary)
-                        if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
-                            Text(" · ").foregroundStyle(.secondary)
-                            Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
-                                .buttonStyle(.borderless)
-                                .accessibilityIdentifier("owner-request-\(request.id)-send-now")
-                        }
-                    }
-                    .font(.orbitLabel)
+                    progressLine(progress).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if grant?.state == .active {
-                Button(OwnerRequests.revoke) {
-                    busy = true
-                    Task { @MainActor in
-                        do { try await model.revokeSecret(request) } catch { failure = error.localizedDescription }
-                        busy = false
-                    }
-                }
-                .buttonStyle(.borderless).font(.orbitLabel).disabled(busy)
+                revokeButton.buttonStyle(.borderless).font(.orbitLabel)
             }
         }
         .padding(12)
@@ -1214,6 +1430,7 @@ struct OwnerRequestResolvedLine: View {
             .strokeBorder((request.state == .done ? Color.green : Color.secondary).opacity(0.35)))
         .accessibilityIdentifier("owner-request-\(request.id)")
     }
+    #endif
 }
 
 /// A request put off with Remind me later, folded until it comes back.
@@ -1230,8 +1447,14 @@ struct OwnerRequestSnoozedLine: View {
             Text(OwnerRequests.reminderLine(until)).font(.orbitLabel).foregroundStyle(.secondary)
             Button(OwnerRequests.showNow) { model.wake(request.id) }.buttonStyle(.borderless).font(.orbitLabel)
         }
+        #if os(macOS)
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(OrbitTokens.Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        #else
         .padding(10)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.3)))
+        #endif
     }
 }
 

@@ -150,6 +150,33 @@ final class ExceptionCardsTests: XCTestCase {
         try require(web, "RESUME: '\(ExceptionCards.resume)'")
     }
 
+    /// A settled card, a chat that cannot be had, and Cancel task, in the browser's words.
+    func testTheSettledCardAndCancelTaskAreTheBrowsersWords() throws {
+        let web = try webSource()
+        for (name, words) in [("HANDLED_TAG", ExceptionCards.handledTag), ("SUPERSEDED_TAG", ExceptionCards.supersededTag),
+                              ("CANCEL_TASK_MODAL_TITLE", ExceptionCards.cancelTaskTitle),
+                              ("CANCEL_TASK_MODAL_OK", ExceptionCards.cancelTaskOK),
+                              ("CANCEL_TASK_MODAL_BODY", ExceptionCards.cancelTaskBody),
+                              ("CANCEL_TASK_SETTLED_CONSEQUENCE", ExceptionCards.cancelTaskSettledConsequence)] {
+            XCTAssertEqual(words, try declaration(web, name))
+        }
+        for words in [ExceptionCards.taskNotCancelled, ExceptionCards.seeTheNewItem, "Handled by the coordinator · ",
+                      "Superseded after the coordinator’s rerun · ", "closed by the coordinator, with its reason",
+                      "failed again — a new item took its place", "the rerun of the landing landed"] {
+            try require(web, words)
+        }
+        for kind in [ProjectOpenItemKind.integrationConflict, .integrationCheckFailed, .integrationError, .taskFailed] {
+            try require(web, "\(kind.rawValue): '\(ExceptionCards.settledHeading(row { $0.kind = kind }))'")
+        }
+        let chat = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/coordinatorChat.ts"),
+                              encoding: .utf8)
+        for refusal in ["NO_COORDINATOR", "COORDINATOR_UNAVAILABLE", "SUPERSEDED"] {
+            let item = ProjectOpenItemRow(itemId: "i", kind: .taskFailed, title: "T", waitingSince: "",
+                                          chat: .init(refusal: refusal))
+            XCTAssertTrue(chat.contains(try XCTUnwrap(ExceptionCards.chatRefusal(item))), refusal)
+        }
+    }
+
     /// The card's second control is the one every other Orbit card uses to hand its reply to the
     /// composer — one word for one thing (`Approvals.chatAction`) — and the two sentences that
     /// control arms are this card's own: the composer has to say WHAT the reply is about, and the

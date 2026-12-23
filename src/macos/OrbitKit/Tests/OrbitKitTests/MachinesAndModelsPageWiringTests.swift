@@ -538,7 +538,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testTheEnginePageSignsInEachAccount() throws {
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         for piece in ["RunnerPageFormat.accountLines(health, usage:",
-                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)",
+                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: now)",
                       "RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,",
                       "onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })",
                       "Button(\"Add Account\")",
