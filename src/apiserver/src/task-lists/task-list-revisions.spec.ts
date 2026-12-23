@@ -57,6 +57,8 @@ function makeService(initial: Partial<Revision> = {}) {
     // stub; what it must do is asserted against real PostgreSQL, where the claim can be run.
     session: {
       updateMany: async () => ({ count: 0 }),
+      // Whose session it is, for the state recorded as v1.
+      findUnique: async () => ({ requestedById: null, responsibleId: null, turns: [] }),
     },
     taskList: {
       update: async ({ data }: { data: Record<string, unknown> }) => {

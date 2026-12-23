@@ -18,6 +18,7 @@ import type { FileUpload } from '../files/file-upload-storage';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isReleased } from '../common/session-release';
 import { assertInCharge } from '../auth/work-decisions';
+import { personOf, WORK_PEOPLE } from '../auth/work-people';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
@@ -100,6 +101,8 @@ interface LiveInvitation {
   guestRowId: string;
   sessionId: string;
   ownerId: string;
+  /** The member the session answers to, whom a guest's message is recorded under. */
+  personId: string;
   guestName: string;
   openedAt: Date | null;
 }
@@ -341,12 +344,15 @@ export class SessionGuestsService {
       select: {
         id: true,
         openedAt: true,
-        session: { select: { ownerId: true } },
+        session: { select: { ownerId: true, ...WORK_PEOPLE } },
         user: { select: { name: true } },
       },
     });
     if (!row) throw notShared();
-    return { guestRowId: row.id, sessionId, ownerId: row.session.ownerId, guestName: row.user.name, openedAt: row.openedAt };
+    return {
+      guestRowId: row.id, sessionId, ownerId: row.session.ownerId, personId: personOf(row.session) ?? row.session.ownerId,
+      guestName: row.user.name, openedAt: row.openedAt,
+    };
   }
 
   /** Shared with me: every session the caller is a live guest of, newest invitation first. */
@@ -612,7 +618,7 @@ export class SessionGuestsService {
     // Written with the turn, so a replay of this clientTurnId neither counts nor records anything again.
     const onTurnWritten = async (tx: Prisma.TransactionClient, turn: { id: string }) => {
       await this.countGuestTurn(tx, invitation.guestRowId);
-      await this.recordGuestTurn(tx, invitation.ownerId, sessionId, turn.id, guestId);
+      await this.recordGuestTurn(tx, invitation.personId, sessionId, turn.id, guestId);
     };
     // Settings › Translation: a guest's message goes to the agent as the owner's would — held and translated
     // between the owner's languages — and the agent's reply to it is translated for the owner like any other.
@@ -651,11 +657,11 @@ export class SessionGuestsService {
     throw new HttpException(GUEST_DAILY_CAP_REACHED, HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  /** The one `session.guest.turn` activity row of a guest turn (§5 step 6), the owner's, naming the guest. */
-  private async recordGuestTurn(tx: Prisma.TransactionClient, ownerId: string, sessionId: string, turnId: string, guestId: string) {
+  /** The one `session.guest.turn` activity row of a guest turn (§5 step 6), of the person the session answers to, naming the guest. */
+  private async recordGuestTurn(tx: Prisma.TransactionClient, personId: string, sessionId: string, turnId: string, guestId: string) {
     await tx.activity.create({
       data: {
-        actorId: ownerId,
+        actorId: personId,
         type: GUEST_TURN_ACTIVITY,
         payload: { sessionId, turnId, guestUserId: guestId },
         credentialKind: 'GUEST',
