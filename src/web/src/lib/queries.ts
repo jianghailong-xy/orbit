@@ -277,6 +277,8 @@ export interface Me {
   /** The server has Orbit Cloud sandboxes (its own switch), so Settings has a Sandboxes page. Absent from a server
    *  that predates the page, which reads as none. */
   sandboxesAvailable?: boolean;
+  /** The server has sandbox preview URLs enabled (`ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`). */
+  previewsAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;

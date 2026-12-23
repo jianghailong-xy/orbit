@@ -315,6 +315,12 @@ export function deletedLine(row: AccountSandboxView): string | null {
   return `Deleted${on}${row.purgeReason ? `: ${PURGE_WORDS[row.purgeReason] ?? row.purgeReason}` : ''}`;
 }
 
+/** Formats a preview's public expiry timestamp for the "Public until …" chip. */
+export function formatPublicUntil(iso: string): string {
+  const date = new Date(iso);
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 /** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
 export function accountDiskLine(row: SandboxView): string | null {
   if (isEphemeral(row)) return null;
