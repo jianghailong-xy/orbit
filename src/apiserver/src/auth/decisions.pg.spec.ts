@@ -25,6 +25,7 @@ import { toUuid, uuidToBase62 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { generateUserCode } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { handoffCrossingKey } from '../projects/project-handoff';
@@ -166,6 +167,13 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     },
     envelopeAsked: { workspaceId: of.workspaceId, accessLevel, runsPerWeek: 7 },
   } })).id } });
+  const inAnHour = new Date(Date.now() + 3_600_000);
+  /** A machine that asks to be registered, and a Feishu app to be connected, each by the code its page is opened with. */
+  const machine = async (): Promise<string> =>
+    (await db.deviceEnrollment.create({ data: { deviceCodeHash: randomUUID(), userCode: generateUserCode(), name: 'a machine', expiresAt: inAnHour } })).userCode;
+  const feishuApp = async (): Promise<string> => (await db.feishuSetupSession.create({ data: {
+    pollTokenHash: randomUUID(), userCode: generateUserCode(), platform: 'FEISHU', appId: `cli_${RUN}${RUN}`, approvalExpiresAt: inAnHour, pollExpiresAt: inAnHour,
+  } })).userCode;
   const wikiCard = async (kind: string, data: object, body?: object): Promise<TenantRequest> =>
     ({ params: { id: (await db.wikiChatDraft.create({ data: { ownerId: teamId, spaceId: of.wikiSpaceId, sessionId: of.wikiChatId, kind, rationale: 'x', ...data } })).id }, ...(body && { body }) });
   const confirmedByHand = async () => {
@@ -312,6 +320,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     'POST /owner-requests/:id/secret': { stored: 'owner_request_secret.entered_by_id', asked: await request('SECRET', { secretSpec: { name: 'A key', runnerId: of.runnerId, envVar: 'DECISIONS_KEY' } }, { value: 'a-secret-value' }) },
     'POST /sessions/:id/approvals/:approvalId/decision': { stored: 'approval.decided_by_id', asked: { params: { id: of.sessionId, approvalId: await card(of.sessionId, { toolName: 'orbit_provider_create', input: { label: 'x' } }) }, body: { behavior: 'deny', message: 'no' } } },
     'POST /schedule-requests/:id/allow': { stored: 'schedule_change_request.decided_by_user_id', asked: await schedule('LAND') },
+    'POST /runners/device/:userCode/approve': { stored: 'device_enrollment.approved_by_id', asked: { params: { userCode: await machine() } } },
+    'POST /integrations/feishu/setup-sessions/:userCode/deny': { stored: 'feishu_setup_session.decided_by_id', asked: { params: { userCode: await feishuApp() } } },
   };
 
   // A turn on a machine that went quiet is taken back (realtime/reaper.service.ts), and nobody is asked what it asked.
@@ -422,6 +432,11 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
 
   await t.test("what widens access to the team's resources is an admin's to answer, in M's work too", async () => {
     for (const [route, { stored, asked }] of Object.entries(WIDENS)) assert.equal(await answer(p, route, asked, stored), null);
+    // A code, once answered, is read in the team it was answered in, and not in P's own account.
+    for (const [route, { asked }] of Object.entries(WIDENS).filter(([at]) => at.includes(':userCode'))) {
+      const read = route.replace('POST', 'GET').replace(/\/\w+$/, '');
+      assert.deepEqual([(await send({ ...people.o, accountId: teamId }, read, asked)).status, (await send(people.p, read, asked)).status], [200, 404], read);
+    }
   });
 
   await t.test("a permission prompt is answered by the member whose turn it is on, in M's session too", async () => {
