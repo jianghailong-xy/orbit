@@ -11134,7 +11134,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // pre-lock below, that pause and this move take `task_list` and `task` in opposite orders.
     //
     // `status` and `completionPolicy` historically joined the transaction branch because the
-    // task/acceptance AFTER trigger took the project afterwards. Migration 0178 removes that
+    // task/acceptance AFTER trigger took the project afterwards. Migration 0182 removes that
     // trigger and excludes task state from DONE. The legacy predicate remains conservative here
     // for a mixed-version deployment; it is transaction routing only and feeds no acceptance
     // digest or completion decision.
@@ -11160,8 +11160,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       isTaskReopenDoor;
     // The FK re-check only fires on a SECOND write of this task's row. A supersession is that
     // second write (its own statement, beside `task.update`). A dependency replacement no longer
-    // is: since 0132 the edge write advances `task_dependency_revision` instead of re-writing the
-    // dependent Task, so replacing prerequisites alone leaves the row written exactly once.
+    // is: since 0132 the edge write no longer re-writes the dependent Task (its statement triggers
+    // advance `task_dispatch_epoch` instead), so replacing prerequisites alone leaves the row
+    // written exactly once.
     const rewritesTaskRow = !!supersession;
     // Every input to §13.1 that this write could have moved: the task's own status, the policy
     // that reads its children, the verdict its subject's parent may be waiting on, and either end
@@ -11234,7 +11235,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             // re-runs every one of its foreign keys.
             await lockTaskLists(tx, [dto.listId]);
             if (rewritesTaskRow) await this.preLockCreatorSessions(tx, ownerId, [], [id]);
-            // Compatibility pre-lock for the task/acceptance triggers retired by 0178. It remains
+            // Compatibility pre-lock for the task/acceptance triggers retired by 0182. It remains
             // during the rolling-upgrade window and preserves the established rank-40 ordering,
             // but it no longer expresses acceptance semantics: no task column below enters the
             // project acceptance digest or DONE gate.
@@ -11255,7 +11256,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               : null;
             if (needsCurrent && !current) throw new NotFoundException('task not found');
             // A pure project MOVE stays on the compatibility path too, with both possible project
-            // rows ordered exactly as they were before the 0178 trigger retirement.
+            // rows ordered exactly as they were before the 0182 trigger retirement.
             const movesProject = dto.projectId !== undefined
               && (dto.projectId ?? null) !== current!.projectId;
             // Unit L3's fence takes rank 40 first and takes the acceptance projects with it, so
@@ -14187,8 +14188,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // write no longer re-writes its dependent Task, so it no longer re-checks
       // `task_creator_session_id_fkey` and no longer takes FOR KEY SHARE on that Task's creator
       // Session — a lock that conflicts with the FOR UPDATE a runner holds while it owns the
-      // Session, and so made a restructure wait on unrelated live runs. The dispatch boundary the
-      // pre-lock was protecting is now `task_dependency_revision`, advanced at rank 70 below.
+      // Session, and so made a restructure wait on unrelated live runs. What its statement
+      // triggers write is the dependents' `task_dispatch_epoch` rows, at rank 70.
       // The graph is re-read inside the lock and re-checked whole. The preview above is for the
       // human; this is the one that decides, and between them a concurrent edit may have made the
       // batch illegal.
@@ -14301,8 +14302,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         await this.lockDependencyGraph(tx, ownerId);
         // Rank 10 only. Since 0132 the edge write touches no `task` row, so there is no second
         // write to re-check `task_creator_session_id_fkey` against and no creator Session to
-        // pre-lock (common/lock-order.ts, I2); the dispatch boundary is the revision row the
-        // INSERT's statement trigger advances at rank 70.
+        // pre-lock (common/lock-order.ts, I2); the INSERT's statement trigger advances the
+        // dependent's `task_dispatch_epoch` row at rank 70.
         // Cycle check over this owner's whole dependency subgraph (both endpoints are
         // same-owner by construction, so filtering by the dependent's owner is enough).
         const edges = await tx.taskDependency.findMany({
@@ -14345,11 +14346,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.assertOwnedTasks(ownerId, [taskId]);
     if (!UUID_RE.test(dependsOnTaskId)) throw new NotFoundException('task not found');
     await this.assertEdgeSparesVerifier(ownerId, taskId, actingSessionId);
-    // Retried whole: one DELETE and the revision it advances, both re-derived under the owner
+    // Retried whole: one DELETE and the dispatch epoch row it advances, both re-derived under the owner
     // mutex on every attempt. Removing an edge that is already gone is the same answer either way.
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.lockDependencyGraph(tx, ownerId);
-      // Same shape as the add: the DELETE advances the same revision row and writes no `task`.
+      // Same shape as the add: the DELETE advances the same dispatch epoch row and writes no `task`.
       await tx.taskDependency.deleteMany({ where: { taskId, dependsOnTaskId } });
     }, this.transientWriteRetry('tasks.removeDependency'));
     await this.publishAffectedTaskRows(ownerId, [taskId]);
@@ -16703,7 +16704,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         terminalReason: true,
         // WHICH MOMENT this row is at (0137). An automatic delivery names one, and this is what it
         // is compared against — the fence below. Always present: the table is backfilled and seeded
-        // by a trigger on every INSERT, the same guarantee `dependencyRevision` carries.
+        // by a trigger on every INSERT.
         dispatchEpoch: { select: { epoch: true } },
         // §13.1 AG6's two columns, plus the existence of one direct child. `take: 1` because the
         // question is existence, not a count — the parent of a hundred subtasks reads one row.
