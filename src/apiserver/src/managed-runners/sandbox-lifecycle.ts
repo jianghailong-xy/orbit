@@ -330,7 +330,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
-  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'allLocked'>;
+  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'allLocked' | 'everyConsoleLocked'>;
   afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -998,7 +998,7 @@ export class SandboxLifecycle {
           }
           macHost = await this.freeMac(row);
           if (macHost === null) {
-            if (this.readiness?.macos?.allLocked()) {
+            if (await this.readiness?.macos?.everyConsoleLocked()) {
               await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
               return true;
             }
@@ -1786,7 +1786,7 @@ export class SandboxLifecycle {
       let macsFull = false;
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
         if (row.kind === 'MACOS') {
-          if (this.readiness?.macos?.allLocked()) {
+          if (await this.readiness?.macos?.everyConsoleLocked()) {
             if (!(await this.renewPassLease())) break;
             pass.tried.push(row.id);
             await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
