@@ -311,7 +311,17 @@ private struct FolderRowSurfaceKey: EnvironmentKey {
     static let defaultValue: Color = OrbitTokens.Palette.bgBase
 }
 
+private struct FolderRowPinnedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// The folder row is the one held under the list's head (`MacPinnedFolder`), over the list's rows.
+    var folderRowPinned: Bool {
+        get { self[FolderRowPinnedKey.self] }
+        set { self[FolderRowPinnedKey.self] = newValue }
+    }
+
     /// What a folder row is filled with, which the ring around its icon's marks blends into (web `--row-bg`).
     var folderRowSurface: Color {
         get { self[FolderRowSurfaceKey.self] }
@@ -321,6 +331,7 @@ extension EnvironmentValues {
 
 private struct MacFolderRowHighlight: ViewModifier {
     @Environment(AppModel.self) private var app
+    @Environment(\.folderRowPinned) private var pinned
     let folder: SessionFolder
     let expanded: Bool
     let onToggle: (() -> Void)?
@@ -390,7 +401,10 @@ private struct MacFolderRowHighlight: ViewModifier {
                 hovering = inside
                 if !inside { (hoveringMore, hoveringToggle) = (false, false) }
                 let hovering = $hovering, hoveringMore = $hoveringMore, hoveringToggle = $hoveringToggle
+                let pinned = pinned
                 OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
+                    // The rows passing under a held row see the pointer too, and don't take its hover.
+                    if pinned { return }
                     hovering.wrappedValue = false
                     hoveringMore.wrappedValue = false
                     hoveringToggle.wrappedValue = false
