@@ -1375,10 +1375,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.storage-file-pin {
-  font-size: 12px;
-  color: var(--brand);
-}
 .storage-file-facts {
   margin-top: 2px;
   font-size: 12px;
