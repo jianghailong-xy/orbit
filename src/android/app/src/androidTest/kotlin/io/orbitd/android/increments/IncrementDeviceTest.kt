@@ -15,6 +15,7 @@ import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.storage.AndroidEmailStore
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -92,6 +93,8 @@ abstract class IncrementDeviceTest {
     }
 
     @After fun stopFixture() {
+        // With an email remembered the next test's login page takes the focus, which the test rule runs off the main thread.
+        runCatching { runBlocking { AndroidEmailStore(app).forget(ServerAddress.parse(server.url("/").toString(), true).value) } }
         runCatching { runBlocking { app.session.logout() } }
         runCatching { app.realtime.selectSession(null) }
         File(evidence, "requests.txt").writeText(calls.joinToString("\n") + "\n")

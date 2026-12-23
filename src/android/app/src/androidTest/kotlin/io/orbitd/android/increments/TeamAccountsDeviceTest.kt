@@ -157,7 +157,8 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         await("the accounts") { app.accounts.state.value.all.size > 1 }
         compose.runOnIdle { app.accounts.switchTo(app.accounts.state.value.all.first { it.isTeam }) }
         await("Acme's own list") { app.accounts.state.value.reader?.members != null && exists(hasTestTag("work-scope")) && exists(hasText("Fix login redirect"), unmerged = true) }
-        SystemClock.sleep(4_500) // The toast of the change of account leaves.
+        compose.mainClock.advanceTimeBy(8_000) // The toast of the change of account leaves.
+        settle()
     }
     private fun drawerPage(name: String) { drawer(); compose.onNode(hasText(name) and hasClickAction()).performClick(); settle() }
 
@@ -188,7 +189,7 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
         enterAcme()
         compose.onNodeWithText("Fix login redirect").performClick()
         awaitTag("card-where")
-        awaitText("Only you · answers to you", substring = true)
+        awaitText("Only you see it · answers to you", substring = true)
         awaitText("Ask an agent in Acme…")
         capture("13a-session")
         val payload = """{"title":"Task needs your confirmation · Lab","body":"Rotate the staging certificates","kind":"decision-card","sessionID":"$rotate",
