@@ -1761,7 +1761,7 @@ export class SandboxLifecycle {
     const hasAndroid = kinds.some(row => isEphemeralSandbox(row.kind));
     const hasLinux = kinds.some(row => row.kind === 'LINUX');
     const canaryDue = () => hasLinux && (this.readiness?.canaryIsDueForQueue?.() ?? false);
-    if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
+    if (hasLinux && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
     if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
     let retryNow = false;
     /** The KVM profiles with a queued sandbox held back by their canary, in the queue's order. */
