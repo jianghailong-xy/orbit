@@ -94,6 +94,7 @@ import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } fro
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { seesAll, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { importForkSessionId } from '../sessions/import-fork';
+import { type AuditActor, type By, changedFields, recordForTeam } from '../accounts/team-audit';
 
 // Cap device-enrollment userCode lookups per user, so an authenticated insider
 // cannot brute-force another user's pending enrollment code online.
@@ -472,14 +473,18 @@ export class RunnersService {
     return this.listRunners(reader);
   }
 
-  async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto) {
+  async createEnrollmentToken(ownerId: string, dto: CreateEnrollmentTokenDto, by: By = ownerId) {
     const raw = generateToken(24);
     const expiresAt = dto.ttlHours
       ? new Date(Date.now() + dto.ttlHours * 3600 * 1000)
       : null;
-    const rec = await this.prisma.enrollmentToken.create({
-      data: { ownerId, tokenHash: sha256(raw), label: dto.label, expiresAt },
-    });
+    const rec = await withTransactionRetry(this.prisma, async (tx) => {
+      const made = await tx.enrollmentToken.create({
+        data: { ownerId, tokenHash: sha256(raw), label: dto.label, expiresAt },
+      });
+      await recordForTeam(tx, ownerId, by, 'team.runner_token_created', { tokenId: made.id, name: made.label });
+      return made;
+    }, loggedRetry(this.logger, 'runners.createEnrollmentToken'));
     // The raw token is shown exactly once — only its hash is persisted.
     return { id: rec.id, token: raw, label: rec.label, expiresAt: rec.expiresAt };
   }
@@ -571,14 +576,19 @@ export class RunnersService {
       where: { ownerId, name: runnerName, managedRunner: { is: null } },
       orderBy: { enrolledAt: 'desc' },
     });
-    const runner = existing
-      ? await this.prisma.runner.update({ where: { id: existing.id }, data })
-      : await this.prisma.runner.create({ data: { ...data, name: runnerName, ownerId } });
-
-    await this.prisma.deviceEnrollment.update({
-      where: { id: s.id },
-      data: { runnerId: runner.id, runnerToken },
-    });
+    const runner = await withTransactionRetry(this.prisma, async (tx) => {
+      const registered = existing
+        ? await tx.runner.update({ where: { id: existing.id }, data })
+        : await tx.runner.create({ data: { ...data, name: runnerName, ownerId } });
+      await tx.deviceEnrollment.update({
+        where: { id: s.id },
+        data: { runnerId: registered.id, runnerToken },
+      });
+      await recordForTeam(tx, ownerId, actorId, 'team.runner_registered', {
+        runnerId: registered.id, name: registered.displayName || registered.name, replaced: !!existing,
+      });
+      return registered;
+    }, loggedRetry(this.logger, 'runners.approveDeviceEnrollment'));
     return { ok: true, name: runnerName, replaced: !!existing, runnerId: runner.id };
   }
 
@@ -608,7 +618,7 @@ export class RunnersService {
     return s;
   }
 
-  async updateRunner(ownerId: string, id: string, dto: UpdateRunnerDto) {
+  async updateRunner(ownerId: string, id: string, dto: UpdateRunnerDto, by: By = ownerId) {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const data = runnerSettingsData(dto);
@@ -623,17 +633,24 @@ export class RunnersService {
       notice = clamped.notice;
     }
     // Never echo back tokenHash.
-    const updated = await this.prisma.runner.update({
-      where: { id },
-      data,
-      select: {
-        id: true,
-        name: true,
-        displayName: true,
-        maxConcurrent: true,
-        minFreeDiskMb: true,
-      },
-    });
+    const updated = await withTransactionRetry(this.prisma, async (tx) => {
+      const written = await tx.runner.update({
+        where: { id },
+        data,
+        select: {
+          id: true,
+          name: true,
+          displayName: true,
+          maxConcurrent: true,
+          minFreeDiskMb: true,
+        },
+      });
+      const fields = changedFields(dto, { displayName: 'name', maxConcurrent: 'max concurrent', minFreeDiskMb: 'free disk floor' }, runner);
+      if (fields.length > 0) {
+        await recordForTeam(tx, ownerId, by, 'team.runner_updated', { runnerId: id, name: written.displayName || written.name, fields });
+      }
+      return written;
+    }, loggedRetry(this.logger, 'runners.updateRunner'));
     return notice ? { ...updated, notice } : updated;
   }
 
@@ -1605,17 +1622,20 @@ export class RunnersService {
     return installStateOf(r);
   }
 
-  async rotateToken(ownerId: string, id: string) {
+  async rotateToken(ownerId: string, id: string, by: By = ownerId) {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     await refuseManagedRunnerRotation(this.prisma, id);
     const token = generateToken(32);
-    await this.prisma.runner.update({ where: { id }, data: { tokenHash: sha256(token) } });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.runner.update({ where: { id }, data: { tokenHash: sha256(token) } });
+      await recordForTeam(tx, ownerId, by, 'team.runner_token_rotated', { runnerId: id, name: runner.displayName || runner.name });
+    }, loggedRetry(this.logger, 'runners.rotateToken'));
     return { token };
   }
 
-  async removeRunner(ownerId: string, id: string) {
-    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId);
+  async removeRunner(ownerId: string, id: string, by: string | AuditActor = ownerId) {
+    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId, by);
     return { ok: true };
   }
 }

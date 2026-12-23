@@ -60,6 +60,8 @@ import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
 import { usablePoolScope } from './usable-pools';
+import { type By, changedFields, NO_ONE, recordForTeam } from '../accounts/team-audit';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 /** The refusal everybody gets who asks to read a team's key back. */
 export const TEAM_KEY_WRITE_ONLY = 'TEAM_KEY_WRITE_ONLY';
@@ -598,7 +600,7 @@ export class ProvidersService {
   }
 
   /** Create a provider. ownerId null = shared (admin area); set = the caller's personal one. */
-  async create(ownerId: string | null, dto: CreateModelProviderDto) {
+  async create(ownerId: string | null, dto: CreateModelProviderDto, by: By = ownerId ?? NO_ONE) {
     // DeepSeek Harness is an engine now, not a kind of key (docs/provider-engine-contract.md §3.6): an
     // older client connecting one — the `deepseek-harness` preset, or the `dsh` runtime — is connecting
     // a DeepSeek key, and gets one. It runs on Claude Code, OpenCode and DeepSeek Harness alike, so the
@@ -645,7 +647,11 @@ export class ProvidersService {
     };
     assertReasoningLevels(data.runtime, models);
     const row = await this.withFreeSlug(base, (slug) =>
-      this.prisma.modelProvider.create({ data: { ...data, slug } }),
+      withTransactionRetry(this.prisma, async (tx) => {
+        const made = await tx.modelProvider.create({ data: { ...data, slug } });
+        await recordForTeam(tx, ownerId, by, 'team.provider_added', { providerId: made.id, name: made.label });
+        return made;
+      }, loggedRetry(this.log, 'providers.create')),
     );
     this.publishChanged(ownerId, row.id);
     return this.desensitize(row);
@@ -703,7 +709,7 @@ export class ProvidersService {
 
   /** Update a provider within one ownership scope: admins pass null (shared rows),
    *  users pass their id (their personal rows). Cross-scope ids read as not-found. */
-  async update(ownerId: string | null, id: string, dto: UpdateModelProviderDto) {
+  async update(ownerId: string | null, id: string, dto: UpdateModelProviderDto, by: By = ownerId ?? NO_ONE) {
     const current = await this.getScoped(ownerId, id);
     const runtime = dto.runtime ?? current.runtime;
     // DeepSeek Harness is an engine, not a protocol: a key does not become one (§3.6, §3.7).
@@ -754,7 +760,15 @@ export class ProvidersService {
       }
       await this.recordSessionEngines(current);
     }
-    const row = await this.prisma.modelProvider.update({ where: { id }, data });
+    const row = await withTransactionRetry(this.prisma, async (tx) => {
+      const written = await tx.modelProvider.update({ where: { id }, data });
+      const fields = changedFields(dto, {
+        label: 'name', runtime: 'protocol', baseUrl: 'endpoint', apiKey: 'key', models: 'models', followsPreset: 'models',
+        defaultModel: 'default model', enabled: dto.enabled ? 'turned on' : 'turned off',
+      }, { ...current, apiKey: undefined });
+      if (fields.length > 0) await recordForTeam(tx, ownerId, by, 'team.provider_updated', { providerId: id, name: written.label, fields });
+      return written;
+    }, loggedRetry(this.log, 'providers.update'));
     // A key saved again may be the fix for a block on it (docs/routing-account-health-design.md §6.3): its trial is due
     // now; the ladder is kept. A key's health is its owner's, so a shared key has none to make due.
     if (apiKeyEnc && row.ownerId) await makeTrialDue(this.prisma, row.ownerId, { providerId: row.id });
@@ -774,7 +788,7 @@ export class ProvidersService {
    * §4.2, §7). Only a model the key lists and the catalogue gives no tier: the catalogue's tier stands, and a
    * tier for a model the key does not offer would route nothing. Until one is set the model is not routed onto.
    */
-  async setModelTier(ownerId: string, id: string, model: string, tier: 'S' | 'M' | 'L' | 'XL' | null) {
+  async setModelTier(ownerId: string, id: string, model: string, tier: 'S' | 'M' | 'L' | 'XL' | null, by: By = ownerId) {
     const current = await this.getScoped(ownerId, id);
     const listed = (withPreset(current).models as unknown as ProviderPresetModel[] | null) ?? [];
     if (!Array.isArray(listed) || !listed.some((entry) => entry?.value === model)) {
@@ -786,13 +800,16 @@ export class ProvidersService {
     }
     // The model's own key of the map, set or removed inside the statement: two tiers set at once on one key's
     // models cannot overwrite each other the way reading the map and writing it back would.
-    await this.prisma.$executeRaw`
-      UPDATE "model_provider"
-         SET "model_tiers" = CASE WHEN ${tier}::text IS NULL
-                               THEN "model_tiers" - ${model}::text
-                             ELSE "model_tiers" || jsonb_build_object(${model}::text, ${tier}::text)
-                             END
-       WHERE "id" = ${current.id}::uuid`;
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$executeRaw`
+        UPDATE "model_provider"
+           SET "model_tiers" = CASE WHEN ${tier}::text IS NULL
+                                 THEN "model_tiers" - ${model}::text
+                               ELSE "model_tiers" || jsonb_build_object(${model}::text, ${tier}::text)
+                               END
+         WHERE "id" = ${current.id}::uuid`;
+      await recordForTeam(tx, ownerId, by, 'team.provider_updated', { providerId: current.id, name: current.label, fields: [`tier of ${model}`] });
+    }, loggedRetry(this.log, 'providers.setModelTier'));
     this.publishChanged(ownerId, current.id);
     return this.desensitize(await this.prisma.modelProvider.findUniqueOrThrow({ where: { id: current.id } }));
   }
@@ -998,10 +1015,13 @@ export class ProvidersService {
    * another credential that engine runs; it never falls back to the runner's own sign-in. The retired
    * names that resolved to the key go with it (provider_slug_alias, ON DELETE CASCADE).
    */
-  async remove(ownerId: string | null, id: string) {
+  async remove(ownerId: string | null, id: string, by: By = ownerId ?? NO_ONE) {
     const current = await this.getScoped(ownerId, id);
     await this.recordSessionEngines(current);
-    await this.prisma.modelProvider.delete({ where: { id } });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.modelProvider.delete({ where: { id } });
+      await recordForTeam(tx, ownerId, by, 'team.provider_removed', { providerId: id, name: current.label });
+    }, loggedRetry(this.log, 'providers.remove'));
     this.publishChanged(ownerId, id);
     return { ok: true };
   }
@@ -1028,7 +1048,7 @@ export class ProvidersService {
    *  (migration 0358): the row the pool page's doors find them by when they add people and API keys to it
    *  (SharedPoolsService). One made in a team is the team's pool, a shared one, whose people are the team's
    *  members (docs/team-design.md §6.2, migration 2401). */
-  async createPool(ownerId: string, dto: CreateProviderPoolDto, actorId = ownerId) {
+  async createPool(ownerId: string, dto: CreateProviderPoolDto, actorId = ownerId, by: By = actorId) {
     const providerIds = [...new Set(dto.providerIds ?? [])];
     const engine = dto.engine ?? AgentProvider.CLAUDE;
     if (engine === AgentProvider.CODEX && providerIds.length) {
@@ -1039,18 +1059,22 @@ export class ProvidersService {
     }
     await this.assertPoolMembers(ownerId, providerIds);
     const pool = await this.withFreeSlug(slugBase(dto.label), (slug) =>
-      this.prisma.providerPool.create({
-        data: {
-          slug,
-          label: dto.label,
-          ownerId,
-          engine,
-          members: { createMany: { data: providerIds.map((providerId) => ({ providerId })) } },
-          ...(engine !== AgentProvider.CODEX ? {}
-            : actorId === ownerId ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : { shared: true }),
-        },
-        select: POOL_SELECT,
-      }),
+      withTransactionRetry(this.prisma, async (tx) => {
+        const made = await tx.providerPool.create({
+          data: {
+            slug,
+            label: dto.label,
+            ownerId,
+            engine,
+            members: { createMany: { data: providerIds.map((providerId) => ({ providerId })) } },
+            ...(engine !== AgentProvider.CODEX ? {}
+              : actorId === ownerId ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : { shared: true }),
+          },
+          select: POOL_SELECT,
+        });
+        await recordForTeam(tx, ownerId, by, 'team.pool_added', { poolId: made.id, pool: made.label });
+        return made;
+      }, loggedRetry(this.log, 'providers.createPool')),
     );
     this.publishChanged(ownerId, pool.id);
     // A pool is made with no ChatGPT login in it: every one is signed in afterwards (CodexLoginService).
@@ -1070,32 +1094,44 @@ export class ProvidersService {
   }
 
   /** Put one of the caller's providers into one of their pools. Adding a member again changes nothing. */
-  async addPoolMember(ownerId: string, poolId: string, providerId: string) {
-    await this.getScopedPool(ownerId, poolId);
+  async addPoolMember(ownerId: string, poolId: string, providerId: string, by: By = ownerId) {
+    const { label } = await this.getScopedPool(ownerId, poolId);
     await this.assertPoolMembers(ownerId, [providerId]);
-    await this.prisma.providerPoolMember.createMany({
-      data: [{ poolId, providerId, ownerId }],
-      skipDuplicates: true,
-    });
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { count } = await tx.providerPoolMember.createMany({
+        data: [{ poolId, providerId, ownerId }],
+        skipDuplicates: true,
+      });
+      if (count > 0) await recordForTeam(tx, ownerId, by, 'team.pool_member_added', () => this.memberNamed(tx, label, poolId, providerId));
+    }, loggedRetry(this.log, 'providers.addPoolMember'));
     this.publishChanged(ownerId, poolId);
     return this.getScopedPool(ownerId, poolId);
   }
 
   /** Take a provider out of a pool; the provider itself is untouched. */
-  async removePoolMember(ownerId: string, poolId: string, providerId: string) {
-    await this.getScopedPool(ownerId, poolId);
-    await this.prisma.providerPoolMember.deleteMany({ where: { poolId, providerId, ownerId } });
+  async removePoolMember(ownerId: string, poolId: string, providerId: string, by: By = ownerId) {
+    const { label } = await this.getScopedPool(ownerId, poolId);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { count } = await tx.providerPoolMember.deleteMany({ where: { poolId, providerId, ownerId } });
+      if (count > 0) await recordForTeam(tx, ownerId, by, 'team.pool_member_removed', () => this.memberNamed(tx, label, poolId, providerId));
+    }, loggedRetry(this.log, 'providers.removePoolMember'));
     this.publishChanged(ownerId, poolId);
     return this.getScopedPool(ownerId, poolId);
   }
 
+  /** A pool's member as the team's audit log names it. */
+  private async memberNamed(tx: Prisma.TransactionClient, pool: string, poolId: string, providerId: string) {
+    const member = await tx.modelProvider.findUnique({ where: { id: providerId }, select: { label: true } });
+    return { poolId, pool, providerId, name: member?.label };
+  }
+
   /** Pause just this pool membership; signing in and quota are independent of this control. */
-  async pausePoolMember(userId: string, poolId: string, memberId: string, durationMinutes: number | null) {
+  async pausePoolMember(userId: string, poolId: string, memberId: string, durationMinutes: number | null, by: By = userId) {
     accountPauseUntil(durationMinutes); // Validate before looking up any account.
     const result = await this.prisma.$transaction(async (tx) => {
       const pool = await tx.providerPool.findFirst({
         where: { id: poolId, ...usablePoolScope(userId) },
-        select: { ownerId: true, engine: true, people: { select: { userId: true, role: true } } },
+        select: { ownerId: true, label: true, engine: true, people: { select: { userId: true, role: true } } },
       });
       if (!pool) throw new NotFoundException('pool not found');
       const admin = pool.ownerId === userId || pool.people.some((person) => person.userId === userId && person.role === 'ADMIN');
@@ -1141,6 +1177,9 @@ export class ProvidersService {
           await tx.poolApiKey.update({ where: { id }, data });
         }
       }
+      await recordForTeam(tx, pool.ownerId === userId ? userId : null, by, 'team.pool_member_updated', {
+        poolId, pool: pool.label, fields: [data.pausedUntil ? 'paused' : 'resumed'],
+      });
       return { pausedUntil: data.pausedUntil?.toISOString() ?? null, people: [pool.ownerId, ...pool.people.map((person) => person.userId)] };
     });
     for (const id of new Set(result.people)) this.publishChanged(id, poolId);
@@ -1148,9 +1187,12 @@ export class ProvidersService {
   }
 
   /** Delete a pool. Its members are providers in their own right and stay as they are. */
-  async removePool(ownerId: string, id: string) {
-    await this.getScopedPool(ownerId, id);
-    await this.prisma.providerPool.delete({ where: { id } });
+  async removePool(ownerId: string, id: string, by: By = ownerId) {
+    const { label } = await this.getScopedPool(ownerId, id);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.providerPool.delete({ where: { id } });
+      await recordForTeam(tx, ownerId, by, 'team.pool_removed', { poolId: id, pool: label });
+    }, loggedRetry(this.log, 'providers.removePool'));
     this.publishChanged(ownerId, id);
     return { ok: true };
   }

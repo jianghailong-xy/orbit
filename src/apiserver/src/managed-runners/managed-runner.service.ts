@@ -65,6 +65,7 @@ import {
 } from './managed-runner-volume-switch';
 import type { ManagedRunnerVolumeSwitchDto } from './dto';
 import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
+import { recordForTeam } from '../accounts/team-audit';
 
 export const MANAGED_RUNNER_NOT_FOUND = 'MANAGED_RUNNER_NOT_FOUND';
 
@@ -257,11 +258,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * created together if it does not exist yet. Idempotent per owner — a repeated or concurrent
    * ensure answers with the same mapping. Creating one is for an eligible owner only.
    */
-  async ensure(ownerId: string, idempotencyKey: string): Promise<ManagedRunnerStatus> {
+  async ensure(ownerId: string, idempotencyKey: string, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     const mapping = (await this.prisma.managedRunner.findUnique({ where: { ownerId } }))
-      ?? (await this.createEligibleMapping(ownerId, idempotencyKey, runtime));
+      ?? (await this.createEligibleMapping(ownerId, idempotencyKey, runtime, actorId));
     if (mapping.desiredState === 'DELETED' || mapping.managementState === 'DELETING' || mapping.managementState === 'DELETED') {
       throw new ConflictException({
         code: MANAGED_RUNNER_TRANSITION_REFUSED,
@@ -603,9 +604,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   }
 
   /** An explicit ensure's new mapping, after the decision that the owner may have one. */
-  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime): Promise<ManagedRunner> {
+  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId: string): Promise<ManagedRunner> {
     if (!(await this.eligibility.eligible(ownerId))) throw new ForbiddenException(managedRunnerNotEligibleReason());
-    return this.createMapping(ownerId, idempotencyKey, runtime);
+    return this.createMapping(ownerId, idempotencyKey, runtime, actorId);
   }
 
   private revisionConflict(mapping: Pick<ManagedRunner, 'revision'>): ConflictException {
@@ -625,7 +626,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * one placement chose (managed-runner-placement.ts), and the mapping stays on its location for good. A
    * concurrent request that loses the owner's unique key reads the winner.
    */
-  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime): Promise<ManagedRunner> {
+  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, actorId = ownerId): Promise<ManagedRunner> {
     const { profile } = runtime;
     const placed = await placeNewMapping(this.prisma, runtime);
     if (!placed) {
@@ -651,6 +652,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               minFreeDiskMb: null,
             },
           });
+          await recordForTeam(tx, ownerId, actorId, 'team.runner_registered', { runnerId: runner.id, name: runner.name });
           return tx.managedRunner.create({
             data: {
               ownerId,

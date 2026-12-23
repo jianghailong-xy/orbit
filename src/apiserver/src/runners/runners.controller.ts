@@ -59,9 +59,9 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('enrollment-tokens')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   createToken(@CurrentUser() user: AuthUser, @Body() dto: CreateEnrollmentTokenDto) {
-    return this.runners.createEnrollmentToken(user.ownerId, dto);
+    return this.runners.createEnrollmentToken(user.ownerId, dto, user.actorId);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
@@ -112,9 +112,9 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Patch(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateRunnerDto) {
-    return this.runners.updateRunner(user.ownerId, id, dto);
+    return this.runners.updateRunner(user.ownerId, id, dto, user.actorId);
   }
 
   // Browser-less sign-in relay for one runner. Owner-scoped in the service (a non-owner gets a
@@ -433,15 +433,15 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post(':id/rotate-token')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   rotateToken(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.rotateToken(user.ownerId, id);
+    return this.runners.rotateToken(user.ownerId, id, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.removeRunner(user.ownerId, id);
+    return this.runners.removeRunner(user.ownerId, id, user.actorId);
   }
 }

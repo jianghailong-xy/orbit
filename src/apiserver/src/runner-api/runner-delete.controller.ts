@@ -56,8 +56,8 @@ export class RunnerDeleteController {
   ) {
     const scope = await this.orchestration.assert(runner, sessionId, orchestrationToken);
     const deleted = await runnerToDelete(this.prisma, { ownerId: runner.ownerId, runnerId: runner.id }, id);
-    await requireDeleteApproval(this.prisma, scope, RUNNER_DELETE_APPROVAL_TOOL_NAME, id);
-    await this.runners.removeRunner(runner.ownerId, id);
+    const card = await requireDeleteApproval(this.prisma, scope, RUNNER_DELETE_APPROVAL_TOOL_NAME, id);
+    await this.runners.removeRunner(runner.ownerId, id, { actorId: card.decidedById });
     // Refresh both removed local folders and GitHub workspaces that stayed in the list.
     for (const workspace of deleted.workspaces) this.realtime.publishWorkspaceChanged(scope, workspace.id, true);
     for (const workspace of deleted.detachedGitHubWorkspaces) this.realtime.publishWorkspaceChanged(scope, workspace.id, false);

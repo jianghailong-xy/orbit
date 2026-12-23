@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Runner } from '@prisma/client';
 import { CreateModelProviderDto, TestStoredProviderDto, UpdateModelProviderDto } from '../providers/dto';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
@@ -8,6 +8,8 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { workspaceProviderView } from './workspace-providers';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { type By, personBehindAgent } from '../accounts/team-audit';
+import { CALLER_SESSION_HEADER } from '../auth/agent-viewer';
 
 /**
  * The provider slugs an agent may pass as `provider`, read by `orbit provider list` and the
@@ -45,13 +47,17 @@ export class RunnerProvidersController {
   }
 
   @Post('providers')
-  create(@CurrentRunner() runner: Runner, @Body() dto: CreateModelProviderDto) {
-    return this.providers.create(runner.ownerId, dto);
+  create(@CurrentRunner() runner: Runner, @Body() dto: CreateModelProviderDto, @Headers(CALLER_SESSION_HEADER) caller?: string) {
+    return this.providers.create(runner.ownerId, dto, this.allowedBy(runner, caller, 'orbit_provider_create'));
   }
 
   @Patch('providers/:slug')
-  async update(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: UpdateModelProviderDto) {
-    return this.providers.update(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug), dto);
+  async update(
+    @CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: UpdateModelProviderDto,
+    @Headers(CALLER_SESSION_HEADER) caller?: string,
+  ) {
+    const id = await this.providers.idOfMine(runner.ownerId, slug);
+    return this.providers.update(runner.ownerId, id, dto, this.allowedBy(runner, caller, 'orbit_provider_update'));
   }
 
   // An agent fixing a key tests it after its change (provider_test): the owner's own key by its slug,
@@ -63,7 +69,13 @@ export class RunnerProvidersController {
   }
 
   @Delete('providers/:slug')
-  async remove(@CurrentRunner() runner: Runner, @Param('slug') slug: string) {
-    return this.providers.remove(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug));
+  async remove(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Headers(CALLER_SESSION_HEADER) caller?: string) {
+    const id = await this.providers.idOfMine(runner.ownerId, slug);
+    return this.providers.remove(runner.ownerId, id, this.allowedBy(runner, caller, 'orbit_provider_delete'));
+  }
+
+  /** Whose change this is in a team's audit log: the admin's who allowed it on the card. */
+  private allowedBy(runner: Runner, caller: string | undefined, toolName: string): By {
+    return () => personBehindAgent(this.prisma!, runner, caller, toolName);
   }
 }

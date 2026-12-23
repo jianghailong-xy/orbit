@@ -34,9 +34,9 @@ export class ManagedRunnerController {
   @UseGuards(ManagedRunnerEnabledGuard)
   @Post('ensure')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   ensure(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerWriteDto): Promise<ManagedRunnerStatus> {
-    return this.managed.ensure(user.ownerId, dto.idempotencyKey);
+    return this.managed.ensure(user.ownerId, dto.idempotencyKey, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')

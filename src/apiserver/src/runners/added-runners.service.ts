@@ -97,7 +97,7 @@ export class AddedRunnersService {
         : await tx.addedRunner.create({ data: { runnerId, accountId, personId, opened }, select: ADDED });
       const ended = before && !opened ? await endUnclaimed(tx, runnerId) : [];
       await record(tx, personId, before ? (opened ? 'team.runner_opened' : 'team.runner_closed') : 'team.runner_added', {
-        accountId, runnerId, ...(before ? {} : { opened }),
+        accountId, runnerId, name: runner.displayName || runner.name, ...(before ? {} : { opened }),
       });
       return { view: teamView(account, row), ended };
     }, loggedRetry(this.log, 'addedRunners.put'));
@@ -124,7 +124,7 @@ export class AddedRunnersService {
   /** The runner, which has to be the person's own: anyone else's, a team's included, is one they are told nothing of. */
   private async theirs(db: Pick<Tx, 'runner'>, personId: string, runnerId: string) {
     const runner = await db.runner.findFirst({
-      where: { id: runnerId, ownerId: personId }, select: { managedRunner: { select: { id: true } } },
+      where: { id: runnerId, ownerId: personId }, select: { name: true, displayName: true, managedRunner: { select: { id: true } } },
     });
     if (!runner) throw new NotFoundException('runner not found');
     return runner;
@@ -184,10 +184,19 @@ export async function takeRunnersBack(
   const runners = [...new Set(added.map((row) => row.runnerId))];
   const ended: string[] = [];
   for (const id of runners) ended.push(...await endUnclaimed(tx, id));
-  for (const row of added) await record(tx, actorId, 'team.runner_taken_back', { ...row, personId });
+  await recordTakenBack(tx, actorId, added.map((row) => ({ ...row, personId })));
   return { runners, ended };
 }
 
-function record(tx: Tx, actorId: string, type: string, payload: Prisma.InputJsonObject) {
-  return tx.activity.create({ data: { actorId, type, payload, credentialKind: 'LOGIN' } });
+/** One row for each team a member's own runner went from. */
+export async function recordTakenBack(tx: Tx, actorId: string | null, rows: Array<{ runnerId: string; accountId: string; personId: string }>) {
+  const runners = await tx.runner.findMany({
+    where: { id: { in: rows.map((row) => row.runnerId) } }, select: { id: true, name: true, displayName: true },
+  });
+  const names = new Map(runners.map((runner) => [runner.id, runner.displayName || runner.name]));
+  for (const row of rows) await record(tx, actorId, 'team.runner_taken_back', { ...row, name: names.get(row.runnerId) ?? null });
+}
+
+function record(tx: Tx, actorId: string | null, type: string, payload: Prisma.InputJsonObject) {
+  return tx.activity.create({ data: { actorId, type, payload, credentialKind: actorId === null ? null : 'LOGIN' } });
 }

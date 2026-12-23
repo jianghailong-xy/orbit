@@ -15,6 +15,7 @@ import {
 import { SharedPoolsService } from './shared-pools.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { auditActor } from '../accounts/team-audit';
 
 /**
  * Shared Codex pools (migration 0321): the pool page's doors — and, since migration 0358, the doors through
@@ -42,7 +43,7 @@ export class SharedPoolsController {
   @TeamRole('ADMIN')
   @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateSharedPoolDto) {
-    return this.pools.create(user.actorId, dto, user.ownerId);
+    return this.pools.create(user.actorId, dto, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
@@ -57,7 +58,7 @@ export class SharedPoolsController {
   @TeamRole('ADMIN')
   @Reads('actorId', 'ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateSharedPoolDto) {
-    return this.pools.update(user.actorId, id, dto, user.ownerId);
+    return this.pools.update(user.actorId, id, dto, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -65,7 +66,7 @@ export class SharedPoolsController {
   @TeamRole('ADMIN')
   @Reads('actorId', 'ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.pools.remove(user.actorId, id, user.ownerId);
+    return this.pools.remove(user.actorId, id, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -112,7 +113,7 @@ export class SharedPoolsController {
   @Post(':id/keys')
   @Reads('actorId', 'ownerId')
   addKey(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: AddPoolKeyDto) {
-    return this.pools.addKey(user.actorId, id, dto, user.ownerId);
+    return this.pools.addKey(user.actorId, id, dto, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -124,7 +125,7 @@ export class SharedPoolsController {
     @Param('keyId', PublicIdPipe) keyId: string,
     @Body() dto: UpdatePoolKeyDto,
   ) {
-    return this.pools.updateKey(user.actorId, id, keyId, dto, user.ownerId);
+    return this.pools.updateKey(user.actorId, id, keyId, dto, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -136,7 +137,7 @@ export class SharedPoolsController {
     @Param('keyId', PublicIdPipe) keyId: string,
     @Body() dto: ReplacePoolKeyDto,
   ) {
-    return this.pools.replaceKey(user.actorId, id, keyId, dto, user.ownerId);
+    return this.pools.replaceKey(user.actorId, id, keyId, dto, user.ownerId, auditActor(user));
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -147,6 +148,6 @@ export class SharedPoolsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('keyId', PublicIdPipe) keyId: string,
   ) {
-    return this.pools.removeKey(user.actorId, id, keyId, user.ownerId);
+    return this.pools.removeKey(user.actorId, id, keyId, user.ownerId, auditActor(user));
   }
 }
