@@ -623,8 +623,10 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
   const renameOnFocus = useRef(false);
   const rename = () => {
     renameOnFocus.current = true;
-    // Chosen before focus entered the menu: More still has it, so its return is made a real move.
-    if (moreRef?.current && document.activeElement === moreRef.current) moreRef.current.blur();
+    // Chosen before focus entered the menu: More still has it, or whatever had it before More was pressed. The
+    // closing menu hands focus to More only from inside itself or from nowhere, so whatever has it lets go.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && !focused.closest('[role="menu"]')) focused.blur();
   };
   const menu = (controls?: AccountPauseControls) => {
     const items: MenuItem[] = [

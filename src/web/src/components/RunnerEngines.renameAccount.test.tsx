@@ -284,6 +284,21 @@ describe('renaming an account on a runner', () => {
     );
   });
 
+  it('opens the editor for a Rename pressed before its menu takes focus, with focus on another row', async () => {
+    const page = mount([runner([DEFAULT, RD, ORBIT])]);
+    const [, rdRow, orbitRow] = accountsOf(page);
+    await act(async () => rdRow.querySelector<HTMLButtonElement>('.re-more')!.focus());
+    // A menu takes focus a frame after it opens: the frames wait until Rename has been pressed.
+    const frames: FrameRequestCallback[] = [];
+    const held = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    await clickRunnerMenuItem(orbitRow, 'Rename');
+    held.mockRestore();
+    await act(async () => frames.forEach((frame) => frame(performance.now())));
+
+    await vi.waitFor(() => expect(editorOf(orbitRow), 'the name turns into its editor').toBeTruthy());
+    expect(document.activeElement).toBe(editorOf(orbitRow));
+  });
+
   it('says a removed account’s workspaces switch to Default, whatever name Default goes by', async () => {
     const page = mount([runner([{ ...DEFAULT, name: 'jianghailong.main' }, RD, ORBIT])]);
     const [, rdRow] = accountsOf(page);
