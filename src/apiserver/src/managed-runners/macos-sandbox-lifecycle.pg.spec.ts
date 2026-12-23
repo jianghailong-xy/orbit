@@ -18,7 +18,6 @@
  *  (11) idle and TTL stops, and a command that keeps a sandbox from idling.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { HttpException } from '@nestjs/common';
@@ -215,22 +214,12 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     assert.deepEqual(w.mac.creates, [again.id]);
   });
 
-  await t.test('(4b) queued: fails when readiness knows every Mac is locked, and when the channel refuses CONSOLE_LOCKED', async () => {
-    const w = await environment({ proven: false });
-    const queuedId = randomUUID();
-    await db.managedSandbox.create({ data: { accountId: w.ownerId, deploymentId: w.profile.environmentId, kind: 'MACOS', macosProfile: 'macos26-dev', imageRef: 'registry.example/macos26', cpu: 4000, memoryMiB: 6144, diskGiB: 0,
-      id: queuedId, state: 'QUEUED', queuedFrom: 'STARTING', queueCause: 'SCHEDULER', queuedAt: w.clock.now, requestedAt: new Date(w.clock.now.getTime() - MINUTE), reservedPods: 1, reservedCpu: 4000, reservedMemoryMiB: 6144, podName: `ms-${queuedId}` } });
+  await t.test('(4b) STARTING fails when the channel refuses CONSOLE_LOCKED before readiness catches up', async () => {
+    const w = await environment();
+    const started = await w.create();
     w.mac.consoleLocked = true;
-    await w.macReadiness.refresh();
-    w.later(MINUTE);
-    await w.pass();
-    assert.equal((await w.row(queuedId)).failure, LOCKED_FAILURE);
-
-    const w2 = await environment();
-    const started = await w2.create();
-    w2.mac.consoleLocked = true;
-    const failed = await w2.drive(started.id, 'FAILED');
-    assert.deepEqual([failed.failure, failed.reservedPods], [LOCKED_FAILURE, 0]);
+    const failed = await w.drive(started.id, 'FAILED');
+    assert.deepEqual([failed.failure, failed.reservedPods, w.mac.creates], [LOCKED_FAILURE, 0, [started.id]]);
   });
 
   await t.test('(4c) two Macs: one locked leaves a queued sandbox waiting; both locked fails it', async () => {
