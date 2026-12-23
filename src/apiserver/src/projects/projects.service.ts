@@ -1662,6 +1662,7 @@ export class ProjectsService {
     projectId: string,
     edit: ResolvedAcceptanceEdit,
     actingSessionId: string | undefined,
+    actorId: string,
   ): Promise<HeldCriteriaEdit> {
     const request = criteriaWeakeningRequest(projectId, edit.desired.map((criterion) => ({
       id: criterion.retainedId,
@@ -1735,10 +1736,10 @@ export class ProjectsService {
         projectId,
         ownerId,
         // WHO asked, in the vocabulary the column's CHECK allows. A request with no acting session
-        // reached the API as the account owner's own; one with a session is that session's ask,
+        // reached the API as a signed-in person's own; one with a session is that session's ask,
         // and neither classification is proof of who held a credential.
         principalType: actingSessionId ? 'AGENT' : 'OWNER',
-        principalId: actingSessionId ?? ownerId,
+        principalId: actingSessionId ?? actorId,
         triggerKind: 'MANUAL',
         effectClass: CRITERIA_WEAKENING_EFFECT_CLASS,
         ...contract,
@@ -4205,7 +4206,7 @@ export class ProjectsService {
             );
           } else {
             held = await ProjectsService.holdWeakeningAcceptanceEdit(
-              tx, ownerId, id, edit, actingSessionId,
+              tx, ownerId, id, edit, actingSessionId, actorId,
             );
           }
         }

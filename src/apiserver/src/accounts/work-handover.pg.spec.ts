@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client';
 
 import { NOT_IN_CHARGE } from '../auth/work-decisions';
 import { visibleSql, type WorkKind } from '../auth/work-visibility';
+import type { PushService } from '../push/push.service';
 import { privateWorkTeam, refusalOf } from '../test-support/private-work-team';
 import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
 import { TEAM_ROLE_REQUIRED } from '../auth/team-role';
@@ -29,7 +30,12 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
   const { db, prisma, sql, o, m, ownerId, user, member, workspaceId, by, session, task, project } = await privateWorkTeam(t, URL);
   const [admin, owner, viewer, outsider] = [await member('ADMIN'), await member('OWNER'), await member('VIEWER'), await user()];
   const badges: string[] = [];
-  const accounts = new AccountsService(prisma, { scheduleBadgeSync: (id: string) => badges.push(id) } as never, { changed: () => undefined } as never);
+  type PassedOn = Parameters<PushService['notifyWorkPassedOn']>[0];
+  /** What was said of work that passed on when somebody left. */
+  const told: PassedOn[] = [];
+  const accounts = new AccountsService(prisma, {
+    scheduleBadgeSync: (id: string) => badges.push(id), notifyWorkPassedOn: async (word: PassedOn) => { told.push(word); },
+  } as never, { changed: () => undefined } as never);
   const schedule = async (person: string, what: string): Promise<string> =>
     (await db.schedule.create({ data: {
       ...by(person, what), intent: 'x', prompt: 'x', workspaceId, rule: {}, timezone: 'UTC', startAt: new Date(), accessLevel: 'CHECK_ONLY',
@@ -223,8 +229,34 @@ test('someone else is put in charge of a piece of team work', { skip: !URL, conc
     await accounts.leave(ownerId, gone);
     await db.accountMember.update({ where: { accountId_userId: { accountId: ownerId, userId: looking } }, data: { role: 'VIEWER' } });
     for (const [kind, id] of goes) assert.deepEqual(await heldBy(kind, id), [leaving, false], kind);
+    told.length = 0;
     await accounts.leave(ownerId, leaving);
     for (const [at, [kind, id, to, together]] of goes.entries()) assert.deepEqual(await heldBy(kind, id), [to, together], `${kind} ${at % 4}`);
+    const { name } = await db.user.findUniqueOrThrow({ where: { id: leaving } });
+    assert.deepEqual(told, [{ accountId: ownerId, leaver: name, received: new Map([[m, KINDS.length], [first, 3 * KINDS.length]]) }], 'one word for the leave, with what each received');
+  });
+
+  await t.test('what moves with what it is under is one piece of work, and is counted by itself where that stays', async () => {
+    const leaving = await member('MEMBER');
+    const projectId = await project(leaving, 'project');
+    const inside = await task(leaving, 'in it', { projectId });
+    await session(leaving, 'working on it', { taskId: inside });
+    await task(leaving, 'in another member\'s project', { projectId: await project(m, 'theirs') });
+    told.length = 0;
+    await accounts.leave(ownerId, leaving);
+    assert.deepEqual(told.map(({ received }) => [...received]), [[[first, 2]]]);
+  });
+
+  await t.test('nobody is told of a leave that did not happen', async () => {
+    const leaving = await member('MEMBER');
+    const id = await task(leaving, 'stays');
+    const failing = new AccountsService(
+      db.$extends({ query: { activity: { create: async () => { throw new Error('the record failed'); } } } }) as never,
+      { scheduleBadgeSync: () => undefined, notifyWorkPassedOn: async (word: PassedOn) => { told.push(word); } } as never, { changed: () => undefined } as never,
+    );
+    told.length = 0;
+    await assert.rejects(failing.leave(ownerId, leaving), /the record failed/);
+    assert.deepEqual([await heldBy('task', id), told], [[leaving, false], []]);
   });
 
   await t.test("a person's own account has nobody else to hand work to", async () => {

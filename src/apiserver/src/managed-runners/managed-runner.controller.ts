@@ -72,9 +72,9 @@ export class ManagedRunnerController {
   @UseGuards(ManagedRunnerEnabledGuard)
   @Post('update-now')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   updateNow(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerUpdateNowDto): Promise<ManagedRunnerStatus> {
-    return this.managed.updateNow(user.ownerId, dto.interruptTurns === true);
+    return this.managed.updateNow(user.ownerId, dto.interruptTurns === true, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')

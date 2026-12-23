@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PushService } from '../push/push.service';
+import { answerersOf } from '../push/work-recipient';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
-import { RunEventType } from '@orbit/shared';
+import { RunEventType, type EvidenceTranslation } from '@orbit/shared';
 import { assertInCharge } from '../auth/work-decisions';
 import { settleCitedFileExpiry } from '../files/file-retention';
 import { FilesService, type EvidenceFileList } from '../files/files.service';
@@ -33,7 +34,7 @@ import {
   type TaskCompletionCriterionValue,
 } from './task-completion-criterion';
 import { readPendingEvidenceJudgments } from './pending-evidence-judgments';
-import { EVIDENCE_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
+import { EVIDENCE_FIELDS, queueOwnerCardTranslation, translatedInto, translationInto } from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import {
@@ -67,7 +68,7 @@ import { completionEvidenceRevisedFact } from '../projects/completion-input';
 import { refreshProjectDone } from '../projects/project-done-request';
 import { deliveredIdentityAtDone, enqueueForDoneTask } from '../projects/project-integration-job';
 import { SessionsService } from '../sessions/sessions.service';
-import { viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -526,11 +527,8 @@ export class TaskCompletionEvidenceService {
     }, loggedRetry(this.logger, 'taskCompletionEvidence.submit'));
 
     await this.reprojectProjectStatus(ownerId, committed.projectId);
-    // Translated for the owner in the background, when their translation is on (decision 1A).
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => {
-        if (langs) this.queueTranslation(ownerId, taskId, committed.evidenceRow.revision.toString(), langs);
-      })
+    // Translated in the background for the person the work answers to, when their translation is on (decision 1A).
+    void this.translateSubmitted(ownerId, taskId, committed.evidenceRow.revision.toString())
       .catch((error: Error) => this.logger.warn(`translating evidence of task ${taskId} failed to queue: ${error.message}`));
 
     try {
@@ -847,7 +845,7 @@ export class TaskCompletionEvidenceService {
     // run in the agent language, or the decision is refused whole (422 TRANSLATION_FAILED). A session's note is an
     // agent's own words and goes as written. The row keeps the owner's words; the translation rides the turn.
     const langs = input.decision === 'SEND_BACK' && actor.type === CreatorType.USER && ownerInTheApp
-      ? await translationLanguages(this.prisma, ownerId)
+      ? await translationLanguages(this.prisma, actor.id)
       : null;
     const noteForAgent = await ownerWordsForAgent(note, langs, input.sendAsWritten);
 
@@ -1110,7 +1108,9 @@ export class TaskCompletionEvidenceService {
    * holds the derivation and the reasoning behind it.
    */
   async pending(reader: WorkReader, decidingSessionId: string) {
-    const { ownerId } = viewerFrom(reader);
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    const readerId = readerOf(viewer);
     if (!UUID_RE.test(decidingSessionId)) {
       throw new BadRequestException('decidingSessionId is invalid');
     }
@@ -1120,9 +1120,27 @@ export class TaskCompletionEvidenceService {
     });
     if (!session) throw new NotFoundException('deciding session not found');
     const queue = await readPendingEvidenceJudgments(this.prisma, reader, session);
-    await this.translateUntranslated(ownerId, [...queue.pending, ...queue.waitingOnYou]).catch((error: Error) =>
-      this.logger.warn(`queueing evidence translations failed: ${error.message}`));
-    return queue;
+    const rows = [...queue.pending, ...queue.waitingOnYou];
+    if (rows.length === 0) return queue;
+    const langs = await translationLanguages(this.prisma, readerId).catch((error: Error) => {
+      this.logger.warn(`queueing evidence translations failed: ${error.message}`);
+      return null;
+    });
+    if (langs) this.translateUntranslated(ownerId, rows, langs, readerId !== ownerId);
+    if (readerId === ownerId) return queue;
+    // In a team several people read one revision: each is given it in their own language, or as it was written.
+    const inTheirs = <Row extends { translation?: EvidenceTranslation }>({ translation, ...row }: Row) => {
+      const theirs = translationInto(translation, langs?.owner) as EvidenceTranslation | undefined;
+      return { ...row, ...(theirs ? { translation: theirs } : {}) };
+    };
+    return { ...queue, pending: queue.pending.map(inTheirs), waitingOnYou: queue.waitingOnYou.map(inTheirs) };
+  }
+
+  /** The translation of a revision just submitted, by the settings of the person the work answers to. */
+  private async translateSubmitted(ownerId: string, taskId: string, revision: string): Promise<void> {
+    const personId = (await answerersOf(this.prisma, ownerId, [{ taskId }]))[0] ?? ownerId;
+    const langs = await translationLanguages(this.prisma, personId);
+    if (langs) this.queueTranslation(ownerId, taskId, revision, langs, personId !== ownerId);
   }
 
   /**
@@ -1130,10 +1148,11 @@ export class TaskCompletionEvidenceService {
    * (sessions/card-translation.ts): stored in `translation` while no decision answers the revision, then the task
    * and the conversation its card is drawn in are announced, as a new revision is. Returns at once.
    */
-  queueTranslation(ownerId: string, taskId: string, revision: string, langs: TranslationLanguages): boolean {
+  queueTranslation(ownerId: string, taskId: string, revision: string, langs: TranslationLanguages, inTeam: boolean): boolean {
     const where = { taskId, ownerId, revision: BigInt(revision), decisions: { none: {} } };
     return queueOwnerCardTranslation({
       key: `evidence:${taskId}:${revision}`,
+      keepsEachLanguage: inTeam,
       read: async () => {
         const row = await this.prisma.taskCompletionEvidence.findFirst({
           where,
@@ -1153,18 +1172,17 @@ export class TaskCompletionEvidenceService {
   }
 
   /**
-   * Decision 1A: an unanswered revision on this reader's card with no translation in the owner's current language
+   * Decision 1A: an unanswered revision on this reader's card with no translation in the reader's current language
    * gets one queued as it is read; one already tried in this language, failed or not, is left.
    */
-  private async translateUntranslated(
+  private translateUntranslated(
     ownerId: string,
     rows: ReadonlyArray<{ taskId: string; evidenceRevision: string; translation?: unknown }>,
-  ): Promise<void> {
-    if (rows.length === 0) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
-    if (!langs) return;
+    langs: TranslationLanguages,
+    inTeam: boolean,
+  ): void {
     for (const row of rows) {
-      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.taskId, row.evidenceRevision, langs);
+      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.taskId, row.evidenceRevision, langs, inTeam);
     }
   }
 

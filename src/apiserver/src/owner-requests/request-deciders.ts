@@ -21,7 +21,7 @@ export const ASKED_REQUEST = {
   scheduleChangeRequestId: true, askedBySessionId: true, payload: true,
 } as const satisfies Prisma.OwnerRequestSelect;
 
-type AskedRequest = Prisma.OwnerRequestGetPayload<{ select: typeof ASKED_REQUEST }>;
+export type AskedRequest = Prisma.OwnerRequestGetPayload<{ select: typeof ASKED_REQUEST }>;
 
 /** A key for a runner, a runner's own setting or git identity, the account's Settings, and a sign-in in its browser. */
 export const RESOURCE_REQUESTS: ReadonlySet<string> = new Set([

@@ -341,7 +341,6 @@ model User {
   avatar           UserAvatar? // the profile photo, when one is set (0335)
   emailOutbox      EmailOutbox[] // the welcome email of this account (after 0517), and its session invitations (0618)
 
-  legacyEvidenceImports TaskLegacyEvidenceImport[]
 
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
@@ -2406,8 +2405,9 @@ model Session {
   prompt               String // first-turn seed
   ownerId              String    @map("owner_id") @db.Uuid
   owner                Account   @relation("SessionOwner", fields: [ownerId], references: [id])
-  creatorId            String    @map("creator_id") @db.Uuid
-  creator              User      @relation("SessionCreator", fields: [creatorId], references: [id])
+  /// Null once a team's member was erased (2400, users/account-purge.ts).
+  creatorId            String?   @map("creator_id") @db.Uuid
+  creator              User?     @relation("SessionCreator", fields: [creatorId], references: [id], onDelete: Restrict)
   /// Its people (docs/team-design.md §5, migration 2360): who asked for it, and who answers for it now, the requester
   /// until it is handed over. A personal account's are always its person; a deleted person leaves them null.
   requestedById        String?   @map("requested_by_id") @db.Uuid
@@ -8189,8 +8189,8 @@ model TaskLegacyEvidenceImport {
   sourceDigest String @map("source_digest") @db.Char(64)
   structuredEvidenceDigest String @map("structured_evidence_digest") @db.Char(64)
 
+  /// History, deliberately not an FK (2400): the row is immutable, and outlives the person in a team.
   importedById String @map("imported_by_id") @db.Uuid
-  importedBy User @relation(fields: [importedById], references: [id], onDelete: Restrict)
   importedAt DateTime @default(now()) @map("imported_at")
   idempotencyKey String @map("idempotency_key")
   reviewNote String @map("review_note")
