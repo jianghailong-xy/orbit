@@ -104,20 +104,30 @@ export class MacReadiness {
     return macs.length > 0 && macs.every((mac) => mac.locked);
   }
 
-  /** Every configured Mac reports its console locked now, or readiness already knew. */
-  async everyConsoleLocked(): Promise<boolean> {
-    if (this.allLocked()) return true;
+  /**
+   * Asks every Mac whether its console is locked now, updates each MacState, and returns whether all are locked. A Mac
+   * that does not answer keeps the state readiness remembered from its last successful check.
+   */
+  async refreshConsoleLocks(): Promise<boolean> {
     const { config } = this.hosts;
     if (!config?.enabled || config.hosts.length === 0) return false;
+    let allLocked = true;
     for (const host of config.hosts) {
+      const mac = this.macs.get(host.name);
       try {
         const info = await this.hosts.channel(host.name).info();
-        if (info.consoleLocked !== true) return false;
+        const locked = info.instanceId === host.name && info.consoleLocked === true;
+        const why = this.hosts.unusable(host.name, info, MACOS_DEFAULT_PROFILE);
+        if (mac) {
+          mac.locked = locked;
+          mac.unusable = why;
+        }
+        if (!locked) allLocked = false;
       } catch {
-        return false;
+        if (!mac?.locked) allLocked = false;
       }
     }
-    return true;
+    return allLocked;
   }
 
   /** No Mac is proven, and one waits for a slot to prove itself in: a create is queued at the call. */
@@ -219,9 +229,11 @@ export class MacReadiness {
       await channel.create(id, MACOS_DEFAULT_PROFILE, config.canary.deadlineSeconds * 1000);
       failure = await this.clockOf(name, mac.machine);
     } catch (error) {
-      if (error instanceof MacChannelError && error.code === 'CONSOLE_LOCKED') return noRoom();
-      full = macHasNoRoom(error as Error);
-      failure = error instanceof MacChannelError ? `${error.code}: ${error.said}` : (error as Error).message;
+      if (error instanceof MacChannelError && error.code === 'CONSOLE_LOCKED') full = true;
+      else {
+        full = macHasNoRoom(error as Error);
+        failure = error instanceof MacChannelError ? `${error.code}: ${error.said}` : (error as Error).message;
+      }
     }
     try {
       await channel.delete(id, DELETE_TIMEOUT_MS);
