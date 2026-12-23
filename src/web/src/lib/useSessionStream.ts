@@ -1,4 +1,5 @@
 import {
+  AGY_REFUSAL_NOTICE_KINDS,
   PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE,
   timelineMarkerId,
   type SessionTurnPlacement,
@@ -1238,6 +1239,8 @@ export function useSessionStream({
           setStreamingThink('');
           setThinkStartedAt(null);
         }
+        // A session this one created holds a message behind a hooks trust card, which this session lists as well.
+        if (ev.type === 'system' && ev.payload?.noticeKind === AGY_REFUSAL_NOTICE_KINDS.waiting) refreshApprovals();
         streamAnchorRef.current = streamAnchorAfter(streamAnchorRef.current, ev, lastSeq);
         // Track turn boundaries live so the composer re-enables the instant a turn
         // ends, rather than waiting for the 4s session poll.

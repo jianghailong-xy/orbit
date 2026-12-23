@@ -7,9 +7,6 @@ import MarkdownIt from 'markdown-it';
 import { lint } from 'markdownlint/promise';
 
 const markdown = new MarkdownIt({ html: true });
-// The elements that carry a link, and the attribute that holds it.
-const linkAttributes = { a: 'href', area: 'href', link: 'href', audio: 'src', embed: 'src', iframe: 'src', img: 'src',
-  input: 'src', source: 'src', track: 'src', video: 'src' };
 const external = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 export function publicFiles(tracked, guides) {
@@ -53,24 +50,17 @@ function anchorsFor(source, isMarkdown) {
   return anchors;
 }
 
-// Every link of the rendered page once, raw HTML included. Code is escaped in the rendered page, so a tag in it is no tag.
+// Every target a rendered document links to or embeds, once each. markdown-link-check did this through cheerio,
+// whose domutils carries GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (docs/dependency-security.md).
 export function linksIn(source) {
-  const links = new Set();
   const html = markdown.render(source).replace(/<!--[\s\S]*?-->/g, '');
-  for (const [, tag, attributes] of html.matchAll(/<([a-z]+)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
-    for (const [, name, double, single, bare] of attributes.matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
-      if (name.toLowerCase() !== linkAttributes[tag.toLowerCase()]) continue;
-      const link = (double ?? single ?? bare ?? '').replace(/&[^;\s]+;/g, markdown.utils.unescapeAll);
-      if (link) links.add(link);
-      break;
-    }
-  }
-  return [...links];
+  const tags = /<(?:(?:a|area|link)\b[^>]*?\shref|(?:audio|embed|iframe|img|input|source|track|video)\b[^>]*?\ssrc)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
+  return [...new Set([...html.matchAll(tags)].map((match) => markdown.utils.unescapeAll(match[1] ?? match[2])))];
 }
 
-export function checkLocalLinks(file, source, root, tracked) {
-  // Keep CI deterministic and credential-free: only repository links are checked.
-  // Fragment validation below handles GitHub slugs across files and Setext headings.
+// Keep CI deterministic and credential-free: only repository links are checked.
+// Fragment validation below handles GitHub slugs across files and Setext headings.
+export async function checkLocalLinks(file, source, root, tracked) {
   const errors = [];
   for (const link of linksIn(source)) {
     if (external.test(link)) continue;
@@ -119,7 +109,7 @@ async function main() {
   const errors = [];
   const trackedSet = new Set(tracked);
   for (const file of files) {
-    errors.push(...checkLocalLinks(file, readFileSync(file, 'utf8'), root, trackedSet));
+    errors.push(...await checkLocalLinks(file, readFileSync(file, 'utf8'), root, trackedSet));
   }
   for (const error of errors) console.error(error);
   console.log(`Checked ${files.length} public Markdown files; ${errors.length} local link/anchor errors.`);
