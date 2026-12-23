@@ -65,7 +65,9 @@ final class MacOpenFolderTests: XCTestCase {
     // MARK: the fixture
 
     /// Design holds D0…D10, newest first: D4 is running and D9 waits on the user. Release holds R0, R1; L0… are loose.
-    private func routes(loose: Int) throws -> [String: Data] {
+    /// With `finishedProjectIn`, a done project's coordinator P0, itself already completed, and its open member P1
+    /// lead that folder ("" for no folder).
+    private func routes(loose: Int, finishedProjectIn projectFolder: String?) throws -> [String: Data] {
         let titles = ["Session list spacing", "Folder icon colours", "Triangle hover box", "Dark mode tints",
                       "Measure the row heights", "Empty folder chevron", "Pinned folder badge", "Needs you pill width",
                       "Show all footer copy", "Which indent should child rows use?", "Old spacing notes"]
@@ -86,6 +88,15 @@ final class MacOpenFolderTests: XCTestCase {
         sessions[9].merge(["status": "RUNNING", "runState": "RUNNING", "activity": "TURN", "pendingApprovals": 1]) { $1 }
         sessions += (0..<2).map { session("of-R\($0)", "Release step \($0 + 1)", folder: Self.release, minutesAgo: Double($0 + 1)) }
         sessions += (0..<loose).map { session("of-L\($0)", "Loose session \($0 + 1)", folder: nil, minutesAgo: Double($0 + 1)) }
+        if let projectFolder {
+            for (index, role) in ["COORDINATOR", "TASK"].enumerated() {
+                var row = session("of-P\(index)", "Project session \(index)", folder: projectFolder.isEmpty ? nil : projectFolder,
+                                  minutesAgo: 0.1)
+                row["projectMembership"] = ["projectId": "of-project", "projectTitle": "Ship it", "projectStatus": "DONE", "role": role]
+                row["capabilities"] = ["canSend": true, "canResume": true, "canComplete": index != 0, "canRestore": index == 0]
+                sessions.append(row)
+            }
+        }
         let folders = #"""
         [{"id":"\#(Self.design)","workspaceId":"ws1","name":"Design","pinnedAt":null},
          {"id":"\#(Self.release)","workspaceId":"ws1","name":"Release","pinnedAt":"2026-12-01T00:00:00.000Z"},
@@ -96,6 +107,7 @@ final class MacOpenFolderTests: XCTestCase {
             "/api/sessions": try JSONSerialization.data(withJSONObject: sessions),
             "/api/session-folders": Data(folders.utf8),
             "/api/projects": Data("[]".utf8),
+            "POST /api/projects/of-project/sessions/complete": Data(#"{"completed":1}"#.utf8),
         ]
         for row in sessions {
             routes["/api/sessions/\(row["id"] as! String)"] = try JSONSerialization.data(withJSONObject: row)
@@ -114,8 +126,8 @@ final class MacOpenFolderTests: XCTestCase {
     }
 
     /// The model over the stub server, on ws1's Open list, with the folders and sessions read.
-    private func loadedApp(loose: Int = 3) async throws -> AppModel {
-        let server = try ShotsStubServer(routes: try routes(loose: loose))
+    private func loadedApp(loose: Int = 3, finishedProjectIn projectFolder: String? = nil) async throws -> AppModel {
+        let server = try ShotsStubServer(routes: try routes(loose: loose, finishedProjectIn: projectFolder))
         stub = server
         let app = AppModel()
         app.configureForShots(try await server.start())
@@ -209,6 +221,24 @@ final class MacOpenFolderTests: XCTestCase {
         app.selectedAgentSessionID = all[9]
         try await until("the open row is drawn") { app.listedSessionOrder.visible.contains(all[9]) }
         XCTAssertEqual(app.listedSessionOrder.visible, all.prefix(7) + [all[9]] + loose)
+    }
+
+    /// ⌘D on a finished project's coordinator completes the project, as its row's menu does, and opens the row below.
+    func testCompletingAFinishedProjectsCoordinatorCompletesTheProject() async throws {
+        for (folder, next) in [("", "of-L0"), (Self.release, "of-R0")] {
+            let app = try await loadedApp(finishedProjectIn: folder)
+            app.setFolderOpenInPlace(Self.release, in: "ws1", open: true)
+            _ = try await show(app)
+            try await until("the project's row is listed") { app.listedSessionOrder.visible.contains("of-P0") }
+            app.selectedAgentSessionID = "of-P0"
+            try await until("Complete is offered") { app.canCompleteCurrentSession }
+            app.completeCurrentSession()
+            try await until("the row below is open") { app.selectedAgentSessionID == next }
+            let posts = stub?.requests.filter { $0.hasPrefix("POST ") && $0.hasSuffix("/complete") }
+            XCTAssertEqual(posts, ["POST /api/projects/of-project/sessions/complete"])
+            window?.close()
+            stub?.stop()
+        }
     }
 
     func testOpeningASessionByIDLeavesTheListUpOnlyWhenItsFolderIsOpen() async throws {

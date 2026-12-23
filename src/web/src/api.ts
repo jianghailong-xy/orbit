@@ -1043,6 +1043,8 @@ export interface TurnCards {
   /** The outcomes of this session's own requests a reply turn hands back (`SessionReplyCard`), as
    *  the runner's echo will carry them. Absent on every other turn. */
   sessionReplies?: SessionReplyCard[];
+  /** The start of the message a Feishu reply was made to: quoted over the words, which stay the sender's bubble. */
+  repliedTo?: string;
 }
 
 export interface ActiveSessionTurn extends TurnCards {

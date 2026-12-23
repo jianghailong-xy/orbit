@@ -320,6 +320,13 @@ const about = () =>
     return [text(row.querySelector('.settings-row-title')), text(value), note];
   });
 const aboutRow = (label: string) => about().find(([name]) => name === label) ?? null;
+/** The line under a row's title, or null. */
+const aboutDescription = (label: string) =>
+  text(
+    $$('.machine-section-about .settings-row')
+      .find((row) => text(row.querySelector('.settings-row-title')) === label)!
+      .querySelector('.settings-row-description'),
+  );
 /** The header's ⋯, open: its items. */
 async function actionsMenu() {
   await click(document.querySelector<HTMLElement>('.machine-more')!);
@@ -402,27 +409,27 @@ describe('each selfUpdate state on a runner’s page', () => {
     await mount(inputOf('selfUpdate waitingForIdle and behind'));
     expect(cards()).toEqual([]);
     expect(document.querySelector('.rd-attention')).toBeNull();
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
     expect(await aboutActions()).toEqual(['Update Runner Now']);
   });
 
   it('heldByRollout: no card — About says the release hasn’t rolled out to it yet', async () => {
     await mount(inputOf('selfUpdate heldByRollout and behind'));
     expect(cards()).toEqual([]);
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'not rolled out to it yet']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 not rolled out to it yet']);
     expect(await aboutActions()).toEqual(['Update Runner Now']);
   });
 
   it('enabled with a quiet window and no phase: About words the wait from the window', async () => {
     await mount(reporting('selfUpdate enabled and behind', { state: 'enabled', quietWindowSeconds: 900 }));
     expect(cards()).toEqual([]);
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when the runner has been idle for 15 min']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when the runner has been idle for 15 min']);
   });
 
   it('enabled: no card, though it runs as a regular user — it installs the release itself', async () => {
     await mount(inputOf('selfUpdate enabled and behind'));
     expect(cards()).toEqual([]);
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
     expect(aboutRow('Runs As')).toEqual(['Runs As', 'regular user', null]);
   });
 
@@ -445,19 +452,24 @@ describe('each selfUpdate state on a runner’s page', () => {
 });
 
 describe('the last update, and Update Runner Now from About', () => {
-  it('shows when the runner last updated itself, and from which version to which', async () => {
+  it('shows under Version when the runner last updated itself, and from which version', async () => {
     const input = inputOf('selfUpdate enabled and behind');
     const at = input.runner.selfUpdate!.lastUpdatedAt!;
     await mount(input);
     const when = new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    expect(aboutRow('Last Update')).toEqual(['Last Update', `${when} · 0.1.189 → 0.1.190`, null]);
-    // Right under Version, where the versions are.
-    expect(about().map(([label]) => label).slice(2, 4)).toEqual(['Version', 'Last Update']);
+    expect(aboutDescription('Version')).toBe(`Updated from 0.1.189 · ${when}`);
+  });
+
+  it('says nothing of the last update once the runner was moved to another version by hand', async () => {
+    const input = inputOf('selfUpdate enabled and behind');
+    input.runner.selfUpdate!.lastUpdatedTo = '0.1.188';
+    await mount(input);
+    expect(aboutDescription('Version')).toBeNull();
   });
 
   it('says none for a runner that reports but has not updated itself yet', async () => {
     await mount(inputOf('selfUpdate heldByRollout and behind'));
-    expect(aboutRow('Last Update')).toEqual(['Last Update', '—', null]);
+    expect(aboutDescription('Version')).toBeNull();
   });
 
   it('asks the runner to check now, and says what the server said when it would not', async () => {
@@ -486,15 +498,15 @@ describe('a runner too old to report it', () => {
       },
     ]);
     expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'Can’t update itself']);
-    expect(aboutRow('Last Update')).toBeNull();
+    expect(aboutDescription('Version')).toBeNull();
     expect(await aboutActions()).toEqual([]);
   });
 
   it('a root one behind still installs when idle, with no card', async () => {
     await mount(reporting('selfUpdate failed and behind', undefined));
     expect(cards()).toEqual([]);
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
-    expect(aboutRow('Last Update')).toBeNull();
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
+    expect(aboutDescription('Version')).toBeNull();
     expect(await aboutActions()).toEqual([]);
   });
 });
@@ -540,7 +552,7 @@ describe('the Update card, one per phase the runner reports', () => {
       progress: null,
       done: null,
     });
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
   });
 
   it('available from a runner that reports its quiet window: it installs once idle that long', async () => {
@@ -548,7 +560,7 @@ describe('the Update card, one per phase the runner reports', () => {
     expect(updateCard()?.body).toBe(
       'It installs once the runner has been idle for 10 minutes. If it stays busy for an hour, it stops taking new work so its turns can finish.',
     );
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when the runner has been idle for 10 min']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when the runner has been idle for 10 min']);
   });
 
   it('the quiet window is worded from the value the runner sends, not a fixed 10', async () => {
@@ -556,7 +568,7 @@ describe('the Update card, one per phase the runner reports', () => {
     expect(updateCard()?.body).toBe(
       'It installs once the runner has been idle for 1 minute. If it stays busy for an hour, it stops taking new work so its turns can finish.',
     );
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when the runner has been idle for 1 min']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when the runner has been idle for 1 min']);
   });
 
   it('draining: the turns it waits for, how long, a bar, and About says updating to', async () => {
@@ -623,7 +635,7 @@ describe('the Update card, one per phase the runner reports', () => {
       progress: null,
       done: null,
     });
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
   });
 
   // Later ▾ (board 3 ⑦) while draining; Change ▾ and Update Now… once postponed; nothing in the other phases.
@@ -669,7 +681,7 @@ describe('the Update card, one per phase the runner reports', () => {
   it('a runner that sends no phase: no card, and today’s wording', async () => {
     await mount(inputOf('selfUpdate waitingForIdle and behind'));
     expect(updateCard()).toBeNull();
-    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
   });
 });
 

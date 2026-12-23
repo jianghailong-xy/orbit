@@ -10161,6 +10161,41 @@ button.chat-jump-start:focus-visible {
   line-height: 1.3;
   color: var(--text-2);
 }
+/* The message a Feishu reply answers, quoted at the top of the reply's bubble: two lines until pressed. */
+.chat-replied-to {
+  display: block;
+  max-width: 100%;
+  margin: 1px 0 7px;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 3px solid var(--brand-border);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-replied-to:disabled {
+  cursor: inherit;
+}
+.chat-replied-to-head {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.chat-replied-to-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.chat-replied-to-text.is-open {
+  display: block;
+}
 /* Links in a user message (Markdown links, plus bare URLs remark-gfm autolinks); underline + brand
    colour so they read as clickable against the tinted bubble. break-word already lets a long link
    wrap. Wins over `.md a` for the underline — that rule only sets a colour. */
