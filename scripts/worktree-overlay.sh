@@ -50,7 +50,10 @@
 # WHAT IT LAYS DOWN, AND WHY EACH PIECE IS THERE
 # ==============================================
 #   * node_modules, borrowed only when the actual installation satisfies this tree's lockfile.
-#     The main checkout's is asked first, then the cached installation of this exact lockfile.
+#   * node_modules, borrowed only when the actual installation satisfies this tree's lockfile.
+#     The main checkout's is asked first, then the cached installation of this exact lockfile;
+#     otherwise an isolated npm ci replaces the borrowed links before anything writes dependencies.
+#     Borrowed one entry at a time, never as one link to a directory: see the next section.
 #   * `src/node_modules/@orbit/shared` -> this tree's src/shared, with this tree's dist built. That
 #     link sits closer to `src/apiserver/build/**` than the borrowed root does, so it is the one
 #     node finds, and the dist beside it is the one the child process reads. This is the pair that
@@ -92,6 +95,27 @@
 # links to them. Deleting the whole directory by hand is safe only when no worktree links into it.
 # Where the cache cannot be written (a file sandbox), npm ci installs privately in this tree.
 #
+# WHY NOTHING IS ONE LINK TO A MAIN-CHECKOUT DIRECTORY
+# ====================================================
+# This script used to lay down `node_modules -> /home/orbit/orbit/node_modules` (and the same for
+# src/apiserver and src/shared). `npm ci` starts by removing every entry of `node_modules`, and
+# through that link the entries it removed were the main checkout's. On 2026-12-17 at 09:16 UTC one
+# landing check ran `cd src/web && npm ci` in an overlaid worktree (npm runs it at the workspace
+# root), which emptied /home/orbit/orbit/node_modules. Every worktree and landing check on the
+# machine lost its dependencies at once: a build died on `Cannot find type definition file for
+# 'vite/client'`, and every later overlay fell back to a private npm ci that timed out on the
+# saturated disk. A scope directory linked whole (`@types`) or `.bin` linked whole does the same
+# one level down: npm renames and removes `@types/x` or writes `.bin/x` through it.
+# So every directory npm can write in is this tree's own, a real directory holding one symlink per
+# entry (`farm` below), with `@scope` and `.bin` laid out the same way one level down. `npm ci`,
+# `npm install` and `rm -rf node_modules` then unlink only this tree's links; the main checkout's
+# files are never in a directory they remove from. Symlinks rather than a hard-link copy
+# (`cp -al`): a few thousand links instead of one link per file and one inode per directory, for
+# ~150 worktrees, on a disk that is already the bottleneck; and a hard link still lets a tool that
+# rewrites a file in place change the main checkout's copy. `.package-lock.json` is not linked,
+# because npm rewrites it in place. scripts/worktree-overlay.test.mjs reproduces the wipe with a
+# real `npm ci` against a throwaway main install and checks that it does not happen.
+#
 # WHAT IT DOES NOT DO
 # ===================
 # It does not compile the test tree (`rm -rf build && npm test` is the caller's, and it is what
@@ -115,6 +139,37 @@ die() { echo "worktree-overlay: $*" >&2; exit 2; }
 # `Too many levels of symbolic links` instead, which is a broken environment rather than a missing
 # `npm install`, and three self-referential links in the caller's tree that this script had made.
 link() { if [ -L "$2" ] || [ ! -e "$2" ]; then ln -sfn "$1" "$2"; fi; }
+# farm SRC DST [SKIP...]: DST becomes this tree's own directory holding one link per entry of SRC,
+# with each `@scope` and `.bin` a directory of links too (see the header). SKIP names the entries,
+# a scoped one as `@scope/name`, that the caller lays down itself.
+skipped() { local s; for s in "${@:2}"; do [ "$s" != "$1" ] || return 0; done; return 1; }
+farm() {
+  local src="$1" dst="$2" e f rel; shift 2
+  [ ! -L "$dst" ] || rm -f "$dst"
+  mkdir -p "$dst"
+  for e in "$src"/* "$src"/.[!.]*; do
+    [ -e "$e" ] || continue
+    rel="${e##*/}"
+    skipped "$rel" "$@" && continue
+    case "$rel" in
+      .package-lock.json) ;;
+      @*|.bin)
+        [ ! -L "$dst/$rel" ] || rm -f "$dst/$rel"
+        mkdir -p "$dst/$rel"
+        for f in "$e"/* "$e"/.[!.]*; do
+          [ -e "$f" ] || continue
+          skipped "$rel/${f##*/}" "$@" || link "$f" "$dst/$rel/${f##*/}"
+        done ;;
+      *) link "$e" "$dst/$rel" ;;
+    esac
+  done
+}
+# Whether DST is still what farm made: nothing in it but links, apart from the `@scope` and `.bin`
+# directories. Anything else is an install of this tree's own (say a later `npm ci` here).
+farmed() {
+  [ -z "$(find "$1" -mindepth 1 -maxdepth 2 ! -type l \
+    ! \( -type d \( -name '@*' -o -name .bin \) ! -path "$1/*/*" \) -print -quit)" ]
+}
 clear_dependencies() {
   # rm unlinks symlinks, including those nested in real workspace directories; it never traverses them.
   rm -rf "$REPO/node_modules" "$REPO/src/node_modules" \
@@ -176,7 +231,12 @@ prune_shared_installs() {
       [ -d "$entry" ] || exit 0
       [ -z "$(find "$entry.users" -maxdepth 0 -mtime -1)" ] || exit 0
       for user in "$entry.users"/*; do
-        [ "$(readlink "$user/node_modules")" != "$entry/node_modules" ] || exit 0
+        [ "$(readlink "$user/node_modules" 2>/dev/null || true)" != "$entry/node_modules" ] || exit 0
+        if [ -d "$user/node_modules" ]; then
+          case "$(cat "$user/src/node_modules/.worktree-overlay-lock" 2>/dev/null || true)" in
+            "$entry":*) exit 0 ;;
+          esac
+        fi
       done
       echo "==> removing unused shared installation $entry"
       mv "$entry" "$entry.old" && rm -rf "$entry.old" "$entry.users"
@@ -216,7 +276,8 @@ prepare_shared_install() {
 }
 
 if [ "$MAIN" != "$REPO" ]; then
-  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] && satisfied_by "$REPO"; then
+  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] && ! farmed "$REPO/node_modules" &&
+     satisfied_by "$REPO"; then
     DEPENDENCIES="$REPO"
     echo "==> reusing this worktree's lockfile-compatible installation"
   elif ! satisfied_by "$MAIN"; then
@@ -247,13 +308,15 @@ if [ "$MAIN" != "$REPO" ] && [ "$DEPENDENCIES" != "$REPO" ]; then
   echo "==> overlaying lockfile-compatible node_modules from $DEPENDENCIES"
   # An incompatible private install or an overlay from a different lock must not shadow the
   # borrowed graph. Only a completed overlay below records its source/lock for repeat runs.
-  if { [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ]; } ||
+  # A root that is a real directory but not farm's own is a private install (an `npm ci` here).
+  if { [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] && ! farmed "$REPO/node_modules"; } ||
      [ "$(cat "$OVERLAY_MARKER" 2>/dev/null || true)" != "$OVERLAY_KEY" ]; then
     clear_dependencies
   fi
-  link "$DEPENDENCIES/node_modules"                "$REPO/node_modules"
-  link "$DEPENDENCIES/src/apiserver/node_modules"  "$API/node_modules"
-  link "$DEPENDENCIES/src/shared/node_modules"     "$REPO/src/shared/node_modules"
+  # The apiserver's two Prisma packages, and `.prisma`, are this tree's own: see the next block.
+  farm "$DEPENDENCIES/node_modules"               "$REPO/node_modules"
+  farm "$DEPENDENCIES/src/apiserver/node_modules" "$API/node_modules" @prisma/client .prisma prisma
+  farm "$DEPENDENCIES/src/shared/node_modules"    "$REPO/src/shared/node_modules"
 fi
 
 # TypeScript 7 and Prisma 7 were installed per workspace, beside a root that hoisted the 5.9.3 that
@@ -272,12 +335,12 @@ PRISMA="$API/node_modules/.bin/prisma"; [ -x "$PRISMA" ] || PRISMA="$REPO/node_m
 echo "==> tsc $TSC ($("$TSC" --version))"
 
 # --- this branch's Prisma client ------------------------------------------------------------------
-# See the header for why it cannot be the main checkout's. The whole-directory link above is undone
-# for the apiserver and rebuilt as one symlink per package, so that the two entries which have to be
-# ours can be real directories. Never in the main checkout: generating there is how every concurrent
+# See the header for why it cannot be the main checkout's. The apiserver's node_modules was farmed
+# above as one symlink per package, leaving out the two entries which have to be ours so that they
+# can be real directories. Never in the main checkout: generating there is how every concurrent
 # session's tree goes red.
 if [ "$MAIN" != "$REPO" ]; then
-  NM="$API/node_modules"; MAIN_NM="$DEPENDENCIES/src/apiserver/node_modules"
+  NM="$API/node_modules"
   # Where the main checkout's install put the two packages this step pairs, asked of Node rather
   # than named: npm kept both under the apiserver workspace until the 2026-09-09 dependabot bumps
   # (#74, #78) hoisted them to the root, and `$MAIN_NM/@prisma/client` then named nothing at all.
@@ -287,17 +350,6 @@ if [ "$MAIN" != "$REPO" ]; then
   [ -L "$NM" ] && rm -f "$NM"
   for d in "$NM/@prisma" "$NM/.prisma"; do [ ! -L "$d" ] || rm -f "$d"; done
   mkdir -p "$NM/@prisma" "$NM/.prisma"
-  if [ "$DEPENDENCIES" != "$REPO" ]; then
-    for d in "$MAIN_NM"/* "$MAIN_NM"/.[!.]*; do
-      [ -e "$d" ] || continue
-      case "$(basename "$d")" in @prisma|.prisma|prisma) continue ;; esac
-      link "$d" "$NM/$(basename "$d")"
-    done
-    for d in "$MAIN_NM/@prisma"/*; do
-      [ -e "$d" ] || continue
-      [ "$(basename "$d")" = "client" ] || link "$d" "$NM/@prisma/$(basename "$d")"
-    done
-  fi
   # The CLI goes beside the copy below, wherever it was installed. `prisma generate` resolves
   # `prisma` and `@prisma/client` from the schema's directory without following links, and refuses
   # with `Could not resolve @prisma/client` unless both sit in the same node_modules — so a private
@@ -344,15 +396,11 @@ if [ "$MAIN" != "$REPO" ]; then
   done
   mkdir -p "$WEB_NM/@orbit"
   if [ "$DEPENDENCIES" != "$REPO" ]; then
-    for d in "$MAIN_WEB_NM"/* "$MAIN_WEB_NM"/.[!.]*; do
-      [ -e "$d" ] || continue
-      # `.vite` (the pre-bundled deps) and `.vite-temp` (the bundled vite.config) are caches keyed by
-      # nothing that tells one tree's sources from another's, and not linking them is worth more than
-      # the red: at load 61, ProjectsPage.test.tsx cost 165.7s filling this tree's own pair and 45.8s
-      # reading it back — where against the main checkout's shared pair it costs 107-180s every time.
-      case "$(basename "$d")" in .vite|.vite-temp|@orbit) continue ;; esac
-      link "$d" "$WEB_NM/$(basename "$d")"
-    done
+    # `.vite` (the pre-bundled deps) and `.vite-temp` (the bundled vite.config) are caches keyed by
+    # nothing that tells one tree's sources from another's, and not linking them is worth more than
+    # the red: at load 61, ProjectsPage.test.tsx cost 165.7s filling this tree's own pair and 45.8s
+    # reading it back — where against the main checkout's shared pair it costs 107-180s every time.
+    farm "$MAIN_WEB_NM" "$WEB_NM" .vite .vite-temp @orbit
   fi
   link "$REPO/src/shared" "$WEB_NM/@orbit/shared"
 fi

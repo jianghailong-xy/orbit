@@ -101,6 +101,20 @@ function fingerprint() {
   return hash.digest('hex');
 }
 
+// Every file of the main install, by path, so that a wipe fails with the names of what went missing.
+function installedFiles() {
+  const files = [];
+  function walk(where) {
+    const stat = lstatSync(where, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) for (const name of readdirSync(where)) walk(path.join(where, name));
+    else if (stat) files.push(path.relative(main, where));
+  }
+  for (const location of ['node_modules', 'src/apiserver/node_modules', 'src/shared/node_modules', 'src/web/node_modules']) {
+    walk(path.join(main, location));
+  }
+  return files.sort();
+}
+
 function clean(tree) {
   assert.equal(ok(tree, 'git', ['status', '--porcelain', '--untracked-files=no']), '', 'preparation changed tracked files');
 }
@@ -146,10 +160,15 @@ function entryOf(tree) {
   return path.join(realpathSync(overlays), ok(tree, 'git', ['hash-object', 'package-lock.json']));
 }
 
-// The whole root is one link into the cache entry: nothing real was installed in the worktree.
+// The root is a real farmed directory whose entries link into the cache entry: nothing real was installed in the worktree.
 function borrowed(tree, entry) {
-  assert.ok(lstatSync(path.join(tree, 'node_modules')).isSymbolicLink());
-  assert.equal(realpathSync(path.join(tree, 'node_modules')), path.join(entry, 'node_modules'));
+  const rootStat = lstatSync(path.join(tree, 'node_modules'));
+  assert.ok(rootStat.isDirectory() && !rootStat.isSymbolicLink(), 'node_modules must be a real farmed directory');
+  const binStat = lstatSync(path.join(tree, 'node_modules/.bin'));
+  assert.ok(binStat.isDirectory() && !binStat.isSymbolicLink(), '.bin must be a real farmed directory');
+  const tsPath = path.join(tree, 'node_modules/typescript');
+  assert.ok(lstatSync(tsPath).isSymbolicLink());
+  assert.equal(realpathSync(tsPath), path.join(entry, 'node_modules/typescript'));
 }
 
 function unpublished(entry) {
@@ -239,6 +258,34 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     assert.ok(existsSync(path.join(tree, 'src/web/node_modules/.vite/candidate-only')));
     clean(tree);
     assert.equal(fingerprint(), before);
+  });
+
+  await t.test('npm ci, npm install or rm -rf in an overlaid worktree leaves every main install file in place', () => {
+    // The 2026-12-17 09:16 wipe: a landing check ran `cd src/web && npm ci` in an overlaid worktree
+    // and npm emptied the main checkout's node_modules through the borrowed link.
+    const tree = candidate('npm-ci-after-overlay');
+    const beforeFiles = installedFiles();
+    const before = fingerprint();
+    assert.ok(beforeFiles.includes('node_modules/typescript/package.json'), 'the fixture main install has packages');
+    ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
+    const steps = [
+      ['src/web', 'npm', ['ci', '--ignore-scripts']],
+      ['.', 'npm', ['ci', '--ignore-scripts']],
+      ['.', 'npm', ['install', '--ignore-scripts']],
+      ['.', 'rm', ['-rf', 'node_modules', 'src/apiserver/node_modules', 'src/shared/node_modules', 'src/web/node_modules']],
+    ];
+    for (const [where, command, args] of steps) {
+      ok(path.join(tree, where), command, args);
+      assert.deepEqual(installedFiles(), beforeFiles, `\`${command} ${args.join(' ')}\` in ${where} removed main install files`);
+      assert.equal(fingerprint(), before, `\`${command} ${args.join(' ')}\` in ${where} changed the main install`);
+      // Overlaying again must still lay down a working, isolated tree: after npm ci or install it
+      // reuses the private install, which is lockfile-compatible; after rm -rf it borrows again.
+      ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
+      assert.ok(existsSync(resolve(tree, 'src/web', 'typescript/package.json')));
+      isolatedArtifacts(tree);
+      assert.equal(fingerprint(), before);
+    }
+    clean(tree);
   });
 
   await t.test('an old shared root overlay cannot retain stale real workspace packages', () => {
@@ -338,7 +385,7 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     resolve(tree, 'src/web', '@fixture/new-dependency/button');
     const installed = installs().length;
     assert.equal(existsSync(path.join(tree, 'node_modules/@fixture/optional')), false);
-    assert.equal(JSON.parse(readFileSync(path.join(tree, 'node_modules/.package-lock.json'))).packages['node_modules/@fixture/optional'], undefined);
+    assert.equal(JSON.parse(readFileSync(path.join(entry, 'node_modules/.package-lock.json'))).packages['node_modules/@fixture/optional'], undefined);
     isolatedArtifacts(tree);
     ok(tree, 'bash', ['scripts/worktree-overlay.sh'], freshCache);
     assert.equal(installs().length, installed, 'an omitted optional package must not reinstall the entry');

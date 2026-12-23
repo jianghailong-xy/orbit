@@ -13,25 +13,43 @@ import (
 
 // A pair of ordered fragment streams. Closing either side cuts the relay.
 type testLink struct {
-	in, out chan []byte
-	done    chan struct{}
-	once    *sync.Once
-	latency time.Duration
-	gate    *sync.Mutex // held by a test to stall the writer
+	in, out     chan []byte
+	done        chan struct{}
+	once        *sync.Once
+	latency     time.Duration
+	gate        *sync.Mutex // held by a test to stall the writer
+	host        bool
+	readTimeout time.Duration // scoped override for disk-bound replies
 }
 
 func relayPair() (*testLink, *testLink) {
 	a, b := make(chan []byte, 64), make(chan []byte, 64)
 	done, once := make(chan struct{}), new(sync.Once)
-	return &testLink{in: a, out: b, done: done, once: once}, &testLink{in: b, out: a, done: done, once: once}
+	return &testLink{in: a, out: b, done: done, once: once, host: true}, &testLink{in: b, out: a, done: done, once: once}
+}
+
+// Bound the test's waits for the server. In the other direction the server
+// already enforces handshake and liveness, and closes the link on loss.
+// The test may be busy on disk, neither sending nor draining changes.
+func (l *testLink) timeout() <-chan time.Time {
+	if l.host {
+		return nil
+	}
+	return time.After(8 * time.Second)
 }
 func (l *testLink) ReadFragment() ([]byte, error) {
+	var timeout <-chan time.Time
+	if l.readTimeout > 0 {
+		timeout = time.After(l.readTimeout)
+	} else {
+		timeout = l.timeout()
+	}
 	select {
 	case p := <-l.in:
 		return p, nil
 	case <-l.done:
 		return nil, io.EOF
-	case <-time.After(8 * time.Second):
+	case <-timeout:
 		return nil, errors.New("timed out reading test relay")
 	}
 }
@@ -48,7 +66,7 @@ func (l *testLink) WriteFragment(p []byte) error {
 		return nil
 	case <-l.done:
 		return io.EOF
-	case <-time.After(8 * time.Second):
+	case <-l.timeout():
 		return errors.New("timed out writing test relay")
 	}
 }
@@ -118,11 +136,20 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	d.until(MsgTypeMode)
 	return d
 }
-func (d *fakeDaemon) send(m *Message) { d.t.Helper(); mustOK(d.t, writeMessage(d.link, m)) }
+func (d *fakeDaemon) checkLink(err error) {
+	d.t.Helper()
+	if err != nil {
+		if why := d.s.LossReason(); why != "" {
+			d.t.Fatalf("%v: %s", err, why)
+		}
+		d.t.Fatal(err)
+	}
+}
+func (d *fakeDaemon) send(m *Message) { d.t.Helper(); d.checkLink(writeMessage(d.link, m)) }
 func (d *fakeDaemon) receive() *Message {
 	d.t.Helper()
 	w, err := readWire(d.link)
-	mustOK(d.t, err)
+	d.checkLink(err)
 	m, err := DecodeMessage(w)
 	mustOK(d.t, err)
 	if m.Type == MsgTypeChange || m.Type == MsgTypeTrust {
@@ -151,6 +178,12 @@ func (d *fakeDaemon) makeRequest(op uint16, b RequestBody) *Message {
 func (d *fakeDaemon) reply(m *Message) *ReplyBody {
 	d.t.Helper()
 	d.send(m)
+	// A real flush may block on the test host's disk for much longer than
+	// ordinary relay traffic. Keep the allowance local to fsync replies.
+	if m.Op == OpFsync || m.Op == OpFsyncdir {
+		d.link.readTimeout = 2 * time.Minute
+		defer func() { d.link.readTimeout = 0 }()
+	}
 	var result ReplyBody
 	for {
 		r := d.until(MsgTypeReply)
@@ -158,14 +191,14 @@ func (d *fakeDaemon) reply(m *Message) *ReplyBody {
 			d.t.Fatalf("wrong reply %d/%d to %d/%d", r.ID, r.Op, m.ID, m.Op)
 		}
 		b := r.Body.(*ReplyBody)
-		if r.Flags == 0 && len(result.Tree)+len(result.Bulk)+len(result.Entries) == 0 {
+		if r.Flags&FlagMore == 0 && len(result.Tree)+len(result.Bulk)+len(result.Entries) == 0 {
 			return b
 		}
 		result.Tree = append(result.Tree, b.Tree...)
 		result.Bulk = append(result.Bulk, b.Bulk...)
 		result.Entries = append(result.Entries, b.Entries...)
 		result.Errno = b.Errno
-		if r.Flags == 0 {
+		if r.Flags&FlagMore == 0 { // SENT may be set too (amendment 2026-12-18)
 			return &result
 		}
 	}
