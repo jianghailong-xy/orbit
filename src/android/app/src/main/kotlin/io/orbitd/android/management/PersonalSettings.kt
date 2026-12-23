@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
@@ -225,10 +226,10 @@ internal fun rememberAccountPhoto(api: ManagementApi, user: JsonObject?): Bitmap
 }
 
 @Composable
-internal fun AccountAvatar(name: String, photo: Bitmap?, size: Dp) {
+internal fun AccountAvatar(name: String, photo: Bitmap?, size: Dp, letter: TextStyle = MaterialTheme.typography.headlineLarge) {
     if (photo != null) Image(photo.asImageBitmap(), null, Modifier.size(size).clip(CircleShape))
     else Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
-        Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.headlineLarge,
+        Text(name.trim().take(1).uppercase(), style = letter,
             color = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }

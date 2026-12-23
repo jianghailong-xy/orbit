@@ -29,9 +29,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.teams.WorkStanding
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.whoeverIsInCharge
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.*
 import java.time.ZoneId
@@ -120,9 +125,12 @@ internal fun TaskRunCardList(
                                 val failed = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
                                 CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(check)))
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = actions.accept, enabled = enabled) { Text(TaskRunCardCopy.ACCEPT) }
-                                OutlinedButton(onClick = actions.openConfirmationCard) { Text(TaskRunCardCopy.SEND_BACK) }
+                            AnsweredBy(whoeverIsInCharge(WorkStanding.of(task)), null) {
+                                AnswersToStrip()
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(onClick = actions.accept, enabled = enabled && LocalCardAnswerer.current == null) { Text(TaskRunCardCopy.ACCEPT) }
+                                    OutlinedButton(onClick = actions.openConfirmationCard) { Text(TaskRunCardCopy.SEND_BACK) }
+                                }
                             }
                         }
                         TaskRunCardState.DONE -> Tinted(LocalOrbitColors.current.success, "task-card-delivered") {

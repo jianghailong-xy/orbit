@@ -28,6 +28,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.CardFocus
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.management.LocalSessionRecaps
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.text
@@ -35,6 +36,9 @@ import io.orbitd.android.navigation.*
 import io.orbitd.android.perf.OrbitPerf
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalAccountsStore
+import io.orbitd.android.teams.WorkScopeBar
 import io.orbitd.android.watch.WatchSessionSummary
 import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.PageBar
@@ -75,6 +79,11 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     // A function, so the bar's menu, which the shell draws from a lambda bound here, reads the state itself and follows a pick.
     fun shownView() = if (seededView) app.sessionListViews[workspace] else routeView
     val view = shownView()
+    // Whose sessions, in a team: everybody's Open and Completed are read here; Trash is the reader's own, and so is the app's Open list.
+    val accounts = LocalAccounts.current
+    val accountsStore = LocalAccountsStore.current
+    val whose = if (view == SessionView.TRASH) WorkScope.MINE else accounts.sessionScope
+    val appOpen = view == SessionView.OPEN && whose == WorkScope.MINE
     LaunchedEffect(Unit) { if (!seededView) { app.sessionListViews[workspace] = routeView; seededView = true } }
     fun pickView(next: SessionView) { app.sessionListViews[workspace] = next; seededView = true }
     var grouping by rememberSaveable { mutableStateOf(Grouping.RECENCY) }
@@ -103,22 +112,22 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val runnerOffline = data.runners.firstOrNull { ObjectId.same(it.id, data.workspaces.firstOrNull { w -> ObjectId.same(w.id, workspace) }?.runnerId) }?.online == false
     val showFolders = listShowsFolders(isFolder, view, tag, grouping)
 
-    LaunchedEffect(view, asks) {
-        if (view == SessionView.OPEN) scopeList.clear() else scopeList.show(view, asks)
+    LaunchedEffect(view, whose, asks) {
+        if (appOpen) scopeList.clear() else scopeList.show(view, asks, whose)
     }
-    if (view != SessionView.OPEN) {
+    if (!appOpen) {
         // Keep Completed / Trash fresh when another device or completed task moves rows, matching iOS `ViewPoll`.
-        PagePoll(app, handle, PagePolls.SESSION_LIFECYCLE_EVENTS, scopeList, view, initialRead = false) {
-            scopeList.read(view, asks)
+        PagePoll(app, handle, PagePolls.SESSION_LIFECYCLE_EVENTS, scopeList, view, whose, initialRead = false) {
+            scopeList.read(view, asks, whose)
         }
     }
 
     val openSnapshot = data.sessions[SessionView.OPEN.query].orEmpty()
     val openRows = remember(openSnapshot) { openSnapshot.withoutScheduledRuns() }
-    val scopeRows = if (view == SessionView.OPEN) null else scopeList.rows(view)
-    val failure = if (view == SessionView.OPEN) data.error.takeIf { !data.ready } else scopeList.error(view).takeIf { scopeRows == null }
-    val waiting = failure == null && if (view == SessionView.OPEN) !data.ready else scopeRows == null
-    val liveSessions = if (view == SessionView.OPEN) openRows else remember(scopeRows, trashing) {
+    val scopeRows = if (appOpen) null else scopeList.rows(view, whose)
+    val failure = if (appOpen) data.error.takeIf { !data.ready } else scopeList.error(view, whose).takeIf { scopeRows == null }
+    val waiting = failure == null && if (appOpen) !data.ready else scopeRows == null
+    val liveSessions = if (appOpen) openRows else remember(scopeRows, trashing) {
         TrashingSessions.without(scopeRows.orEmpty().withoutScheduledRuns(), trashing) { it.id }
     }
     // iOS `SessionFolderPage` calls `loadSessions` without `reset: true`, so switching Open ↔ Completed inside a folder keeps
@@ -170,6 +179,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val titleNameState = rememberUpdatedState(workspaceName)
     val titleStatusState = rememberUpdatedState(data.openListStatus)
     val titleEmptyState = rememberUpdatedState(listEmpty)
+    val appOpenState = rememberUpdatedState(appOpen)
     PageBar.Bind(
         route,
         title = folderTitle,
@@ -178,7 +188,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
             val currentView = shownView()
             WorkspaceTitle(
                 name = titleNameState.value,
-                status = if (currentView == SessionView.OPEN) titleStatusState.value else null,
+                status = if (currentView == SessionView.OPEN && appOpenState.value) titleStatusState.value else null,
                 scope = currentView,
                 empty = titleEmptyState.value,
                 onRetry = { app.realtime.retryOpenList() },
@@ -210,6 +220,8 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
             if (query.isNotBlank()) {
                 SearchResultsList(query, api, open, bottom = SEARCH_FIELD_ROOM)
             } else {
+                Column(Modifier.fillMaxSize()) {
+                if (!isFolder && view != SessionView.TRASH) WorkScopeBar(whose, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { accountsStore?.show(it) }
                 // Its rows are the folders and the session and project rows, keyed by id; not the headings.
                 ReportDirectoryDrawn(data, list) { (it.key as? String)?.startsWith("heading:") == false }
                 PullToRefreshBox(isRefreshing = pulling, onRefresh = {
@@ -217,7 +229,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                     coroutines.launch {
                         try {
                             when {
-                                view != SessionView.OPEN -> scopeList.read(view, asks)
+                                !appOpen -> scopeList.read(view, asks, whose)
                                 !data.offline -> withTimeoutOrNull(PULL_WAIT_MS) { app.realtime.rereadDirectory() }
                                 else -> Unit
                             }
@@ -313,8 +325,8 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                     item(key = "empty") {
                                         Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                             if (failure != null) StatusMessage("Couldn't load sessions", failure) {
-                                                if (view == SessionView.OPEN) refresh()
-                                                else coroutines.launch { scopeList.read(view, asks) }
+                                                if (appOpen) refresh()
+                                                else coroutines.launch { scopeList.read(view, asks, whose) }
                                             } else if (waiting) {
                                                 SessionListEmptyState(R.drawable.ic_sessions, SessionListCopy.LOADING)
                                             } else if (isFolder) {
@@ -325,7 +337,8 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                             } else if (tag != null) {
                                                 SessionListEmptyState(R.drawable.ic_search, "No matches")
                                             } else {
-                                                SessionListEmptyState(R.drawable.ic_sessions, SessionListCopy.noSessions(view))
+                                                SessionListEmptyState(R.drawable.ic_sessions,
+                                                    (if (view == SessionView.OPEN) accounts.nothingShared("session", whose) else null) ?: SessionListCopy.noSessions(view))
                                             }
                                         }
                                     }
@@ -334,6 +347,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                         }
                     }
                     }
+                }
                 }
             }
             if (!isFolder) Box(Modifier.align(Alignment.BottomCenter)) { BottomSearch(list, query) { query = it } }

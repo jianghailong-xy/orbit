@@ -4,6 +4,7 @@ import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.*
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -102,6 +103,8 @@ class CardActions(private val auth: AuthSession, private val store: RealtimeStor
             val reason = (error as? ApiError)?.let { it.messages.joinToString("\n").ifBlank { null } ?: "the server returned ${it.status}" }
             val message = when {
                 unknown -> uncertainMessage
+                // A team's own refusals, said better than their codes: somebody else is in charge of it now, or has the turn.
+                TeamAccounts.refusal(error) != null -> TeamAccounts.refusal(error)
                 error is ApiError && error.status == 403 -> "Permission denied. Refresh to check your access."
                 // The confirmation door's refusals in its own words (OrbitKit `OwnerConfirmations.refusalTitle`): an out-of-date
                 // card says so, whatever else refused it says "Not recorded".

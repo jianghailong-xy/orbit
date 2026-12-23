@@ -11,6 +11,7 @@ import io.orbitd.android.core.auth.CredentialStore
 import io.orbitd.android.core.auth.DataKind
 import io.orbitd.android.core.auth.EmailStore
 import io.orbitd.android.core.auth.InstanceStore
+import io.orbitd.android.core.auth.LastAccountStore
 import io.orbitd.android.core.auth.SecureStorageException
 import io.orbitd.android.core.auth.SessionDataStore
 import io.orbitd.android.core.auth.StoredSession
@@ -171,17 +172,36 @@ class AndroidSessionDataStore(context: Context, name: String = "accounts") : Ses
     override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) = storageIO {
         atomicWrite(dataFile(account, kind, key), bytes)
     }
+    override suspend fun clear(account: AccountKey) = storageIO {
+        val held = File(root, namespace(account))
+        if (held.exists() && !held.deleteRecursively()) throw SecureStorageException()
+    }
     override suspend fun clearAll() = storageIO {
         if (root.exists() && !root.deleteRecursively()) throw SecureStorageException()
     }
 
-    private fun dataFile(account: AccountKey, kind: DataKind, key: String): AtomicFile {
-        val namespace = digest("${account.server.length}:${account.server}${account.userId}")
-        return AtomicFile(File(root, "$namespace/${kind.name}/${digest(key)}"))
-    }
-    private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
-        .digest(value.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+    private fun dataFile(account: AccountKey, kind: DataKind, key: String) =
+        AtomicFile(File(root, "${namespace(account)}/${kind.name}/${digest(key)}"))
+    /** The person's own account keeps the name it had before there were teams. */
+    private fun namespace(account: AccountKey) =
+        digest("${account.server.length}:${account.server}${account.userId}${account.accountId?.let { "\n$it" }.orEmpty()}")
 }
+
+/** The team each person was last in on each server, one small file for each, under a name that gives neither away. */
+class AndroidLastAccountStore(context: Context, name: String = "last-account") : LastAccountStore {
+    init { require(name.matches(Regex("[a-z0-9-]+"))) }
+    private val root = File(context.noBackupFilesDir, "orbit/$name")
+    override suspend fun load(server: String, userId: String): String? = storageIO {
+        readOrNull(file(server, userId))?.decodeToString()?.takeIf { it.isNotEmpty() }
+    }
+    override suspend fun save(server: String, userId: String, accountId: String?) = storageIO {
+        if (accountId == null) file(server, userId).delete() else atomicWrite(file(server, userId), accountId.encodeToByteArray())
+    }
+    private fun file(server: String, userId: String) = AtomicFile(File(root, digest("${server.length}:$server$userId")))
+}
+
+private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
+    .digest(value.encodeToByteArray()).joinToString("") { "%02x".format(it) }
 
 private fun atomicWrite(file: AtomicFile, bytes: ByteArray) {
     val stream = file.startWrite()

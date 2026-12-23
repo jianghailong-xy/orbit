@@ -12,6 +12,7 @@ import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.core.realtime.EventTransport
 import io.orbitd.android.core.realtime.RealtimeStore
 import io.orbitd.android.core.realtime.SseFrame
+import io.orbitd.android.navigation.ObjectId
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -265,6 +266,30 @@ class PushControllerTest {
         assertTrue(fixture.active().isEmpty())
     }
 
+    /** docs/team-design.md §8.2: a person hears of every account they are in. An alert is read in the one it names, its tap opens that one,
+     * and going from one to another keeps the device's binding and what it shows. */
+    @Test fun anAlertIsOfTheAccountItNamesWhicheverOneTheAppShows() = runBlocking {
+        fixture.signIn()
+        val lab = ObjectId.canonical("019a0000-0000-7000-8000-00000000000a")!!
+        fun registers() = fixture.requests.filter { it.path == listOf("push", "register") }
+        assertEquals(listOf(RequestAccount.Person), registers().map { it.account })
+        fixture.leftOpen = true // The account shown has nothing waiting.
+        assertTrue(fixture.push.receive(fixture.data(account = lab)))
+        assertEquals(RequestAccount.Named(lab), fixture.requests.last { it.path == listOf("sessions", sid, "approvals") }.account)
+        val shown = app.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
+        assertEquals(lab, org.robolectric.Shadows.shadowOf(shown.contentIntent).savedIntent.getStringExtra(io.orbitd.android.EXTRA_ACCOUNT))
+        // The shown account's Open list says nothing of another's reminder, and its own is gone by that list alone.
+        assertTrue(fixture.push.receive(fixture.data(sessionId = settled)))
+        assertTrue(fixture.push.reconcile())
+        assertEquals(listOf(lab), fixture.active().map { it.payload.accountId })
+        val key = fixture.push.registration.activeBinding()!!.registrationKey
+        fixture.session.switchAccount((fixture.session.state.value as AuthState.SignedIn).handle, lab)
+        fixture.push.registration.onAuthStateChanged()
+        assertEquals(key, fixture.push.registration.activeBinding()?.registrationKey)
+        assertEquals("the device is the person's", 1, registers().size)
+        assertEquals(1, fixture.active().size)
+    }
+
     private inner class Fixture {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val credentials = object : CredentialStore {
@@ -316,8 +341,9 @@ class PushControllerTest {
         }
         fun active() = push.notifications.active()
         fun close() { push.notifications.clear(); realtime.close(); scope.cancel() }
-        fun data(kind: String = "approval", sessionId: String = sid): Map<String, String> = envelope("alert", buildJsonObject {
+        fun data(kind: String = "approval", sessionId: String = sid, account: String? = null): Map<String, String> = envelope("alert", buildJsonObject {
             put("kind", kind); put("title", "Controlled approval"); put("body", "Needs your reply · Bash"); put("sessionID", sessionId)
+            account?.let { put("accountID", it); put("accountName", "Lab") }
         }, "$kind-$sessionId")
         fun ownerRequest(): Map<String, String> = envelope("alert", buildJsonObject {
             put("kind", "owner-request"); put("title", "Key needed"); put("body", "Staging Stripe key"); put("sessionID", sid)

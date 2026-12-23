@@ -2385,6 +2385,23 @@ model WorkspacePermissionRule {
   @@map("workspace_permission_rule")
 }
 
+model SessionMachineMove {
+  sessionId   String   @id @map("session_id") @db.Uuid
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  operationId String   @map("operation_id")
+  runnerId    String   @map("runner_id") @db.Uuid
+  phase       String
+  workDir     String   @map("work_dir")
+  branch      String
+  ref         String?
+  sha         String?
+  error       String?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([runnerId, expiresAt])
+  @@map("session_machine_move")
+}
+
 /// The account owner's approval of a checkout's own `.agents/hooks.json` for Antigravity sessions on one runner
 /// (migration 2315, sessions/agy-hook-trust.ts): the file at `path` — its real path on that machine — with this
 /// SHA-256, and the SHA-256 of each program its hooks run. Written only by the owner's "Review and trust" on an
@@ -2412,6 +2429,9 @@ model AgyHookTrust {
 // driven by one claude process on a runner. Chat events, user-input turns, tool
 // calls, and llm usage hang directly off the Session.
 model Session {
+  machineMove SessionMachineMove?
+  moveSyncRef String? @map("move_sync_ref")
+  moveSyncSha String? @map("move_sync_sha")
   id                   String    @id @default(uuid(7)) @db.Uuid
   /// The key a person's POST /sessions carried, so a repeat of the same request (a Retry whose first answer was
   /// lost) returns the session it made instead of opening a second. Unique per owner over the rows that have one

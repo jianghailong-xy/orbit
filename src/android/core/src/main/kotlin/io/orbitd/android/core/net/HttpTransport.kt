@@ -17,6 +17,22 @@ import okio.BufferedSink
 
 enum class HttpMethod { GET, POST, PUT, PATCH, DELETE }
 
+/** Which of the person's accounts a request is asked in (docs/team-design.md §3). */
+sealed interface RequestAccount {
+    /** The one the app is in. */
+    data object Acting : RequestAccount
+    /** This team, or with null none: the person's own account, and what is about the person rather than any account. */
+    data class Named(val id: String?) : RequestAccount
+
+    fun of(acting: String?): String? = when (this) { Acting -> acting; is Named -> id }
+
+    companion object {
+        /** Absent, a request is of the person's own account. */
+        const val HEADER = "X-Orbit-Account"
+        val Person = Named(null)
+    }
+}
+
 /** Paths are segments relative to /api, never an arbitrary URL that could receive a bearer. */
 class ApiRequest(
     path: List<String>,
@@ -32,6 +48,7 @@ class ApiRequest(
     val callTimeoutSeconds: Long? = null,
     /** More request headers, such as a Drive chunk's `X-Orbit-Chunk-Sha256` or a preview's `Range`. */
     headers: List<Pair<String, String>> = emptyList(),
+    val account: RequestAccount = RequestAccount.Acting,
 ) {
     val headers = headers.toList()
     val path = path.toList()
@@ -45,6 +62,8 @@ class HttpRequest(
     val api: ApiRequest,
     val clientVersion: String,
     val accessToken: String? = null,
+    /** The team it is asked in; null is the person's own account. */
+    val accountId: String? = null,
 ) {
     override fun toString() = "HttpRequest([redacted])"
 }
@@ -152,6 +171,7 @@ class OkHttpTransport : HttpTransport {
             .header("X-Orbit-Client", "android/${request.clientVersion}")
             .header("Accept", "application/json")
             .apply { request.accessToken?.let { header("Authorization", "Bearer $it") } }
+            .apply { request.accountId?.let { header(RequestAccount.HEADER, it) } }
             .apply { api.headers.forEach { (name, value) -> header(name, value) } }
             .method(api.method.name, body)
             .build()

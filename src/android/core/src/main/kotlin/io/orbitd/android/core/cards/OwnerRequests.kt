@@ -5,6 +5,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.CardDecider
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -95,6 +96,8 @@ data class OwnerRequest(
     /** The agent-written fields in the owner's language (Settings › Translation; `OwnerCardTranslation`); absent until translated. */
     val translation: JsonElement? = null,
     val createdAt: String,
+    /** In a team, the member the request answers to. */
+    val decider: CardDecider? = null,
 ) {
     val pending get() = state == OwnerRequests.PENDING
 }

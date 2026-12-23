@@ -110,6 +110,7 @@ export const HEARTBEAT_FACTS = {
   runtimeDefaultModels: 'REPORT',
   sessions: 'REPORT',
   agentDirProbes: 'REPORT',
+  sessionMoveResults: 'DELIVERY',
   cloneReports: 'DELIVERY',
   conditionSamples: 'DELIVERY',
   repos: 'REPORT',
@@ -243,6 +244,11 @@ export const HEARTBEAT_DELIVERIES = {
       'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach',
       'runners/added-runners.service.ts#takeBack', 'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave'],
     pending: 'a GitHub workspace of the runner PENDING or CLONING: every full answer lists it until a report ends its clone',
+  },
+  sessionMoveRequests: {
+    how: 'MARKED',
+    writers: ['sessions/sessions.service.ts#switchMachine'],
+    pending: 'a machine switch push or fetch awaiting confirmation',
   },
   mainCheckoutRequests: {
     how: 'MARKED',
@@ -913,7 +919,9 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
   const clearMerge = Prisma.sql`(v."branchMergedGiven" AND v."branchMerged" = false AND s."merge_status" = 'merged' AND NOT ${landedTip})`;
   return Prisma.sql`
     UPDATE "session" s
-       SET "isolation_status" = CASE WHEN v."isolationGiven" THEN v."isolationStatus" ELSE s."isolation_status" END,
+       SET "move_sync_ref" = CASE WHEN v."isolationStatus" = 'worktree' THEN NULL ELSE s."move_sync_ref" END,
+           "move_sync_sha" = CASE WHEN v."isolationStatus" = 'worktree' THEN NULL ELSE s."move_sync_sha" END,
+           "isolation_status" = CASE WHEN v."isolationGiven" THEN v."isolationStatus" ELSE s."isolation_status" END,
            "base_sha" = CASE WHEN v."baseShaGiven" THEN v."baseSha" ELSE s."base_sha" END,
            "changed_files" = v."changedFiles",
            "worktree_dirty" = CASE WHEN v."worktreeDirtyGiven" THEN v."worktreeDirty" ELSE s."worktree_dirty" END,
@@ -1162,6 +1170,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || (answer.remoteSubagentRuns?.length ?? 0) > 0
     || (answer.stopSubagentRunIds?.length ?? 0) > 0
     || (answer.stopBackgroundJobs?.length ?? 0) > 0
+    || (answer.sessionMoveRequests?.length ?? 0) > 0
     || (answer.mainCheckoutRequests?.length ?? 0) > 0
     || (answer.cursorKeyChecks?.length ?? 0) > 0
     || (answer.secretGrantsRemoving?.length ?? 0) > 0

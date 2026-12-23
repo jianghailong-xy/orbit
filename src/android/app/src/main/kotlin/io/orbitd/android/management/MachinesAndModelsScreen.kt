@@ -25,6 +25,7 @@ import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ENROLL_RECORD
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,6 +113,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     val machinesHalf = part != MachinesAndModelsPart.PROVIDERS
     val providersHalf = part != MachinesAndModelsPart.MACHINES
     val model = remember(api) { MachinesAndModelsModel(api) }
+    val manages = LocalAccounts.current.manages
     val scroll = rememberScrollState()
     val machines = model.machines
     val resumed = rememberResumed()
@@ -181,7 +183,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                     }
                 }
             }
-            if (machinesHalf) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            if (machinesHalf && manages) managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 ManagedRunnerSection(shown.display, busy = managed.busy) {
                     // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
                     if (machines.runners.isNotEmpty() || machines.workspaces.isNotEmpty()) confirmingSetup = true else setUp()
@@ -193,7 +195,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                         MachineRows(machines, now, ::runner, managedStatus) { removing = it }
                     }
                 }
-                FormSection(footer = RunnerCopy.ADD_FOOTER) { TextButton(onClick = { adding = true }) { Text(RunnerCopy.ADD) } }
+                if (manages) FormSection(footer = RunnerCopy.ADD_FOOTER) { TextButton(onClick = { adding = true }) { Text(RunnerCopy.ADD) } }
             }
             if (providersHalf) {
                 PoolsSection(model.memberPools(now), model.ownPools(now), now, ::page)

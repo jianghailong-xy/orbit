@@ -339,7 +339,9 @@ private val ProseAside = TextStyle(fontSize = 16.sp, lineHeight = 21.sp)
 @Composable
 private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
     val welcome = stringResource(R.string.welcome_back)
-    val subtitle = stringResource(R.string.sign_in_subtitle)
+    // An invitation a link opened waits for this sign-in.
+    val subtitle = if (io.orbitd.android.teams.LocalAccountsStore.current?.invite != null) io.orbitd.android.core.teams.TeamAccounts.InviteCopy.SIGN_IN
+        else stringResource(R.string.sign_in_subtitle)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OrbitLogo(40.dp, rings = false, openServer)

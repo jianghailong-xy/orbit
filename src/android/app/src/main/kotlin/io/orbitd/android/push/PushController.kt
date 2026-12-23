@@ -198,7 +198,7 @@ class PushController(
         for (message in active) {
             if (!registration.accepts(binding.registrationKey)) return true
             if (message.registrationKey != binding.registrationKey) { remove(message); continue }
-            val noLongerNeeded = message.payload.isReminder && needsYou != null && message.payload.sessionId != null &&
+            val noLongerNeeded = message.payload.isReminder && needsYou != null && authority.shows(message.payload) && message.payload.sessionId != null &&
                 message.payload.sessionId !in needsYou
             val result = if (noLongerNeeded) PushCheck.STALE else authority.check(message)
             if (!registration.accepts(binding.registrationKey)) return true

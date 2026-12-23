@@ -77,13 +77,11 @@ import { Segmented } from './ui/Segmented';
 type OS = 'macOS' | 'Linux' | 'Windows';
 const OS_OPTIONS = (['Linux', 'macOS', 'Windows'] as const).map((value) => ({ value, label: value }));
 
-// install.sh, the runner binaries (/dl) and the API are all served from the deployment's own
-// origin, and both the binary's defaultServer and install.sh's BASE_URL are baked to that
-// origin at build time (see src/web/Dockerfile + build-binaries.sh). So the commands need no
-// --server / ORBIT_BASE_URL override wherever this is deployed. __PUBLIC_ORIGIN__ is that
-// origin, injected at build time from the PUBLIC_ORIGIN env (.env → web build arg).
+// The commands name the origin this page was opened at, which serves install.sh, the runner
+// binaries (/dl) and the API. The binary's defaultServer and install.sh's BASE_URL are baked to
+// the deployment's PUBLIC_ORIGIN at build time (see src/web/Dockerfile + build-binaries.sh), so
+// the commands need no --server / ORBIT_BASE_URL override wherever this is deployed.
 // runner-setup.md, the agent's runbook, is served beside install.sh and rewritten the same way.
-declare const __PUBLIC_ORIGIN__: string;
 
 // One command per OS: the install script ends by exec'ing `orbit register`, so there is no
 // separate register step to copy.
@@ -179,7 +177,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedReset.current), []);
-  const origin = __PUBLIC_ORIGIN__;
+  const origin = window.location.origin;
   const installCmd = buildInstallCommands(origin);
 
   const copy = (key: string, text: string) => {

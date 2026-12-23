@@ -646,6 +646,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('[data-testid="arrived"]'))).toBe('/settings/general');
   });
 
+  it('offers neither Rotate token nor Delete on Orbit Cloud, which the server refuses for it', async () => {
+    await mount(machine('real wikova', { managed: true }));
+    expect((await openActions()).map(text)).toEqual(['Rename', 'Update engines', 'Refresh models']);
+    expect(sectionTitles()).toContain('About This Runner');
+    expect(sectionTitles()).not.toContain('Danger Zone');
+  });
+
   it('lists the workspaces on it, each a link to its own page, with its folder and running sessions', async () => {
     await mount(machine('real wikova'), [{ workspaceId: 'ws-orbit', running: 4 }]);
     const rows = $$('.machine-workspace-row').map((row) => [

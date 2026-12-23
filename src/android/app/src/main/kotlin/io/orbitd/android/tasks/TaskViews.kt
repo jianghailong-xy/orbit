@@ -18,6 +18,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import io.orbitd.android.R
+import io.orbitd.android.core.teams.WorkStanding
+import io.orbitd.android.teams.TeamRowLine
+import io.orbitd.android.teams.TeamRowMark
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 import io.orbitd.android.core.cards.*
@@ -49,6 +52,17 @@ fun TaskStatusPill(pill: TaskPill, modifier: Modifier = Modifier) {
 /** The compact Session row's rhythm: title and time, then the pill, one phrase and the first label. */
 @Composable
 fun TaskRowView(task: JsonObject, modifier: Modifier = Modifier, open: (io.orbitd.android.navigation.OrbitRoute) -> Unit = {}) {
+    val standing = WorkStanding.of(task)
+    if (standing == null) TaskRowBody(task, null, modifier, open)
+    // In a team the person in charge is at the row's end, and the line under the title is who sees it and its state in one (board 5 ⑲).
+    else Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TaskRowBody(task, standing, Modifier.weight(1f), open)
+        TeamRowMark(standing)
+    }
+}
+
+@Composable
+private fun TaskRowBody(task: JsonObject, standing: WorkStanding?, modifier: Modifier, open: (io.orbitd.android.navigation.OrbitRoute) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -58,7 +72,8 @@ fun TaskRowView(task: JsonObject, modifier: Modifier = Modifier, open: (io.orbit
         }
         // No account that could run it can run now: one quiet line under the title, never a chip in it.
         if (TaskAccountHold.showsOnRow(task)) TaskAccountHoldLine(task, open)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (standing != null) TaskListLogic.teamWords(task).let { (status, waiting) -> TeamRowLine(standing, status = status, waiting = waiting) }
+        else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             TaskStatusPill(TaskListLogic.pill(task))
             val phrase = TaskListLogic.rowPhrase(task)
             val phraseColor = when (phrase) {

@@ -206,6 +206,19 @@ export function runnerNotAdded(name: string): ConflictException {
   });
 }
 
+/** What a machine is read with to say whose work it takes. */
+export const MACHINE_ADDED = {
+  personId: true, added: { select: { opened: true, member: { select: { user: { select: { name: true } } } } } },
+} as const satisfies Prisma.WorkspaceMachineSelect;
+export type MachineAdded = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE_ADDED }> & {
+  runner: { name: string; displayName: string | null };
+};
+
+/** `machinesTaking` of one machine that was read: why it does not take what `person` asks for, or null when it does. */
+export function machineRefusal({ added, personId, runner }: MachineAdded, person: string | null | undefined): ConflictException | null {
+  return !added || added.opened || personId === person ? null : runnerNotOpened(runner.displayName || runner.name, added.member.user.name);
+}
+
 /**
  * Why `runnerId` does not take work of `accountId` that `person` asks for, or null when it does. Somebody asking in their own
  * account has only its own runners, so nothing is read for them.

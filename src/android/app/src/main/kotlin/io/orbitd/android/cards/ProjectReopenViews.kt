@@ -17,6 +17,8 @@ import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.ProjectReopenCopy
 import io.orbitd.android.core.cards.ProjectReopenFacts
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     val tone = LocalOrbitColors.current.needsYou
     Column(Modifier.fillMaxWidth().testTag(tag).background(tone.copy(alpha = 0.03f), RoundedCornerShape(12.dp))
@@ -58,6 +61,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
             .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), Modifier.testTag("$tag:askers"), style = MaterialTheme.typography.labelMedium, color = secondary) }
         failure?.let { Text("${OwnerRequests.notRecorded}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
                 placeholder = { Text(ProjectReopenCopy.declinePlaceholder) }, minLines = 2, maxLines = 6)
@@ -65,7 +69,7 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
                 Button(onClick = {
                     busy = true; failure = null
                     scope.launch { failure = store.act { decline(request.id, reason.trim()) }; busy = false }
-                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) { Text(ProjectReopenCopy.decline) }
+                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy && answersHere) { Text(ProjectReopenCopy.decline) }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(ProjectReopenCopy.keep) }
             }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -77,9 +81,9 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
                     if (failure == null) reopened()
                     busy = false
                 }
-            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy) { Text(ProjectReopenCopy.reopen, fontWeight = FontWeight.Bold) }
+            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy && answersHere) { Text(ProjectReopenCopy.reopen, fontWeight = FontWeight.Bold) }
             OutlinedButton(onClick = { if (discuss != null) discuss(OwnerRequests.chatContext(request) + "\n\n") else declining = true },
-                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy) { Text(ProjectReopenCopy.chat) }
+                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy && answersHere) { Text(ProjectReopenCopy.chat) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }

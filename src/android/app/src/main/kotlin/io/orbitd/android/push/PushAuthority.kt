@@ -1,5 +1,6 @@
 package io.orbitd.android.push
 
+import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
@@ -13,8 +14,15 @@ import kotlinx.serialization.json.*
 
 enum class PushCheck { ACTIVE, STALE, MISSING, FORBIDDEN, UNKNOWN }
 
-/** Push supplies identities only. Every decision here is read with the current authenticated handle. */
-class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle) {
+/** Push supplies identities only. Every decision here is read with the current authenticated handle, in the account the push names
+ * ([account]): a person hears of every account they are in, whichever one the app shows. */
+class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle, private val account: RequestAccount = RequestAccount.Acting) {
+    private fun of(payload: PushPayload) = payload.accountId?.let { PushAuthority(api, handle, RequestAccount.Named(it)) } ?: this
+
+    /** Whether [payload] is of the account the app shows, which is the one [needsYou] is read in. */
+    fun shows(payload: PushPayload): Boolean =
+        payload.accountId == null || ObjectId.same(payload.accountId, handle.account.accountId ?: handle.account.userId)
+
     /** The sessions waiting on the owner, from the Open rows the store holds (its `since=` delta reads): this class sends no
      * `GET /sessions` of its own. An invalid row throws: a broken snapshot must never look like an empty set. */
     fun needsYou(rows: List<JsonObject>): Set<String> = rows
@@ -26,7 +34,9 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
                 ownerItems.isNotEmpty())) id else null
         }.toSet()
 
-    suspend fun check(message: PushMessage): PushCheck = try {
+    suspend fun check(message: PushMessage): PushCheck = of(message.payload).read(message)
+
+    private suspend fun read(message: PushMessage): PushCheck = try {
         val payload = message.payload
         when {
             message.type == PushType.SYNC -> PushCheck.UNKNOWN
@@ -171,7 +181,7 @@ class PushAuthority(private val api: OrbitApi, private val handle: SessionHandle
     }
 
     private suspend fun get(path: List<String>, query: List<Pair<String, String>> = emptyList()): JsonElement =
-        Wire.decode(api.request(handle, ApiRequest(path, query = query)).requireSuccess().body, JsonElement.serializer())
+        Wire.decode(api.request(handle, ApiRequest(path, query = query, account = account)).requireSuccess().body, JsonElement.serializer())
     private suspend fun objectRead(path: List<String>): JsonObject = get(path) as? JsonObject ?: throw ProtocolException()
     private suspend fun sessionRead(id: String): JsonObject = objectRead(listOf("sessions", id)).also {
         if (!ObjectId.same(it.text("id"), id) || it.text("status") == null) throw ProtocolException()

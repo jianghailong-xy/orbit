@@ -7,6 +7,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountReader
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.serialization.json.JsonObject
@@ -431,14 +432,14 @@ class RealtimeStore(
                             if (event.type == "session.updated" && event.data.isNotEmpty()) {
                                 val id = event.data.text("id")?.takeIf { it.isNotEmpty() } ?: event.sessionId.takeIf { it.isNotEmpty() }
                                 if (id != null) {
-                                    rest.mergeOpenSession(handle, id) { mergeSessionSummary(it, event.data) }
+                                    rest.mergeOpenSession(handle, id) { AccountReader.forReader(mergeSessionSummary(it, event.data), handle.account.userId) }
                                     publish(handle) { old ->
                                         val dir = old.directory?.let { d ->
                                             val rows = d.sessions["open"] ?: return@let d
                                             var rowChanged = false
                                             val nextRows = rows.map { row ->
                                                 if (!sameId(row.text("id"), id)) row
-                                                else mergeSessionSummary(row, event.data).also { if (it !== row) rowChanged = true }
+                                                else AccountReader.forReader(mergeSessionSummary(row, event.data), handle.account.userId).also { if (it !== row) rowChanged = true }
                                             }
                                             if (rowChanged) d.copy(sessions = d.sessions + ("open" to nextRows)) else d
                                         }

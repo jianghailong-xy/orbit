@@ -115,6 +115,8 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.TeamAdminOnly
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -443,7 +445,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        if (remove != null) Box {
+        if (remove != null && !pinned) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
@@ -465,9 +467,9 @@ fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revisio
                  back: () -> Unit, openWorkspace: (String) -> Unit) {
     when {
         runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
-        record == "name" -> RunnerNamePage(api, runnerId, revision, back)
-        record?.startsWith("engine:") == true -> RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open)
-        else -> RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace)
+        record == "name" -> TeamAdminOnly { RunnerNamePage(api, runnerId, revision, back) }
+        record?.startsWith("engine:") == true -> TeamAdminOnly { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
+        else -> TeamAdminOnly { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
     }
 }
 
@@ -483,6 +485,7 @@ private fun RunnerGone(title: String) {
 @Composable
 private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit, openWorkspace: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
+    val manages = LocalAccounts.current.manages
     val resumed = rememberResumed()
     val now = rememberNow()
     val scope = rememberCoroutineScope()
@@ -665,7 +668,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
             }
             FormSection(RunnerCopy.WORKSPACES, workspaces.size.takeIf { it > 0 }?.toString(),
-                footer = if (workspaces.isEmpty()) null else MachineSetupCopy.RUNNER_WORKSPACES_TAP) {
+                footer = if (workspaces.isEmpty() || !manages) null else MachineSetupCopy.RUNNER_WORKSPACES_TAP) {
                 if (workspaces.isEmpty()) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner)), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.START_A_SESSION) }
@@ -679,7 +682,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
                 // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet, Start a
                 // session above is the way to its first.
-                if (workspaces.isNotEmpty()) {
+                if (workspaces.isNotEmpty() && manages) {
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(newWorkspaceRoute(id, hasWorkspace = true, Origin.LIST)) }
                         .padding(vertical = 10.dp).testTag("machine-new-workspace"),
@@ -701,15 +704,18 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRows(RunnerCopy.ABOUT_RUNS_AS to RunnerPage.runsAsValue(runner), RunnerCopy.ABOUT_REPOS_FOLDER to runner.str("reposRoot"),
                     RunnerCopy.ABOUT_LAST_CHECK_IN to RunnerPage.lastCheckIn(runner, now), RunnerCopy.ABOUT_REGISTERED to RunnerPage.registered(runner, now))
             }
-            FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
-                TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
-                rotatedToken?.let { token ->
-                    SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+                FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
+                    TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
+                    rotatedToken?.let { token ->
+                        SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+                    }
                 }
-            }
-            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
-                TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
+                    TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }

@@ -25,7 +25,7 @@ import { automaticAccount, runAccount, type AccountWorkspace } from '../provider
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
-import { runnerNotOpened, runnersTaking } from '../runners/added-runner';
+import { MACHINE_ADDED, machineRefusal, runnersTaking } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
 import { claudeRunAutoRefusal } from '../tasks/task-run-auto';
@@ -51,7 +51,7 @@ const RUNNER = {
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
   cloneState: true, workDir: true, workDirExists: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
-  personId: true, added: { select: { opened: true, member: { select: { user: { select: { name: true } } } } } },
+  ...MACHINE_ADDED,
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
@@ -331,9 +331,10 @@ export async function resolveWorkspaceMachineStart(
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
   // The machines this session may not start on, each with why.
-  const excluded: Array<{ machine: Machine; refusal: HttpException }> = active
-    .filter(machine => machine.added && !machine.added.opened && machine.personId !== input.requestedById)
-    .map(machine => ({ machine, refusal: runnerNotOpened(machine.runner.displayName || machine.runner.name, machine.added!.member.user.name) }));
+  const excluded: Array<{ machine: Machine; refusal: HttpException }> = active.flatMap(machine => {
+    const refusal = machineRefusal(machine, input.requestedById);
+    return refusal ? [{ machine, refusal }] : [];
+  });
   const candidates = workspaceMachineCandidates(active, placement, excluded);
   const assessed: MachineAssessment<Start>[] = [];
   const assess = async (machine: Machine) => {
