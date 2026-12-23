@@ -32,6 +32,7 @@ TestLandingStepMountSlowTreeReattach | not Windows | not built on Windows: a lan
 TestLandingStepMountStoppedDaemonIsLost | not Windows | not built on Windows: a landing step's sandbox mount over /dev/fuse against a slow tree and a lost stream; FUSE and the sandbox are Linux only [landing_step_sandbox_mount_slow_test.go]
 TestOpenCode2ServerOwnsProcessGroupAndReapsEscapedDescendantOnCancel | shells/process | Unix-only file: tests POSIX process-group isolation (Setpgid/Getpgid) and reaping an escaped descendant via kill(pid, 0) [opencode_server_unix_test.go]
 TestOpenCode2RealBinaryMultiTurnSmoke | engines | Unix-only file: opt-in smoke test against a real OpenCode 2.x binary [opencode_server_unix_test.go]
+TestManagedRunnerStopEndsTheCatalogProbeItInterrupts | not Windows | not built on Windows: stops a managed runner's Linux Pod process mid catalog read and reads the probe's processes in /proc; a Windows runner is self-registered [managed_stop_catalog_test.go]
 
 # Built on Windows, and not passing there.
 TestKimiSkipsRegionProbeWhenSignedOutWithCredentials | not Windows | skips itself on Windows: a Linux managed image test; managed runners run only in a Linux image [tool_versions_test.go]

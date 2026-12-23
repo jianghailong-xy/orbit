@@ -279,6 +279,24 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     assert.deepEqual(repliesTo(r.messageId), [], 'and not the reply itself');
   });
 
+  await t.test('(3b) a thread started on the bot\'s own answer, or on its receipt, is the session\'s, and is answered in that thread', async () => {
+    const answer = repliesTo(session!.dm).find((m) => (m.body as { msg_type: string }).msg_type === 'interactive')!.answeredWith!;
+    const receipt = repliesTo(session!.dm).find((m) => (m.body as { msg_type: string }).msg_type === 'text')!.answeredWith!;
+    for (const [root, words] of [[answer, 'What time now'], [receipt, 'And in UTC?']] as const) {
+      await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
+      const m = await dm(words, { root });
+      const turn = await until(`"${words}" as a turn`, () => db.conversationTurn.findFirst({ where: { sessionId: session!.id, content: words } }));
+      assert.deepEqual(repliesTo(m.messageId), [], 'not answered as unlinked');
+      const done = await runTurn(session!.id, turn.id, [{ text: `Answer to: ${words}` }]);
+      assert.equal(done.status, 200, done.text);
+      await until('the answer sent', async () => (await outbox(turn.id))?.status === 'SENT');
+      const replies = repliesTo(root);
+      assert.equal(replies.length, 1, 'answered on the message the thread was started on');
+      assert.equal(contentOf(replies[0]!).body.elements[0].content, `Answer to: ${words}`);
+      assert.equal((replies[0]!.body as { reply_in_thread: boolean }).reply_in_thread, true, 'in its thread');
+    }
+  });
+
   await t.test('(4) no assistant text, or no chain: no row', async () => {
     await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
     const quiet = await db.conversationTurn.create({ data: { sessionId: session!.id, seq: 100, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'quiet' } });

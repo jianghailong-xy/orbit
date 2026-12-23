@@ -2386,14 +2386,22 @@ func TestAntigravityACPSeededTurnReleasesHandoffOnFailureAndRetries(t *testing.T
 		return n
 	}
 
-	for _, kind := range []string{"rpc error", "inline quota error", "interrupted", "startPrompt error"} {
+	for _, kind := range []string{"rpc error", "inline quota error", "interrupted", "startPrompt error", "startPrompt error on a held turn"} {
 		t.Run(kind, func(t *testing.T) {
 			d, job, seen, events, completed := newDriver(t, "default")
 			wantNumTurns := 1
-			if kind == "startPrompt error" {
+			if strings.HasPrefix(kind, "startPrompt error") {
 				wantNumTurns = 0 // the prompt never went out
 				d.client.failAllPending(errors.New("pipe broken"))
+				var held *agyACPActiveTurn
+				if kind == "startPrompt error on a held turn" {
+					held = newAgyACPActiveTurn(d.ctx, "t1", "")
+					d.turn = held
+				}
 				d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "First try"}, nil)
+				if held != nil && !held.finishing {
+					t.Fatal("the send error finished another turn than the held one")
+				}
 				if job.SeedFromRecord == nil || handoffCount(*events) != 0 {
 					t.Fatalf("startPrompt error consumed handoff: seed=%v events=%+v", job.SeedFromRecord, *events)
 				}
@@ -2427,8 +2435,16 @@ func TestAntigravityACPSeededTurnReleasesHandoffOnFailureAndRetries(t *testing.T
 				t.Fatalf("%s completions = %+v, want one with NumTurns %d", kind, *completed, wantNumTurns)
 			}
 
-			// Retry succeeds and carries the handoff once.
+			// Retry succeeds and carries the handoff once. A held turn is the one that carries it, not a new one in its place.
+			var held *agyACPActiveTurn
+			if kind == "startPrompt error on a held turn" {
+				held = newAgyACPActiveTurn(d.ctx, "t2", "")
+				d.turn = held
+			}
 			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t2", Content: "Second try"}, nil)
+			if held != nil && (d.turn != held || !held.handoffLeading || held.handoffSessionID != "agy-retry-1" || held.ownerReqID == "") {
+				t.Fatalf("the held turn does not own the prompt and its handoff: %+v", held)
+			}
 			p2 := readNextAgyPromptText(t, seen)
 			if !strings.Contains(p2, "spruce-55") || !strings.HasSuffix(p2, "Second try") {
 				t.Fatalf("retry prompt missing handoff: %q", p2)

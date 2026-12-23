@@ -333,8 +333,9 @@ docker compose logs apiserver --since 5m | grep -E 'migration|listening'
 Migrations involved:
 
 * **0132** `task_dependency_revision` — adds a table, seeds one row per Task, installs a deferred
-  commit-boundary check. Details, including the rollback script, in
-  [task dependency revision](task-dependency-revision.md) §5.
+  commit-boundary check. Details in [task dependency revision](task-dependency-revision.md) §5.
+  HISTORY: migration 2341 dropped the table, its four triggers and its five functions; the
+  commit-boundary check `session_dispatch_dependency_check` stays.
 * **0133** `session_event_source_update_scope` — replaces one trigger with a narrower one. No column,
   no row, no backfill; re-applicable any number of times. Details in
   [the Session event source scope](session-event-trigger-scope.md).
@@ -356,8 +357,8 @@ Both migrations are safe with mixed replica versions, in both directions but **n
 
 | | database before 0132/0133 | database at 0132+0133 |
 | --- | --- | --- |
-| **API server before this work** | the state this work started from | **safe.** The narrowed Session trigger is a strict subset of the old one, so events it used to raise it still raises. A dispatch that skips the revision lock is refused at COMMIT by `session_dispatch_dependency_check` and rolled back whole — visible as `DISPATCH_DEPENDENCY_CHANGED`, never as a wrong dispatch. Tasks it creates still get their revision row, because the seed is a trigger in the database. |
-| **API server with this work** | **not supported.** The dispatch decision reads `task_dependency_revision`, which does not exist; dispatch errors rather than dispatching. Nothing writes wrong data, but the coordinator stops. | the target state |
+| **API server before this work** | the state this work started from | **safe.** The narrowed Session trigger is a strict subset of the old one, so events it used to raise it still raises. A dispatch that skips the revision lock is refused at COMMIT by `session_dispatch_dependency_check` and rolled back whole — visible as `DISPATCH_DEPENDENCY_CHANGED`, never as a wrong dispatch. Tasks it created got their revision row, because the seed was a trigger in the database (HISTORY: until 2341 dropped it). |
+| **API server with this work** | **not supported** (HISTORY, until `6418a1e5`): the dispatch decision read `task_dependency_revision`, which did not exist; dispatch errored rather than dispatching. That decision was deleted on 2026-08-23, so no apiserver since then reads the table, and 2341 dropped it. | the target state |
 
 The consequence for procedure: **the database may lead the application, never the other way round.**
 The image's boot sequence enforces that on the way up. On the way down it is a decision — see below.
@@ -366,6 +367,39 @@ During a rolling upgrade, an old replica being refused at the commit boundary sh
 `DISPATCH_DEPENDENCY_CHANGED` on the request it fails. This section used to also count the
 `DISPATCH_TASK` claims such a refusal left CLAIMED in `project_action`; that ledger lost its writer
 with the control loop (6418a1e5) and was dropped in migration 0272.
+
+## Migration 2341 gave up on its lock
+
+`2341_retire_task_dependency_revision` needs `ACCESS EXCLUSIVE` on `task`, `task_dependency` and
+`task_dependency_revision`, taken in that order. Each try waits 2 s at most for a lock, with 1 s between tries, and it gives up after 45 tries, about two and a quarter minutes. Then nothing is
+dropped, `prisma migrate deploy` fails with `canceling statement due to lock timeout` (`55P03`), and the
+new apiserver does not start, because its image runs `migrate deploy` first.
+
+Prisma records the migration as failed, so deploying again stops with `P3009` until that record is
+resolved. First find the transactions that hold a lock on any of the three tables, and end them. A holder of
+`task_dependency` alone stops the migration too. `to_regclass` keeps the query valid where
+`task_dependency_revision` is already gone:
+
+```sql
+SELECT l.relation::regclass AS relation, a.pid, a.state, a.xact_start, l.mode, left(a.query, 120) AS query
+  FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+ WHERE l.relation IN (to_regclass('public.task'), to_regclass('public.task_dependency'),
+                      to_regclass('public.task_dependency_revision'))
+   AND l.granted AND a.pid <> pg_backend_pid()
+ ORDER BY a.xact_start, a.pid, relation;
+```
+
+Then, with the new image:
+
+```bash
+docker compose run --rm --no-deps apiserver sh -c \
+  'cd src/apiserver && node "$(node -p '"'"'require.resolve("prisma/build/index.js")'"'"')" migrate resolve --rolled-back 2341_retire_task_dependency_revision'
+docker compose up -d apiserver
+```
+
+`resolve` changes only Prisma's own record; the second `migrate deploy`, run at boot, applies 2341 and
+whatever follows it. Without Compose it is `prisma migrate resolve --rolled-back
+2341_retire_task_dependency_revision` in `src/apiserver`, then `prisma migrate deploy`.
 
 ## Rolling the application back
 
@@ -386,40 +420,28 @@ What changes while the old image runs against a 0132/0133 database:
   on the target if that matters to you.
 * **dispatch is refused rather than wrong**, as in the table above, and the reconciler retries it.
 
-**Do not roll the database below 0132 while any replica is running this work.** The floor is a real
-one: the dispatch decision queries `task_dependency_revision` by name, and a database without it
-produces a hard error on every decision. If the migration itself must be reverted, take the
-application down to the pre-0132 build **first**, then run `ROLLBACK_0132` (defined in
-`src/apiserver/src/deadlock/dependency-revision-fixture.ts`, and exercised by
-`scripts/deadlock-barrier.sh dependency-revision`), which reinstalls the old `task.updated_at` touch
-**before** it drops the revision table so the dispatch boundary exists at every instant of the
-window. 0133 needs no revert at all; if you want the old trigger back, the statements are in
+HISTORY: this section used to say not to roll the database below 0132 while any replica ran this
+work, because the dispatch decision queried `task_dependency_revision` by name, and it described
+`ROLLBACK_0132`, which reinstalled the old `task.updated_at` touch before dropping the revision table.
+That floor ended with the dispatch decision (`6418a1e5`, 2026-08-23): no apiserver since reads the
+table. Migration 2341 dropped it with its triggers and functions, and `ROLLBACK_0132` went with its
+fixture; rolling the application back across 2341 needs no schema change (the migration's header).
+0133 needs no revert at all; if you want the old trigger back, the statements are in
 [the Session event source scope](session-event-trigger-scope.md).
 
 ## Data checks
 
 Run these after an upgrade, after a rollback, and whenever a conflict incident makes you wonder
 whether a transaction committed half of itself. Each is a count that must be zero, or a definition
-that must match. All five were run against a database at 0133.
+that must match. All five were run against a database at 0133; 1, 2 and 3 have since been retired.
 
 ```bash
 psql "$DATABASE_URL" -f - <<'SQL'
--- 1. Every Task has its dispatch version row (migration 0132's invariant, maintained by trigger).
---    Non-zero means a Task exists that dispatch cannot lock, which is the phantom 0132 closes.
-SELECT count(*) AS tasks_without_revision
-  FROM "task" t
-  LEFT JOIN "task_dependency_revision" r ON r."task_id" = t."id"
- WHERE r."task_id" IS NULL;
+-- 1. Retired. It counted Tasks without their 0132 dispatch version row; migration 2341 dropped
+--    that table, which nothing had read since the dispatch decision was deleted (6418a1e5).
 
--- 2. What the Session event source is actually declared over. After 0133 there must be exactly two:
---    an unconditional INSERT OR DELETE trigger, and an UPDATE trigger declared over
---    status, deleted_at and merge_status with a WHEN that requires the value to have changed.
---    A single AFTER INSERT OR UPDATE OR DELETE row means 0133 is not applied (or was rolled back).
-SELECT tgname, pg_get_triggerdef(oid)
-  FROM pg_trigger
- WHERE tgrelid = '"session"'::regclass AND NOT tgisinternal
-   AND tgname LIKE 'project_session_event_source%'
- ORDER BY tgname;
+-- 2. Retired. It listed the triggers of the Session event source that 0133 narrowed; migration 0164
+--    dropped them with `project_event`.
 
 -- 3. Retired. It counted the dispatch claims a refused or aborted commit left behind in
 --    `project_action`, which lost its writer with the control loop and was dropped in 0272.
@@ -439,7 +461,7 @@ SQL
 There is deliberately no "find the half-committed batch" query, because there cannot be one. A
 transaction PostgreSQL aborts is aborted whole: nothing it wrote is visible, which is why re-running
 the closure is the correct response and why the barrier regressions assert the victim left no
-partial Task, no partial dependency set and no orphan `project_event`
+partial Task and no partial dependency set
 ([the barrier fixture](postgres-deadlock-barrier.md) §4 and §9). If a partial write is ever
 observed, that is not a conflict — it is a bug in a unit that spans more than one transaction, and
 the inventory is where to look for one.
@@ -489,7 +511,7 @@ scripts/deadlock-barrier.sh retry
 * [The canonical lock order](postgres-lock-order.md) — the partial order a lock-order defect violates.
 * [PostgreSQL lock-order barrier fixture](postgres-deadlock-barrier.md) — the two reproduced
   production deadlocks and their lock graphs.
-* [Task dependency revision](task-dependency-revision.md) and
+* [Task dependency revision](task-dependency-revision.md) (HISTORY since 2341) and
   [the Session event source scope](session-event-trigger-scope.md) — the two migrations, their
   upgrade and rollback procedures in full.
 * [Postgres backup and restore](postgres-backup-restore.md) — for the failures this page is not about.

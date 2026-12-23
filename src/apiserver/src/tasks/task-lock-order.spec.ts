@@ -104,13 +104,13 @@ test('the DTO predicate covers exactly the columns the constant names', () => {
 
 test('the migration deliberately guards nothing on the dependency table', () => {
   // 0132 removed the cause rather than ordering it: `task_dependency_dispatch_touch` is DROPped and
-  // an edge write advances `task_dependency_revision` (rank 70) instead, so a pure edge path takes
-  // the owner mutex and nothing else. A guard here would pre-take `task` rows NOWAIT from a path
-  // that no longer touches them — turning edge writes that cannot deadlock into refusable ones.
+  // an edge write no longer writes its dependent Task, so a pure edge path takes the owner mutex and
+  // nothing else. A guard here would pre-take `task` rows NOWAIT from a path that no longer touches
+  // them — turning edge writes that cannot deadlock into refusable ones.
   assert.doesNotMatch(MIGRATION, /CREATE TRIGGER "task_dependency_project_lock_order"/);
   assert.doesNotMatch(MIGRATION, /ON "task_dependency"/);
   // And the reason is written down where the next reader will look for it.
-  assert.match(MIGRATION, /task_dependency_revision/);
+  assert.match(MIGRATION, /Migration 0132 removed the cause rather than ordering it/);
 });
 
 test('0182 retires both task acceptance triggers and both historical pre-lock triggers', () => {

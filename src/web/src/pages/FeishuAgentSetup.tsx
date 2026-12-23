@@ -511,7 +511,7 @@ export function FeishuSetupStepper({
               ? `${PLATFORM_NAMES[app.platform]} app ${app.appId} is saved.`
               : activeCode
                 ? 'Your agent staged a Feishu app and is waiting for your approval.'
-                : 'Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.'}
+                : 'Your agent creates the app in Feishu or Lark, adds Bot, grants the 7 scopes, and stages its App ID.'}
           </div>
         </SetupStep>
 

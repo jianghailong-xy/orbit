@@ -591,6 +591,9 @@ func readModelCatalog(ctx context.Context, runtimes []catalogRuntime, signedOut 
 	catalog := &ModelCatalog{}
 	empty := map[string]bool{}
 	for _, rt := range runtimes {
+		if ctx.Err() != nil {
+			break // the runner is stopping, and waits for this
+		}
 		if !rt.available() {
 			continue
 		}
@@ -2204,7 +2207,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// engine's new models are in the list seconds later rather than at the next hourly tick.
 	//
 	// The engine probe (started below) is what tells a signed-out engine's empty list from a failure.
+	//
+	// catalogReading is held while the CLIs are read, for the stop to wait on: the cancelled loop context kills the CLI
+	// being read, but first freezes its process tree (terminateProcessTree), and a runner that exited in between left it
+	// stopped for good, holding every file it had open.
+	var catalogReading sync.Mutex
 	refreshModelCatalog := coalescingRefresh(func() {
+		catalogReading.Lock()
+		defer catalogReading.Unlock()
 		catalog, signedOut := readModelCatalog(loopCtx, catalogRuntimes, engineHealth.signedOut, logln)
 		modelSnapshotMu.Lock()
 		hbModelCatalog = mergeModelCatalog(hbModelCatalog, catalog, signedOut)
@@ -3913,6 +3923,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			{"session telemetry", telemetry.wait},
 			{"agent directories", agentDirs.wait},
 			{"sign-ins", login.stop},
+			{"model catalog", func() {
+				catalogReading.Lock()
+				defer catalogReading.Unlock()
+			}},
 		},
 		stopInstall: func() {
 			install.stop()
