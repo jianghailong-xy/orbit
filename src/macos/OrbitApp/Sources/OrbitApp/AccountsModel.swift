@@ -34,6 +34,10 @@ final class AccountsModel {
     var role: AccountRole { team?.role ?? .owner }
     /// Whether the machines, keys, workspaces and members here are the reader's to change.
     var manages: Bool { role >= .admin }
+    /// What an empty Team list says; nil on Mine, and in the reader's own account.
+    func nothingShared(_ noun: String, in scope: WorkScope) -> String? {
+        scope == .team ? team.map { TeamAccounts.nothingShared(noun, team: $0.name) } : nil
+    }
     /// The accounts beside this one with something waiting.
     var waitingElsewhere: Int { TeamAccounts.others(all, current: current).reduce(0) { $0 + $1.waitingCount } }
 

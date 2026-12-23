@@ -410,7 +410,7 @@ struct ScheduledPage: View {
                 case .header:
                     header(scheduled).listRowSeparator(.hidden)
                 case .lead:
-                    Text(SC.Empty.lead)
+                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
                 case .example(let example):
@@ -521,7 +521,7 @@ struct ScheduledPage: View {
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
         if empty {
-            out += [.lead, .quickAdd] + SC.Empty.examples.map(PageRow.example)
+            out += scheduled.workScope == .team ? [.lead] : [.lead, .quickAdd] + SC.Empty.examples.map(PageRow.example)
         } else {
             for group in groups {
                 out.append(.group(group))

@@ -539,9 +539,7 @@ struct MacTasksTable<Banners: View>: View {
     }
 
     private var emptyTitle: String {
-        if tasks.workScope == .team, tasks.filter == .all, let team = model.accounts.team {
-            return TeamAccounts.nothingShared("task", team: team.name)
-        }
+        if tasks.filter == .all, let nothing = model.accounts.nothingShared("task", in: tasks.workScope) { return nothing }
         return TaskListLogic.emptyTitle(scope: tasks.scope, filter: tasks.filter)
     }
 

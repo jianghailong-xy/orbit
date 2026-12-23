@@ -368,6 +368,7 @@ struct ProjectRow: View {
 
 /// What stands where the rows would be. Only a fetch that succeeded may say there are none.
 private struct ProjectsPlaceholder: View {
+    @Environment(AppModel.self) private var model
     let store: ProjectsModel
     /// A search is on and matched nothing.
     let noMatch: Bool
@@ -385,7 +386,7 @@ private struct ProjectsPlaceholder: View {
                 Button("Retry") { Task { await store.load() } }
             }
         case .empty:
-            ContentUnavailableView("No projects", systemImage: "square.grid.2x2",
+            ContentUnavailableView(model.accounts.nothingShared("project", in: store.workScope) ?? "No projects", systemImage: "square.grid.2x2",
                                    description: Text("Ask an agent in any session to start a project: it files the goal, the criteria and the first tasks, and the project shows up here."))
         case .content:
             if noMatch {

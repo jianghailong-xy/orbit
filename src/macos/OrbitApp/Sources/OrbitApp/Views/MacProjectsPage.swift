@@ -200,7 +200,8 @@ struct MacProjectsPage: View {
             }
         case .empty, .content:
             VStack(spacing: 10) {
-                Text(query.isEmpty ? (history == nil ? "No open projects" : "No projects here") : "No projects match your search")
+                Text(query.isEmpty ? (history == nil ? model.accounts.nothingShared("project", in: store.workScope) ?? "No open projects" : "No projects here")
+                     : "No projects match your search")
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                 if !query.isEmpty {

@@ -1335,7 +1335,9 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
+            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen
+                ? app.accounts.nothingShared("session", in: app.accounts.sessionScope) ?? "No sessions yet"
+                : "No \(view.title.lowercased()) sessions"),
             systemImage: "bubble.left.and.bubble.right")
     }
 

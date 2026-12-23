@@ -52,7 +52,7 @@ struct ScheduledMacPage: View {
                     // Empty (board ⑤): the tools row holds the Chat button alone, then the lead, the line, and three
                     // examples a click puts on the line.
                     HStack { Spacer(); chatButton }.padding(.top, 6)
-                    Text(SC.Empty.lead)
+                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.bottom, 14)
                     quickAdd(scheduled)
