@@ -100,6 +100,12 @@ internal object RunnerCopy {
     const val ENGINES = "Engines"
     const val WORKSPACES = "Workspaces"
     const val ABOUT = "About This Runner"
+    const val TEAMS = "Teams"
+    /** The card's title while the runner is not in the team yet; the team's name once it is. */
+    fun teamAddTitle(team: String) = "Add to $team"
+    const val TEAM_ADD = "Add"
+    const val TEAM_SAVE = "Save"
+    const val TEAM_TAKE_BACK = "Take back"
     const val MAX_CONCURRENT = "Max Concurrent"
     const val MAX_CONCURRENT_HINT = "How many sessions this machine runs at once."
     const val EDIT = "Edit"

@@ -130,6 +130,13 @@ object ManagementFixture {
     val agentFixBodies = CopyOnWriteArrayList<String>()
     @Volatile var onAgentFix: (String) -> Unit = {}
     @Volatile var agentFixRefusal: String? = null
+    /** GET runners/:id/teams' body; null answers 404, as for a runner that is not the person's own. PUT and DELETE …/teams/:teamId, as
+     * "<method> <teamId> <body>" in order, run [onTeamWrite] with it — as the server's next read then says — or, given
+     * [teamWriteRefusal], are refused 409 in those words. */
+    @Volatile var runnerTeams: String? = null
+    val teamWrites = CopyOnWriteArrayList<String>()
+    @Volatile var onTeamWrite: (String) -> Unit = {}
+    @Volatile var teamWriteRefusal: String? = null
     /** POST runners/:id/install's bodies, in order; each answers the relay as pending for its engine. */
     val installBodies = CopyOnWriteArrayList<JsonObject>()
     /** Check again (POST runners/:id/region-check, docs/claude-region-check-contract.md §7): answered with when it was asked, after
@@ -174,6 +181,7 @@ object ManagementFixture {
         codeSent = """{"status":"done"}"""; onCode = {}; loginBodies.clear(); pauseBodies.clear(); installBodies.clear(); onRegionCheck = {}
         defaultRemoveRefusal = null; setDefaultRefusal = null; restoreFails = false; signOutRefusal = null; onAccountWrite = {}; onEngineDismiss = {}; dismissLatest = "0.169.0"
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
+        runnerTeams = null; teamWrites.clear(); onTeamWrite = {}; teamWriteRefusal = null
         deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
         queries.clear(); modelRouting = null; optimizeFor = null; relaxBlockedPins = null; cardFreeTaskCreates = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
@@ -331,6 +339,7 @@ object ManagementFixture {
                 else -> ok(loginRelay)
             }
             "runners/$RUNNER/login/code" -> { loginBodies += body(); loginRelay = codeSent; onCode(); ok(loginRelay) }
+            "runners/$RUNNER/teams" -> runnerTeams?.let(::ok) ?: fail(404, "runner not found")
             "runners/$RUNNER/self-update" -> ok("""{"requestedAt":"$now"}""")
             "runners/$RUNNER/install" -> { installBodies += body(); ok("""{"status":"pending","engine":${body()["engine"]},"mode":"install"}""") }
             "runners/$RUNNER/region-check" -> { onRegionCheck(); ok("""{"requestedAt":"$now"}""") }
@@ -355,6 +364,10 @@ object ManagementFixture {
                         onAgentFix(kind)
                         ok("""{"sessionId":"$SESSION","workspaceId":"$WORKSPACE","workspaceName":"orbit-dev","title":"Fix: $kind"}""")
                     }
+                }
+                path.startsWith("runners/$RUNNER/teams/") -> "${api.method} ${path.split('/')[3]} ${api.body?.decodeToString().orEmpty()}".trim().let { write ->
+                    teamWrites += write
+                    teamWriteRefusal?.let { fail(409, it) } ?: run { onTeamWrite(write); ok("{}") }
                 }
                 path.startsWith("runners/$RUNNER/engines/") && path.endsWith("/update-warning/dismiss") && api.method == HttpMethod.POST ->
                     path.split('/')[3].let { engine -> onEngineDismiss(engine); ok("""{"engine":"$engine","latest":"$dismissLatest"}""") }

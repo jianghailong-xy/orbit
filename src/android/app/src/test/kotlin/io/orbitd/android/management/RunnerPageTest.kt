@@ -340,13 +340,16 @@ class RunnerPageTest {
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText().replace(Regex("\"\\s*\\+\\s*\""), "")
         val constants = mapOf("ATTENTION_NO_CLI_SIGNED_IN_SHORT" to RunnerCopy.NO_CLI_SIGNED_IN_SHORT, "ATTENTION_NO_CLI_SIGNED_IN" to RunnerCopy.NO_CLI_SIGNED_IN,
-            "RUNNER_NAMES_COMMA" to RunnerCopy.NAMES_COMMA)
+            "RUNNER_NAMES_COMMA" to RunnerCopy.NAMES_COMMA,
+            "RUNNER_TEAMS" to RunnerCopy.TEAMS, "RUNNER_TEAM_ADD" to RunnerCopy.TEAM_ADD, "RUNNER_TEAM_SAVE" to RunnerCopy.TEAM_SAVE,
+            "RUNNER_TEAM_TAKE_BACK" to RunnerCopy.TEAM_TAKE_BACK)
         for ((name, said) in constants) {
             assertTrue("RunnerPageCopy.$name is not \"$said\"", Regex("static let $name =\\s*\"${Regex.escape(said)}\"").containsMatchIn(swift))
         }
         val templates = mapOf("attentionNoCliSignedInDetail(cli: String)" to RunnerCopy.noCliSignedInDetail("\\(cli)"),
             "attentionNoCliSignedInDetailMany(clis: String)" to RunnerCopy.noCliSignedInDetailMany("\\(clis)"),
             "runnerNamesTwo(first: String, second: String)" to RunnerCopy.namesTwo("\\(first)", "\\(second)"),
+            "runnerTeamAddTitle(team: String)" to RunnerCopy.teamAddTitle("\\(team)"),
             // The quiet-window wording of a runner update (selfUpdate.quietWindowSeconds); a number is rendered as a sentinel.
             "runnerVersionInstallsWhenQuiet(minutes: Int)" to RunnerCopy.versionInstallsWhenQuiet(90_001).replace("90001", "\\(minutes)"),
             "runnerUpdateAvailableBodyQuiet(minutes: Int, unit: String)" to
