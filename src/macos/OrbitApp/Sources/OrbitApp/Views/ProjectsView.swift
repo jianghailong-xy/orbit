@@ -1538,7 +1538,6 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
-        #if os(iOS)
         // Work that reached the branch without the owner's confirmation is decided here, on the same
         // card the conversation draws, rather than only by going there.
         if ExceptionCards.landedCardHere(row) {
@@ -1546,12 +1545,8 @@ struct ProjectDetailView: View {
         } else {
             openItemRow(row, store: store, now: now)
         }
-        #else
-        openItemRow(row, store: store, now: now)
-        #endif
     }
 
-    #if os(iOS)
     private func landedItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel) -> some View {
         LandedItemCard(row: row,
                        sessionLink: ExceptionCards.landedSessionLink(row),
@@ -1562,10 +1557,19 @@ struct ProjectDetailView: View {
                            Task { notice = await store.acceptOpenItem(row) }
                        },
                        chat: { openCoordinator(store, focus: row) })
+            #if os(iOS)
             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             .listRowBackground(Color.clear)
+            #else
+            // The Mac page is a card column, not a List: a little air around the card, matching
+            // the open-item rows. The Open items sheet is a List, where the row modifiers apply.
+            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+            .listRowBackground(Color.clear)
+            #endif
+            // Where a Brief row's press lands (contract §13.5).
+            .id(ProjectsBrief.anchor(of: row) ?? row.itemId)
     }
-    #endif
 
     private func openItemRow(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
         let owner = row.assignee != .coordinator
