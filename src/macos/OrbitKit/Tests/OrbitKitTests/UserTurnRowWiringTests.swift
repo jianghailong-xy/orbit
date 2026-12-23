@@ -112,11 +112,14 @@ final class UserTurnRowWiringTests: XCTestCase {
 
     /// Every card the queue carries onto a `UserBubble` (`TurnCards`) is one the row asks about: a card
     /// added there and to the echo but never asked about here is a turn drawn as the owner's bubble.
+    /// `repliedTo` is no card: the bubble itself draws it, over the words.
     func testTheRowAsksAboutEveryCardTheQueueCarries() throws {
         let code = try rowBody.joined(separator: "\n")
-        for case let field? in Mirror(reflecting: TurnCards()).children.map(\.label) {
+        for case let field? in Mirror(reflecting: TurnCards()).children.map(\.label) where field != "repliedTo" {
             XCTAssertTrue(code.contains(" = b.\(field)"), "the row never asks whether the turn is a \(field)")
         }
+        XCTAssertTrue(try source(Self.app + "/Views/Console/MessageBubbles.swift").contains("if let quote = bubble.repliedTo {"),
+                      "the bubble no longer draws the message a reply answers")
     }
 
     /// The queue adds only its Cancel, built in one place — none until the turn id is known, none for a
