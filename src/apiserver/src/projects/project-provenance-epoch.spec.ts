@@ -232,6 +232,8 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // here" would most plausibly be mistaken for "so it belongs here", and the card prints the
   // server's own `authority: EVIDENCE_ONLY` next to it so the distinction cannot be dropped by a
   // renderer that never read this file.
+  // The move between accounts: the server refuses a task that has a source session (accounts.service.ts above), so the menu does not offer it.
+  'src/web/src/components/accounts/MoveTask.tsx': 'leaves out a move the server would refuse; decides nothing',
   'src/web/src/lib/attribution.ts': 'types and labels for the read face; decides nothing',
   'src/web/src/components/TaskAttributionCard.tsx':
     'renders provenance beside authority, labelled evidence; decides nothing',
