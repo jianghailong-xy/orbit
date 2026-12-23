@@ -534,6 +534,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },
   {
+    at: 'projects/landing-candidate.service.ts#endStrandedPullRequestJobs',
+    shape: 'TX_RETRIED',
+    locks: 'None before the write: per job left in PULL_REQUEST whose candidate is terminal, projects/project-integration-line.ts#stopInFlightJob ends that project_integration_job CANCELLED by (id, state PULL_REQUEST) with its CANCELLED event (rank 60, J-T18). A terminal candidate never becomes live again, so its row is read without a lock. No session row is locked.',
+    identity: 'The job id and its PULL_REQUEST state in the UPDATE\'s WHERE; a job already ended matches nothing.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Re-reads the job inside the closure; rollback discards the state and its event together.',
+    effects: 'Before it, in its own transaction: settleCandidateLanding, whose post-commit listener (github/pull-request-door.service.ts#retireForLanding) closes the pull request. It is a no-op on a landing already settled, so a tick that failed in between is repeated by the next.',
+    answer: 'Nobody waits on it: a failure is logged per job and the next reaper tick finds the job again.',
+  },
+  {
     at: 'projects/landing-candidate.service.ts#surfaceOwnerReviewsDue',
     shape: 'TX_BARE',
     locks: 'Plain reads, without a lock, of the AWAITING_OWNER candidates the coordinator holds, their OPEN NEEDS_OWNER coordinator item and any OPEN COORDINATOR_QUESTION bound to them. Then, per due candidate, one transaction: a guarded UPDATE of project_landing_candidate (rank 60) by (id, state AWAITING_OWNER, owner_review_holder COORDINATOR) to holder OWNER, and, only when that moved the row, one UPDATE of its OPEN project_open_item by dedupe key (rank 60) to RESOLVED / HANDLED by PLATFORM (settleOwnerReviewItemsInTx). No session row is locked.',

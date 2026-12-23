@@ -92,7 +92,7 @@ import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './p
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, LIVE_CANDIDATE_STATES_SQL, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
 import { branchName } from './project-criterion-landing';
@@ -2823,6 +2823,36 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
       } catch (error) {
         this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
+      }
+    }
+    await this.endStrandedPullRequestJobs(cutoff, tick);
+  }
+
+  /**
+   * A job still waiting on its pull request although its candidate ended: J-T18's stop, which that ending missed. The
+   * landing settles first, so a failure between the two leaves the job to be found again, and the pull request door
+   * hears of the settlement and closes the pull request (docs/design/protected-branch-landing.md §4.8).
+   */
+  private async endStrandedPullRequestJobs(cutoff: Date, tick?: LoopTick): Promise<void> {
+    const stranded = await this.prisma.$queryRaw<Array<{ jobId: string; projectId: string; landingId: string; state: string }>>`
+      SELECT j."id" AS "jobId", j."project_id" AS "projectId", j."landing_id" AS "landingId", c."state"
+        FROM "project_integration_job" j
+        JOIN LATERAL (
+          SELECT "state", COALESCE("settled_at", "created_at") AS "ended_at" FROM "project_landing_candidate"
+           WHERE "landing_id" = j."landing_id" ORDER BY "created_at" DESC, "id" DESC LIMIT 1
+        ) c ON c."state" NOT IN ${LIVE_CANDIDATE_STATES_SQL} AND c."ended_at" <= ${cutoff}
+       WHERE j."state" = 'PULL_REQUEST'`;
+    tick?.handled(stranded.length);
+    for (const job of stranded) {
+      try {
+        await settleCandidateLanding(this.prisma, job.landingId);
+        await withTransactionRetry(this.prisma, (tx) => stopInFlightJob(tx, {
+          projectId: job.projectId, jobId: job.jobId, now: new Date(),
+          cause: job.state === 'SUPERSEDED' ? 'SUPERSEDE' : 'STOP',
+          reason: `The landing candidate is ${job.state}.`,
+        }), loggedRetry(this.logger, 'landingCandidate.endStrandedPullRequestJobs'));
+      } catch (error) {
+        this.logger.warn(`Job ${job.jobId} of an ended candidate not stopped: ${error}`);
       }
     }
   }
