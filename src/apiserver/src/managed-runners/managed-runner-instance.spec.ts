@@ -226,8 +226,9 @@ test('a disabled account’s managed runner is refused 403 ACCOUNT_DISABLED, eve
 
 test('the owner cannot rotate a managed runner’s credential; a self-managed runner’s rotates as before', async () => {
   const writes: unknown[] = [];
-  const service = (managed: boolean) =>
-    new RunnersService({
+  const service = (managed: boolean) => {
+    const prisma = {
+      $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
       runner: {
         findFirst: async () => ({ id: 'runner-1', ownerId: 'owner-1' }),
         update: async (query: unknown) => {
@@ -236,7 +237,9 @@ test('the owner cannot rotate a managed runner’s credential; a self-managed ru
         },
       },
       managedRunner: { findUnique: async () => (managed ? { id: MAPPING } : null) },
-    } as never);
+    };
+    return new RunnersService(prisma as never);
+  };
   await assert.rejects(service(true).rotateToken('owner-1', 'runner-1'),
     (e: any) => e.getStatus() === 409 && e.getResponse().code === MANAGED_RUNNER_ROTATE_REFUSED);
   assert.deepEqual(writes, [], 'nothing was written for a managed runner');
