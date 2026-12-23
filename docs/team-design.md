@@ -194,13 +194,23 @@ That leaves one case to solve: the responsible person is away and a card is wait
 The work is handed over instead. The responsible person hands it to another member themselves, or, for work shared
 with the team, an ADMIN reassigns it. The handover is recorded with its actor and the new person then decides in
 their own name. Private work (§7) cannot be reassigned by an ADMIN while its person is a member, because the ADMIN
-cannot see it.
+cannot see it. The route is `PATCH /account/work/:kind/:id/responsible`, and the record is the Activity
+`team.work_handed_over`, which names who did it, from whom and to whom. What is under the work goes with it where it
+answered to the same person. A task in a project, or a session that works on something, is handed over with what it
+belongs to and not alone.
 
 Every decision stores `decidedById`. When the responsible person leaves the team, their open work moves to its
 requester, or to the OWNERs when the requester left too, and an open item says so.
 
-The Agent Contract changes in one place: "the owner" becomes "the person this work answers to". Agents never pick
-an addressee themselves. Orbit resolves it, so the tool surface stays the same.
+In the code, `auth/work-decisions.ts` keeps the rule: everybody else is refused with 403 `NOT_IN_CHARGE` and told whose
+the decision is. Whose a card is follows from what it asks (`sessions/card-deciders.ts`,
+`owner-requests/request-deciders.ts`, `schedules/schedule-card-deciders.ts`). `auth/decision-cases.ts` lists every route
+that takes a decision and the column that then names who gave it (older tables call it something else than
+`decidedById`). `auth/decisions.pg.spec.ts` sends each one that is the responsible person's as an ADMIN, as another
+MEMBER and as that person. The census is red for a new route that is not on the list.
+
+The Agent Contract changes in one place: "the owner" becomes "the person this work answers to" (§0 rule 5 there, since
+1.17.0). Agents never pick an addressee themselves. Orbit resolves it, so the tool surface stays the same.
 
 ### 5.1 Several people in one session
 
@@ -342,7 +352,9 @@ Private is about who can read the work in Orbit. The team's shared things stay s
 - **Wiki, Files, secrets, providers.** These belong to the team and have no private part. An entry a private
   session proposes to the team wiki is visible to the team once it is accepted, and the proposal says so.
 - **Decisions about the team's resources.** A widening card filed from private work goes to the ADMINs like any
-  other (§5). It shows them what is being asked for and by whom, not the session behind it.
+  other (§5). It shows them what is being asked for and by whom, not the session behind it. The same goes for a card
+  that another member answers, such as one for a task in their project. Such a card is listed and answered by its own
+  id (`GET /account/approvals`), and the session behind it stays 404 to whoever answers.
 - **Links already given out.** A share link opens for whoever holds it until it is turned off or expires, and a Files
   download link until it expires, also after the work it was made from is private.
 
