@@ -539,9 +539,11 @@ test('managed runners wake on demand and sleep through the real application', {
     assert.equal(claimed.json.code, 'ACCOUNT_DISABLED');
     const pvc = cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', o.mapping.pvcName)!;
     cluster.stopPod(managedPodName(runnerId));
-    const asleep = await until('SLEEPING', async () => {
+    // The pass that commits SLEEPING gives its lease back a moment later, in a write of its own: the row compared
+    // below is the one that write leaves.
+    const asleep = await until('SLEEPING, its lease released', async () => {
       const m = await mappingOf(o.userId);
-      return m.managementState === 'SLEEPING' ? m : null;
+      return m.managementState === 'SLEEPING' && m.leaseHolder === null ? m : null;
     });
     assert.equal(asleep.generation, 2, 'the drained generation is retired');
     assert.equal(asleep.desiredState, 'SLEEPING');
