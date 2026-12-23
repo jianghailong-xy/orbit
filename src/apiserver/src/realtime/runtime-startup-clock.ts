@@ -9,6 +9,11 @@ export interface RuntimeStartupFacts {
   lastTurnAt: Date | null;
   /** The cut's interrupt event, when it was received, and its turn's latest delivery. */
   cut: { at: Date; turnDeliveredAt: Date | null } | null;
+  /**
+   * The session's current turn of work (the earliest message or shell turn not yet answered): its status and when
+   * the runner last fetched it. Null with no such turn; absent where a caller reads only the cut.
+   */
+  turn?: { status: string; deliveredAt: Date | null } | null;
 }
 
 /**
@@ -32,7 +37,27 @@ export function runtimeStartupClock(facts: RuntimeStartupFacts): number | null {
   return Math.max(last, delivered);
 }
 
-/** Read RuntimeStartupFacts for one session: two indexed lookups, made only once its grace has run out. */
+/**
+ * What the watchdog is waiting for, and since when, or null while it must not count at all.
+ *
+ * A runner prepares the session's checkout before it fetches the turn, and an engine that is started
+ * with its first message (OpenCode, Antigravity, ...) cannot report an id before that fetch. So the
+ * engine's start-up is counted only from the turn's delivery, the later of it and the runtimeStartupClock:
+ *  - `checkout`: the current turn has not been handed to the runner. The runner is still preparing
+ *    the checkout and no engine has been started; counted from the claim (`lastTurnAt`).
+ *  - `engine`: the turn was delivered (or there is no turn to wait for, as before) and the engine's
+ *    id has still not come.
+ */
+export function runtimeStartupStage(facts: RuntimeStartupFacts): { stage: 'checkout' | 'engine'; from: number } | null {
+  const from = runtimeStartupClock(facts);
+  if (from === null) return null;
+  const turn = facts.turn;
+  if (!turn) return { stage: 'engine', from };
+  if (turn.status !== 'IN_FLIGHT' || !turn.deliveredAt) return { stage: 'checkout', from };
+  return { stage: 'engine', from: Math.max(from, turn.deliveredAt.getTime()) };
+}
+
+/** Read RuntimeStartupFacts for one session: up to three indexed lookups, made only once its grace has run out. */
 export async function readRuntimeStartupFacts(
   prisma: Pick<PrismaService, 'runEvent' | 'conversationTurn'>,
   sessionId: string,
@@ -49,19 +74,19 @@ export async function readRuntimeStartupFacts(
     take: 1,
     select: { turnId: true, createdAt: true, ingestedAt: true },
   });
+  const current = await prisma.conversationTurn.findFirst({
+    where: { sessionId, kind: { in: ['message', 'shell'] }, status: { in: ['PENDING', 'IN_FLIGHT'] } },
+    orderBy: { seq: 'asc' },
+    select: { status: true, deliveredAt: true },
+  });
   const cut = cuts[0];
-  if (!cut?.turnId) return { lastTurnAt, cut: null };
+  if (!cut?.turnId) return { lastTurnAt, cut: null, turn: current };
   const turn = await prisma.conversationTurn.findUnique({
     where: { id: cut.turnId },
     select: { answeredAt: true, deliveredAt: true },
   });
   // A cut turn that has since been answered is history: the run in flight now is another one.
-  if (!turn || turn.answeredAt) return { lastTurnAt, cut: null };
+  if (!turn || turn.answeredAt) return { lastTurnAt, cut: null, turn: current };
   // The receive time, on the database's clock as delivered_at is; a historical row has only the runner's.
-  return { lastTurnAt, cut: { at: cut.ingestedAt ?? cut.createdAt, turnDeliveredAt: turn.deliveredAt } };
-}
-
-/** Whether the watchdog's grace has run out on `clock` (null: it is not counting). */
-export function runtimeStartupOverdue(clock: number | null, now: number, grace: number): boolean {
-  return clock !== null && now - clock > grace;
+  return { lastTurnAt, cut: { at: cut.ingestedAt ?? cut.createdAt, turnDeliveredAt: turn.deliveredAt }, turn: current };
 }

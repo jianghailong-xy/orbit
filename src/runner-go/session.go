@@ -1029,10 +1029,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// run_event held the message. Keep the last one so finalize can carry it.
 	var lastErrMu sync.Mutex
 	lastErrorMessage := ""
+	// The code the last ERROR was decided with (failure_code.go), "" when it named none: finalize sends it beside the
+	// message. Under lastErrMu.
+	lastFailureCode := ""
 	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
 	// finalize carries both on a FAILED end. Under lastErrMu.
 	var lastTurnFailure *RunFailure
 	var lastTurnAdmission *bool
+	// Whether the engine produced anything (a reply, thinking, a tool call or its result) since the last turn ended:
+	// what a run that ends on a failed start reports as its admission (runStartAdmission). Under lastErrMu.
+	producedSinceTurnEnd := false
 	// Baseline for the main-checkout card below, taken before this session runs anything so
 	// pre-existing changes are never blamed on it. Nil unless the session is isolated.
 	mainCheckout := watchMainCheckout(job.WT)
@@ -1065,10 +1071,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		delegateCalls.note(sessionID, eventType, payload)
 		if eventType == evError {
 			if msg, ok := payload["message"].(string); ok && strings.TrimSpace(msg) != "" {
+				code, _ := payload[failureCodeKey].(string)
 				lastErrMu.Lock()
-				lastErrorMessage = msg
+				lastErrorMessage, lastFailureCode = msg, code
 				lastErrMu.Unlock()
 			}
+		}
+		if engineProduced(eventType) || eventType == evTurnEnd {
+			lastErrMu.Lock()
+			producedSinceTurnEnd = eventType != evTurnEnd
+			lastErrMu.Unlock()
 		}
 		admitted := gate.run(func() {
 			var ended map[string]interface{}
@@ -1193,6 +1205,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if job.FreshBaseNotice != "" {
 		emit(evSystem, map[string]interface{}{"notice": job.FreshBaseNotice})
 	}
+	// Before any engine fetches the first turn, so the control plane can hand the run the warning with it.
+	runAcceptancePreflight(sessionCtx, t, job, execDir, emit)
 
 	// Snappier streaming for interactive: flush every 250ms (vs 1s one-shot).
 	stopFlush := make(chan struct{})
@@ -1373,13 +1387,20 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// a queued follow-up is immediately ready; every other authoritative status
 	// releases this generation's permit (AWAITING_INPUT also starts the warm TTL).
 	completeTurn := func(req TurnCompleteRequest, providerContexts ...context.Context) error {
+		// An acceptance command the runner's own stop killed (an update's drain, a shutdown) has no verdict to
+		// deliver. Leave it in flight without sending or journaling it. The next process runs it again.
+		if req.AcceptanceCutShort && shutdownCtx.Err() != nil {
+			logln(fmt.Sprintf("acceptance command of turn %s of session %s was cut short by the runner's stop: no completion is sent or kept, and the runner's next process runs it again",
+				req.TurnID, sessionID))
+			return nil
+		}
 		// Every owner-request secret's value out of its text and patches, before it is kept on disk or sent
 		// (secret_wire.go).
 		req = scrubTurnComplete(req, sessionID)
 		// A classification and an admission belong to a FAILED turn only (engine_failure.go); the last one is the
 		// run's, for finalize.
 		if req.Status != stFailed {
-			req.Failure, req.Admission = nil, nil
+			req.Failure, req.Admission, req.FailureCode = nil, nil, ""
 		} else {
 			lastErrMu.Lock()
 			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
@@ -1945,7 +1966,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
 		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
-		lastTurnFailure, lastTurnAdmission = nil, nil
+		lastTurnFailure, lastTurnAdmission, lastFailureCode = nil, nil, ""
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -2044,7 +2065,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if status == stFailed {
 		lastErrMu.Lock()
 		finalizeRequest.Error = lastErrorMessage
+		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
+		if finalizeRequest.Admission == nil {
+			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
+		}
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
 	}
@@ -2189,7 +2214,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	// Asked at every engine start, never kept: the next message finds the drive back.
 	if isDriveChat(job) {
 		if refusal := driveChatCwdRefusal(execDir); refusal != "" {
-			emit(evError, map[string]interface{}{"message": refusal})
+			emit(evError, errorEvent(refusal, failureCodeWorkDirUnusable))
 			return stFailed, true, false
 		}
 		ensureDriveChatUploadsDir(job.SessionID)
@@ -2204,7 +2229,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		if spec, ok := specFor(provider); ok {
 			name = spec.name
 		}
-		emit(evError, map[string]interface{}{"message": name + " sessions cannot run on this Orbit runner yet: it has no session driver for them. Update the runner, then try again."})
+		emit(evError, errorEvent(name+" sessions cannot run on this Orbit runner yet: it has no session driver for them. Update the runner, then try again.", failureCodeRunnerTooOld))
 		return stFailed, true, false
 	}
 	// The dsh preparer owns fixed-version installation and credential preflight.
@@ -2231,7 +2256,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	if msg := ensureEngine(ctx, provider, func(note string) {
 		emit(evAssistant, map[string]interface{}{"text": note})
 	}); msg != "" {
-		emit(evError, map[string]interface{}{"message": msg})
+		emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
 		return stFailed, true, false
 	}
 	// Signed out is the other way a session can't run, and the engine's own report of it
@@ -2285,8 +2310,7 @@ const drainPollInterval = 150 * time.Millisecond
 // and --resumes. An idle session (nothing in flight) detaches at once.
 //
 // A shell turn used to count for nothing here: the drain found `pending` empty and tore the
-// process down at once, killing the command mid-run. It reported exit -1, and an acceptance
-// command's -1 is a FAILED task. It gets the same budget as a turn in the engine.
+// process down at once, killing the command mid-run. It gets the same budget as a turn in the engine.
 //
 // A turn still unfinished at the deadline loses its process without a result of its own, so it
 // is marked interrupted in the transcript first. Otherwise the reply simply stops: the last
@@ -2309,7 +2333,7 @@ func watchShutdownDrain(procCtx, shutdownCtx context.Context, pending <-chan str
 	tk := time.NewTicker(drainPollInterval)
 	defer tk.Stop()
 	// The owner's Update Now cuts a turn in the engine at once (stopDrainBudget); a shell turn the
-	// runner runs itself — a `!cmd`, an acceptance command whose -1 would fail its task — still gets
+	// runner runs itself — a `!cmd`, an acceptance command — still gets
 	// the whole drain.
 	turnDeadline := time.After(stopDrainBudget(shutdownCtx, timeout))
 	deadline := time.After(timeout)
@@ -2752,11 +2776,11 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// the worktree), so it reads them with its tools instead of expecting inline
 				// content it never received.
 				if note := claudeUploadNote(attRes.WrittenPaths, attRes.WrittenPDFs, attRes.WrittenLargePDFs); note != "" {
-					if feedText != "" {
-						feedText = note + "\n\n" + feedText
-					} else {
-						feedText = note
-					}
+					feedText = prependPromptNote(note, feedText)
+				}
+				if note := attachmentFailurePromptNote(attRes.Failed); note != "" {
+					feedText = prependPromptNote(note, feedText)
+					emitAttachmentFailureNotice(emit, attRes.Failed)
 				}
 				// Keep the text block unless this is an inline-attachment-only turn with
 				// nothing to feed.
@@ -3454,8 +3478,8 @@ scanLoop:
 			if turnStatus == stFailed {
 				turnFailure = claudeTurnFailureOf(r.Result, lastAssistantText)
 				turnAdmitted = turnOutput.admission(r, firstNonEmpty(turnFailure.Said, strings.TrimSpace(r.Result), strings.TrimSpace(lastAssistantText)))
+				turnError = claudeTurnError(turnFailure, r, lastAssistantText)
 				if turnFailure.Text != "" && turnFailure.Text != turnFailure.Said {
-					turnError = turnFailure.Text
 					emit(evError, map[string]interface{}{"message": turnError})
 				}
 			}
