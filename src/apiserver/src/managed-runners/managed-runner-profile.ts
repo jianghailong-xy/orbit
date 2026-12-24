@@ -85,6 +85,12 @@ export interface ManagedRunnerProfile {
    * (managed-runner-sandbox-gate.ts) is separate: a profile carrying this does nothing while it is off.
    */
   sandbox?: ManagedRunnerSandboxProfile;
+  /**
+   * Orbit Cloud persistent hosted services (docs/cloud-services-design.md §1, §3.3, §3.4; milestone S1).
+   * Absent, this environment runs no hosted services. Present, it names the dedicated `orbit-cloud-services`
+   * Kubernetes context and manager identity (separate from both runners and sandboxes).
+   */
+  services?: ManagedRunnerServicesProfile;
   runner: {
     /** Pinned by digest: `<repository>@sha256:<64 hex>`. */
     image: string;
@@ -188,6 +194,21 @@ export interface ManagedRunnerProfile {
 
 /** The namespace sandboxes run in (docs/sandbox-design.md §4.1), kept apart from the runners'. */
 export const SANDBOX_NAMESPACE = 'orbit-cloud-sandboxes';
+/** The namespace persistent hosted services run in (docs/cloud-services-design.md §1, §4.3). */
+export const SERVICE_NAMESPACE = 'orbit-cloud-services';
+
+/** What the hosted services manager acts on (docs/cloud-services-design.md §3.3, §3.4; milestone S1). */
+export interface ManagedRunnerServicesProfile {
+  context: {
+    kubeconfig: string;
+    context: string;
+    apiServer: string;
+    /** Always `orbit-cloud-services`, and never the runners' or sandboxes' namespace. */
+    namespace: string;
+    /** The username the API server gives the service manager's credential; never the runner or sandbox manager's. */
+    username: string;
+  };
+}
 /** k3s's cluster DNS service (its `--cluster-dns` default), for a profile that names none (`sandbox.clusterDns`). */
 export const SANDBOX_CLUSTER_DNS_DEFAULT = '10.43.0.10:53';
 /** The StorageClass of a sandbox's volume (§4.2). */
@@ -506,6 +527,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
     ...(at('volumePool') === undefined ? {} : { volumePool: { size: count('volumePool.size', 0, MANAGED_VOLUME_POOL_MAX) } }),
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
+    ...(at('services') === undefined ? {} : { services: servicesOf(text, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
       ...(at('runner.previousImage') !== undefined
@@ -572,6 +594,17 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
   }
   if (profile.sandbox?.context.username === profile.admission.managerUsername) {
     problems.push("sandbox.context.username must not be admission.managerUsername: the sandbox manager is its own identity (§4.1)");
+  }
+  if (profile.services) {
+    if (!profile.sandbox) {
+      problems.push('services requires the sandbox section: hosted services share gVisor, baseImage, storageClass and preview ingress with sandboxes');
+    }
+    if (profile.services.context.namespace === profile.kubernetes.namespace || profile.services.context.namespace === profile.sandbox?.context.namespace) {
+      problems.push("services.context.namespace must not share the runners' or sandboxes' namespace");
+    }
+    if (profile.services.context.username === profile.admission.managerUsername || profile.services.context.username === profile.sandbox?.context.username) {
+      problems.push("services.context.username must not match the runner or sandbox manager's identity");
+    }
   }
   if (!problems.length) problems.push(...capacityProblems(profile));
   return problems.length ? { ok: false, problems } : { ok: true, profile };
@@ -784,6 +817,29 @@ function previewOf(
   const hmacKey = text('sandbox.preview.hmacKey', SHA256_HEX, 'must be the 64 lowercase hex digits of a 256-bit HMAC key');
   const edgePublicKey = text('sandbox.preview.edgePublicKey', SHA256_HEX, 'must be the 64 lowercase hex digits of the edge Ed25519 public key');
   return { domain, edgeNamespace, hmacKey, edgePublicKey };
+}
+
+/** The profile's hosted services section (ManagedRunnerServicesProfile, milestone S1). */
+function servicesOf(
+  text: (path: string, shape?: RegExp, why?: string) => string,
+  https: (path: string, allowLoopbackHttp: boolean) => string,
+  at: (path: string) => unknown,
+  problems: string[],
+): ManagedRunnerServicesProfile {
+  const kubeconfig = text('services.context.kubeconfig');
+  if (kubeconfig && !isAbsolute(kubeconfig)) problems.push('services.context.kubeconfig must be an absolute path');
+  if (at('services.budget') !== undefined) {
+    problems.push("services.budget is not read: the services' totals are the ResourceQuota service-budget in orbit-cloud-services, which the operator sets (deploy/managed-runner/services/README.md); remove it");
+  }
+  return {
+    context: {
+      kubeconfig,
+      context: text('services.context.context'),
+      apiServer: https('services.context.apiServer', false),
+      namespace: text('services.context.namespace', new RegExp(`^${SERVICE_NAMESPACE}$`), `must be ${SERVICE_NAMESPACE}`),
+      username: text('services.context.username'),
+    },
+  };
 }
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */

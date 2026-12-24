@@ -28,6 +28,9 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
+import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
+import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
@@ -88,6 +91,7 @@ export class AdminController {
     @Optional() private readonly driveQuota?: DriveQuotaService,
     // ManagedRunnerModule provides it, null where this server has no sandbox runtime.
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
+    @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
   ) {}
 
   /**
@@ -187,12 +191,18 @@ export class AdminController {
       const admins = await this.prisma.user.count({ where: ENABLED_ADMINS });
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
-    if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
+    const [sandboxes, services] = await Promise.all([
+      this.prisma.managedSandbox.count({ where: { accountId: id } }),
+      this.prisma.managedService.count({ where: { accountId: id } }),
+    ]);
+    if (sandboxes || services) {
       if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
+      await purgeAccountServices(this.prisma, this.services, id);
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
     }
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        await deleteAccountServiceRows(tx, id);
         await deleteAccountSandboxRows(tx, id);
         await tx.user.delete({ where: { id } });
       }, loggedRetry(this.log, 'users.adminDeleteUser'));
@@ -210,6 +220,7 @@ export class AdminController {
     const rollBack = new Error('rolled back');
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        await tx.managedService.deleteMany({ where: { accountId: id } });
         await tx.managedSandbox.deleteMany({ where: { accountId: id } });
         await tx.user.delete({ where: { id } });
         throw rollBack;
@@ -247,8 +258,12 @@ export class AdminController {
       if (count === 1) {
         if (dto.disabled) {
           await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+          await tx.managedService.updateMany({
+            where: { accountId: id, deletedAt: null, OR: [{ stopReason: null }, { stopReason: { not: 'ACCOUNT_DELETED' } }] },
+            data: { state: 'STOPPING', stopReason: 'ACCOUNT_DISABLED' },
+          });
           await tx.managedSandboxRoute.updateMany({
-            where: { sandbox: { accountId: id }, revokedAt: null },
+            where: { OR: [{ sandbox: { accountId: id } }, { service: { accountId: id } }], revokedAt: null },
             data: { revokedAt: new Date(), pendingPublicApproval: false },
           });
         } else await tx.refreshToken.deleteMany({ where: { userId: id } });

@@ -70,6 +70,7 @@ object SettingsFromConversation {
         row("cardFreeTaskCreates", "Tasks a session files without asking", GENERAL_PAGE, "General", "Orchestration"),
         row("sandboxesEnabled", "Sandboxes", SANDBOXES_PAGE, "Sandboxes", null),
         row("previewsEnabled", "Previews", SANDBOXES_PAGE, "Sandboxes", null),
+        row("servicesEnabled", "Services", SANDBOXES_PAGE, "Sandboxes", null),
     )
 
     /** The keys with no row of their own in Settings, by title. */

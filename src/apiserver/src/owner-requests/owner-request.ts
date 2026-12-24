@@ -211,7 +211,12 @@ export interface OwnerRequestSecretKey {
  * as a single-key request has always stored it, and, when it asks for several, every key in order under `keys`. The
  * keys share the runner and the removal rule.
  */
-export type StoredOwnerRequestSecretSpec = OwnerRequestSecretSpec & { keys?: OwnerRequestSecretKey[] };
+export type StoredOwnerRequestSecretSpec = Omit<OwnerRequestSecretSpec, 'runnerId'> & {
+  runnerId?: string;
+  serviceId?: string;
+  serviceName?: string;
+  keys?: OwnerRequestSecretKey[];
+};
 
 /** At most this many keys on one SECRET request. */
 export const MAX_OWNER_REQUEST_SECRET_KEYS = 8;
@@ -642,7 +647,20 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
     return payload;
   }
   if (request.kind === 'SECRET') {
-    const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
+    const spec = (request.secretSpec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
+    if (spec.serviceId) {
+      payload.secret = {
+        state: request.state === 'DONE' ? 'STORED' : request.state,
+        serviceId: spec.serviceId,
+        serviceName: spec.serviceName ?? null,
+        name: spec.name,
+        ...(spec.envVar ? { envVar: spec.envVar } : {}),
+      };
+      if (request.state === 'DONE') {
+        payload.usage = 'Stored write-only in the hosted service secret store. If the service was awaiting secrets it will start automatically; if it is already running, restart or deploy it to load the updated secret.';
+      }
+      return payload;
+    }
     const grant = request.state === 'DONE' ? request.secretGrants?.[0] : null;
     if (grant) {
       // Delivered (design §7.2): where it is and until when, and how to use it. Never the value or anything of it.
@@ -705,8 +723,23 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
  * of them were delivered, how to use them together. Never a value or anything of one.
  */
 function secretKeysResolution(request: EndedOwnerRequest, payload: Record<string, unknown>): void {
-  const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
+  const spec = (request.secretSpec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
   const keys = secretKeysOf(request.secretSpec);
+  if (spec.serviceId) {
+    payload.secret = {
+      state: request.state === 'DONE' ? 'STORED' : request.state,
+      serviceId: spec.serviceId,
+      serviceName: spec.serviceName ?? null,
+      keys: keys.map((key) => ({
+        name: key.name,
+        ...(key.envVar ? { envVar: key.envVar } : {}),
+      })),
+    };
+    if (request.state === 'DONE') {
+      payload.usage = 'Stored write-only in the hosted service secret store. If the service was awaiting secrets it will start automatically; if it is already running, restart or deploy it to load the updated secrets.';
+    }
+    return;
+  }
   const grant = request.state === 'DONE' ? request.secretGrants?.[0] : undefined;
   if (!grant) {
     payload.secret = {

@@ -909,7 +909,7 @@ func TestReceiptOutputSchemaIsAdvertisedOnTheFiveObjectsWrites(t *testing.T) {
 		}
 		if isReceiptSchema(schema) {
 			advertised[name] = true
-		} else if !strings.HasPrefix(name, "wiki_") && name != "guide" && !browserToolNames[name] && !sandboxToolNames[name] {
+		} else if !strings.HasPrefix(name, "wiki_") && name != "guide" && !browserToolNames[name] && !sandboxToolNames[name] && !serviceToolNames[name] {
 			t.Errorf("%s advertises an outputSchema that is neither the receipt's nor a wiki answer's", name)
 		}
 	}
