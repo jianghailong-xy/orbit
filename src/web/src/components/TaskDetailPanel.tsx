@@ -2514,7 +2514,7 @@ export function TaskDetailPanel({
       {newestRound.endReason && newestRound.endReason !== 'exited' && <p>{acceptanceEndMessage(newestRound.endReason)}</p>}
       <EditUnavailableCheck key={newestRound.id} taskId={taskId} command={q.data.acceptanceCommand}
         timeout={q.data.acceptanceTimeoutSeconds} expected={q.data.acceptanceExpectedExitCode} />
-      <Button variant="primary" loading={rerunCheck.isPending} onClick={() => rerunCheck.mutate()}>{t('projects.projectActionRerunCheck')}</Button>
+      <Button variant="primary" loading={rerunCheck.isPending} onClick={() => rerunCheck.mutate()}>{t('projects.projectActionRunCheckAgain')}</Button>
     </section>
   ) : null;
 
