@@ -37,6 +37,7 @@ import {
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
   StreamableFile,
   UploadedFile as UploadedFileParam,
   UnauthorizedException,
@@ -122,6 +123,8 @@ import {
   IntegrationJobOutputResponse,
   IntegrationJobProgressRequest,
   IntegrationJobReleaseRequest,
+  LandingFastCarryAttestRequest,
+  LandingFastCarryAttestResponse,
   LandingStepSandboxRequest,
   LandingStepSandboxResponse,
   IntegrationJobReleaseResponse,
@@ -3542,6 +3545,29 @@ export class RunnerApiController {
     try {
       const ownerId = await this.accountOfJob(runner, jobId) ?? runner.ownerId;
       return await landingStepSandboxForClaim(this.prisma, this.sandboxControl, { jobId, runnerId: runner.id, ownerId, body });
+    } catch (error) {
+      throw integrationJobHttpError(error);
+    }
+  }
+
+  /**
+   * The candidate a `LAND_CANDIDATE` claim carried onto its moved target, recorded before it is pushed there
+   * (parallel-landing-queue.md §3.9). Fenced on (leaseOwner, claimGeneration) as a progress report is, with the same
+   * 409 STALE_CLAIM / ALREADY_FINAL and 404; 409 FAST_CARRY_REFUSED when the candidate may not be carried, which the
+   * runner answers by reporting TARGET_MOVED. Asked again for the same carry it answers the same.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('integration-jobs/:jobId/fast-carry-attest')
+  @HttpCode(200)
+  async integrationJobFastCarryAttest(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('jobId', PublicIdPipe) jobId: string,
+    @Body() body: LandingFastCarryAttestRequest,
+  ): Promise<LandingFastCarryAttestResponse> {
+    if (!this.landingCandidates) throw new ServiceUnavailableException('landing candidates are not available');
+    try {
+      const ownerId = await this.accountOfJob(runner, jobId) ?? runner.ownerId;
+      return await this.landingCandidates.attestFastCarry({ jobId, runnerId: runner.id, ownerId, body });
     } catch (error) {
       throw integrationJobHttpError(error);
     }

@@ -1,11 +1,11 @@
--- Reverses 2380: the same three steps, back to "user", as 2344's down.sql. Not read by Prisma; re-runnable.
+-- Reverses 2382: the same three steps, back to "user", as 2344's down.sql. Not read by Prisma; re-runnable.
 
 DO $$
 DECLARE
   tries integer := 0;
 BEGIN
   IF EXISTS (SELECT 1 FROM "account" WHERE "kind" = 'TEAM') THEN
-    RAISE EXCEPTION '2380 down: a TEAM account exists, and no user has its id: nothing was changed';
+    RAISE EXCEPTION '2382 down: a TEAM account exists, and no user has its id: nothing was changed';
   END IF;
   PERFORM set_config('lock_timeout', '100ms', true);
   LOOP
@@ -18,7 +18,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2380 down: a table was not free in 100 tries. Run it again once what holds it has ended.'
+        RAISE EXCEPTION '2382 down: a table was not free in 100 tries. Run it again once what holds it has ended.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);
@@ -48,7 +48,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2380 down: a table was not free in 100 tries. Run it again once what holds it has ended.'
+        RAISE EXCEPTION '2382 down: a table was not free in 100 tries. Run it again once what holds it has ended.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

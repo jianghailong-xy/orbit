@@ -379,7 +379,7 @@ credential changes and the API connection rather than deleting or reinitializing
 | `PGHOST` | `path` | Backup service fixes `/var/run/postgresql` | Backup connection over the shared Unix socket. | No | Recreate backup service after editing Compose |
 | `PGUSER` | `string` | Backup service fixes `orbit` | Database role running the backup; matches the bootstrap superuser. | No | Recreate backup service; coordinate database role changes |
 | `PGDATABASE` | `string` | Backup service fixes `postgres` | Maintenance database for backup commands. | No | Recreate backup service after editing Compose |
-| `ORBIT_BASE_BACKUP_INTERVAL` | `integer` (seconds) | Optional; `86400` | Time between base backups. With `ORBIT_BASE_BACKUP_KEEP` it says how far back a retained backup reaches: an expired file's bytes go no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | No | Recreate `pgbackup` and `apiserver` |
+| `ORBIT_BASE_BACKUP_INTERVAL` | `integer` (seconds) | Optional; `86400` | Time between base backups. With `ORBIT_BASE_BACKUP_KEEP` it says how far back a retained backup reaches: a deleted file's bytes go no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | No | Recreate `pgbackup` and `apiserver` |
 | `ORBIT_BASE_BACKUP_KEEP` | `integer` (count) | Optional; `2` | Number of base backups retained; retention bounds available recovery history. With the interval, it also sets that grace period. | No | Recreate `pgbackup` and `apiserver` |
 | `ORBIT_BACKUP_MIN_FREE_MB` | `integer` (MiB) | Optional; `2048` | Minimum free space to leave; a backup that cannot meet it is skipped with an error. | No | Recreate `pgbackup` |
 | `ORBIT_BACKUP_SYNC_TARGET` | `string` | Optional; empty means local only | SSH rsync destination dedicated to the archive. The mirror deletes unrelated destination files. `./data/files` is copied beside it, to `<target>-files`, so the SSH user must be able to create that directory too. | No; redact private host/path | Recreate `pgbackup` |
@@ -451,8 +451,8 @@ What the stack keeps, and for how long. Durations are fixed unless a variable is
 
 | Data | Retained | Set by |
 | --- | --- | --- |
-| Base backups and their WAL | `ORBIT_BASE_BACKUP_KEEP` backups, one every `ORBIT_BASE_BACKUP_INTERVAL` seconds; an expired file's bytes are freed no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | `ORBIT_BASE_BACKUP_KEEP`, `ORBIT_BASE_BACKUP_INTERVAL` |
-| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): agent uploads expire 14 to 30 days after upload unless evidence cites them; a pinned file never expires. | Fixed |
+| Base backups and their WAL | `ORBIT_BASE_BACKUP_KEEP` backups, one every `ORBIT_BASE_BACKUP_INTERVAL` seconds; a deleted file's bytes are freed no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | `ORBIT_BASE_BACKUP_KEEP`, `ORBIT_BASE_BACKUP_INTERVAL` |
+| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): files do not expire; they go with their session, or when deleted in Settings. | Fixed |
 | A session in Trash | 30 days, after which an hourly purge deletes it and its events, turns, tool calls, usage, approvals and diff. A file that is pinned or still cited by evidence keeps the session in Trash past the 30 days. Emptying Trash by hand deletes at once. | Fixed (`TRASH_RETENTION_DAYS`) |
 | A wiki space's Trash | 365 days; a restore brings entries back. | Fixed |
 | User access tokens | `ACCESS_TOKEN_TTL` (default 7 days); a refresh token lasts 30 days. | `ACCESS_TOKEN_TTL` |

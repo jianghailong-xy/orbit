@@ -802,7 +802,7 @@ function currentWorkUnavailable(
 /** Hash every authored/configuration field that makes one resume a distinct logical operation.
  * Undefined configuration is encoded explicitly as null, while empty strings remain authored
  * values. Attachment order is not semantic on the wire, so normalize it before hashing. */
-export function resumeRequestFingerprint(dto: SessionResumeDto): string {
+function resumeRequestFingerprint(dto: SessionResumeDto): string {
   return createHash('sha256')
     .update(JSON.stringify({
       content: dto.content,
@@ -9061,8 +9061,9 @@ export class SessionsService {
           || (existing.displayPrompt ?? existing.content) !== dto.content
           || expectedAttachments.length !== storedAttachments.length
           || expectedAttachments.some((attachmentId, index) => attachmentId !== storedAttachments[index])
+          // A turn resume wrote, repeated here because the session it revived is live now.
           || (existing.requestFingerprint != null
-            && existing.requestFingerprint !== opts?.requestFingerprint)
+            && existing.requestFingerprint !== (opts?.requestFingerprint ?? resumeRequestFingerprint(dto)))
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
           || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)

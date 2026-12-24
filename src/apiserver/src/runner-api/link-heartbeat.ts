@@ -7,6 +7,7 @@ import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
@@ -19,7 +20,7 @@ import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
 import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
-import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { jobCheckoutSql } from '../projects/integration-job-runners';
 import { machineDriftSql, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 
 /**
@@ -299,7 +300,7 @@ export const HEARTBEAT_DELIVERIES = {
       'projects/project-integration-job.ts#queueLandTask', 'projects/project-integration-job.ts#queuePromotionJob',
       'runner-api/runner-api.controller.ts#integrationJobRelease', 'queue/dispatch-pause.service.ts#wake',
     ],
-    pending: 'a job of the runner queued or running: every beat may claim it, hand it out again or take it over',
+    pending: 'a job the runner may run queued, or one of its own or that it holds running: every beat may claim it, hand it out again or take it over',
   },
   wikiRepoOps: {
     how: 'MARKED',
@@ -1090,7 +1091,8 @@ function diskBytes(value: unknown): string | null {
 /**
  * What a full reconcile left in flight that a beat renews, settles, redelivers or claims — one statement, read after the
  * reconcile: a merge or commit pending on a session of the runner (whichever process holds it), a Codex reset of the
- * runner still active, an integration job or a repository operation of its workspaces queued or running, a GitHub
+ * runner still active, an integration job it may run queued (projects/integration-job-runners.ts) or one of its own or
+ * that it holds running, a repository operation of its workspaces queued or running, a GitHub
  * workspace's clone PENDING or CLONING, a remote
  * SubAgent run it is the target of still RUNNING, a relay slot of its own in flight. Any of them keeps the runner reconciling in full on every beat, as it would over HTTPS.
  */
@@ -1108,9 +1110,11 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
       )
       OR EXISTS (
         SELECT 1 FROM "project_integration_job" j
-          JOIN "session" s ON s."id" = j."session_id"
-          JOIN "workspace_machine" m ON m."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-         WHERE m."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
+          JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
+          LEFT JOIN "session" s ON s."id" = j."session_id"
+         CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'j', 'cb', 's')} checkout
+         WHERE j."state" IN ${RUNNER_JOB_STATES_SQL}
+           AND (checkout."own" OR j."state" = 'QUEUED' OR j."runner_id" = ${runnerId}::uuid)
       )
       OR EXISTS (
         SELECT 1 FROM "owner_request_secret" g

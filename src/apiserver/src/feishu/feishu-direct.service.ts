@@ -9,7 +9,7 @@ import { orbitUrl } from '../push/feishu-transport';
 import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
-import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -336,8 +336,7 @@ export class FeishuDirectService {
     opts: NonNullable<Parameters<SessionsService['resume']>[3]>,
   ): Promise<void> {
     try {
-      // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
-      await this.sessions.createTurn(ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+      await this.sessions.createTurn(ownerId, sessionId, turn, opts);
     } catch (error) {
       if (!(error instanceof SessionNotSendable)) throw error;
       await this.sessions.resume(ownerId, sessionId, turn, opts);

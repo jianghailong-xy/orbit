@@ -16,7 +16,7 @@ import { branchName } from './project-criterion-landing';
  * Pure definitions shared by `LandingCandidateService`, `PolicyGateService`,
  * `LandingVerifierService`, and `landing-session.ts`:
  *   - Closed transition graph across active states (`PREPARING -> PLANNING -> VERIFYING -> JUDGING ->
- *     AWAITING_OWNER | LANDING -> PULL_REQUEST -> LANDED`) and terminal states
+ *     AWAITING_OWNER | QUEUED_TO_LAND -> LANDING -> PULL_REQUEST -> LANDED`) and terminal states
  *     (`CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED`).
  *   - Deterministic UUID pre-allocation for `POLICY_GATE` and `LANDING_VERIFIER` sessions inside
  *     rank-60 transactions so sessions are spawned/woken strictly on post-commit edges.
@@ -55,8 +55,37 @@ export const CANDIDATE_FAILURE_CODES = [
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
 
-/** Maximum Smart Catch-Up child cycles before `TARGET_MOVED_EXHAUSTED` (§7.4, D3). */
-export const MAX_SMART_CATCH_UP_ATTEMPTS = 3;
+/**
+ * Smart Catch-Up cycles in a row that went wrong before the next move of the target fails the candidate
+ * `TARGET_MOVED_EXHAUSTED` (docs/design/parallel-landing-queue.md §3.5). A green cycle never counts:
+ * a busy branch moving under work that keeps passing is nobody's failure.
+ */
+export const MAX_NON_CLEAN_CATCH_UPS = 3;
+
+/** Smart Catch-Up generations one candidate may have in all, so a branch that never stops moving still ends. */
+export const MAX_TOTAL_CATCH_UP_LINEAGE = 25;
+
+/**
+ * The `non_clean_catch_up_count` of the candidate that follows `prior`: its Smart Catch-Up child when the target
+ * moved, or the new root cut once the author fixed it (W7). A catch-up is clean when it was ready to land again:
+ * the gate passed it, or handed the owner a judgment call the owner approved. A clean one ends the run; any other
+ * (a conflict, a failed check) adds to it. A root is no catch-up, and neither is a fast-carried candidate: they only
+ * carry the run on.
+ */
+export function nextNonCleanCatchUpCount(prior: {
+  state: string;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+  catchUpFromId: string | null;
+  fastCarried: boolean;
+  nonCleanCatchUpCount: number;
+}): number {
+  if (prior.catchUpFromId === null || prior.fastCarried) return prior.nonCleanCatchUpCount;
+  const clean = (prior.state === 'LANDING' || prior.state === 'PULL_REQUEST')
+    && (prior.gateVerdict === 'PASS'
+      || (prior.gateVerdict === 'NEEDS_OWNER' && prior.needsOwnerReason === 'OWNER_JUDGMENT'));
+  return clean ? 0 : prior.nonCleanCatchUpCount + 1;
+}
 
 const RISK_LEVEL_RANK: Readonly<Record<string, number>> = {
   LOW: 0,
@@ -70,40 +99,90 @@ export function riskLevelRank(level: string | null | undefined): number {
   return RISK_LEVEL_RANK[level] ?? Number.POSITIVE_INFINITY;
 }
 
+const SHA256_RE = /^[0-9a-f]{64}$/i;
+
+export interface ApprovedCatchUpAncestor {
+  policyRevision: number;
+  approvedPolicyRevision: number | null;
+  approvedPatchDigest: string | null;
+  riskLevel: string | null;
+  approvedRiskLevel: string | null;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  approvedGateVerdict: string | null;
+  approvedNeedsOwnerReason: string | null;
+  needsOwnerReason: string | null;
+  ownerApproved: boolean;
+}
+
 /**
- * D3 / M7 guard for inheriting owner `/approve` across Smart Catch-Up child candidates (§7.4):
- * An `ASK_OWNER`-approved parent's approval carries forward ONLY when:
- *   1. The parent (and its approved chain) was explicitly owner-approved under `ASK_OWNER`,
- *   2. `policy.confirmedAt !== null`,
+ * D3 / M7 guard for inheriting durable owner `/approve` across Smart Catch-Up child candidates (§1.3, §7.4):
+ * An owner's approval carries forward ONLY when:
+ *   1. `policy.confirmedAt !== null`,
+ *   2. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset),
  *   3. `policyRevision` did not change (`child.policyRevision === policy.policyRevision` AND every
- *      approved ancestor's `policyRevision === policy.policyRevision`),
- *   4. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset), and
- *   5. `riskLevel` did not increase (`riskLevelRank(child) <= riskLevelRank(parent)` and does not
- *      exceed any approved ancestor's `riskLevel`).
+ *      approved ancestor's `policyRevision` and `approvedPolicyRevision` equal `policy.policyRevision`),
+ *   4. `childPatchDigest` is a valid 64-hex SHA-256 and equals every approved ancestor's `approvedPatchDigest`
+ *      (fail-closed: missing digest or conflict-resolution edits to candidate hunks re-prompt the owner),
+ *   5. `riskLevel` did not increase (`riskLevelRank(child) <= riskLevelRank(approvedRiskLevel ?? riskLevel)`),
+ *   6. Neither the child nor any approved ancestor carries `PROMPT_INJECTION`, and
+ *   7. A child whose Turn 2 verdict is `NEEDS_OWNER` (`OWNER_JUDGMENT`) carries ONLY if the ancestor was
+ *      explicitly approved for `NEEDS_OWNER` (`OWNER_JUDGMENT`).
  */
 export function canInheritOwnerApprovalForCatchUp(input: {
   policy: { confirmedAt: Date | null; policyRevision: number; authority: string } | null;
   childPolicyRevision: number;
+  childPatchDigest: string | null;
+  childVerdict?: string | null;
+  childNeedsOwnerReason?: string | null;
   childPlan: { riskLevel: string; requiresOwnerNote: string | null } | null;
-  approvedAncestors: ReadonlyArray<{
-    policyRevision: number;
-    riskLevel: string | null;
-    ownerApproved: boolean;
-  }>;
+  approvedAncestors: ReadonlyArray<ApprovedCatchUpAncestor>;
 }): boolean {
   if (!input.policy || input.policy.confirmedAt === null) return false;
   if (!input.childPlan || input.childPlan.requiresOwnerNote !== null) return false;
   if (input.childPolicyRevision !== input.policy.policyRevision) return false;
+  if (input.childNeedsOwnerReason === 'PROMPT_INJECTION') return false;
+  if (typeof input.childPatchDigest !== 'string' || !SHA256_RE.test(input.childPatchDigest)) return false;
+  const childVerdict = input.childVerdict ?? 'PASS';
+  if (childVerdict !== 'PASS' && !(childVerdict === 'NEEDS_OWNER' && input.childNeedsOwnerReason === 'OWNER_JUDGMENT')) {
+    return false;
+  }
   if (input.approvedAncestors.length === 0) return false;
 
   const childRank = riskLevelRank(input.childPlan.riskLevel);
   if (!Number.isFinite(childRank)) return false;
+  const normalizedChildDigest = input.childPatchDigest.toLowerCase();
 
   for (const ancestor of input.approvedAncestors) {
-    if (!ancestor.ownerApproved) return false;
-    if (ancestor.policyRevision !== input.policy.policyRevision) return false;
-    const ancestorRank = riskLevelRank(ancestor.riskLevel);
-    if (!Number.isFinite(ancestorRank) || childRank > ancestorRank) return false;
+    if (!ancestor.ownerApproved || ancestor.approvedAt === null) return false;
+    if (ancestor.needsOwnerReason === 'PROMPT_INJECTION' || ancestor.approvedNeedsOwnerReason === 'PROMPT_INJECTION') {
+      return false;
+    }
+    if (
+      ancestor.policyRevision !== input.policy.policyRevision
+      || ancestor.approvedPolicyRevision !== input.policy.policyRevision
+    ) {
+      return false;
+    }
+    if (
+      typeof ancestor.approvedPatchDigest !== 'string'
+      || !SHA256_RE.test(ancestor.approvedPatchDigest)
+      || ancestor.approvedPatchDigest.toLowerCase() !== normalizedChildDigest
+    ) {
+      return false;
+    }
+    const ceilingRank = riskLevelRank(ancestor.approvedRiskLevel ?? ancestor.riskLevel);
+    if (!Number.isFinite(ceilingRank) || childRank > ceilingRank) return false;
+    if (ancestor.riskLevel !== null) {
+      const ancestorRank = riskLevelRank(ancestor.riskLevel);
+      if (!Number.isFinite(ancestorRank) || childRank > ancestorRank) return false;
+    }
+    if (
+      childVerdict === 'NEEDS_OWNER'
+      && !(ancestor.approvedGateVerdict === 'NEEDS_OWNER' && ancestor.approvedNeedsOwnerReason === 'OWNER_JUDGMENT')
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -117,10 +196,14 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   VERIFYING: ['JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // JUDGING -> VERIFYING: the reviewer amended its own plan and the amended steps run again, at most
   // MAX_PLAN_AMENDMENTS times (docs/landing-agent-first-design.md §3.2, §5.1).
-  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'QUEUED_TO_LAND', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   // AWAITING_OWNER -> FAILED: the owner cleared a flagged injection, or the deploy-time reconcile found an
   // owner-held candidate the owner could not merge (docs/landing-agent-first-design.md §3.4, §9.2).
-  AWAITING_OWNER: ['LANDING', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  AWAITING_OWNER: ['QUEUED_TO_LAND', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  // Every candidate reaches LANDING through the queue, one per serial line at a time (J1;
+  // docs/design/parallel-landing-queue.md §3.3). QUEUED_TO_LAND -> AWAITING_OWNER: what queued it no longer lets
+  // it land. QUEUED_TO_LAND -> DECLINED: the owner takes back an approval that is still waiting for the line.
+  QUEUED_TO_LAND: ['LANDING', 'AWAITING_OWNER', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],
@@ -168,9 +251,20 @@ export function deterministicLandingSessionId(
   attempt: number,
   tag?: string,
 ): string {
-  const input = tag
+  return deterministicUuid(tag
     ? `orbit:landing-session:v1:${role}:${subjectId}:${attempt}:${tag}`
-    : `orbit:landing-session:v1:${role}:${subjectId}:${attempt}`;
+    : `orbit:landing-session:v1:${role}:${subjectId}:${attempt}`);
+}
+
+/**
+ * The id of the candidate a fast-carry of `candidateId` makes (docs/design/parallel-landing-queue.md §3.9). A
+ * candidate is carried at most once, and the runner is told the holding ref before the candidate exists.
+ */
+export function fastCarriedCandidateId(candidateId: string): string {
+  return deterministicUuid(`orbit:fast-carried-candidate:v1:${candidateId}`);
+}
+
+function deterministicUuid(input: string): string {
   const hash = createHash('sha256').update(input).digest();
   const bytes = Buffer.from(hash.subarray(0, 16));
   // RFC 4122 version 5 + variant 10xx bits so PostgreSQL uuid accepts it cleanly.
@@ -426,7 +520,9 @@ export interface LandTreeGatePreconditions {
     policyRevision: number;
     candidateCommitSha: string | null;
     candidateTreeSha: string | null;
+    candidatePatchDigest?: string | null;
     gateVerdict: string | null;
+    needsOwnerReason?: string | null;
   };
   policy: {
     confirmedAt: Date | null;
@@ -447,14 +543,9 @@ export interface LandTreeGatePreconditions {
     | { kind: 'OWNER_APPROVE'; candidateTreeSha: string; policyRevision: number }
     | {
         kind: 'INHERITED_OWNER_APPROVAL';
-        approvedAncestors: ReadonlyArray<{
-          policyRevision: number;
-          riskLevel: string | null;
-          ownerApproved: boolean;
-        }>;
+        approvedAncestors: ReadonlyArray<ApprovedCatchUpAncestor>;
         childRiskLevel: string;
-        /** The person whose approval it is. */
-        approvedById?: string | null;
+        allowNeedsOwnerJudgment?: boolean;
       };
   /** Overrides `candidate.gateVerdict` when called inside `recordVerdict` as `'PASS'` is being written. */
   effectiveGateVerdict?: string | null;
@@ -471,9 +562,10 @@ export interface LandTreeRefusal {
 
 /**
  * Step statuses that never count against a candidate, in any mode. PREEXISTING failed the same way on
- * main in the baseline view (docs/landing-agent-first-design.md §3.1).
+ * main in the baseline view (docs/landing-agent-first-design.md §3.1). FAST_CARRIED passed for the candidate
+ * this one was carried from, and only `attestFastCarry` writes it (docs/design/parallel-landing-queue.md §3.9).
  */
-const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING']);
+const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING', 'FAST_CARRIED']);
 
 /**
  * Every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3), checked before a candidate
@@ -483,7 +575,7 @@ const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED',
  *   1. `policy.confirmedAt !== null`
  *   2. `candidate.policyRevision === policy.policyRevision`
  *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every current plan step is `PASSED`,
- *      `REUSED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
+ *      `REUSED`, `FAST_CARRIED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
  *   4. `gateVerdict === 'PASS'`
  *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
  *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
@@ -525,7 +617,11 @@ export function landTreePreconditionFailure(input: LandTreeGatePreconditions): L
       planTreeSha: plan?.candidateTreeSha ?? null,
     });
   }
-  const ownerDecides = mode.kind === 'OWNER_APPROVE';
+  const ownerDecides =
+    mode.kind === 'OWNER_APPROVE'
+    || (mode.kind === 'INHERITED_OWNER_APPROVAL'
+      && mode.allowNeedsOwnerJudgment === true
+      && candidate.needsOwnerReason === 'OWNER_JUDGMENT');
   const unpassed = currentPlanSteps(steps).filter((step) =>
     !LANDABLE_STEP_STATUSES.has(step.status)
     && !(ownerDecides && step.status === 'NEEDS_OWNER'));
@@ -557,12 +653,15 @@ export function landTreePreconditionFailure(input: LandTreeGatePreconditions): L
     if (!canInheritOwnerApprovalForCatchUp({
       policy,
       childPolicyRevision: candidate.policyRevision,
+      childPatchDigest: candidate.candidatePatchDigest ?? null,
+      childVerdict: verdict,
+      childNeedsOwnerReason: candidate.needsOwnerReason ?? null,
       childPlan: { riskLevel: mode.childRiskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors: mode.approvedAncestors,
     })) {
       return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
-        message: 'Cannot inherit owner approval on Smart Catch-Up child: riskLevel increased, requiresOwnerReview is set, or policyRevision changed (M7).',
+        message: 'Cannot inherit owner approval on Smart Catch-Up child: patch digest changed, riskLevel increased, requiresOwnerReview is set, prompt injection appeared, or policyRevision changed (M7).',
       });
     }
     return null;
@@ -618,7 +717,7 @@ export type CandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
  * Whether a candidate's checks are done (docs/landing-agent-first-design.md §2.1), over its current
  * steps (`AMENDED` ignored):
  *   - `IN_PROGRESS` while a step is `PENDING` or `RUNNING`, or `INCONCLUSIVE` and not finished;
- *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `PREEXISTING` or `NEEDS_OWNER`;
+ *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `FAST_CARRIED`, `PREEXISTING` or `NEEDS_OWNER`;
  *   - otherwise `INCOMPLETE` (a `FAILED`, finished `INCONCLUSIVE`, `SKIPPED_UPSTREAM_FAIL` or `CANCELLED` step).
  */
 export function verificationOf(steps: readonly StepState[]): CandidateVerification {
