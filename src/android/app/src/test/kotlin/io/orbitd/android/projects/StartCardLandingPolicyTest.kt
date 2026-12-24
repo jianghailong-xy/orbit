@@ -88,7 +88,6 @@ class StartCardLandingPolicyTest {
                             criteria = criteria,
                             plan = plan,
                             hasCoordinator = true,
-                            escalationSeconds = 7200,
                             draft = draft,
                             onDraft = { draft = it },
                             standing = StartProjectCopy.Standing.LIVE,

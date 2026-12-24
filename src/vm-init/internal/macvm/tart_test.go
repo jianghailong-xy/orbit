@@ -33,6 +33,8 @@ run) echo $$ > "$vm/pid"; [ -e "$vm/refuse" ] && { echo 'Error: VZErrorDomain Co
 suspend) echo state > "$vm/state.vzvmsave"; touch "$vm/stop" ;;
 stop) [ -e "$vm/pid" ] || { echo "VM \"$2\" is not running" >&2; exit 2; }; touch "$vm/stop" ;;
 ip) echo 192.168.64.2 ;;
+clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/${2%@*}"
+  mkdir -p "$at/sha256:real"; [ "${2#*@}" = sha256:real ] || ln -s sha256:real "$at/${2#*@}" ;;
 exec) shift 5; case "$1" in
   kill) cat; echo "err $1 $2" >&2; exit 7 ;;
   screenshot) printf '\211PNG\r\n\032\nrest' ;;
@@ -107,6 +109,31 @@ func (f *fakeTart) start(t *testing.T, name string) Process {
 		if time.Now().After(end) {
 			t.Fatal("the VM did not start")
 		}
+	}
+}
+
+func TestTartListsAndPulls(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFakeTart(t), context.Background()
+	if err := f.Pull(ctx, "10.66.0.3:30500/orbit/dev", "sha256:real", "image", true); err != nil {
+		t.Fatal(err)
+	}
+	if want := "2.43.0 clone 10.66.0.3:30500/orbit/dev@sha256:real image --insecure\nprune 1\n"; !strings.Contains(f.calls(), want) {
+		t.Errorf("no %q in %q", want, f.calls())
+	}
+	// Tart files an answer with another digest under its own, and links the one that was asked for to it.
+	if err := f.Pull(ctx, "10.66.0.3:30500/orbit/dev", "sha256:asked", "other", false); err == nil || !strings.Contains(err.Error(), "is not sha256:asked") {
+		t.Errorf("another image was taken: %v", err)
+	}
+	names, err := f.List()
+	if err != nil || strings.Join(names, " ") != "clean image" {
+		t.Errorf("bundles %q, %v", names, err)
+	}
+	if !f.HasState("clean") || f.HasState("image") || f.HasState("none") || f.HasState("../vms/clean") {
+		t.Error("which bundles have a state is wrong")
+	}
+	if err := f.Pull(ctx, "r", "sha256:real", "../x", false); err == nil {
+		t.Error("a path was taken for a name")
 	}
 }
 

@@ -166,9 +166,11 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     /** A landing step's evidence file as a stored picture with its stored name; null when the stored file is not an image. */
     internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? {
         val response = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).requireSuccess()
-        if (response.header("content-type")?.trim()?.lowercase()?.startsWith("image/") != true) return null
+        val mime = response.header("content-type")?.substringBefore(';')?.trim()?.lowercase()
+        if (mime?.startsWith("image/") != true) return null
         val bitmap = withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(response.body) }, maxDimension = 640) }
-        return LandingEvidencePicture(bitmap.asImageBitmap(), AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty())
+        val name = AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty()
+        return LandingEvidencePicture(bitmap.asImageBitmap(), name, mime, response.body)
     }
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))

@@ -459,18 +459,18 @@ final class RunnerPageFormatTests: XCTestCase {
         let claude = RunnerPageFormat.engineWindows(wikova, engine: "claude", now: now)
         XCTAssertEqual(claude.map(\.label), ["Weekly · all models"])
         XCTAssertEqual(claude.map(\.percent), [98])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "claude", account: "default").map(\.label),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "claude", account: "default", now: now).map(\.label),
                        ["5-hour limit", "Weekly · all models"])
         XCTAssertNil(RunnerPageFormat.engineNextAccount(wikova, engine: "claude", now: now), "one account: none to name")
         // With two, the row carries the window of the one a new session starts on, named: Work's 5 hours
         // are nearly spent (91%), so Default. Each one's every window is the engine page's.
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(wikova, engine: "codex", now: now), "Default")
         XCTAssertEqual(RunnerPageFormat.engineWindows(wikova, engine: "codex", now: now).map(\.percent), [20])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "default").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "default", now: now).map(\.percent),
                        [20])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "1fda3f43").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "1fda3f43", now: now).map(\.percent),
                        [91])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "gone"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(wikova, engine: "codex", account: "gone", now: now), [])
         XCTAssertEqual(RunnerPageFormat.engineWindows(try macMini(), engine: "claude"), [],
                        "a signed-out engine shows no quota")
     }
@@ -572,13 +572,13 @@ final class RunnerPageFormatTests: XCTestCase {
     /// "No quota reported" while Default — whose windows a flat payload's own are — read fine.
     func testAFlatPayloadKeepsEveryAddedAccountsOwnQuota() throws {
         let hpc = try runner(Self.hpcJSON)
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "1e84046c").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "1e84046c", now: now).map(\.percent),
                        [0, 41])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "44bf2acd").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "44bf2acd", now: now).map(\.percent),
                        [0, 0])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "default").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "claude", account: "default", now: now).map(\.percent),
                        [84, 77], "Default's are the flat payload's own windows, not an added account's")
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "codex", account: "1e84046c"), [],
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "codex", account: "1e84046c", now: now), [],
                        "a flat Claude payload is no Codex snapshot")
     }
 
@@ -874,7 +874,7 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.resetsWhen("2026-09-29T02:59:59Z", now: now, timeZone: utc),
                        "2:59 AM", "the same instant, read where the reader is")
         XCTAssertNil(RunnerPageFormat.resetsWhen("not a time", now: now))
-        let row = try XCTUnwrap(RunnerPageFormat.accountWindows(try wikova(), engine: "claude", account: "default").first)
+        let row = try XCTUnwrap(RunnerPageFormat.accountWindows(try wikova(), engine: "claude", account: "default", now: now).first)
         XCTAssertEqual(RunnerPageFormat.resetsLine(row, now: now, timeZone: shanghai), "Resets 10:59 AM")
         XCTAssertEqual(RunnerPageFormat.lastSeen("2026-09-14T14:25:09Z", timeZone: shanghai), "Sep 14, 10:25 PM")
         XCTAssertEqual(RunnerPageFormat.day("2026-09-13T16:54:10Z", now: now, timeZone: utc), "Sep 13")

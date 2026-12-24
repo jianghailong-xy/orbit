@@ -842,6 +842,9 @@ model GithubPullRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
   closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
+  /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
+  headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -2314,6 +2317,12 @@ model Session {
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays
   // null then.
   runtimeSessionId     String?   @map("runtime_session_id")
+  // The seed-from-record flag (migration 2377): set by a move that hands the conversation over (sessions/session-move.ts
+  // moveIsHandoff), which also clears runtimeSessionId, to where the session came from — {workspace, branch} — for the
+  // note the handoff opens with. While it is set, the claim carries it: the runner starts the engine's new-session path
+  // and opens that conversation's first prompt with Orbit's record of the old one (runner-go session_handoff.go). The
+  // runner's `session_handoff` event clears it and stores the new conversation's id.
+  seedFromRecord       Json?     @map("seed_from_record")
   // For a session created by importing a local Claude transcript: the transcript's original cwd
   // (CLI import) or the workspace workDir used to locate and verify the transcript against (web
   // import). Non-null marks the import PENDING: the runner copies the transcript into the
@@ -2508,6 +2517,10 @@ model Session {
   // older runner, or a failure no adapter rule matched). A null failureScope is the whole account; a null
   // admissionFailure: the runner did not say.
   failureKind          String?   @map("failure_kind")
+  // The code the failure was recorded with (migration 2324): the carrying turn's failureCode, copied in the write that
+  // copies its outcome to lastTurnOutcome, and cleared with `error` on a revive. One of Orbit's codes, a source refusal
+  // code or UNCLASSIFIED; the class is derived from it by sessionFailureReason (@orbit/shared) and never stored.
+  failureCode          String?   @map("failure_code")
   failureScope         String?   @map("failure_scope")
   failureSaid          String?   @map("failure_said")
   admissionFailure     Boolean?  @map("admission_failure")
@@ -2531,6 +2544,8 @@ model Session {
   // (migration 1201, CHECK session_last_turn_outcome_chk). Backfilled from status and endReason (1202); null
   // when no turn has settled since, or when the old row could not say.
   lastTurnOutcome      String?   @map("last_turn_outcome")
+  /// True while the latest turn ended without an acceptance verdict because of its environment.
+  checkUnavailable     Boolean   @default(false) @map("check_unavailable")
   // Denormalized preview: the text of the most recent `assistant` RunEvent, written on
   // event ingestion. Lets the session list show a last-reply line without querying the
   // (high-volume, append-only) run_event table per row. null until the first reply.
@@ -3535,6 +3550,9 @@ model ConversationTurn {
   /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
   /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
   scheduleContext Json?     @map("schedule_context")
+  /// The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts, migration 2378). Delivery
+  /// appends it as `<orbit-replied-to>`. Null for every other turn.
+  quotedMessage   String?   @map("quoted_message")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -3542,6 +3560,10 @@ model ConversationTurn {
   /// control turns), and on every turn written before 1201. `error` is what it failed or was stopped with.
   outcome         String?
   error           String?
+  /// The code the place that decided this turn's failure recorded (migration 2324): one of Orbit's codes
+  /// (SESSION_FAILURE_CODE_CLASSES in @orbit/shared), a source refusal code, or UNCLASSIFIED. Null on a turn that
+  /// did not fail and on every turn written before 2324. Copied to the session beside its outcome.
+  failureCode     String?   @map("failure_code")
   createdAt       DateTime  @default(now()) @map("created_at")
 
   // Image blobs sent with this turn (web composer). Linked when the turn is enqueued;
@@ -6579,7 +6601,7 @@ model TaskDispatchEpoch {
 /// from a transcript or from a shell's output: progress is what a reporter states.
 model TaskAcceptanceRound {
   /// One EXECUTABLE acceptance round, recorded by POST /runner/sessions/:id/turn-complete outside the exit-code
-  /// comparison (migration 1672, tasks/task-acceptance-round.ts). A record of what ran: nothing derives state from it.
+  /// comparison (migration 1672, tasks/task-acceptance-round.ts). The retry sweep consumes retryAt under the session lock.
   id               String           @id @default(uuid(7)) @db.Uuid
   ownerId          String           @map("owner_id") @db.Uuid
   taskId           String           @map("task_id") @db.Uuid
@@ -6587,6 +6609,13 @@ model TaskAcceptanceRound {
   sessionId        String           @map("session_id") @db.Uuid
   turnId           String           @unique @map("turn_id") @db.Uuid
   turn             ConversationTurn @relation(fields: [sessionId, turnId], references: [sessionId, id], onDelete: Cascade, map: "task_acceptance_round_turn_fkey")
+  /// End reason and elapsed wall time are absent on legacy reports. Keep the runner id even after retirement.
+  endReason        String?          @map("end_reason")
+  durationMs       Int?             @map("duration_ms")
+  runnerId         String?          @map("runner_id") @db.Uuid
+  /// A pending shell-only retry, consumed when queued. Otherwise one round per task can need attention.
+  retryAt          DateTime?        @map("retry_at") @db.Timestamptz(3)
+  needsAction      Boolean          @default(false) @map("needs_action")
   /// Null when the runner reported no exit code.
   exitCode         Int?             @map("exit_code")
   /// The code the turn was queued to expect (its client_turn_id).
@@ -11097,6 +11126,9 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
+  /// 2378): what a reply to it quotes for the agent. Null for every other row.
+  messageText   String?   @map("message_text")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -12047,6 +12079,7 @@ enum ManagedSandboxKind {
   LINUX
   ANDROID
   WINDOWS
+  MACOS
 
   @@map("managed_sandbox_kind")
 }
@@ -12199,6 +12232,9 @@ model ManagedSandbox {
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
   windowsProfile        String?                    @map("windows_profile")
+  macosProfile          String?                    @map("macos_profile")
+  /// The Mac host channel its machine is on (docs/macos-sandbox-plan.md §4): null until one is chosen, and in the queue.
+  macHost               String?                    @map("mac_host")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int

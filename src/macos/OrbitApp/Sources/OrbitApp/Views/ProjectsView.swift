@@ -3543,8 +3543,6 @@ struct OwnerStartProjectSheet: View {
                 // A project nobody coordinates yet gets its first coordinator from its start, and
                 // the card says so.
                 hasCoordinator: document.coordinatorSessionId != nil,
-                escalationSeconds: document.integration?.escalationSeconds
-                    ?? StartProject.defaultEscalationSeconds,
                 branches: store.integration?.branches,
                 lastMainBranch: store.integration?.lastMainBranch,
                 draft: draft,

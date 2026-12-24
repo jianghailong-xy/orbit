@@ -1446,19 +1446,27 @@ button.toast--pill:focus-visible {
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
 }
-/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, bare like the account
+   button beside it, with a tile on hover and while its panel is open. */
 .tp-guide {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   border: 0;
-  border-radius: 7px;
-  background: var(--guide-tint);
+  border-radius: 9px;
+  background: transparent;
   color: var(--guide);
-  font-size: 14px;
+  font-size: 19px;
   cursor: pointer;
+  position: relative;
+}
+/* The 40px tile takes presses over the row's full 44px height, from the account button to the panel's edge. */
+.tp-guide::after {
+  content: '';
+  position: absolute;
+  inset: -2px -8px -2px -6px;
 }
 .tp-guide:hover,
 .tp-guide.active {
@@ -1849,6 +1857,10 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-user {
     flex-direction: column;
     align-items: center;
+  }
+  /* Stacked, the account button is above it, 6px away. */
+  .app-nav.collapsed .tp-guide::after {
+    inset: -6px -8px -8px;
   }
 }
 
@@ -3283,7 +3295,8 @@ button.toast--pill:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px var(--session-col-gutter);
+  /* 12 over the 40px head: its centre is the conversation title's (.workspace-view's 16 over a 32px row). */
+  padding: 12px var(--session-col-gutter) 24px;
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -5326,6 +5339,8 @@ button.toast--pill:focus-visible {
    keeps its ruled header (the mobile block further down). */
 @media (min-width: 961px) {
   .workspace-header {
+    /* A 32px row with or without the 32px Project sessions button, so the title stays on the side columns' line. */
+    min-height: 36px;
     padding-bottom: 4px;
     border-bottom: 0;
   }
@@ -6700,19 +6715,15 @@ button.toast--pill:focus-visible {
 .status-pill.queued .session-state-glyph .anticon {
   color: inherit !important;
 }
-/* A list row's marks sit after its line while that line keeps a readable width; otherwise they take the lines below,
-   wrapping among themselves, and the row grows: every mark is drawn whole. */
-.session-sub:has(> .session-marks) {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.session-sub:has(> .session-marks) > .session-preview {
-  flex-basis: 10em;
-}
+/* A list row's marks stay on its second line, at the end under the time, and never wrap (the owner, 2026-12-18,
+   docs/mocks/session-failure-cards): the line of text gives way first, and only a row too narrow for the marks alone
+   shortens a mark's word. */
 .session-sub > .session-marks {
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  min-width: 0;
+}
+.session-sub > .session-marks > .session-mark {
+  min-width: 0;
 }
 .session-marks {
   display: inline-flex;
@@ -6737,6 +6748,11 @@ button.toast--pill:focus-visible {
 }
 .session-mark-svg {
   flex: none;
+}
+.session-mark-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-mark.tone-amber {
   border-color: var(--warning-border);
@@ -10149,6 +10165,41 @@ button.chat-jump-start:focus-visible {
   line-height: 1.3;
   color: var(--text-2);
 }
+/* The message a Feishu reply answers, quoted at the top of the reply's bubble: two lines until pressed. */
+.chat-replied-to {
+  display: block;
+  max-width: 100%;
+  margin: 1px 0 7px;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 3px solid var(--brand-border);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-replied-to:disabled {
+  cursor: inherit;
+}
+.chat-replied-to-head {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.chat-replied-to-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.chat-replied-to-text.is-open {
+  display: block;
+}
 /* Links in a user message (Markdown links, plus bare URLs remark-gfm autolinks); underline + brand
    colour so they read as clickable against the tinted bubble. break-word already lets a long link
    wrap. Wins over `.md a` for the underline — that rule only sets a colour. */
@@ -13518,6 +13569,74 @@ a.md-reference:hover .md-reference-name {
 }
 .run-never-started-foot {
   margin-top: 9px;
+}
+
+/* A failed session's card, by its failure's class (FailureCardFrame, docs/mocks/session-failure-cards). The two cards it
+   borrows its box from keep their own colours; here the class picks it: red is a failure, amber asks the reader to act,
+   grey is only a wait. */
+.failure-card[data-tone='red'] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.failure-card[data-tone='amber'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.failure-card[data-tone='grey'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+.failure-icon {
+  flex: none;
+  color: var(--text-3);
+}
+[data-tone='red'] > .chat-quota-head > .failure-icon {
+  color: var(--error);
+}
+[data-tone='amber'] > .chat-quota-head > .failure-icon {
+  color: var(--warning);
+}
+.failure-card[data-signed-in='true'] > .chat-quota-head > .failure-icon {
+  color: var(--success);
+}
+.failure-details {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.failure-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+.failure-raw {
+  max-height: 20em;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--fill-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failure-details button {
+  margin-top: 8px;
+}
+/* A refused message has nothing to press again, so its details take the second press's place. */
+.chat-quota-actions > .failure-details {
+  margin: 0;
+}
+.chat-quota-actions > .failure-details summary {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: normal;
+}
+.failure-card .sw[data-on='false'] {
+  background: var(--scrollbar-hover);
 }
 
 /* Provider quota exhausted. Not an error — a pause — and the card's weight follows one
@@ -30326,11 +30445,6 @@ button.project-open-item-action:disabled {
   line-height: 1.6;
   color: var(--text-2);
 }
-/* What a §10.7 card is about, under a heading that tells how it became the owner's. */
-.project-open-item-detail.project-open-item-subject {
-  color: var(--text-1);
-  font-weight: 500;
-}
 .project-open-item-next {
   margin: 0 0 12px;
   padding: 10px 12px 8px;
@@ -30623,153 +30737,6 @@ button.project-open-item-action:disabled {
   }
   .landed-card-actions .project-open-item-chat > .orbit-button {
     flex: 1 1 auto;
-  }
-}
-
-/* ── The owner exception card, organised around "Who fixes it?" (board
-   docs/mocks/owner-exception-who-fixes ②): the same amber card, ordered heading → what it is → who
-   fixes it → how it ends → Details (folded) → divider → the two ways to end it unfixed. */
-.project-open-item-clock {
-  margin-left: auto;
-  flex: none;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
-}
-.project-open-item-subline {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-whofixes {
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
-  border-radius: 8px;
-}
-.project-open-item-who-label,
-.project-open-item-settled-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--warning);
-}
-.project-open-item-settled-label {
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-3);
-}
-.project-open-item-who-row {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 10px 0 4px;
-}
-.project-open-item-who-row + .project-open-item-who-row {
-  border-top: 1px dashed var(--warning-border);
-}
-.project-open-item-who-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-.project-open-item-who-status {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-who-status b {
-  color: var(--text-1);
-}
-/* The coordinator's hand-over note, under its caption, in the coordinator row. */
-.project-open-item-handover {
-  margin: 6px 0 0;
-}
-.project-open-item-handover-caption {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-}
-.project-open-item-handover-note {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-1);
-  white-space: pre-wrap;
-}
-.project-open-item-actions.project-open-item-who-presses {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 7px 0 5px;
-}
-.project-open-item-who-presses .project-open-item-error {
-  flex-basis: 100%;
-}
-.project-open-item-chat-first {
-  height: auto;
-  padding: 0 2px;
-}
-.project-open-item-closes {
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
-  border-radius: 8px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-1);
-}
-.project-open-item-closes > span {
-  color: var(--success);
-  font-weight: 700;
-}
-.project-open-item-details-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.project-open-item-details-toggle:hover {
-  color: var(--text-1);
-}
-.project-open-item-details-caret {
-  font-size: 10px;
-  color: var(--text-3);
-}
-.project-open-item-details-body {
-  margin: 6px 0 2px;
-  padding: 8px 10px;
-  background: var(--fill-inset);
-  border-radius: 6px;
-}
-.project-open-item-settled {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-}
-.project-open-item-settled .project-open-item-actions {
-  margin-top: 6px;
-}
-.project-open-item-settled .project-open-item-door > .project-open-item-quiet {
-  justify-self: start;
-}
-@media (max-width: 600px) {
-  .project-open-item-who-row {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -32478,6 +32445,12 @@ button.project-open-item-action:disabled {
                 font-size: 12px; color: var(--text-3); }
 .ssearch-row.ssearch-action { align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border-subtle);
                               color: var(--brand); font-size: 14px; }
+.ssearch-group { padding: 12px 16px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.ssearch-group > span { margin-left: 4px; font-weight: 400; }
+.ssearch-row > .ssearch-doc { flex: none; justify-content: center; width: 22px; height: 22px; font-size: 16px; color: var(--text-3); }
+.ssearch-sep { color: var(--text-3); }
+.ssearch-row.ssearch-more { align-items: center; color: var(--brand); font-size: 14px; }
+.ssearch-more > .anticon { justify-content: center; width: 22px; }
 .ssearch-failed { color: var(--error); }
 .ssearch-meta .ok { color: var(--success); }
 
@@ -32697,19 +32670,22 @@ button.agent-progress-agent:hover {
 }
 .account-pause-durations.orbit-radio-group {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 20px 0 16px;
 }
-.account-pause-durations > .orbit-choice {
-  flex: 1;
-  text-align: center;
+.account-pause-reset {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
 }
 .account-pause-custom {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
 }
-.account-pause-custom > span,
 .account-pause-preview {
   font-size: 12px;
   color: var(--text-3);

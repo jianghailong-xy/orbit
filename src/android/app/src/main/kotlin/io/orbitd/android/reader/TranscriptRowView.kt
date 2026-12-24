@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.realtime.*
 import io.orbitd.android.core.cards.AntigravityRepair
+import io.orbitd.android.core.cards.SessionFailure
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.cards.QuestionRecords
 import io.orbitd.android.core.cards.transcriptCards
@@ -146,6 +147,13 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val scope = rememberCoroutineScope()
     val shown = fullEvent ?: event
     val result = fullResult ?: row.result
+    // One card per failure (the golden table's oneCard rule; web FailureCardShownCtx): while the failure card stands under
+    // the conversation, the transcript's own error line and retry card for that failure are not drawn.
+    val failureShown = LocalFailureCardShown.current
+    if (failureShown != null) when (event.type) {
+        "error", "auth_error" -> if (event.seq > failureShown.after && SessionFailure.sameFailure(shown.body(), failureShown.error)) return
+        "auto_retry" -> if (shown.fields["stale"] != JsonPrimitive(true)) return
+    }
     val tool = event.type in setOf("tool_use", "tool_result")
     val cards = remember(shown) { transcriptCards(shown) }
     // The turns Orbit opens for its own news — a background job's news or a wakeup coming due, a watch's wake — are lines
@@ -415,7 +423,9 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             UserTurnColumn {
                 if (title != ExternalSender.you) UserTurnSender(title)
                 UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
-                if (words.isNotBlank()) UserWordsBubble(words, BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open)
+                val repliedTo = repliedToOf(shown.fields)
+                if (words.isNotBlank() || repliedTo != null) UserWordsBubble(words,
+                    BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open, repliedTo)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }

@@ -1,6 +1,6 @@
 {
   "about": [
-    "The Projects page's Brief (docs/project-integration-line-contract.md section 13, revision 48; design board",
+    "The Projects page's Brief (docs/project-integration-line-contract.md section 13, revision 49; design board",
     "docs/mocks/projects-brief/, revision 3): `briefView(input)` in projects-brief.ts. The web, OrbitKit and Android",
     "tests load this file by path and must produce exactly `expect` for every case. A missing fixture is a failure,",
     "never a skip.",

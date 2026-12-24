@@ -271,6 +271,7 @@ const EVERY_CARD: Required<TurnCards> = {
   taskFailure: TASK_FAILURE,
   sessionMessage: FROM,
   sessionReplies: [REPLY],
+  repliedTo: 'The build host has 41 GB free.',
 };
 
 /** Each card as the accepted row that carries it alone, with the element it is drawn as. Outcomes held
@@ -291,6 +292,7 @@ const ACCEPTED_ONE_CARD_EACH: { field: keyof TurnCards; content: string; drawnAs
   { field: 'taskFailure', content: '<orbit-task-failure/>', drawnAs: '.crc-task-failure' },
   { field: 'sessionMessage', content: 'please review the migration before I merge it', drawnAs: '.smc' },
   { field: 'sessionReplies', content: 'what did the coordinator say?', drawnAs: '.src-wrap' },
+  { field: 'repliedTo', content: 'Why?', drawnAs: '.chat-replied-to' },
 ];
 
 // ── the console ───────────────────────────────────────────────────────────────────────────────
@@ -507,7 +509,7 @@ describe('the accepted placeholder carries every card the snapshot carried', { t
       expect(el.querySelectorAll(c.drawnAs), `${c.field} is not drawn as its card`).toHaveLength(1);
     }
     expect(el.querySelector('.is-queued, .chat-queued-meta'), 'an accepted turn drawn as queued').toBeNull();
-    // Only the owner's own words are a bubble: the message the outcomes rode in on.
-    expect(bubbles(el)).toEqual(['what did the coordinator say?']);
+    // Only the owner's own words are a bubble: the message the outcomes rode in on, and a Feishu reply under its quote.
+    expect(bubbles(el)).toEqual(['what did the coordinator say?', 'Why?']);
   });
 });

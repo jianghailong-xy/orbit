@@ -890,6 +890,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       gateVerdict: 'PASS',
       commitSha: '3'.repeat(39) + 'a',
       treeSha: '4'.repeat(39) + 'a',
+      // This project has no task of its own; one carrying another project's tasks is cancelled (§7.2).
+      sourceTaskIds: [],
     });
     const approveFail = await call(
       server!,
@@ -1585,6 +1587,131 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     const j3After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: j3Id } });
     assert.equal(j3After.state, 'FAILED');
     assert.equal(j3After.failureCode, 'GATE_SESSION_FAILED');
+  });
+
+  // ── 7. §7.2: a task that is reopened, cancelled, failed, deleted or moved takes its live candidates with it ──
+  await t.test('7. reopening, cancelling, deleting or moving a task cancels every live candidate that carries it', async () => {
+    // A project of its own, coordinated so that its session can ask for a move; `j1PeerProjectId` is where tasks move to.
+    const p7Id = randomUUID();
+    const p7CoordId = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: p7CoordId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runner.id,
+        title: 'P1d Task Lifecycle Coordinator', prompt: 'Coordinate', provider: AgentProvider.CLAUDE, engine: AgentProvider.CLAUDE,
+        model: 'claude-opus-5-5', dispatchOrigin: SessionDispatchOrigin.USER, openedBy: 'COORDINATOR',
+      },
+    });
+    await prisma.project.create({
+      data: {
+        id: p7Id, ownerId, title: 'P1d Task Lifecycle Project', status: ProjectStatus.OPEN,
+        coordinatorSessionId: p7CoordId, coordinatorWorkspaceId: workspaceId,
+      },
+    });
+    const p7Codebase = await prisma.projectCodebase.create({
+      data: {
+        projectId: p7Id, ownerId, slot: 'primary', canonicalRepoUrl: `${repoUrl}-tasks`, upstreamRef: 'refs/heads/main',
+        integrationRef: 'refs/heads/main', integrationRefSource: 'EXPLICIT', deliveryMode: 'PLATFORM', refAuthority: 'REMOTE',
+      },
+      select: { id: true },
+    });
+    const doneTask = async (title: string) => (await prisma.task.create({
+      data: {
+        ownerId, creatorType: CreatorType.USER, creatorId: ownerId, projectId: p7Id, title, status: 'DONE',
+        completionCriterion: TaskCompletionCriterion.EXECUTABLE, acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
+      },
+      select: { id: true },
+    })).id;
+    const jobIn: Record<string, { kind: string; state: string } | undefined> = {
+      PREPARING: { kind: 'PREPARE_CANDIDATE', state: 'QUEUED' },
+      VERIFYING: { kind: 'LANDING_STEP_SHELL', state: 'RUNNING' },
+      LANDING: { kind: 'LAND_CANDIDATE', state: 'RUNNING' },
+      PULL_REQUEST: { kind: 'LAND_CANDIDATE', state: 'PULL_REQUEST' },
+    };
+    /** What a job waiting on a pull request carries. */
+    const onPullRequest = async (landingId: string) => {
+      const landingRef = `refs/heads/orbit/land/${landingId}`;
+      const { id: pullRequestId } = await prisma.githubPullRequest.create({
+        data: {
+          ownerId, workspaceId, githubRepoId: 424242n, installationId: 99999n, landingId,
+          baseRef: 'refs/heads/main', headRef: landingRef, state: 'OPENING',
+        },
+        select: { id: true },
+      });
+      return { landVia: 'PULL_REQUEST', landingRef, pullRequestId, testedSha: SHA('c'), testedTreeSha: SHA('d') };
+    };
+    /** A live candidate of `taskIds`, with the job its state has in flight. */
+    const carrying = async (state: string, taskIds: string[]) => {
+      const key = `task-lifecycle-${randomUUID()}`;
+      const c = await seedCandidate({
+        state, projectId: p7Id, codebaseId: p7Codebase.id, serialKey: key, sourceTaskIds: taskIds,
+        stepStatus: state === 'VERIFYING' ? 'RUNNING' : 'PASSED',
+      });
+      const waiting = state === 'PULL_REQUEST' ? await onPullRequest(c.landingId) : {};
+      const job = jobIn[state] && await prisma.projectIntegrationJob.create({
+        data: {
+          ...waiting,
+          projectId: p7Id, codebaseId: p7Codebase.id, ownerId, landingId: c.landingId, serialKey: key, idempotencyKey: key,
+          targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main', sourceRef: 'refs/heads/work', claimGeneration: 1n, ...jobIn[state],
+        },
+        select: { id: true },
+      });
+      return { ...c, state, jobId: job?.id };
+    };
+    const stateOf = async (id: string) => (await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id } })).state;
+
+    // Each door is the real server's own route, so the module wiring is under test too.
+    const p7 = uuidToBase62(p7Id);
+    const patch = (taskId: string, body: unknown) => call(server!, 'PATCH', `/api/tasks/${uuidToBase62(taskId)}`, ownerJwt, body);
+    const doors: Record<string, (taskId: string) => Promise<{ status: number; text: string }>> = {
+      reopen: (taskId) => patch(taskId, { status: 'OPEN', supersededByTaskId: null, terminalReason: null }),
+      'status OPEN': (taskId) => patch(taskId, { status: 'OPEN' }),
+      cancel: (taskId) => patch(taskId, { status: 'CANCELLED' }),
+      delete: (taskId) => call(server!, 'DELETE', `/api/tasks/${uuidToBase62(taskId)}`, ownerJwt),
+      'batch delete': (taskId) => call(server!, 'POST', '/api/tasks/batch-delete', ownerJwt, { taskIds: [uuidToBase62(taskId)] }),
+      'owner move': (taskId) => patch(taskId, { projectId: j1PeerPid62 }),
+      'approved move': async (taskId) => {
+        const asked = await call(server!, 'PATCH', `/api/runner/tasks/${uuidToBase62(taskId)}`, runnerToken,
+          { projectId: j1PeerPid62, handoff: { reason: 'It serves the peer project.' } }, { 'x-orbit-session-id': p7CoordId });
+        assert.equal(asked.json?.code, 'CROSS_PROJECT_APPROVAL_REQUIRED', asked.text);
+        const request = await prisma.projectHandoffApproval.findFirstOrThrow({ where: { subjectTaskId: taskId, state: 'PENDING' } });
+        return call(server!, 'POST', `/api/projects/${p7}/handoffs/${uuidToBase62(request.id)}/decision`, ownerJwt, { decision: 'APPROVE' });
+      },
+    };
+    const bystanderTask = await doneTask('Not touched');
+    const bystander = await carrying('AWAITING_OWNER', [bystanderTask]);
+    for (const [door, press] of Object.entries(doors)) {
+      const taskId = await doneTask(`Task to ${door}`);
+      const live = [];
+      for (const state of ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING', 'AWAITING_OWNER', 'LANDING', 'PULL_REQUEST']) {
+        live.push(await carrying(state, [bystanderTask, taskId]));
+      }
+      const pressed = await press(taskId);
+      assert.ok(pressed.status === 200 || pressed.status === 201, `${door}: ${pressed.status} ${pressed.text}`);
+      for (const c of live) {
+        assert.equal(await stateOf(c.candidateId), 'CANCELLED', `${door}: the ${c.state} candidate`);
+        assert.equal((await prisma.projectLanding.findUniqueOrThrow({ where: { id: c.landingId } })).settledAs, 'CANCELLED');
+        if (!c.jobId) continue;
+        const job = await prisma.projectIntegrationJob.findUniqueOrThrow({ where: { id: c.jobId } });
+        const running = jobIn[c.state]!.state === 'RUNNING';
+        assert.equal(job.state, running ? 'RUNNING' : 'CANCELLED', `${door}: the ${c.state} candidate's job`);
+        if (running) assert.ok(job.cancelRequestedAt, `${door}: the running job is asked to stop`);
+      }
+    }
+    // An edit that takes the task nowhere cancels nothing, and neither did any door for the task it did not name.
+    assert.equal((await patch(bystanderTask, { title: 'Renamed' })).status, 200);
+    assert.equal(await stateOf(bystander.candidateId), 'AWAITING_OWNER');
+
+    // Past its PUSH boundary a candidate is not cancelled: a push that landed is a fact. A push main refused comes back
+    // as PULL_REQUEST, and the candidate whose task was reopened meanwhile ends there instead of waiting to be merged.
+    const lateTask = await doneTask('Reopened during the push');
+    const late = await carrying('LANDING', [lateTask]);
+    await prisma.projectIntegrationJob.update({ where: { id: late.jobId! }, data: { pushReportedGeneration: 1n } });
+    assert.equal((await doors.reopen(lateTask)).status, 200);
+    assert.equal(await stateOf(late.candidateId), 'LANDING');
+    const answered = await prisma.projectIntegrationJob.update({ where: { id: late.jobId! }, data: { state: 'PULL_REQUEST', ...(await onPullRequest(late.landingId)) } });
+    await candidates.onIntegrationJobSettled({ ...answered, jobId: answered.id, kind: 'LAND_CANDIDATE' });
+    assert.equal(await stateOf(late.candidateId), 'CANCELLED');
+    assert.equal((await prisma.projectIntegrationJob.findUniqueOrThrow({ where: { id: late.jobId! } })).state, 'CANCELLED');
   });
 
   await t.test('recover committed job results and route stranded candidates to the coordinator', async () => {

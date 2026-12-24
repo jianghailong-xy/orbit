@@ -123,7 +123,7 @@ abstract class LandingObservationShots {
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard(launch, "Checkout redesign", asked = true, askedAgo = "12m ago", request = request,
                     criteria = listOf(StartCriterion(1, "A buyer can pay with a saved card in two taps.")), plan = plan, hasCoordinator = true,
-                    escalationSeconds = 7_200, draft = draft, onDraft = { draft = it }, standing = StartProjectCopy.Standing.LIVE, enabled = true,
+                    draft = draft, onDraft = { draft = it }, standing = StartProjectCopy.Standing.LIVE, enabled = true,
                     starting = false, error = null, tag = "start-card", startTag = "start-card-confirm", onStart = {}, onViewTasks = {})
             }
         }
@@ -175,23 +175,6 @@ abstract class LandingObservationShots {
     /** LANDED_WITHOUT_CONFIRMATION: its kind word, its §10.7 title, the receipt line, Accept leading. */
     @Test fun cardLandedWithoutConfirmation() { card(LandingObservationItems.landed()); shot("card-landed-without-confirmation") }
 
-    /** LANDING_UNOBSERVED handed to the owner: the hand-over heading, the §10.7 title under it, Observe again among the doors, and the
-     * observation it asked for running. */
-    @Test fun cardLandingUnobserved() { card(LandingObservationItems.unobservedOwner()); shot("card-landing-unobserved") }
-
-    /** Observe again's reason, asked for in place. */
-    @Test fun observePanel() {
-        card(LandingObservationItems.unobservedOwner())
-        val key = "item:${LandingObservationItems.UNOBSERVED_OWNER}"
-        compose.onNodeWithTag("$key:OBSERVE").performScrollTo().performClick()
-        compose.onNodeWithTag("$key:observe-reason").performScrollTo().performTextInput("The runner can reach the repository again — its deploy key was rotated.")
-        compose.onNodeWithTag("$key:observe-confirm").performScrollTo()
-        shot("observe-panel")
-    }
-
-    /** `IE:observe`, the owner's: Observe again its one, leading door. */
-    @Test fun cardObserveFailing() { card(LandingObservationItems.observeFailing("OWNER")); shot("card-observe-failing") }
-
     /** The needs-you notice for the fifth owner item: the conversation, its kind word and workspace, with the merge's mark. */
     @Test fun needsYouToast() {
         val coordinator = j("""{"id":"${ProjectShell.COORD}","title":"Coordinate checkout","status":"AWAITING_INPUT","pendingApprovals":1,
@@ -218,7 +201,7 @@ abstract class LandingObservationShots {
 
     /** Open items: the owner's two, and the coordinator's two, each saying what is handling it. */
     @Test fun openItems() {
-        ProjectShell.needsYouItems = "[${LandingObservationItems.unobservedOwner()},${LandingObservationItems.landed()}]"
+        ProjectShell.needsYouItems = "[${LandingObservationItems.landed()}]"
         ProjectShell.holder = "${LandingObservationItems.unobserved()},${LandingObservationItems.observeFailing()}"
         openProjectPage()
         compose.onNodeWithTag("project-open-items").performClick()

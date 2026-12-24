@@ -131,12 +131,14 @@ def main():
             with open(evidence / "image.txt", "a") as out:
                 out.write(f"next: {args.next_image} {next_image} org.opencontainers.image.revision={next_revision}\n")
 
-        # The test tree, compiled from this checkout (as scripts/run-pg-spec.sh does it).
+        # The test tree, compiled from this checkout (as scripts/run-pg-spec.sh does it) — through the
+        # same guarded script too, so the compile is serialized on a shared host and peaks at 6.5 GB
+        # (--singleThreaded) instead of 9.5 GB.
         run(["bash", REPO / "scripts/worktree-overlay.sh"])
         shutil.rmtree(API / "build", ignore_errors=True)
         tsc = API / "node_modules/.bin/tsc"
         tsc = tsc if tsc.exists() else REPO / "node_modules/.bin/tsc"
-        run([tsc, "-p", "tsconfig.test.json"], cwd=API)
+        run(["bash", REPO / "scripts/apiserver-test-compile.sh", tsc, "-p", "tsconfig.test.json"], cwd=API)
         (API / "build/node_modules/@orbit").mkdir(parents=True, exist_ok=True)
         link = API / "build/node_modules/@orbit/shared"
         if not link.exists():

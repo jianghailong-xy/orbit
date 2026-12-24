@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The Brief draws what the shared rule says (contract §13, revision 48). `ProjectsBrief` is a hand copy of @orbit/shared
+ * The Brief draws what the shared rule says (contract §13, revision 49). `ProjectsBrief` is a hand copy of @orbit/shared
  * `projects-brief.ts`, and `src/shared/src/projects-brief.fixture.json` is the contract: projects-brief.spec.ts proves the browser's
  * rule against it, OrbitKit its own, and this proves Android's against the same file, case by case — every group, row, line and
  * state, compared as JSON with the fixture's `expect`. A missing fixture is a failure, never a skip.

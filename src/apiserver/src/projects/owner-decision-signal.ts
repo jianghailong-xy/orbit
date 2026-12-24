@@ -17,8 +17,7 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
-import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
-import { deadMansSwitchOf } from './coordinator-health';
+import { openItemsBeingRedone, openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import { FILED_BY_A_SESSION, filedBySession } from '../owner-requests/owner-request-origin';
@@ -456,6 +455,7 @@ async function readOwnerItemSignals(
     },
   });
   const settled = await openItemsNoLongerOwed(tx, rows.map((row) => row.id));
+  for (const id of (await openItemsBeingRedone(tx, rows.map((row) => row.id))).keys()) settled.add(id);
 
   // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
   // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session,
@@ -494,7 +494,6 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
-    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -505,10 +504,6 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
-      ...(dms ? {
-        coordinatorHealthReason: dms.reason,
-        coordinatorHealthDetail: dms.detail,
-      } : {}),
     });
     bySession.set(sessionId, signal);
   }

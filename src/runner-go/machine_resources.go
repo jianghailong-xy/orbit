@@ -32,6 +32,11 @@ type MachineResources struct {
 	// (checkoutStorage.diskResources).
 	DiskTotalBytes *uint64 `json:"diskTotalBytes,omitempty"`
 	DiskFreeBytes  *uint64 `json:"diskFreeBytes,omitempty"`
+	// Linux PSI I/O pressure, 60-second average in percent (0–100): some = at least one task stalled,
+	// full = every task stalled. Read from /sys/fs/cgroup/io.pressure in a container and /proc/pressure/io
+	// on a Linux machine; left out where unavailable (e.g. macOS).
+	IOPressureSomeAvg60 *float64 `json:"ioPressureSomeAvg60,omitempty"`
+	IOPressureFullAvg60 *float64 `json:"ioPressureFullAvg60,omitempty"`
 }
 
 // cpuCounter turns two readings of cumulative CPU time into the share of it that was busy in between.

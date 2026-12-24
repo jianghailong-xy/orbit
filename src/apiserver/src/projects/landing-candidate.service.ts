@@ -15,6 +15,7 @@ import {
 import { Prisma, TaskStatus } from '@prisma/client';
 import {
   toUuid,
+  uuidToBase62,
   type ProjectLandingCandidateDto,
   type ProjectLandingCandidateState,
   type ProjectLandingsResponse,
@@ -77,10 +78,12 @@ import {
   type LandingApprovalBinding,
   type LandingApprovalOutcome,
 } from './landing-owner-review';
+import { candidateHostSession } from './landing-candidate-host-session';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent } from './project-integration-event';
+import { stopInFlightJob } from './project-integration-line';
 import {
   LandingVerifierService,
   type VerifierStepReportOutcome,
@@ -89,7 +92,7 @@ import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './p
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, LIVE_CANDIDATE_STATES_SQL, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
 import { branchName } from './project-criterion-landing';
@@ -1627,6 +1630,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       where: { id: candidate.projectId, ownerId: candidate.ownerId },
       select: { coordinatorSessionId: true },
     });
+    const host = await candidateHostSession(tx, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId: candidate.landingId,
+    });
     const existingJobs = await tx.projectIntegrationJob.count({
       where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE' },
     });
@@ -1640,7 +1646,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         codebaseId: candidate.codebaseId,
         kind: 'LAND_CANDIDATE',
         generation,
-        sessionId: project?.coordinatorSessionId ?? null,
+        sessionId: host.sessionId,
         landingId: candidate.landingId,
         serialKey: candidate.serialKey,
         targetRef: candidate.upstreamRef,
@@ -1681,7 +1687,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
     return {
       landJobId,
-      wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+      wakeRunnerId: host.wakeRunnerId,
     };
   }
 
@@ -2197,7 +2203,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * boundary). Refuses with `409 CANDIDATE_PAST_PUSH_BOUNDARY` once `LAND_CANDIDATE` crosses `PUSH`.
    *
    * Rank-60 transaction records `CANCELLED`/`SUPERSEDED`, cancels plan steps, ends `QUEUED` jobs
-   * directly (`0433`), and sets `cancelRequestedAt` on `RUNNING` jobs.
+   * directly (`0433`), sets `cancelRequestedAt` on `RUNNING` jobs, and ends a job waiting on its pull
+   * request (J-T18), so the pull request door has nothing left to merge.
    * Post-commit edge tears down active `POLICY_GATE`/`LANDING_VERIFIER` sessions, auto-stops
    * `SANDBOX_SMOKE` sandboxes, cleans `refs/heads/orbit/candidate/<candidateId>`, and settles
    * `ProjectLanding`.
@@ -2321,6 +2328,22 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
+      // J-T18: a job waiting on its pull request holds no runner to ask, so it ends here. Read after the ask above:
+      // a claim that answered PULL_REQUEST before the ask reached it is among these.
+      const pullRequestJobs = await tx.projectIntegrationJob.findMany({
+        where: { landingId: candidate.landingId, state: 'PULL_REQUEST' },
+        select: { id: true },
+      });
+      for (const job of pullRequestJobs) {
+        await stopInFlightJob(tx, {
+          projectId: candidate.projectId,
+          jobId: job.id,
+          now,
+          cause: input.targetState === 'SUPERSEDED' ? 'SUPERSEDE' : 'STOP',
+          reason: input.reason,
+        });
+      }
+
       const sessionIds = new Set<string>();
       if (candidate.policySessionId) sessionIds.add(candidate.policySessionId);
       const stepsForSandboxStop: Array<{ stepId: string; verifierSessionIds: string[] }> = [];
@@ -2398,6 +2421,73 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * §7.2: a task that was reopened, cancelled, failed, deleted or moved out of its project takes every
+   * live candidate carrying it along. Called after the task write committed, holding no lock: each
+   * cancel is its own rank-60 transaction with its own teardown after it.
+   *
+   * A candidate past its `PUSH` boundary refuses and is left to its runner's result: a push that
+   * landed is a fact, and any other answer meets `cancelIfTaskLeft`.
+   */
+  async cancelCandidatesOfTasks(input: { ownerId: string; taskIds: readonly string[]; reason: string }): Promise<void> {
+    const refused: string[] = [];
+    // Read again until none is left: a Smart Catch-Up may put a child in a candidate's place meanwhile.
+    for (;;) {
+      const live = await this.prisma.projectLandingCandidate.findMany({
+        where: {
+          ownerId: input.ownerId,
+          sourceTaskIds: { hasSome: [...input.taskIds] },
+          state: { in: [...LIVE_CANDIDATE_STATES] },
+          id: { notIn: refused },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (live.length === 0) return;
+      for (const { id } of live) {
+        try {
+          await this.cancelOrSupersedeCandidate({
+            ownerId: input.ownerId, candidateId: id, targetState: 'CANCELLED', reason: input.reason,
+          });
+        } catch (error) {
+          refused.push(id);
+          this.logger.warn(`candidate ${id} not cancelled (${input.reason}): ${(error as Error)?.message ?? error}`);
+        }
+      }
+      this.push?.scheduleBadgeSync(input.ownerId);
+    }
+  }
+
+  /**
+   * Cancel this candidate when a task it carries has left it: gone, in another project, cancelled,
+   * failed, or reopened (`task_reopen_intent`) and not DONE again. Answers whether it did. `cancelCandidatesOfTasks` normally got there
+   * first; this is for the candidate it could not reach (past its `PUSH` boundary, created while the
+   * task was being reopened, or a process that stopped between the two commits).
+   */
+  async cancelIfTaskLeft(input: { ownerId: string; candidateId: string }): Promise<boolean> {
+    const [left] = await this.prisma.$queryRaw<Array<{ taskId: string }>>`
+      SELECT carried."id" AS "taskId"
+        FROM "project_landing_candidate" c
+       CROSS JOIN LATERAL unnest(c."source_task_ids") AS carried("id")
+        LEFT JOIN "task" t ON t."id" = carried."id" AND t."project_id" = c."project_id"
+        LEFT JOIN "task_reopen_intent" reopened ON reopened."task_id" = t."id"
+       WHERE c."id" = ${input.candidateId}::uuid
+         AND c."owner_id" = ${input.ownerId}::uuid
+         AND (t."id" IS NULL
+           OR t."status" IN ('CANCELLED', 'FAILED')
+           OR (t."status" <> 'DONE' AND reopened."task_id" IS NOT NULL))
+       LIMIT 1`;
+    if (!left) return false;
+    await this.cancelOrSupersedeCandidate({
+      ownerId: input.ownerId,
+      candidateId: input.candidateId,
+      targetState: 'CANCELLED',
+      reason: `task ${uuidToBase62(left.taskId)} was reopened, cancelled, failed, deleted or moved`,
+    });
+    this.push?.scheduleBadgeSync(input.ownerId);
+    return true;
+  }
+
+  /**
    * Smart Catch-Up on `upstreamRef` move (docs/design/agent-first-landing.md §7.4, D3):
    *
    *   - When `LANDING` or `PULL_REQUEST` (J-T17) observes `upstreamRef` moved
@@ -2405,7 +2495,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    *     candidate terminally to `SUPERSEDED` (releasing J1 immediately while keeping parent
    *     receipts 100% immutable) and in the same transaction creates a child
    *     `ProjectLandingCandidate` (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`)
-   *     + `PREPARE_CANDIDATE` job.
+   *     + `PREPARE_CANDIDATE` job, and hands the parent's open pull request to the child.
    *   - On cycle 4 (`catchUpAttempt == 3` moved again): transitions terminally to
    *     `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item with full step
    *     receipts.
@@ -2559,11 +2649,30 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         }),
       ]);
 
+      const host = await candidateHostSession(tx, {
+        coordinatorSessionId: project?.coordinatorSessionId, landingId: parent.landingId,
+      });
+
       const openedChildLanding = await openCandidateLanding(tx, {
         ownerId: parent.ownerId,
         projectId: parent.projectId,
         codebaseId: parent.codebaseId,
       });
+
+      // The parent's open pull request goes on with the child, which updates it on the branch it is on. Handed over
+      // here, before the parent's landing settles: a settled landing's open pull request is closed
+      // (protected-branch-landing.md §4.8).
+      const [openPr] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "github_pull_request"
+         WHERE "landing_id" = ${parent.landingId}::uuid AND "state" IN ('OPENING', 'OPEN')
+           FOR UPDATE`;
+      if (openPr) {
+        await tx.githubPullRequest.update({
+          where: { id: openPr.id },
+          data: { landingId: openedChildLanding.id },
+          select: { id: true },
+        });
+      }
 
       const childCandidateId = randomUUID();
       const childCandidateRef = candidateHoldingRef(childCandidateId);
@@ -2587,6 +2696,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           state: 'PREPARING',
           catchUpFromId: parent.id,
           catchUpAttempt: nextAttempt,
+          pullRequestId: openPr?.id ?? null,
         },
         select: { id: true },
       });
@@ -2600,7 +2710,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           codebaseId: parent.codebaseId,
           kind: 'PREPARE_CANDIDATE',
           generation: 1,
-          sessionId: project?.coordinatorSessionId ?? null,
+          sessionId: host.sessionId,
           landingId: openedChildLanding.id,
           serialKey: candidatePrepareSerialKey(childCandidateId),
           targetRef: childCandidateRef,
@@ -2623,7 +2733,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         childPrepareJobId,
         catchUpAttempt: nextAttempt,
         openItemId: null,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerId: host.wakeRunnerId,
       };
     }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
 
@@ -2713,6 +2823,36 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
       } catch (error) {
         this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
+      }
+    }
+    await this.endStrandedPullRequestJobs(cutoff, tick);
+  }
+
+  /**
+   * A job still waiting on its pull request although its candidate ended: J-T18's stop, which that ending missed. The
+   * landing settles first, so a failure between the two leaves the job to be found again, and the pull request door
+   * hears of the settlement and closes the pull request (docs/design/protected-branch-landing.md §4.8).
+   */
+  private async endStrandedPullRequestJobs(cutoff: Date, tick?: LoopTick): Promise<void> {
+    const stranded = await this.prisma.$queryRaw<Array<{ jobId: string; projectId: string; landingId: string; state: string }>>`
+      SELECT j."id" AS "jobId", j."project_id" AS "projectId", j."landing_id" AS "landingId", c."state"
+        FROM "project_integration_job" j
+        JOIN LATERAL (
+          SELECT "state", COALESCE("settled_at", "created_at") AS "ended_at" FROM "project_landing_candidate"
+           WHERE "landing_id" = j."landing_id" ORDER BY "created_at" DESC, "id" DESC LIMIT 1
+        ) c ON c."state" NOT IN ${LIVE_CANDIDATE_STATES_SQL} AND c."ended_at" <= ${cutoff}
+       WHERE j."state" = 'PULL_REQUEST'`;
+    tick?.handled(stranded.length);
+    for (const job of stranded) {
+      try {
+        await settleCandidateLanding(this.prisma, job.landingId);
+        await withTransactionRetry(this.prisma, (tx) => stopInFlightJob(tx, {
+          projectId: job.projectId, jobId: job.jobId, now: new Date(),
+          cause: job.state === 'SUPERSEDED' ? 'SUPERSEDE' : 'STOP',
+          reason: `The landing candidate is ${job.state}.`,
+        }), loggedRetry(this.logger, 'landingCandidate.endStrandedPullRequestJobs'));
+      } catch (error) {
+        this.logger.warn(`Job ${job.jobId} of an ended candidate not stopped: ${error}`);
       }
     }
   }
@@ -2851,6 +2991,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!fullCandidate) return;
+
+    // Whatever this job answered short of landing, a candidate whose task has left it goes no further: it neither
+    // waits on a pull request nor catches up.
+    if (event.state !== 'LANDED' && event.state !== 'ALREADY_LANDED' && !isTerminalCandidateState(fullCandidate.state)
+      && await this.cancelIfTaskLeft({ ownerId: event.ownerId, candidateId: fullCandidate.id })) return;
 
     if (event.state === 'PULL_REQUEST') {
       if (fullCandidate.state === 'LANDING') {
@@ -3364,7 +3509,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   /**
    * Hand every coordinator-held NEEDS_OWNER candidate whose hold is over to the owner's approval card:
    * its `owner_review_escalate_at` has passed, or its coordinator item is no longer open in the
-   * coordinator's hands (closed or handed over) — and in either case no owner question bound to it is
+   * coordinator's hands (closed) — and in either case no owner question bound to it is
    * still open, because then the owner already has it in front of them. Run on the reaper's tick.
    * Only a candidate the owner could merge surfaces (docs/landing-agent-first-design.md R1, §2.3): one
    * that is no longer landable goes to agents instead (`reconcileOwnerReview`), and one whose owner
@@ -3397,7 +3542,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       ]);
       if (boundQuestion) continue;
       const due = candidate.ownerReviewEscalateAt !== null && candidate.ownerReviewEscalateAt.getTime() <= now.getTime();
-      const letGo = !item || item.assignee !== 'COORDINATOR';
+      const letGo = !item;
       if (!due && !letGo) continue;
       const reach = await readOwnerReach(this.prisma, candidate.id);
       if (!reach?.mayReachOwner) {
@@ -3418,7 +3563,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           note: due
             ? 'The coordinator neither asked the account owner nor replaced the candidate within the project’s '
               + 'exceptionEscalationSeconds, so the candidate went to the owner’s approval card.'
-            : 'The coordinator closed or handed over this item, so the candidate went to the owner’s approval card.',
+            : 'The coordinator closed this item, so the candidate went to the owner’s approval card.',
           now,
         });
         return true;

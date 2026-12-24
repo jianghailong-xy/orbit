@@ -95,7 +95,6 @@ import {
   INTEGRATION_ABANDON_NOT_RUNNING,
 } from '../projects/project-integration-abandon';
 import {
-  ownerHoldOnHandledItems,
   recordIntegrationFailure,
   rearmItemFixedBy,
   recordPromotionApproval,
@@ -118,10 +117,12 @@ import { applyObservedResult, observedResultRefusal } from '../projects/landing-
 import { settleLandingAfterJobResult, ensureLandingSession } from '../projects/landing-session';
 import {
   landingCommandFields,
+  isLandingTargetPushKind,
   landingModeOf,
   pullRequestResultRefusal,
   pushedAsOwnerOf,
   recordPullRequestResult,
+  type AbandonedLandingRef,
   type LandingMode,
 } from '../projects/pull-request-landing';
 import { GithubInstallationGrants } from '../github/github-installation-grants';
@@ -155,7 +156,9 @@ import {
   claimedText,
   handedToText,
   pushRefusedText,
+  RECOVERED_PUSH_EVENT_KEY,
   recordCommittedIntegrationJobEvent,
+  recoveredPushText,
   releasedText,
   requeuedText,
   resultText,
@@ -163,7 +166,7 @@ import {
   stepText,
   takenOverText,
 } from '../projects/project-integration-event';
-import { MergeReceiptService, type MergeReceiptPullRequest } from '../sessions/merge-receipt.service';
+import { MergeReceiptService, type MergeReceiptPullRequest, type MergeReceiptPushedAs } from '../sessions/merge-receipt.service';
 import { clipCheckTail, redactCheckOutput, redactFailureDetail } from './check-output-redaction';
 import { orderedIds } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/transaction-retry';
@@ -174,7 +177,7 @@ import {
   isCandidateJobKind,
 } from '../projects/landing-candidate';
 import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
-import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
+import { resolveCandidateReceiptSubjects, writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
 /**
@@ -362,6 +365,7 @@ interface HeldClaim {
   githubInstallationId?: bigint | null;
   landingSessionId?: string | null;
   openPullRequestHeadSha?: string | null;
+  openPullRequestHeadRef?: string | null;
   pullRequestOpen?: boolean | null;
   /** §3 rule 4: the workspace's landing setting, and whether the owner's GitHub connection is live. */
   workspaceLandingMode?: string | null;
@@ -623,7 +627,7 @@ async function handOut(
   }
   const sourceSha = taskBranchCheck && !observes ? null : row.jobSourceSha;
   // docs/design/protected-branch-landing.md §3: how a landing reaches its target, decided now and fixed on the attempt.
-  const mode = landing && (row.kind === 'LAND_TASK' || row.kind === 'LAND_PROMOTION' || row.kind === 'LAND_CANDIDATE')
+  const mode = landing && isLandingTargetPushKind(row.kind)
     ? await landingModeAtHandOut(prisma, row, landing, log, { requireGithubPr: candidateFields.requireGithubPr === true })
     : null;
   return {
@@ -847,7 +851,9 @@ async function landingModeAtHandOut(
     runnerDeclares: landing.runnerDeclares,
     permissionsGranted: granted,
     landingKey: row.landingSessionId ?? null,
-    openPullRequest: row.pullRequestOpen ? { headSha: row.openPullRequestHeadSha ?? null } : null,
+    openPullRequest: row.openPullRequestHeadRef
+      ? { headSha: row.openPullRequestHeadSha ?? null, headRef: row.openPullRequestHeadRef }
+      : null,
     requireGithubPr: options.requireGithubPr === true,
     // §3 rule 4 and §5.2: the owner's token is answered only after a v2 claim's synchronous PUSH report, so a legacy
     // claim never lands as the owner.
@@ -874,7 +880,8 @@ async function landingModeAtHandOut(
  * PUSH report left nothing to check, and "cannot tell" is not an answer to give. A receipt is
  * recognised by the job id its detail names — the repair is written against the unknown job, which
  * the terminal guard keeps from ever being rewritten itself (J4) — so a repaired one is not offered
- * again.
+ * again. A LAND_CANDIDATE may carry no task to write a receipt for, so its repair is also a line on
+ * that job's own timeline, and either one answers it.
  */
 async function unresolvedUnknownPushes(
   prisma: PrismaService,
@@ -892,6 +899,9 @@ async function unresolvedUnknownPushes(
          SELECT 1 FROM "session_merge_receipt" r
           WHERE r."owner_id" = j."owner_id"
             AND r."detail"->>'integrationJobId' = j."id"::text)
+       AND NOT EXISTS (
+         SELECT 1 FROM "project_integration_job_event" e
+          WHERE e."job_id" = j."id" AND e."key" = ${RECOVERED_PUSH_EVENT_KEY})
      ORDER BY j."finished_at" ASC NULLS LAST, j."id"
      LIMIT 20`);
 }
@@ -1180,6 +1190,9 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       (SELECT pr."head_sha" FROM "github_pull_request" pr
         WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')
         LIMIT 1) AS "openPullRequestHeadSha",
+      (SELECT pr."head_ref" FROM "github_pull_request" pr
+        WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')
+        LIMIT 1) AS "openPullRequestHeadRef",
       EXISTS (SELECT 1 FROM "github_pull_request" pr
         WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')) AS "pullRequestOpen",
       -- §3 rule 4: the owner chose Push as me for this workspace, and their GitHub connection is one GitHub still
@@ -1567,8 +1580,13 @@ async function readCandidateWork(
   return { taskId: session.taskId, sessions: await readLandingWorkSessions(tx, session.taskId) };
 }
 
-/** Thrown inside the result transaction when a PULL_REQUEST answers a claim somebody asked to stop (J-T14, J-T8). */
-class CancelInsteadOfPullRequest extends Error {}
+/** Thrown inside the result transaction when a PULL_REQUEST answers a claim somebody asked to stop (J-T14, J-T8), with
+ *  the landing branch the attempt pushed. */
+class CancelInsteadOfPullRequest extends Error {
+  constructor(readonly abandoned: AbandonedLandingRef | null) {
+    super();
+  }
+}
 
 /** Why a report was refused, in the shape the controller turns into a status code. */
 export type IntegrationResultRefusal = 'STALE_CLAIM' | 'NOT_FOUND' | 'ALREADY_FINAL' | 'INVALID_RESULT';
@@ -2308,6 +2326,9 @@ export interface IntegrationResultAftermath {
   /** The pull requests this result left waiting on GitHub (docs/design/protected-branch-landing.md §4.2 J-T14), for
    *  the pull request door to open after the commit. */
   pullRequestIds?: string[];
+  /** The landing branch of an attempt stopped after it pushed one (J-T14 answered as J-T12), for the pull request door
+   *  to delete after the commit (docs/design/protected-branch-landing.md §4.8). */
+  abandonedLandingRef?: AbandonedLandingRef;
   /**
    * The project whose next promotion candidate is now worth looking for (§3.4 M-F1, M-F4), or null.
    *
@@ -2625,12 +2646,6 @@ export async function applyIntegrationJobResult(
       throw new IntegrationJobRefused('STALE_CLAIM');
     }
     if (waitsOnPullRequest) {
-      // J-T14 (docs/design/protected-branch-landing.md §4.2). A stop asked of this claim is answered as the stop it
-      // is: the landing branch was pushed and the target was not, so the attempt ends CANCELLED by the ordinary
-      // door (J-T12) rather than opening a pull request nobody wants (J-T18 keeps one that is already open).
-      if (job.cancelRequestedAt !== null) throw new CancelInsteadOfPullRequest();
-      const refusal = pullRequestResultRefusal(job, body);
-      if (refusal) throw new IntegrationJobRefused('INVALID_RESULT', refusal);
       const sessionWorkspace = job.sessionId
         ? (await tx.session.findFirst({
           where: { id: job.sessionId },
@@ -2643,6 +2658,21 @@ export async function applyIntegrationJobResult(
             select: { coordinatorWorkspace: { select: { id: true, githubRepoId: true, githubInstallationId: true } } },
           }))?.coordinatorWorkspace ?? null
         : null);
+      // J-T14 (docs/design/protected-branch-landing.md §4.2). A stop asked of this claim is answered as the stop it
+      // is: the landing branch was pushed and the target was not, so the attempt ends CANCELLED by the ordinary
+      // door (J-T12) rather than opening a pull request nobody wants (J-T18 keeps one that is already open).
+      if (job.cancelRequestedAt !== null) {
+        throw new CancelInsteadOfPullRequest(
+          job.landingId && job.landingRef && workspace?.githubRepoId && workspace.githubInstallationId
+            ? {
+                landingId: job.landingId, headRef: job.landingRef,
+                githubRepoId: workspace.githubRepoId, installationId: workspace.githubInstallationId,
+              }
+            : null,
+        );
+      }
+      const refusal = pullRequestResultRefusal(job, body);
+      if (refusal) throw new IntegrationJobRefused('INVALID_RESULT', refusal);
       if (!workspace?.githubRepoId || !workspace.githubInstallationId) {
         throw new IntegrationJobRefused('INVALID_RESULT',
           'the attempt\'s workspace was not cloned from GitHub, so it has no pull request to land through');
@@ -2754,7 +2784,24 @@ export async function applyIntegrationJobResult(
       let candidateLandedTaskIds: string[] = [];
       let mergedCandidateId: string | null = null;
       let candidateOpenItemId: string | null = null;
+      let candidateHandedTo: ResultHandedTo | null = null;
       const pushedAs = state === 'LANDED' && !pullRequestEnd ? pushedAsOwnerOf(job, body) : null;
+      // J12's repairs, found before anything is locked, and the sessions their receipts and this landing's own clear
+      // taken in one statement before the candidate row (rank 30 before 60), as the other landings take them below.
+      const repairs = await planUnknownPushRepairs(tx, {
+        jobId: job.id,
+        ownerId: job.ownerId,
+        serialKey: job.serialKey,
+        checks: Array.isArray(body.unknownPushes) ? body.unknownPushes : [],
+      });
+      let recoveryHeld: ReadonlySet<string> | undefined;
+      if (repairs.length > 0) {
+        const landed = state === 'LANDED' || state === 'ALREADY_LANDED' ? await landedCandidateOf(tx, job) : null;
+        recoveryHeld = await MergeReceiptService.lockLandedRecoveries(tx, [
+          ...repairs.flatMap((repair) => repair.sessionIds),
+          ...(landed ? (await candidateReceiptSubjectIds(tx, landed)).sessionIds : []),
+        ]);
+      }
 
       if (job.kind === 'LAND_CANDIDATE' && job.landingId && (state === 'LANDED' || state === 'ALREADY_LANDED')) {
         const [candidate] = await tx.$queryRaw<Array<{
@@ -2816,6 +2863,7 @@ export async function applyIntegrationJobResult(
               testedTreeSha: body.testedTreeSha ?? candidate.candidateTreeSha,
               landedTreeSha: body.landedTreeSha ?? body.testedTreeSha ?? candidate.candidateTreeSha,
               confirmedAutomatically: policy?.authority === 'AUTOMATIC',
+              recoveryHeld,
               ...(pullRequestEnd ? { pullRequest: pullRequestReceipt(pullRequestEnd) } : {}),
               ...(pushedAs ? { pushedAs } : {}),
             });
@@ -2836,6 +2884,13 @@ export async function applyIntegrationJobResult(
         }
       }
 
+      const upstreamMovedCommits = await enrichUpstreamMovedCommits(tx, {
+        ownerId: job.ownerId,
+        serialKey: job.serialKey,
+        moved: body.upstreamMovedCommits ?? null,
+      });
+      candidateReceiptIds = [...candidateReceiptIds, ...await recoverUnknownPushReceipts(repairs, recoveryHeld)];
+
       const terminalCandidateJobData = {
         state,
         ...(body.phase !== undefined ? { phase: body.phase } : {}),
@@ -2850,12 +2905,27 @@ export async function applyIntegrationJobResult(
         errorDetail: body.errorDetail !== undefined
           ? (redactFailureDetail(body.errorDetail) as unknown as Prisma.InputJsonValue)
           : Prisma.JsonNull,
+        upstreamMovedCommits: (upstreamMovedCommits ?? undefined) as Prisma.InputJsonValue | undefined,
         receiptIds: candidateReceiptIds,
         finishedAt: now,
         updatedAt: now,
       };
 
-      if (pullRequestEnd) {
+      if (platformEnd) {
+        // J-T10's compare-and-set, as every other kind's below: still RUNNING under the claim and at the heartbeat the
+        // lease expiry was read from, and the generation moves on so a late report or result is refused.
+        const ended = await tx.projectIntegrationJob.updateMany({
+          where: {
+            id: job.id, state: 'RUNNING', claimGeneration: job.claimGeneration, heartbeatAt: platformHeartbeatAt ?? null,
+          },
+          data: { ...terminalCandidateJobData, claimGeneration: { increment: 1 } },
+        });
+        if (ended.count !== 1) {
+          throw new IntegrationAbandonRefused('LEASE_LIVE',
+            'this job\'s runner reported again while the abandon was being decided, so its claim is '
+            + 'not expired any more. Read the job again.');
+        }
+      } else if (pullRequestEnd) {
         const updated = await tx.projectIntegrationJob.updateMany({
           where: { id: job.id, state: 'PULL_REQUEST', pullRequestId: pullRequestEnd.pullRequestId },
           data: terminalCandidateJobData,
@@ -2893,7 +2963,6 @@ export async function applyIntegrationJobResult(
               state: 'ERROR',
               title: `Run the project's check on ${targetBranch}: pull request #${pullRequestEnd.number} merged onto a ${targetBranch} that had moved`,
               dedupeKey: `IE:pull-request-tree:${job.id}`,
-              heldByOwner: null,
               payload: failurePayload('ERROR', {
                 kind: job.kind,
                 phase: 'VERIFY',
@@ -2922,7 +2991,10 @@ export async function applyIntegrationJobResult(
                 skippedCheck: null,
               }),
             });
-            if (opened) candidateOpenItemId = opened.itemId;
+            if (opened) {
+              candidateOpenItemId = opened.itemId;
+              candidateHandedTo = { itemId: opened.itemId, assignee: opened.assignee, itemKind: 'INTEGRATION_ERROR' };
+            }
           }
         } else if (body.errorCode === 'PULL_REQUEST_CLOSED') {
           await tx.githubPullRequest.update({
@@ -2972,7 +3044,25 @@ export async function applyIntegrationJobResult(
         });
       }
 
-      await resolveLeaseExpiredItems(tx, job.id);
+      await resolveLeaseExpiredItems(tx, job.id, leaseItemResolver(platformEnd, job.ownerId));
+      // §2.9 LS2: a landing's answer, with who it was pushed as and the rules GitHub let it past. The timeline is the one
+      // record of that for a candidate of commits alone, which writes no receipt. The jobs that prepare and verify a
+      // candidate say their own answers; what they have in common with a landing is being abandoned.
+      if (job.kind === 'LAND_CANDIDATE' || platformEnd) {
+        await appendResultEvents(tx, {
+          job,
+          requestedState: state,
+          effectiveState: state,
+          body,
+          checks,
+          upstreamMovedCommits,
+          platformEnd,
+          pullRequestEnd,
+          pushedAs,
+          handedTo: candidateHandedTo,
+          finishedAt: now,
+        });
+      }
       return {
         answer: {
           accepted: true,
@@ -3049,6 +3139,7 @@ export async function applyIntegrationJobResult(
     // J12's repairs, found before anything is locked: the sessions and tasks their receipts name are
     // locked with this result's own. Reads only, of rows this transaction does not write.
     const repairs = await planUnknownPushRepairs(tx, {
+      jobId: job.id,
       ownerId: job.ownerId,
       serialKey: job.serialKey,
       checks: Array.isArray(body.unknownPushes) ? body.unknownPushes : [],
@@ -3618,11 +3709,7 @@ export async function applyIntegrationJobResult(
     // coordinator's integration_abandon is COORDINATOR, with its conversation) or by the platform
     // when a result closed it. Written in the same transaction as the terminal state, which is the
     // fact the item was asking somebody to bring about.
-    await resolveLeaseExpiredItems(tx, job.id, !platformEnd
-      ? { resolvedBy: 'PLATFORM' }
-      : platformEnd.by === 'owner'
-        ? { resolvedBy: 'USER', resolvedByUserId: job.ownerId }
-        : { resolvedBy: 'COORDINATOR', resolvedBySessionId: platformEnd.sessionId ?? null });
+    await resolveLeaseExpiredItems(tx, job.id, leaseItemResolver(platformEnd, job.ownerId));
 
     // §2.6, the other half: the line answered about a branch this task's work did not end on, so the
     // commits are on a branch nothing has offered and nothing will — the row just written is terminal
@@ -3690,7 +3777,7 @@ export async function applyIntegrationJobResult(
     // §2.6: a failed job is somebody's to look at, and the platform does not retry it by itself.
     let openItemId: string | null = null;
     /** The item or card this result handed to somebody, for the timeline's `HANDED_TO` fact. */
-    let handedTo: { itemId: string; assignee: 'COORDINATOR' | 'OWNER'; itemKind: string } | null = null;
+    let handedTo: ResultHandedTo | null = null;
     // §10.6 O-J4, the exception to both: a failed observation opens no item about itself, and while
     // tasks still wait it is queued again, here — until the third failure in a row since the
     // project's last OBSERVED, which opens `IE:observe:<projectId>` instead and queues nothing more.
@@ -3886,9 +3973,6 @@ export async function applyIntegrationJobResult(
             },
           },
         } : {}),
-        // §4.7 H4: when this job is a rerun whose item the clock handed to the owner while it ran, the
-        // failure it opens stays theirs — the coordinator's rerun does not carry the decision back.
-        heldByOwner: await ownerHoldOnHandledItems(tx, job.id),
         workSessionId,
         roundsExhausted: handOff?.roundsExhausted ?? null,
         payload: {
@@ -4073,7 +4157,6 @@ export async function applyIntegrationJobResult(
         state: 'ERROR',
         title: `Run the project's check on ${targetBranch}: pull request #${pullRequestEnd.number} merged onto a ${targetBranch} that had moved`,
         dedupeKey: `IE:pull-request-tree:${job.id}`,
-        heldByOwner: null,
         payload: failurePayload('ERROR', {
           kind: job.kind,
           phase: 'VERIFY',
@@ -4164,16 +4247,19 @@ export async function applyIntegrationJobResult(
       },
     };
   }, onRetry).catch((error: unknown) => {
-    if (error instanceof CancelInsteadOfPullRequest) return null;
+    if (error instanceof CancelInsteadOfPullRequest) return error;
     throw error;
   });
-  if (!applied) {
+  if (applied instanceof CancelInsteadOfPullRequest) {
     // J-T14 with a stop asked of the claim: the attempt pushed only its landing branch, and it ends as the stop
     // asked — through this same door, as a runner's CANCELLED would, in a transaction of its own.
-    return applyIntegrationJobResult(prisma, {
+    const stopped = await applyIntegrationJobResult(prisma, {
       ...input,
       body: { ...input.body, state: 'CANCELLED', phase: 'PUSH' },
     }, onRetry);
+    return applied.abandoned && stopped.after
+      ? { ...stopped, after: { ...stopped.after, abandonedLandingRef: applied.abandoned } }
+      : stopped;
   }
   // §2.9 LS3: the landing / cancellation fact is committed, so the subjects it settles close in
   // their own transaction — never inside this one, and never from a claim. Idempotent: a resend
@@ -4261,6 +4347,17 @@ async function appendCheckResultEvents(
   }
 }
 
+/** The item or card a result handed to somebody, for the timeline's `HANDED_TO` fact. */
+interface ResultHandedTo { itemId: string; assignee: 'COORDINATOR' | 'OWNER'; itemKind: string }
+
+/** Who answered the item about a claim's silence (§4.6 X-E5): whoever ended the job, or the platform for a result. */
+function leaseItemResolver(platformEnd: IntegrationJobPlatformEnd | undefined, ownerId: string): Parameters<typeof resolveLeaseExpiredItems>[2] {
+  if (!platformEnd) return { resolvedBy: 'PLATFORM' };
+  return platformEnd.by === 'owner'
+    ? { resolvedBy: 'USER', resolvedByUserId: ownerId }
+    : { resolvedBy: 'COORDINATOR', resolvedBySessionId: platformEnd.sessionId ?? null };
+}
+
 /** The job columns the result's timeline facts are written from. */
 interface ResultJobRow {
   id: string;
@@ -4297,7 +4394,9 @@ async function appendResultEvents(
     upstreamMovedCommits: UpstreamMovedCommitsEnriched | null;
     platformEnd?: IntegrationJobPlatformEnd | undefined;
     pullRequestEnd?: IntegrationJobPullRequestEnd | undefined;
-    handedTo: { itemId: string; assignee: 'COORDINATOR' | 'OWNER'; itemKind: string } | null;
+    /** The push carried the owner's own token (Push as me, §5.2), and the rules GitHub said it went past. */
+    pushedAs?: MergeReceiptPushedAs | null;
+    handedTo: ResultHandedTo | null;
     /** A moved-main fact the promotion's own transition produced, written after the answer. */
     movedMain?: { kind: 'RECHECK_ON_MOVED_MAIN' | 'NEXT_GENERATION'; text: string; data: Record<string, unknown> } | null;
     finishedAt: Date;
@@ -4357,6 +4456,7 @@ async function appendResultEvents(
       ...(input.pullRequestEnd
         ? { pullRequest: { number: input.pullRequestEnd.number, url: input.pullRequestEnd.url } }
         : {}),
+      ...(input.pushedAs ? { pushedAs: input.pushedAs.pushedAs, bypassedRules: input.pushedAs.bypassedRules } : {}),
     },
     ...(input.pullRequestEnd ? { actor: { type: 'PLATFORM' as const } } : {}),
     text: resultText({
@@ -4575,7 +4675,7 @@ export async function abandonIntegrationJob(
  * J-T13's commits as the job row stores them: the runner's list, with the control plane's own
  * reading of each entry added.
  *
- * `outsideQueue` is true when no LANDED LAND_PROMOTION on this serial key names the commit as its
+ * `outsideQueue` is true when no LANDED LAND_PROMOTION or LAND_CANDIDATE on this serial key names the commit as its
  * `landed_sha` — it arrived on the upstream by some other route (a session's own merge, a hand
  * push, another queue's work that this one did not record). `landedBy` names that landing when one
  * exists: this account gets its job and candidate ids, and another account gets only the fact —
@@ -4602,14 +4702,19 @@ async function enrichUpstreamMovedCommits(
   const landings = commits.length === 0 ? [] : await tx.projectIntegrationJob.findMany({
     where: {
       serialKey: input.serialKey,
-      kind: 'LAND_PROMOTION',
+      OR: [{ kind: 'LAND_PROMOTION', promotionId: { not: null } }, { kind: 'LAND_CANDIDATE' }],
       state: 'LANDED',
-      promotionId: { not: null },
       landedSha: { in: commits.map((commit) => commit.sha) },
     },
     orderBy: { finishedAt: 'asc' },
-    select: { id: true, ownerId: true, promotionId: true, landedSha: true },
+    select: { id: true, ownerId: true, promotionId: true, landingId: true, landedSha: true },
   });
+  const candidateLandings = landings.flatMap((landing) =>
+    landing.promotionId === null && landing.landingId && landing.ownerId === input.ownerId ? [landing.landingId] : []);
+  const candidates = new Map(candidateLandings.length === 0 ? [] : (await tx.projectLandingCandidate.findMany({
+    where: { landingId: { in: candidateLandings } },
+    select: { id: true, landingId: true },
+  })).map((candidate) => [candidate.landingId, candidate.id] as const));
   const bySha = new Map<string, (typeof landings)[number]>();
   for (const landing of landings) {
     if (landing.landedSha && !bySha.has(landing.landedSha)) bySha.set(landing.landedSha, landing);
@@ -4624,7 +4729,9 @@ async function enrichUpstreamMovedCommits(
         ...(landing
           ? {
             landedBy: landing.ownerId === input.ownerId
-              ? { jobId: landing.id, promotionId: landing.promotionId! }
+              ? landing.promotionId
+                ? { jobId: landing.id, promotionId: landing.promotionId }
+                : { jobId: landing.id, candidateId: candidates.get(landing.landingId ?? '') ?? null }
               : { reason: 'ANOTHER_ACCOUNT' as const },
           }
           : {}),
@@ -4643,7 +4750,9 @@ const SHA40 = /^[0-9a-f]{40}$/;
  *
  * The old ERROR row is not touched (J4): its state is the record of what was known then, and the
  * receipt's detail names it (`integrationJobId`), which is the association. A task's landing writes
- * the J8 receipt; a promotion's writes the M9 receipts for the tasks it carried. Nothing is written
+ * the J8 receipt; a promotion's, and a landing candidate's, write the M9 receipts for the tasks they
+ * carried, and a candidate's a line on its own job's timeline too, which is all there is to write when
+ * it carried commits alone. Like a promotion, the candidate itself is not moved. Nothing is written
  * when the facts a receipt needs are missing (a purged session, a task whose branch tip was never
  * recorded), and a result that names a job this queue never listed is ignored.
  *
@@ -4654,7 +4763,8 @@ const SHA40 = /^[0-9a-f]{40}$/;
  */
 async function planUnknownPushRepairs(
   tx: Prisma.TransactionClient,
-  input: { ownerId: string; serialKey: string; checks: { jobId?: unknown; landed?: unknown }[] },
+  /** `jobId`: the landing whose fetch found them. */
+  input: { jobId: string; ownerId: string; serialKey: string; checks: { jobId?: unknown; landed?: unknown }[] },
 ): Promise<UnknownPushRepair[]> {
   const repairs: UnknownPushRepair[] = [];
   const named = new Set<string>();
@@ -4672,10 +4782,11 @@ async function planUnknownPushRepairs(
       select: {
         id: true, kind: true, projectId: true, sessionId: true, taskId: true, promotionId: true,
         sourceRef: true, targetRef: true, targetShaBefore: true, testedSha: true,
-        testedTreeSha: true, sourceSha: true, mainSyncSha: true, confirmedAutomatically: true,
+        testedTreeSha: true, sourceSha: true, mainSyncSha: true, confirmedAutomatically: true, landingId: true,
+        claimGeneration: true, events: { where: { key: RECOVERED_PUSH_EVENT_KEY }, select: { id: true } },
       },
     });
-    if (!unknown || !unknown.testedSha) continue;
+    if (!unknown || !unknown.testedSha || unknown.events.length > 0) continue;
     const testedSha = unknown.testedSha;
     const already = await tx.sessionMergeReceipt.findFirst({
       where: {
@@ -4736,9 +4847,61 @@ async function planUnknownPushRepairs(
           recoveryHeld,
         }),
       });
+      continue;
+    }
+    if (unknown.kind === 'LAND_CANDIDATE') {
+      const candidate = await landedCandidateOf(tx, unknown);
+      if (!candidate) continue;
+      repairs.push({
+        ...await candidateReceiptSubjectIds(tx, candidate),
+        write: async (recoveryHeld) => {
+          const { receiptIds } = await writeCandidateLandedReceiptsInTx(tx, {
+            candidate,
+            jobId: unknown.id,
+            state: 'LANDED',
+            landedSha: testedSha,
+            targetShaBefore: unknown.targetShaBefore,
+            testedTreeSha: unknown.testedTreeSha,
+            recoveredUnknownPush: true,
+            recoveryHeld,
+          });
+          await appendIntegrationJobEvent(tx, {
+            jobId: unknown.id,
+            key: RECOVERED_PUSH_EVENT_KEY,
+            kind: 'RESULT',
+            claim: unknown.claimGeneration,
+            actor: { type: 'PLATFORM' },
+            data: { state: 'LANDED', recoveredUnknownPush: true, landedSha: testedSha, foundByJobId: input.jobId },
+            text: recoveredPushText(unknown.targetRef, testedSha),
+          });
+          return receiptIds;
+        },
+      });
     }
   }
   return repairs;
+}
+
+/** The candidate a LAND_CANDIDATE job lands, as its receipts are written from it. A plain read. */
+function landedCandidateOf(tx: Prisma.TransactionClient, job: { landingId: string | null }) {
+  if (!job.landingId) return null;
+  return tx.projectLandingCandidate.findFirst({
+    where: { landingId: job.landingId },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true, ownerId: true, projectId: true, codebaseId: true, landingId: true, upstreamRef: true, sourceTaskIds: true,
+      sourceCommits: true, baseSha: true, candidateCommitSha: true, candidateTreeSha: true, candidateRef: true, createdAt: true,
+    },
+  });
+}
+
+/** The live sessions and tasks a candidate's receipts name, to be locked before they are written. */
+async function candidateReceiptSubjectIds(
+  tx: Prisma.TransactionClient,
+  candidate: Parameters<typeof resolveCandidateReceiptSubjects>[1],
+): Promise<{ sessionIds: string[]; taskIds: string[] }> {
+  const { liveTasks, entries } = await resolveCandidateReceiptSubjects(tx, candidate);
+  return { sessionIds: entries.flatMap((entry) => (entry.sessionId ? [entry.sessionId] : [])), taskIds: [...liveTasks] };
 }
 
 /** One earlier landing J12 writes the receipts of: the sessions and tasks they name, and the write. */

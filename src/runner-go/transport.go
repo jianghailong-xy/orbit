@@ -153,6 +153,7 @@ func init() {
 		kimiAccountRemoveCapabilityV1,
 		kimiAccountMoveCapabilityV1,
 		sessionMoveCapabilityV1,
+		sessionHandoffCapabilityV1,
 		sessionMachineMoveCapabilityV1,
 		wikiRepoOpCapabilityV1,
 		wikiRepoOpReadCapabilityV1,
@@ -1158,6 +1159,12 @@ func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSessi
 	return response.Status, err
 }
 
+// turnCompleteShellOutputCap is how much of a shell turn's output, its end, goes with the turn's completion. The whole
+// of it is the transcript's: the control plane keeps the last 16 KiB of an acceptance command's, for its round's record,
+// and reads nothing more. Sent whole, an output of some 8 MB made the completion more than the link carries in one call,
+// so an acceptance command that had passed was never settled and was handed out and run again without end.
+const turnCompleteShellOutputCap = 64 << 10
+
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {
 	var r TurnCompleteResponse
 	b.LeaseOwner = t.leaseOwner
@@ -1167,13 +1174,27 @@ func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCo
 	b.Draining = t.draining != nil && t.draining()
 	// Every path a completion is sent by, a kept one an earlier process journaled included (secret_wire.go).
 	b = scrubTurnComplete(b, sessionID)
+	// Cut after the scrub, so that no held value is cut in two and missed by it.
+	if b.ShellOutput != nil && len(*b.ShellOutput) > turnCompleteShellOutputCap {
+		tail := string(cappedUTF8Tail([]byte(*b.ShellOutput), turnCompleteShellOutputCap))
+		b.ShellOutput = &tail
+	}
 	// What this completion reports of the worktree is newer than any heartbeat sample scanned before
 	// now (worktreeReportClock). Recorded before the send: one still in flight already outranks them.
 	worktreeReports.reported(sessionID)
-	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
-		r = TurnCompleteResponse{}
-		return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
-	}, isRetryableTransportError)
+	send := func() error {
+		return retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
+			r = TurnCompleteResponse{}
+			return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
+		}, isRetryableTransportError)
+	}
+	err := send()
+	if b.ShellOutput != nil && isTransportHTTPStatus(err, http.StatusRequestEntityTooLarge) {
+		// The exit code is what settles the turn, and the output only illustrates it.
+		logln("the completion of shell turn", b.TurnID, "of", sessionID, "is too large; sending it without its output:", err)
+		b.ShellOutput = nil
+		err = send()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1877,6 +1898,22 @@ func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWak
 	return receipt, err
 }
 
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
+	return receipt, err
+}
+
 // replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
 // it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
 type replyFileWakeReceipt struct {
@@ -2506,23 +2543,6 @@ func (t *Transport) resolveOpenItem(sessionID, id, itemID, note string) (json.Ra
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST",
 		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/resolve",
-		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-// handOverOpenItem deliberately gives one of the project's coordinator items to the account
-// owner, retaining the explanation on the item.  The session header is the authority: the server
-// checks it against the project's coordinator pointer and performs the assignment CAS.
-func (t *Transport) handOverOpenItem(sessionID, id, itemID, note string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	if err := validatePathSegmentID(itemID); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST",
-		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/hand-over",
 		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }

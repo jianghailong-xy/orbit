@@ -56,6 +56,9 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
     public let severity: String?
     public let requiredAction: String
     public let subjectTitle: String?
+    /// What it stands on (`TASK`, …) and which one, so a merge card can say it brings that task in.
+    public let subjectType: String?
+    public let subjectId: String?
     /// The task's own explanation, when it argued that a criterion did not apply.
     public let agentArgument: String?
     public let criterionOrdinal: Int?
@@ -72,7 +75,8 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
     public let resolutionNote: String?
 
     public init(id: String, kind: String, owner: String = "USER", severity: String? = nil,
-                requiredAction: String = "", subjectTitle: String? = nil, agentArgument: String? = nil,
+                requiredAction: String = "", subjectTitle: String? = nil, subjectType: String? = nil,
+                subjectId: String? = nil, agentArgument: String? = nil,
                 criterionOrdinal: Int? = nil, criterionRevision: Int? = nil, criterionText: String? = nil,
                 detail: Detail = Detail(), firstSeenAt: String? = nil, escalatedAt: String? = nil,
                 resolvedAt: String? = nil, resolvedBy: String? = nil, resolutionNote: String? = nil) {
@@ -82,6 +86,8 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
         self.severity = severity
         self.requiredAction = requiredAction
         self.subjectTitle = subjectTitle
+        self.subjectType = subjectType
+        self.subjectId = subjectId
         self.agentArgument = agentArgument
         self.criterionOrdinal = criterionOrdinal
         self.criterionRevision = criterionRevision
@@ -102,6 +108,8 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
         severity = try c.decodeIfPresent(String.self, forKey: .severity)
         requiredAction = try c.decodeIfPresent(String.self, forKey: .requiredAction) ?? ""
         subjectTitle = try c.decodeIfPresent(String.self, forKey: .subjectTitle)
+        subjectType = try? c.decodeIfPresent(String.self, forKey: .subjectType)
+        subjectId = try? c.decodeIfPresent(String.self, forKey: .subjectId)
         agentArgument = try? c.decodeIfPresent(String.self, forKey: .agentArgument)
         criterionOrdinal = try? c.decodeIfPresent(Int.self, forKey: .criterionOrdinal)
         criterionRevision = try? c.decodeIfPresent(Int.self, forKey: .criterionRevision)

@@ -79,8 +79,6 @@ final class StartProjectWiringTests: XCTestCase {
                       "\"started\" is read off the project's own startedAt")
         XCTAssertFalse(console.contains("projectStarted = document.coordinatorEnabled"),
                        "and not off Automatic, which is how a started project runs")
-        XCTAssertTrue(console.contains("projectEscalationSeconds = document.exceptionEscalationSeconds ?? projectEscalationSeconds"),
-                      "the escalation window the card quotes is read off the same document")
         // The main branch is read before the card is delivered, so it never opens on main and then
         // moves to the branch the read names (web's card waits for the same read).
         let read = try XCTUnwrap(refresh.range(of: "startIntegration = integration"))
@@ -219,7 +217,7 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(coordinatorRow.contains("Text(draft.automaticSays)"), "the panel opens with the sentence")
         XCTAssertFalse(coordinatorRow.contains("Toggle("), "and has no switch")
         XCTAssertFalse(start.contains("RunSettings.automatic)"), "no Automatic label anywhere on the card")
-        XCTAssertTrue(start.contains("escalationSeconds: escalationSeconds, main: draft.main,"),
+        XCTAssertTrue(start.contains("main: draft.main,"),
                       "and so does what still comes to the owner")
         XCTAssertTrue(start.contains("deliveryMode: draft.agentPushes ? .agentPush : .platform,"),
                       "which has no merge into main in it while the agent pushes (§10.5 O-L2)")
@@ -271,8 +269,6 @@ final class StartProjectWiringTests: XCTestCase {
                       "the conversation's card is given the graph its plan is read off")
         XCTAssertTrue(start.contains("Text(StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: plan.startsNow,"),
                       "and the line under Start says what pressing it does")
-        XCTAssertTrue(start.contains("escalationSeconds: console.projectEscalationSeconds,"),
-                      "the conversation's card says the project's own escalation window")
         XCTAssertTrue(start.contains("console.startPlanChangeReply(criteriaDigest: request.criteriaDigest, question: .start)"),
                       "Chat about this talks about the criteria the coordinator asked to start on")
         XCTAssertTrue(start.contains("Text(Approvals.chatAction).frame(maxWidth: compact ? .infinity : nil)"),

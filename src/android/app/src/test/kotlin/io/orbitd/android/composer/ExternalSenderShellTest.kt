@@ -65,6 +65,27 @@ class ExternalSenderShellTest : ComposerShellTest() {
         assertTrue("a nameless guest reads as before", ownersBubble(5))
     }
 
+    @Test fun aFeishuReplyQuotesTheMessageItAnswers() {
+        val headId = "01a0cca7-8609-70ed-a0e2-d4b55b832b73"
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Why?","repliedTo":"**41 GB** free."}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":2,"turnId":"t-0","payload":{"subtype":"success"}}"""),
+            ComposerShell.obj("""{"type":"user","seq":3,"turnId":"t-1","payload":{"text":"Thanks"}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":4,"turnId":"t-1","payload":{"subtype":"success"}}"""))
+        ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/turns"] = { ApiResponse(200, """[{"turnId":"$headId","kind":"message",
+            "placement":"accepted","content":"Which ones?","attachments":[],"createdAt":"2026-12-24T02:00:00.000Z",
+            "repliedTo":"Two tests fail on main."}]""".encodeToByteArray()) }
+        signIn(); openSession()
+        val head = hasTestTag("accepted:$headId")
+        await { has(head) }
+        val quoted = { words: String, of: SemanticsMatcher -> has(hasText(words) and hasAnyAncestor(hasTestTag("replied-to")) and hasAnyAncestor(of), unmerged = true) }
+        assertTrue(quoted("Replying to", hasTestTag("event:1")))
+        assertTrue("as plain text", quoted("41 GB free.", hasTestTag("event:1")))
+        assertTrue("over the reader's own words", headed(1, "Why?"))
+        assertTrue("the head says what its echo will", quoted("Two tests fail on main.", head))
+        assertFalse(has(hasTestTag("replied-to") and hasAnyAncestor(hasTestTag("event:3")), unmerged = true))
+    }
+
     @Test fun theHeadARunnerTookSaysWhatItsEchoWill() {
         val headId = "01a0cca7-8609-70ed-a0e2-d4b55b832b72"
         ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/turns"] = { ApiResponse(200, """[{"turnId":"$headId","kind":"message",

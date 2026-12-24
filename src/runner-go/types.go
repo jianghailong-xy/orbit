@@ -1785,6 +1785,11 @@ type ClaimedSession struct {
 	HelpAsk          *HelpAskMarker `json:"helpAsk,omitempty"`
 	SessionUUID      string         `json:"sessionUuid"`
 	RuntimeSessionID string         `json:"runtimeSessionId,omitempty"`
+	// SeedFromRecord is the seed-from-record flag (session_handoff.go): the session was moved by handoff and its new
+	// native conversation has not taken the handoff yet. The engine starts its new-session path whatever
+	// RuntimeSessionID names, and its first prompt opens with Orbit's record of the old conversation. Nil otherwise;
+	// cleared on the job once the engine took that prompt, so a respawn resumes the conversation it went into.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// LeaseOwner is the runner process identity observed when the server built this claim.
 	// A fresh process CAS-takes it over before it may activate an inbox generation.
 	LeaseOwner string `json:"leaseOwner,omitempty"`
@@ -1810,6 +1815,10 @@ type ClaimedSession struct {
 	// so the `orbit mcp` server can attribute task work and resolve the current task.
 	AgentID string `json:"agentId,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+	// AcceptanceCommand is the task's EXECUTABLE acceptance command, sent on the claim that starts a task run's
+	// first turn so the runner can look up the programs it calls before the work starts (acceptance_preflight.go).
+	// Absent on every other claim.
+	AcceptanceCommand string `json:"acceptanceCommand,omitempty"`
 	// AllowOrchestration mirrors the account's Session orchestration switch; injected as
 	// ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes the session_* tools.
 	AllowOrchestration bool `json:"allowOrchestration,omitempty"`
@@ -2051,9 +2060,7 @@ type RunInboxResponse struct {
 	// only thing that reads this. Meaningful only alongside TaskAcceptance: an interactive
 	// `!`-shell is never run under a task's budget.
 	//
-	// It buys wall-clock and nothing else. There is no admission, no ceiling to negotiate against
-	// and no typed termination behind it: a command that outlives this is killed and reported as
-	// exit -1, exactly as one that outlives the default is.
+	// An expired budget reports "budget" alongside the diagnostic exit code.
 	AcceptanceTimeoutSeconds int `json:"acceptanceTimeoutSeconds,omitempty"`
 	// fetch numbers the poller's fetch that brought this turn (inboxPoller.stale).
 	fetch int
@@ -2093,6 +2100,9 @@ type ReclaimSession struct {
 	// ImportSourceCwd, cf. ClaimedSession.ImportSourceCwd: non-nil only while a transcript
 	// import is unfinished, and it names the cwd the runner locates the transcript from.
 	ImportSourceCwd *string `json:"importSourceCwd,omitempty"`
+	// SeedFromRecord, cf. ClaimedSession.SeedFromRecord: a runner that restarted before the engine took the handoff
+	// starts the new conversation again, rather than resume one the handoff never reached.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// ImportOnly, cf. ClaimedSession.ImportOnly: the reclaimed session is an unfinished import
 	// on a control plane that ends the claim with the import, so finishing it here does not
 	// spawn either — a runner that restarted mid-import must not warm an engine for a
@@ -2172,10 +2182,17 @@ type TurnCompleteRequest struct {
 	// Admission is sent on a FAILED turn only, false included: whether the turn ended before the engine
 	// produced any reply, tool call or billed token (§5.2). Nil on every other turn.
 	Admission *bool `json:"admission,omitempty"`
+	// FailureCode is the code a FAILED turn's failure was decided with, when the runner decided one
+	// (failure_code.go, e.g. ENGINE_EXITED); "" otherwise. The server ignores a code it does not know.
+	FailureCode string `json:"failureCode,omitempty"`
 	// ShellExitCode/ShellOutput are populated for synchronous shell turns. Pointers preserve
 	// the difference between a real zero/empty result and an older runner that sent neither.
 	ShellExitCode *int                   `json:"shellExitCode,omitempty"`
 	ShellOutput   *string                `json:"shellOutput,omitempty"`
+	// Only a server-queued acceptance shell reports these. A runner stop stays local.
+	AcceptanceEndReason  string `json:"acceptanceEndReason,omitempty"`
+	AcceptanceDurationMs *int64 `json:"acceptanceDurationMs,omitempty"`
+
 	Subtype       string                 `json:"subtype,omitempty"`
 	NumTurns      int                    `json:"numTurns"`
 	CostUsd       float64                `json:"costUsd"`
@@ -2188,6 +2205,11 @@ type TurnCompleteRequest struct {
 	// UsageUnknown: the runtime measured no cost or tokens for this turn (DeepSeek Harness reports
 	// neither). costUsd is then left off the wire instead of claiming a measured $0.
 	UsageUnknown bool `json:"-"`
+	// AcceptanceCutShort: a task's acceptance command whose context this runner ended before the command did
+	// (runSynchronousShellTurn). Its exit code is the kill's, not the command's, so when the runner's own stop ended
+	// it the completion is neither sent nor kept: the next process is handed the turn again and runs it
+	// (completeTurn in session.go).
+	AcceptanceCutShort bool `json:"-"`
 	// Provider-neutral runtime session/thread id discovered during this turn.
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	// Worktree isolation, reported each turn so the web can show a LIVE status bar (branch +
@@ -2288,6 +2310,7 @@ type RunFinalizeRequest struct {
 	Error            string                 `json:"error,omitempty"`
 	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
 	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
+	FailureCode      string                 `json:"failureCode,omitempty"` // the run's last ERROR's code, on a FAILED end (failure_code.go)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`
 	NumTurns         int                    `json:"numTurns"`

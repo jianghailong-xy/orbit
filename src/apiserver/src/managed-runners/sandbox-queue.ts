@@ -177,7 +177,8 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
  *
  * An Android or Windows request holds back no Linux one, whatever it waits for (`noSmaller`). The two share the KVM
  * slots, so each waits behind the other, except behind one that waits for its canary (BEHIND) and could not use the
- * room yet.
+ * room yet. A macOS request takes a Mac's slot and nothing of the cluster: it waits behind every earlier macOS one, and
+ * no other kind waits behind it.
  */
 export async function queuedAheadNoLarger(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
@@ -190,7 +191,8 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
-      ...(needsKvm(ask) ? { NOT: { kind: ask.kind === 'ANDROID' ? 'WINDOWS' : 'ANDROID', queueCause: 'BEHIND' } } : { kind: 'LINUX' }),
+      ...(needsKvm(ask) ? { kind: { not: 'MACOS' }, NOT: { kind: ask.kind === 'ANDROID' ? 'WINDOWS' : 'ANDROID', queueCause: 'BEHIND' } }
+        : { kind: ask.kind === 'MACOS' ? 'MACOS' : 'LINUX' }),
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
         : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
@@ -228,15 +230,19 @@ export async function sandboxQueuedSessions(
   return queued;
 }
 
-/** A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. */
+/**
+ * A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. macOS
+ * sandboxes wait for a Mac and every other one for the cluster, so each is counted among its own.
+ */
 export async function sandboxQueuePosition(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
-  row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'>,
+  row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'> & Partial<Pick<ManagedSandbox, 'kind'>>,
 ): Promise<number> {
   const ahead = await db.managedSandbox.count({
     where: {
       deploymentId: row.deploymentId,
       state: 'QUEUED',
+      kind: row.kind === 'MACOS' ? 'MACOS' : { not: 'MACOS' },
       OR: [{ requestedAt: { lt: row.requestedAt } }, { requestedAt: row.requestedAt, id: { lt: row.id } }],
     },
   });
@@ -296,6 +302,8 @@ const ON_THE_WAY: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKI
  *                  is being freed or given out, and the queue has not been tried against it. Once a pass has tried the
  *                  queue, what is left fits nothing it was allowed to try, and the canary may have it.
  *
+ * A macOS sandbox is none of them: it takes nothing of the cluster.
+ *
  * `linuxHeld`: this apiserver's Linux readiness refuses, so its passes try no Linux sandbox, and none is waited for.
  */
 export async function kvmCanaryGivesWay(
@@ -309,13 +317,14 @@ export async function kvmCanaryGivesWay(
   // before its release is written: a release too early for the first read has made a pass due by the second. A pass
   // that ended before the second has moved what it gave room by the third. (A stop with no reason is a reset, which
   // keeps its Pod.)
-  const stopping = await db.managedSandbox.count({ where: { deploymentId, state: 'STOPPING', stopReason: { not: null } } });
+  const stopping = await db.managedSandbox.count({ where: { deploymentId, kind: { not: 'MACOS' }, state: 'STOPPING', stopReason: { not: null } } });
   const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
   const others = await db.managedSandbox.groupBy({
     by: ['state', 'kind'],
     where: {
       deploymentId,
       state: { in: [...ON_THE_WAY, 'QUEUED'] },
+      kind: { not: 'MACOS' },
       NOT: own.kind === 'ANDROID' ? { kind: 'ANDROID', androidProfile: own.profile } : { kind: 'WINDOWS', windowsProfile: own.profile },
     },
   });

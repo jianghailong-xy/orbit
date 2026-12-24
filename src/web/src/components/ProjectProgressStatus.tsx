@@ -11,14 +11,12 @@ import type {
   OpenItemFacts,
   OpenItemHandling,
   OpenItemKind,
-  OwnerCardTranslation,
   ProjectIntegrationView,
   ProjectOpenItemRow,
   ProjectOpenItemsView,
   ProjectAccountWait,
   ProjectSignInWait,
 } from '@orbit/shared';
-import { SessionLifecycleState } from '@orbit/shared';
 import { api } from '../api';
 import { stripAnsi } from '../lib/ansi';
 import { checkDuration } from '../lib/checkDuration';
@@ -37,16 +35,9 @@ import { encodeId } from '../lib/idCodec';
 import { LANDING_FIX_COPY, heldByItsSession, openItemFixLine, openItemFixTitle } from '../lib/landingFix';
 import { abandonJob } from '../lib/projectMerge';
 import {
-  projectCoordinatorStatusQuery,
-  projectDetailsQuery,
   projectOpenItemsQuery,
   projectPromotionQuery,
-  workspacesQuery,
 } from '../lib/queries';
-import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
-import { CoordinatorChangeDialog, newCoordinatorPath } from './CoordinatorChange';
-import { ReplaceCoordinatorDialog } from './ReplaceCoordinatorDialog';
-import type { CoordinatorStatus } from './ProjectCoordinatorCard';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
 import {
@@ -64,7 +55,7 @@ import { refreshTaskScheduleViews } from '../lib/taskSchedule';
 import { readTaskRunConflict } from '../lib/taskRunHandoff';
 import { ago, formatSpan } from '../lib/watches';
 import { TaskRunHandoffNotice } from './TaskRunHandoffNotice';
-import { useOwnerCardTranslation, useOwnerLanguageTranslation } from './TranslationParts';
+import { useOwnerLanguageTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { signInHref } from './TaskSignInHold';
@@ -102,7 +93,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * and the sentences a value is read in — is this file's copy, taken from mock 5.
  *
  * ONE PRESS IS NOT ON THAT LIST, and it is named rather than left to be noticed: "Mark as handled",
- * the owner's ending for an exception they dealt with themselves (§4.7). Its door is real —
+ * the owner's ending for a silent landing they dealt with themselves (§4.7). Its door is real —
  * `POST /projects/:id/open-items/:itemId/resolve` — and it landed without adding itself to the
  * server's `actions`, so a project whose work was landed by hand carried items no press could
  * answer. It is drawn from the item's KIND, which is the same fact the service's own door decides
@@ -125,8 +116,7 @@ export const NEEDS_YOU_GROUP = 'Needs you';
  * open, and nothing about it is settled yet: it wears the blue the project list's "Coordinator ·
  * handling" chip wears, and never the word "handled". `Handled` once the rerun landed or passed, or
  * the coordinator closed the item with a reason; `Superseded` once the rerun failed again and a new
- * card took this one's place. What is the owner's says so in its heading (`escalationHeading`), as it
- * always has.
+ * card took this one's place. What is the owner's says so in its footer (`ownerLine`).
  */
 export const HANDLING_TAG = 'Handling';
 export const HANDLED_TAG = 'Handled';
@@ -155,6 +145,7 @@ const ITEM_HEADING: Partial<Record<OpenItemKind, string>> = {
   INTEGRATION_CHECK_FAILED: 'Checks failed on the combined tree',
   INTEGRATION_ERROR: 'Integration error',
   TASK_FAILED: 'Task failed',
+  CHECK_UNAVAILABLE: 'The check could not run',
 };
 
 const REVIEW_HEADING: Readonly<Record<string, string>> = {
@@ -162,14 +153,6 @@ const REVIEW_HEADING: Readonly<Record<string, string>> = {
   OUTSIDE_DECLARED_SCOPE: 'Changed files it didn’t declare',
   MERGE_REFUSED_BY_GIT: 'Git refused to merge it',
 };
-
-/** The kinds whose card is headed by the item's own title, as §10.7 writes it — `Not on <branch> yet:
- *  <task>` and `Reached <branch> without your confirmation: <task>` — because the title is the whole
- *  of what they are about: no fact rows follow it. */
-const TITLED_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
-  'LANDING_UNOBSERVED',
-  'LANDED_WITHOUT_CONFIRMATION',
-]);
 
 function itemHeading(row: ProjectOpenItemRow): string {
   if (row.baseline) return baselineTitle(row.facts?.targetRef?.replace(/^refs\/heads\//u, '') ?? 'the project branch');
@@ -180,54 +163,17 @@ function itemHeading(row: ProjectOpenItemRow): string {
   return ITEM_HEADING[row.kind] ?? row.title;
 }
 
-/** An escalated item's heading while its coordinator cannot be reached (`owner-item-alert.ts` sends
- *  the same words). */
-export const ESCALATED_UNREACHABLE_HEADING = 'Now yours — the coordinator can’t take messages';
-/** The same item while its coordinator can be asked again: the clock moved it, and the heading says
- *  so without a number — the card's one clock is the total wait at its top right (board
- *  owner-exception-who-fixes, D3 = A), and how long the coordinator had it is in Details. */
-export const ESCALATED_REACHABLE_HEADING = 'Now yours — the coordinator didn’t get to it';
-export const COORDINATOR_ENDED_HEADING = 'Now yours — the coordinator conversation ended';
-export const HANDED_OVER_HEADING = 'Now yours — the coordinator handed it over';
-export const NO_COORDINATOR_HEADING = 'Now yours — this project has no coordinator';
-
 /** The two words each group's rows use for who has the item. */
 const WHO = { OWNER: 'You', COORDINATOR: 'Coordinator' } as const;
 
-/**
- * §7.5's heading for an item that BECAME the owner's, one per way it happened.
- *
- * Each says the thing the owner has to know before deciding anything: nobody acted, the
- * conversation that had it is over, the chain ran out of attempts, or somebody put it here on
- * purpose. `DEFAULT` is absent because an item assigned to the owner from the start — a question,
- * a merge approval, a pause — is not an escalation and says so in its own title.
- */
-function escalationHeading(row: ProjectOpenItemRow, now: number): string | null {
-  // §4.6 X-E5 (revision 23): the item is escalated at birth, so `waitedBeforeEscalation` would only
-  // ever say "1s". Its heading is the fact it is about — how long the claim has been silent,
-  // counted from the last report the runner made and the moment the clock opened the item.
-  if (row.kind === 'LANDING_LEASE_EXPIRED') {
-    const silent = leaseSilentMinutes(row);
-    return silent === null
-      ? 'Now yours — no report from the runner'
-      : `Now yours — no report from the runner for ${silent}m`;
-  }
-  switch (row.assigneeReason) {
-    case 'ESCALATED':
-      // The clock moved it, but with no coordinator to ask or message (the doors below already say
-      // so) "no one acted" would point the owner at somebody who cannot act. The server's reading.
-      return row.coordinatorUnreachable ? ESCALATED_UNREACHABLE_HEADING : ESCALATED_REACHABLE_HEADING;
-    case 'COORDINATOR_ENDED':
-      return COORDINATOR_ENDED_HEADING;
-    case 'CHAIN_LIMIT':
-      return 'Now yours — the 3rd failure in this chain';
-    case 'HANDED_OVER':
-      return HANDED_OVER_HEADING;
-    case 'NO_COORDINATOR':
-      return NO_COORDINATOR_HEADING;
-    default:
-      return null;
-  }
+/** §4.6 X-E5's heading (revision 23): the item is the owner's from birth, and its heading is the fact
+ *  it is about — how long the claim has been silent, counted from the last report the runner made and
+ *  the moment the clock opened the item. */
+function leaseHeading(row: ProjectOpenItemRow): string {
+  const silent = leaseSilentMinutes(row);
+  return silent === null
+    ? 'Now yours — no report from the runner'
+    : `Now yours — no report from the runner for ${silent}m`;
 }
 
 function waitedMs(row: Pick<ProjectOpenItemRow, 'waitingSince'>, now: number): number {
@@ -244,56 +190,29 @@ function leaseSilentMinutes(row: Pick<ProjectOpenItemRow, 'lease' | 'escalatedAt
   return Math.max(1, Math.floor((opened - reported) / 60_000));
 }
 
-/** How long the coordinator had it before the clock took it away — the window the project set, read
- *  off the two instants rather than off the setting, so a window that was changed afterwards cannot
- *  make this sentence lie about what happened. */
-function waitedBeforeEscalation(row: ProjectOpenItemRow): string {
-  if (row.escalatedAt == null) return 'a while';
-  return formatSpan(Date.parse(row.escalatedAt) - Date.parse(row.waitingSince));
-}
-
 /**
  * The time under an item, in the words its group uses (§7.2 V5).
  *
- * The coordinator's items are the ones with two numbers on them, and both matter: how long it has
- * had it, and how long before it stops being its problem. The owner's items have one — except an
- * escalated one, where WHEN it arrived is what the reader is orienting by.
+ * One number, how long it has waited — except an item that escalated to the owner, where WHEN it
+ * arrived is what the reader is orienting by.
  */
 export function waitingLabel(row: ProjectOpenItemRow, now: number): string {
-  const waited = formatSpan(waitedMs(row, now));
-  if (row.assignee === 'COORDINATOR') {
-    if (row.escalateAt == null) return `waiting ${waited}`;
-    const left = Date.parse(row.escalateAt) - now;
-    return left > 0 ? `${waited} · goes to you in ${formatSpan(left)}` : `${waited} · due to come to you`;
-  }
-  if (row.escalatedAt != null) return `escalated ${ago(row.escalatedAt, now)}`;
-  return `waiting ${waited}`;
+  if (row.assignee === 'OWNER' && row.escalatedAt != null) return `escalated ${ago(row.escalatedAt, now)}`;
+  return `waiting ${formatSpan(waitedMs(row, now))}`;
 }
 
-/** §7.5's footer: who has it, how long, and when it stops being theirs. */
+/** §7.5's footer: who has it, and how long. */
 export function ownerLine(row: ProjectOpenItemRow, now: number): string {
   const waited = `waiting ${formatSpan(waitedMs(row, now))}`;
-  if (row.assignee === 'OWNER') {
-    // §4.6 X-E5 is escalated at birth: there is no window it waited the coordinator through, so
-    // the footer says the wait alone — the heading above it says the fact the item is about.
-    if (row.kind === 'LANDING_LEASE_EXPIRED') return `Owner: you · ${waited}`;
-    // An item a clock already moved says WHEN it moved, in the words the coordinator's own footer
-    // uses for the same instant — it is the fact the escalation heading above it is about, and
-    // without it the line said only that the item had been waiting, which the heading already said.
-    return row.escalatedAt == null
-      ? `Owner: you · ${waited}`
-      : `Owner: you · ${waited} · came to the owner at ${waitedBeforeEscalation(row)}`;
-  }
-  const left = row.escalateAt == null ? null : Date.parse(row.escalateAt) - now;
-  return left != null && left > 0
-    ? `Owner: coordinator · ${waited} · goes to the owner in ${formatSpan(left)}`
-    : `Owner: coordinator · ${waited}`;
+  return row.assignee === 'OWNER' ? `Owner: you · ${waited}` : `Owner: coordinator · ${waited}`;
 }
 
 /** The label each door wears. A row draws the ways in; a card draws those AND the three that write.
  *  An action this map has no label for is not drawn at all, which is what stops a name the server
  *  has not listed from becoming a press nobody can answer. */
 export const ACTION_LABEL: Partial<Record<OpenItemAction, string>> = {
+  RERUN_CHECK: 'Run check again',
+  EDIT_CHECK: 'Edit check',
   REVIEW: 'Review',
   ANSWER: 'Answer',
   RESUME: 'Resume',
@@ -301,7 +220,6 @@ export const ACTION_LABEL: Partial<Record<OpenItemAction, string>> = {
   OPEN_TASK_SESSION: 'Open task session',
   RETRY: 'Retry',
   CANCEL_TASK: 'Cancel task',
-  ASK_COORDINATOR_AGAIN: 'Ask the coordinator again',
   ABANDON: 'Abandon',
   ACCEPT: 'Accept',
   OBSERVE: 'Observe again',
@@ -327,6 +245,8 @@ export const TASK_RUN_AGAIN_ERROR = 'The task was not run again';
 /** Shared action copy. Swift parity tests read this source, so keep every user-facing action
  * consequence in one exported map rather than scattering variants through card branches. */
 export const ACTION_CONSEQUENCES: Readonly<Record<string, string>> = {
+  RERUN_CHECK: 'Only the check runs again in the same session.',
+  EDIT_CHECK: 'Change the command or its time limit.',
   REVIEW: 'Open the current merge card.',
   ANSWER: 'Record your answer on the coordinator question.',
   RESUME: 'The coordinator resumes and held work can continue.',
@@ -334,7 +254,6 @@ export const ACTION_CONSEQUENCES: Readonly<Record<string, string>> = {
   OPEN_TASK_SESSION: 'Open the task session to repair the branch.',
   RETRY: 'A new integration attempt is queued with your reason.',
   CANCEL_TASK: 'The task is cancelled and its open item closes.',
-  ASK_COORDINATOR_AGAIN: 'It goes back to the coordinator with a fresh escalation clock.',
   ABANDON: 'Ends this attempt. Nothing was pushed, and nothing is queued again.',
   ACCEPT: 'You accept the work as it landed, and this item closes.',
   OBSERVE: 'An observation of the line is queued with your reason.',
@@ -392,9 +311,9 @@ function pushIsImpossible(lease: ProjectOpenItemRow['lease']): boolean {
  *  It is NOT what decides a card's weights any more (mock 7): a card leads with the next step for its
  *  KIND, and for a conflict that step is `Open task session` — a door that writes nothing. */
 const WRITE_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([
+  'RERUN_CHECK',
   'RETRY',
   'CANCEL_TASK',
-  'ASK_COORDINATOR_AGAIN',
   'ABANDON',
   'ACCEPT',
   'OBSERVE',
@@ -409,7 +328,7 @@ const WRITE_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([
 function writeTarget(row: ProjectOpenItemRow, action: OpenItemAction): string | null {
   // Accept answers the item itself (§10.8). Observe again is the project's door — it looks at the
   // line, which the card's project names — so it needs nothing from the row but the row.
-  if (action === 'ASK_COORDINATOR_AGAIN' || action === 'ACCEPT' || action === 'OBSERVE') return row.itemId;
+  if (action === 'ACCEPT' || action === 'OBSERVE') return row.itemId;
   if (action === 'RETRY') return row.taskId ?? row.promotionId ?? null;
   // The one job this item is about; a row that names none draws no Abandon.
   if (action === 'ABANDON') return row.integrationJobId ?? null;
@@ -423,6 +342,8 @@ function actionHref(
   currentPromotionId?: string | null,
 ): string | null {
   switch (action) {
+    case 'EDIT_CHECK':
+      return row.taskId ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}#edit-check` : null;
     case 'REVIEW':
       // 1110: undecided evidence is reviewed on its task, whose Evidence section shows the revision.
       if (row.kind === 'EVIDENCE_UNDECIDED') {
@@ -480,14 +401,14 @@ function cardActions(row: ProjectOpenItemRow, currentPromotionId?: string | null
   );
 }
 
-/** The doors a card may LEAD with: go onto the work, run the task again, hand the item back. The
+/** The doors a card may LEAD with: go onto the work, or run the task again. The
  *  rest of an item's list is a way to LOOK (`Open coordinator`) or to STOP (`Cancel task`), which
  *  the mock demotes to text links — both are still there, they just no longer compete with the press
  *  the card is asking for (mock 7's rule 2). */
 const LEADING_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([
+  'RERUN_CHECK',
   'OPEN_TASK_SESSION',
   'RETRY',
-  'ASK_COORDINATOR_AGAIN',
 ]);
 
 /** What the next step is for a kind of exception, where the design names one (mock 7 ①②③).
@@ -528,9 +449,7 @@ function leadingDoors(
   if (row.primaryAction && actions.includes(row.primaryAction)) {
     return [row.primaryAction, ...actions.filter((action) => action !== row.primaryAction)];
   }
-  // An item that has become the owner's leads with the way back to the coordinator that should have
-  // had it (§4.7): the work is not the owner's to run again, and the server lists no RETRY for one.
-  const next = row.assignee === 'OWNER' ? 'ASK_COORDINATOR_AGAIN' : KIND_NEXT_STEP[row.kind];
+  const next = KIND_NEXT_STEP[row.kind];
   if (next == null || !leading.includes(next)) return leading;
   return [next, ...leading.filter((action) => action !== next)];
 }
@@ -726,31 +645,7 @@ export function cancelTaskMutationOptions(qc: QueryClient, projectId: string, ta
 }
 
 /**
- * Ask the coordinator again: an escalated item goes back to the conversation that coordinates the
- * project, with the clock the project set for it restarted (§4.7).
- *
- * Nothing is retried and nothing ends here — what the coordinator does about it is the
- * coordinator's, which is the whole reason the press exists rather than a second Retry. The server
- * refuses it when there is no live coordinator conversation to hand it to.
- */
-export function askCoordinatorAgainMutationOptions(
-  qc: QueryClient,
-  projectId: string,
-  itemId: string,
-) {
-  return {
-    mutationFn: () =>
-      api(
-        `/projects/${encodeURIComponent(projectId)}/open-items/${encodeURIComponent(itemId)}`
-        + '/return-to-coordinator',
-        { method: 'POST', body: {} },
-      ),
-    onSuccess: () => refreshItemWriteViews(qc, projectId),
-  };
-}
-
-/**
- * Mark as handled: the owner ends an exception they dealt with themselves (§4.7's "标记已处理").
+ * Mark as handled: the owner ends a silent landing they dealt with themselves (§4.7's "标记已处理").
  *
  * The ending every other press on this card leaves to a fact — a task that moved on, a landing that
  * happened — is the one a person sometimes has and the platform never will: work landed by hand
@@ -848,19 +743,11 @@ export function observingLine(branch: string): string {
 }
 
 /**
- * The kinds an owner closes by hand (§4.7's "标记已处理"): the exceptions, which are the ones a person
- * sometimes answers in a way the platform cannot read. A question is the owner's to ANSWER rather
- * than to close, and a merge approval and a paused project each have a press of their own — the
- * server's own door refuses all three (`HAND_CLOSABLE_RESOLUTIONS`, which names the same set).
+ * The kinds an owner closes by hand (§4.7's "标记已处理"): only §4.6 X-E5's claim whose job may already
+ * be gone, because the silence is theirs to judge as dealt with. An exception is the coordinator's to
+ * end, and the owner's other items each have a press of their own.
  */
 const HAND_CLOSABLE_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
-  'INTEGRATION_CONFLICT',
-  'INTEGRATION_CHECK_FAILED',
-  'INTEGRATION_ERROR',
-  'TASK_FAILED',
-  'DELIVERY_REVIEW',
-  // §4.6 X-E5: the owner's own ending for a claim whose job may already be gone — the silence is
-  // theirs to judge as dealt with, and the server's `HAND_CLOSABLE_RESOLUTIONS` takes the same kind.
   'LANDING_LEASE_EXPIRED',
 ]);
 
@@ -923,6 +810,20 @@ function PressError({ headline, error }: { headline: string; error: Error }): JS
       title={headline}
       description={error.message}
     />
+  );
+}
+
+function RerunCheckPress({ taskId, projectId, tier }: { taskId: string; projectId: string; tier: PressTier }) {
+  const qc = useQueryClient();
+  const rerun = useMutation({
+    mutationFn: () => api(`/tasks/${encodeURIComponent(taskId)}/rerun-check`, { method: 'POST' }),
+    onSuccess: () => refreshItemWriteViews(qc, projectId, taskId),
+  });
+  return (
+    <>
+      <PressButton label={ACTION_LABEL.RERUN_CHECK!} tier={tier} pending={rerun.isPending} onClick={() => rerun.mutate()} />
+      {rerun.error instanceof Error && <PressError headline="Could not run the check" error={rerun.error} />}
+    </>
   );
 }
 
@@ -993,18 +894,15 @@ function RetryPress({
 function OpenTaskSessionPress({
   row,
   tier,
-  label = ACTION_LABEL.OPEN_TASK_SESSION!,
 }: {
   row: ProjectOpenItemRow;
   tier: PressTier;
-  /** The owner exception card's name for the same door: "Fix it myself". */
-  label?: string;
 }): JSX.Element {
   const navigate = useNavigate();
   // `cardActions` draws this action only where the row carries the address it reaches.
   const href = actionHref(row, 'OPEN_TASK_SESSION') as string;
   return (
-    <PressButton label={label} tier={tier} onClick={() => navigate(href)} />
+    <PressButton label={ACTION_LABEL.OPEN_TASK_SESSION!} tier={tier} onClick={() => navigate(href)} />
   );
 }
 
@@ -1072,32 +970,6 @@ function CancelTaskPress({
           <PressError headline="The task was not cancelled" error={cancel.error as Error} />
         ) : null}
       </Dialog>
-    </>
-  );
-}
-
-function AskCoordinatorAgainPress({
-  row,
-  projectId,
-  tier,
-}: {
-  row: ProjectOpenItemRow;
-  projectId: string;
-  tier: PressTier;
-}): JSX.Element {
-  const qc = useQueryClient();
-  const ask = useMutation(askCoordinatorAgainMutationOptions(qc, projectId, row.itemId));
-  return (
-    <>
-      <PressButton
-        label={ACTION_LABEL.ASK_COORDINATOR_AGAIN!}
-        tier={tier}
-        pending={ask.isPending}
-        onClick={() => ask.mutate()}
-      />
-      {ask.isError ? (
-        <PressError headline="The item was not handed back" error={ask.error as Error} />
-      ) : null}
     </>
   );
 }
@@ -1313,6 +1185,8 @@ function ItemPress({
   tier: PressTier;
 }): JSX.Element | null {
   switch (action) {
+    case 'RERUN_CHECK':
+      return row.taskId ? <RerunCheckPress taskId={row.taskId} projectId={projectId} tier={tier} /> : null;
     case 'RETRY':
       return <RetryPress row={row} projectId={projectId} tier={tier} />;
     case 'OPEN_TASK_SESSION':
@@ -1321,8 +1195,6 @@ function ItemPress({
     // press), so the card's three weights never reach it.
     case 'CANCEL_TASK':
       return <CancelTaskPress row={row} projectId={projectId} />;
-    case 'ASK_COORDINATOR_AGAIN':
-      return <AskCoordinatorAgainPress row={row} projectId={projectId} tier={tier} />;
     case 'ABANDON':
       return <AbandonPress row={row} projectId={projectId} tier={tier} />;
     case 'ACCEPT':
@@ -1377,8 +1249,8 @@ export const ABANDON_FAILED = 'The attempt was not ended';
  * An exception the coordinator is handling: a conflict, a failed combined-tree check, an
  * integration error, or a task that failed (mock 5, left column).
  *
- * One component for four kinds, because the card is the same card: what happened, who has it, how
- * long they have had it, and when it stops being theirs. What differs between the four is the kind's
+ * One component for four kinds, because the card is the same card: what happened, who has it, and how
+ * long they have had it. What differs between the four is the kind's
  * heading and what its payload has to say, and both arrive already written — see `ItemFactRows`.
  */
 export function OpenItemCard({
@@ -1400,7 +1272,7 @@ export function OpenItemCard({
   return (
     <ItemCard
       row={row}
-      heading={itemHeading(row)}
+      heading={row.kind === 'LANDING_LEASE_EXPIRED' ? leaseHeading(row) : itemHeading(row)}
       // An item that is the owner's from birth (§10.7's work that reached main without their
       // confirmation) asks the owner, and wears the owner's amber like every card that does.
       tone={row.assignee === 'OWNER' ? 'owner' : 'coordinator'}
@@ -1434,6 +1306,9 @@ function FactRow({ label, children }: { label: string; children: ReactNode }): J
     </div>
   );
 }
+
+/** How many paths a row lists before "Show N more". */
+export const DETAIL_FILES_SHOWN = 5;
 
 /** A row's paths: the first few, and the rest one press away — a delivery can name hundreds, and
  *  unfolded they push everything after the card out of sight. */
@@ -1492,12 +1367,6 @@ function checkVerdict(check: IntegrationCheckResult): string {
 }
 
 /** `3rd`, `1st`, `12th` — the mock counts the failure that stops being the coordinator's. */
-function ordinal(n: number): string {
-  const teens = n % 100;
-  if (teens >= 11 && teens <= 13) return `${n}th`;
-  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-}
-
 /** Why an attempt failed and where its chain stands (§4.3, §4.5), in the two rows mock 5 draws. */
 function howFailed(failure: NonNullable<OpenItemFacts['failure']>): string {
   const how: Record<string, string> = {
@@ -1507,6 +1376,7 @@ function howFailed(failure: NonNullable<OpenItemFacts['failure']>): string {
     REAPED_API_ERROR: 'the run stopped on an API or sign-in error and was reaped',
     ATTEMPT_LOST_RUNNER_OFFLINE: 'its runner went offline and the attempt was taken back',
     ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED: 'its runtime never started and the attempt was taken back',
+    ATTEMPT_LOST_CHECKOUT_NOT_PREPARED: 'its checkout was not ready in time, so the engine never started and the attempt was taken back',
     REPORTED_FAILED: 'somebody filed it as failed',
   };
   const said = how[failure.how ?? ''] ?? 'the task failed';
@@ -1516,10 +1386,7 @@ function howFailed(failure: NonNullable<OpenItemFacts['failure']>): string {
 }
 
 function chainStanding(failure: NonNullable<OpenItemFacts['failure']>): string {
-  const standing = `attempt ${failure.attempt} of ${failure.limit} in this chain`;
-  return failure.attempt >= failure.limit
-    ? `${standing} — this one is the owner's`
-    : `${standing} — the ${ordinal(failure.limit)} failure goes straight to the owner`;
+  return `attempt ${failure.attempt} of ${failure.limit} in this chain`;
 }
 
 /**
@@ -1530,18 +1397,7 @@ function chainStanding(failure: NonNullable<OpenItemFacts['failure']>): string {
  * A payload this build cannot read at all is not a blank card either: it keeps the one line the
  * card had before the rows existed — the server's own sentence about the fact.
  */
-function ItemFactRows({
-  row,
-  heading,
-  folded,
-}: {
-  row: ProjectOpenItemRow;
-  heading: string;
-  /** Drawn inside the owner exception card's Details (board owner-exception-who-fixes ② 4): the
-   *  task is already on the subline, the branch is the project's by name, the files stop at five,
-   *  and "After a fix" gives way to the card's own line about how the item ends. */
-  folded?: { projectName: string | null };
-}): JSX.Element | null {
+function ItemFactRows({ row }: { row: ProjectOpenItemRow }): JSX.Element | null {
   const facts = row.facts;
   if (row.baseline) return <div className="project-open-item-facts" data-baseline-card="true">
     <p>{LANDING_CHECK_COPY.BASELINE_BODY}</p>
@@ -1560,51 +1416,27 @@ function ItemFactRows({
   if (row.kind === 'LANDING_LEASE_EXPIRED' && row.lease) {
     return <LeaseFacts lease={row.lease} taskTitle={facts?.task?.title ?? null} />;
   }
-  if (!facts) {
-    // §10.7's two kinds have no fact rows: their title names the work and the branch ("Not on main
-    // yet: <task>"), and the server's detail line says what was seen — the reason and the delivered
-    // commit, or the receipt. A card whose heading tells how the item became the owner's keeps that
-    // title as its first line, so it still says which work it is about.
-    const subject = TITLED_KINDS.has(row.kind) && heading !== row.title ? row.title : null;
-    if (!subject) {
-      return row.detailLine ? <p className="project-open-item-detail">{row.detailLine}</p> : null;
-    }
-    return (
-      <>
-        <p className="project-open-item-detail project-open-item-subject">{subject}</p>
-        {row.detailLine ? <p className="project-open-item-detail">{row.detailLine}</p> : null}
-      </>
-    );
-  }
+  // §10.7's two kinds have no fact rows: their title names the work and the branch ("Not on main
+  // yet: <task>"), and the server's detail line says what was seen — the reason and the delivered
+  // commit, or the receipt.
+  if (!facts) return row.detailLine ? <p className="project-open-item-detail">{row.detailLine}</p> : null;
   const check = facts.check;
   return (
     <div className="project-open-item-facts">
-      {facts.task && !folded ? <FactRow label="Task">{facts.task.title}</FactRow> : null}
+      {facts.task ? <FactRow label="Task">{facts.task.title}</FactRow> : null}
       {facts.targetRef ? (
         <FactRow label="Into">
-          {folded?.projectName ? `${folded.projectName}’s branch ` : null}
           <span className="project-open-item-mono">
-            {folded ? shortRef(facts.targetRef) : facts.targetRef.replace(/^refs\/heads\//u, '')}
+            {facts.targetRef.replace(/^refs\/heads\//u, '')}
           </span>
           {facts.targetSha ? ` at ${facts.targetSha.slice(0, 7)}` : null}
           {facts.nothingLanded ? ' · nothing landed' : null}
         </FactRow>
       ) : null}
       {facts.files.length > 0 ? (
-        folded ? (
-          <FactRow label={`Files (${facts.files.length})`}>
-            <span className="project-open-item-mono">
-              {facts.files.slice(0, DETAIL_FILES_SHOWN).join(' · ')}
-            </span>
-            {facts.files.length > DETAIL_FILES_SHOWN
-              ? ` and ${facts.files.length - DETAIL_FILES_SHOWN} more`
-              : null}
-          </FactRow>
-        ) : (
-          <FactRow label={facts.files.length > DETAIL_FILES_SHOWN ? `Files (${facts.files.length})` : 'Files'}>
-            <PathList paths={facts.files} />
-          </FactRow>
-        )
+        <FactRow label={facts.files.length > DETAIL_FILES_SHOWN ? `Files (${facts.files.length})` : 'Files'}>
+          <PathList paths={facts.files} />
+        </FactRow>
       ) : null}
       {/* Only where the item is about a task: the press this sentence describes is a push to that
           task's branch, and a promotion's failure has no task branch to push to. */}
@@ -1617,7 +1449,7 @@ function ItemFactRows({
             : <span className="project-open-item-mono">no paths</span>}
         </FactRow>
       ) : null}
-      {facts.task && facts.files.length > 0 && !facts.review && !folded ? (
+      {facts.task && facts.files.length > 0 && !facts.review ? (
         <FactRow label="After a fix">
           push to the task branch — Orbit re-integrates and re-checks on its own
         </FactRow>
@@ -1810,25 +1642,6 @@ function itemFactLines(row: ProjectOpenItemRow): string[] {
   return lines;
 }
 
-/** How an item that is the owner's became theirs, as the clause a chat about it carries — the
- *  escalation heading's story, told about the item rather than to the reader. */
-function ownerClause(row: ProjectOpenItemRow, now: number): string {
-  switch (row.assigneeReason) {
-    case 'ESCALATED':
-      return `the owner’s now — no one acted on it for ${waitedBeforeEscalation(row)}`;
-    case 'COORDINATOR_ENDED':
-      return 'the owner’s now — the coordinator conversation ended';
-    case 'CHAIN_LIMIT':
-      return 'the owner’s now — the 3rd failure in this chain';
-    case 'HANDED_OVER':
-      return 'the owner’s now — the coordinator handed it over';
-    case 'NO_COORDINATOR':
-      return 'the owner’s — the project had no coordinator when it opened';
-    default:
-      return `waiting on the owner for ${formatSpan(waitedMs(row, now))}`;
-  }
-}
-
 /** Who asked for the rerun an item's handling is, or was: the owner's own door (0380), or the
  *  coordinator's. A settled row says it in `resolvedBy`, an open one in `handling.userId`. */
 function handledByOwner(row: ProjectOpenItemRow): boolean {
@@ -1845,22 +1658,16 @@ export function itemStandingLine(row: ProjectOpenItemRow, now: number, main: str
     return 'the coordinator stopped itself, and only the owner can lift it';
   }
   const handling = row.handling ?? null;
+  const waited = formatSpan(waitedMs(row, now));
   switch (itemChat(row).stage) {
-    case 'HANDLING': {
-      const rerun = handling
+    case 'HANDLING':
+      return handling
         ? `being handled — ${handlingLine(row, handling, now, main)}`
         : 'being handled by the coordinator';
-      // The clock can hand an item to the owner while its rerun still runs (§4.7 H4): both are true,
-      // and whose move it is next is the second half.
-      return row.assignee === 'OWNER' ? `${rerun}; ${ownerClause(row, now)}` : rerun;
-    }
-    case 'WITH_COORDINATOR': {
-      const left = row.escalateAt == null ? null : Date.parse(row.escalateAt) - now;
-      return `waiting on the coordinator for ${formatSpan(waitedMs(row, now))}`
-        + (left != null && left > 0 ? ` — it goes to the owner in ${formatSpan(left)}` : '');
-    }
+    case 'WITH_COORDINATOR':
+      return `waiting on the coordinator for ${waited}`;
     case 'WITH_OWNER':
-      return ownerClause(row, now);
+      return `waiting on the owner for ${waited}`;
     case 'HANDLED': {
       const owner = handledByOwner(row);
       // The card's `outcomeLine` names the coordinator for a close with no job; the owner's own
@@ -2005,59 +1812,6 @@ function CardActions({
         </div>
       ) : null}
     </>
-  );
-}
-
-/**
- * The same exception once it is the owner's (mock 5, right column): the heading says how it got
- * here, because that is the fact the reader is missing — an item that arrived by a clock, by a
- * conversation ending, by a chain running out or by a hand-over each ask for something different.
- *
- * What it is about is not in that heading and not in a bare line under it either: it is the first
- * row of the fact block, the same row the card wears while the coordinator has it.
- */
-export function EscalatedItemCard({
-  projectId,
-  row,
-  now,
-  currentPromotionId,
-  onChat,
-  main = DEFAULT_MAIN_BRANCH,
-}: {
-  projectId: string;
-  row: ProjectOpenItemRow;
-  now: number;
-  currentPromotionId?: string | null;
-  onChat?: (subject: CoordinatorChatSubject) => void;
-  /** The project's main branch by name, which a rerun of a merge check names. */
-  main?: string;
-}): JSX.Element {
-  if (whoFixesIt(row)) {
-    return (
-      <WhoFixesItCard
-        projectId={projectId}
-        row={row}
-        now={now}
-        currentPromotionId={currentPromotionId}
-        onChat={onChat}
-        main={main}
-      />
-    );
-  }
-  // A baseline item is named by what it is about, whoever has it: the branch whose checks fail.
-  const heading = row.baseline ? itemHeading(row) : escalationHeading(row, now) ?? itemHeading(row);
-  return (
-    <ItemCard row={row} heading={heading} tone="owner" now={now} onChat={onChat} main={main}>
-      {cardActions(row, currentPromotionId).length > 0 || (row.assignee === 'OWNER' && HAND_CLOSABLE_KINDS.has(row.kind))
-        ? (
-          <CardActions
-            projectId={projectId}
-            row={row}
-            currentPromotionId={currentPromotionId}
-            quiet={liveRepairs(row).length > 0}
-          />
-        ) : null}
-    </ItemCard>
   );
 }
 
@@ -2227,7 +1981,7 @@ function ItemCard({
           ) : null}
           {children ? <div className="project-open-item-actions">{children}</div> : null}
         </div> : null}
-        <ItemFactRows row={row} heading={heading} />
+        <ItemFactRows row={row} />
         <ItemHandlingRows row={row} now={now} main={main} />
         {fixing ? (
           <div className="project-open-item-actions project-open-item-quiet-row">
@@ -2238,691 +1992,6 @@ function ItemCard({
       </div>
       <div className="project-open-item-foot">
         {tone === 'settled' ? settledLine(row, now) : ownerLine(row, now)}
-      </div>
-    </div>
-  );
-}
-
-/* ── "Who fixes it?" (board docs/mocks/owner-exception-who-fixes, D1–D4 = A) ────────────────────
- *
- * The owner exception card organised around the owner's first question rather than around the
- * mechanism: the heading is the live cause, a subline says what it is, then WHO FIXES IT? — the
- * coordinator (why it can or cannot, and the one press that brings it back or hands this to it) and
- * you (the task session) — then how it ends, the facts folded into Details, and after a divider the
- * two ways to end it without fixing it. One clock: the total wait at the top right.
- *
- * The heading and the coordinator row are one live reading (board part 6, `readCoordinatorCause`):
- * the server's reach (`ASK_COORDINATOR_AGAIN` drawn = askable, `coordinatorUnreachable`), the
- * coordinator status the project page reads (`GET /projects/:id/coordinator/status`), and
- * `assigneeReason` only where the coordinator can be asked (a hand-over says so on purpose).
- *
- * D1 = A: a repair press only repairs the coordinator. Once it is back the item reads askable, the
- * card turns into the reachable card where it is, and Ask again is pressed on its own.
- */
-
-/** Labels and sentences the card wears. The native ends copy these (OrbitKit `ExceptionCards`,
- *  Android `ExceptionCards`), and their parity tests read them here. */
-export const WHO_FIXES_IT = 'Who fixes it?';
-export const WHO_FIXES_COORDINATOR = 'The coordinator';
-export const WHO_FIXES_YOU = 'You';
-export const FIX_IT_MYSELF = 'Fix it myself';
-export const START_NEW_COORDINATOR = 'Start a new coordinator';
-export const SET_UP_COORDINATOR = 'Set up a coordinator…';
-export const CHAT_FIRST_LINK = 'or Chat about this first';
-export const ASK_AGAIN_ONCE_BACK =
-  'Once it’s back, Ask the coordinator again hands this to it with a fresh clock.';
-export const RUNNER_DOWN_SENTENCE = 'Its runner is offline. Ask again comes back here as soon as it is.';
-export const COORDINATOR_ENDED_SENTENCE = 'Its conversation was completed.';
-export const NO_COORDINATOR_SENTENCE = 'This project isn’t coordinated.';
-export const HANDED_OVER_SENTENCE = 'It handed this to you on purpose.';
-/** The caption over the coordinator's hand-over note (`row.handoverNote`), in the coordinator row. */
-export const HANDOVER_NOTE_CAPTION = 'Why the coordinator handed it over';
-export const CLOSES_BY_ITSELF =
-  'Closes by itself once this work lands — push a fix to the task branch and you’re done.';
-export const ALREADY_SETTLED = 'Already settled?';
-export const MARK_HANDLED_SETTLED_CONSEQUENCE = 'The work landed another way. Your reason goes on the record.';
-export const CANCEL_TASK_SETTLED_CONSEQUENCE = 'Stops the task. This item closes with it.';
-export const DETAILS_LABEL = 'Details';
-/** How many files Details lists before "and N more". */
-export const DETAIL_FILES_SHOWN = 5;
-
-/** The subline's word for what kind of exception this is. */
-export const WHO_FIXES_KIND: Readonly<Record<string, string>> = {
-  INTEGRATION_CONFLICT: 'Merge conflict',
-  INTEGRATION_CHECK_FAILED: 'Checks failed',
-  INTEGRATION_ERROR: 'Integration error',
-  TASK_FAILED: 'Task failed',
-  DELIVERY_REVIEW: 'Delivery review',
-};
-
-/** What "Fix it myself" opens and what the owner does there, by kind. */
-export const FIX_IT_MYSELF_CONSEQUENCE: Readonly<Record<string, string>> = {
-  INTEGRATION_CONFLICT: 'Opens the task session. Fix the conflict there and push to the task branch.',
-  INTEGRATION_CHECK_FAILED: 'Opens the task session. Fix the check there and push to the task branch.',
-  DEFAULT: 'Opens the task session.',
-};
-
-/** Why the coordinator can or cannot take this item right now (board part 6's rows). */
-export type CoordinatorCause =
-  | 'WORKSPACE_DISABLED'
-  | 'WORKSPACE_TRASHED'
-  | 'WORKSPACE_UNBOUND'
-  | 'RUNNER_DOWN'
-  | 'COORDINATOR_ENDED'
-  | 'NO_COORDINATOR'
-  | 'ESCALATED'
-  | 'HANDED_OVER';
-
-export interface CoordinatorReading {
-  cause: CoordinatorCause;
-  workspaceId: string | null;
-  workspaceName: string | null;
-}
-
-/** The two facts of the coordinator's workspace a LIVE status does not carry (a live coordinator
- *  in a workspace disabled underneath it still reads LIVE), from the workspace list. */
-export interface CoordinatorWorkspaceFacts {
-  enabled?: boolean;
-  runnerId?: string | null;
-}
-
-/** The kinds the "Who fixes it?" card draws, once they are the owner's by escalation, a hand-over, an
- *  ended or missing coordinator. A failed chain's 3rd failure and a silent landing claim keep cards
- *  of their own, and so does a baseline item (`row.baseline`): it is about the project branch with
- *  main, not one task's branch, so its heading, facts, held tasks and resume line are the card. */
-const WHO_FIXES_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
-  'INTEGRATION_CONFLICT',
-  'INTEGRATION_CHECK_FAILED',
-  'INTEGRATION_ERROR',
-  'TASK_FAILED',
-  'DELIVERY_REVIEW',
-]);
-
-export function whoFixesIt(row: ProjectOpenItemRow): boolean {
-  return row.assignee === 'OWNER'
-    && !row.baseline
-    && WHO_FIXES_KINDS.has(row.kind)
-    && row.assigneeReason !== 'CHAIN_LIMIT'
-    && row.assigneeReason !== 'DEFAULT';
-}
-
-/**
- * The live cause, board part 6. Askable first: the server drew Ask again, so the coordinator can
- * take it — and a hand-over says it gave it back on purpose. Otherwise what the coordinator status
- * says is wrong: the bound workspace (UNAVAILABLE's refusal detail, or for a LIVE conversation the
- * workspace list), no coordinator ever, a conversation that ended — and, when nothing else is wrong,
- * its run is down. Without a status read yet, the row's own reading decides.
- */
-export function readCoordinatorCause(
-  row: ProjectOpenItemRow,
-  status?: CoordinatorStatus | null,
-  workspace?: CoordinatorWorkspaceFacts | null,
-): CoordinatorReading {
-  const read = (cause: CoordinatorCause): CoordinatorReading => ({
-    cause,
-    workspaceId: status?.coordination.workspaceId ?? null,
-    workspaceName: status?.coordination.workspaceName ?? null,
-  });
-  if (row.actions.includes('ASK_COORDINATOR_AGAIN')) {
-    return read(row.assigneeReason === 'HANDED_OVER' ? 'HANDED_OVER' : 'ESCALATED');
-  }
-  if (status) {
-    if (status.state === 'UNAVAILABLE') {
-      const detail = status.openability.refusalDetail;
-      return read(
-        detail === 'WORKSPACE_DISABLED' || detail === 'WORKSPACE_TRASHED' || detail === 'WORKSPACE_UNBOUND'
-          ? detail
-          : 'COORDINATOR_ENDED',
-      );
-    }
-    if (status.state === 'NEVER_OPENED') return read('NO_COORDINATOR');
-    if (status.state === 'TRASHED') return read('COORDINATOR_ENDED');
-    if (status.coordination.session?.lifecycleState === SessionLifecycleState.COMPLETED) {
-      return read('COORDINATOR_ENDED');
-    }
-    // It takes a message but cannot be asked: the conversation is over (`readCoordinatorReach`).
-    if (row.coordinatorUnreachable === false) return read('COORDINATOR_ENDED');
-    if (workspace?.enabled === false) return read('WORKSPACE_DISABLED');
-    if (workspace && workspace.runnerId === null) return read('WORKSPACE_UNBOUND');
-    return read('RUNNER_DOWN');
-  }
-  if (row.assigneeReason === 'NO_COORDINATOR' || itemChat(row).refusal === 'NO_COORDINATOR') {
-    return read('NO_COORDINATOR');
-  }
-  if (row.coordinatorUnreachable === false || row.assigneeReason === 'COORDINATOR_ENDED') {
-    return read('COORDINATOR_ENDED');
-  }
-  return read('RUNNER_DOWN');
-}
-
-/** The card's heading for each cause (board part 6, first column). */
-export function whoFixesHeading(cause: CoordinatorCause): string {
-  switch (cause) {
-    case 'COORDINATOR_ENDED':
-      return COORDINATOR_ENDED_HEADING;
-    case 'NO_COORDINATOR':
-      return NO_COORDINATOR_HEADING;
-    case 'ESCALATED':
-      return ESCALATED_REACHABLE_HEADING;
-    case 'HANDED_OVER':
-      return HANDED_OVER_HEADING;
-    default:
-      return ESCALATED_UNREACHABLE_HEADING;
-  }
-}
-
-/** The coordinator row's status sentence (board part 6, second column). */
-export function coordinatorRowSentence(row: ProjectOpenItemRow, reading: CoordinatorReading): string {
-  const its = reading.workspaceName ? `Its workspace ${reading.workspaceName}` : 'Its workspace';
-  switch (reading.cause) {
-    case 'WORKSPACE_DISABLED':
-      return `${its} is disabled, so it can’t take messages.`;
-    case 'WORKSPACE_TRASHED':
-      return `${its} is in Trash, so it can’t take messages.`;
-    case 'WORKSPACE_UNBOUND':
-      return `${its} isn’t bound to a runner.`;
-    case 'RUNNER_DOWN':
-      return RUNNER_DOWN_SENTENCE;
-    case 'COORDINATOR_ENDED':
-      return COORDINATOR_ENDED_SENTENCE;
-    case 'NO_COORDINATOR':
-      return NO_COORDINATOR_SENTENCE;
-    case 'ESCALATED':
-      return `Reachable. It had this for ${waitedBeforeEscalation(row)} and didn’t get to it.`;
-    case 'HANDED_OVER':
-      // The coordinator's own note is drawn under its caption (`handoverNoteShown`), not in here.
-      return HANDED_OVER_SENTENCE;
-  }
-}
-
-/**
- * The coordinator's hand-over note as the coordinator row draws it under HANDOVER_NOTE_CAPTION: its
- * translation while the card is drawn translated (`translated`, the card's flip), the note as written
- * otherwise, and null when the item was not handed over or carries no note.
- */
-export function handoverNoteShown(
-  row: ProjectOpenItemRow,
-  reading: CoordinatorReading,
-  translated: OwnerCardTranslation | undefined,
-): string | null {
-  if (reading.cause !== 'HANDED_OVER') return null;
-  const note = row.handoverNote?.trim();
-  if (!note) return null;
-  return translated?.handoverNote?.trim() || note;
-}
-
-/** The coordinator row's presses (board part 6, third column), in order, with their weight. */
-export type CoordinatorRowPress =
-  | { kind: 'ASK_AGAIN'; tier: 'primary' | 'secondary' }
-  | { kind: 'CHAT_FIRST' }
-  | { kind: 'FIX'; label: string; detail: 'WORKSPACE_DISABLED' | 'WORKSPACE_TRASHED' | 'WORKSPACE_UNBOUND' }
-  | { kind: 'CHANGE_WORKSPACE'; tier: 'secondary' | 'link' }
-  | { kind: 'START_NEW_COORDINATOR' }
-  | { kind: 'SET_UP_COORDINATOR' };
-
-export function coordinatorRowPresses(reading: CoordinatorReading): CoordinatorRowPress[] {
-  switch (reading.cause) {
-    case 'WORKSPACE_DISABLED':
-    case 'WORKSPACE_TRASHED':
-    case 'WORKSPACE_UNBOUND':
-      return reading.workspaceName
-        ? [
-            { kind: 'FIX', label: COORDINATOR_FIX_LABEL[reading.cause](reading.workspaceName), detail: reading.cause },
-            { kind: 'CHANGE_WORKSPACE', tier: 'link' },
-          ]
-        : [{ kind: 'CHANGE_WORKSPACE', tier: 'secondary' }];
-    case 'RUNNER_DOWN':
-      return [{ kind: 'CHANGE_WORKSPACE', tier: 'secondary' }];
-    case 'COORDINATOR_ENDED':
-      return [{ kind: 'START_NEW_COORDINATOR' }];
-    case 'NO_COORDINATOR':
-      return [{ kind: 'SET_UP_COORDINATOR' }];
-    case 'ESCALATED':
-      return [{ kind: 'ASK_AGAIN', tier: 'primary' }, { kind: 'CHAT_FIRST' }];
-    case 'HANDED_OVER':
-      // D4 = A: the owner was handed this on purpose, so "Fix it myself" leads and Ask again is
-      // the second weight.
-      return [{ kind: 'ASK_AGAIN', tier: 'secondary' }, { kind: 'CHAT_FIRST' }];
-  }
-}
-
-/** What Ask again does, with the project's own window when the project document says it: "It goes
- *  back to the coordinator with a fresh 2h clock." (board ②). */
-export function askAgainFreshClock(escalationSeconds: number): string {
-  return `It goes back to the coordinator with a fresh ${formatSpan(escalationSeconds * 1000)} clock.`;
-}
-
-/** The line under the coordinator row's presses. `escalationSeconds` is the project's window
- *  (`exceptionEscalationSeconds` on the project document); without it, the sentence the door has
- *  always worn. */
-export function coordinatorRowNote(
-  row: ProjectOpenItemRow,
-  reading: CoordinatorReading,
-  escalationSeconds?: number | null,
-): string | null {
-  switch (reading.cause) {
-    case 'ESCALATED':
-    case 'HANDED_OVER':
-      return escalationSeconds != null && escalationSeconds > 0
-        ? askAgainFreshClock(escalationSeconds)
-        : actionConsequence(row, 'ASK_COORDINATOR_AGAIN');
-    case 'RUNNER_DOWN':
-      return null;
-    default:
-      return ASK_AGAIN_ONCE_BACK;
-  }
-}
-
-/** D4 = A: a hand-over leads with the owner's own row; everything else with the coordinator's. */
-export function youLead(reading: CoordinatorReading): boolean {
-  return reading.cause === 'HANDED_OVER';
-}
-
-/** "Fix it myself" is the primary press where nothing in the coordinator row is: a hand-over, and a
- *  run that is only down (board part 6, "You 行在视觉上成为主门"). */
-function fixItMyselfLeads(reading: CoordinatorReading): boolean {
-  return reading.cause === 'HANDED_OVER' || reading.cause === 'RUNNER_DOWN';
-}
-
-/** The green line: an integration item with a task branch closes by itself once a fix lands there
- *  (`resolveIntegrationItemsOnLanding`). A candidate's failed check has no task branch to push to. */
-export function closesByItself(row: ProjectOpenItemRow): boolean {
-  return (row.kind === 'INTEGRATION_CONFLICT'
-    || row.kind === 'INTEGRATION_CHECK_FAILED'
-    || row.kind === 'INTEGRATION_ERROR')
-    && row.taskId != null
-    && row.promotionId == null;
-}
-
-/** "<kind> · <task title> → <project name>", from what the row carries. */
-export function whoFixesSubline(row: ProjectOpenItemRow, projectName: string | null): string {
-  const kind = row.kind === 'DELIVERY_REVIEW' ? itemHeading(row) : WHO_FIXES_KIND[row.kind] ?? row.title;
-  const task = row.facts?.task?.title ?? null;
-  if (!task) return kind;
-  return projectName ? `${kind} · ${task} → ${projectName}` : `${kind} · ${task}`;
-}
-
-export function detailsSummary(row: ProjectOpenItemRow): string {
-  const files = row.facts?.files.length ?? 0;
-  return [
-    DETAILS_LABEL,
-    files > 0 ? `${files} file${files === 1 ? '' : 's'}` : null,
-  ].filter(Boolean).join(' · ');
-}
-
-/** The "Came to you" fact: how long the coordinator had it, which the heading no longer says. */
-export function cameToYouLine(row: ProjectOpenItemRow): string | null {
-  return row.escalatedAt == null ? null : `after ${waitedBeforeEscalation(row)} with the coordinator`;
-}
-
-/** A target ref as Details draws it: the branch name, its long id cut short. */
-function shortRef(ref: string): string {
-  const name = ref.replace(/^refs\/heads\//, '');
-  return name.length > 18 ? `${name.slice(0, 16)}…` : name;
-}
-
-/** The card's one clock (D3 = A): the total wait, from `waitingSince`. */
-export function whoFixesClock(row: ProjectOpenItemRow, now: number): string {
-  return `waiting ${formatSpan(waitedMs(row, now))}`;
-}
-
-/** The status sentence with the workspace's name in bold, as the coordinator card draws it. */
-function BoldWorkspace({ sentence, name }: { sentence: string; name: string | null }): JSX.Element {
-  const at = name ? sentence.indexOf(` ${name} `) : -1;
-  if (!name || at < 0) return <>{sentence}</>;
-  return (
-    <>
-      {sentence.slice(0, at + 1)}
-      <b>{name}</b>
-      {sentence.slice(at + 1 + name.length)}
-    </>
-  );
-}
-
-/** "or Chat about this first" — only where a message can go (D2 = A): the unreachable card has no
- *  greyed chat, because the coordinator row already says why. */
-function ChatFirstLink({
-  row,
-  onChat,
-}: {
-  row: ProjectOpenItemRow;
-  onChat?: (subject: CoordinatorChatSubject) => void;
-}): JSX.Element | null {
-  const navigate = useNavigate();
-  const chat = itemChat(row);
-  const refusal = chat.refusal ?? (!onChat && !chat.sessionId ? 'NO_COORDINATOR' : null);
-  if (refusal != null) return null;
-  const subject: CoordinatorChatSubject = { kind: 'item', row };
-  return (
-    <Button
-      className="project-open-item-chat-first"
-      variant="link"
-      size="small"
-      onClick={() => {
-        if (onChat) onChat(subject);
-        else if (chat.sessionId) navigate(coordinatorChatPath(chat.sessionId, subject));
-      }}
-    >
-      {CHAT_FIRST_LINK}
-    </Button>
-  );
-}
-
-/** The coordinator row's repair presses. Each repairs the coordinator and nothing else (D1 = A):
- *  the workspace fixes go where the workspace is configured, as the project page's own card does;
- *  Change workspace… is the project page's picker; a new coordinator is the project page's replace,
- *  without leaving this card. */
-function CoordinatorRepairPress({
-  projectId,
-  press,
-  reading,
-  status,
-}: {
-  projectId: string;
-  press: Extract<CoordinatorRowPress, { kind: 'FIX' | 'CHANGE_WORKSPACE' | 'START_NEW_COORDINATOR' | 'SET_UP_COORDINATOR' }>;
-  reading: CoordinatorReading;
-  status: CoordinatorStatus | null;
-}): JSX.Element | null {
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const project = useQuery({ ...projectDetailsQuery(projectId), enabled: false });
-  const [changing, setChanging] = useState(false);
-  const [replacing, setReplacing] = useState(false);
-  switch (press.kind) {
-    case 'FIX':
-      return reading.workspaceId ? (
-        <PressButton
-          label={press.label}
-          tier="primary"
-          onClick={() => navigate(`/workspaces/${encodeURIComponent(encodeId(reading.workspaceId as string))}`)}
-        />
-      ) : null;
-    case 'START_NEW_COORDINATOR':
-      return (
-        <>
-          <PressButton
-            label={START_NEW_COORDINATOR}
-            tier="primary"
-            onClick={() => {
-              // The New Session page, as this project's next coordinator; the dialog only where no workspace is known.
-              const workspaceId = status?.coordination.workspaceId ?? reading.workspaceId ?? null;
-              if (workspaceId) navigate(newCoordinatorPath(workspaceId, projectId));
-              else setReplacing(true);
-            }}
-          />
-          {replacing ? (
-            // What the new one runs on is asked first: the last one may have stopped on its model.
-            <ReplaceCoordinatorDialog
-              projectId={projectId}
-              workspaceId={status?.coordination.workspaceId ?? reading.workspaceId ?? null}
-              sessionId={
-                status?.coordination.session && !status.coordination.session.deletedAt
-                  ? status.coordination.session.id
-                  : null
-              }
-              outgoingOpen={
-                !!status?.coordination.session
-                && !status.coordination.session.deletedAt
-                && status.coordination.session.lifecycleState !== SessionLifecycleState.COMPLETED
-              }
-              onClose={() => setReplacing(false)}
-              onReplaced={() => {
-                setReplacing(false);
-                qc.invalidateQueries({ queryKey: ['project', projectId] });
-              }}
-            />
-          ) : null}
-        </>
-      );
-    case 'SET_UP_COORDINATOR':
-      return (
-        <PressButton
-          label={SET_UP_COORDINATOR}
-          tier="primary"
-          onClick={() => navigate(`/projects/${encodeURIComponent(encodeId(projectId))}`)}
-        />
-      );
-    case 'CHANGE_WORKSPACE': {
-      if (!status) return null;
-      const session = status.coordination.session;
-      return (
-        <>
-          <PressButton label={CHANGE_COPY.button} tier={press.tier} onClick={() => setChanging(true)} />
-          {changing ? (
-            <CoordinatorChangeDialog
-              projectId={projectId}
-              projectTitle={project.data?.title ?? 'This project'}
-              coordinator={{
-                sessionId: session && !session.deletedAt ? session.id : null,
-                outgoing: !session || session.deletedAt
-                  ? 'none'
-                  : session.lifecycleState === SessionLifecycleState.COMPLETED ? 'completed' : 'open',
-                workspaceId: status.coordination.workspaceId,
-                workspaceName: status.coordination.workspaceName ?? null,
-              }}
-              onClose={() => setChanging(false)}
-            />
-          ) : null}
-        </>
-      );
-    }
-  }
-}
-
-/** Details, folded (board ② 4): the facts, how long the coordinator had it, and the landing. */
-function WhoFixesDetails({
-  row,
-  heading,
-  projectName,
-}: {
-  row: ProjectOpenItemRow;
-  heading: string;
-  projectName: string | null;
-}): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const came = cameToYouLine(row);
-  return (
-    <div className={`project-open-item-details${open ? ' is-open' : ''}`}>
-      <button
-        type="button"
-        className="project-open-item-details-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span aria-hidden="true" className="project-open-item-details-caret">{open ? '▾' : '▸'}</span>
-        {open ? DETAILS_LABEL : detailsSummary(row)}
-      </button>
-      {open ? (
-        <div className="project-open-item-details-body">
-          <ItemFactRows row={row} heading={heading} folded={{ projectName }} />
-          {came ? <FactRow label="Came to you">{came}</FactRow> : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The owner exception card, organised around "Who fixes it?" (board owner-exception-who-fixes ②).
- */
-export function WhoFixesItCard({
-  projectId,
-  row,
-  now,
-  currentPromotionId,
-  onChat,
-  main = DEFAULT_MAIN_BRANCH,
-}: {
-  projectId: string;
-  row: ProjectOpenItemRow;
-  now: number;
-  currentPromotionId?: string | null;
-  onChat?: (subject: CoordinatorChatSubject) => void;
-  main?: string;
-}): JSX.Element {
-  const askable = row.actions.includes('ASK_COORDINATOR_AGAIN');
-  const status = useQuery({ ...projectCoordinatorStatusQuery(projectId), enabled: !askable });
-  const live = !askable && status.data?.state === 'LIVE';
-  const workspaces = useQuery({ ...workspacesQuery(), enabled: live });
-  // The project's name, from the project document both hosts already hold (the project page and
-  // the coordinator conversation read it under the same key): read from the cache, never fetched.
-  const project = useQuery({ ...projectDetailsQuery(projectId), enabled: false });
-  const name = project.data?.title ?? null;
-  const escalationSeconds = (project.data as { exceptionEscalationSeconds?: number } | undefined)
-    ?.exceptionEscalationSeconds ?? null;
-  const statusData = askable ? null : (status.data ?? null);
-  const workspaceId = statusData?.coordination.workspaceId ?? null;
-  const workspace = live && workspaceId
-    ? ((workspaces.data ?? []) as Array<{ id: string } & CoordinatorWorkspaceFacts>)
-      .find((w) => w.id === workspaceId) ?? null
-    : null;
-  const reading = readCoordinatorCause(row, statusData, workspace);
-  const heading = whoFixesHeading(reading.cause);
-  const actions = cardActions(row, currentPromotionId);
-  const presses = coordinatorRowPresses(reading);
-  const note = coordinatorRowNote(row, reading, escalationSeconds);
-  // The coordinator's hand-over note is agent text: drawn translated with the card's one flip.
-  const translated = useOwnerCardTranslation(row.translation?.handoverNote ? row.translation : null);
-  const handover = handoverNoteShown(row, reading, translated.shown);
-  const fixMyself = actions.includes('OPEN_TASK_SESSION');
-  // The owner's other ways onto the work the server listed (a failed task's Retry, say): drawn in the
-  // You row after "Fix it myself", in the second weight.
-  const youDoors = actions.filter(
-    (action) => !['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK', 'OPEN_LANDING', 'OPEN_COORDINATOR']
-      .includes(action),
-  );
-  const handClosable = HAND_CLOSABLE_KINDS.has(row.kind);
-  const cancellable = actions.includes('CANCEL_TASK');
-
-  const coordinatorRow = (
-    <div className="project-open-item-who-row" data-who="coordinator" key="coordinator">
-      <span className="project-open-item-who-name">{WHO_FIXES_COORDINATOR}</span>
-      <div className="project-open-item-who-body">
-        <p className="project-open-item-who-status">
-          <BoldWorkspace sentence={coordinatorRowSentence(row, reading)} name={reading.workspaceName} />
-        </p>
-        {handover ? (
-          <div className="project-open-item-handover">
-            <span className="project-open-item-handover-caption">{HANDOVER_NOTE_CAPTION}</span>
-            <p className="project-open-item-handover-note">{handover}</p>
-            {translated.foot}
-          </div>
-        ) : null}
-        <div className="project-open-item-actions project-open-item-who-presses">
-          {presses.map((press) =>
-            press.kind === 'ASK_AGAIN' ? (
-              <AskCoordinatorAgainPress key="ask" row={row} projectId={projectId} tier={press.tier} />
-            ) : press.kind === 'CHAT_FIRST' ? (
-              <ChatFirstLink key="chat" row={row} onChat={onChat} />
-            ) : (
-              <CoordinatorRepairPress
-                key={press.kind}
-                projectId={projectId}
-                press={press}
-                reading={reading}
-                status={statusData}
-              />
-            ),
-          )}
-        </div>
-        {note ? <p className="project-open-item-consequence">{note}</p> : null}
-      </div>
-    </div>
-  );
-  const youRow = fixMyself || youDoors.length > 0 ? (
-    <div className="project-open-item-who-row" data-who="you" key="you">
-      <span className="project-open-item-who-name">{WHO_FIXES_YOU}</span>
-      <div className="project-open-item-who-body">
-        <div className="project-open-item-actions project-open-item-who-presses">
-          {fixMyself ? (
-            <OpenTaskSessionPress
-              row={row}
-              tier={fixItMyselfLeads(reading) ? 'primary' : 'secondary'}
-              label={FIX_IT_MYSELF}
-            />
-          ) : null}
-          {youDoors.map((action) =>
-            LEADING_ACTIONS.has(action) || WRITE_ACTIONS.has(action) ? (
-              <ItemPress key={action} row={row} action={action} projectId={projectId} tier="secondary" />
-            ) : (
-              <ItemLink key={action} row={row} action={action} quiet currentPromotionId={currentPromotionId} />
-            ),
-          )}
-        </div>
-        {fixMyself ? (
-          <p className="project-open-item-consequence">
-            {FIX_IT_MYSELF_CONSEQUENCE[row.kind] ?? FIX_IT_MYSELF_CONSEQUENCE.DEFAULT}
-          </p>
-        ) : null}
-        {youDoors.map((action) => (
-          <p className="project-open-item-consequence" key={`${action}-why`}>
-            {actionConsequence(row, action)}
-          </p>
-        ))}
-      </div>
-    </div>
-  ) : null;
-
-  return (
-    <div
-      className="approval-card project-open-item-card is-owner is-who-fixes"
-      id={`open-item-${row.itemId}`}
-      data-kind={row.kind}
-      data-open-item={row.itemId}
-      data-cause={reading.cause}
-    >
-      <div className="approval-head project-open-item-head">
-        <span className="project-open-item-heading">{heading}</span>
-        <span className="project-open-item-clock">{whoFixesClock(row, now)}</span>
-        <Tooltip content={FROM_ORBIT_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="criteria-provenance">
-            {FROM_ORBIT}
-          </span>
-        </Tooltip>
-      </div>
-      <div className="approval-body is-plan project-open-item-body">
-        <p className="project-open-item-subline">{whoFixesSubline(row, name)}</p>
-        {row.handledBy?.length ? (
-          <p className="project-open-item-handled-by">
-            {row.handledBy.map((task, index) => (
-              <span key={task.taskId}>
-                {index > 0 ? ' · ' : ''}
-                {`The coordinator is fixing this in ${task.title}.`}
-              </span>
-            ))}
-          </p>
-        ) : null}
-        <div className="project-open-item-whofixes">
-          <div className="project-open-item-who-label">{WHO_FIXES_IT}</div>
-          {youLead(reading) ? [youRow, coordinatorRow] : [coordinatorRow, youRow]}
-        </div>
-        {closesByItself(row) ? (
-          <p className="project-open-item-closes">
-            <span aria-hidden="true">✓ </span>
-            {CLOSES_BY_ITSELF}
-          </p>
-        ) : null}
-        <ItemHandlingRows row={row} now={now} main={main} />
-        <WhoFixesDetails row={row} heading={heading} projectName={name} />
-        {handClosable || cancellable ? (
-          <div className="project-open-item-settled">
-            <div className="project-open-item-settled-label">{ALREADY_SETTLED}</div>
-            <div className="project-open-item-actions">
-              {handClosable ? (
-                <div className="project-open-item-door">
-                  <MarkHandledPress row={row} projectId={projectId} />
-                  <span className="project-open-item-consequence">{MARK_HANDLED_SETTLED_CONSEQUENCE}</span>
-                </div>
-              ) : null}
-              {cancellable ? (
-                <div className="project-open-item-door">
-                  <CancelTaskPress row={row} projectId={projectId} />
-                  <span className="project-open-item-consequence">{CANCEL_TASK_SETTLED_CONSEQUENCE}</span>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
       </div>
     </div>
   );
@@ -3003,8 +2072,8 @@ function LandedItemCard({
   );
 }
 
-/** Which card an item is drawn as. The pause is its own because it writes; an item that became the
- *  owner's is its own because its heading is the story of how; everything else is the plain one.
+/** Which card an item is drawn as. The pause is its own because it writes; everything else is
+ *  the plain one.
  *  Exported for the conversation's host, which draws one per row it inserts (`exceptionCardRows`). */
 export function ItemAsCard({
   projectId,
@@ -3038,16 +2107,7 @@ export function ItemAsCard({
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION' && row.assignee === 'OWNER' && liveRepairs(row).length === 0) {
     return <LandedItemCard projectId={projectId} row={row} now={now} onChat={onChat} />;
   }
-  return escalationHeading(row, now) != null ? (
-    <EscalatedItemCard
-      projectId={projectId}
-      row={row}
-      now={now}
-      currentPromotionId={currentPromotionId}
-      onChat={onChat}
-      main={main}
-    />
-  ) : (
+  return (
     <OpenItemCard
       projectId={projectId}
       row={row}

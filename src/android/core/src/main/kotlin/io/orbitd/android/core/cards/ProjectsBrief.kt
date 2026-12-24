@@ -3,7 +3,7 @@ package io.orbitd.android.core.cards
 import java.time.Instant
 
 /**
- * The Brief: the Projects page's default view (docs/project-integration-line-contract.md §13, revision 48; design board
+ * The Brief: the Projects page's default view (docs/project-integration-line-contract.md §13, revision 49; design board
  * docs/mocks/projects-brief/board.png, revision 3). Every owner-facing item of every OPEN project, as rows of equal weight in two
  * groups, longest wait first, one row per project per group; then one line for the rest of the projects and one closing line.
  *

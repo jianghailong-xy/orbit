@@ -12,7 +12,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -24,8 +23,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** Revision 29 in the production shell (§10.7–§10.9): the project page's Open items say what is handling each item — an observation
- * of main, in its own words — and its task rows wait to be seen on main; in the coordinator conversation, Accept and Observe again go
- * out through the owner's own doors with what each takes. The server is ProjectShell's; the items are the web evidence rig's. */
+ * of main, in its own words — and its task rows wait to be seen on main; in the coordinator conversation, Accept goes out through
+ * the owner's own door. The server is ProjectShell's; the items are the web evidence rig's. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ProjectShellApplication::class, qualifiers = "w411dp-h1800dp")
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -42,15 +41,15 @@ class LandingObservationShellTest {
 
     private val launch = ProjectShell.LAUNCH
 
-    @Test fun theOpenItemsSayWhatIsHandlingThemAndTheTaskRowsWaitToBeSeen() {
-        ProjectShell.needsYouItems = "[${LandingObservationItems.unobservedOwner()},${LandingObservationItems.landed()}]"
+    @Test fun theOpenItemsAreTheOwnersAloneAndTheTaskRowsWaitToBeSeen() {
+        ProjectShell.needsYouItems = "[${LandingObservationItems.landed()}]"
         ProjectShell.holder = "${LandingObservationItems.unobserved()},${LandingObservationItems.observeFailing()}"
         ProjectShell.tasks = LandingObservationItems.tasks()
         openProjectPage()
         compose.onNodeWithTag("project-open-items").performClick()
         await { exists(hasTestTag("open-item:${LandingObservationItems.LANDED}")) }
-        fun says(item: String, text: String, substring: Boolean = false) =
-            compose.onNode(hasText(text, substring) and hasAnyAncestor(hasTestTag("open-item:$item")), useUnmergedTree = true).assertExists()
+        fun says(item: String, text: String) =
+            compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("open-item:$item")), useUnmergedTree = true).assertExists()
         says(LandingObservationItems.LANDED, "Reached main without your confirmation")
         says(LandingObservationItems.LANDED, "Fix the login redirect")
         says(LandingObservationItems.LANDED, "7d3e9b01c2a4 is on main · seen by Orbit")
@@ -58,13 +57,9 @@ class LandingObservationShellTest {
         compose.onNodeWithTag("open-item:${LandingObservationItems.LANDED}:accept").assertTextEquals(ExceptionCards.accept)
         compose.onNodeWithTag("open-item:${LandingObservationItems.LANDED}:session").assertTextEquals("${ExceptionCards.openTaskSession} →")
         compose.onAllNodesWithTag("open-item:${LandingObservationItems.LANDED}:handling", useUnmergedTree = true).assertCountEquals(0)
-        compose.onNode(hasText(ExceptionCards.handlingLabel) and hasAnyAncestor(hasTestTag("open-item:${LandingObservationItems.UNOBSERVED_OWNER}:handling")),
-            useUnmergedTree = true).assertExists()
-        // How long ago it was asked moves with the clock: ExceptionCardsTest holds those words.
-        says(LandingObservationItems.UNOBSERVED_OWNER, "Observing main… — running · asked ", substring = true)
         compose.onNodeWithTag("open-item:${LandingObservationItems.UNOBSERVED}").assertDoesNotExist()
         compose.onNodeWithTag("open-item:${LandingObservationItems.OBSERVE_FAILING}").assertDoesNotExist()
-        compose.onNodeWithTag("project-open-items-subtitle").assertTextEquals("2 items need you")
+        compose.onNodeWithTag("project-open-items-subtitle").assertTextEquals("1 item needs you")
 
         // The task rows (§10.9): not seen is not landed — two wait in Pending landing, one landed.
         compose.onNodeWithTag("project-open-items-close").performClick()
@@ -77,8 +72,8 @@ class LandingObservationShellTest {
         assertTrue("and the seen one is in Landed", exists(hasText("LANDED")))
     }
 
-    @Test fun theCoordinatorsCardsAcceptAndObserveThroughTheOwnersDoors() {
-        ProjectShell.needsYouItems = "[${LandingObservationItems.landed()},${LandingObservationItems.unobservedOwner()}]"
+    @Test fun theCoordinatorsCardAcceptsThroughTheOwnersDoor() {
+        ProjectShell.needsYouItems = "[${LandingObservationItems.landed()}]"
         openConversation()
         val landed = "item:${LandingObservationItems.LANDED}"
         await { exists(hasTestTag("$landed:ACCEPT")) }
@@ -86,16 +81,6 @@ class LandingObservationShellTest {
         compose.onNodeWithTag("$landed:ACCEPT").performScrollTo().performClick()
         await { exists(hasText("Request accepted", substring = true) and hasAnyAncestor(hasTestTag(landed)), unmerged = true) }
         assertTrue(ProjectShell.calls.contains("POST projects/$launch/open-items/${LandingObservationItems.LANDED}/accept"))
-
-        val unobserved = "item:${LandingObservationItems.UNOBSERVED_OWNER}"
-        compose.onNode(hasText("Observing main… — running · asked ", substring = true) and hasAnyAncestor(hasTestTag("$unobserved:fact:Handling")),
-            useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("$unobserved:OBSERVE").performScrollTo().performClick()
-        compose.onNodeWithTag("$unobserved:observe-reason").performScrollTo().performTextInput("  The runner can reach the repository again  ")
-        compose.onNodeWithTag("$unobserved:observe-confirm").performScrollTo().performClick()
-        await { exists(hasText("Request accepted", substring = true) and hasAnyAncestor(hasTestTag(unobserved)), unmerged = true) }
-        assertTrue(ProjectShell.calls.contains("POST projects/$launch/integration/observe"))
-        assertEquals("""{"reason":"The runner can reach the repository again"}""", ProjectShell.bodies["POST projects/$launch/integration/observe"])
     }
 
     // MARK: helpers
@@ -136,7 +121,6 @@ class LandingObservationShellTest {
  * and task-page reads carry them, aged from now. */
 internal object LandingObservationItems {
     const val UNOBSERVED = "34R29ItemUnobserved001"
-    const val UNOBSERVED_OWNER = "34R29ItemUnobservedOwn2"
     const val OBSERVE_FAILING = "34R29ItemObserveFail003"
     const val LANDED = "34R29ItemLanded00000004"
     private const val REQUIRED_UNOBSERVED = "This task’s work is not on main yet — record the commit that carries it, or send the task back to push it."
@@ -165,17 +149,11 @@ internal object LandingObservationItems {
         listOf("OPEN_COORDINATOR", "OPEN_TASK_SESSION", "OBSERVE", "CANCEL_TASK"), "OPEN_TASK_SESSION", REQUIRED_UNOBSERVED, escalateIn = 95,
         taskId = "t-picker", sessionId = "s-picker", handling = observing("its agent says it pushed again after the rebase", 4, "QUEUED", 4, null))
 
-    /** The same kind, handed to the owner, with the observation the owner asked for running (§10.8, §4.7 H1). */
-    fun unobservedOwner() = item(UNOBSERVED_OWNER, "LANDING_UNOBSERVED", "Not on main yet: Draw the observation cards",
-        "Its commit was not found on the line · delivered 3b7e0d91a6c2", "OWNER", "HANDED_OVER", 70,
-        listOf("ASK_COORDINATOR_AGAIN", "OPEN_TASK_SESSION", "OBSERVE", "CANCEL_TASK"), "ASK_COORDINATOR_AGAIN", REQUIRED_UNOBSERVED, escalated = 9,
-        taskId = "t-cards", sessionId = "s-cards", handling = observing("I pushed the rebased commit to main by hand", 2, "RUNNING", 3, "owner"))
-
     /** The project's observations failing three times running (§10.6 O-J4): about the line, no task. */
-    fun observeFailing(assignee: String = "COORDINATOR") = item(OBSERVE_FAILING, "INTEGRATION_ERROR", "Integration error: observing main", "",
-        assignee, if (assignee == "OWNER") "ESCALATED" else "DEFAULT", 40, listOf("OBSERVE"), "OBSERVE",
+    fun observeFailing() = item(OBSERVE_FAILING, "INTEGRATION_ERROR", "Integration error: observing main", "",
+        "COORDINATOR", "DEFAULT", 40, listOf("OBSERVE"), "OBSERVE",
         "Finished work is not recorded as landed until an observation of main succeeds — let a runner reach the repository, then look again.",
-        escalated = if (assignee == "OWNER") 2 else null, escalateIn = if (assignee == "OWNER") null else 80,
+        escalateIn = 80,
         facts = """{"task":null,"targetRef":"main","targetSha":null,"files":[],"nothingLanded":false,"check":null,"branchUnchanged":false,
             "errorCode":"FETCH_FAILED","failure":null}""")
 

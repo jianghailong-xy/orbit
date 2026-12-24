@@ -178,8 +178,8 @@ class MainBranchTest {
             "always asks you — a project that lands directly on master never merges by itself. The criteria and anything irreversible stay yours.",
             RunSettings.automaticHint("MAIN", "master", hasDelivery = false))
         // A project branch merges by itself, so no merge into master comes to the owner; directly into master, each one does.
-        assertTrue(StartProjectCopy.comesToYou("PROJECT_BRANCH", emptyList(), 7_200, "master").none { it.text.contains("master") })
-        assertEquals("Each merge into master", StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "master").first().text)
+        assertTrue(StartProjectCopy.comesToYou("PROJECT_BRANCH", emptyList(), "master").none { it.text.contains("master") })
+        assertEquals("Each merge into master", StartProjectCopy.comesToYou("MAIN", emptyList(), "master").first().text)
         // The lock: the line's own sentence for a project with no Main branch row, and the row's, which locks the branch with it.
         assertEquals("This project started integrating 3d ago, so the line it lands on can no longer change. Merge it into main, or give up the branch, " +
             "to start another.", RunSettings.lineLocked("3d ago"))

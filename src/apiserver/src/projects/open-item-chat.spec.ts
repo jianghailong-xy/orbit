@@ -66,30 +66,25 @@ test('refused, with the reason, where the message has nowhere to go or is about 
 });
 
 test('the chat adds no door: what an item lets anybody press is still `openItemActions`', () => {
-  // The owner's own presses on an escalated item — for the merge into main, the way back to the
-  // coordinator, the reruns the door matrix gives the owner (`open-item-doors.ts`) and the merge
-  // card (§4.7) — are what they were: a chat about either is a message, never a rerun, a merge or a
-  // close.
+  // A chat about an item is a message, never a rerun, a merge or a close.
   assert.deepEqual(
     openItemActions({
       kind: 'INTEGRATION_CHECK_FAILED',
-      assignee: 'OWNER',
+      assignee: 'COORDINATOR',
       taskId: null,
       promotionId: '0199c0de-0000-7000-8000-0000000000f1',
       fuseEpisodeId: null,
-      askable: true,
     }),
-    ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW'],
+    ['RETRY', 'REVIEW'],
   );
   assert.deepEqual(
     openItemActions({
       kind: 'TASK_FAILED',
-      assignee: 'OWNER',
+      assignee: 'COORDINATOR',
       taskId: '0199c0de-0000-7000-8000-0000000000a1',
       promotionId: null,
       fuseEpisodeId: null,
-      askable: true,
     }),
-    ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK'],
+    ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK'],
   );
 });

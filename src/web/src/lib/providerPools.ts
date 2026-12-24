@@ -4,7 +4,7 @@ import { api } from '../api';
 import { accountIsPaused, pauseResumeTime } from './accountPause';
 import { withLogin, type CodexLogin } from './codexLogin';
 import { routeId } from './idCodec';
-import { planUsageRows, type PlanUsageDisplayRow } from './planUsage';
+import { currentPlanUsageRows, type PlanUsageDisplayRow } from './planUsage';
 import type { ProviderRow } from './providerAdmin';
 import { formatCapReset, type SharedPool, type SharedPoolKey } from './sharedPools';
 import type { ConfiguredProvider } from './workspaceDefaults';
@@ -206,10 +206,11 @@ export function poolAccountHelp(
 
 /** The gauge a member row shows: the window that stopped a spent member, else the one closest to its
  *  limit — a 5-hour window at 6% says nothing of a weekly one at 97%, which stops the account first.
- *  A tie goes to the first of them, the 5-hour window. */
-export function memberQuota(member: PoolMember): PlanUsageDisplayRow | null {
+ *  A tie goes to the first of them, the 5-hour window. A window past its reset at `now` reads fresh
+ *  (currentPlanUsageRows). */
+export function memberQuota(member: PoolMember, now: number = Date.now()): PlanUsageDisplayRow | null {
   if (!member.planUsage) return null;
-  const rows = planUsageRows(member.planUsage);
+  const rows = currentPlanUsageRows(member.planUsage, now);
   const binding = member.state === 'SPENT' ? rows.find((row) => row.window.utilization >= 100) : undefined;
   return (
     binding ??
