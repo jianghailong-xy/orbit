@@ -1,0 +1,90 @@
+/**
+ * The exhaustive list of service methods a DingTalk message may call (docs/design/dingtalk-bot.md §3.3), as feishu-actions.ts
+ * is Feishu's. Messages bypass JwtAuthGuard: dingtalk-router.ts hands them straight to a service, as the app's account,
+ * with `credential.kind = 'DINGTALK'`.
+ *
+ * dingtalk-actions.spec.ts pins it both ways: every entry names a method that exists, and every call the module makes on a
+ * service outside its own is listed.
+ */
+export interface DingTalkAllowedAction {
+  /** The injected service's class name. */
+  service: string;
+  method: string;
+  /** When it may be called. */
+  condition: string;
+}
+
+export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
+  {
+    service: 'SessionsService',
+    method: 'create',
+    condition: 'The owner’s direct message that starts a session (§5, rules 3 and 5), in the app’s default workspace or the'
+      + ' account’s only one, with no permissionMode: the account’s default applies.',
+  },
+  {
+    service: 'SessionsService',
+    method: 'createTurn',
+    condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s live'
+      + ' current session while no other has posted (rule 4).',
+  },
+  {
+    service: 'SessionsService',
+    method: 'resume',
+    condition: 'A quoting message createTurn takes above, when the session has ended: it revives the session with that turn, as'
+      + ' the App does, and changes none of its settings. Never one in Trash.',
+  },
+];
+
+/** Services the module calls that are its own machinery rather than an action on the account's objects. */
+export const DINGTALK_INFRASTRUCTURE = [
+  'PrismaService',
+  'ControlPlaneLeader',
+  'DingTalkAppService',
+  'DingTalkClient',
+  'DingTalkDirectService',
+  'DingTalkInboxService',
+  'DingTalkLimiter',
+  'DingTalkLinkService',
+  'DingTalkOutboxService',
+  'DingTalkOwnerService',
+  'DingTalkRouter',
+  // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
+  'StreamHandlers',
+] as const;
+
+/**
+ * Every action a DingTalk message can take: the handler that takes it, the listed methods it calls (none: it writes only
+ * the app's own DingTalk rows), and how what it names is held to the app's account. A line back in the chat is not one.
+ *
+ * dingtalk-actions.spec.ts holds it against the code, and against dingtalk-direct.pg.spec.ts, which has a cross-account case
+ * `[isolation:<key>]` for each.
+ */
+export interface DingTalkInboundAction {
+  key: string;
+  /** `<source file>#<method>`. */
+  handler: string;
+  /** `Service.method` of DINGTALK_ALLOWED_ACTIONS. */
+  calls: readonly string[];
+  /** What the message names, and the account filter that reads it. */
+  scope: string;
+}
+
+export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
+  {
+    key: 'connect-code', handler: 'dingtalk-owner.service.ts#handleDirect', calls: [],
+    scope: 'A connect code: looked up by its hash and this app; another account’s code is no code.',
+  },
+  {
+    key: 'group-code', handler: 'dingtalk-owner.service.ts#handleGroup', calls: [],
+    scope: 'A connect code seen in a group: dropped by its hash and this app.',
+  },
+  {
+    key: 'start', handler: 'dingtalk-direct.service.ts#start', calls: ['SessionsService.create'],
+    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one.',
+  },
+  {
+    key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
+    scope: 'The quoted message’s id: a dingtalk_message row of this app and chat. Unquoted, the chat’s dingtalk_thread rows of'
+      + ' this app. The turn is written as the app’s ownerId, so a session of another account is not found.',
+  },
+];
