@@ -38,6 +38,15 @@ class NeedsYouLogicTest {
     @Test fun `a request that is not pending, or sits ahead of older unloaded rows, does not count`() {
         assertTrue(NeedsYouLogic.ownerRequestRows(mapOf(0 to listOf(ask("a", "DONE"), ask("b", "DECLINED")))).isEmpty())
         assertTrue(NeedsYouLogic.ownerRequestRows(mapOf(-1 to listOf(ask("c", "PENDING"))), hasOlder = true).isEmpty())
+        val preWindow = NeedsYouLogic.ownerRequestRows(
+            placed = emptyMap(),
+            hasOlder = true,
+            allRequests = listOf(ask("pre1", "PENDING")),
+            detached = false,
+        )
+        assertEquals(1, preWindow.size)
+        assertEquals("owner-request:pre1", preWindow.single().rowId)
+        assertEquals("owner_request:pre1", preWindow.single().aroundTarget)
     }
 
     // the conversation's own capsule (the owner, 2026-11-15, docs/mocks/needs-you-capsule/07-console-one-capsule; OrbitKit's twin)

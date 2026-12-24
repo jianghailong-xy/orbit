@@ -38,11 +38,23 @@ data class RunEvent(
 }
 
 @Serializable
-data class EventPage(val events: List<RunEvent>, val hasMore: Boolean = false, val after: Long? = null,
-    val before: Long? = null, val anchor: RecordAnchor? = null)
+data class EventPage(
+    val events: List<RunEvent>,
+    val hasMore: Boolean = false,
+    val after: Long? = null,
+    val before: Long? = null,
+    val anchor: RecordAnchor? = null,
+    val markers: List<TimelineMarker> = emptyList(),
+)
 
 @Serializable
-data class RecordAnchor(val kind: String, val id: String, val seq: Long)
+data class RecordAnchor(
+    val kind: String,
+    val id: String,
+    val seq: Long? = null,
+    val afterSeq: TimelineMarkerPlacement? = null,
+    val at: String? = null,
+)
 
 /** [agentId] is the envelope's own: the workspace of the session the event is about, null for an account-scoped event. */
 @Serializable

@@ -429,7 +429,7 @@ final class ClaudeRegionTests: XCTestCase {
     }
 
     private func errorLines(_ r: TranscriptReducer) -> [String] {
-        r.state.items.compactMap { if case .error(_, let message) = $0 { return message }; return nil }
+        r.state.items.compactMap { if case .error(_, let message, _) = $0 { return message }; return nil }
     }
 
     func testARefusalDrawsNoLineAndItsTurnCountsAsAnswered() {
