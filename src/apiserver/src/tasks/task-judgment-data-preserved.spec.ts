@@ -4120,6 +4120,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
       '2354_landing_candidate_queued_by',
+      // 2355 adds the candidate state QUEUED_TO_LAND with its queue columns, CHECKs and index, counts it as active in
+      // the 2274 index and in project_codebase_integration_lock() (2235's body, one state added), adds the nullable
+      // `project_integration_job.claimed_work_dir`, and moves the candidates queued already into the new state. No
+      // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
+      // DONE fence.
+      '2355_landing_candidate_queued_to_land',
       // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
       // a judgment, a verification or an acceptance object, and it adds no trigger.
       '2356_account_invite',
@@ -4158,9 +4164,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2378_feishu_quoted_message',
-      // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
-      // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
-      '2380_owner_account_help_ask_probe',
+      // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
+      // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2380_landing_candidate_fast_carry',
+      // 2381 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2381_landing_candidate_durable_approval',
+      // 2382 (written as 2380, which main took first) does for `help_ask_probe` (2329) what 2344 to 2353 did for the
+      // rest: one foreign key references `account`(id) where it referenced `user`(id). No row is written, and no `task`
+      // or ledger table is touched.
+      '2382_owner_account_help_ask_probe',
       // 2385 adds member visibility preferences, a move-request table and a constant-default handover flag on
       // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
       // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
@@ -4185,6 +4200,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `provider_pool`, and exchanges `pool_usage`'s key to `user` for a trigger there. It writes `provider_pool` and
       // `provider_pool_person` rows only; no `task` or ledger table is touched.
       '2401_team_pool_people',
+      // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
+      // accounts' drive_usage. It writes nothing of a task or its evidence.
+      '2402_files_do_not_expire',
       // 2410 makes `added_runner`, a member's own runner added to a team, adds `person_id` and the generated
       // `runner_owner_id` to `workspace_machine`, and re-points the runner keys of that table and of
       // `owner_request_secret`. No trigger or function is added, and no `task`, evidence or preserved ledger table is

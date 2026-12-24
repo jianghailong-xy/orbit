@@ -557,7 +557,7 @@ export async function settleLandingAfterJobResult(
  * terminal state (`LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED`).
  *
  * Non-terminal candidate states (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`,
- * `AWAITING_OWNER`, `LANDING`, `PULL_REQUEST`) never settle the landing container even when no
+ * `AWAITING_OWNER`, `QUEUED_TO_LAND`, `LANDING`, `PULL_REQUEST`) never settle the landing container even when no
  * `ProjectIntegrationJob` is currently running.
  */
 export async function settleCandidateLanding(

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -339,6 +340,16 @@ func checkoutEstimate(repoRoot, rev string, declared []string) uint64 {
 // sparseCheckoutKeeps is which of paths a sparse checkout for declared holds, as git decides it with the patterns
 // makeSessionCheckout gives that checkout (`git sparse-checkout check-rules`, git 2.42).
 func sparseCheckoutKeeps(repoRoot string, declared, paths []string) ([]string, error) {
+	return sparseCheckoutKeepsCtx(context.Background(), repoRoot, declared, paths)
+}
+
+func sparseCheckoutKeepsCtx(ctx context.Context, repoRoot string, declared, paths []string) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
 	rules, err := os.CreateTemp("", "orbit-checkout-rules-*")
 	if err != nil {
 		return nil, err
@@ -356,13 +367,17 @@ func sparseCheckoutKeeps(repoRoot string, declared, paths []string) ([]string, e
 		input.WriteString(path)
 		input.WriteByte(0)
 	}
-	cmd := exec.Command("git", "-C", repoRoot, "sparse-checkout", "check-rules", "--no-cone", "--rules-file", rules.Name(), "-z")
+	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "sparse-checkout", "check-rules", "--no-cone", "--rules-file", rules.Name(), "-z")
 	cmd.Stdin = strings.NewReader(input.String())
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, gitFailure(err)
 	}
-	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+	trimmed := strings.TrimSuffix(string(out), "\x00")
+	if trimmed == "" {
+		return nil, nil
+	}
+	return strings.Split(trimmed, "\x00"), nil
 }
 
 // sizeText is a byte count as a log line says it: "870.9 MiB", "1.8 GiB".

@@ -1,5 +1,5 @@
 /**
- * Agent-First Landing P2c — 3-Cycle Smart Catch-Up (D3, §7.4, M7):
+ * Agent-First Landing P2c — Smart Catch-Up (D3, §7.4, M7):
  *   1. Cycles 1 -> 2 -> 3 across both direct `LANDING` and protected-branch `PULL_REQUEST` (J-T17):
  *      - Parent transitions terminally to `SUPERSEDED` (releasing J1 partial unique index
  *        immediately while keeping parent plan & step receipts 100% immutable under J4 guard) and
@@ -11,7 +11,7 @@
  *        `B0..B2` / `B0..B3`, and submitting a drifted `originalReceiptBaseSha = B1` is refused
  *        with `400 REUSED_STEP_INVALID`).
  *      - Every child ALWAYS runs mandatory Turn 2 `JUDGING` (D2), including 100%-`REUSED` delta plans.
- *      - Cycle 4 (`catchUpAttempt == 3` moved again) transitions to `FAILED (TARGET_MOVED_EXHAUSTED)`
+ *      - A move after `MAX_TOTAL_CATCH_UP_LINEAGE` cycles transitions to `FAILED (TARGET_MOVED_EXHAUSTED)`
  *        with zero child candidate and opens a Coordinator exception item carrying full step receipts.
  *      - The pull request Cycle 1 opened goes from landing to landing with each child, which is handed
  *        its branch and leased on its head; a parent settling leaves it open and its landing view still
@@ -21,7 +21,11 @@
  *        `policyRevision` is unchanged.
  *      - Returns to `AWAITING_OWNER` when `riskLevel` increases (`LOW -> MEDIUM`), when
  *        `requiresOwnerReview` is set, OR when `policyRevision` changes.
- *   3. A project with no coordinator, or one whose coordinator has no checkout: every job of a candidate and of its
+ *   3. Catch-ups that stay green never run out, keep the candidate's place in the landing queue, open no item
+ *      and add nothing to the F1 spend fuse (docs/design/parallel-landing-queue.md §3.5).
+ *   4. After `MAX_NON_CLEAN_CATCH_UPS` catch-ups in a row that went wrong, the next move exhausts the candidate;
+ *      a green one in between starts the count over.
+ *   5. A project with no coordinator, or one whose coordinator has no checkout: every job of a candidate and of its
  *      catch-up child is queued under the session the first PREPARE_CANDIDATE ran under, or no runner could claim it.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-smart-catchup.pg.spec.ts
@@ -59,10 +63,14 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from './coordinator-pg-test-safety';
+import { CoordinatorConvergenceService } from './coordinator-convergence.service';
+import { MAX_NON_CLEAN_CATCH_UPS, MAX_TOTAL_CATCH_UP_LINEAGE } from './landing-candidate';
 import { LandingCandidateService } from './landing-candidate.service';
+import { createNextCandidateGenerationAfterStageInTx } from './landing-fix-handoff';
 import { LandingVerifierService } from './landing-verifier.service';
 import { readLandingView } from './landing-view';
 import { PolicyGateService } from './policy-gate.service';
+import { ProjectFuseService } from './project-fuse.service';
 import { canonicalRepoUrl } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
 
@@ -98,6 +106,19 @@ function makeWorldServices(prisma: PrismaClient) {
     },
     push,
   );
+  // The relay ends the PREPARE_CANDIDATE job before it calls this. So does the fixture: a job left RUNNING holds
+  // one of the runner's two fast-lane slots.
+  const onPrepareCompleted = candidates.onPrepareCompleted.bind(candidates);
+  candidates.onPrepareCompleted = async (input) => {
+    const { landingId } = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: input.candidateId }, select: { landingId: true },
+    });
+    await prisma.projectIntegrationJob.updateMany({
+      where: { landingId, kind: 'PREPARE_CANDIDATE' },
+      data: { state: input.outcome === 'FAILED' ? 'ERROR' : input.outcome, finishedAt: new Date() },
+    });
+    return onPrepareCompleted(input);
+  };
   return { db, sessions, openItems, verifiers, policyGate, candidates, cleanedRefs };
 }
 
@@ -285,7 +306,7 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
 
   const svcs = makeWorldServices(prisma);
 
-  await t.test('1. Cycles 1->2->3 (LANDING + PULL_REQUEST J-T17), transitive originalReceiptBaseSha..newBaseSha, mandatory JUDGING, and Cycle 4 TARGET_MOVED_EXHAUSTED', async () => {
+  await t.test('1. Cycles 1->2->3 (LANDING + PULL_REQUEST J-T17), transitive originalReceiptBaseSha..newBaseSha, mandatory JUDGING, and TARGET_MOVED_EXHAUSTED at the end of the lineage', async () => {
     const w = await seedProject(prisma, { label: 'cycles', authority: 'AUTOMATIC' });
     const B0 = sha('1');
     const B1 = sha('2');
@@ -873,7 +894,10 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     await door.retireForLanding(c2.landingId);
     assert.deepEqual(calls, []);
 
-    // ── Cycle 4 (catchUpAttempt == 3 moved again B3 -> B4): FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item!
+    // ── The last cycle a lineage may have, moved again (B3 -> B4): FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item!
+    await prisma.projectLandingCandidate.update({
+      where: { id: c3Judging.id }, data: { catchUpAttempt: MAX_TOTAL_CATCH_UP_LINEAGE },
+    });
     const exhausted = await svcs.candidates.handleUpstreamMoved({
       ownerId: w.ownerId,
       candidateId: c3Judging.id,
@@ -946,6 +970,7 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
         baseSha,
         candidateCommitSha: commitSha,
         candidateTreeSha: treeSha,
+        candidatePatchDigest: 'f'.repeat(64),
       });
       const plan = await svcs.policyGate.submitPlan({
         ownerId: w.ownerId,
@@ -1194,7 +1219,156 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     assert.equal(qFollow.latestInLineage?.state, 'AWAITING_OWNER');
   });
 
-  await t.test('3. a project whose coordinator is gone, or has no checkout, queues every candidate job under the session that prepared it', async () => {
+  /** A 40-character commit or tree id, a different one for each number. */
+  const nthSha = (n: number) => n.toString(16).padStart(40, '0');
+
+  /**
+   * Prepare a candidate on `base` (`n` makes its commit and tree its own), plan one check, or reuse `receipt`'s, and
+   * sign it PASS, which lands it: the projects below are AUTOMATIC and alone on their line. Returns the check's step.
+   */
+  async function passAndLand(
+    w: Awaited<ReturnType<typeof seedProject>>,
+    candidateId: string,
+    base: string,
+    n: number,
+    receipt?: { stepId: string; base: string },
+  ) {
+    const prep = await svcs.candidates.onPrepareCompleted({
+      ownerId: w.ownerId, candidateId, outcome: 'READY',
+      baseSha: base, candidateCommitSha: nthSha(0x1000 + n), candidateTreeSha: nthSha(0x2000 + n),
+    });
+    const plan = await svcs.policyGate.submitPlan({
+      ownerId: w.ownerId, projectId: w.projectId, candidateId, actingSessionId: prep.policySessionId!,
+      rawPlan: {
+        riskLevel: 'LOW', rationale: 'One targeted check.', staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
+        stages: [{
+          stageIndex: 0,
+          steps: [{
+            kind: 'SHELL', id: 'unit', name: 'Web unit tests', command: 'npm test', why: 'Checks the change',
+            ...(receipt ? { reusedStepId: receipt.stepId, originalReceiptBaseSha: receipt.base } : {}),
+          }],
+        }],
+      },
+    });
+    for (const integrationJobId of plan.shellJobsQueued) {
+      await svcs.candidates.onShellStepCompleted({
+        ownerId: w.ownerId, integrationJobId, jobState: 'READY', exitCode: 0, summary: 'ok',
+      });
+    }
+    const judging = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
+    const verdict = await svcs.policyGate.recordVerdict({
+      ownerId: w.ownerId, projectId: w.projectId, candidateId, actingSessionId: judging.policySessionId!,
+      rawVerdict: { verdict: 'PASS', summary: 'Green.' },
+    });
+    assert.equal(verdict.candidateState, 'LANDING');
+    return prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId } });
+  }
+
+  await t.test('3. more than three green catch-ups in a row keep going, keep their place in the queue, and cost the spend fuse nothing', async () => {
+    const w = await seedProject(prisma, { label: 'busy', authority: 'AUTOMATIC' });
+    // The strictest session budget there is: the coordinator's own submission reaches it, and one more would pause it.
+    await prisma.project.update({ where: { id: w.projectId }, data: { convergenceThresholds: { maxSessionsOpenedPerDay: 1 } } });
+    const convergence = new CoordinatorConvergenceService(svcs.db);
+    const fuse = new ProjectFuseService(svcs.db, convergence, svcs.sessions, {} as never);
+    const moves = 7;
+
+    const root = await svcs.candidates.createCandidate({
+      ownerId: w.ownerId, projectId: w.projectId, codebaseId: w.codebaseId, sourceTaskIds: [w.taskId],
+      sourceCommits: [{ taskId: w.taskId, sha: sha('a'), ref: `refs/heads/orbit/task/${w.taskId}` }],
+    });
+    const unit = await passAndLand(w, root.candidateId, nthSha(1), 0);
+    const { queuedToLandAt } = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: root.candidateId } });
+    assert.ok(queuedToLandAt);
+    const spentBefore = (await convergence.assessSpend(w.projectId)).spend;
+    assert.equal(spentBefore.sessionsOpened, 1, 'the submission itself is spend');
+
+    let current = root.candidateId;
+    for (let cycle = 1; cycle <= moves; cycle += 1) {
+      const moved = await svcs.candidates.handleUpstreamMoved({
+        ownerId: w.ownerId, candidateId: current, oldBaseSha: nthSha(cycle), newBaseSha: nthSha(cycle + 1),
+      });
+      assert.equal(moved.action, 'SPAWNED_CHILD', `move ${cycle}: another catch-up, not TARGET_MOVED_EXHAUSTED`);
+      const child = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: moved.childCandidateId! } });
+      assert.equal(child.catchUpAttempt, cycle);
+      assert.equal(child.nonCleanCatchUpCount, 0);
+      assert.deepEqual(child.queuedToLandAt, queuedToLandAt, 'the place it first queued at');
+      // The one receipt of the lineage, the root's, still counts however many generations ago it ran.
+      await passAndLand(w, child.id, nthSha(cycle + 1), cycle, { stepId: unit.id, base: nthSha(1) });
+      assert.deepEqual((await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: child.id } })).queuedToLandAt, queuedToLandAt);
+      assert.equal(await fuse.evaluate(w.projectId, { table: 'project_landing_candidate', id: child.id }), null,
+        `move ${cycle}: the fuse is not blown`);
+      current = child.id;
+    }
+
+    assert.ok(moves > MAX_NON_CLEAN_CATCH_UPS);
+    assert.deepEqual((await convergence.assessSpend(w.projectId)).spend, spentBefore, 'catch-ups are nobody\'s spend');
+    assert.equal(await prisma.projectFuseEpisode.count({ where: { projectId: w.projectId } }), 0);
+    assert.equal(await prisma.projectOpenItem.count({ where: { projectId: w.projectId } }), 0);
+    assert.equal(await prisma.conversationTurn.count({ where: { sessionId: w.coordinatorSessionId } }), 1, 'the coordinator is not woken');
+  });
+
+  await t.test('4. after three catch-ups in a row that conflicted, the next move is TARGET_MOVED_EXHAUSTED; a green one starts the count over', async () => {
+    const w = await seedProject(prisma, { label: 'rough', authority: 'AUTOMATIC' });
+    let base = 1;
+    let n = 0;
+    const land = async (candidateId: string) => passAndLand(w, candidateId, nthSha(base), n += 1);
+    const move = async (candidateId: string) => {
+      const from = nthSha(base);
+      base += 1;
+      return svcs.candidates.handleUpstreamMoved({ ownerId: w.ownerId, candidateId, oldBaseSha: from, newBaseSha: nthSha(base) });
+    };
+    const countOf = async (id: string) =>
+      (await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id } })).nonCleanCatchUpCount;
+    /** The catch-up conflicts, the author fixes it, and the fix is a new candidate (W7). */
+    const conflictAndFix = async (candidateId: string): Promise<string> => {
+      const conflicted = await svcs.candidates.onPrepareCompleted({
+        ownerId: w.ownerId, candidateId, outcome: 'CONFLICT', conflicts: ['src/web/src/App.tsx'],
+      });
+      assert.equal(conflicted.state, 'CONFLICT');
+      const next = await prisma.$transaction((tx) => createNextCandidateGenerationAfterStageInTx(tx, {
+        ownerId: w.ownerId, projectId: w.projectId, codebaseId: w.codebaseId, priorCandidateId: candidateId,
+        fixedTaskId: w.taskId, fixedSha: nthSha(0x3000 + base), fixedRef: `refs/heads/orbit/task/${w.taskId}`,
+        stageJobId: randomUUID(), hostSessionId: w.coordinatorSessionId,
+      }));
+      return next!.candidateId;
+    };
+
+    const root = await svcs.candidates.createCandidate({
+      ownerId: w.ownerId, projectId: w.projectId, codebaseId: w.codebaseId, sourceTaskIds: [w.taskId],
+      sourceCommits: [{ taskId: w.taskId, sha: sha('a'), ref: `refs/heads/orbit/task/${w.taskId}` }],
+    });
+    await land(root.candidateId);
+    let current = await conflictAndFix((await move(root.candidateId)).childCandidateId!);
+    assert.equal(await countOf(current), 1);
+
+    // A green catch-up after it: the run is over.
+    await land(current);
+    const green = (await move(current)).childCandidateId!;
+    assert.equal(await countOf(green), 1, 'one so far');
+    await land(green);
+    const afterGreen = (await move(green)).childCandidateId!;
+    assert.equal(await countOf(afterGreen), 0, 'none in a row');
+
+    current = afterGreen;
+    for (let wrong = 1; wrong <= MAX_NON_CLEAN_CATCH_UPS; wrong += 1) {
+      const fixed = await conflictAndFix(current);
+      assert.equal(await countOf(fixed), wrong);
+      await land(fixed);
+      const moved = await move(fixed);
+      if (wrong < MAX_NON_CLEAN_CATCH_UPS) {
+        assert.equal(moved.action, 'SPAWNED_CHILD');
+        current = moved.childCandidateId!;
+        continue;
+      }
+      assert.equal(moved.action, 'EXHAUSTED');
+      assert.equal(moved.failureCode, 'TARGET_MOVED_EXHAUSTED');
+      const item = await prisma.projectOpenItem.findUniqueOrThrow({ where: { id: moved.openItemId! } });
+      assert.equal(item.assignee, 'COORDINATOR');
+      assert.equal(item.title, 'Landing candidate exhausted 3 Smart Catch-Up cycles in a row without a clean one (TARGET_MOVED_EXHAUSTED)');
+    }
+  });
+
+  await t.test('5. a project whose coordinator is gone, or has no checkout, queues every candidate job under the session that prepared it', async () => {
     for (const coordinator of ['NONE', 'NO_CHECKOUT'] as const) {
       const w = await seedProject(prisma, { label: `host-${coordinator.toLowerCase().replace('_', '-')}`, authority: 'AUTOMATIC' });
       const workSessionId = randomUUID();

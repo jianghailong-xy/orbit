@@ -11,7 +11,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { runnersIn } from '../runners/added-runner';
-import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import { hydrateLandingCandidateDtos, type LandingCandidateHydrationRow } from './landing-candidate-dto';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
 import { readLandingTimeline } from './landing-timeline';
@@ -213,33 +213,7 @@ export async function readLandingView(
 async function buildLandingViewCandidateDto(
   prisma: PrismaService,
   ownerId: string,
-  candidateRow: {
-    id: string;
-    projectId: string;
-    codebaseId: string;
-    landingId: string;
-    serialKey: string;
-    policyRevision: number;
-    upstreamRef: string;
-    sourceTaskIds: string[];
-    sourceCommits: Prisma.JsonValue;
-    baseSha: string | null;
-    candidateCommitSha: string | null;
-    candidateTreeSha: string | null;
-    candidateRef: string | null;
-    state: string;
-    failureCode: string | null;
-    catchUpFromId: string | null;
-    catchUpAttempt: number;
-    policySessionId: string | null;
-    policyRetryCount: number;
-    gateVerdict: string | null;
-    gateSummary: string | null;
-    pullRequestId: string | null;
-    landedSha: string | null;
-    createdAt: Date;
-    settledAt: Date | null;
-  },
+  candidateRow: LandingCandidateHydrationRow,
   landingSessionId: string,
   pullRequestRow: Parameters<typeof pullRequestViewOf>[0] | null,
 ): Promise<ProjectLandingCandidateDto> {

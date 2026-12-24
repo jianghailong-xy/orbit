@@ -229,6 +229,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 			"stages": []interface{}{
 				map[string]interface{}{"stageIndex": 0, "steps": []interface{}{}},
 			},
+			"scopeWidenedToAll": true,
 		},
 	})
 	planRes, _ := planResp.Result.(map[string]interface{})
@@ -237,6 +238,9 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	}
 	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/plan" || lastSession != "sess-policy-gate-1" {
 		t.Fatalf("submit plan hit %s %s (session=%q)", lastMethod, lastPath, lastSession)
+	}
+	if lastBody["scopeWidenedToAll"] != true {
+		t.Fatalf("submit plan did not pass on scopeWidenedToAll: %+v", lastBody)
 	}
 
 	// Allowed: policy_gate_record_verdict.

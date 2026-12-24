@@ -1,4 +1,4 @@
--- 2380: an account owns the guide's machine checks. main's 2329 made "help_ask_probe" with its "owner_id" key on "user"
+-- 2382: an account owns the guide's machine checks. main's 2329 made "help_ask_probe" with its "owner_id" key on "user"
 -- while 2344 to 2353 moved every other one to "account"; this moves that one the same way. 2344's header says how, what
 -- it locks and how it is rolled back.
 --
@@ -6,7 +6,8 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2380: on 2026-12-23 the highest number on any branch or local worktree was 2377. Can run twice, also after it failed at
+-- 2382: written as 2380_owner_account_help_ask_probe. Main took 2380 (2380_landing_candidate_fast_carry) and 2381, and this
+-- file was not on main yet, so this one moved, on 2026-12-24, to the next number free. Can run twice, also after it failed at
 -- any step.
 
 DO $$
@@ -24,7 +25,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2380: a table was not free in 100 tries. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2380_owner_account_help_ask_probe) and deploy again: it is safe to run twice.'
+        RAISE EXCEPTION '2382: a table was not free in 100 tries. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2382_owner_account_help_ask_probe) and deploy again: it is safe to run twice.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);
@@ -54,7 +55,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2380: a table was not free in 100 tries. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2380_owner_account_help_ask_probe) and deploy again: it is safe to run twice.'
+        RAISE EXCEPTION '2382: a table was not free in 100 tries. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2382_owner_account_help_ask_probe) and deploy again: it is safe to run twice.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

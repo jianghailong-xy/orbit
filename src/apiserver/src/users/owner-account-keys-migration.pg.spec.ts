@@ -1,6 +1,6 @@
 /**
  * Migrations 2344 to 2353 (docs/team-design.md §3, §8.1), which point every `owner_id` foreign key at "account" instead
- * of "user", and 2380, which does it for the table main's 2329 made meanwhile, against PostgreSQL, on a database of its
+ * of "user", and 2382, which does it for the table main's 2329 made meanwhile, against PostgreSQL, on a database of its
  * own holding every migration before 2344 and two users who each own a row in every table such a key is on:
  *
  *   (1) while something else uses "user" the first of them gives way and holds up nobody; once that has ended, `prisma
@@ -37,7 +37,7 @@ import { assertOnePersonalAccountPerUser } from '../test-support/personal-accoun
 const URL_ = process.env.COORDINATOR_PG_URL;
 const API = join(__dirname, '..', '..');
 const MIGRATIONS = join(API, 'prisma', 'migrations');
-const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || migration.startsWith('2380_');
+const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || migration.startsWith('2382_');
 const THE_ELEVEN = readdirSync(MIGRATIONS).filter(isOne).sort();
 
 /** `prisma migrate deploy` over this tree's migrations before these eleven, with them or without. */
@@ -206,7 +206,7 @@ async function ownerKeysOnUser(db: Client): Promise<Array<{ table: string; colum
   return rows;
 }
 
-test('2344 to 2353 and 2380 point every owner_id key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('2344 to 2353 and 2382 point every owner_id key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_!);
   const run = randomUUID().slice(0, 8);
   const open = new Set<Client>();

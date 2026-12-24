@@ -1,5 +1,5 @@
 /**
- * What deletes a user does what it did before migrations 2344 to 2353 and 2380 moved the `owner_id` keys from "user" to
+ * What deletes a user does what it did before migrations 2344 to 2353 and 2382 moved the `owner_id` keys from "user" to
  * "account" (docs/team-design.md §8.1), asked of this release's code on this tree's schema. The accounts are stood up
  * through the production apiserver, as the tenant isolation census stands its own up, in one database; in a copy of it
  * every `owner_id` key is put back on "user". On both:

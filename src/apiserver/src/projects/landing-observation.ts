@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
-import { runnerOfflineSql } from '../runners/runner-presence';
+import { runnerClaimsJobsSql } from './integration-job-runners';
 import {
   LANDED_RESULTS,
   branchName,
@@ -15,7 +15,6 @@ import {
 } from './project-criterion-landing';
 import { appendIntegrationJobEvent, enqueuedText } from './project-integration-event';
 import {
-  INTEGRATION_JOB_CLAIM,
   INTEGRATION_OBSERVE_CLAIM,
   endTimedOutLanding,
   integrationIdempotencyKey,
@@ -444,14 +443,7 @@ export async function answersDeployRound(
  * conditions the claim itself reads off its own heartbeat.
  */
 function observingRunnerAvailableSql(alias: string): Prisma.Sql {
-  const runner = Prisma.raw(alias);
-  return Prisma.sql`(${runner}."id" IS NOT NULL
-      AND NOT ${runnerOfflineSql(alias)}
-      AND ${runner}."status" <> 'DRAINING'
-      AND ${runner}."heartbeat_draining" IS NOT TRUE
-      AND ${runner}."heartbeat_lease_owner" IS NOT NULL
-      AND ${INTEGRATION_JOB_CLAIM} = ANY(${runner}."capabilities")
-      AND ${INTEGRATION_OBSERVE_CLAIM} = ANY(${runner}."capabilities"))`;
+  return Prisma.sql`(${runnerClaimsJobsSql(alias)} AND ${INTEGRATION_OBSERVE_CLAIM} = ANY(${Prisma.raw(alias)}."capabilities"))`;
 }
 
 /**

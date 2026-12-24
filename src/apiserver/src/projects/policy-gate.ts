@@ -582,6 +582,7 @@ function renderPlanningPrompt(
   const meta = [
     ...renderShellPlacementSection(bundle.shellSandbox ?? null),
     ...FAILING_STEP_JUDGING_SECTION,
+    ...TARGET_MOVED_SECTION,
     '',
     '## Candidate Metadata',
     `baseSha: ${bundle.diff.baseSha ?? '(none)'}`,
@@ -660,6 +661,17 @@ export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
   '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
   '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
   '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+];
+
+/**
+ * What becomes of the checks when the target moves (docs/design/parallel-landing-queue.md §3.9): fixed lines, never
+ * cut, so a planner whose checks depend on more than the repository's scopes say can say so.
+ */
+export const TARGET_MOVED_SECTION: readonly string[] = [
+  '',
+  '## If the target moves before this lands',
+  '- A move that touches nothing the changed files depend on, by `.orbit/landing-scopes.json` at the base, does not come back to you: the checked change is carried onto the new target and lands on this plan\'s results.',
+  '- Set `scopeWidenedToAll: true` when what this plan proves depends on more than that file says, such as a check over the whole repository. Every move then sends the candidate through its checks again. It can only add checks, never take one away.',
 ];
 
 /** Where a `SHELL` step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox. */
@@ -1460,6 +1472,10 @@ export function validateSubmittedInspectionPlan(raw: unknown): SubmittedInspecti
     }
   }
 
+  if (obj.scopeWidenedToAll !== undefined && typeof obj.scopeWidenedToAll !== 'boolean') {
+    throw new BadRequestException('scopeWidenedToAll must be true or false');
+  }
+
   let requiresOwnerReview: { reason: string } | undefined;
   if (obj.requiresOwnerReview !== undefined && obj.requiresOwnerReview !== null) {
     if (typeof obj.requiresOwnerReview !== 'object' || Array.isArray(obj.requiresOwnerReview)) {
@@ -1480,6 +1496,7 @@ export function validateSubmittedInspectionPlan(raw: unknown): SubmittedInspecti
     stages,
     explicitlySkipped,
     ...(requiresOwnerReview ? { requiresOwnerReview } : {}),
+    ...(obj.scopeWidenedToAll === true ? { scopeWidenedToAll: true } : {}),
   };
 }
 
