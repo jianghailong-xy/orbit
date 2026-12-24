@@ -117,7 +117,8 @@ func TestTargetVerifierHMACRefusals(t *testing.T) {
 
 	parts := strings.Split(validTok, ".")
 	tamperedPayload := parts[0][:len(parts[0])-1] + flipB64Char(parts[0][len(parts[0])-1]) + "." + parts[1]
-	tamperedSig := parts[0] + "." + parts[1][:len(parts[1])-1] + flipB64Char(parts[1][len(parts[1])-1])
+	tamperedSigData := parts[0] + "." + flipB64Char(parts[1][0]) + parts[1][1:]
+	tamperedSigPadding := parts[0] + "." + parts[1][:len(parts[1])-1] + flipB64Char(parts[1][len(parts[1])-1])
 
 	cases := []struct {
 		name   string
@@ -132,7 +133,8 @@ func TestTargetVerifierHMACRefusals(t *testing.T) {
 		{"extra dot", []string{validTok + ".extra"}, refuseMalformed},
 		{"wrong HMAC key", []string{wrongKeyTok}, refuseSignature},
 		{"tampered payload", []string{tamperedPayload}, refuseSignature},
-		{"tampered signature", []string{tamperedSig}, refuseSignature},
+		{"tampered signature data", []string{tamperedSigData}, refuseSignature},
+		{"tampered signature padding", []string{tamperedSigPadding}, refuseSignature},
 		{"short signature", []string{parts[0] + ".AAAA"}, refuseSignature},
 	}
 

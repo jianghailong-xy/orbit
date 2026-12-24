@@ -134,7 +134,7 @@ func (v *TargetVerifier) Verify(header string) (*VerifiedTarget, error) {
 	if !ok || payloadB64 == "" || sigB64 == "" || strings.ContainsRune(sigB64, '.') {
 		return nil, refuseTarget(refuseMalformed, "expected payload.signature")
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	sig, err := base64.RawURLEncoding.Strict().DecodeString(sigB64)
 	if err != nil || len(sig) != sha256.Size {
 		return nil, refuseTarget(refuseSignature, "invalid signature encoding")
 	}
@@ -144,7 +144,7 @@ func (v *TargetVerifier) Verify(header string) (*VerifiedTarget, error) {
 		return nil, refuseTarget(refuseSignature, "HMAC mismatch")
 	}
 
-	raw, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(payloadB64)
 	if err != nil {
 		return nil, refuseTarget(refuseMalformed, "invalid payload encoding")
 	}
