@@ -1466,6 +1466,8 @@ export interface SessionRetryMessage {
   turnId?: string | null;
   attachments?: SessionRetryAttachment[];
   sessionMessage?: SessionMessageCard;
+  /** The message these words answer, when they are a Feishu reply: only the server's re-send keeps it. */
+  repliedTo?: string;
   nothingToResend?: boolean;
 }
 

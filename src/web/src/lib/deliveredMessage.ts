@@ -92,12 +92,14 @@ function echoedAttachmentIds(payload: unknown): string[] {
  * `sessionMessage` is the card the same event carries when the words are another Orbit session's
  * (`parseSessionMessage`): then they are not the reader's to send again, and the Retry asks the
  * server to re-send them as that session's (docs/session-request-reply-contract.md §2.1).
+ * `repliedTo` is the message they answer, when they are a Feishu reply: the server re-sends those too,
+ * since a send of ours would leave the quote behind.
  */
 export function lastTypedUserMessage(
   events: readonly { type: string; payload?: unknown }[],
   openingPrompt?: string | null,
   numTurns?: number,
-): { text: string; attachmentIds: string[]; sessionMessage?: SessionMessageCard } {
+): { text: string; attachmentIds: string[]; sessionMessage?: SessionMessageCard; repliedTo?: string } {
   // Split each candidate before deciding whether it carries text. A promoted coordinator's
   // image-only turn has a non-empty echo made solely of delivery context; choosing first and
   // splitting second would stop there and hide the older message that can actually be retried.
@@ -105,10 +107,12 @@ export function lastTypedUserMessage(
     const typed = typedText(events[i]);
     if (typed) {
       const sessionMessage = parseSessionMessage(events[i].payload);
+      const { repliedTo } = events[i].payload as { repliedTo?: unknown };
       return {
         text: typed,
         attachmentIds: echoedAttachmentIds(events[i].payload),
         ...(sessionMessage ? { sessionMessage } : {}),
+        ...(typeof repliedTo === 'string' && repliedTo.trim() ? { repliedTo } : {}),
       };
     }
   }
