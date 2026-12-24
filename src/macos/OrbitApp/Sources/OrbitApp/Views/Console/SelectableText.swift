@@ -55,6 +55,7 @@ enum ProseInk: Hashable {
     case secondary     // thinking, blockquotes
     case primary       // user bubble (system label)
     case bilingual     // bilingual original ink (web --text-3)
+    case aside         // a reason beside what it explains (web --text-2)
 }
 
 /// One laid-out paragraph inside a `SelectableText`. A leaf view (a fenced code block, a standalone
@@ -759,7 +760,7 @@ private extension ProseInk {
     var uiColor: UIColor {
         switch self {
         case .transcript: return .transcriptInk
-        case .secondary, .bilingual: return .secondaryLabel
+        case .secondary, .bilingual, .aside: return .secondaryLabel
         case .primary:    return .label
         }
     }
@@ -2672,6 +2673,7 @@ private extension ProseInk {
         case .secondary:  return .secondaryLabelColor
         case .primary:    return .labelColor
         case .bilingual:  return .orbitText3
+        case .aside:      return .orbitText2
         }
     }
 }

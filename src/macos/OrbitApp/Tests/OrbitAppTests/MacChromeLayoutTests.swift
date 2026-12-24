@@ -40,6 +40,7 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
         XCTAssertEqual(MacChromeLayout.windowBarHeight, 44)
         XCTAssertEqual(MacChromeLayout.panelTop, 52)
+        XCTAssertEqual(MacChromeLayout.panelHeaderTop, 11)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight, MacChromeLayout.panelTop)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
         XCTAssertEqual(MacChromeLayout.trafficLightsMaxX, 60 + 7)

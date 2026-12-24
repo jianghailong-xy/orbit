@@ -6,6 +6,7 @@ import type { SidebarProject } from './projectAttention';
 import { foldersByName, type SessionFolderRow } from './sessionFolders';
 import type { SessionListingPage, SessionListingProject } from './sessionListingData';
 import {
+  projectIsLanding,
   sessionEntry,
   sessionProjectRow,
   type SessionProjectEntry,
@@ -29,12 +30,14 @@ export interface SessionListingViewOptions<T> extends SessionProjectRowOptions<T
 /**
  * The folder rows: the server's tallies on the folders this workspace has. Open lists every folder, the
  * empty ones and one made since the page was read too; Completed only the ones the server counted. With the
- * Runner offline a folder draws no activity, as the workspace's own row draws none.
+ * Runner offline a folder draws no activity, as the workspace's own row draws none. A landing is no session, so
+ * the tally does not count one: it is read off the folder's projects (`projects`, by id).
  */
 export function listingFolderRows(
   pages: readonly SessionListingPage[],
   folders: readonly SessionFolder[],
-  opts: { view: 'open' | 'completed' | 'all'; folderId: string | null; runnerOffline?: boolean },
+  opts: { view: 'open' | 'completed' | 'all'; folderId: string | null; runnerOffline?: boolean; now?: number },
+  projects: ReadonlyMap<string, SidebarProject> = new Map(),
 ): SessionFolderRow[] {
   if (opts.folderId) return [];
   const tallies = new Map((pages[0]?.folders ?? []).map((tally) => [tally.folderId, tally]));
@@ -46,7 +49,8 @@ export function listingFolderRows(
       sessionCount: tally?.rowCount ?? 0,
       needsYou: tally?.needsYou ?? 0,
       // A session with a background job in flight spins on its row (`phase` RUNNING, quiet job or not): running here too.
-      running: !opts.runnerOffline && !!(tally?.running || tally?.jobs),
+      running: !opts.runnerOffline && (!!(tally?.running || tally?.jobs) ||
+        !!tally?.projectIds?.some((id) => projectIsLanding(projects.get(id), opts.now))),
       waiting: !opts.runnerOffline && !!tally?.waiting,
       queued: !opts.runnerOffline && !!tally?.queued,
     }];
@@ -128,7 +132,7 @@ export function sessionListingView<T extends SessionListItem>(
     });
   }
   return {
-    folders: listingFolderRows(pages, folders, opts),
+    folders: listingFolderRows(pages, folders, opts, summaries),
     projects: [...rows.values()],
     sessions,
     entries,
