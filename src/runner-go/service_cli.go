@@ -1,0 +1,484 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// `orbit service` (docs/cloud-services-design.md §5.2, milestone S4): the CLI companion to the
+// ten hosted service MCP tools (service_tools.go). Offered only when the services switch is on.
+// Deliberately provides no `exec` or `cp` subcommand: hosted services forbid agent shell/file access.
+
+const serviceHelp = `orbit service — Orbit Cloud persistent hosted services
+
+Usage:
+  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]
+  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]
+  orbit service list [--json]
+  orbit service get <id> [--json]
+  orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
+  orbit service restart <id> [--json]
+  orbit service stop <id> [--json]
+  orbit service start <id> [--json]
+  orbit service delete <id> [--json]
+  orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]
+
+Beta limits: single node, no backups, shared egress address; max 3 services per account; 0.25 to 2 CPU cores
+metered in core-hours. There is no exec or cp into a hosted service — use ` + "`orbit service logs`" + ` for
+bounded, secret-redacted output and ` + "`orbit service secret-request`" + ` for write-only secrets.
+
+Run ` + "`orbit service <command> --help`" + ` for one command's help.
+`
+
+var serviceActionHelp = map[string]string{
+	"create": `orbit service create — create a persistent hosted service (always requires an owner confirmation card)
+
+Usage:
+  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]
+
+Refused in Plan and Don't Ask modes. Public visibility files the Phase 1 owner confirmation card.
+`,
+	"deploy": `orbit service deploy — deploy a new release using single-PVC recreate cutover
+
+Usage:
+  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]
+
+Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
+`,
+	"list": `orbit service list — list hosted services (read-only; write-only secret names and status only)
+
+Usage:
+  orbit service list [--json]
+`,
+	"get": `orbit service get — inspect one hosted service (read-only; write-only secret names and status only)
+
+Usage:
+  orbit service get <id> [--json]
+`,
+	"logs": `orbit service logs — read bounded, secret-redacted service logs (read-only)
+
+Usage:
+  orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
+`,
+	"restart": `orbit service restart — restart a hosted service on a fresh Pod
+
+Usage:
+  orbit service restart <id> [--json]
+
+Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
+`,
+	"stop": `orbit service stop — stop a hosted service (preserves volume and secrets)
+
+Usage:
+  orbit service stop <id> [--json]
+
+Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
+`,
+	"start": `orbit service start — start a stopped, failed, or crash-looped hosted service
+
+Usage:
+  orbit service start <id> [--json]
+
+Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
+`,
+	"delete": `orbit service delete — permanently delete a hosted service, its volume, route, and secrets (always requires an owner card)
+
+Usage:
+  orbit service delete <id> [--json]
+
+Refused in Plan and Don't Ask modes.
+`,
+	"secret-request": `orbit service secret-request — file a write-only SECRET owner card storing values in ManagedServiceSecret
+
+Usage:
+  orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]
+
+Agents see secret names and set/missing status only; values are never returned. Refused in Plan and Don't Ask modes.
+`,
+}
+
+var serviceCLICapabilities = []cliCapabilitySpec{
+	{
+		Tool:  "service_create",
+		Argv:  []string{"orbit", "service", "create"},
+		Usage: "orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]",
+		Arguments: []string{
+			"--name <name> (required)",
+			"--command <cmd> (required)",
+			"--port <1024-65535> (required)",
+			"--from-sandbox <sandboxId> (mutually exclusive with --from-image)",
+			"--from-image <imageRef> (mutually exclusive with --from-sandbox)",
+			"--purpose <text>",
+			"--cpu <0.25..2>",
+			"--health-path </path>",
+			"--visibility owner|public",
+			"--public-minutes <n>",
+			"--secret <NAME> (repeatable, required secret names only)",
+			"--json",
+		},
+		Mutates: true,
+	},
+	{
+		Tool:  "service_deploy",
+		Argv:  []string{"orbit", "service", "deploy"},
+		Usage: "orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]",
+		Arguments: []string{
+			"[id] (required)",
+			"--from-sandbox <sandboxId> (mutually exclusive with --from-image)",
+			"--from-image <imageRef> (mutually exclusive with --from-sandbox)",
+			"--command <cmd>",
+			"--health-path </path>",
+			"--json",
+		},
+		Mutates: true,
+	},
+	{
+		Tool:      "service_list",
+		Argv:      []string{"orbit", "service", "list"},
+		Usage:     "orbit service list [--json]",
+		Arguments: []string{"--json"},
+	},
+	{
+		Tool:      "service_get",
+		Argv:      []string{"orbit", "service", "get"},
+		Usage:     "orbit service get <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+	},
+	{
+		Tool:  "service_logs",
+		Argv:  []string{"orbit", "service", "logs"},
+		Usage: "orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]",
+		Arguments: []string{
+			"[id] (required)",
+			"--tail <lines>",
+			"--offset <bytes>",
+			"--tail-bytes <bytes>",
+			"--limit <bytes>",
+			"--json",
+		},
+	},
+	{
+		Tool:      "service_restart",
+		Argv:      []string{"orbit", "service", "restart"},
+		Usage:     "orbit service restart <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "service_stop",
+		Argv:      []string{"orbit", "service", "stop"},
+		Usage:     "orbit service stop <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "service_start",
+		Argv:      []string{"orbit", "service", "start"},
+		Usage:     "orbit service start <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "service_delete",
+		Argv:      []string{"orbit", "service", "delete"},
+		Usage:     "orbit service delete <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:  "service_secret_request",
+		Argv:  []string{"orbit", "service", "secret-request"},
+		Usage: "orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]",
+		Arguments: []string{
+			"[id] (required)",
+			"--why <text> (required)",
+			"--name <NAME> (required, repeatable, up to 8 names)",
+			"--json",
+		},
+		Mutates: true,
+	},
+}
+
+type repeatableStrings []string
+
+func (r *repeatableStrings) String() string { return strings.Join(*r, ",") }
+func (r *repeatableStrings) Set(v string) error {
+	*r = append(*r, v)
+	return nil
+}
+
+// cmdServiceCLI handles `orbit service <command>`.
+func cmdServiceCLI(args []string, out io.Writer) error {
+	if !serviceCLIOffered() {
+		return errors.New(servicesOffMessage)
+	}
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		if len(args) > 1 && args[0] == "help" {
+			h, ok := serviceActionHelp[args[1]]
+			if !ok {
+				return fmt.Errorf("unknown command %q", args[1])
+			}
+			_, err := fmt.Fprint(out, h)
+			return err
+		}
+		_, err := fmt.Fprint(out, serviceHelp)
+		return err
+	}
+	action := args[0]
+	if action == "exec" || action == "cp" {
+		return fmt.Errorf("orbit service %s is not supported: hosted services forbid exec and cp; use `orbit service logs <id>` to inspect redacted logs or develop inside a sandbox before promoting", action)
+	}
+	h, known := serviceActionHelp[action]
+	if !known {
+		return fmt.Errorf("unknown command %q\n\n%s", action, serviceHelp)
+	}
+	rest := args[1:]
+	for _, a := range rest {
+		if a == "--help" || a == "-h" {
+			_, err := fmt.Fprint(out, h)
+			return err
+		}
+	}
+
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
+
+	var toolName string
+	toolArgs := map[string]interface{}{}
+	asJSON := false
+
+	switch action {
+	case "create":
+		toolName = "service_create"
+		fs := flag.NewFlagSet("service create", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		name := fs.String("name", "", "")
+		purpose := fs.String("purpose", "", "")
+		fromSandbox := fs.String("from-sandbox", "", "")
+		fromImage := fs.String("from-image", "", "")
+		command := fs.String("command", "", "")
+		port := fs.Int("port", 0, "")
+		cpu := fs.Float64("cpu", 0, "")
+		healthPath := fs.String("health-path", "", "")
+		visibility := fs.String("visibility", "", "")
+		publicMinutes := fs.Int("public-minutes", 0, "")
+		var secrets repeatableStrings
+		fs.Var(&secrets, "secret", "")
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+		if strings.TrimSpace(*name) == "" {
+			return errors.New("orbit service create: --name is required")
+		}
+		if strings.TrimSpace(*command) == "" {
+			return errors.New("orbit service create: --command is required")
+		}
+		if *port == 0 {
+			return errors.New("orbit service create: --port is required")
+		}
+		from, err := cliServiceSource(*fromSandbox, *fromImage)
+		if err != nil {
+			return fmt.Errorf("orbit service create: %w", err)
+		}
+		toolArgs["name"] = strings.TrimSpace(*name)
+		toolArgs["from"] = from
+		toolArgs["command"] = *command
+		toolArgs["port"] = *port
+		if strings.TrimSpace(*purpose) != "" {
+			toolArgs["purpose"] = strings.TrimSpace(*purpose)
+		}
+		if *cpu != 0 {
+			toolArgs["cpu"] = *cpu
+		}
+		if strings.TrimSpace(*healthPath) != "" {
+			toolArgs["healthPath"] = strings.TrimSpace(*healthPath)
+		}
+		if strings.TrimSpace(*visibility) != "" {
+			toolArgs["visibility"] = strings.TrimSpace(*visibility)
+		}
+		if *publicMinutes != 0 {
+			toolArgs["publicMinutes"] = *publicMinutes
+		}
+		if len(secrets) > 0 {
+			arr := make([]interface{}, 0, len(secrets))
+			for _, s := range secrets {
+				arr = append(arr, s)
+			}
+			toolArgs["requiredSecrets"] = arr
+		}
+
+	case "deploy":
+		toolName = "service_deploy"
+		id, flagArgs, err := extractServiceIDArg(action, rest)
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("service deploy", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		fromSandbox := fs.String("from-sandbox", "", "")
+		fromImage := fs.String("from-image", "", "")
+		command := fs.String("command", "", "")
+		healthPath := fs.String("health-path", "", "")
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+		from, err := cliServiceSource(*fromSandbox, *fromImage)
+		if err != nil {
+			return fmt.Errorf("orbit service deploy: %w", err)
+		}
+		toolArgs["id"] = id
+		toolArgs["from"] = from
+		if strings.TrimSpace(*command) != "" {
+			toolArgs["command"] = *command
+		}
+		if strings.TrimSpace(*healthPath) != "" {
+			toolArgs["healthPath"] = strings.TrimSpace(*healthPath)
+		}
+
+	case "list":
+		toolName = "service_list"
+		fs := flag.NewFlagSet("service list", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+
+	case "get", "restart", "stop", "start", "delete":
+		toolName = "service_" + action
+		id, flagArgs, err := extractServiceIDArg(action, rest)
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+		toolArgs["id"] = id
+
+	case "logs":
+		toolName = "service_logs"
+		id, flagArgs, err := extractServiceIDArg(action, rest)
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("service logs", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		tail := fs.Int("tail", 0, "")
+		offset := fs.String("offset", "", "")
+		tailBytes := fs.Int("tail-bytes", 0, "")
+		limit := fs.Int("limit", 0, "")
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+		toolArgs["id"] = id
+		if *tail > 0 {
+			toolArgs["tail"] = *tail
+		}
+		if strings.TrimSpace(*offset) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(*offset))
+			if err != nil || n < 0 {
+				return errors.New("orbit service logs: --offset must be a non-negative integer")
+			}
+			toolArgs["offset"] = n
+		}
+		if *tailBytes > 0 {
+			toolArgs["tailBytes"] = *tailBytes
+		}
+		if *limit > 0 {
+			toolArgs["limit"] = *limit
+		}
+
+	case "secret-request":
+		toolName = "service_secret_request"
+		id, flagArgs, err := extractServiceIDArg(action, rest)
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("service secret-request", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		why := fs.String("why", "", "")
+		var names repeatableStrings
+		fs.Var(&names, "name", "")
+		jsonOut := fs.Bool("json", false, "")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		asJSON = *jsonOut
+		if len(names) == 0 {
+			return errors.New("orbit service secret-request: at least one --name is required")
+		}
+		if strings.TrimSpace(*why) == "" {
+			return errors.New("orbit service secret-request: --why is required")
+		}
+		arr := make([]interface{}, 0, len(names))
+		for _, n := range names {
+			arr = append(arr, n)
+		}
+		toolArgs["id"] = id
+		toolArgs["names"] = arr
+		toolArgs["why"] = strings.TrimSpace(*why)
+	}
+
+	data, declined, err := runServiceTool(t, sessionID, toolName, toolArgs)
+	if err != nil {
+		return err
+	}
+	if declined != "" {
+		return errors.New(declined)
+	}
+	if action == "logs" && !asJSON {
+		if m, ok := data.(map[string]interface{}); ok {
+			if logStr, ok := m["data"].(string); ok {
+				_, err := io.WriteString(out, logStr)
+				return err
+			}
+		}
+	}
+	var b []byte
+	if asJSON {
+		b, _ = json.Marshal(data)
+	} else {
+		b, _ = json.MarshalIndent(data, "", "  ")
+	}
+	_, err = fmt.Fprintln(out, string(b))
+	return err
+}
+
+func cliServiceSource(sandboxID, imageRef string) (map[string]interface{}, error) {
+	sb := strings.TrimSpace(sandboxID)
+	img := strings.TrimSpace(imageRef)
+	if (sb == "") == (img == "") {
+		return nil, errors.New("specify exactly one of --from-sandbox or --from-image")
+	}
+	if sb != "" {
+		return map[string]interface{}{"sandboxId": sb}, nil
+	}
+	return map[string]interface{}{"image": img}, nil
+}
+
+func extractServiceIDArg(action string, args []string) (string, []string, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return "", nil, fmt.Errorf("orbit service %s requires a service <id> argument", action)
+	}
+	return strings.TrimSpace(args[0]), args[1:], nil
+}
