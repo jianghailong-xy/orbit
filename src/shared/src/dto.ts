@@ -5954,6 +5954,18 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+}
+
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
@@ -5988,6 +6000,8 @@ export interface SandboxView {
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
   message?: string;
+  /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
+  previews?: SandboxPreviewView[];
 }
 
 /**
@@ -6100,6 +6114,17 @@ export interface SandboxAdminSettings {
 export interface SandboxAdminChange {
   largestCpu?: number | null;
   publicPreviews?: boolean;
+}
+
+/** One active public preview route as Admin → Sandboxes lists it (`GET /admin/sandboxes/previews`). */
+export interface AdminPublicPreviewView {
+  id: string;
+  sandboxId: string;
+  host: string;
+  port: number;
+  publicUntil: string;
+  userId: string;
+  ownerEmail: string;
 }
 
 /**

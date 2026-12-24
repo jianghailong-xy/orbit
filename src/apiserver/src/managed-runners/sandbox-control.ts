@@ -791,9 +791,10 @@ export class SandboxControl {
       nextCursor = page.nextCursor;
     }
 
-    const [titles, views, runs] = await Promise.all([
+    const [titles, views, previews, runs] = await Promise.all([
       this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
       Promise.all(rows.map((row) => this.view(row))),
+      this.previewsOf(rows),
       rows.length === 0
         ? Promise.resolve([])
         : this.prisma.managedSandboxRun.findMany({
@@ -805,6 +806,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...previews(row),
         runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
         purgeReason: row.purgeReason,
         purgedAt: row.purgedAt?.toISOString() ?? null,
@@ -897,14 +899,24 @@ export class SandboxControl {
     return this.view(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
 
-  /** An HTTPS preview of one of its ports (sandbox-preview.ts). At either door, `public` only asks the owner. */
-  async expose(caller: SandboxCaller, sandboxId: string, dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
+  /** An HTTPS preview of one of its ports (sandbox-preview.ts). At the runner door, `public` only asks the owner; at the owner's LOGIN door, `public` grants directly. */
+  async expose(caller: SandboxCaller, sandboxId: string, dto: SandboxExposeDto, ownerDirectPublic = false): Promise<{ preview: SandboxPreviewView }> {
     const { previews } = this.lifecycle();
     const session = await this.callingSession(caller);
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     this.refuseInMode(session, 'expose');
     await this.refuseIneligible(caller.accountId);
-    return { preview: await previews.expose({ accountId: caller.accountId, sandboxId, sessionId: session?.id ?? null, port: dto.port, visibility: dto.visibility }) };
+    return {
+      preview: await previews.expose({
+        accountId: caller.accountId,
+        sandboxId,
+        sessionId: session?.id ?? null,
+        port: dto.port,
+        visibility: dto.visibility,
+        ownerDirectPublic,
+        publicMinutes: dto.publicMinutes,
+      }),
+    };
   }
 
   /** Takes a port's preview away, whichever switch is off: closing one is always allowed. */

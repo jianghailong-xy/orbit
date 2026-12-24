@@ -112,6 +112,7 @@ const EXEMPT: Record<string, string> = {
   'src/pages/AdminModelTiersPage.tsx#1': "the admin user list, for who added a row; no control-plane event announces account creation",
   'src/pages/AdminSandboxUsageDialog.tsx#1': "one account's sandbox usage for an administrator; no control-plane event announces usage",
   'src/pages/AdminSandboxesPage.tsx#1': "the admin sandbox settings are written from this tab; no control-plane event announces them",
+  'src/pages/AdminSandboxesPage.tsx#2': "active public sandbox preview routes for an administrator; no control-plane event announces them",
   'src/pages/AdminSignInPage.tsx#1': "admin sign-in settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminUsersPage.tsx#1': "a user's avatar, versioned by the user row; no control-plane event announces it",
   'src/pages/AdminUsersPage.tsx#2': "the admin user list; no control-plane event announces account creation",

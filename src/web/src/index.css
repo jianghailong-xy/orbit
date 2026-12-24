@@ -35142,6 +35142,69 @@ td > .routing-report-tier + .model-routing-flag {
   background: transparent;
 }
 
+.sandbox-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 10px;
+}
+.sandbox-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--fill-subtle);
+  font-size: 12px;
+}
+.sandbox-preview-port {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sandbox-preview-chip.is-public {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.sandbox-preview-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.admin-previews-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-previews-table th,
+.admin-previews-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.admin-previews-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.admin-previews-table tr:last-child td {
+  border-bottom: none;
+}
+
 /* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
    menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
 .composer-model-chip.is-key-no-models .composer-model-name,

@@ -186,6 +186,9 @@ export interface ExposeRequest {
   port: number;
   /** Absent: a new route is the owner's, and one that exists keeps what it has. */
   visibility?: 'owner' | 'public';
+  /** True only when the account owner's interactive LOGIN session asks directly (never via a runner or PAT). */
+  ownerDirectPublic?: boolean;
+  publicMinutes?: number;
 }
 
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
@@ -231,12 +234,15 @@ export class SandboxPreviews {
     if (request.visibility === 'public' && !(await this.publicPreviews())) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server. Expose the port without public access: only the owner can open it.' });
     }
-    if (request.visibility === 'public' && !request.sessionId) {
+    if (request.visibility === 'public' && !request.sessionId && !request.ownerDirectPublic) {
       throw new ForbiddenException({
         code: 'PREVIEW_PUBLIC_SESSION_REQUIRED',
         message: 'Public access must be requested by an Orbit session so the owner can answer its confirmation card.',
       });
     }
+    const directPublicUntil = request.visibility === 'public' && request.ownerDirectPublic
+      ? new Date(Date.now() + checkedPublicPreviewMinutes(request.publicMinutes) * 60_000)
+      : null;
     const { row, route, created } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
       // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
       const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
@@ -246,14 +252,18 @@ export class SandboxPreviews {
       if (existing?.revokedAt) throw new ForbiddenException({ code: PREVIEW_REVOKED, message: `The preview of port ${request.port} was revoked by an administrator of this Orbit server.` });
       const host = previewHost(row.id, request.port, preview.domain);
       if (!existing) {
-        const data = { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public' };
+        const data = directPublicUntil
+          ? { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, visibility: 'PUBLIC' as const, publicUntil: directPublicUntil, pendingPublicApproval: false }
+          : { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public' };
         return { row, route: await tx.managedSandboxRoute.create({ data }), created: true };
       }
       const change = request.visibility === 'owner'
         ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: false }
-        : request.visibility === 'public' && !publicPreviewActive(existing, new Date())
-          ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
-          : {};
+        : directPublicUntil
+          ? { visibility: 'PUBLIC' as const, publicUntil: directPublicUntil, pendingPublicApproval: false }
+          : request.visibility === 'public' && !publicPreviewActive(existing, new Date())
+            ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
+            : {};
       return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change } }), created: false };
     });
     if (row.state !== 'RUNNING') return previewView(route, row);
