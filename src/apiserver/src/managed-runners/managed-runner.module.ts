@@ -35,6 +35,8 @@ import { OwnerSandboxController, RunnerSandboxController, SandboxesAvailableGuar
 import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost, sandboxSessionNotifier } from './sandbox-worker';
 
 import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
+import { ServiceControl, ServicesAvailableGuard } from './service-control';
+import { OwnerServiceController, RunnerServiceController } from './service.controller';
 import { createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 
@@ -59,7 +61,7 @@ import type { SandboxRuntime } from './sandbox-worker';
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController],
+  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,
@@ -119,10 +121,12 @@ import type { SandboxRuntime } from './sandbox-worker';
         createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, config.get<string>('ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST'), moduleRef),
     },
     ServiceSweepHost,
+    ServiceControl,
+    ServicesAvailableGuard,
     SandboxControl,
     SandboxAdminSettingsService,
     SandboxesAvailableGuard,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl],
+  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
 })
 export class ManagedRunnerModule {}

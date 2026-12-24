@@ -38,6 +38,7 @@ import {
   buildServiceExposePolicy,
   buildServiceRunPod,
   buildServiceUnpackPod,
+  isValidServiceLogsCommand,
   serviceOfExposePolicy,
   servicePodOfName,
   servicePvcName,
@@ -990,21 +991,41 @@ export function decideServiceExecAdmission(
   if (copier && (row.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
     return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
   }
-  const command = copier ? SERVICE_IMPORT_COMMAND : SERVICE_CONFIGURE_COMMAND;
-  const exactCommand = Array.isArray(argv)
-    && argv.length === command.length
-    && command.every((part, i) => argv[i] === part);
+  if (copier) {
+    const exactImport = Array.isArray(argv)
+      && argv.length === SERVICE_IMPORT_COMMAND.length
+      && SERVICE_IMPORT_COMMAND.every((part, i) => argv[i] === part);
+    if (
+      options?.container !== SERVICE_COPY_CONTAINER
+      || options.tty === true
+      || options.stdin !== true
+      || options.stdout !== true
+      || options.stderr !== true
+      || !exactImport
+    ) {
+      return deny(
+        'SERVICE_EXEC_REFUSED',
+        'the service manager must use the admitted Pod command with stdin and without a TTY',
+      );
+    }
+    return { allowed: true, reason: 'AUTHORIZED' };
+  }
+  const exactConfigure = Array.isArray(argv)
+    && argv.length === SERVICE_CONFIGURE_COMMAND.length
+    && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
+  const validLogs = isValidServiceLogsCommand(argv);
+  const validConfigureOpts = exactConfigure && options?.stdin === true;
+  const validLogsOpts = validLogs && options?.stdin !== true;
   if (
-    options?.container !== (copier ? SERVICE_COPY_CONTAINER : SERVICE_RUN_CONTAINER)
+    options?.container !== SERVICE_RUN_CONTAINER
     || options.tty === true
-    || options.stdin !== true
     || options.stdout !== true
     || options.stderr !== true
-    || !exactCommand
+    || (!validConfigureOpts && !validLogsOpts)
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use the admitted Pod command with stdin and without a TTY',
+      'the service manager must use an admitted Pod command (configure-service or service-logs) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

@@ -163,6 +163,7 @@ export class PreviewService {
       if (!previewIsLive(route, route.sandbox)) throw notReady();
     } else {
       if (!this.serviceRouteEnabled(route)) throw notFound();
+      if (targetRow.state === 'DELETED' || route.service?.deletedAt) throw notFound();
       if (['STOPPED', 'FAILED', 'CRASH_LOOP', 'STOPPING'].includes(targetRow.state)) return this.stopped(route, navigation);
       if (targetRow.state !== 'RUNNING') return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
     }

@@ -256,9 +256,21 @@ test('service exec admission is strictly limited to the manager configure-servic
     ...over,
   });
 
-  // Admitted: exact configure-service call on DEPLOYING and RUNNING service run Pods.
+  // Admitted: exact configure-service call and strictly validated service-logs calls on DEPLOYING and RUNNING service run Pods.
   assert.deepEqual(decideServiceExecAdmission(execReq(), active, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
   assert.deepEqual(decideServiceExecAdmission(execReq(), { ...active, state: 'RUNNING' }, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(
+    decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '100', '--limit', '65536'] }), { ...active, state: 'RUNNING' }, execPolicy),
+    { allowed: true, reason: 'AUTHORIZED' },
+  );
+  assert.deepEqual(
+    decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--offset', '0'] }), active, execPolicy),
+    { allowed: true, reason: 'AUTHORIZED' },
+  );
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: true, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '10'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs with stdin=true');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '10', '--offset', '0'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs duplicate modes');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--bad', '1'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs unknown flag');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--limit', '99999999'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs oversized limit');
   assert.deepEqual(decideServiceExecAdmission(execReq({ userInfo: { username: 'kubernetes-admin' } }), active, execPolicy), { allowed: true, reason: 'NOT_MANAGED' });
 
   const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const };

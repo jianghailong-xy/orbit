@@ -70,6 +70,8 @@ const GUARD_CALLERS: Record<string, Caller> = {
   // The sandbox switch admits nobody by itself (it only answers 404 while off): the credential guard beside it, the
   // owner's login or a runner's, says who.
   SandboxesAvailableGuard: 'public',
+  // The hosted services switch admits nobody by itself (404 while off): the credential guard beside it says who.
+  ServicesAvailableGuard: 'public',
 };
 
 const REQUEST_METHODS: Record<number, string> = {

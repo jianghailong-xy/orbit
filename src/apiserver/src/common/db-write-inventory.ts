@@ -119,6 +119,22 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "A transient conflict that outlives retry is 503.",
   },
   {
+    at: 'managed-runners/service-lifecycle.ts#startService', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "Under the outer service advisory lock: optional update of a failed latest release, then a fenced update of the service row.",
+    identity: "The service ID and its prior stopped, failed, or crash-loop state.",
+    replay: "Rollback leaves the service stopped. Retry re-applies the same release reset and fenced state transition.",
+    effects: "None inside the database unit. The sweep acts only on committed intent.",
+    answer: "A transient conflict that outlives retry is 503.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#restart', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "Under the outer service advisory lock: ends any open run, clears route keys, optionally resets a failed release, and fences the service update on prior state.",
+    identity: "The service ID and its prior running or stopped state.",
+    replay: "Rollback leaves no partial state update. Retry re-applies the same fenced transition idempotently.",
+    effects: "Old run Pod deletion runs before the transaction under the service advisory lock; sweep reconciles any remaining Pod.",
+    answer: "A transient conflict that outlives retry is 503.",
+  },
+  {
     at: 'managed-runners/service-lifecycle.ts#start', shape: 'TX_BARE', isolation: '', attempts: 1,
     locks: "Under the outer service advisory lock: update the reservation separately, then mark the pending release deploying and clear the old Pod identity atomically.",
     identity: "The service and its latest release.",
@@ -5284,6 +5300,8 @@ export interface StatementUnit {
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/service-lifecycle.ts#advance', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record a quota wait or a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#delete', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, commit DELETED intent and stopReason before purging Kubernetes resources and secrets.' },
+  { at: 'managed-runners/service-control.ts#setVisibility', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Owner-interactive toggle of a hosted service route between OWNER and time-boxed PUBLIC visibility, updating one managed_sandbox_route row by primary key after ownership verification.' },
   { at: 'managed-runners/service-lifecycle.ts#requestStop', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Commit stop intent before deleting any Kubernetes resources.' },
   { at: 'managed-runners/service-lifecycle.ts#setAwaitingSecrets', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Close authorization before stopping Pods, then clear the run identity after the Pods are gone.' },
   { at: 'runner-api/integration-job-relay.ts#handOut', class: 'ONE_ROW_CAS', statements: 1, note: 'Defense-in-depth land_tree authority refusal before handing a claimed LAND_CANDIDATE job to a runner: one conditional UPDATE of project_integration_job by (id, state = RUNNING, claim_generation) to ERROR (LAND_TREE_AUTHORITY_REFUSED); a claim already finished or taken over matches nothing.' },
@@ -5578,6 +5596,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "owner-requests/owner-requests.service.ts#file", class: "INSERT", statements: 1, note: "A session filing an owner request (migration 0503): one createManyAndReturn with skipDuplicates against the unique (asked_by_session_id, client_request_id), so a call retried after a lost response files one request; losing that race reads back the row that won, in whatever state it is now. Its one foreign key takes the user row FOR KEY SHARE and nothing else; the asking session and the project are history columns, not keys. The push is sent after the statement, never inside it. A WIKI_CREATE (migration 0531) also meets the partial unique owner_request_wiki_create_pending_key on (owner, repository) while PENDING, so two filings for one repository that race past the reads make one card, and the loser reads that card back ({ created: false }) and is not told; its repository and workspace are read from the asking session's workspace before the statement. A CHANGE (migration 1538) is not inserted here but through #insertChange, which withdraws the request it replaces in the same transaction. The owner's Create wiki (#createWiki) writes nothing of its own: the wiki through wiki.createSpace and the card's ending through #settle, each the unit stated for it." },
   { at: "owner-requests/owner-requests.service.ts#fileBrowserSignIn", class: "INSERT", statements: 1, note: "browser_request_sign_in filing a BROWSER_SIGN_IN owner request (migration 1393): one createManyAndReturn with skipDuplicates against (owner, asking session, clientRequestId), so a retried call answers the card it already filed." },
   { at: "owner-requests/owner-requests.service.ts#requestPublicPreview", class: "INSERT", statements: 2, note: "A PUBLIC_PREVIEW card for an OWNER route already marked pending: one createManyAndReturn with skipDuplicates against the route's partial pending index, then, only for the insert that won, one UPDATE of the asking session's listedAt. The two need not be atomic: the card is the authorization fact and a lost list ordering update changes no access. Push and realtime happen after both." },
+  { at: "owner-requests/owner-requests.service.ts#requestServiceSecrets", class: "INSERT", statements: 2, note: "A write-only SECRET owner card targeting a hosted service's ManagedServiceSecret store: one owner_request INSERT followed by updating the asking session's listedAt; push and realtime happen after both." },
   { at: "preview/preview.service.ts#report", class: "INSERT", statements: 1, note: "An anonymous /.orbit/report: one Activity INSERT with no actor or credential and only the route, report text and reporter-address hash. No account row is locked or disclosed; a failed insert leaves no report and the visitor may submit again." },
   { at: "projects/project-open-item.service.ts#acceptOpenItem", class: "ONE_ROW_CAS", statements: 1, note: "The owner's Accept of work that reached the branch without their confirmation (§10.8): one conditional UPDATE whose predicate is the item in its project and account, the LANDED_WITHOUT_CONFIRMATION kind, `state = 'OPEN'` and `openItemOwed`, writing RESOLVED / ACCEPTED by the USER with the owner's id. A request from a session is refused before any read; a second press, or a task cancelled or replaced meanwhile, matches nothing and is told the item is no longer open, and the row's terminal guard refuses a rewrite either way." },
   { at: "projects/project-open-item.service.ts#resolveOpenItem", class: "ONE_ROW_CAS", statements: 1, note: "The assignee closing an item it handled (§4.7's \"mark handled\"), and the last ending of an item that no fact produces: an UPDATE whose predicate is the item and `state = 'OPEN'`, writing RESOLVED with the resolution the kind has (HANDLED, or WITHDRAWN for a question the conversation that asked it takes back), the moment, the side that pressed (USER with the owner id, or COORDINATOR with the acting session), and the reason — which is the whole of what a hand-closed item adds to the record, since the platform could not verify the ending. A second press, or one racing a platform fact on the same row, matches nothing and is told to read the project again rather than reporting a close it did not make; the row's own terminal guard refuses a rewrite under either." },

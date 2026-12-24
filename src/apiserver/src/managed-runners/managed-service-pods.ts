@@ -49,14 +49,55 @@ export const SERVICE_EXPORT_COMMAND = [SANDBOX_INIT, 'service-export'] as const;
 export const SERVICE_RUN_CONTAINER = 'service';
 
 /**
- * The sole `pods/exec` command admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4):
- * the service manager streams the start spec and decrypted secrets over stdin into supervisor RAM.
+ * The `pods/exec` commands admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4, §4.2):
+ *   - `/.orbit/init ctl configure-service`: streams the start spec and decrypted secrets over stdin into RAM.
+ *   - `/.orbit/init ctl service-logs ...`: reads bounded, redacted log segments from the supervisor ring buffer.
  */
 export const SERVICE_CONFIGURE_COMMAND: readonly string[] = Object.freeze([
   SANDBOX_INIT,
   'ctl',
   'configure-service',
 ]);
+
+export const SERVICE_LOGS_COMMAND_PREFIX: readonly string[] = Object.freeze([
+  SANDBOX_INIT,
+  'ctl',
+  'service-logs',
+]);
+
+/**
+ * Validates that an exec argv is strictly `/.orbit/init ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]`.
+ * Refuses any extra positional argument, shell metacharacter, unknown flag, duplicate mode, or out-of-range integer.
+ */
+export function isValidServiceLogsCommand(argv: unknown): boolean {
+  if (!Array.isArray(argv) || argv.length < SERVICE_LOGS_COMMAND_PREFIX.length || argv.length > SERVICE_LOGS_COMMAND_PREFIX.length + 4) {
+    return false;
+  }
+  if (!SERVICE_LOGS_COMMAND_PREFIX.every((part, i) => argv[i] === part)) return false;
+  let modes = 0;
+  let limits = 0;
+  for (let i = SERVICE_LOGS_COMMAND_PREFIX.length; i < argv.length; i++) {
+    const flag = argv[i];
+    const value = argv[i + 1];
+    if (typeof flag !== 'string' || typeof value !== 'string' || !/^\d{1,12}$/.test(value)) return false;
+    const n = Number(value);
+    if (!Number.isSafeInteger(n)) return false;
+    if (flag === '--offset') {
+      if (n < 0) return false;
+      modes++;
+    } else if (flag === '--tail' || flag === '--tail-bytes') {
+      if (n <= 0) return false;
+      modes++;
+    } else if (flag === '--limit') {
+      if (n <= 0 || n > 4 * 1024 * 1024) return false;
+      limits++;
+    } else {
+      return false;
+    }
+    i++;
+  }
+  return modes <= 1 && limits <= 1;
+}
 
 export function servicePvcName(serviceId: string): string {
   return `svc-${serviceId}`;

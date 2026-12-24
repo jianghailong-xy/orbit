@@ -680,6 +680,10 @@ import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-ru
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_PREVIEW_GATE, previewClaimFields, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, servicesClaimFields, type ManagedRunnerServicesGate } from '../managed-runners/managed-runner-services-gate';
+import { SERVICE_APPROVAL_TOOL_NAMES, serviceCardInput } from '../managed-runners/service-approval';
+import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
+import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -1935,6 +1939,16 @@ export class RunnerApiController {
   @Optional()
   @Inject(MANAGED_RUNNER_PREVIEW_GATE)
   private readonly previewGate?: ManagedRunnerPreviewGate;
+
+  /** The hosted services switch, said on every reclaim as on a claim (servicesClaimFields). Property-injected for the same reason. */
+  @Optional()
+  @Inject(MANAGED_RUNNER_SERVICES_GATE)
+  private readonly servicesGate?: ManagedRunnerServicesGate;
+
+  /** Hosted service lifecycle, used to verify and build server-side service confirmation cards (service-approval.ts). */
+  @Optional()
+  @Inject(SERVICE_LIFECYCLE)
+  private readonly serviceLifecycle?: ServiceLifecycle | null;
 
   private readonly files: FilesService;
 
@@ -5433,6 +5447,8 @@ export class RunnerApiController {
         ...sandboxClaimFields(this.sandboxGate),
         // And the preview switch, on the same rule (managed-runner-preview-gate.ts).
         ...previewClaimFields(this.previewGate),
+        // And the hosted services switch, on the same rule (managed-runner-services-gate.ts).
+        ...servicesClaimFields(this.servicesGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
@@ -7754,6 +7770,9 @@ export class RunnerApiController {
     // So does browser_clear_logins' card, and the clear goes through only against it (runner-browser-clear-approval.ts).
     const clearing = await browserClearCardInput(this.prisma, this.browserGate, ownerId, toolName);
     if (clearing) return clearing as unknown as Prisma.InputJsonValue;
+    // Hosted service confirmation cards: server-verified facts and salted write digest (service-approval.ts).
+    const serviceCard = await serviceCardInput(this.prisma, this.serviceLifecycle, { ownerId, ...asker }, toolName, input);
+    if (serviceCard) return serviceCard as unknown as Prisma.InputJsonValue;
     // So does a workspace write's, and the write goes through only against it (runner-workspace-approval.ts).
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(toolName)) {
       const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
@@ -7833,6 +7852,8 @@ export class RunnerApiController {
     if (DELETE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // And clearing the browser's saved logins: the clear route refuses a card no person answered.
     if (dto.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return false;
+    // Hosted service mutations (create, delete, and mode-gated deploy/restart/stop/start) always need a person's yes.
+    if (SERVICE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // The same for a workspace write: each one is its own question, about values no rule has read.
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // And trusting a hooks.json: only the owner's own press on that card writes the approval (agy-hook-trust.ts).

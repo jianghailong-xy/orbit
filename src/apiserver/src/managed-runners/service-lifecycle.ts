@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
+import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeResource, type Pod, type SandboxKubeClient } from './kube-client';
 import { accountServicesEnabled } from './managed-runner-services-gate';
@@ -11,11 +12,11 @@ import { SANDBOX_DEPLOYMENT_LABEL } from './managed-sandbox-pods';
 import {
   buildServiceCopyPod, buildServiceExposePolicy, buildServiceRunPod, buildServiceUnpackPod,
   SERVICE_APP_LABEL_VALUE, SERVICE_CONFIGURE_COMMAND, SERVICE_COPY_CONTAINER, SERVICE_EXPORT_COMMAND, SERVICE_ID_LABEL,
-  SERVICE_IMPORT_COMMAND, SERVICE_RUN_CONTAINER, serviceCopyPodName, serviceExposePolicyName,
+  SERVICE_IMPORT_COMMAND, SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, serviceCopyPodName, serviceExposePolicyName,
   servicePvcName, serviceRunPodName, serviceUnpackPodName,
 } from './managed-service-pods';
 import { lockSandboxAccount } from './managed-sandbox-capacity';
-import { PREVIEW_INGRESS_PORT, previewHost } from './sandbox-preview';
+import { checkedPublicPreviewMinutes, PREVIEW_INGRESS_PORT, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
 import type { SandboxImageResolver } from './sandbox-registry';
 import { sandboxSizes } from './sandbox-sizes';
@@ -25,12 +26,32 @@ import { ServiceSecretStore } from './service-secret-store';
 export const SERVICE_ACCOUNT_CAP = 3;
 export const SERVICE_MAX_CPU_MILLIS = 2_000;
 export const SERVICE_RETRY_AFTER_SECONDS = 5;
+export const SERVICE_LOGS_DEFAULT_LIMIT = 64 * 1024;
+export const SERVICE_LOGS_MAX_LIMIT = 256 * 1024;
+const SERVICE_LOGS_MAX_TAIL = 10_000;
 const CRASH_WINDOW_MS = 10 * 60_000;
 const START_TIMEOUT_MS = 5 * 60_000;
 const COPY_TIMEOUT_MS = 4 * 60_000;
 const QUEUE_RETRY_MS = 30_000;
 const SERVICE_LOCK_NAMESPACE = 2446;
 const logger = new Logger('ServiceLifecycle');
+
+export interface ServiceLogsOptions {
+  offset?: number;
+  tail?: number;
+  tailBytes?: number;
+  limit?: number;
+}
+
+export interface ServiceLogsResult {
+  startOffset: number;
+  nextOffset: number;
+  oldestOffset: number;
+  endOffset: number;
+  truncated: boolean;
+  hasMore: boolean;
+  data: string;
+}
 
 type Source = { sandboxId: string } | { image: string };
 type ServiceSource = Pick<ManagedService, 'sourceKind' | 'sourceSandboxId' | 'imageRef' | 'imageDigest'>;
@@ -42,6 +63,9 @@ type CreateInput = ReleaseInput & {
   cpuMillis?: number;
   requiredSecrets?: string[];
   visibility?: 'OWNER' | 'PUBLIC';
+  /** True only when the account owner's interactive LOGIN session requests public access directly. */
+  ownerDirectPublic?: boolean;
+  publicMinutes?: number;
 };
 type Options = {
   enabled: boolean;
@@ -82,6 +106,16 @@ export class ServiceLifecycle {
     }
     const requiredSecrets = [...new Set(input.requiredSecrets ?? [])];
     if (requiredSecrets.some((name) => !isValidServiceSecretName(name))) throw new BadRequestException('A required secret name is invalid.');
+    const wantsPublic = input.visibility === 'PUBLIC';
+    if (wantsPublic && !(await publicPreviewsEnabled(this.db))) {
+      throw new ForbiddenException({
+        code: PREVIEW_PUBLIC_OFF,
+        message: 'Public previews and services are off on this Orbit server. Create the service with owner-only visibility instead.',
+      });
+    }
+    const directPublicUntil = wantsPublic && input.ownerDirectPublic
+      ? new Date(this.now().getTime() + checkedPublicPreviewMinutes(input.publicMinutes) * 60_000)
+      : null;
     const release = await this.releaseInput(caller, input);
     const id = randomUUID();
     const preview = this.sandbox.preview!;
@@ -99,9 +133,17 @@ export class ServiceLifecycle {
           pvcName: servicePvcName(id), cpu, memoryMiB: cpu / 250 * 1024, diskGiB: cpu / 250 * 4,
           requiredSecrets, createdBySessionId: caller.sessionId,
           releases: { create: { ...release, sequence: 1, createdBySessionId: caller.sessionId } },
-          routes: { create: {
-            host: previewHost(id, input.port, preview.domain), port: input.port, visibility: input.visibility ?? 'OWNER',
-          } },
+          routes: { create: directPublicUntil
+            ? {
+                host: previewHost(id, input.port, preview.domain), port: input.port,
+                visibility: 'PUBLIC', publicUntil: directPublicUntil, pendingPublicApproval: false,
+                createdBySessionId: caller.sessionId,
+              }
+            : {
+                host: previewHost(id, input.port, preview.domain), port: input.port,
+                visibility: 'OWNER', pendingPublicApproval: wantsPublic,
+                createdBySessionId: caller.sessionId,
+              } },
         } });
       }, loggedRetry(logger, 'services.create'));
     } catch (error) {
@@ -137,11 +179,185 @@ export class ServiceLifecycle {
     });
   }
 
-  async stop(caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER'): Promise<void> {
-    await this.serial(id, async () => {
+  async stop(caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER'): Promise<ManagedService> {
+    return this.serial(id, async () => {
       const row = await this.owned(caller, id);
       await this.requestStop(row, reason);
+      return this.db.managedService.findUniqueOrThrow({ where: { id } });
     });
+  }
+
+  async startService(caller: Caller, id: string): Promise<ManagedService> {
+    await this.requireEligible(this.db, caller.accountId);
+    return this.serial(id, async () => {
+      await this.requireEligible(this.db, caller.accountId);
+      const row = await this.owned(caller, id);
+      if (!['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
+        throw new ConflictException('The hosted service must be stopped, failed, or in crash loop to start.');
+      }
+      const missing = await this.missingRequiredSecrets(row);
+      return withTransactionRetry(this.db, async (tx) => {
+        const latest = await tx.managedServiceRelease.findFirst({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
+        if (latest && latest.state === 'FAILED') {
+          await tx.managedServiceRelease.update({
+            where: { id: latest.id },
+            data: { state: latest.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+          });
+        }
+        return tx.managedService.update({
+          where: { id, state: row.state, stopReason: row.stopReason },
+          data: {
+            state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
+            failure: null, stopReason: null, stoppedAt: null,
+            crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+          },
+        });
+      }, loggedRetry(logger, 'services.start'));
+    });
+  }
+
+  async restart(caller: Caller, id: string): Promise<ManagedService> {
+    await this.requireEligible(this.db, caller.accountId);
+    return this.serial(id, async () => {
+      await this.requireEligible(this.db, caller.accountId);
+      const row = await this.owned(caller, id);
+      if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
+        const missing = await this.missingRequiredSecrets(row);
+        return withTransactionRetry(this.db, async (tx) => {
+          const latest = await tx.managedServiceRelease.findFirst({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
+          if (latest && latest.state === 'FAILED') {
+            await tx.managedServiceRelease.update({
+              where: { id: latest.id },
+              data: { state: latest.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+            });
+          }
+          return tx.managedService.update({
+            where: { id, state: row.state, stopReason: row.stopReason },
+            data: {
+              state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
+              failure: null, stopReason: null, stoppedAt: null,
+              crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+            },
+          });
+        }, loggedRetry(logger, 'services.restart'));
+      }
+      if (row.state !== 'RUNNING') {
+        throw new ConflictException('The hosted service is already changing state.');
+      }
+      const missing = await this.missingRequiredSecrets(row);
+      await this.removePod(serviceRunPodName(row.id), row);
+      return withTransactionRetry(this.db, async (tx) => {
+        await this.endRun(row, this.now(), tx);
+        await tx.managedSandboxRoute.updateMany({
+          where: { serviceId: row.id },
+          data: { peerPublicKey: null, peerRunStartedAt: null },
+        });
+        return tx.managedService.update({
+          where: { id, state: row.state, stopReason: row.stopReason },
+          data: {
+            state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
+            podName: null, podUid: null, runStartedAt: null,
+            failure: null, stopReason: null, stoppedAt: null,
+            crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+          },
+        });
+      }, loggedRetry(logger, 'services.restart'));
+    });
+  }
+
+  async delete(caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER'): Promise<ManagedService> {
+    return this.serial(id, async () => {
+      const row = await this.owned(caller, id);
+      const deleting = await this.db.managedService.update({
+        where: { id: row.id, stopReason: row.stopReason },
+        data: { state: 'DELETED', stopReason: reason },
+      });
+      await this.finishStop(deleting);
+      return this.db.managedService.findUniqueOrThrow({ where: { id } });
+    });
+  }
+
+  async logs(caller: Caller, id: string, opts: ServiceLogsOptions = {}): Promise<ServiceLogsResult> {
+    const row = await this.owned(caller, id);
+    const { args, limit } = buildServiceLogsArgs(opts);
+    const empty: ServiceLogsResult = {
+      startOffset: 0, nextOffset: 0, oldestOffset: 0, endOffset: 0,
+      truncated: false, hasMore: false, data: '',
+    };
+    if (!row.podName || (row.state !== 'RUNNING' && row.state !== 'DEPLOYING')) {
+      return empty;
+    }
+    const pod = await this.findPod(serviceRunPodName(row.id), row);
+    if (!pod || !podReady(pod)) return empty;
+    const out: Buffer[] = [];
+    let outputBytes = 0;
+    const maxRawBytes = SERVICE_LOGS_MAX_LIMIT + 64 * 1024;
+    const exec = await this.kube.exec(serviceRunPodName(row.id), {
+      command: [...SERVICE_LOGS_COMMAND_PREFIX, ...args],
+      container: SERVICE_RUN_CONTAINER,
+      stdin: false,
+      onStdout: (chunk) => {
+        if (outputBytes >= maxRawBytes) return;
+        const take = chunk.subarray(0, maxRawBytes - outputBytes);
+        outputBytes += take.length;
+        out.push(take);
+      },
+    });
+    void exec.done.catch(() => undefined);
+    let parsed: Partial<ServiceLogsResult>;
+    try {
+      const done = await within(exec.done, 15_000);
+      if (done.exitCode !== 0 || out.length === 0) return empty;
+      parsed = JSON.parse(Buffer.concat(out).toString('utf8')) as Partial<ServiceLogsResult>;
+    } catch {
+      return empty;
+    } finally {
+      exec.close();
+    }
+    let data = typeof parsed.data === 'string' ? parsed.data : '';
+    let truncated = Boolean(parsed.truncated);
+    if (Buffer.byteLength(data, 'utf8') > limit) {
+      data = Buffer.from(data, 'utf8').subarray(0, limit).toString('utf8');
+      truncated = true;
+    }
+    const literals = await this.secretRedactionLiterals({ serviceId: row.id, ownerId: row.accountId });
+    const scrubbed = redactSecrets(data, { literals }).text;
+    return {
+      startOffset: typeof parsed.startOffset === 'number' ? parsed.startOffset : 0,
+      nextOffset: typeof parsed.nextOffset === 'number' ? parsed.nextOffset : 0,
+      oldestOffset: typeof parsed.oldestOffset === 'number' ? parsed.oldestOffset : 0,
+      endOffset: typeof parsed.endOffset === 'number' ? parsed.endOffset : 0,
+      truncated,
+      hasMore: Boolean(parsed.hasMore),
+      data: scrubbed,
+    };
+  }
+
+  private async secretRedactionLiterals(input: { serviceId: string; ownerId: string }): Promise<string[]> {
+    const metadata = await this.secrets.listSecrets(input);
+    if (metadata.length === 0) return [];
+    let secrets: Record<string, string>;
+    try {
+      secrets = await this.secrets.decryptForSupervisor(input);
+    } catch {
+      return [];
+    }
+    const literals: string[] = [];
+    for (const raw of Object.values(secrets)) {
+      if (!raw) continue;
+      literals.push(raw);
+      for (const line of raw.split(/\r?\n/)) {
+        if (line.length >= 4) literals.push(line);
+      }
+      const buf = Buffer.from(raw, 'utf8');
+      literals.push(buf.toString('base64'));
+      literals.push(buf.toString('base64url'));
+      literals.push(buf.toString('hex'));
+      literals.push(buf.toString('hex').toUpperCase());
+      const urlEncoded = encodeURIComponent(raw);
+      if (urlEncoded !== raw) literals.push(urlEncoded);
+    }
+    return literals;
   }
 
   async deleteAccount(accountId: string): Promise<void> {
@@ -165,7 +381,7 @@ export class ServiceLifecycle {
         include: { account: { select: { disabledAt: true, preferences: true, role: true, email: true } } },
       });
       if (!row) return;
-      if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED') return this.finishStop(row);
+      if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
       if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
       if (row.state === 'STOPPING') return this.finishStop(row);
       if (!this.enabled || !accountServicesEnabled(row.account) || !this.allowed(row.account)) {
@@ -442,7 +658,7 @@ export class ServiceLifecycle {
     if (!gone.every(Boolean)) return;
     await this.endRun(row);
     if (!await this.removePolicy(row)) return;
-    const purge = row.stopReason === 'ACCOUNT_DISABLED' || row.stopReason === 'ACCOUNT_DELETED';
+    const purge = row.state === 'DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.stopReason === 'ACCOUNT_DELETED';
     if (purge) {
       const pvc = await this.claim(row);
       if (pvc) {
@@ -500,9 +716,17 @@ export class ServiceLifecycle {
   }
 
   private async owned(caller: Caller, id: string): Promise<ManagedService> {
-    const row = await this.db.managedService.findFirst({ where: { id, accountId: caller.accountId, deploymentId: this.deploymentId, deletedAt: null } });
+    const row = await this.db.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: this.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+    });
     if (!row) throw new NotFoundException('Hosted service not found.');
     return row;
+  }
+
+  /** Whether this account may create or operate hosted services (admin or allowlisted, services enabled in settings). */
+  async isAccountEligible(accountId: string): Promise<boolean> {
+    const account = await this.db.user.findUnique({ where: { id: accountId }, select: { role: true, email: true, disabledAt: true, preferences: true } });
+    return Boolean(this.enabled && this.sandbox.preview && account && !account.disabledAt && this.allowed(account) && accountServicesEnabled(account));
   }
 
   private allowed(account: { role: string; email: string }): boolean {
@@ -625,6 +849,31 @@ export class ServiceLifecycle {
 function podReady(pod: Pod | null): boolean {
   return pod?.status?.phase === 'Running' && !pod.metadata.deletionTimestamp
     && !!pod.status.conditions?.some(({ type, status }) => type === 'Ready' && status === 'True');
+}
+
+function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit: number } {
+  const modes = [opts.offset !== undefined, opts.tail !== undefined, opts.tailBytes !== undefined].filter(Boolean).length;
+  if (modes > 1) throw new BadRequestException('Specify at most one of offset, tail, or tailBytes.');
+  const limit = opts.limit === undefined ? SERVICE_LOGS_DEFAULT_LIMIT : opts.limit;
+  if (!Number.isInteger(limit) || limit <= 0) throw new BadRequestException('limit must be a positive integer.');
+  const boundedLimit = Math.min(limit, SERVICE_LOGS_MAX_LIMIT);
+  const args: string[] = [];
+  if (opts.offset !== undefined) {
+    if (!Number.isInteger(opts.offset) || opts.offset < 0) throw new BadRequestException('offset must be a non-negative integer.');
+    args.push('--offset', String(opts.offset));
+  } else if (opts.tail !== undefined) {
+    if (!Number.isInteger(opts.tail) || opts.tail <= 0 || opts.tail > SERVICE_LOGS_MAX_TAIL) {
+      throw new BadRequestException(`tail must be an integer from 1 to ${SERVICE_LOGS_MAX_TAIL}.`);
+    }
+    args.push('--tail', String(opts.tail));
+  } else if (opts.tailBytes !== undefined) {
+    if (!Number.isInteger(opts.tailBytes) || opts.tailBytes <= 0) throw new BadRequestException('tailBytes must be a positive integer.');
+    args.push('--tail-bytes', String(Math.min(opts.tailBytes, boundedLimit)));
+  } else {
+    args.push('--tail', '200');
+  }
+  args.push('--limit', String(boundedLimit));
+  return { args, limit: boundedLimit };
 }
 
 async function within<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
