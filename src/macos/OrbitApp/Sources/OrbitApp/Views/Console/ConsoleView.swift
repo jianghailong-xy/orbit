@@ -1395,6 +1395,7 @@ private final class TranscriptRowsMemo {
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
     @Environment(\.transcriptChatCards) private var chatCards
@@ -2284,14 +2285,24 @@ struct TranscriptView: View {
     private static let panelGutter: CGFloat = 16
     #endif
 
-    /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
-    /// has no Drive page, so its card has no such press.
+    /// Where a press on a transfer card's file goes: the file in its folder on the Mac's Drive page, the file's own
+    /// page on iOS (over a phone's conversation).
     private var showInDrive: ((String) -> Void)? {
-        #if os(macOS)
         guard app.drive?.shown == true else { return nil }
+        #if os(macOS)
         return { app.revealDocument($0) }
         #else
+        return { app.openDriveEntry(id: $0, overConsole: opensPagesOverConsole) }
+        #endif
+    }
+
+    /// Where a press on a transfer card's folder path goes on iOS; the Mac's card has "Show in Drive" instead.
+    private var openTransferFolder: ((_ entryID: String, _ name: String) -> Void)? {
+        #if os(macOS)
         return nil
+        #else
+        guard app.drive?.shown == true else { return nil }
+        return { app.openDriveFolder(ofFile: $0, name: $1, overConsole: opensPagesOverConsole) }
         #endif
     }
 
@@ -2353,7 +2364,8 @@ struct TranscriptView: View {
             DriveTransferCardView(
                 kind: kind, cards: cards,
                 live: app.session(id: console.sessionID)?.isGenerating ?? (console.state.status == .running),
-                showInDrive: showInDrive)
+                showInDrive: showInDrive,
+                openFolder: openTransferFolder)
         case .exchanges(let turns):
             // No `AnchorRow`, for the steps line's reason: a fold over turns Orbit opened is no
             // "Your question". Opened, it draws each turn's rows through this same function.

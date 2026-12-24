@@ -218,15 +218,15 @@ export const LOCK_ORDER = [
   {
     rank: 60,
     relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_landing_policy, project_landing_candidate, project_landing_candidate_ref_cleanup, project_landing_plan, project_landing_plan_step, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request',
-    modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release and output gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
+    modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release, output and fast-carry gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_landing_candidate` also FOR UPDATE (one candidate) and FOR UPDATE SKIP LOCKED (the landing queue, its head) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
     why:
       'Child rows whose FK parents are already held by this point, so they add no wait edge of their '
       + 'own. `project_integration_job` is here rather than at a rank of its own for that reason: '
       + 'enqueue runs in the transaction that wrote a Task DONE (50) and locked the codebase row '
       + '(55), and inserts here last. The claim path (`integration-job-relay.ts#claimOne`) is one '
-      + 'autocommit statement whose candidate CTE joins the job to its source `session` and that '
-      + 'session\'s `workspace`, but takes `FOR UPDATE OF c SKIP LOCKED`: it row-locks ONE job (60) '
-      + 'and reads the session (30) and workspace (15) for their committed values, so a job gate '
+      + 'autocommit statement whose candidate CTE joins the job to its source `session` and to the '
+      + 'checkouts that may run it, but takes `FOR UPDATE OF c SKIP LOCKED`: it row-locks ONE job (60) '
+      + 'and reads the session (30), the workspaces (15) and their machines (18) for their committed values, so a job gate '
       + 'never waits on — or is skipped by — a session lock, which is the requirement §2.9 LS2 puts '
       + 'on it. The narrowing was decided by the cancel-and-takeover task '
       + '(`34bVVGb6S37cw25OkI7lN`), with `projects/integration-job-claim-race.pg.spec.ts`: a session '
@@ -323,7 +323,7 @@ export const LOCK_ORDER = [
       + 'stop on the loop row, in their order. The one-shot wakeup it re-arms for an armed retry is an INSERT '
       + 'whose foreign key takes the session FOR KEY SHARE, which the held lock covers. `github_pull_request` (1527) is written beside the job row it belongs to, in the transaction that holds it: J-T14\'s runner result, the pull request door\'s J-T15, and a session\'s Merge result, which holds its session (30) first. '
       + 'A Smart Catch-Up moves the parent landing\'s open one to the child\'s landing under the parent candidate\'s row (`landing-candidate.service.ts` `handleUpstreamMoved`, rank 60 too). '
-      + '`project_landing_candidate`, `project_landing_plan`, and `project_landing_plan_step` (2230, Agent-First Landing §10.2) stay strictly at rank 60: candidate/plan/step transactions pre-allocate deterministic UUIDs (`policy_session_id`, `verifier_session_id`) under the rank-60 row lock and never call `SessionsService.create`, `createTurn`, or `interrupt` (ranks 10–40) inside the transaction; every `POLICY_GATE` / `LANDING_VERIFIER` session spawn, turn, teardown, sandbox stop, and `settleCandidateLanding` (`session(30) → project_landing(60)`) runs strictly on the post-commit edge.',
+      + '`project_landing_candidate`, `project_landing_plan`, and `project_landing_plan_step` (2230, Agent-First Landing §10.2) stay strictly at rank 60: candidate/plan/step transactions pre-allocate deterministic UUIDs (`policy_session_id`, `verifier_session_id`) under the rank-60 row lock and never call `SessionsService.create`, `createTurn`, or `interrupt` (ranks 10–40) inside the transaction; every `POLICY_GATE` / `LANDING_VERIFIER` session spawn, turn, teardown, sandbox stop, and `settleCandidateLanding` (`session(30) → project_landing(60)`) runs strictly on the post-commit edge. The landing queue never adds a second candidate row to a transaction: a serial line is promoted by a transaction of its own, run after the one that queued a candidate or freed the line has committed, and it locks the head of the queue alone, SKIP LOCKED, so it waits for no candidate (docs/design/parallel-landing-queue.md §3.6). A fast carry (`attestFastCarry`, §3.9 there) holds one candidate and then that candidate\'s running job, the order a job\'s result takes them in, and inserts the carried candidate: it locks no second one.',
   },
   {
     rank: 70,

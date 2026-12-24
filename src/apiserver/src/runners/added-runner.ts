@@ -82,8 +82,15 @@ export function runnerTakesSql(
        AND (added."opened" OR (added."person_id" = ${person} ${untilOpen}))))`;
 }
 
+/** `runnersTaking` in SQL, as the ids of the runners. */
+export function runnersTakingSql(account: Prisma.Sql, person: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(SELECT own."id" FROM "runner" own WHERE own."owner_id" = ${account}
+    UNION ALL SELECT added."runner_id" FROM "added_runner" added
+     WHERE added."account_id" = ${account} AND (added."opened" OR added."person_id" = ${person}))`;
+}
+
 /** `onlyPersonOf` in SQL, for the session `s`. */
-const onlyPersonSql = (s: Prisma.Sql) => Prisma.sql`CASE
+export const onlyPersonSql = (s: Prisma.Sql) => Prisma.sql`CASE
   WHEN COALESCE(${s}."responsible_id", ${s}."requested_by_id") = ${s}."requested_by_id" THEN ${s}."requested_by_id" END`;
 
 /** Whether runner `runnerId` works for session `session`. Until it is open that is one its person asked for and still answers for. */

@@ -6,7 +6,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { FeishuAttachments } from './feishu-attachments';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
 import { feishuTurnKey, refusalWords } from './feishu-direct.service';
@@ -247,8 +247,7 @@ export class FeishuGroupService {
         },
       };
       try {
-        // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
-        await this.sessions.createTurn(route.ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+        await this.sessions.createTurn(route.ownerId, sessionId, turn, opts);
       } catch (error) {
         // An ended session is revived, as a message from the App does. One in Trash is refused by resume too.
         if (!(error instanceof SessionNotSendable)) throw error;

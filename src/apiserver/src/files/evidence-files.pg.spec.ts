@@ -16,7 +16,7 @@
  *   (6) a revision that does not exist, in any spelling, is a 404, and a bad offset is a 400;
  *   (7) another account gets the same 404 as a task that does not exist;
  *   (8) a version citing no file answers an empty list, and reading any of this writes nothing;
- *   (9) `pinnable` says what a client's pin button goes by: what file_upload kept, while its bytes remain.
+ *   (9) no file is offered a pin or said to be pinned, which is what an installed client draws its pin by.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -291,7 +291,7 @@ test('the files of a version of evidence', { skip: !URL, concurrency: 1, timeout
     );
   });
 
-  await t.test('(9) a pin is offered on what file_upload kept, while its bytes remain', async () => {
+  await t.test('(9) no file is offered a pin, nor said to be pinned', async () => {
     const pins = await workOf('files and pins');
     const held = await uploaded(pins, 'held.png', 'image/png', png(10, 10));
     const tombstoned = await uploaded(pins, 'tombstoned.png', 'image/png', png(11, 11));
@@ -312,21 +312,20 @@ test('the files of a version of evidence', { skip: !URL, concurrency: 1, timeout
     const list = await read(pins.taskId, version);
     const offered = Object.fromEntries(list.files.map((file: { name: string | null; pinnable: boolean }) => [file.name ?? 'gone', file.pinnable]));
     assert.deepEqual(offered, {
-      'held.png': true,
-      'tombstoned.png': true,
+      'held.png': false,
+      'tombstoned.png': false,
       'went.png': false,
       gone: false,
       'input.png': false,
-    }, 'a tombstone with its bytes yes; bytes deleted, a row that went, and what file_upload did not keep no');
+    });
     for (const file of list.files) {
-      assert.equal('retention' in file, false, 'the rule\'s inputs stay on the server');
-      assert.equal('blob' in file, false);
+      assert.deepEqual([file.expiresAt, file.pinnedAt], [null, null]);
     }
     const pinned = await call(api, 'PUT', `/api/attachments/${tombstoned.publicId}/pin`, owner.bearer);
-    assert.equal(pinned.status, 200, 'and what is offered can be pinned, which brings it back');
+    assert.equal(pinned.status, 200, 'an agent can still pin one, which brings it back');
     assert.equal(pinned.json.expiredAt, null);
     assert.ok(pinned.json.pinnedAt);
-    assert.equal((await read(pins.taskId, version)).files.find((file: { name: string }) => file.name === 'tombstoned.png').pinnable, true, 'and still can be taken off');
+    assert.equal((await read(pins.taskId, version)).files.find((file: { name: string }) => file.name === 'tombstoned.png').pinnedAt, null, 'and the card says nothing of it');
     const bytes = await fetch(`http://127.0.0.1:${api.port}/api/attachments/${tombstoned.publicId}`, { headers: { authorization: `Bearer ${owner.bearer}` } });
     assert.equal(bytes.status, 200);
     assert.equal(sha256(Buffer.from(await bytes.arrayBuffer())), tombstoned.sha256);

@@ -24,7 +24,7 @@ import { enqueueSessionInvite, SESSION_INVITE } from '../email/email-outbox';
 import type { OpenedFile } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { clearWithdrawnPreview } from '../sessions/withdrawn-turn-preview';
 import { assertEngineSession } from '../sessions/engine-session';
@@ -626,10 +626,7 @@ export class SessionGuestsService {
     const ended = await this.hasEnded(sessionId);
     if (!ended) {
       try {
-        // With resume's fingerprint, so a repeat of the request that revived the session finds that turn as its own.
-        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, {
-          externalSender, onTurnWritten, listed: true, translate: true, requestFingerprint: resumeRequestFingerprint(dto),
-        });
+        const sent = await this.sessions.createTurn(invitation.ownerId, sessionId, dto, { externalSender, onTurnWritten, listed: true, translate: true });
         return { ...answerOf(sent), revived: false };
       } catch (error) {
         // It ended between the read above and the turn's own lock: resume it, as below.

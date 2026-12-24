@@ -536,11 +536,12 @@ public enum PromotionCards {
         return "\(met) of \(total) met on this branch — merging does not close the project"
     }
 
-    /// `exactly the tested tree 58f3a47 · as a merge commit` — what M-S3 promises.
+    /// `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises. The tree is the one
+    /// the checks ran on, not the branch's own commit, and is left out when the server names none.
     public static func landsLine(_ view: ProjectPromotionView) -> String {
-        let sha = String(view.sourceSha.prefix(7))
         let how = view.landsAs == "FAST_FORWARD" ? "as a fast-forward" : "as a merge commit"
-        return "exactly the tested tree \(sha) · \(how)"
+        guard let tree = view.landsTreeSha else { return how }
+        return "exactly the tested tree \(tree.prefix(7)) · \(how)"
     }
 
     /// B's status row: the upstream moved after the check, so the combined tree is being checked
