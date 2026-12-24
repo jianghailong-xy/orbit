@@ -174,6 +174,12 @@ public enum SessionProjectCopy {
         return SessionLine(text: text, tone: running ? .running : .queued)
     }
 
+    /// Whether the project's landing is at work now, as its row's landing line says it: one queued,
+    /// silent or timed out is not. Web: `projectIsLanding`.
+    static func isLanding(_ summary: ProjectSummary?, now: Date) -> Bool {
+        landingLine(summary?.integration, now: now)?.tone == .running
+    }
+
     /// The project-page coordinator chip without its prefix, capitalized for the session row.
     public static func coordinatorLead(_ kind: CoordinatorLeadKind) -> String? {
         switch kind {

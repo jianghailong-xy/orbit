@@ -124,7 +124,8 @@ extension SessionListingPage {
 extension SessionListingFolder {
     func settingRowCount(_ count: Int) -> SessionListingFolder {
         SessionListingFolder(folderId: folderId, rowCount: count, needsYou: needsYou, running: running, jobs: jobs,
-                             waiting: waiting, queued: queued, waitingCount: waitingCount, preview: preview)
+                             waiting: waiting, queued: queued, waitingCount: waitingCount,
+                             projectIds: projectIds, preview: preview)
     }
 }
 
