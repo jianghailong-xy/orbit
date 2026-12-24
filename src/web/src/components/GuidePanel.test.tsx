@@ -227,6 +227,17 @@ describe('the panel (board 04 ④)', () => {
     expect(JSON.parse(String(post[1]?.body))).toEqual({ content: 'Why?', surface: 'failure-card', failure });
   });
 
+  it('Why? that the server refuses says the reason it gave', async () => {
+    await mount();
+    await click(button('Close assistant')!);
+    const message = 'You are viewing Orbit as another user, read-only: nothing can be changed';
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ code: 'IMPERSONATION_READ_ONLY', message }),
+      { status: 403, headers: { 'content-type': 'application/json' } }));
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === '✦ Why?')!);
+    expect(panel()!.textContent).toContain(message);
+    expect(panel()!.textContent).not.toContain('could not be loaded');
+  });
+
   it('on a server with no DeepSeek key (§8 Q1 = A), a failure card offers no ✦ Why?', async () => {
     guideKey = false;
     await mount();
