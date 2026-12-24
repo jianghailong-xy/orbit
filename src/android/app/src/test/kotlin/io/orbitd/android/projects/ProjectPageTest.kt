@@ -501,12 +501,12 @@ class ProjectPageTest {
         put("actions", JsonArray(actions.map(::JsonPrimitive)))
     }
 
-    @Test fun anItemCountsDownToTheOwnerAndOffersTheFirstPressThisClientCanMake() {
-        assertEquals("18m · goes to you in 1h 42m", ProjectPage.waitingLabel(item("INTEGRATION_CONFLICT", "COORDINATOR", 18 * 60, 102 * 60), now))
-        assertEquals("3h · due to come to you", ProjectPage.waitingLabel(item("INTEGRATION_CONFLICT", "COORDINATOR", 3 * 3600, -60), now))
+    @Test fun anItemSaysHowLongItHasWaitedAndOffersTheFirstPressThisClientCanMake() {
+        assertEquals("a coordinator's item never says it will come to the owner", "waiting 18m",
+            ProjectPage.waitingLabel(item("INTEGRATION_CONFLICT", "COORDINATOR", 18 * 60, 102 * 60), now))
         assertEquals("waiting 35m", ProjectPage.waitingLabel(item("COORDINATOR_QUESTION", "OWNER", 35 * 60), now))
-        assertEquals("OPEN_TASK_SESSION", ProjectPage.primaryAction(item("TASK_FAILED", "OWNER", 60, actions = listOf("RETRY", "OPEN_TASK_SESSION", "CANCEL_TASK"), sessionId = "s1")))
-        assertNull(ProjectPage.primaryAction(item("TASK_FAILED", "OWNER", 60, actions = listOf("RETRY", "OPEN_TASK_SESSION"))))
+        assertEquals("OPEN_TASK_SESSION", ProjectPage.primaryAction(item("LANDED_WITHOUT_CONFIRMATION", "OWNER", 60, actions = listOf("ACCEPT", "OPEN_TASK_SESSION"), sessionId = "s1")))
+        assertNull(ProjectPage.primaryAction(item("LANDED_WITHOUT_CONFIRMATION", "OWNER", 60, actions = listOf("ACCEPT", "OPEN_TASK_SESSION"))))
         assertEquals("ANSWER", ProjectPage.primaryAction(item("COORDINATOR_QUESTION", "OWNER", 60, actions = listOf("ANSWER"))))
         assertNull(ProjectPage.primaryAction(item("FUSE_PAUSED", "OWNER", 60, actions = listOf("RESUME"))))
         assertEquals("RESUME", ProjectPage.primaryAction(item("FUSE_PAUSED", "OWNER", 60, actions = listOf("RESUME"), fuse = "f1")))

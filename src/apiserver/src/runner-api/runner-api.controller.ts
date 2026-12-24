@@ -1,5 +1,6 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
+import { appendQuotedMessage } from '../feishu/feishu-quoted-message';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -10,7 +11,7 @@ import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
-import { runFailureColumns } from './run-failure-columns';
+import { type FailureCodeDecision, failureCodeOf, runFailureColumns } from './run-failure-columns';
 import {
   type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
@@ -36,6 +37,7 @@ import {
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
   StreamableFile,
   UploadedFile as UploadedFileParam,
   UnauthorizedException,
@@ -120,6 +122,8 @@ import {
   IntegrationJobOutputResponse,
   IntegrationJobProgressRequest,
   IntegrationJobReleaseRequest,
+  LandingFastCarryAttestRequest,
+  LandingFastCarryAttestResponse,
   LandingStepSandboxRequest,
   LandingStepSandboxResponse,
   IntegrationJobReleaseResponse,
@@ -190,6 +194,8 @@ import {
   type BatchTakeoverTurnLeasesResponse,
   type BatchTakeoverTurnLeasesResult,
   TurnAttachment,
+  ACCEPTANCE_END_REASONS,
+  type AcceptanceEndReason,
   TurnCompleteRequest,
   type WikiRepoOpCommand,
   type WikiRepoOpFragmentRequest,
@@ -225,6 +231,7 @@ import {
   type OrbitMessageFrom,
   type SessionMessageFrom,
   CLONE_WORKDIR_CAPABILITY,
+  UNCLASSIFIED_FAILURE,
 } from '@orbit/shared';
 import { isSystemWorkspace } from '../workspaces/visible-workspace';
 import { lastProviderByWorkspace, withProviderSeed } from '../workspaces/workspace-provider';
@@ -363,6 +370,7 @@ import {
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   executableAcceptanceFailureReason,
 } from '../tasks/executable-acceptance-round';
+import { acceptanceRetryAt, clearUnavailableCheck, openUnavailableCheck } from '../tasks/acceptance-retry';
 import { recordTaskAcceptanceRound } from '../tasks/task-acceptance-round';
 import {
   postExecutableAcceptanceUnavailableComment,
@@ -412,6 +420,7 @@ import {
   stopScheduledWakeups,
 } from './scheduled-wakeup';
 import { nextAutoRetryAt } from '../sessions/auto-retry.service';
+import { harnessRetryAt, harnessRetryDecides } from '../sessions/harness-retry';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import {
   assertEngineSession as assertEngineSessionRow,
@@ -432,6 +441,7 @@ import {
   closeUnreadSteerRequests,
   foldQueuedReplyTurnsInto,
   foldRequeuedReplyTurns,
+  hasPendingWakeSource,
   holdTurnRepliesForRetry,
   holdUnreadSteerReplies,
   isSessionReplyTurn,
@@ -658,6 +668,7 @@ import { refusedAgyConfigOf, tellParentOfAgyRefusal, tellParentOfAgyTrustCard } 
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
+import { failedTurnReason, NO_FAILURE_REASON } from './failed-turn-reason';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { declaresSessionRelease, readRelease, sessionReleaseOffered } from './run-release';
 import { authorizeManagedRunnerInstance, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -686,6 +697,12 @@ import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runne
 import { ownBackgroundJobSessionIds, ownQueuedSubagentRunIds, sanitizeBackgroundJobSessionIds, sanitizeQueuedSubagentRunIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
+  awaitsExecutableAcceptance,
+  EXECUTABLE_ACCEPTANCE_PENDING_STATUSES,
+  queueAcceptanceAfterLastWait,
+  taskAcceptanceClientTurnId,
+} from '../tasks/acceptance-after-wait';
+import {
   CHECK_ONLY_REFUSED_MESSAGE,
   checkOnlyRefusesApproval,
   scheduleRunDeniesApproval,
@@ -700,6 +717,12 @@ import {
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { storableBranchCommits } from './branch-commits';
+import {
+  AcceptancePreflightDto,
+  type AcceptancePreflightOutcome,
+  appendAcceptancePreflightNote,
+  recordAcceptancePreflight,
+} from '../tasks/acceptance-preflight';
 import {
   gitIdentityPausedLine,
   gitIdentityRefusal,
@@ -848,6 +871,8 @@ interface IngestOutcome {
   door: RunEventDoor;
   /** This batch changed the session's starting state or permission semantics, or the mode it runs in. */
   sessionUpdated: boolean;
+  /** This batch emptied the session's running background jobs: the last job it was waiting on has ended. */
+  lastBgJobEnded: boolean;
 }
 /**
  * A merged link call's own transaction, as each of its batches' ingest runs inside it (ingestLinkEventCall): the
@@ -1130,6 +1155,7 @@ interface HandedTurn {
   driveContext: unknown;
   /** A Scheduled page chat's workspace filter and selected schedule, as ids (migration 2248): what `appendSchedulePageChatNote` reads. */
   scheduleContext: unknown;
+  quotedMessage: string | null;
 }
 // How many times one message may be handed to an engine with nothing under it answering before the
 // control plane stops putting it back on the queue at once. A message that deserves another delivery
@@ -1306,27 +1332,6 @@ function supportsSparseCoordinatorContext(
       ? SESSION_CODEX_COORDINATOR_CONTEXT_V1
       : null;
   return capability != null && capabilities.includes(capability);
-}
-
-// A normal task starts OPEN and stays there while its run does the work. IN_PROGRESS exists only
-// for the retry of a prior FAILED run. Neither is an assertion about completion, so both are valid
-// inputs to the same mechanical EXECUTABLE evaluator; no actor has to write an interim status.
-const EXECUTABLE_ACCEPTANCE_PENDING_STATUSES: readonly TaskStatus[] = [
-  TaskStatus.OPEN,
-  TaskStatus.IN_PROGRESS,
-];
-
-function awaitsExecutableAcceptance(status: TaskStatus): boolean {
-  return EXECUTABLE_ACCEPTANCE_PENDING_STATUSES.includes(status);
-}
-
-function taskAcceptanceClientTurnId(
-  completedTurnId: string,
-  expectedExitCode: number,
-): string {
-  // The expectation is part of the queued work's identity. If somebody edits it while the shell
-  // is running, that old result must not be judged against the new declaration.
-  return `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${completedTurnId}:${expectedExitCode}`;
 }
 
 function taskAcceptanceExpectedExitCode(
@@ -1529,6 +1534,7 @@ function settlingFields(dto: TurnCompleteRequest): TurnCompleteRequest {
   const { turnId, leaseOwner, status, result, error, shellExitCode, shellOutput, subtype, runtimeSessionId, branchSha } = dto;
   return {
     turnId, leaseOwner, status, result, error, shellExitCode, shellOutput, subtype, runtimeSessionId, branchSha,
+    acceptanceEndReason: dto.acceptanceEndReason, acceptanceDurationMs: dto.acceptanceDurationMs,
     // Zero says no engine turn ran, which decides whether its message is still owed its delivery.
     // Any other count books as the one turn a completion is when it reports none.
     ...(dto.numTurns === 0 ? { numTurns: 0 } : {}),
@@ -1593,7 +1599,7 @@ async function releaseTaskAfterFailedTurn(
     how: 'RUN_FAILED',
     error,
   });
-  await postRunFailureComment(tx, current.taskId, error);
+  await postRunFailureComment(tx, current.taskId, sessionId, error);
   return reclaimed;
 }
 
@@ -2399,6 +2405,10 @@ export class RunnerApiController {
     try {
       const moved = await replaceExecutingSets(this.prisma, { runnerId, leaseOwner, entries, statedAt: executingStatedAt(dto?.executingAt) });
       for (const sessionId of moved) this.realtime.publishSessionUpdated(sessionId);
+      // A beat that took the last job off a session is a wait that ended with no turn to say so: the acceptance
+      // round a completion held back for it is owed now (tasks/acceptance-after-wait.ts), and the check reads the
+      // rest itself, so a session whose beat moved something else answers nothing.
+      for (const sessionId of moved) await this.queueAcceptanceAfterLastWait(sessionId);
     } catch (error) {
       this.logger.warn(`runner ${runnerId}: executing sets not recorded this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
@@ -3488,6 +3498,28 @@ export class RunnerApiController {
   }
 
   /**
+   * The candidate a `LAND_CANDIDATE` claim carried onto its moved target, recorded before it is pushed there
+   * (parallel-landing-queue.md §3.9). Fenced on (leaseOwner, claimGeneration) as a progress report is, with the same
+   * 409 STALE_CLAIM / ALREADY_FINAL and 404; 409 FAST_CARRY_REFUSED when the candidate may not be carried, which the
+   * runner answers by reporting TARGET_MOVED. Asked again for the same carry it answers the same.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('integration-jobs/:jobId/fast-carry-attest')
+  @HttpCode(200)
+  async integrationJobFastCarryAttest(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('jobId', PublicIdPipe) jobId: string,
+    @Body() body: LandingFastCarryAttestRequest,
+  ): Promise<LandingFastCarryAttestResponse> {
+    if (!this.landingCandidates) throw new ServiceUnavailableException('landing candidates are not available');
+    try {
+      return await this.landingCandidates.attestFastCarry({ jobId, runnerId: runner.id, ownerId: runner.ownerId, body });
+    } catch (error) {
+      throw integrationJobHttpError(error);
+    }
+  }
+
+  /**
    * What one claimed integration job came to (§2.2 J-T5 to J-T7).
    *
    * Everything the result implies is written in the transaction that writes the state: the receipt
@@ -3534,6 +3566,8 @@ export class RunnerApiController {
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).
     if (after?.pullRequestIds?.length) await this.pullRequestDoor?.advance(after.pullRequestIds);
+    // §4.8: an attempt stopped after it pushed its landing branch leaves the branch to no pull request.
+    if (after?.abandonedLandingRef) await this.pullRequestDoor?.deleteAbandonedBranch(after.abandonedLandingRef);
   }
 
   /** The repository-operation queue, or the reason a request about one cannot be answered without it. */
@@ -6612,7 +6646,7 @@ export class RunnerApiController {
                    "wiki_context" AS "wikiContext",
                    "sender_client" AS "senderClient",
                    "drive_context" AS "driveContext",
-                   "schedule_context" AS "scheduleContext"
+                   "schedule_context" AS "scheduleContext", "quoted_message" AS "quotedMessage"
             FROM "conversation_turn" turn
             WHERE turn.id = ${owned[0].inboxRequestTurnId}::uuid
               AND turn."session_id" = ${sessionId}::uuid
@@ -6882,7 +6916,7 @@ export class RunnerApiController {
                   "wiki_context" AS "wikiContext",
                   "sender_client" AS "senderClient",
                   "drive_context" AS "driveContext",
-                   "schedule_context" AS "scheduleContext"
+                   "schedule_context" AS "scheduleContext", "quoted_message" AS "quotedMessage"
       `;
       if (rows.length === 0) return null;
       const t = rows[0];
@@ -7080,6 +7114,13 @@ export class RunnerApiController {
               { ownerId: sessionContext.ownerId, context: t.scheduleContext },
               content,
             );
+          }
+          // A Feishu reply names the message it was made to (feishu/feishu-quoted-message.ts), after the person's words.
+          content = appendQuotedMessage(content, t.quotedMessage);
+          // A task run's opening message carries what its runner found missing from the acceptance command's
+          // programs before delivering it (tasks/acceptance-preflight.ts), after the brief.
+          if (t.kind === 'message') {
+            content = await appendAcceptancePreflightNote(tx, sessionId, sessionContext?.taskId, t.clientTurnId, content);
           }
           // Another Orbit session's message says so, in a block after its words (session-message.ts,
           // contract §2.2): without it the recipient reads another agent as the account owner. After
@@ -7862,6 +7903,23 @@ export class RunnerApiController {
    * turn after the exit was read, to report output the exit already reported, or a job that has ended
    * as still running.
    */
+  /**
+   * The programs a task run's acceptance command calls that its runner's login shell cannot find, looked up before
+   * the run's first turn (runner-go/acceptance_preflight.go). A warning to the task's owner and coordinator, and to
+   * the run with its opening message; nothing about the task or the session changes (tasks/acceptance-preflight.ts).
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('sessions/:id/acceptance-preflight')
+  @HttpCode(200)
+  async acceptancePreflight(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('id', PublicIdPipe) sessionId: string,
+    @Body() dto: AcceptancePreflightDto,
+  ): Promise<{ outcome: AcceptancePreflightOutcome }> {
+    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    return recordAcceptancePreflight(this.prisma, this.sessions, sessionId, dto.missing);
+  }
+
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/:id/background-wake')
   @HttpCode(200)
@@ -8328,6 +8386,16 @@ export class RunnerApiController {
       const taskAcceptanceTurn =
         completedTurn?.kind === 'shell'
         && queuedAcceptanceExpectedExitCode != null;
+      // A reason this server does not know is no reason: the round is compared as an older runner's is. Refusing the
+      // completion would only have it re-posted, and the check run again each time its lease ran out.
+      const reportedEndReason = taskAcceptanceTurn ? dto.acceptanceEndReason : undefined;
+      const endReason: AcceptanceEndReason | null = reportedEndReason != null
+        && (ACCEPTANCE_END_REASONS as readonly string[]).includes(reportedEndReason) ? reportedEndReason : null;
+      // The runner normally withholds this completion. Leave the lease for handback even on replay.
+      if (endReason === 'runner_stopped') {
+        return { applied: false, steer: false, requeued: false, status: currentWord, failSession: false, retryAt: current.retryAt };
+      }
+      const environmentEnd = endReason != null && endReason !== 'exited';
       let lockedAcceptanceTask: {
         id: string;
         ownerId: string;
@@ -8629,7 +8697,7 @@ export class RunnerApiController {
       // it's what the list must show. The session stays resumable, so retrying is still one
       // message away. A task-bound session additionally reclaims its task as FAILED (it
       // would otherwise sit IN_PROGRESS with nothing watching).
-      let failSession = dto.status === RunStatus.FAILED && !regionStopped;
+      let failSession = dto.status === RunStatus.FAILED && !regionStopped && !environmentEnd;
       let settledWork = false;
       // A reserved L0 turn that cannot produce a comparison is unsettled, not a guessed task
       // failure. An ordinary failed model/shell turn retains the existing FAILED behaviour.
@@ -8638,7 +8706,10 @@ export class RunnerApiController {
       // than as a reply (Codex) has it sent on its own; an older runner puts the reply in its place,
       // which for a turn that said anything before it died is the agent's last sentence — recorded
       // as the "reason" on the session and on its task, it named something that was not a failure.
-      const failureText = dto.error || dto.result;
+      // A failed turn sent without one is read from the turn's own events instead (failedTurnReason).
+      const failureText = failSession && !dto.error
+        ? await failedTurnReason(tx, sessionId, dto.turnId, dto.result)
+        : dto.error || dto.result;
       // Keep this formerly post-transaction cleanup behind the same process fence. It is
       // valid for duplicate completions too, so apply it before the idempotent ack check.
       let branchMerged = dto.branchMerged;
@@ -8848,6 +8919,18 @@ export class RunnerApiController {
             : null
         : null;
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
+      // A failure of Orbit's own (a HARNESS code: the engine did not start, exited or broke its protocol, or gave no
+      // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
+      // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
+      // this rule decides, the ladder below does not: one retry, not five.
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+        ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
+        : null;
+      const harnessDecides = harnessRetryDecides(harnessCode);
+      const harnessArmAt = harnessDecides && current.retryAt == null
+        ? harnessRetryAt({ code: harnessCode, nothingRan: dto.admission, attempts: current.retryAttempts }, new Date())
+        : null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
         : usageLimit
@@ -8857,9 +8940,11 @@ export class RunnerApiController {
           // drop. Never over an arm already standing, for the reason that case gives.
           : swallowed && current.retryAt == null
             ? nextAutoRetryAt(current.retryAttempts, new Date())
-            : unanswered && noEngineTurnRan && current.retryAt == null
-              ? nextAutoRetryAt(current.retryAttempts, new Date())
-              : null;
+            : harnessDecides
+              ? harnessArmAt
+              : unanswered && noEngineTurnRan && current.retryAt == null
+                ? nextAutoRetryAt(current.retryAttempts, new Date())
+                : null;
       // Idempotent ack: only the first turn-complete for this turn applies. `deliveredAt` is the
       // other half of that compare-and-set now that a completion can leave the row un-ANSWERED: a
       // turn put back in the queue is no longer out on a delivery, so a retried completion for it
@@ -8902,19 +8987,11 @@ export class RunnerApiController {
       } | null = null;
       let acceptanceFailureReason: string | null = null;
       let acceptanceFailure: TaskFailure | null = null;
-      // The whole EXECUTABLE decision, restored on 2026-09-03 at the account owner's direction:
-      // one comparison between the code this callback reports and the code the declaration asks
-      // for. Every input is already in hand under the rank-50 task lock taken above, so this
-      // reads nothing further and writes nothing but `task.status` — no attempt row, no result
-      // ledger, no evidence. The exit code exists for the length of this block; the round's own record
-      // (migration 1672) is written past its end, beside `recordTaskFailure`.
-      //
-      // The guards around it are the identity checks, not evidence: the turn must be the reserved
-      // shell turn this session queued, the declaration must not have been edited since it was
-      // queued (the expectation is part of the turn's client id), and the command must still be
-      // the one that ran. A declaration that moved falls through to the unavailable signal, which
-      // is the honest answer — that result is about a question nobody is asking any more.
-      if (
+      const finishedAt = new Date();
+      let checkRetryAt: Date | null = null;
+      let checkNeedsAction = false;
+      // Both verdicts and retries belong only to the locked declaration that queued this shell.
+      const currentCheck =
         taskAcceptanceTurn
         && lockedAcceptanceTask != null
         && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
@@ -8923,17 +9000,43 @@ export class RunnerApiController {
         && lockedAcceptanceTask.acceptanceExpectedExitCode != null
         && lockedAcceptanceTask.acceptanceExpectedExitCode === queuedAcceptanceExpectedExitCode
         && completedTurn?.content === lockedAcceptanceTask.acceptanceCommand
-        && dto.status === RunStatus.SUCCEEDED
-        // -1 is what the runner reports for a start failure, a timeout kill or a signal. It is
-        // compared like any other code, because since 0227 removed the typed termination nothing
-        // can tell those apart from a command that ran and disagreed — the owner accepted that,
-        // so they all become FAILED rather than a second, quieter "unavailable" class.
-        && Number.isInteger(dto.shellExitCode)
-      ) {
+          ? { ...lockedAcceptanceTask, acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
+              acceptanceExpectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
+          : null;
+      // An environment end of a declaration edited while it ran is not retried: its command is gone. Nothing else
+      // would queue the current one, so it blocks the task as an exhausted retry does, and "Run check again" runs
+      // the declaration as it is now.
+      const checkTask = currentCheck ?? (
+        taskAcceptanceTurn
+        && environmentEnd
+        && lockedAcceptanceTask != null
+        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
+        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
+        && lockedAcceptanceTask.acceptanceCommand != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
+          ? lockedAcceptanceTask
+          : null);
+      if (checkTask) {
+        await clearUnavailableCheck(tx, checkTask.id);
+        if (environmentEnd) {
+          checkRetryAt = currentCheck ? acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt) : null;
+          if (!checkRetryAt) {
+            checkNeedsAction = true;
+            const why = await openUnavailableCheck(tx, checkTask, sessionId, dto.turnId, endReason);
+            // The command that could not run and the code it was queued to expect.
+            await postExecutableAcceptanceUnavailableComment(
+              tx, checkTask.id, completedTurn?.content ?? checkTask.acceptanceCommand!,
+              queuedAcceptanceExpectedExitCode!, why, true,
+            );
+          }
+        }
+      }
+      // A legacy runner supplies only a code. Never infer a reason from its numeric value.
+      if (currentCheck && !environmentEnd && dto.status === RunStatus.SUCCEEDED && Number.isInteger(dto.shellExitCode)) {
         const actualExitCode = dto.shellExitCode!;
-        const expectedExitCode = lockedAcceptanceTask.acceptanceExpectedExitCode;
+        const expectedExitCode = currentCheck.acceptanceExpectedExitCode;
         const completed = deriveTaskCompletionStatus({
-          completionCriterion: lockedAcceptanceTask.completionCriterion,
+          completionCriterion: 'EXECUTABLE',
           acceptanceExpectedExitCode: expectedExitCode,
           executableExitCode: actualExitCode,
         });
@@ -8945,9 +9048,9 @@ export class RunnerApiController {
         // is ever moved away from the lock without its guard.
         const changed = await tx.task.updateMany({
           where: {
-            id: lockedAcceptanceTask.id,
+            id: currentCheck.id,
             status: { in: [...EXECUTABLE_ACCEPTANCE_PENDING_STATUSES] },
-            acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
+            acceptanceCommand: currentCheck.acceptanceCommand,
             acceptanceExpectedExitCode: expectedExitCode,
             completionCriterion: 'EXECUTABLE',
           },
@@ -8969,7 +9072,7 @@ export class RunnerApiController {
             // the account owner's direction), while the item is still opened in the transaction
             // that wrote the FAILED (contract §4.3 A).
             acceptanceFailure = {
-              taskId: lockedAcceptanceTask.id,
+              taskId: currentCheck.id,
               sessionId,
               how: 'ACCEPTANCE_EXIT_MISMATCH',
               exitCode: actualExitCode,
@@ -8984,7 +9087,7 @@ export class RunnerApiController {
       // that never produced one, or a declaration edited while its old command was still running.
       // Persist the human-facing signal in this same first-ACK transaction so the failure can
       // never become a silent OPEN task.
-      if (taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged) {
+      if (taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd) {
         failSession = true;
         acceptanceFailureReason = dto.status === RunStatus.FAILED
           ? (dto.result || 'acceptance command did not return a comparable result')
@@ -9024,6 +9127,12 @@ export class RunnerApiController {
           sessionId,
           turnId: dto.turnId,
           expectedExitCode: queuedAcceptanceExpectedExitCode!,
+          endReason,
+          durationMs: dto.acceptanceDurationMs,
+          runnerId: runner.id,
+          finishedAt,
+          retryAt: checkRetryAt,
+          needsAction: checkNeedsAction,
           shellExitCode: dto.shellExitCode,
           shellOutput: dto.shellOutput,
           branchSha: dto.branchSha,
@@ -9035,6 +9144,7 @@ export class RunnerApiController {
       const turnEnd = turnOutcomeOf({
         kind: completedTurn?.kind,
         status: dto.status,
+        environmentEnd,
         regionStopped,
         swallowed,
         unanswered,
@@ -9044,12 +9154,30 @@ export class RunnerApiController {
         result: dto.result,
       });
       const turnOutcome = turnEnd?.outcome ?? null;
+      // The code the failure is recorded with (the session failure reasons plan, T4, migration 2324), decided here
+      // for the turn and for the session's copy alike: the server's own verdict where it made one (the check that
+      // disagreed or could not be compared, the message nobody answered), else the runner's code, else REASON_MISSING
+      // when nothing the runner sent or emitted said why, else UNCLASSIFIED (failureCodeOf). An acceptance verdict is
+      // the server's own, so nothing the runner classified rides with it.
+      const failureBody = acceptanceFailureReason ? {} : dto;
+      const failureDecision: FailureCodeDecision = {
+        decided: acceptanceFailed
+          ? 'CHECK_MISMATCH'
+          : acceptanceUnavailable
+            ? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)
+            : swallowed ? 'NO_ANSWER' : null,
+        otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
+      };
       // Beside the status the ack wrote, in its transaction and only when it won, so a retried completion
       // records nothing twice. The session's copy rides on the park below, the one Session write (I3).
       if (turnEnd) {
         await tx.conversationTurn.updateMany({
           where: { id: dto.turnId, sessionId },
-          data: { outcome: turnEnd.outcome, error: turnEnd.error },
+          data: {
+            outcome: turnEnd.outcome,
+            error: turnEnd.error,
+            failureCode: turnEnd.outcome === 'FAILED' ? failureCodeOf(failureBody, failureDecision) : null,
+          },
         });
       }
       // And the mirror of it, for the comparison that PASSED: a code task whose acceptance held on
@@ -9097,6 +9225,14 @@ export class RunnerApiController {
       // IN_FLIGHT (2026-09-29). Found, it is this turn's round. Not `skipDuplicates`: ON CONFLICT
       // DO NOTHING would swallow a `(session_id, seq)` conflict too, and lose the round in silence.
       // Every writer of this key holds the Session lock taken above, so nothing races the lookup.
+      //
+      // Not while the run is still waiting on something that will wake it (`hasPendingWakeSource`:
+      // a background job, a watch, a scheduled wake-up, an armed retry, a sandbox on its way, a
+      // request of its own). A run that answered "waiting for the install" is not done, and a check
+      // run then judges work that has not finished (2026-12-17: exit 127, `go` not installed yet).
+      // The round is queued when that wait ends instead: by the completion of the turn the wait
+      // wakes, or, for a job that ends without waking anyone, by the ingest that saw it end
+      // (`queueAcceptanceAfterLastWait`). Read last, so a completion of any other task pays nothing.
       if (
         completedMessageTurn != null
         && completedTask != null
@@ -9104,6 +9240,11 @@ export class RunnerApiController {
         && completedTask.completionCriterion === 'EXECUTABLE'
         && completedTask.acceptanceCommand != null
         && completedTask.acceptanceExpectedExitCode != null
+        && !(await hasPendingWakeSource(tx, {
+          id: sessionId,
+          runningBgJobs: current.runningBgJobs,
+          retryAt: retryArmAt ?? current.retryAt,
+        }))
       ) {
         const clientTurnId = taskAcceptanceClientTurnId(
           completedMessageTurn.id,
@@ -9313,9 +9454,10 @@ export class RunnerApiController {
                 // reporting the engine's words, which for this shape are nothing: the runtime
                 // released the turn without a reply. Its own sentence follows when it gave one.
                 error: (acceptanceFailureReason ?? (swallowed ? swallowedMessageError(failureText) : failureText)) || 'run failed',
-                // What the engine adapter classified the failure as, beside the error it wrote (design §5.1). An
-                // acceptance failure is the server's own verdict on the work, not the engine's: no kind.
-                ...runFailureColumns(acceptanceFailureReason ? {} : dto, true),
+                // What the engine adapter classified the failure as, beside the error it wrote (design §5.1), and the
+                // code decided above. An acceptance failure is the server's own verdict on the work, not the engine's:
+                // no kind.
+                ...runFailureColumns(failureBody, true, failureDecision),
                 cancelRequestedAt: new Date(),
                 // Released for the turn that failed (design §4.2), in the statement that writes FAILED. FAILED is
                 // where this session stops being live, so whatever it had running goes with it
@@ -9328,8 +9470,9 @@ export class RunnerApiController {
             : {}),
           // The stopped sentence a region stop ends the turn with (§10), which the claim clears once the hold releases.
           ...(regionStopped && !failSession ? { error: dto.error || dto.result || null } : {}),
-          // The outcome just written on the turn, copied for list rows (design §4.2). A turn with none leaves the
-          // last one that had one.
+          // The outcome just written on the turn, copied for list rows (design §4.2), with whether the turn was a check
+          // that could not run. A turn with none leaves the last one that had one.
+          ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
           ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
           // Live worktree state for the composer's status bar, refreshed each turn (the
           // runner reports the worktree's uncommitted diff and the exact healed base used to
@@ -9397,7 +9540,10 @@ export class RunnerApiController {
               ...(acknowledgedCoordinatorContextKey
                 ? { coordinatorContextAckKey: acknowledgedCoordinatorContextKey }
                 : {}),
+              ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
               ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
+              // A failure's code rides with its copy, as on the park (migration 2324).
+              ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),
             },
           });
         }
@@ -9569,7 +9715,7 @@ export class RunnerApiController {
           how: 'RUN_FAILED',
           error: failureText || 'run failed',
         });
-        await postRunFailureComment(tx, current.taskId!, failureText || 'run failed');
+        await postRunFailureComment(tx, current.taskId!, sessionId, failureText || 'run failed');
       }
       taskReclaimed = taskReclaimed || acceptanceTaskChanged;
       // Last, because it reads which turns are still live and everything above is what settled
@@ -9588,14 +9734,15 @@ export class RunnerApiController {
         overCapacityRequeued: overCapacityEnded && nextStatus === RunStatus.PENDING,
         failSession,
         // What the STATUS below announces beside FAILED: a usage limit this turn armed is a retry
-        // on its way, and the clients draw Retrying rather than Failed.
-        retryAt: usageLimit?.retryAt ?? current.retryAt,
+        // on its way, and the clients draw Retrying rather than Failed. The one retry of an Orbit fault too.
+        retryAt: usageLimit?.retryAt ?? (retryArmAt === harnessArmAt ? harnessArmAt : null) ?? current.retryAt,
         taskReclaimed,
         taskId: current.taskId,
         taskOwnerId: current.ownerId,
         taskCompleted: acceptanceTaskCompleted,
         acceptanceFailed,
         acceptanceUnavailable,
+        checkNeedsAction,
         requestsClosed: [...stoppedRequestsClosed, ...requestsClosed],
         reviewToDeliver,
         reviewsAbandoned,
@@ -9739,6 +9886,10 @@ export class RunnerApiController {
       await this.tasks?.dispatchDependentsOfSettledWork(finalized.taskOwnerId, finalized.taskId).catch((error) =>
         this.logger.warn(`dependents of task ${finalized.taskId} not dispatched after its work settled: ${
           error instanceof Error ? error.message : error}`));
+    }
+    if ('checkNeedsAction' in finalized && finalized.checkNeedsAction && finalized.taskId) {
+      await this.openItems?.deliverForTasks([finalized.taskId]);
+      this.realtime.publishTaskChanged(sessionId, finalized.taskId);
     }
     let deferredToReplacement = false;
     if (
@@ -10508,7 +10659,7 @@ export class RunnerApiController {
             where: { sessionId, id: { in: userTurnIds } },
             select: {
               id: true, content: true, clientTurnId: true, senderSessionId: true,
-              externalSenderSource: true, externalSenderName: true,
+              externalSenderSource: true, externalSenderName: true, quotedMessage: true,
               displayPrompt: true, translationState: true, translationLang: true,
               senderClient: true, senderClientDetail: true,
             },
@@ -10555,7 +10706,7 @@ export class RunnerApiController {
         e.payload = withConfirmationReviewRequest(e.payload, cards?.confirmationReviewRequest ?? null);
         e.payload = withConfirmationReturn(e.payload, cards?.confirmationReturn ?? null);
         e.payload = withConfirmationAnswers(e.payload, cards?.confirmationAnswers ?? null);
-        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun'] as const) {
+        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'taskFailure', 'sessionOpening', 'scheduledRun', 'repliedTo'] as const) {
           e.payload = withTurnCard(e.payload, field, cards?.[field] ?? null);
         }
         e.payload = withSessionMessage(e.payload, cards?.sessionMessage ?? null);
@@ -11199,9 +11350,16 @@ export class RunnerApiController {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
         restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
+        lastBgJobEnded: session.runningBgJobs.length > 0 && jobs.length === 0,
       };
     };
     return ingest.call(this);
+  }
+
+  /** The round a completion held back while the run waited, once the last wait has ended (tasks/acceptance-after-wait.ts). */
+  private async queueAcceptanceAfterLastWait(sessionId: string): Promise<void> {
+    if (!this.sessions) return;
+    await queueAcceptanceAfterLastWait({ prisma: this.prisma, sessions: this.sessions, logger: this.logger }, sessionId);
   }
 
   /**
@@ -11229,6 +11387,7 @@ export class RunnerApiController {
     }
 
     if (eventOutcome.accountReload) this.realtime.notifyInbox(sessionId);
+    if (eventOutcome.lastBgJobEnded) await this.queueAcceptanceAfterLastWait(sessionId);
     // One frame per collected card, as a takeover sends: the clients re-read the conversation's
     // count on it, and one still drawing the card drops it.
     for (const id of eventOutcome.abandonedApprovals) {
@@ -11570,6 +11729,24 @@ export class RunnerApiController {
       const cutOffTurn = !engineFailed && !failureReported
         ? await carryingTurnOf(tx, sessionId, { orLatest: false, inFlightOnly: current.cancelRequestedAt != null })
         : null;
+      // The failure columns this release writes, the code among them (migration 2324): a start the runner refused at
+      // its checkout records the refusal's own code (`<CODE>: <reason>`, readDispatchRefusal), else the runner's code,
+      // else UNCLASSIFIED (failureCodeOf). The turn that carries the failure records the same code below.
+      const releaseFailure = runFailureColumns(dto, failedRun, {
+        decided: failedRun ? readDispatchRefusal(dto.error, current)?.code ?? null : null,
+      });
+      // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
+      // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already standing or one
+      // decided above, never for an end somebody asked for, and never on a session filed away.
+      const harnessRetry = engineFailed && !filed && current.retryAt == null && !quotaRetryAt && !signInRetryAt
+        ? harnessRetryAt(
+            { code: releaseFailure.failureCode, nothingRan: dto.admission, attempts: current.retryAttempts },
+            new Date(),
+          )
+        : null;
+      // Where that rule decides, the transient ladder above does not, as at turn-complete: one retry, not five.
+      const ladderRetryAt = harnessRetryDecides(releaseFailure.failureCode) ? null : transientRetryAt;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
       const res = await tx.session.updateMany({
@@ -11581,7 +11758,7 @@ export class RunnerApiController {
           error: dto.error,
           // The runner's classification of the failure it ends with, in the statement that writes `error` (design §5.1).
           // A failed turn's report already wrote its own, which this release keeps.
-          ...(failureReported ? {} : runFailureColumns(dto, failedRun)),
+          ...(failureReported ? {} : releaseFailure),
           // `claudeSessionId` is a legacy alias older runners still send; both name the same
           // id, so it only serves as a fallback here and is never persisted on its own.
           runtimeSessionId: dto.runtimeSessionId ?? dto.claudeSessionId ?? undefined,
@@ -11640,11 +11817,13 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
+          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...(harnessRetry ? { retryAt: harnessRetry } : {}),
+          ...(ladderRetryAt ? { retryAt: ladderRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? harnessRetry ?? ladderRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       if (current.endReason === SessionEndReason.MOVED && dto.moveSyncId) {
         await recordMovePush(tx, runner.id, sessionId, 'release', dto);
@@ -11654,7 +11833,9 @@ export class RunnerApiController {
       // runner's link gave up were the last turn's), the latest (common/carrying-turn.ts).
       if (engineFailed) {
         const carrying = await carryingTurnOf(tx, sessionId, { orLatest: true });
-        if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null);
+        if (carrying) {
+          await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null, releaseFailure.failureCode ?? UNCLASSIFIED_FAILURE);
+        }
       }
       // The turn a release that is not the engine's failure cut off, read above, before the drain below answers it.
       if (cutOffTurn) await recordCarryingTurnOutcome(tx, cutOffTurn, 'CANCELLED', dto.error ?? null);
@@ -11737,7 +11918,10 @@ export class RunnerApiController {
       if (failureReported && current.taskId) {
         taskReclaimed = await releaseTaskAfterFailedTurn(tx, sessionId, current);
       }
-      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported) {
+      // Not with the one retry of an Orbit fault armed above: the run goes on in 30 seconds, and its task is told
+      // nothing yet, as a failed turn with a retry armed tells it nothing (turnComplete's retryPending). Spent, the
+      // same end comes back with none armed and tells it here.
+      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported && !harnessRetry) {
         taskReclaimed = await reclaimStalledTask(
           tx,
           current.taskId,
@@ -11774,7 +11958,7 @@ export class RunnerApiController {
             await recordDispatchRefusal(tx, current.taskId, current, refused, at);
             dispatchRefused = true;
           } else {
-            await postRunFailureComment(tx, current.taskId, dto.error || dto.result || 'run failed');
+            await postRunFailureComment(tx, current.taskId, sessionId, dto.error || dto.result || 'run failed');
           }
         }
       }

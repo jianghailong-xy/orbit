@@ -18,6 +18,7 @@ import { mkdir, open as openFile, readFile, statfs } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { CANDIDATE_TERMINAL_STATES, MAX_TOTAL_CATCH_UP_LINEAGE } from '../projects/landing-candidate';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
 import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
@@ -149,8 +150,7 @@ export interface StoredFileView {
   source: 'upload' | 'task-input' | 'conversation';
   /** Of every row of this content the account keeps: */
   pinnedAt: Date | null;
-  expiresAt: Date | null;
-  /** Set when no row of it is kept any more: a week's list counts what arrived, expired or not. */
+  /** Set when no row of it is kept any more: a week's list counts what arrived, deleted or not. */
   expiredAt: Date | null;
   heldBy: StoredFileHold | null;
   /** How many other rows keep the same bytes. */
@@ -224,11 +224,11 @@ export interface FileView {
   /** What `file_upload --as test-report` read out of this file; null on every other file. */
   testReport: TestReportSummary | null;
   createdAt: Date;
-  /** When this file expires (file-retention.ts). Null on a file with no such date: one evidence holds, or not an agent's. */
-  expiresAt: Date | null;
-  /** When it expired. The row stays, so everything else here still reads; its bytes go a grace period later. */
+  /** Always null, because no file expires (file-retention.ts). Installed clients and runners show a date when there is one. */
+  expiresAt: null;
+  /** When it was deleted, or expired before 2402. The row stays, so everything else here still reads; its bytes go a grace period later. */
   expiredAt: Date | null;
-  /** When it was pinned, which keeps it past `expiresAt`; null when it is not. */
+  /** When it was pinned, which keeps its session in Trash; null when it is not. */
   pinnedAt: Date | null;
 }
 
@@ -246,7 +246,6 @@ const FILE_VIEW_SELECT = {
   fileBundleId: true,
   testReportSummary: true,
   createdAt: true,
-  expiresAt: true,
   expiredAt: true,
   pinnedAt: true,
 } as const satisfies Prisma.AttachmentSelect;
@@ -259,6 +258,7 @@ function fileView({ fileName, testReportSummary, ...row }: FileViewRow): FileVie
     kind: row.fileBundleId === row.id ? 'bundle' : 'file',
     name: fileName,
     testReport: testReportSummary as unknown as TestReportSummary | null,
+    expiresAt: null,
   };
 }
 
@@ -271,14 +271,6 @@ export const EVIDENCE_FILES_PAGE = MAX_BUNDLE_FILES;
 
 /** The largest revision a `bigint` column holds. */
 const MAX_REVISION = 9_223_372_036_854_775_807n;
-
-const EVIDENCE_FILE_SELECT = {
-  ...FILE_VIEW_SELECT,
-  retention: true,
-  blob: { select: { bytesDeletedAt: true } },
-} as const satisfies Prisma.AttachmentSelect;
-
-type EvidenceFileRow = Prisma.AttachmentGetPayload<{ select: typeof EVIDENCE_FILE_SELECT }>;
 
 /**
  * One file of a version of evidence, as an evidence card reads it: `FileView`, and what a card wants beside it. The id is
@@ -297,12 +289,8 @@ export interface EvidenceFileView extends Omit<FileView, 'mimeType' | 'sizeBytes
   width: number | null;
   height: number | null;
   gone: boolean;
-  /**
-   * Whether a person can pin it: what `file_upload` kept, while its bytes remain, so a file with a tombstone qualifies and its
-   * pin brings it back. `expiresAt` and `pinnedAt` cannot say this: evidence holding a file and a file that can never expire
-   * both have no date, and a tombstone looks the same before and after the bytes go.
-   */
-  pinnable: boolean;
+  /** Always false, and `pinnedAt` null: no file expires, so a card has no pin. Installed clients draw one by these. */
+  pinnable: false;
 }
 
 /** One page of a version's files. `fileCount` and `totalBytes` are the whole list's, whichever page this is. */
@@ -319,7 +307,7 @@ export interface EvidenceFileList {
 /** A cited row, or a folder's rows, in the order of the version's citations. */
 type EvidenceFileSection =
   | { fileCount: 1; totalBytes: number; file: EvidenceFileView }
-  | { fileCount: number; totalBytes: number; folder: EvidenceFileRow };
+  | { fileCount: number; totalBytes: number; folder: FileViewRow };
 
 /** A folder bundle's manifest: what its bytes are (docs/drive-design.md §2.2). Ids are public ids. */
 export interface FileBundleManifest {
@@ -789,6 +777,7 @@ export class FilesService implements OnApplicationBootstrap {
     fileId: string,
   ): Promise<Prisma.AttachmentWhereInput> {
     const ownerId = session.ownerId;
+    if (await this.landingEvidenceReadable(ownerId, session.id, fileId)) return { id: fileId, ownerId };
     const cited = await this.prisma.attachment.findFirst({
       where: { id: fileId, ownerId, evidenceId: { not: null } },
       select: { evidenceId: true },
@@ -800,6 +789,54 @@ export class FilesService implements OnApplicationBootstrap {
     return evidence && (await sessionJudgesEvidence(this.prisma, { ownerId, taskId: evidence.taskId }, session))
       ? { id: fileId, ownerId }
       : { id: fileId, sessionId: session.id };
+  }
+
+  private async landingEvidenceReadable(ownerId: string, sessionId: string, fileId: string): Promise<boolean> {
+    const caller = await this.prisma.session.findFirst({
+      where: { id: sessionId, ownerId, deletedAt: null, completedAt: null, finishedAt: null },
+      select: { openedBy: true },
+    });
+    if (caller?.openedBy !== 'POLICY_GATE' && caller?.openedBy !== 'LANDING_VERIFIER') return false;
+    const verifierStep = caller.openedBy === 'LANDING_VERIFIER'
+      ? await this.prisma.projectLandingPlanStep.findFirst({ where: { ownerId, verifierSessionId: sessionId }, select: { candidateId: true } })
+      : null;
+    if (caller.openedBy === 'LANDING_VERIFIER' && !verifierStep) return false;
+    const candidate = await this.prisma.projectLandingCandidate.findFirst({
+      where: {
+        ownerId, settledAt: null, state: { notIn: [...CANDIDATE_TERMINAL_STATES] },
+        ...(caller.openedBy === 'POLICY_GATE' ? { policySessionId: sessionId } : { id: verifierStep!.candidateId }),
+      },
+      select: { id: true, projectId: true, catchUpFromId: true },
+    });
+    if (!candidate) return false;
+    const file = await this.prisma.attachment.findFirst({
+      where: { id: fileId, ownerId }, select: { id: true, fileBundleId: true, evidenceId: true },
+    });
+    if (!file) return false;
+    const ids = [...new Set([file.id, ...(file.fileBundleId ? [file.fileBundleId] : [])])];
+    const cited = await this.prisma.attachment.findMany({
+      where: { ownerId, id: { in: ids }, evidenceId: { not: null } }, select: { evidenceId: true },
+    });
+    if (cited.length && await this.prisma.taskCompletionEvidence.findFirst({
+      where: { ownerId, id: { in: cited.map((row) => row.evidenceId!) }, task: { ownerId, projectId: candidate.projectId } },
+      select: { id: true },
+    })) return true;
+    const lineage = [candidate.id];
+    let cursor = candidate.catchUpFromId;
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor && !lineage.includes(cursor); depth += 1) {
+      const ancestor: { id: string; catchUpFromId: string | null } | null = await this.prisma.projectLandingCandidate.findFirst({
+        where: { id: cursor, ownerId, projectId: candidate.projectId }, select: { id: true, catchUpFromId: true },
+      });
+      if (!ancestor) break;
+      lineage.push(ancestor.id);
+      cursor = ancestor.catchUpFromId;
+    }
+    const steps = await this.prisma.projectLandingPlanStep.findMany({
+      where: { ownerId, candidateId: { in: lineage } }, select: { evidenceFileIds: true },
+    });
+    const names = new Set(ids.flatMap((id) => [id, uuidToBase62(id)]));
+    return steps.some(({ evidenceFileIds }) => Array.isArray(evidenceFileIds)
+      && evidenceFileIds.some((id) => typeof id === 'string' && names.has(id)));
   }
 
   /** The row `where` finds, as an agent is told of it; null when it finds none. `where` says whose it may be. */
@@ -913,7 +950,7 @@ export class FilesService implements OnApplicationBootstrap {
     }));
     const rows = await this.prisma.attachment.findMany({
       where: { id: { in: [...checks.keys()] }, ownerId },
-      select: EVIDENCE_FILE_SELECT,
+      select: FILE_VIEW_SELECT,
     });
     const found = new Map(rows.map((row) => [row.id, row]));
     const folders = rows.filter((row) => row.fileBundleId === row.id);
@@ -947,7 +984,7 @@ export class FilesService implements OnApplicationBootstrap {
           orderBy: [{ fileName: 'asc' }, { id: 'asc' }],
           skip,
           take: EVIDENCE_FILES_PAGE - files.length,
-          select: EVIDENCE_FILE_SELECT,
+          select: FILE_VIEW_SELECT,
         });
         for (const member of members) files.push(evidenceFile(member, section.folder, checks.get(member.id)));
         skip = 0;
@@ -967,8 +1004,9 @@ export class FilesService implements OnApplicationBootstrap {
 
   /**
    * Pin a row or take its pin away (§2.8), the row `where` finds, which says whose it may be; null when it finds none. A
-   * folder bundle's manifest brings the files in it along, since its pin is meant for the folder. A pin keeps a file past
-   * its date, and within the grace period it brings an expired one back; once the bytes have gone it can only say so.
+   * folder bundle's manifest brings the files in it along, since its pin is meant for the folder. A pin keeps the
+   * file's session in Trash, and within the grace period it brings a deleted file back; once the bytes have gone it can only
+   * say so.
    *
    * The bytes' rows are held while it lifts a tombstone (FOR SHARE), so the sweep sees either the tombstone or the file
    * brought back, and never deletes bytes under a pin it has not seen. The store is asked first as well, because a process
@@ -1188,7 +1226,7 @@ export class FilesService implements OnApplicationBootstrap {
     const found = await this.prisma.$queryRaw<Array<{
       id: string; file_name: string | null; label: string | null; mime_type: string; size: number; first_kept: Date;
       task_id: string | null; task_title: string | null; session_id: string | null; session_title: string | null;
-      retention: string | null; own_task_id: string | null; live: number; pinned_at: Date | null; expires_at: Date | null;
+      retention: string | null; own_task_id: string | null; live: number; pinned_at: Date | null;
       expired_at: Date | null; evidence: boolean; conversation: boolean; total_bytes: bigint; total_files: bigint;
     }>>`
       WITH scoped AS (${rows}),
@@ -1206,7 +1244,6 @@ export class FilesService implements OnApplicationBootstrap {
         SELECT COALESCE(sha256, id::text) AS content,
                COUNT(*)::int AS live,
                MAX(pinned_at) AS pinned_at,
-               MAX(expires_at) AS expires_at,
                bool_or(retention = ${FILE_UPLOAD_RETENTION} AND expires_at IS NULL) AS evidence,
                bool_or(retention IS DISTINCT FROM ${FILE_UPLOAD_RETENTION} AND task_id IS NULL) AS conversation
           FROM attachment
@@ -1218,7 +1255,7 @@ export class FilesService implements OnApplicationBootstrap {
       SELECT sh.id, sh.file_name, sh.label, sh.mime_type, c.size, c.first_kept,
              t.id AS task_id, t.title AS task_title, se.id AS session_id, se.title AS session_title,
              sh.retention, sh.task_id AS own_task_id,
-             COALESCE(e.live, 0) AS live, e.pinned_at, e.expires_at, sh.expired_at,
+             COALESCE(e.live, 0) AS live, e.pinned_at, sh.expired_at,
              COALESCE(e.evidence, false) AS evidence, COALESCE(e.conversation, false) AS conversation,
              totals.total_bytes, totals.total_files
         FROM contents c
@@ -1248,7 +1285,6 @@ export class FilesService implements OnApplicationBootstrap {
         sessionTitle: row.session_title,
         source: row.retention === FILE_UPLOAD_RETENTION ? 'upload' : row.own_task_id ? 'task-input' : 'conversation',
         pinnedAt: row.live > 0 ? row.pinned_at : null,
-        expiresAt: row.live > 0 && !row.evidence ? row.expires_at : null,
         expiredAt: row.live > 0 ? null : row.expired_at,
         heldBy: row.evidence ? 'EVIDENCE' : row.conversation ? 'CONVERSATION' : null,
         alsoIn: Math.max(0, row.live - (row.expired_at === null ? 1 : 0)),
@@ -1267,7 +1303,7 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Delete a content from Settings (§2.10): every row of it the account keeps goes as it would when it expires. An agent's
+   * Delete a content from Settings (§2.10): every row of it the account keeps goes. An agent's
    * upload gets its tombstone, and loses a pin; a task's input that no run was handed is deleted, as the task's own door
    * deletes it. The bytes go a grace period after the last row lets them go (file-retention-sweep.ts), and every row keeps
    * its name and size. Refused whole when evidence holds any row of it, or a session does. False when the account has no
@@ -1301,7 +1337,7 @@ export class FilesService implements OnApplicationBootstrap {
             code: FILE_HELD,
             heldBy: held,
             message: held === 'EVIDENCE'
-              ? 'Evidence cites this file, so it is kept. It can go 30 days after that evidence is sent back or replaced.'
+              ? 'Evidence cites this file, so it is kept. It can be deleted once that evidence is sent back or replaced.'
               : 'This file is part of a conversation, and goes when the session is deleted.',
           });
         }
@@ -1406,14 +1442,14 @@ export class FilesService implements OnApplicationBootstrap {
 }
 
 /** The rows of a folder's files: every one is a row of the session that bundled them, and the manifest is not one of them. */
-function membersOf(ownerId: string, folder: EvidenceFileRow): Prisma.AttachmentWhereInput {
+function membersOf(ownerId: string, folder: FileViewRow): Prisma.AttachmentWhereInput {
   return { ownerId, sessionId: folder.sessionId, fileBundleId: folder.id, id: { not: folder.id } };
 }
 
 /** A row as `evidenceFiles` answers it. A manifest's name is the folder's with `.json` after it (`createBundle`). */
 function evidenceFile(
-  { retention, blob, ...row }: EvidenceFileRow,
-  folder: EvidenceFileRow | null,
+  row: FileViewRow,
+  folder: FileViewRow | null,
   check?: Pick<EvidenceCheck, 'width' | 'height'>,
 ): EvidenceFileView {
   return {
@@ -1423,7 +1459,8 @@ function evidenceFile(
     width: check?.width ?? null,
     height: check?.height ?? null,
     gone: false,
-    pinnable: retention === FILE_UPLOAD_RETENTION && !blob?.bytesDeletedAt,
+    pinnedAt: null,
+    pinnable: false,
   };
 }
 

@@ -36,17 +36,17 @@ class SessionCardPlacementTest {
     private fun exceptionCard(id: String, settled: Boolean = false) = InteractionCard(
         key = "item:$id",
         family = CardFamily.EXCEPTION,
-        title = "Check failed",
+        title = "A landing stopped reporting",
         source = buildJsonObject {
             put("itemId", id)
-            put("kind", "INTEGRATION_CHECK_FAILED")
+            put("kind", "LANDING_LEASE_EXPIRED")
             if (settled) putJsonObject("outcome") { put("state", "RESOLVED") }
         },
         sessionId = "s1",
         projectId = "p1",
         objectId = id,
         binding = id,
-        actions = if (settled) emptyList() else listOf(CardVerb.RETURN_COORDINATOR),
+        actions = if (settled) emptyList() else listOf(CardVerb.MARK_HANDLED),
     )
 
     private fun approvalCard(id: String) = InteractionCard(

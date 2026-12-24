@@ -67,7 +67,7 @@ import {
 } from './session-turn-state';
 import { deriveSessionPhase, readOneSessionPhaseFields, readSessionPhaseFields } from './session-phase';
 import { CLEARED_RUNNING_WORK, KEEP_BACKGROUND_WORK_END_CONTENT } from './running-work';
-import { releaseLostRun } from './lost-runner-run';
+import { isHeldForLostRunner, releaseLostRun } from './lost-runner-run';
 import { resolveLegacyArtifactPath, runEventPayloadMentions } from './legacy-artifact-path';
 import { isWorktreeArtifactPath, readWorktreeArtifactRequest, worktreeFileAnswerKey } from './worktree-artifact';
 import { isOrbitAuthoredTurn, isOrbitAuthoredTurnOf, openingTurnId, openingTurnKey } from './orbit-authored-turn';
@@ -3523,9 +3523,15 @@ export class SessionsService {
       orderBy: [{ lastTurnAt: 'desc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    const engines = await sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId })));
-    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) =>
-      withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })));
+    const [engines, phases] = await Promise.all([
+      sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId }))),
+      readSessionPhaseFields(this.prisma, sessions.map((session) => session.id)),
+    ]);
+    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) => ({
+      ...withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })),
+      // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+      ...phases.get(session.id),
+    }));
   }
 
   /**
@@ -3668,7 +3674,8 @@ export class SessionsService {
       wakeups: await readSessionWakeups(this.prisma, id),
       ...(landing ? { landing } : {}),
     }, landing);
-    return worded;
+    // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+    return { ...worded, ...(await readOneSessionPhaseFields(this.prisma, id)) };
   }
 
   /**
@@ -6846,6 +6853,8 @@ export class SessionsService {
         lifecycleState: stateful.lifecycleState,
         filingState: stateful.filingState,
         ...phase,
+        // The class and code only: the provider's own words can name the owner's account, as the error can.
+        ...(phase?.failureReason ? { failureReason: { ...phase.failureReason, said: null } } : {}),
         createdAt: session.createdAt,
       },
       context: toTimelineSessionContext(session.ownerId ?? '', session),
@@ -9014,6 +9023,11 @@ export class SessionsService {
        */
       externalSender?: ExternalTurnSender;
       /**
+       * The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts), which delivery tells the
+       * agent after the words. An option of this call and never a field of `dto`. Written on a NEW turn only.
+       */
+      quotedMessage?: string;
+      /**
        * Which client sent this turn (`conversation_turn.sender_client*`, migration 0595, turn-sender-client.ts),
        * as the door derived it from its credential and the app's headers. Like `senderSessionId`, an option of
        * this call and never a field of `dto`. Written on a NEW turn only.
@@ -9185,8 +9199,9 @@ export class SessionsService {
           || (existing.displayPrompt ?? existing.content) !== dto.content
           || expectedAttachments.length !== storedAttachments.length
           || expectedAttachments.some((attachmentId, index) => attachmentId !== storedAttachments[index])
+          // A turn resume wrote, repeated here because the session it revived is live now.
           || (existing.requestFingerprint != null
-            && existing.requestFingerprint !== opts?.requestFingerprint)
+            && existing.requestFingerprint !== (opts?.requestFingerprint ?? resumeRequestFingerprint(dto)))
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
           || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
@@ -9409,6 +9424,7 @@ export class SessionsService {
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
         ...externalSenderColumns(opts?.externalSender),
         ...senderClientColumns(opts?.senderClient),
+        ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
         ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
@@ -9457,6 +9473,9 @@ export class SessionsService {
           // promised, so the session stops reading as on its way to one.
           retryAt: null,
           retryClaimedAt: null,
+          // A run held for its lost runner goes on with this turn: losing the runner is no failure of it any more, as a
+          // revive clears it (sessions/lost-runner-run.ts).
+          ...(isHeldForLostRunner(session) ? { error: null, ...CLEARED_RUN_FAILURE } : {}),
           ...(accountMove ?? {}),
           ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting
             ? {
@@ -10180,6 +10199,7 @@ export class SessionsService {
     senderSessionId: true,
     externalSenderSource: true,
     externalSenderName: true,
+    quotedMessage: true,
     displayPrompt: true,
     translationState: true,
     translationLang: true,
@@ -10451,6 +10471,7 @@ export class SessionsService {
       senderSessionId: null,
       externalSenderSource: null,
       externalSenderName: null,
+      quotedMessage: null,
       displayPrompt: null,
       translationState: null,
       translationLang: null,
@@ -12851,6 +12872,10 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
+      quotedMessage?: string;
+      /** The owner's words, translated already — see `createTurn`'s own. Carried onto both branches. */
+      translated?: { content: string; from: TranslationLanguage };
       /**
        * This request is a PERSON saying something now — the HTTP resume door, and only that one.
        *
@@ -12879,6 +12904,7 @@ export class SessionsService {
   ): Promise<SessionResumeAnswer> {
     refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
     assertPromptSize(dto.content, 'message');
+    if (opts?.translated) assertPromptSize(opts.translated.content, 'message');
     // A chat's next message may revive it, and carries its page and selection here as on a live one.
     const wikiContext = readWikiChatContext(dto.wikiContext);
     const driveContext = readDriveChatContext(dto.driveContext);
@@ -12991,6 +13017,8 @@ export class SessionsService {
         senderSessionId: opts?.senderSessionId,
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
+        quotedMessage: opts?.quotedMessage,
+        translated: opts?.translated,
         onTurnWritten: opts?.onTurnWritten,
         requestFingerprint,
         translate: opts?.translate,
@@ -13304,13 +13332,17 @@ export class SessionsService {
       await retireSessionInboxGeneration(tx, id);
       const turn = await this.insertTurnLocked(tx, id, {
         kind: dto.kind === 'shell' ? 'shell' : 'message',
-        content: dto.content,
+        content: opts?.translated && dto.content ? opts.translated.content : dto.content,
+        ...(opts?.translated && dto.content
+          ? { displayPrompt: dto.content, translationState: 'DONE', translationLang: opts.translated.from }
+          : {}),
         clientTurnId: dto.clientTurnId,
         requestFingerprint,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
         ...senderClientColumns(opts?.senderClient),
         ...externalSenderColumns(opts?.externalSender),
+        ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
         ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),

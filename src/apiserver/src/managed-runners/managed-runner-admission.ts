@@ -551,7 +551,7 @@ export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: V
 
 /** What the sandbox decision reads of the row a Pod's name points at. */
 export interface SandboxAdmissionRow extends SandboxPodRow {
-  kind?: 'ANDROID' | 'LINUX' | 'WINDOWS';
+  kind?: 'ANDROID' | 'LINUX' | 'WINDOWS' | 'MACOS';
   androidProfile?: string | null;
   windowsProfile?: string | null;
   reservedDiskGiB?: number;
@@ -641,6 +641,8 @@ export function decideSandboxPodAdmission(
     expected = buildWindowsCanaryPod(named.id, policy.deploymentId, policy.sandbox, config, profile);
   } else if (named.kind === 'canary') {
     expected = buildSandboxCanaryPod(named.id, policy.deploymentId, policy.sandbox);
+  } else if (row?.kind === 'MACOS') {
+    return deny('NOT_EXPECTED_NOW', 'A macOS sandbox runs on a Mac and has no Pod.');
   } else if (row?.kind === 'WINDOWS') {
     // docs/windows-sandbox-design.md §4: the row's kind, never the Pod's labels, chooses the template, so a Linux or
     // Android row builds its own Pod and a Windows-shaped one differs from it; and a Windows row builds only this one.

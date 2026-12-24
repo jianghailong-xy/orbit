@@ -280,6 +280,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
         var startedCard: ProjectStarted?
         var sessionMessage: SessionMessage?
         var externalSender: ExternalMessageFrom?
+        var repliedTo: String?
         var sessionReplies: [SessionReply]?
         var reviewRequest: ConfirmationReviewRequestCard?
         var reviewReturn: ConfirmationReturnCard?
@@ -310,7 +311,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
         enum CodingKeys: String, CodingKey {
             case id, text, attachments, ts, clientTurnId, turnId, pending, queued, undelivered
             case note, steer, delivery, itemCard, ownerAnswer, coordinatorDelivery, taskStart, startedCard
-            case sessionMessage, externalSender, sessionReplies
+            case sessionMessage, externalSender, repliedTo, sessionReplies
             case authoredByOrbit, reviewRequest, reviewReturn, reviewAnswers, withdrawable, shell
             case evidenceReview, evidenceSendBack, runQuestion, runNotice, taskFailure, sessionOpening, scheduledRun
             case receipt, deliveryCode, deliveryReason, opensTurn, translation, opening, notSentReason, seq
@@ -322,7 +323,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
              itemCard: OpenItemDelivery?, ownerAnswer: OwnerAnswer?,
              coordinatorDelivery: CoordinatorDelivery?, taskStart: TaskStart?,
              startedCard: ProjectStarted?, sessionMessage: SessionMessage?,
-             externalSender: ExternalMessageFrom?, sessionReplies: [SessionReply]?,
+             externalSender: ExternalMessageFrom?, repliedTo: String?, sessionReplies: [SessionReply]?,
              authoredByOrbit: Bool, reviewRequest: ConfirmationReviewRequestCard?,
              reviewReturn: ConfirmationReturnCard?, reviewAnswers: ConfirmationAnswersCard?,
              evidenceReview: EvidenceReviewCard?, evidenceSendBack: EvidenceSendBackCard?,
@@ -352,6 +353,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             self.startedCard = startedCard
             self.sessionMessage = sessionMessage
             self.externalSender = externalSender
+            self.repliedTo = repliedTo
             self.sessionReplies = sessionReplies
             self.authoredByOrbit = authoredByOrbit
             self.reviewRequest = reviewRequest
@@ -402,6 +404,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             // And for who sent a message: a snapshot from before it existed keeps the bubble.
             sessionMessage = try? c.decodeIfPresent(SessionMessage.self, forKey: .sessionMessage)
             externalSender = try? c.decodeIfPresent(ExternalMessageFrom.self, forKey: .externalSender)
+            repliedTo = try? c.decodeIfPresent(String.self, forKey: .repliedTo)
             // And for the outcomes a turn handed back: a snapshot from before they existed keeps its reading.
             sessionReplies = try? c.decodeIfPresent([SessionReply].self, forKey: .sessionReplies)
             authoredByOrbit = (try? c.decodeIfPresent(Bool.self, forKey: .authoredByOrbit)) ?? false
@@ -561,6 +564,12 @@ public struct UserBubble: Equatable, Sendable, Codable {
         get { storage.fields.externalSender }
         set { ensureUnique(); storage.fields.externalSender = newValue }
     }
+    /// The start of the message a Feishu reply was made to, as the control plane recorded it beside the echo
+    /// (`repliedTo`, see `RepliedTo`): quoted at the top of the bubble. Nil for every other turn.
+    public var repliedTo: String? {
+        get { storage.fields.repliedTo }
+        set { ensureUnique(); storage.fields.repliedTo = newValue }
+    }
     /// The outcomes of this session's own requests the turn handed back, when the control plane
     /// recorded them beside the echo (`sessionReplies`, see `SessionReply.parse`). Nobody typed them:
     /// the console draws a reply card per outcome. Nil for every other turn.
@@ -715,7 +724,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
                 ownerAnswer: OwnerAnswer? = nil, coordinatorDelivery: CoordinatorDelivery? = nil,
                 taskStart: TaskStart? = nil,
                 startedCard: ProjectStarted? = nil, sessionMessage: SessionMessage? = nil,
-                externalSender: ExternalMessageFrom? = nil,
+                externalSender: ExternalMessageFrom? = nil, repliedTo: String? = nil,
                 sessionReplies: [SessionReply]? = nil,
                 authoredByOrbit: Bool = false,
                 reviewRequest: ConfirmationReviewRequestCard? = nil,
@@ -739,7 +748,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             withdrawable: withdrawable, itemCard: itemCard, ownerAnswer: ownerAnswer,
             coordinatorDelivery: coordinatorDelivery, taskStart: taskStart,
             startedCard: startedCard, sessionMessage: sessionMessage,
-            externalSender: externalSender, sessionReplies: sessionReplies,
+            externalSender: externalSender, repliedTo: repliedTo, sessionReplies: sessionReplies,
             authoredByOrbit: authoredByOrbit, reviewRequest: reviewRequest,
             reviewReturn: reviewReturn, reviewAnswers: reviewAnswers,
             evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack,

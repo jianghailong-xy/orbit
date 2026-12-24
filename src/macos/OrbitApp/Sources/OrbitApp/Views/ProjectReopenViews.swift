@@ -135,14 +135,25 @@ struct ProjectReopenCardView: View {
     private var actions: some View {
         ApprovalActions {
             Button { reopen() } label: {
-                Text(ProjectReopenCopy.reopen).bold().approvalActionLabel()
+                HStack(spacing: 6) {
+                    Text(ProjectReopenCopy.reopen).bold().approvalActionLabel()
+                    #if os(macOS)
+                    // The key that presses it, as web's button says.
+                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    #endif
+                }
             }
             .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-reopen")
             Button {
+                #if os(macOS)
+                // The card's own form, as web's: an answer that closes the request, not a message.
+                declining = true
+                #else
                 if let onChat { onChat(request) } else { declining = true }
+                #endif
             } label: {
                 Text(ProjectReopenCopy.chat).approvalActionLabel()
             }

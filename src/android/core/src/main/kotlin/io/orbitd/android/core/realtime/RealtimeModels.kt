@@ -116,7 +116,7 @@ private val SUMMARY_MERGE_KEYS = listOf(
     "status", "runStatus", "sessionState", "runState", "lifecycleState", "filingState",
     "error", "queuedReason", "phase", "released", "lastTurnOutcome", "waitingOn",
     "holdReason", "workFinished", "sourceState", "sourceRefusalCode", "sourceRefusalDetail",
-    "retryAt", "endReason",
+    "retryAt", "endReason", "failureReason",
 )
 
 private val KNOWN_STATUS_VALUES = setOf(

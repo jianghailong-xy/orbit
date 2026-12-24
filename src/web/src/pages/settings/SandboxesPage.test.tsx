@@ -8,6 +8,7 @@ import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@
 import payloads from '../../test/sandboxSettingsPayloads.json';
 import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
+import macosPayloads from '../../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../../test/sandboxWindowsPayloads.json';
 import { chartNumber, coreHoursLine, dayLabel, groupRank, machineLabel, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
@@ -501,7 +502,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(row.closest('.settings-section')).toBeNull();
     expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('Access');
     expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-description'))).toBe(
-      'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.',
+      'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.',
     );
   });
 
@@ -863,5 +864,52 @@ describe('Settings → Sandboxes: the types of sandbox', () => {
       expect(row.querySelector('.sandbox-os-mark .sandbox-state-mark')!.getAttribute('data-state')).toBe('RUNNING');
       expect(text(row.querySelector('.sandbox-os-name'))).toBe('Linux');
     }
+  });
+});
+
+/** macOS machines as the apiserver answered Settings' reads (src/test/sandboxMacosPayloads.json), in the words of
+ *  docs/mocks/macos-sandbox. */
+describe('macOS sandboxes in Settings', () => {
+  const show = async (scene: Exclude<keyof typeof macosPayloads, 'sessionId'>) => {
+    const answered = macosPayloads[scene];
+    vi.setSystemTime(new Date(answered.usage.asOf));
+    vi.mocked(listAccountSandboxesPage).mockReset().mockImplementation(async (params) =>
+      (params?.scope === 'active' ? answered.active : answered.all) as AccountSandboxPage);
+    vi.mocked(sandboxUsage).mockResolvedValue(answered.usage as SandboxUsageView);
+    await mount();
+    const items = [...(answered.active as AccountSandboxPage).items, ...(answered.all as AccountSandboxPage).items];
+    return (state: string, stopReason: string | null = null) => items.find((row) => row.state === state && row.stopReason === stopReason)!;
+  };
+  const facts = (row: Element) => text(row.querySelector('.sandbox-account-facts'));
+
+  it('bills a running and a queued one, names the type, and asks before Stop and before turning sandboxes off', async () => {
+    const of = await show('runningAndQueued');
+    expect([...container.querySelectorAll('.sandbox-type-name')].map((el) => el.textContent)).toEqual(['Linux', 'macOS']);
+    const running = billOf(of('RUNNING'));
+    expect(facts(running)).toMatch(/^macOS · macos26-dev · Running · started \d\d:\d\d · 1h 15m left · for /);
+    expect(running.querySelector('[data-resource="disk"]')).toBeNull();
+    const queued = billOf(of('QUEUED'));
+    expect(facts(queued)).toMatch(/^macOS · macos26-dev · Queued · position 2 · for /);
+    expect(offered(queued)).toEqual([]);
+    await click(button(running, 'Stop'));
+    expect(text(popup())).toContain('It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.');
+    await click(button(popup()!, 'Cancel'));
+    await click(theSwitch());
+    expect(text(popup())).toContain('2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot');
+  });
+
+  it('says Resetting for a reset and Stopping for a stop', async () => {
+    const of = await show('resettingAndStopping');
+    expect(facts(billOf(of('STOPPING')))).toMatch(/^macOS · macos26-dev · Resetting · for /);
+    expect(facts(billOf(of('STOPPING', 'AGENT')))).toMatch(/^macOS · macos26-dev · Stopping · for /);
+  });
+
+  it('keeps discarded and failed ones in History with why, and no disk or Wake', async () => {
+    const of = await show('locked');
+    await openAllSandboxes();
+    expect(text(rowOf(of('FAILED')))).toContain('Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again');
+    expect(text(rowOf(of('PURGED', 'OWNER')))).toContain('Stopped: stopped by you · Files deleted on');
+    expect(text(rowOf(of('PURGED')))).toContain('Stopped · Files deleted on');
+    for (const row of [of('FAILED'), of('PURGED')]) expect(text(rowOf(row))).not.toMatch(/GB disk|Disk kept until|Wake/);
   });
 });

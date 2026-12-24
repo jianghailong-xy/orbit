@@ -1,6 +1,7 @@
 package io.orbitd.android.core.realtime
 
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.coroutines.*
@@ -1445,6 +1446,11 @@ class RealtimeStoreTest {
         assertNull(clearedRow.text("queuedReason"))
         assertNull(clearedDetail.text("error"))
         assertNull(clearedDetail.text("queuedReason"))
+
+        // The failure's class arrives with the error it classes.
+        rig.event("session.updated", "s1", """{"id":"s1","status":"FAILED","runStatus":"FAILED","runState":"FAILED","error":"engine exited","failureReason":{"class":"HARNESS","code":"ENGINE_EXITED","said":null,"canRetry":true}}""")
+        assertEquals("HARNESS", store.state.value.directory!!.sessions["open"]!!.single().obj("failureReason")!!.text("class"))
+        assertEquals("HARNESS", store.state.value.session!!.snapshot!!.detail.obj("failureReason")!!.text("class"))
 
         rig.heldDetail!!.complete(Unit)
         rig.heldDirectory!!.complete(Unit)

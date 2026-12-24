@@ -16,8 +16,8 @@ const PROMOTION = '0195c0de-0000-7000-8000-0000000000c2';
 function row(over: Partial<ProjectOpenItemRow>): ProjectOpenItemRow {
   return {
     itemId: ITEM,
-    kind: 'TASK_FAILED',
-    title: 'Task failed: P5.1',
+    kind: 'LANDING_LEASE_EXPIRED',
+    title: 'No word from the runner: P5.1',
     detailLine: '',
     assignee: 'OWNER',
     assigneeReason: 'ESCALATED',
@@ -37,6 +37,9 @@ function row(over: Partial<ProjectOpenItemRow>): ProjectOpenItemRow {
 }
 
 const CHECK_FAILED = row({
+  assignee: 'COORDINATOR',
+  assigneeReason: 'DEFAULT',
+  escalatedAt: null,
   itemId: '0195c0de-0000-7000-8000-0000000000c4',
   kind: 'INTEGRATION_CHECK_FAILED',
   taskId: null,

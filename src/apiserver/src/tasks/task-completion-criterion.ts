@@ -34,8 +34,7 @@ export interface TaskCompletionDeclaration {
    * `task_acceptance_timeout_shape_check` refuses a budget on a task that declares no EXECUTABLE
    * command. Validating it here is what turns that constraint into a sentence instead of a 500.
    *
-   * It bounds the run and decides nothing about it. A command killed at this budget reports -1
-   * and -1 is compared with acceptanceExpectedExitCode like any other integer.
+   * A budget ending is recorded on the round and leaves the task pending.
    */
   acceptanceTimeoutSeconds?: number | null;
   completionPolicy?: TaskCompletionPolicyValue | null;
@@ -361,8 +360,7 @@ export interface TaskCompletionFacts {
   /** 0177's declared expectation. Half a declaration is refused above, so in practice this is
    *  present exactly when the task declares EXECUTABLE. */
   acceptanceExpectedExitCode?: number | null;
-  /** The exit code the acceptance command actually returned, carried in memory from the runner
-   *  callback to this comparison and then dropped. Nothing stores it. */
+  /** A comparable code from an ordinary exit or a legacy runner. */
   executableExitCode?: number | null;
   /** The subject-facing result of an independent verifier. Only PASS settles the subject. */
   verificationVerdict?: TaskVerdictValue | null;
@@ -410,12 +408,8 @@ export type TaskLifecycleStatusValue =
 /**
  * Evaluate one declared criterion. It observes facts only and never writes Task.status.
  *
- * EXECUTABLE is one comparison and nothing else. On 2026-09-03 the account owner asked for the
- * exit-code decision back — "根据 exit code 来简单判断，不需要实际记录数据" — so the two facts it
- * reads arrive as arguments and are gone when this returns. No ledger, no attempt row, no typed
- * termination: a command that timed out, was cancelled or died on a signal is indistinguishable
- * here from one that ran and returned the wrong code, and all of them are UNSATISFIED. That is
- * the accepted cost of storing nothing.
+ * EXECUTABLE compares two numbers. The callback routes environment endings to retry or
+ * attention before calling this evaluator.
  *
  * ACTIONABLE is the third answer and is not a failure: with either side of the comparison
  * missing there is no comparison, so the goal stays open rather than being guessed wrong.
@@ -560,8 +554,8 @@ export function taskCompletionRequiredAction(
         instruction:
           'let the declared acceptanceCommand run to completion; Orbit compares the exit code it ' +
           'returns against acceptanceExpectedExitCode and derives DONE when they are equal, ' +
-          'FAILED when they are not. Nothing else writes this status, and nothing about the run ' +
-          'is recorded — read the session to see what the command printed',
+          'FAILED when they are not. A check that cannot finish stays pending. Read the acceptance ' +
+          'round for its end reason and the session for the full output',
       };
     case 'VERIFICATION':
       if (role.verifiesTaskId != null) {

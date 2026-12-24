@@ -22,8 +22,7 @@ import { createTimelinePlacementSource } from '../lib/decisionReceipt';
 /**
  * An exception card through the coordinator's handling of it (contract §4.7 H1–H5): handling while
  * the rerun it asked for runs, handled once that rerun landed or passed (or the coordinator closed
- * it with a reason), superseded once the rerun failed again — and the owner's, as before, once the
- * clock handed it over. For a task's landing and for a merge of the project branch into main, which
+ * it with a reason), superseded once the rerun failed again. For a task's landing and for a merge of the project branch into main, which
  * names no task.
  *
  * What these assert is the card's own words: the state it wears, never "handled" before the
@@ -167,16 +166,19 @@ const SUPERSEDED_PROMOTION = settled(PROMOTION, {
   supersededByItemId: '34ZPromotionItem00002',
 });
 
-/** The owner's: the clock handed it over while the coordinator's rerun was still running. */
-const ESCALATED_WHILE_HANDLING: ProjectOpenItemRow = {
-  ...HANDLING_LANDING,
+/** The owner's: a landing whose runner stopped reporting. */
+const SILENT_LANDING: ProjectOpenItemRow = {
+  ...LANDING,
+  itemId: '34ZSilentLanding00001',
+  kind: 'LANDING_LEASE_EXPIRED',
+  title: 'No word from the runner: ③ 实现所有者收尾门与 Done 优先语义',
   assignee: 'OWNER',
   assigneeReason: 'ESCALATED',
-  waitingSince: at(130 * MINUTE),
+  waitingSince: at(10 * MINUTE),
   escalateAt: null,
   escalatedAt: at(10 * MINUTE),
   delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-  actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK'],
+  actions: ['ABANDON'],
 };
 
 function paint(items: ProjectOpenItemsView, ui: () => JSX.Element): string {
@@ -209,8 +211,8 @@ describe('a task landing card through the coordinator’s handling', () => {
     expect(text(html)).toContain(REASON);
     expect(html).not.toContain(HANDLED_TAG);
     expect(html).not.toContain(SUPERSEDED_TAG);
-    // Still the coordinator's open item: the clock runs on, and the card keeps its presses.
-    expect(text(html)).toContain('Owner: coordinator · waiting 30m · goes to the owner in 1h 30m');
+    // Still the coordinator's open item: the card keeps its presses.
+    expect(text(html)).toContain('Owner: coordinator · waiting 30m');
     expect(text(html)).toContain('Open task session');
   });
 
@@ -266,34 +268,22 @@ describe('a merge-into-main card, which names no task, through the coordinator�
   });
 });
 
-describe('an item the clock handed to the owner while the coordinator’s rerun ran', () => {
-  it('is the owner’s card — Now yours — and says the rerun is still running, not that it was handled', () => {
-    const html = card(ESCALATED_WHILE_HANDLING);
-    expect(html).toContain('project-open-item-card is-owner');
-    expect(text(html)).toContain('Now yours — the coordinator didn’t get to it');
-    expect(text(html)).toContain('the rerun of the landing — generation 2 is running');
-    expect(html).not.toContain(HANDLED_TAG);
-    expect(text(html)).toContain('Ask the coordinator again');
-    expect(isOwnerExceptionCard(ESCALATED_WHILE_HANDLING)).toBe(true);
-  });
-});
-
 describe('where exception cards are drawn', () => {
-  const ownerSettled = { ...settled(ESCALATED_WHILE_HANDLING, SUPERSEDED_PROMOTION.outcome!), itemId: 'owner-settled' };
+  const ownerSettled = { ...settled(SILENT_LANDING, SUPERSEDED_PROMOTION.outcome!), itemId: 'owner-settled' };
   const items: ProjectOpenItemsView = {
-    needsYou: [ESCALATED_WHILE_HANDLING],
+    needsYou: [SILENT_LANDING],
     withCoordinator: [HANDLING_PROMOTION],
     settled: [HANDLED_LANDING, SUPERSEDED_PROMOTION, ownerSettled],
   };
 
   it('keeps only owner items in the conversation, including settled owner items', () => {
     const rows = exceptionCardRows(items, [{ seq: 1, ts: at(60 * MINUTE) }]);
-    expect(rows.map(({ row }) => row.itemId)).toEqual([ESCALATED_WHILE_HANDLING.itemId, ownerSettled.itemId]);
+    expect(rows.map(({ row }) => row.itemId)).toEqual([SILENT_LANDING.itemId, ownerSettled.itemId]);
   });
 
   it('places only server-projected page.markers in the transcript while keeping pre-window live exceptions on DecisionRail', () => {
     const events = [{ seq: 10, ts: at(30 * MINUTE) }, { seq: 11, ts: at(20 * MINUTE) }];
-    const preWindowLive = { ...ESCALATED_WHILE_HANDLING, itemId: 'pre-window-live', escalatedAt: at(40 * MINUTE) };
+    const preWindowLive = { ...SILENT_LANDING, itemId: 'pre-window-live', escalatedAt: at(40 * MINUTE) };
     const inWindowSettled = { ...ownerSettled, itemId: 'in-window-settled', escalatedAt: at(25 * MINUTE) };
     const source = createTimelinePlacementSource({
       markers: [
@@ -328,7 +318,7 @@ describe('where exception cards are drawn', () => {
     const createdAt = at(30 * MINUTE);
     const oldSettled = { ...ownerSettled, itemId: 'old-settled', escalatedAt: at(45 * MINUTE) };
     const newSettled = { ...ownerSettled, itemId: 'new-settled', escalatedAt: at(25 * MINUTE) };
-    const oldOpen = { ...ESCALATED_WHILE_HANDLING, itemId: 'old-open', escalatedAt: at(45 * MINUTE) };
+    const oldOpen = { ...SILENT_LANDING, itemId: 'old-open', escalatedAt: at(45 * MINUTE) };
     const rows = exceptionCardRows(
       { needsYou: [oldOpen], withCoordinator: [], settled: [oldSettled, newSettled] },
       events,
@@ -345,7 +335,7 @@ describe('where exception cards are drawn', () => {
   it('shows only open owner rows on the project page', () => {
     const html = paint(items, () => <ProjectOpenItems projectId={PROJECT_ID} now={NOW} />);
     expect(text(html)).toContain('1 need you · oldest first');
-    expect(html).toContain(ESCALATED_WHILE_HANDLING.title);
+    expect(html).toContain(SILENT_LANDING.title);
     expect(html).not.toContain('With the coordinator');
     expect(html).not.toContain(HANDLED_TAG);
     expect(html).not.toContain(SUPERSEDED_TAG);
@@ -382,7 +372,7 @@ describe('the merge a re-check is of, by the project’s main branch', () => {
     // The project page's row reads the branch off the integration read the page holds.
     const page = (upstreamRef: string): string => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      qc.setQueryData(projectOpenItemsQuery(PROJECT_ID).queryKey, { needsYou: [{ ...HANDLING_PROMOTION, assignee: 'OWNER' }], withCoordinator: [] });
+      qc.setQueryData(projectOpenItemsQuery(PROJECT_ID).queryKey, { needsYou: [{ ...HANDLING_PROMOTION, kind: 'LANDING_LEASE_EXPIRED', assignee: 'OWNER' }], withCoordinator: [] });
       qc.setQueryData(projectIntegrationQuery(PROJECT_ID).queryKey, { upstreamRef } as never);
       return text(renderToStaticMarkup(
         <MemoryRouter>

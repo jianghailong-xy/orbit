@@ -1083,4 +1083,56 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertTrue(console.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
         XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
     }
+
+    func testQueuedToLandAndFastCarriedFieldsDecodeAndFormat() throws {
+        let queuedJSON = """
+        {
+          "id": "cand-q2",
+          "upstreamRef": "refs/heads/main",
+          "state": "QUEUED_TO_LAND",
+          "queuedToLandAt": "2026-12-22T12:00:00.000Z",
+          "queuePosition": 2,
+          "queueLength": 3,
+          "queuedBy": "OWNER",
+          "candidatePatchDigest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "approvalCarried": true,
+          "fastCarried": true,
+          "fastCarryFromBaseSha": "1111111222222233333333444444445555555566",
+          "baseSha": "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+          "plan": {
+            "id": "plan-q2",
+            "origin": "FAST_CARRY_ATTESTED",
+            "steps": [
+              {
+                "id": "s1",
+                "kind": "SHELL",
+                "name": "Unit tests",
+                "status": "FAST_CARRIED",
+                "originalReceiptBaseSha": "1111111222222233333333444444445555555566"
+              }
+            ]
+          }
+        }
+        """
+        let c = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(queuedJSON.utf8))
+        XCTAssertEqual(c.state, .queuedToLand)
+        XCTAssertEqual(c.queuePosition, 2)
+        XCTAssertEqual(c.queueLength, 3)
+        XCTAssertEqual(c.queuedBy, "OWNER")
+        XCTAssertTrue(c.fastCarried)
+        XCTAssertTrue(c.approvalCarried)
+        XCTAssertEqual(c.plan?.origin, "FAST_CARRY_ATTESTED")
+        XCTAssertEqual(c.plan?.steps.first?.status, .fastCarried)
+        XCTAssertEqual(InlineLandingCopy.stateBadge(c), "Approved · Queued (#2)")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c)[2].label, "Verify 1/1")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c).last?.state, .pending)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: c), .plain("Approved — waiting for another landing on main to finish."))
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(c))
+
+        let autoQueued = ProjectLandingCandidate(
+            id: "cand-q1", upstreamRef: "refs/heads/main", state: .queuedToLand,
+            catchUpFromId: "cand-parent", catchUpAttempt: 1, queuePosition: 1, queueLength: 2, queuedBy: "AUTOMATIC")
+        XCTAssertEqual(InlineLandingCopy.stateBadge(autoQueued), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: autoQueued), .plain("Caught up with main — next in line to land."))
+    }
 }

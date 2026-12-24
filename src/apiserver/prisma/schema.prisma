@@ -842,6 +842,9 @@ model GithubPullRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
   closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
+  /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
+  headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -2514,6 +2517,10 @@ model Session {
   // older runner, or a failure no adapter rule matched). A null failureScope is the whole account; a null
   // admissionFailure: the runner did not say.
   failureKind          String?   @map("failure_kind")
+  // The code the failure was recorded with (migration 2324): the carrying turn's failureCode, copied in the write that
+  // copies its outcome to lastTurnOutcome, and cleared with `error` on a revive. One of Orbit's codes, a source refusal
+  // code or UNCLASSIFIED; the class is derived from it by sessionFailureReason (@orbit/shared) and never stored.
+  failureCode          String?   @map("failure_code")
   failureScope         String?   @map("failure_scope")
   failureSaid          String?   @map("failure_said")
   admissionFailure     Boolean?  @map("admission_failure")
@@ -2537,6 +2544,8 @@ model Session {
   // (migration 1201, CHECK session_last_turn_outcome_chk). Backfilled from status and endReason (1202); null
   // when no turn has settled since, or when the old row could not say.
   lastTurnOutcome      String?   @map("last_turn_outcome")
+  /// True while the latest turn ended without an acceptance verdict because of its environment.
+  checkUnavailable     Boolean   @default(false) @map("check_unavailable")
   // Denormalized preview: the text of the most recent `assistant` RunEvent, written on
   // event ingestion. Lets the session list show a last-reply line without querying the
   // (high-volume, append-only) run_event table per row. null until the first reply.
@@ -3541,6 +3550,9 @@ model ConversationTurn {
   /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
   /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
   scheduleContext Json?     @map("schedule_context")
+  /// The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts, migration 2378). Delivery
+  /// appends it as `<orbit-replied-to>`. Null for every other turn.
+  quotedMessage   String?   @map("quoted_message")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -3548,6 +3560,10 @@ model ConversationTurn {
   /// control turns), and on every turn written before 1201. `error` is what it failed or was stopped with.
   outcome         String?
   error           String?
+  /// The code the place that decided this turn's failure recorded (migration 2324): one of Orbit's codes
+  /// (SESSION_FAILURE_CODE_CLASSES in @orbit/shared), a source refusal code, or UNCLASSIFIED. Null on a turn that
+  /// did not fail and on every turn written before 2324. Copied to the session beside its outcome.
+  failureCode     String?   @map("failure_code")
   createdAt       DateTime  @default(now()) @map("created_at")
 
   // Image blobs sent with this turn (web composer). Linked when the turn is enqueued;
@@ -3943,9 +3959,9 @@ model Attachment {
   blob      FileBlob?         @relation(fields: [sha256], references: [sha256], onDelete: Restrict)
   /// Columns of the retention rules (§2.8), folder bundles (§2.2) and FILE evidence (§2.4), created by
   /// 0462 for the tasks that build those. NULL: the row follows its session or task, as every attachment
-  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row can expire,
-  /// `expiresAt` when, NULL while evidence holds it; `expiredAt` is its tombstone; `pinnedAt` keeps it past
-  /// `expiresAt` for as long as it is set.
+  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row is an agent's file,
+  /// `expiresAt` when evidence stops keeping its session in Trash, NULL while evidence holds it; `expiredAt` is
+  /// its tombstone; `pinnedAt` keeps its session in Trash for as long as it is set.
   retention String?
   expiresAt DateTime?         @map("expires_at")
   expiredAt DateTime?         @map("expired_at")
@@ -4886,6 +4902,9 @@ model ProjectIntegrationJob {
   claimLeaseOwner   String?   @map("claim_lease_owner")
   claimGeneration   BigInt    @default(0) @map("claim_generation")
   claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(3)
+  /// The checkout the current claim runs in, written by the claim (2355): a PREPARE_CANDIDATE or LAND_CANDIDATE on a
+  /// REMOTE codebase may run on another of the owner's runners than its source session's. NULL on an older claim.
+  claimedWorkDir    String?   @map("claimed_work_dir")
   heartbeatAt       DateTime? @map("heartbeat_at") @db.Timestamptz(3)
   /// A stop somebody asked of this claim (J-T8). A QUEUED row never carries one — the transaction
   /// that asks ends it CANCELLED on the spot (`project_integration_job_queued_cancel_chk`, 0433),
@@ -5003,8 +5022,10 @@ model ProjectIntegrationJob {
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT
-  /// only, never updated — so J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
+  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT, and
+  /// changed at most once, while the attempt is RUNNING: a LAND_CANDIDATE whose candidate is fast-carried
+  /// moves to the carried candidate's landing (2376, `attestFastCarry`). Never on a terminal row, so
+  /// J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
   /// RELATION, for 0423/0424's reason: a landing row is never deleted while its attempts outlive it,
   /// and a foreign key would turn that into a cascade or a refused delete.
   landingId String? @map("landing_id") @db.Uuid
@@ -5202,7 +5223,8 @@ model ProjectLandingCandidate {
   landingId          String    @map("landing_id") @db.Uuid
   /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
   /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
-  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274/2355);
+  /// `project_landing_candidate_queue_fifo_idx` (WHERE state = 'QUEUED_TO_LAND', 2355) orders each key's queue.
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")
@@ -5214,12 +5236,14 @@ model ProjectLandingCandidate {
   candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
   /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
   candidateRef       String?   @map("candidate_ref")
-  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | QUEUED_TO_LAND | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
   state              String
   failureCode        String?   @map("failure_code")
   /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
   catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
   catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Catch-up cycles in a row that went wrong (2355); green ones do not count. Ends at MAX_NON_CLEAN_CATCH_UPS.
+  nonCleanCatchUpCount Int     @default(0) @map("non_clean_catch_up_count")
   /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
   policySessionId    String?   @map("policy_session_id") @db.Uuid
   policyRetryCount   Int       @default(0) @map("policy_retry_count")
@@ -5243,10 +5267,32 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval, or a PASS that needs none, recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
+  /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
+  queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
+  queuedBy           String?   @map("queued_by")
+  /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
-  /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The platform carried `catchUpFromId`'s checked change onto a target that had moved without touching what
+  /// it depends on (2376, `attestFastCarry`); no policy agent looked at this candidate. The two below are set
+  /// with it and only with it (`project_landing_candidate_fast_carry_chk`).
+  fastCarried        Boolean   @default(false) @map("fast_carried")
+  /// The target commit the candidate it came from was built on; `baseSha` is the one it was carried to.
+  fastCarryFromBaseSha String? @map("fast_carry_from_base_sha") @db.Char(40)
+  /// What decided it (`FastCarryProof`): the tree the checks ran on, the scopes file, both changes' digests.
+  fastCarryProof     Json?     @map("fast_carry_proof")
+  /// Canonical SHA-256 over sorted per-file `(path, oldMode, newMode, status, normalizedUnifiedPatch)` of base..candidate (2377).
+  candidatePatchDigest     String?   @map("candidate_patch_digest") @db.Char(64)
+  /// Durable owner `/approve` binding persisted on interactive approval (2377); never set for PROMPT_INJECTION.
+  approvedPatchDigest      String?   @map("approved_patch_digest") @db.Char(64)
+  approvedPolicyRevision   Int?      @map("approved_policy_revision")
+  approvedRiskLevel        String?   @map("approved_risk_level")
+  approvedAt               DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId         String?   @map("approved_by_user_id") @db.Uuid
+  approvedGateVerdict      String?   @map("approved_gate_verdict")
+  approvedNeedsOwnerReason String?   @map("approved_needs_owner_reason")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5271,7 +5317,8 @@ model ProjectLandingCandidateRefCleanup {
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
-/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+/// (docs/design/agent-first-landing.md §10.1, migration 2230), or the platform's copy of one for a
+/// fast-carried candidate (2376).
 model ProjectLandingPlan {
   id                 String   @id @default(uuid(7)) @db.Uuid
   candidateId        String   @unique @map("candidate_id") @db.Uuid
@@ -5289,6 +5336,10 @@ model ProjectLandingPlan {
   revision           Int      @default(1)
   /// One entry per amendment: { round, reason, replaced[{ stepId, byStepId, why }], at } (2307).
   amendments         Json     @default("[]")
+  /// POLICY_GATE | FAST_CARRY_ATTESTED (2376)
+  origin             String   @default("POLICY_GATE")
+  /// The reviewer said any move of the target can change what this plan proves: never fast-carried (2376).
+  scopeWidenedToAll  Boolean  @default(false) @map("scope_widened_to_all")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("project_landing_plan")
@@ -5311,7 +5362,7 @@ model ProjectLandingPlanStep {
   spec                   Json
   fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
   /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
-  /// | PREEXISTING | AMENDED (2307)
+  /// | PREEXISTING | AMENDED (2307) | FAST_CARRIED (2376)
   status                 String    @default("PENDING")
   /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
   integrationJobId       String?   @map("integration_job_id") @db.Uuid
@@ -6585,7 +6636,7 @@ model TaskDispatchEpoch {
 /// from a transcript or from a shell's output: progress is what a reporter states.
 model TaskAcceptanceRound {
   /// One EXECUTABLE acceptance round, recorded by POST /runner/sessions/:id/turn-complete outside the exit-code
-  /// comparison (migration 1672, tasks/task-acceptance-round.ts). A record of what ran: nothing derives state from it.
+  /// comparison (migration 1672, tasks/task-acceptance-round.ts). The retry sweep consumes retryAt under the session lock.
   id               String           @id @default(uuid(7)) @db.Uuid
   ownerId          String           @map("owner_id") @db.Uuid
   taskId           String           @map("task_id") @db.Uuid
@@ -6593,6 +6644,13 @@ model TaskAcceptanceRound {
   sessionId        String           @map("session_id") @db.Uuid
   turnId           String           @unique @map("turn_id") @db.Uuid
   turn             ConversationTurn @relation(fields: [sessionId, turnId], references: [sessionId, id], onDelete: Cascade, map: "task_acceptance_round_turn_fkey")
+  /// End reason and elapsed wall time are absent on legacy reports. Keep the runner id even after retirement.
+  endReason        String?          @map("end_reason")
+  durationMs       Int?             @map("duration_ms")
+  runnerId         String?          @map("runner_id") @db.Uuid
+  /// A pending shell-only retry, consumed when queued. Otherwise one round per task can need attention.
+  retryAt          DateTime?        @map("retry_at") @db.Timestamptz(3)
+  needsAction      Boolean          @default(false) @map("needs_action")
   /// Null when the runner reported no exit code.
   exitCode         Int?             @map("exit_code")
   /// The code the turn was queued to expect (its client_turn_id).
@@ -11103,6 +11161,9 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
+  /// 2378): what a reply to it quotes for the agent. Null for every other row.
+  messageText   String?   @map("message_text")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -12053,6 +12114,7 @@ enum ManagedSandboxKind {
   LINUX
   ANDROID
   WINDOWS
+  MACOS
 
   @@map("managed_sandbox_kind")
 }
@@ -12205,6 +12267,9 @@ model ManagedSandbox {
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
   windowsProfile        String?                    @map("windows_profile")
+  macosProfile          String?                    @map("macos_profile")
+  /// The Mac host channel its machine is on (docs/macos-sandbox-plan.md §4): null until one is chosen, and in the queue.
+  macHost               String?                    @map("mac_host")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int

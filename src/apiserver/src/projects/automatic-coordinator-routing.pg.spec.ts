@@ -38,7 +38,6 @@ import { configureProjectIntegration } from './project-integration-line';
 import {
   INTEGRATION_RETRY_COORDINATOR_ONLY,
   INTEGRATION_RETRY_OWNER_BLOCKER,
-  INTEGRATION_RETRY_OWNER_ITEM,
   INTEGRATION_RETRY_REASON_REQUIRED,
 } from './project-integration-retry';
 import { readProjectListAttention } from './project-list-attention';
@@ -626,7 +625,7 @@ test('a moved standard is the owner’s blocker even in an Automatic project, an
 
 // (d)(e) -------------------------------------------------------------------------------------
 test('a review ends when its task is sent back, cancelled or replaced, and one nobody acts on '
-  + 'reaches the owner at the project’s window instead of hanging',
+  + 'stays with the coordinator',
   { skip, timeout: 300_000 }, async (t) => {
     const stack = await connect();
     t.after(() => disconnect(stack));
@@ -689,7 +688,7 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
     await t.test('a review never auto-escalates when its coordinator is down, and stays with the coordinator to settle', async () => {
       const before = await reviewOf(silent);
       assert.equal(before.state, 'OPEN');
-      assert.deepEqual((await stack.escalation.sweep()).filter((one) => one.itemId === before.id), []);
+      assert.deepEqual((await stack.escalation.reclaimOwnerHeld()).filter((one) => one.itemId === before.id), []);
       await receiveOpenItem(stack.db, before.id);
       await age(stack, before.id, 20);
       const held = await stack.db.session.findUniqueOrThrow({
@@ -699,7 +698,7 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
         where: { id: f.coordinatorSessionId },
         data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
       });
-      const escalated = await stack.escalation.sweep();
+      const escalated = await stack.escalation.reclaimOwnerHeld();
       await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { ...held, finishedAt: null } });
       assert.deepEqual(escalated.filter((one) => one.itemId === before.id), [], 'the silent review does not auto-escalate');
       const stayed = await reviewOf(silent);
