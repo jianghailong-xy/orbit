@@ -397,9 +397,32 @@ What the build found:
 - **A screenshot right after a clock jump can still fail,** and the screen's settings are not why. With them right, `screencapture` exited 1 on the first screenshot in 2 of 5
   restores (`bgj_0f7b23e71055`); then 4 of 4 restores took all ten (`bgj_14558b70b9a6`). Clones that were booted, not restored, never failed. `TestLabScreenshotAfterJump`
   tries it. The cause is open.
-- **`tart exec -i` can fail a command that worked.** Once, `ctl status` exited 1 with "close |1: file already closed" (`bgj_01309834f1f8`). By its source, Tart's guest agent
-  (0.15.0, and 0.16.0) reports an error when the end of stdin arrives just as the command exits. The driver passes `-i` even without input; leaving it out there avoids this.
+- **`tart exec -i` can fail a command that worked.** Once, `ctl status` exited 1 with "close |1: file already closed" (`bgj_01309834f1f8`). The driver no longer does this; see M4b.
 - **`tart delete` of one cached image also removed the seeded base.** Tart clears every cached digest that it did not pull itself. A base that Tart pulled stays.
+
+### M4b results: a command's end and its stdin (2026-12-25, one VM)
+
+By its source, Tart's guest agent answers with an error in place of the command's exit code when it cannot pass stdin on, and any of it that arrives after the command
+has exited is such a case. In 0.15.0, which the image has, that is both the end of stdin (`close |1: file already closed`) and data (`write |1: broken pipe`); 0.16.0 forgives
+the data only. Every call with input can meet it, because `run`, `attach`, `tar-in` and `check-network` may all exit before their input ends. The driver now avoids it:
+
+- **A call without input has no `-i`**, so its stdin is `/dev/null` in the guest. That includes the driver's own `status` and `set-time`, which used to pass an empty input.
+- **A call with input runs under `/bin/sh` in the guest,** which marks the command's end on stderr, reads what is left of stdin, and exits with the command's code. The driver
+  takes the mark out and ends stdin when it sees it, so the end always finds a reader. No error text is matched and nothing runs twice.
+
+| On one restored guest | Driver before (`bgj_f72cb90fb05e`) | Driver now (`bgj_ac76ca4153a3`) |
+| --- | --- | --- |
+| 200 × `status` | 200 right, about 41 ms each | 200 right, about 42 ms each |
+| 220 calls with input that ends at once, never ends, or is read | All right | All right |
+| 50 × `run` that exits 7 with 4 MiB of input unread | **All 50 exit 1, "broken pipe"** | 29 exit 7; `ctl` itself answers 255 to 21 |
+
+The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
+the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
+
+**Open: `ctl` can miss the end of a command while its client still sends input.** It is a second race, in `orbit-mac-agent` and not in Tart: it also happens on Linux, without a VM. The agent closes
+the call's socket when the command has ended; `ctl`, whose next write to it fails, takes that for a client that went and closes before it reads the exit record, and `serve` drops the
+record in the same way when its own write fails. The call then ends with 255 and no exit record, which says that the command's state is unknown; `attach` still gives the code. The fix is in
+`internal/ctl` and `cmd/orbit-mac-agent`, so it needs a new image.
 
 ## 6. Decisions for the owner
 
