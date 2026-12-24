@@ -11059,7 +11059,8 @@ export function WorkspaceView({
     [neverStarted, events],
   );
   const windowHoldsRetryWords =
-    !!echoedRetry.text && !echoedRetry.sessionMessage && !echoedRetry.repliedTo && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+    !!echoedRetry.text && !echoedRetry.sessionMessage && !echoedRetry.repliedTo && !echoedRetry.externalSender &&
+    !failureAfterAnswer && !neverStartedAfterEndedTurn;
   const openTranscriptRepair = useMemo(
     () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
     [transcriptEvents, selectedRuntime],
@@ -11133,8 +11134,14 @@ export function WorkspaceView({
   const nothingToResend = !retryIsTheReaders && !!serverRetry?.nothingToResend;
   // Read off the same bubble as the words, or off the server's answer when the window held none or
   // held somebody else's — the route and the words must never come from two different messages.
-  // A Feishu reply takes the server's route too: `send` cannot carry the message it answers.
-  const retryFromSession = retryIsTheReaders ? undefined : (serverRetry?.sessionMessage ?? serverRetry?.repliedTo);
+  // A Feishu reply takes the server's route too: `send` cannot carry the message it answers. So does a message
+  // somebody outside Orbit wrote, which `send` would make the owner's — and, until the server has answered, the
+  // opening prompt, which may be one.
+  const retryFromSession = retryIsTheReaders
+    ? undefined
+    : serverRetry
+      ? (serverRetry.sessionMessage ?? serverRetry.repliedTo ?? serverRetry.externalSender)
+      : openingPromptFallback || undefined;
   const retryAttachmentRefs: readonly TurnAttachmentRef[] = useMemo(() => {
     if (retryIsTheReaders) return echoedAttachmentRefs;
     if (nothingToResend) return [];

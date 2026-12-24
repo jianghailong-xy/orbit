@@ -1468,6 +1468,8 @@ export interface SessionRetryMessage {
   sessionMessage?: SessionMessageCard;
   /** The message these words answer, when they are a Feishu reply: only the server's re-send keeps it. */
   repliedTo?: string;
+  /** Who outside Orbit wrote these words: only the server's re-send keeps them that person's. */
+  externalSender?: ExternalMessageFrom;
   nothingToResend?: boolean;
 }
 

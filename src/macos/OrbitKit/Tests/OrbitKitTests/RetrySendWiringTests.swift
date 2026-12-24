@@ -120,6 +120,8 @@ final class RetrySendWiringTests: XCTestCase {
                                    to: "/// What a retry sends")
         XCTAssertTrue(accessor.contains("!lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil"),
                       "whose words the window holds is not read off the window alone")
+        XCTAssertTrue(accessor.contains("lastUserMessage.externalSender == nil"),
+                      "an outsider's words in the window would go out through the owner's own send")
         XCTAssertTrue(accessor.contains("!state.failureFollowsAnsweredMessage"),
                       "a failure after the latest bubble's turn_end must defer to the server's chooser")
         let text = try section(console, from: "var retryMessageText: String {",
@@ -395,12 +397,14 @@ final class RetrySendWiringTests: XCTestCase {
                       "the server's answer about which files rode with the failed turn was dropped")
         XCTAssertTrue(fetch.contains("serverRetryRepliedTo = answer?.repliedTo"),
                       "the server's answer about the message a Feishu reply answers was dropped")
+        XCTAssertTrue(fetch.contains("serverRetryExternalSender = answer?.externalSender"),
+                      "the server's answer about who outside Orbit wrote the words was dropped")
         XCTAssertTrue(fetch.contains("serverRetrySender = answer?.sessionMessage"),
                       "the server's answer about whose the words are was dropped")
         let bubble = try section(console, from: "var lastUserMessage:", to: "var lastUserMessageText")
         XCTAssertTrue(bubble.contains("b.translation?.original ?? b.text"),
                       "an echoed translated bubble must re-send what the person typed, not the delivered English")
-        XCTAssertTrue(bubble.contains("return (words, b.attachments, b.sessionMessage, b.repliedTo)"),
+        XCTAssertTrue(bubble.contains("return (words, b.attachments, b.sessionMessage, b.repliedTo, b.externalSender)"),
                       "whose the words are is not read off the bubble the words are")
     }
 

@@ -16,6 +16,9 @@ import Foundation
 ///
 /// A Feishu reply takes the server's route too, though its words are the reader's: `send` cannot carry the
 /// message it answers (`RetryMessage.repliedTo`), and the server's re-send does.
+///
+/// So does a message somebody outside Orbit wrote (`RetryMessage.externalSender`): `send` would make it the
+/// owner's, and the agent would read it as their word.
 public enum RetryRoute: Equatable, Sendable {
     /// Send these words through the console's own send.
     case send(String)
@@ -26,9 +29,10 @@ public enum RetryRoute: Equatable, Sendable {
 
     public static func of(loadedText: String, loadedSender: SessionMessage?,
                           serverText: String, serverSender: SessionMessage?,
-                          serverRepliedTo: String? = nil) -> RetryRoute {
+                          serverRepliedTo: String? = nil,
+                          serverExternalSender: ExternalMessageFrom? = nil) -> RetryRoute {
         if !loadedText.isEmpty { return loadedSender == nil ? .send(loadedText) : .serverResend }
         if serverText.isEmpty { return .nothing }
-        return serverSender == nil && serverRepliedTo == nil ? .send(serverText) : .serverResend
+        return serverSender == nil && serverRepliedTo == nil && serverExternalSender == nil ? .send(serverText) : .serverResend
     }
 }
