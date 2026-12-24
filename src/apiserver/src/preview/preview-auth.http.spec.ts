@@ -38,6 +38,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     },
     redeem: async (...args: unknown[]) => { redeems.push(args); return redemption; },
     stoppedPage: async () => stopped,
+    publicWarningPage: async () => ({ html: '<html><h1>User-hosted content on Orbit Cloud</h1><a href="/.orbit/public-ack?rt=%2F">Continue</a></html>' }),
     publicAck: async () => ({ location: '/next?x=1', cookie: '__Host-orbit_public_ack=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400' }),
     reportPage: async () => ({ html: '<html><form action="/.orbit/report">Report abuse</form></html>' }),
     report: async (...args: unknown[]) => { reports.push(args); return { accepted: true as const }; },
@@ -112,41 +113,63 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     );
   });
 
-  await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is a nonce cookie plus 302', async () => {
+  await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is 401 with nonce cookie and redirect location', async () => {
     authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two' };
-    const allowed = await call('GET', '/api/preview/authorize?rt=%2Fapp', { headers: { accept: '*/*', cookie: 'ignored by the fake', 'x-real-ip': '203.0.113.9' } });
+    const allowed = await call('GET', '/api/preview/authorize', {
+      headers: {
+        accept: '*/*',
+        cookie: 'ignored by the fake',
+        'x-real-ip': '203.0.113.9',
+        'x-orbit-original-method': 'POST',
+        'x-orbit-original-uri': '/app?a=1&b=2',
+      },
+    });
     assert.equal(allowed.status, 200, allowed.text);
     assert.equal(allowed.headers.get('x-orbit-preview-target'), 'signed.target');
     assert.equal(allowed.headers.get('cookie'), 'tenant=one; other=two');
     assert.equal(allowed.headers.get('cache-control'), 'no-store');
     assert.deepEqual(authorizeInputs.at(-1), {
-      host: HOST, method: 'GET', accept: '*/*', cookie: 'ignored by the fake', upgrade: undefined, origin: undefined, rt: '/app', ip: '203.0.113.9',
+      host: HOST, method: 'POST', accept: '*/*', cookie: 'ignored by the fake', upgrade: undefined, origin: undefined, rt: '/app?a=1&b=2', ip: '203.0.113.9',
     });
 
     authorization = { kind: 'CHALLENGE', location: `https://orbit.example.test/preview/open?host=${HOST}&state=signed`, cookie: '__Host-orbit_preview_nonce=n; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300' };
     const challenge = await call('GET', '/api/preview/authorize', { headers: { accept: 'text/html' } });
-    assert.equal(challenge.status, 302, challenge.text);
-    assert.equal(challenge.headers.get('location'), authorization.location);
+    assert.equal(challenge.status, 401, challenge.text);
+    assert.equal(challenge.headers.get('x-orbit-preview-action'), 'challenge');
+    assert.equal(challenge.headers.get('x-orbit-preview-location'), authorization.location);
     assert.equal(challenge.headers.get('set-cookie'), authorization.cookie);
   });
 
-  await t.test('a stopped auth_request is HTML on a navigation and structured JSON on fetch', async () => {
+  await t.test('a stopped auth_request signals /.orbit/stopped, which serves HTML or JSON', async () => {
     authorization = { kind: 'STOPPED', ...stopped, navigation: true };
-    const navigation = await call('GET', '/api/preview/authorize', { headers: { accept: 'text/html' } });
+    const navAuth = await call('GET', '/api/preview/authorize', { headers: { accept: 'text/html' } });
+    assert.equal(navAuth.status, 403);
+    assert.equal(navAuth.headers.get('x-orbit-preview-action'), 'stopped');
+
+    const navigation = await call('GET', '/.orbit/stopped', { headers: { accept: 'text/html' } });
     assert.equal(navigation.status, 503);
     assert.match(navigation.headers.get('content-type') ?? '', /^text\/html/);
     assert.match(navigation.text, /This preview is stopped/);
     assert.match(navigation.headers.get('content-security-policy') ?? '', /default-src 'none'/);
 
     authorization = { kind: 'STOPPED', ...stopped, navigation: false };
-    const fetched = await call('GET', '/api/preview/authorize', { headers: { accept: 'application/json' } });
+    const fetchAuth = await call('GET', '/api/preview/authorize', { headers: { accept: 'application/json' } });
+    assert.equal(fetchAuth.status, 403);
+    assert.equal(fetchAuth.headers.get('x-orbit-preview-action'), 'stopped-json');
+
+    const fetched = await call('GET', '/.orbit/stopped?format=json', { headers: { accept: 'application/json' } });
     assert.equal(fetched.status, 503);
     assert.deepEqual(fetched.json, { code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: stopped.sessionUrl });
   });
 
-  await t.test('a public first-visit warning is HTML with no routing target', async () => {
+  await t.test('a public first-visit warning signals /.orbit/public-warning with no routing target', async () => {
     authorization = { kind: 'PUBLIC_WARNING', html: '<html><h1>User-hosted content on Orbit Cloud</h1><a href="/.orbit/public-ack?rt=%2F">Continue</a></html>' };
-    const warning = await call('GET', '/api/preview/authorize?rt=%2F', { headers: { accept: 'text/html' } });
+    const auth = await call('GET', '/api/preview/authorize?rt=%2F', { headers: { accept: 'text/html' } });
+    assert.equal(auth.status, 403, auth.text);
+    assert.equal(auth.headers.get('x-orbit-preview-action'), 'public-warning');
+    assert.equal(auth.headers.get('x-orbit-preview-target'), null);
+
+    const warning = await call('GET', '/.orbit/public-warning?rt=%2F', { headers: { accept: 'text/html' } });
     assert.equal(warning.status, 200, warning.text);
     assert.match(warning.headers.get('content-type') ?? '', /^text\/html/);
     assert.match(warning.text, /Never enter|User-hosted content/);

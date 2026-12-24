@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Post,
   Query,
@@ -38,9 +39,17 @@ export const PREVIEW_PREFIX_EXCLUSIONS = [
   { path: '.orbit/auth', method: RequestMethod.GET },
   { path: '.orbit/stopped', method: RequestMethod.GET },
   { path: '.orbit/public-ack', method: RequestMethod.GET },
+  { path: '.orbit/public-warning', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.GET },
   { path: '.orbit/report', method: RequestMethod.POST },
 ];
+
+const AUTH_REQUEST_ACTIONS: Record<number, { status: number; action: string }> = {
+  [HttpStatus.UNAUTHORIZED]: { status: HttpStatus.UNAUTHORIZED, action: 'unauthorized' },
+  [HttpStatus.NOT_FOUND]: { status: HttpStatus.FORBIDDEN, action: 'not-found' },
+  [HttpStatus.TOO_MANY_REQUESTS]: { status: HttpStatus.FORBIDDEN, action: 'rate-limited' },
+  [HttpStatus.SERVICE_UNAVAILABLE]: { status: HttpStatus.FORBIDDEN, action: 'not-ready' },
+};
 
 @Controller()
 export class PreviewController {
@@ -48,11 +57,26 @@ export class PreviewController {
 
   @Get('preview/authorize')
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
-    const answer = await this.previews.authorize({
-      host: req.headers.host, method: req.method, accept: req.headers.accept, cookie: req.headers.cookie,
-      upgrade: req.headers.upgrade, origin: req.headers.origin, rt, ip: visitorAddress(req),
-    });
     previewResponseHeaders(res);
+    let answer;
+    try {
+      answer = await this.previews.authorize({
+        host: req.headers.host,
+        method: headerValue(req.headers['x-orbit-original-method']) ?? req.method,
+        accept: req.headers.accept,
+        cookie: req.headers.cookie,
+        upgrade: req.headers.upgrade,
+        origin: req.headers.origin,
+        rt: rt ?? headerValue(req.headers['x-orbit-original-uri']),
+        ip: visitorAddress(req),
+      });
+    } catch (err) {
+      const mapped = err instanceof HttpException ? AUTH_REQUEST_ACTIONS[err.getStatus()] : undefined;
+      if (!mapped) throw err;
+      res.setHeader('X-Orbit-Preview-Action', mapped.action);
+      res.status(mapped.status).end();
+      return;
+    }
     if (answer.kind === 'ALLOW') {
       res.setHeader('X-Orbit-Preview-Target', answer.target);
       res.setHeader('Cookie', answer.cookie);
@@ -60,19 +84,20 @@ export class PreviewController {
       return;
     }
     if (answer.kind === 'CHALLENGE') {
+      // nginx auth_request treats any non-2xx/401/403 status as 500; hand the redirect target back on 401.
       res.setHeader('Set-Cookie', answer.cookie);
-      res.redirect(302, answer.location);
+      res.setHeader('X-Orbit-Preview-Action', 'challenge');
+      res.setHeader('X-Orbit-Preview-Location', answer.location);
+      res.status(401).end();
       return;
     }
     if (answer.kind === 'PUBLIC_WARNING') {
-      res.status(200).type('html').send(answer.html);
+      res.setHeader('X-Orbit-Preview-Action', 'public-warning');
+      res.status(403).end();
       return;
     }
-    if (answer.navigation) {
-      res.status(503).type('html').send(answer.html);
-      return;
-    }
-    res.status(503).json({ code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: answer.sessionUrl });
+    res.setHeader('X-Orbit-Preview-Action', answer.navigation ? 'stopped' : 'stopped-json');
+    res.status(403).end();
   }
 
   /** A short-lived code is an owner-interactive grant, never something a token, a terminal or an impersonation can mint. */
@@ -136,12 +161,27 @@ export class PreviewController {
     res.status(202).json(answer);
   }
 
+  @Get('.orbit/public-warning')
+  async publicWarning(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
+    const answer = await this.previews.publicWarningPage(req.headers.host, rt ?? headerValue(req.headers['x-orbit-original-uri']));
+    previewResponseHeaders(res);
+    res.status(200).type('html').send(answer.html);
+  }
+
   @Get('.orbit/stopped')
-  async stopped(@Req() req: Request, @Res() res: Response): Promise<void> {
+  async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
     const answer = await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);
+    if (format === 'json') {
+      res.status(503).json({ code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: answer.sessionUrl });
+      return;
+    }
     res.status(503).type('html').send(answer.html);
   }
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  return typeof value === 'string' ? value : Array.isArray(value) ? value[0] : undefined;
 }
 
 function previewResponseHeaders(res: Response): void {

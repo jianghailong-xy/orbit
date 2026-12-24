@@ -2513,6 +2513,9 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /.orbit/public-ack':
     'the acknowledgement sets only the anonymous public-warning cookie and redirects to a validated relative path; it returns '
     + 'no tenant response or routing credential and is fenced to an active public route — preview/preview.service.ts:226',
+  'GET /.orbit/public-warning':
+    'Host selects only the active public route\'s warning page; no tenant response, auth cookie or signed target is returned '
+    + '— preview/preview.service.ts:264',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',

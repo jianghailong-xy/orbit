@@ -279,6 +279,16 @@ export class PreviewService {
     return this.stopped(route, true);
   }
 
+  /** The gateway's first-visit public warning page is resolved by Host and validated return path. */
+  async publicWarningPage(hostInput: unknown, rt: unknown): Promise<{ html: string }> {
+    this.environment();
+    const host = normalizePreviewHost(hostInput);
+    const route = host ? await this.route(host) : null;
+    if (!route || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
+      || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
+    return { html: publicPreviewWarningHtml(previewReturnPath(rt)) };
+  }
+
   private environment(): { runtime: SandboxRuntime; key: Buffer } {
     const runtime = this.runtime;
     const preview = runtime?.lifecycle.sandbox.preview;
