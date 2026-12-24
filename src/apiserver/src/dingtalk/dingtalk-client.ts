@@ -1,0 +1,247 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { DingTalkLimiter } from './dingtalk-limiter';
+import {
+  BOT_MESSAGE_TOPIC, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, dingtalkApiOrigin, readAnswer, undeliveredTo,
+} from './dingtalk-protocol';
+
+export interface DingTalkCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** Why a call to DingTalk did not do what was asked. */
+export type DingTalkFailure =
+  /**
+   * DingTalk refused it, for the reason it gave; `transient` when that is a limit per second or an error of its own (5xx),
+   * and `unsure` when that error does not prove that nothing was done (a 5xx other than 503).
+   */
+  | { ok: false; kind: 'refused'; code: string; message: string; transient?: true; unsure?: true }
+  /** The organization is over its monthly quota. */
+  | { ok: false; kind: 'quota'; code: string; message: string }
+  /** DingTalk refuses this server's address until then: found out by this call, or known, in which case it was not made. */
+  | { ok: false; kind: 'banned'; until: Date }
+  /** This server's own limit was full for too long: the call was not made. */
+  | { ok: false; kind: 'busy' }
+  /** No usable answer came, so whether DingTalk acted on it is not known; `unsent` when the call itself never left. */
+  | { ok: false; kind: 'unknown'; reason: string; unsent?: true };
+
+type Answer = { ok: true; body: Record<string, unknown> } | DingTalkFailure;
+
+export type DingTalkSendResult =
+  | { ok: true; processQueryKey: string | null }
+  | DingTalkFailure
+  /** DingTalk took the send and did not deliver it to this person (§1, F10). */
+  | { ok: false; kind: 'undelivered'; reason: 'INVALID_RECIPIENT' | 'FLOW_CONTROLLED' };
+
+/** Whether a message that failed this way may be in the chat all the same, so that sending it again could repeat it. */
+export function mayHaveArrived(failure: Exclude<DingTalkSendResult, { ok: true }>): boolean {
+  return (failure.kind === 'unknown' && !failure.unsent) || (failure.kind === 'refused' && failure.unsure === true);
+}
+
+/** A failure in words that carry no credential, for a log, `last_error` or a person. */
+export function describeFailure(failure: Exclude<DingTalkSendResult, { ok: true }>): string {
+  switch (failure.kind) {
+    case 'refused':
+    case 'quota':
+      return `DingTalk error ${failure.code}: ${failure.message || 'no reason given'}`;
+    case 'banned':
+      return 'DingTalk is refusing every call from this server for now';
+    case 'busy':
+      return 'This server is making too many calls to DingTalk';
+    case 'unknown':
+      return `Orbit got no usable answer from DingTalk: ${failure.reason}`;
+    case 'undelivered':
+      return failure.reason === 'INVALID_RECIPIENT'
+        ? 'DingTalk does not know this recipient in the app’s organization'
+        : 'DingTalk held the message back: too many were sent to this recipient';
+  }
+}
+
+/** How long one request may take: a save waits on it, and a DingTalk that does not answer is a failure. */
+const REQUEST_TIMEOUT_MS = 10_000;
+/** Tries after a limit per second, a second apart as DingTalk advises. It did nothing with the refused call. */
+const THROTTLE_RETRIES = 2;
+/** A cached access token is replaced this long before it runs out. */
+const TOKEN_MARGIN_MS = 5 * 60_000;
+
+/**
+ * Every HTTP call Orbit makes to DingTalk (docs/design/dingtalk-bot.md §3.2, §6), each after the deployment's limiter let it
+ * through (DingTalkLimiter). An answer that says this server's address is refused opens the breaker; one that says the
+ * organization is over its quota is written to the app (`quota_exceeded_at`). Access tokens are cached per app, in this
+ * process only. Nothing logged or answered here carries a secret, a token, a connection ticket or a message's text.
+ */
+@Injectable()
+export class DingTalkClient {
+  private readonly logger = new Logger(DingTalkClient.name);
+  private readonly tokens = new Map<string, { secret: string; token: string; expiresAt: number }>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly limiter: DingTalkLimiter,
+  ) {}
+
+  /** Trade the credentials for an access token, asking DingTalk whatever is cached: what a save does before it stores them. */
+  async checkCredentials(app: DingTalkCredentials): Promise<{ ok: true } | DingTalkFailure> {
+    this.tokens.delete(app.clientId);
+    const token = await this.accessToken(app);
+    return token.ok ? { ok: true } : token;
+  }
+
+  /** An address and a ticket for one Stream connection. The ticket works once, for 90 seconds, and is never kept. */
+  async openConnection(app: DingTalkCredentials): Promise<{ ok: true; url: URL } | DingTalkFailure> {
+    const answer = await this.request(app.clientId, OPEN_CONNECTION_PATH, {
+      clientId: app.clientId,
+      clientSecret: app.clientSecret,
+      subscriptions: [{ type: 'CALLBACK', topic: BOT_MESSAGE_TOPIC }],
+      ua: 'orbit-apiserver/1',
+    });
+    if (!answer.ok) return answer;
+    const { endpoint, ticket } = answer.body;
+    if (typeof endpoint !== 'string' || typeof ticket !== 'string' || !URL.canParse(endpoint)) {
+      return { ok: false, kind: 'unknown', reason: 'an answer without an endpoint and a ticket' };
+    }
+    const url = new URL(endpoint);
+    url.searchParams.set('ticket', ticket);
+    return { ok: true, url };
+  }
+
+  /**
+   * One message to one person in their chat with the bot. HTTP 200 is not delivery: the person can be on one of the
+   * answer's two lists of those it was not delivered to. DingTalk has no de-duplication key for these, so an `unknown`
+   * result must not be sent again.
+   */
+  async sendToUser(
+    app: DingTalkCredentials & { robotCode: string | null },
+    staffId: string,
+    message: { msgKey: string; msgParam: Record<string, unknown> },
+  ): Promise<DingTalkSendResult> {
+    const answer = await this.withToken(app, SEND_TO_USERS_PATH, {
+      robotCode: app.robotCode ?? app.clientId,
+      userIds: [staffId],
+      msgKey: message.msgKey,
+      msgParam: JSON.stringify(message.msgParam),
+    });
+    if (!answer.ok) return answer;
+    await this.prisma.$executeRaw`
+      UPDATE "dingtalk_app" SET "quota_exceeded_at" = NULL WHERE "client_id" = ${app.clientId} AND "quota_exceeded_at" IS NOT NULL`;
+    const { invalid, flowControlled } = undeliveredTo(answer.body);
+    if (invalid.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'INVALID_RECIPIENT' };
+    if (flowControlled.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'FLOW_CONTROLLED' };
+    const { processQueryKey } = answer.body;
+    return { ok: true, processQueryKey: typeof processQueryKey === 'string' ? processQueryKey : null };
+  }
+
+  /**
+   * One line back into the chat a message came from, through the `sessionWebhook` that message carried (readMessage). It
+   * is not counted against the quota (§7.1, answer 5), and it returns no id, so nothing a person may quote goes this way.
+   */
+  async answerByWebhook(clientId: string, webhook: string, content: string): Promise<{ ok: true } | DingTalkFailure> {
+    const answer = await this.request(clientId, webhook, { msgtype: 'text', text: { content } });
+    return answer.ok ? { ok: true } : answer;
+  }
+
+  private async accessToken(app: DingTalkCredentials): Promise<{ ok: true; token: string } | DingTalkFailure> {
+    const cached = this.tokens.get(app.clientId);
+    if (cached && cached.secret === app.clientSecret && cached.expiresAt > Date.now()) return { ok: true, token: cached.token };
+    const answer = await this.request(app.clientId, TOKEN_PATH, { appKey: app.clientId, appSecret: app.clientSecret });
+    if (!answer.ok) return answer;
+    const { accessToken: token, expireIn } = answer.body;
+    if (typeof token !== 'string' || token === '') return { ok: false, kind: 'unknown', reason: 'an answer without an access token' };
+    const lifeMs = typeof expireIn === 'number' ? expireIn * 1_000 - TOKEN_MARGIN_MS : 0;
+    this.tokens.set(app.clientId, { secret: app.clientSecret, token, expiresAt: Date.now() + lifeMs });
+    return { ok: true, token };
+  }
+
+  /** A call as the app; a cached token DingTalk no longer takes is replaced, once. */
+  private async withToken(app: DingTalkCredentials, path: string, body: Record<string, unknown>): Promise<Answer> {
+    for (let attempt = 0; ; attempt++) {
+      const token = await this.accessToken(app);
+      // Without a token the call was never made, whatever became of the token's own.
+      if (!token.ok) return notMade(token);
+      let stale = false;
+      const answer = await this.request(app.clientId, path, body, { token: token.token, onStaleToken: () => { stale = true; } });
+      if (!stale || attempt > 0) return answer;
+      this.tokens.delete(app.clientId);
+    }
+  }
+
+  private async request(
+    clientId: string,
+    path: string,
+    body: Record<string, unknown>,
+    auth?: { token: string; onStaleToken: () => void },
+  ): Promise<Answer> {
+    for (let attempt = 0; ; attempt++) {
+      const admission = await this.limiter.admit(clientId);
+      if (admission.kind === 'banned') return { ok: false, kind: 'banned', until: admission.until };
+      if (admission.kind === 'busy') return { ok: false, kind: 'busy' };
+      let response: Response;
+      let raw: string;
+      try {
+        response = await fetch(new URL(path, dingtalkApiOrigin()), {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            // Without it the gateway answers XML.
+            accept: 'application/json',
+            ...(auth ? { 'x-acs-dingtalk-access-token': auth.token } : {}),
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        raw = await response.text();
+      } catch (error) {
+        const reason = transportReason(error);
+        return { ok: false, kind: 'unknown', reason, ...(NOT_CONNECTED.has(reason) ? { unsent: true as const } : {}) };
+      }
+      const verdict = readAnswer(response.status, response.headers.get('content-type') ?? '', raw);
+      switch (verdict.kind) {
+        case 'ok':
+          return { ok: true, body: verdict.body };
+        case 'banned':
+          return { ok: false, kind: 'banned', until: await this.limiter.ban() };
+        case 'quota':
+          this.logger.warn(`dingtalk app ${clientId}: its organization is over DingTalk's monthly quota of API calls (${verdict.code})`);
+          await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "quota_exceeded_at" = now() WHERE "client_id" = ${clientId}`;
+          return { ok: false, kind: 'quota', code: verdict.code, message: verdict.message };
+        case 'throttled':
+          if (attempt < THROTTLE_RETRIES) {
+            await sleep(1_000 + Math.random() * 250);
+            continue;
+          }
+          return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message, transient: true };
+        case 'token':
+          auth?.onStaleToken();
+          return { ok: false, kind: 'refused', code: verdict.code, message: verdict.message };
+        case 'refused':
+          return {
+            ok: false, kind: 'refused', code: verdict.code, message: verdict.message,
+            ...(response.status >= 500 ? { transient: true as const } : {}),
+            ...(response.status >= 500 && response.status !== 503 ? { unsure: true as const } : {}),
+          };
+        case 'unreadable':
+          return { ok: false, kind: 'unknown', reason: verdict.reason };
+      }
+    }
+  }
+}
+
+/** The transport's codes for a connection that was never made, so nothing was sent on it. */
+const NOT_CONNECTED: ReadonlySet<string> = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function notMade(failure: DingTalkFailure): DingTalkFailure {
+  if (failure.kind === 'unknown') return { ...failure, unsent: true };
+  if (failure.kind === 'refused') return { ...failure, unsure: undefined };
+  return failure;
+}
+
+/** Why no answer came: the transport's own code (ECONNREFUSED, ENOTFOUND, …) or a timeout. Never the request. */
+function transportReason(error: unknown): string {
+  const e = error as { name?: unknown; cause?: { code?: unknown } } | null;
+  if (e?.name === 'TimeoutError') return `no answer within ${REQUEST_TIMEOUT_MS / 1_000}s`;
+  return typeof e?.cause?.code === 'string' ? e.cause.code : 'no answer';
+}

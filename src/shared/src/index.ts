@@ -68,6 +68,7 @@ export * from './wikiSystemModel';
 export * from './wikiChat';
 export * from './driveChat';
 export * from './driveActivity';
+export * from './dingtalk';
 export * from './feishu';
 export * from './github';
 export * from './pull-request-landing';
