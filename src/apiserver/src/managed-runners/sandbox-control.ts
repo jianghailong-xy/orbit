@@ -787,9 +787,10 @@ export class SandboxControl {
       nextCursor = page.nextCursor;
     }
 
-    const [titles, views, runs] = await Promise.all([
+    const [titles, views, previews, runs] = await Promise.all([
       this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
       Promise.all(rows.map((row) => this.view(row))),
+      this.previewsOf(rows),
       rows.length === 0
         ? Promise.resolve([])
         : this.prisma.managedSandboxRun.findMany({
@@ -801,6 +802,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...previews(row),
         runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
         purgeReason: row.purgeReason,
         purgedAt: row.purgedAt?.toISOString() ?? null,
