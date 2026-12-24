@@ -9,7 +9,6 @@ import {
   FileZipOutlined,
   LeftOutlined,
   MoreOutlined,
-  PushpinFilled,
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { formatUiDate, formatUiNumber, type UiLanguage } from '@orbit/shared';
@@ -19,7 +18,7 @@ import { Menu, type MenuItem } from '../../components/ui/Menu';
 import { Segmented } from '../../components/ui/Segmented';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { deleteAttachmentEverywhere, fetchAttachmentObjectUrl, setAttachmentPinned } from '../../api';
+import { deleteAttachmentEverywhere, fetchAttachmentObjectUrl } from '../../api';
 import {
   storedFilesQuery,
   type StorageScope,
@@ -27,7 +26,7 @@ import {
   type StoredFilesOrder,
 } from '../../lib/queries';
 import { formatFileSize } from '../../lib/worktreeFile';
-import { evidenceExpiryDate, evidenceFileExpires } from '../../lib/evidenceFiles';
+import { evidenceExpiryDate } from '../../lib/evidenceFiles';
 import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { saveUserFile } from '../../lib/userFile';
 import { useToast } from '../../lib/toast';
@@ -51,13 +50,15 @@ const fileNameOf = (file: StoredFile, t?: TranslateFn): string =>
   file.fileName ?? pickT(t)('settings.storageFilesPastedImage');
 
 /** How long the file stays, in the words the evidence card uses. */
-export function storedFileKeep(file: StoredFile, t?: TranslateFn): string {
+export function storedFileKeep(file: StoredFile, t?: TranslateFn, locale?: UiLanguage): string {
   const tr = pickT(t);
-  if (file.expiredAt) return tr('settings.storageFilesExpiredOn', { date: evidenceExpiryDate(file.expiredAt) });
-  if (file.pinnedAt) return tr('settings.storageFilesPinned');
+  if (file.expiredAt) {
+    return tr('settings.storageFilesExpiredOn', {
+      date: evidenceExpiryDate(file.expiredAt, undefined, pickLocale(locale)),
+    });
+  }
   if (file.heldBy === 'EVIDENCE') return tr('settings.storageFilesKeptByEvidence');
   if (file.heldBy === 'CONVERSATION') return tr('settings.storageFilesKeptWithSession');
-  if (file.expiresAt) return evidenceFileExpires(file.expiresAt);
   return file.source === 'task-input' ? tr('settings.storageFilesKeptWithTask') : tr('settings.storageFilesKeptWithSession');
 }
 
@@ -83,7 +84,7 @@ export function storedFileFacts(
     date: formatUiDate(new Date(file.createdAt), lang, { month: 'short', day: 'numeric' }),
   });
   const also = file.alsoIn > 0 ? tr('settings.storageFilesAlsoIn', { count: file.alsoIn }) : null;
-  return [kind === 'tasks' ? null : file.taskTitle, file.sessionTitle, added, storedFileKeep(file, tr), also]
+  return [kind === 'tasks' ? null : file.taskTitle, file.sessionTitle, added, storedFileKeep(file, tr, lang), also]
     .filter(Boolean)
     .join(' · ');
 }
@@ -101,14 +102,12 @@ function FileRow({
   file,
   kind,
   onDelete,
-  onPin,
   onDownload,
   onSession,
 }: {
   file: StoredFile;
   kind: StorageScope['kind'];
   onDelete: (file: StoredFile) => void;
-  onPin: (file: StoredFile) => void;
   onDownload: (file: StoredFile) => void;
   onSession: (sessionId: string) => void;
 }) {
@@ -118,9 +117,6 @@ function FileRow({
   const sessionId = file.sessionId;
   const items: MenuItem[] = [
     ...(file.expiredAt ? [] : [{ key: 'download', label: t('settings.storageFilesDownload'), onSelect: () => onDownload(file) }]),
-    ...(file.source === 'upload' && !file.expiredAt && file.heldBy !== 'EVIDENCE'
-      ? [{ key: 'pin', label: file.pinnedAt ? t('settings.storageFilesUnpin') : t('settings.storageFilesPin'), onSelect: () => onPin(file) }]
-      : []),
     ...(sessionId ? [{ key: 'session', label: t('settings.storageFilesGoToSession'), onSelect: () => onSession(sessionId) }] : []),
     { type: 'separator', key: 'separator' },
     {
@@ -147,7 +143,6 @@ function FileRow({
           <Tooltip content={name} truncatedOnly>
             <span className="storage-file-name-text">{name}</span>
           </Tooltip>
-          {file.pinnedAt && <PushpinFilled className="storage-file-pin" aria-label={t('settings.storageFilesPinned')} />}
         </div>
         {file.label && <div className="settings-row-description storage-file-label">{file.label}</div>}
         <div className="storage-file-facts">{storedFileFacts(file, kind, t, resolved)}</div>
@@ -190,13 +185,6 @@ export function StorageFilesPage() {
         await refresh();
       },
     });
-  };
-  const pin = (file: StoredFile) => {
-    setAttachmentPinned(file.id, !file.pinnedAt)
-      .then(refresh)
-      .catch((error: Error) =>
-        toast.error(file.pinnedAt ? t('settings.storageFilesUnpinFailed') : t('settings.storageFilesPinFailed'), error.message),
-      );
   };
   const download = (file: StoredFile) => {
     fetchAttachmentObjectUrl(file.id)
@@ -253,7 +241,6 @@ export function StorageFilesPage() {
                 file={file}
                 kind={kind}
                 onDelete={remove}
-                onPin={pin}
                 onDownload={download}
                 onSession={(id) => navigate(`/sessions/${encodeId(id)}`)}
               />

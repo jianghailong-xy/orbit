@@ -82,7 +82,7 @@ import type {
 import type { ProjectPanoramaBuckets, ProjectPanoramaShape } from './components/ProjectPanoramaHeader';
 import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGraph';
 import type { CodexLogin } from './lib/codexLogin';
-import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
+import { ExpiredAttachmentError } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
 import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
@@ -920,10 +920,6 @@ export interface AttachmentFolder {
 /** The folder a link to `id` opens, or null when it is one file. */
 export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
   (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
-
-/** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
-export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
-  api<EvidenceFilePinAnswer>(`/attachments/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
 
 /** Delete a file everywhere this account keeps it, from Settings → Storage. 409 while evidence or a session holds it. */
 export const deleteAttachmentEverywhere = (id: string): Promise<void> =>

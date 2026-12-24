@@ -100,7 +100,13 @@ struct SettingsChangeCardView: View {
     private var actions: some View {
         ApprovalActions {
             Button { save() } label: {
-                Text(l10n.t(OrbitL10n.Sessions.approvalSaveChanges)).bold().approvalActionLabel()
+                HStack(spacing: 6) {
+                    Text(l10n.t(OrbitL10n.Sessions.approvalSaveChanges)).bold().approvalActionLabel()
+                    #if os(macOS)
+                    // The key that presses it, as web's button says.
+                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    #endif
+                }
             }
             .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
