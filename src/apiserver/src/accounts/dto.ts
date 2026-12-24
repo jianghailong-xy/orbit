@@ -1,6 +1,6 @@
 import type { AccountRole, PushAsMeAnswer, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsNumber, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -59,4 +59,27 @@ export class ConfirmPoolMoveDto {
   @IsString()
   @MaxLength(64)
   confirm!: string;
+}
+
+export class SetTeamSeatsDto {
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  seats!: number;
+}
+
+export class SetSpendCapDto {
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000)
+  spendCapUsd!: number | null;
+}
+
+export class SetMemberCapDto {
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(1_000_000)
+  sandboxCoreHoursCap!: number | null;
 }

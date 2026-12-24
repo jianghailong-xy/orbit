@@ -297,3 +297,12 @@ export class ImpersonateDto {
   @MaxLength(500)
   reason!: string;
 }
+
+/** Set or clear a team's seat count on a self-hosted server (admin area, docs/team-design.md §8.1). */
+export class SetAdminTeamSeatsDto {
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  seats!: number | null;
+}

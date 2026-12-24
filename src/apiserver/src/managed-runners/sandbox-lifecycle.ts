@@ -29,6 +29,7 @@ import {
   lockSandboxAccount,
   releaseSandboxCompute,
   releaseSandboxDisk,
+  sandboxAllowanceHold,
   SANDBOX_KEPT_CAP,
   SANDBOX_UNKEPT_WHERE,
   wakeSandbox,
@@ -305,7 +306,7 @@ export interface SandboxQueuePass {
 }
 
 /** The columns a sandbox has only while it is QUEUED, cleared when it leaves the queue. */
-const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null } as const;
+const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null, allowanceHold: null } as const;
 
 /** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
 export interface SupervisorStatus {
@@ -1792,6 +1793,15 @@ export class SandboxLifecycle {
         where: { deploymentId: this.deploymentId, state: 'QUEUED' },
         orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
       });
+      const accountIds = [...new Set(queued.map((row) => row.accountId))];
+      const teamAccounts = new Set(
+        accountIds.length === 0
+          ? []
+          : (await this.prisma.account.findMany({
+              where: { id: { in: accountIds }, kind: 'TEAM' },
+              select: { id: true },
+            })).map(({ id }) => id),
+      );
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
@@ -1801,6 +1811,13 @@ export class SandboxLifecycle {
         return macsConsoleLocked;
       };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
+        if (row.allowanceHold !== null || teamAccounts.has(row.accountId)) {
+          if (!(await this.renewPassLease())) break;
+          if (await this.heldByAllowanceInQueue(row)) {
+            pass.tried.push(row.id);
+            continue;
+          }
+        }
         if (row.kind === 'MACOS') {
           if (await allMacsConsoleLocked()) {
             if (!(await this.renewPassLease())) break;
@@ -1867,6 +1884,35 @@ export class SandboxLifecycle {
       await this.clearPassLease(retryNow);
       void this.readiness?.afterQueuePass?.(gating);
     }
+  }
+
+  /**
+   * Re-checks a queued team sandbox against its team's and member's allowances under the account's lock (§8.1). While
+   * held, it stays QUEUED without blocking other accounts' sandboxes in `waiting`; once free, `allowanceHold` is cleared
+   * so its active slot is counted before the next queued sandbox of the same team is checked.
+   */
+  private async heldByAllowanceInQueue(row: ManagedSandbox): Promise<boolean> {
+    const now = this.now();
+    return inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const fresh = await tx.managedSandbox.findFirst({ where: { id: row.id, state: 'QUEUED' } });
+      if (!fresh) return false;
+      const hold = await sandboxAllowanceHold(tx, {
+        accountId: fresh.accountId,
+        excludeSandboxId: fresh.id,
+        runActorId: fresh.runActorId,
+        at: now,
+      });
+      if (hold !== null) {
+        if (fresh.allowanceHold !== hold || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: hold, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+        }
+        return true;
+      }
+      if (fresh.allowanceHold !== null) {
+        await this.move(tx, fresh, { allowanceHold: null });
+      }
+      return false;
+    });
   }
 
   /**

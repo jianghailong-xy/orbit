@@ -21,6 +21,12 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { GoogleLoginService } from '../auth/google-login.service';
 import { Impersonation, USER_IMPERSONATED_ACTIVITY } from '../auth/impersonation';
+import {
+  computeAccountAllowances,
+  effectiveTeamSeats,
+  SEATED_MEMBER_WHERE,
+} from '../accounts/allowances';
+import { TEAM_SEATS_IN_USE } from '../accounts/accounts.service';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -29,10 +35,11 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
-import { CreateUserDto, ImpersonateDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
+import { CreateUserDto, ImpersonateDto, SetAdminTeamSeatsDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
 import { createOrResetUser } from './users.util';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
@@ -378,5 +385,239 @@ export class AdminController {
   @Reads('actorId')
   unlinkGoogle(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.google.unlinkByAdmin(admin.actorId, id);
+  }
+
+  /**
+   * Every team account on a self-hosted server (docs/team-design.md §8.1), oldest first, with its seats, seated and
+   * total live members, spend cap, computed pooled allowances and Drive quota/usage.
+   */
+  @Get('teams')
+  @ReadsNeither()
+  async listTeams() {
+    const [teams, driveUsage] = await Promise.all([
+      this.prisma.account.findMany({
+        where: { kind: 'TEAM' },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+          createdAt: true,
+          members: { where: { removedAt: null }, select: { role: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.driveQuota?.usageByOwner(),
+    ]);
+    const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
+    return teams.map(({ members, spendCapCents, driveQuotaBytes, driveQuotaUnlimited, ...team }) => {
+      const seatedMembers = members.filter((m) => m.role !== 'VIEWER').length;
+      const effectiveSeats = effectiveTeamSeats(team.seats, seatedMembers);
+      const allowances = computeAccountAllowances({
+        kind: 'TEAM',
+        plan: team.plan,
+        seats: team.seats,
+        seatedMembers,
+        spendCapCents,
+        driveQuotaBytes,
+        driveQuotaUnlimited,
+        defaultPersonalDriveBytes,
+      });
+      return {
+        ...team,
+        effectiveSeats,
+        seatsUsed: seatedMembers,
+        memberCount: members.length,
+        spendCapUsd: spendCapCents === null ? null : spendCapCents / 100,
+        allowances,
+        ...(this.driveQuota && driveUsage
+          ? {
+              driveUsedBytes: driveUsage.get(team.id) ?? 0,
+              driveQuota: this.driveQuota.quotaOf({
+                kind: 'TEAM',
+                seats: team.seats,
+                seatedMembers,
+                driveQuotaBytes,
+                driveQuotaUnlimited,
+              }),
+            }
+          : {}),
+      };
+    });
+  }
+
+  /**
+   * Set or clear a team's seats on a self-hosted server (docs/team-design.md §8.1). Refused 409 TEAM_SEATS_IN_USE when
+   * lowering seats below the team's current seated members.
+   */
+  @Patch('teams/:id/seats')
+  @Reads('actorId')
+  async setTeamSeats(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetAdminTeamSeatsDto) {
+    const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR NO KEY UPDATE`;
+      const before = await tx.account.findUnique({
+        where: { id },
+        select: {
+          kind: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+          _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
+        },
+      });
+      if (!before || before.kind !== 'TEAM') throw new NotFoundException('team not found');
+      const seatedMembers = before._count.members;
+      if (dto.seats !== null && dto.seats < seatedMembers) {
+        throw new ConflictException({
+          code: TEAM_SEATS_IN_USE,
+          seatsUsed: seatedMembers,
+          message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${dto.seats}.`,
+        });
+      }
+      const beforeEffective = effectiveTeamSeats(before.seats, seatedMembers);
+      const nextEffective = effectiveTeamSeats(dto.seats, seatedMembers);
+      if (before.seats !== dto.seats) {
+        await tx.account.update({ where: { id }, data: { seats: dto.seats } });
+        await tx.activity.create({
+          data: {
+            actorId: admin.actorId,
+            type: 'team.seats_changed',
+            payload: { accountId: id, previousSeats: before.seats, seats: dto.seats },
+            credentialKind: 'LOGIN',
+          },
+        });
+      }
+      const allowances = computeAccountAllowances({
+        kind: 'TEAM',
+        plan: before.plan,
+        seats: dto.seats,
+        seatedMembers,
+        spendCapCents: before.spendCapCents,
+        driveQuotaBytes: before.driveQuotaBytes,
+        driveQuotaUnlimited: before.driveQuotaUnlimited,
+        defaultPersonalDriveBytes,
+      });
+      return {
+        seatedMembers,
+        nextEffective,
+        raised: nextEffective > beforeEffective,
+        allowances,
+        driveQuotaBytes: before.driveQuotaBytes,
+        driveQuotaUnlimited: before.driveQuotaUnlimited,
+      };
+    }, loggedRetry(this.log, 'users.adminSetTeamSeats'));
+    this.driveQuota?.forget(id);
+    if (outcome.raised) await wakeAllowanceHeldSandboxes(this.prisma, id);
+    const used = this.driveQuota ? (await this.driveQuota.usageByOwner(id)).get(id) ?? 0 : undefined;
+    return {
+      id,
+      seats: dto.seats,
+      effectiveSeats: outcome.nextEffective,
+      seatsUsed: outcome.seatedMembers,
+      allowances: outcome.allowances,
+      ...(this.driveQuota
+        ? {
+            driveQuota: this.driveQuota.quotaOf({
+              kind: 'TEAM',
+              seats: dto.seats,
+              seatedMembers: outcome.seatedMembers,
+              driveQuotaBytes: outcome.driveQuotaBytes,
+              driveQuotaUnlimited: outcome.driveQuotaUnlimited,
+            }),
+            driveUsedBytes: used ?? 0,
+          }
+        : {}),
+    };
+  }
+
+  /**
+   * Set a team's Drive quota on a self-hosted server (docs/team-design.md §8.1): DEFAULT (1 TiB × seats), CUSTOM bytes
+   * or UNLIMITED.
+   */
+  @Patch('teams/:id/drive-quota')
+  @Reads('actorId')
+  async setTeamDriveQuota(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDriveQuotaDto) {
+    if (dto.mode === 'CUSTOM' ? dto.bytes === undefined : dto.bytes !== undefined) {
+      throw new BadRequestException('bytes is given exactly when mode is CUSTOM');
+    }
+    const quota = this.driveQuota;
+    if (!quota) throw new NotFoundException('Drive quotas are not served here');
+    const next = {
+      driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
+      driveQuotaUnlimited: dto.mode === 'UNLIMITED',
+    };
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      const before = await tx.account.findUnique({
+        where: { id },
+        select: {
+          kind: true,
+          name: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+          _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
+        },
+      });
+      if (!before || before.kind !== 'TEAM') throw new NotFoundException('team not found');
+      const seatedMembers = before._count.members;
+      if (before.driveQuotaBytes !== next.driveQuotaBytes || before.driveQuotaUnlimited !== next.driveQuotaUnlimited) {
+        const after = await tx.account.update({
+          where: { id },
+          data: next,
+          select: { driveQuotaBytes: true, driveQuotaUnlimited: true },
+        });
+        await tx.activity.create({
+          data: {
+            actorId: admin.actorId,
+            type: USER_DRIVE_QUOTA_ACTIVITY,
+            payload: {
+              accountId: id,
+              teamName: before.name,
+              before: quota.quotaOf({ ...before, seatedMembers }),
+              after: quota.quotaOf({ kind: 'TEAM', seats: before.seats, seatedMembers, ...after }),
+            } as unknown as Prisma.InputJsonValue,
+            credentialKind: 'LOGIN',
+          },
+        });
+      }
+      const allowances = computeAccountAllowances({
+        kind: 'TEAM',
+        plan: before.plan,
+        seats: before.seats,
+        seatedMembers,
+        spendCapCents: before.spendCapCents,
+        ...next,
+        defaultPersonalDriveBytes: quota.defaultBytes,
+      });
+      return {
+        seats: before.seats,
+        seatedMembers,
+        allowances,
+        ...next,
+      };
+    }, loggedRetry(this.log, 'users.adminSetTeamDriveQuota'));
+    quota.forget(id);
+    const used = (await quota.usageByOwner(id)).get(id) ?? 0;
+    return {
+      id,
+      driveQuota: quota.quotaOf({
+        kind: 'TEAM',
+        seats: outcome.seats,
+        seatedMembers: outcome.seatedMembers,
+        driveQuotaBytes: outcome.driveQuotaBytes,
+        driveQuotaUnlimited: outcome.driveQuotaUnlimited,
+      }),
+      driveUsedBytes: used,
+      allowances: outcome.allowances,
+    };
   }
 }

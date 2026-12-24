@@ -9,6 +9,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { RunEventType } from '@orbit/shared';
 import { type AccountRole, type PushAsMeAnswer, type WorkVisibility, Prisma } from '@prisma/client';
@@ -21,7 +22,9 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { accountInviteLink } from '../email/account-invite-email.template';
 import { enqueueAccountInvite } from '../email/email-outbox';
 import { publicOrigin } from '../email/email-settings.service';
+import { DriveQuotaService } from '../drive/drive-quota.service';
 import { githubConnected, PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
+import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
@@ -31,6 +34,13 @@ import { giveBackMachine } from '../managed-runners/team-machines';
 import { signOutLeaver } from '../runners/team-logins';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
+import {
+  computeAccountAllowances,
+  effectiveTeamSeats,
+  MILLICORE_MS_PER_CORE_HOUR,
+  roleTakesSeat,
+  SEATED_MEMBER_WHERE,
+} from './allowances';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
 import { passedOn, readTeamAudit } from './team-audit';
@@ -52,6 +62,9 @@ export const TEAM_INVITE_NOT_FOUND = 'TEAM_INVITE_NOT_FOUND';
 export const TEAM_INVITE_EXPIRED = 'TEAM_INVITE_EXPIRED';
 export const TEAM_INVITE_OTHER_EMAIL = 'TEAM_INVITE_OTHER_EMAIL';
 export const TEAM_INVITE_LIMIT = 'TEAM_INVITE_LIMIT';
+export const TEAM_SEATS_FULL = 'TEAM_SEATS_FULL';
+export const TEAM_SEATS_IN_USE = 'TEAM_SEATS_IN_USE';
+export const FREE_PLAN_NO_OVERAGE = 'FREE_PLAN_NO_OVERAGE';
 export const TEAM_VIEWER_NOT_IN_CHARGE = 'TEAM_VIEWER_NOT_IN_CHARGE';
 export const WORK_PART_OF_OTHER_WORK = 'WORK_PART_OF_OTHER_WORK';
 
@@ -76,6 +89,7 @@ export class AccountsService {
     private readonly push: PushService,
     private readonly memberships: AccountMemberships,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly driveQuota?: DriveQuotaService,
   ) {}
 
   /**
@@ -163,6 +177,9 @@ export class AccountsService {
         select: { userId: true },
       });
       if (member) throw new ConflictException({ code: TEAM_ALREADY_MEMBER, message: `${email} is already in this team` });
+      if (roleTakesSeat(role)) {
+        await assertSeatAvailable(tx, accountId, team.members, { now, excludingInviteEmail: email });
+      }
       const sent = await tx.accountInvite.count({
         where: { invitedById: actorId, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
       });
@@ -227,10 +244,20 @@ export class AccountsService {
         if (invite.expiresAt <= now) {
           throw new GoneException({ code: TEAM_INVITE_EXPIRED, message: 'This invitation has expired; ask for a new one' });
         }
+        if (!held && roleTakesSeat(invite.role)) {
+          await assertSeatAvailable(tx, invite.accountId, members);
+        }
         await tx.accountInvite.update({ where: { id: invite.id }, data: { acceptedAt: now, acceptedById: userId } });
         // Somebody already in the team keeps the role they have.
         if (!held) {
-          const joined = { role: invite.role, addedAt: now, addedById: invite.invitedById, removedAt: null, ...PUSH_AS_ME_UNANSWERED };
+          const joined = {
+            role: invite.role,
+            addedAt: now,
+            addedById: invite.invitedById,
+            removedAt: null,
+            sandboxCoreHoursCap: null,
+            ...PUSH_AS_ME_UNANSWERED,
+          };
           await tx.accountMember.upsert({
             where: { accountId_userId: { accountId: invite.accountId, userId } },
             create: { accountId: invite.accountId, userId, ...joined },
@@ -254,6 +281,9 @@ export class AccountsService {
       }
       if (role === team.target) return [];
       if (role !== 'OWNER') assertAnOwnerStays(team.members, userId);
+      if (!roleTakesSeat(team.target!) && roleTakesSeat(role)) {
+        await assertSeatAvailable(tx, accountId, team.members);
+      }
       await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { role } });
       await record(tx, actorId, 'team.role_changed', { accountId, userId, from: team.target!, to: role });
       // A viewer takes no seat, and a Cloud Machine is a seat's.
@@ -514,6 +544,367 @@ export class AccountsService {
     return { id, responsibleId: userId };
   }
 
+  /** Set a team's paid seats (OWNER only, docs/team-design.md §8.1). */
+  async setSeats(accountId: string, actorId: string, seats: number) {
+    const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      const team = await this.lockTeam(tx, accountId, actorId, 'OWNER');
+      const seatedMembers = [...team.members.values()].filter(roleTakesSeat).length;
+      if (seats < seatedMembers) {
+        throw new ConflictException({
+          code: TEAM_SEATS_IN_USE,
+          seatsUsed: seatedMembers,
+          message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${seats}.`,
+        });
+      }
+      const before = await tx.account.findUniqueOrThrow({
+        where: { id: accountId },
+        select: {
+          kind: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+        },
+      });
+      const beforeEffective = effectiveTeamSeats(before.seats, seatedMembers);
+      if (before.seats !== seats) {
+        await tx.account.update({ where: { id: accountId }, data: { seats } });
+        await record(tx, actorId, 'team.seats_changed', { accountId, previousSeats: before.seats, seats });
+      }
+      const allowances = computeAccountAllowances({
+        ...before,
+        seats,
+        seatedMembers,
+        defaultPersonalDriveBytes,
+      });
+      return { seatsUsed: seatedMembers, raised: seats > beforeEffective, allowances };
+    }, loggedRetry(this.log, 'accounts.setSeats'));
+    this.driveQuota?.forget(accountId);
+    if (outcome.raised) await wakeAllowanceHeldSandboxes(this.prisma, accountId);
+    return {
+      seats,
+      effectiveSeats: seats,
+      seatsUsed: outcome.seatsUsed,
+      allowances: outcome.allowances,
+    };
+  }
+
+  /** Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). */
+  async setSpendCap(accountId: string, actorId: string, spendCapUsd: number | null) {
+    const spendCapCents = spendCapUsd === null ? null : Math.round(spendCapUsd * 100);
+    const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      const team = await this.lockTeam(tx, accountId, actorId, 'OWNER', { personal: true });
+      const before = await tx.account.findUniqueOrThrow({
+        where: { id: accountId },
+        select: {
+          kind: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+        },
+      });
+      if (before.plan === 'FREE' && spendCapCents !== null) {
+        throw new ConflictException({
+          code: FREE_PLAN_NO_OVERAGE,
+          message: 'Overage spend caps are available on Pro and Team plans, not on Free.',
+        });
+      }
+      const seatedMembers = [...team.members.values()].filter(roleTakesSeat).length;
+      if (before.spendCapCents !== spendCapCents) {
+        await tx.account.update({ where: { id: accountId }, data: { spendCapCents } });
+        if (before.kind === 'TEAM') {
+          await record(tx, actorId, 'team.spend_cap_changed', { accountId, spendCapCents });
+        }
+      }
+      const raised =
+        before.kind === 'TEAM' && Math.max(0, spendCapCents ?? 0) > Math.max(0, before.spendCapCents ?? 0);
+      const allowances = computeAccountAllowances({
+        ...before,
+        spendCapCents,
+        seatedMembers,
+        defaultPersonalDriveBytes,
+      });
+      return { raised, allowances };
+    }, loggedRetry(this.log, 'accounts.setSpendCap'));
+    if (outcome.raised) await wakeAllowanceHeldSandboxes(this.prisma, accountId);
+    return {
+      spendCapUsd: spendCapCents === null ? null : spendCapCents / 100,
+      allowances: outcome.allowances,
+    };
+  }
+
+  /** Set or clear an optional monthly sandbox core-hours cap for one team member (OWNER only, docs/team-design.md §8.1). */
+  async setMemberCap(accountId: string, actorId: string, userId: string, sandboxCoreHoursCap: number | null) {
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockTeam(tx, accountId, actorId, 'OWNER', { member: userId });
+      const before = await tx.accountMember.findUniqueOrThrow({
+        where: { accountId_userId: { accountId, userId } },
+        select: { sandboxCoreHoursCap: true },
+      });
+      if (before.sandboxCoreHoursCap !== sandboxCoreHoursCap) {
+        await tx.accountMember.update({
+          where: { accountId_userId: { accountId, userId } },
+          data: { sandboxCoreHoursCap },
+        });
+        await record(tx, actorId, 'team.member_cap_changed', { accountId, userId, sandboxCoreHoursCap });
+      }
+      const loosened =
+        before.sandboxCoreHoursCap !== null
+        && (sandboxCoreHoursCap === null || sandboxCoreHoursCap > before.sandboxCoreHoursCap);
+      return { loosened };
+    }, loggedRetry(this.log, 'accounts.setMemberCap'));
+    if (outcome.loosened) await wakeAllowanceHeldSandboxes(this.prisma, accountId);
+    return { userId, sandboxCoreHoursCap };
+  }
+
+  /**
+   * Computed pooled allowances and per-member usage totals for an OWNER (docs/team-design.md §8.1).
+   * Counts all work of the account, shared and private alike, and returns numeric totals only — never titles, prompts,
+   * filenames or session ids.
+   */
+  async usage(accountId: string, actorId: string, month?: string, now = new Date()) {
+    const range = parseUsageMonth(month, now);
+    const caller = await this.prisma.accountMember.findFirst({
+      where: { accountId, userId: actorId, ...LIVE },
+      select: { role: true },
+    });
+    if (!caller) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
+    if (!roleCovers(caller.role, 'OWNER')) throw teamRoleRefusal(caller.role, 'OWNER');
+
+    const [
+      account,
+      liveMembers,
+      sandboxRuns,
+      runningSandboxes,
+      cloudMachines,
+      driveVersionRows,
+      driveLiveRows,
+      driveUsedMap,
+      llmRows,
+    ] = await Promise.all([
+      this.prisma.account.findUniqueOrThrow({
+        where: { id: accountId },
+        select: {
+          id: true,
+          kind: true,
+          plan: true,
+          seats: true,
+          spendCapCents: true,
+          driveQuotaBytes: true,
+          driveQuotaUnlimited: true,
+        },
+      }),
+      this.prisma.accountMember.findMany({
+        where: { accountId, ...LIVE },
+        select: {
+          userId: true,
+          role: true,
+          sandboxCoreHoursCap: true,
+          user: { select: { name: true, email: true } },
+        },
+        orderBy: [{ role: 'asc' }, { addedAt: 'asc' }],
+      }),
+      this.prisma.managedSandboxRun.findMany({
+        where: {
+          sandbox: { accountId },
+          startedAt: { lt: range.cutoff },
+          OR: [{ endedAt: null }, { endedAt: { gt: range.start } }],
+        },
+        select: { actorId: true, cpu: true, startedAt: true, endedAt: true },
+      }),
+      this.prisma.managedSandbox.count({
+        where: { accountId, reservedPods: { gt: 0 }, allowanceHold: null },
+      }),
+      this.prisma.managedRunner.count({ where: { ownerId: accountId } }),
+      this.prisma.$queryRaw<Array<{ actorId: string | null; writes: number; bytes: bigint }>>`
+        SELECT "actor_id" AS "actorId", count(*)::int AS "writes", COALESCE(sum("size_bytes"), 0)::bigint AS "bytes"
+          FROM "drive_version"
+         WHERE "owner_id" = ${accountId}::uuid AND "created_at" >= ${range.start} AND "created_at" < ${range.end}
+         GROUP BY "actor_id"`,
+      this.prisma.$queryRaw<Array<{ actorId: string | null; bytes: bigint }>>`
+        SELECT "actor_id" AS "actorId", COALESCE(sum("size_bytes"), 0)::bigint AS "bytes"
+          FROM "drive_entry"
+         WHERE "owner_id" = ${accountId}::uuid AND "kind" = 'FILE' AND "trashed_at" IS NULL
+         GROUP BY "actor_id"`,
+      this.driveQuota ? this.driveQuota.usageByOwner(accountId) : Promise.resolve(null),
+      this.prisma.$queryRaw<Array<{
+        actorId: string | null;
+        inputTokens: bigint;
+        outputTokens: bigint;
+        cacheCreationInputTokens: bigint;
+        cacheReadInputTokens: bigint;
+        costUsd: number;
+      }>>`
+        SELECT u."actor_id" AS "actorId",
+               COALESCE(sum(u."input_tokens"), 0)::bigint AS "inputTokens",
+               COALESCE(sum(u."output_tokens"), 0)::bigint AS "outputTokens",
+               COALESCE(sum(u."cache_creation_input_tokens"), 0)::bigint AS "cacheCreationInputTokens",
+               COALESCE(sum(u."cache_read_input_tokens"), 0)::bigint AS "cacheReadInputTokens",
+               COALESCE(sum(u."cost_usd"), 0)::float8 AS "costUsd"
+          FROM "usage" u
+          JOIN "session" s ON s."id" = u."session_id"
+         WHERE s."owner_id" = ${accountId}::uuid AND u."created_at" >= ${range.start} AND u."created_at" < ${range.end}
+         GROUP BY u."actor_id"`,
+    ]);
+
+    const seatedMembers = liveMembers.filter((m) => roleTakesSeat(m.role)).length;
+    const effectiveSeats = account.kind === 'TEAM' ? effectiveTeamSeats(account.seats, seatedMembers) : 1;
+    const allowances = computeAccountAllowances({
+      ...account,
+      seatedMembers,
+      defaultPersonalDriveBytes: this.driveQuota?.defaultBytes ?? null,
+    });
+
+    type Bucket = {
+      sandboxMillicoreMs: number;
+      driveWrites: number;
+      driveWrittenBytes: number;
+      driveLiveBytes: number;
+      llm: {
+        inputTokens: number;
+        outputTokens: number;
+        cacheCreationInputTokens: number;
+        cacheReadInputTokens: number;
+        costUsd: number;
+      };
+    };
+    const emptyBucket = (): Bucket => ({
+      sandboxMillicoreMs: 0,
+      driveWrites: 0,
+      driveWrittenBytes: 0,
+      driveLiveBytes: 0,
+      llm: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+        costUsd: 0,
+      },
+    });
+    const byActor = new Map<string, Bucket>();
+    for (const m of liveMembers) byActor.set(m.userId, emptyBucket());
+    const unattributed = emptyBucket();
+    const bucketFor = (actorId: string | null): Bucket => {
+      if (!actorId) return unattributed;
+      let found = byActor.get(actorId);
+      if (!found) {
+        found = emptyBucket();
+        byActor.set(actorId, found);
+      }
+      return found;
+    };
+
+    let totalSandboxMillicoreMs = 0;
+    for (const run of sandboxRuns) {
+      const from = Math.max(run.startedAt.getTime(), range.start.getTime());
+      const to = Math.min((run.endedAt ?? range.cutoff).getTime(), range.cutoff.getTime());
+      if (to <= from) continue;
+      const used = run.cpu * (to - from);
+      totalSandboxMillicoreMs += used;
+      bucketFor(run.actorId).sandboxMillicoreMs += used;
+    }
+
+    let totalDriveWrites = 0;
+    let totalDriveWrittenBytes = 0;
+    for (const row of driveVersionRows) {
+      const bytes = Number(row.bytes);
+      totalDriveWrites += row.writes;
+      totalDriveWrittenBytes += bytes;
+      const bucket = bucketFor(row.actorId);
+      bucket.driveWrites += row.writes;
+      bucket.driveWrittenBytes += bytes;
+    }
+
+    let fallbackDriveLiveBytes = 0;
+    for (const row of driveLiveRows) {
+      const bytes = Number(row.bytes);
+      fallbackDriveLiveBytes += bytes;
+      bucketFor(row.actorId).driveLiveBytes += bytes;
+    }
+
+    const totalLlm = emptyBucket().llm;
+    for (const row of llmRows) {
+      const bucket = bucketFor(row.actorId);
+      const inputTokens = Number(row.inputTokens);
+      const outputTokens = Number(row.outputTokens);
+      const cacheCreationInputTokens = Number(row.cacheCreationInputTokens);
+      const cacheReadInputTokens = Number(row.cacheReadInputTokens);
+      bucket.llm.inputTokens += inputTokens;
+      bucket.llm.outputTokens += outputTokens;
+      bucket.llm.cacheCreationInputTokens += cacheCreationInputTokens;
+      bucket.llm.cacheReadInputTokens += cacheReadInputTokens;
+      bucket.llm.costUsd = roundUsd(bucket.llm.costUsd + row.costUsd);
+      totalLlm.inputTokens += inputTokens;
+      totalLlm.outputTokens += outputTokens;
+      totalLlm.cacheCreationInputTokens += cacheCreationInputTokens;
+      totalLlm.cacheReadInputTokens += cacheReadInputTokens;
+      totalLlm.costUsd = roundUsd(totalLlm.costUsd + row.costUsd);
+    }
+
+    const liveById = new Map(liveMembers.map((m) => [m.userId, m]));
+    const formerIds = [...byActor.keys()].filter((id) => !liveById.has(id));
+    const formerUsers = formerIds.length === 0
+      ? []
+      : await this.prisma.user.findMany({
+          where: { id: { in: formerIds } },
+          select: { id: true, name: true, email: true },
+        });
+    const formerById = new Map(formerUsers.map((u) => [u.id, u]));
+
+    const formatBucket = (bucket: Bucket) => ({
+      sandboxCoreHours: roundCoreHours(bucket.sandboxMillicoreMs),
+      driveWrites: bucket.driveWrites,
+      driveWrittenBytes: bucket.driveWrittenBytes,
+      driveLiveBytes: bucket.driveLiveBytes,
+      llm: bucket.llm,
+    });
+
+    const orderedActorIds = [
+      ...liveMembers.map((m) => m.userId),
+      ...formerIds.sort((a, b) => a.localeCompare(b)),
+    ];
+
+    return {
+      accountId: account.id,
+      kind: account.kind,
+      plan: account.plan,
+      month: range.month,
+      seats: account.seats,
+      effectiveSeats,
+      seatsUsed: seatedMembers,
+      spendCapUsd: account.spendCapCents === null ? null : account.spendCapCents / 100,
+      allowances,
+      totals: {
+        sandboxCoreHours: roundCoreHours(totalSandboxMillicoreMs),
+        runningSandboxes,
+        cloudMachines,
+        driveUsedBytes: driveUsedMap ? (driveUsedMap.get(accountId) ?? 0) : fallbackDriveLiveBytes,
+        driveWrites: totalDriveWrites,
+        driveWrittenBytes: totalDriveWrittenBytes,
+        llm: totalLlm,
+      },
+      members: orderedActorIds.map((userId) => {
+        const live = liveById.get(userId);
+        const former = formerById.get(userId);
+        return {
+          userId,
+          name: live?.user.name ?? former?.name ?? null,
+          email: live?.user.email ?? former?.email ?? null,
+          role: live?.role ?? null,
+          takesSeat: live ? roleTakesSeat(live.role) : false,
+          sandboxCoreHoursCap: live?.sandboxCoreHoursCap ?? null,
+          ...formatBucket(byActor.get(userId)!),
+        };
+      }),
+      unattributed: formatBucket(unattributed),
+    };
+  }
+
   /**
    * Ends a membership. Answers which of their own runners the team had, theirs alone again, with the sessions a merge or a
    * commit ended in there, the team's runners to be woken for what they still hold of theirs (logins to sign out, and
@@ -525,7 +916,10 @@ export class AccountsService {
     const { name } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
     const back = await takeRunnersBack(tx, userId, actorId, [accountId]);
     const received = await handoverMemberWork(tx, accountId, userId);
-    await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
+    await tx.accountMember.update({
+      where: { accountId_userId: { accountId, userId } },
+      data: { removedAt: new Date(), sandboxCoreHoursCap: null, ...PUSH_AS_ME_UNANSWERED },
+    });
     const machine = await giveBackMachine(tx, userId, accountId);
     const wake = new Set([...machine, ...await signOutLeaver(tx, userId, accountId)]);
     return { back, wake, leaver: name, received };
@@ -570,6 +964,56 @@ const INVITE_VIEW = { id: true, email: true, role: true, createdAt: true, expire
 function viewOf({ _count, ...account }: Prisma.AccountGetPayload<{ select: typeof ACCOUNT_VIEW }>, role: AccountRole) {
   return { ...account, role, memberCount: _count.members };
 }
+
+/** 409 TEAM_SEATS_FULL when adding a seated member or invitation would exceed `Account.seats` (§8.1). */
+async function assertSeatAvailable(
+  tx: Tx,
+  accountId: string,
+  members: ReadonlyMap<string, AccountRole>,
+  options: { now?: Date; excludingInviteEmail?: string } = {},
+): Promise<void> {
+  const { seats } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { seats: true } });
+  if (seats === null) return;
+  const seatedMembers = [...members.values()].filter(roleTakesSeat).length;
+  const openSeatedInvites = options.excludingInviteEmail === undefined
+    ? 0
+    : await tx.accountInvite.count({
+        where: {
+          accountId,
+          ...OPEN_INVITE,
+          expiresAt: { gt: options.now ?? new Date() },
+          ...SEATED_MEMBER_WHERE,
+          email: { not: options.excludingInviteEmail },
+        },
+      });
+  if (seatedMembers + openSeatedInvites >= seats) {
+    throw new ConflictException({
+      code: TEAM_SEATS_FULL,
+      seats,
+      seatsUsed: seatedMembers,
+      message: 'Every seat in this team is taken. An owner can add a seat, or invite them as a viewer.',
+    });
+  }
+}
+
+function parseUsageMonth(month: string | undefined, now: Date): { month: string; start: Date; end: Date; cutoff: Date } {
+  const label = month === undefined || month === ''
+    ? `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+    : month;
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(label);
+  if (!match) {
+    throw new BadRequestException('month must be YYYY-MM in UTC');
+  }
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1;
+  const start = new Date(Date.UTC(year, monthIndex, 1));
+  const end = new Date(Date.UTC(year, monthIndex + 1, 1));
+  const cutoff = now < end ? (now > start ? now : start) : end;
+  return { month: label, start, end, cutoff };
+}
+
+const roundCoreHours = (millicoreMs: number) => Math.round((millicoreMs / MILLICORE_MS_PER_CORE_HOUR) * 1000) / 1000;
+const roundUsd = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
 
 /** 409 TEAM_LAST_OWNER when `leaving` is the only OWNER of the team. */
 function assertAnOwnerStays(members: ReadonlyMap<string, AccountRole>, leaving: string): void {

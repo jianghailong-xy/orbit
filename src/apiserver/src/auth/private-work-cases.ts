@@ -363,6 +363,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /admin/model-tiers/:id/history',
       'GET /admin/sign-in/google',
       'GET /admin/email',
+      'GET /admin/teams',
       'GET /admin/users',
       'GET /admin/users/:id/avatar',
       'GET /admin/users/:id/access-tokens',
@@ -408,6 +409,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /integrations/github/repos/:id/branches',
       'GET /managed-runner',
       'GET /sandboxes/usage',
+      'GET /account/usage',
     ],
   },
   {

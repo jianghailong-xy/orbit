@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 668 |
-| `admin` | 50 |
+| `user` | 672 |
+| `admin` | 53 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1063** |
+| **Total** | **1070** |
 
 ## Public routes
 
@@ -175,6 +175,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/members` | — | `AccountController.members` |
 | `DELETE` | `/api/account/members/:userId` | path `userId` | `AccountController.removeMember` |
 | `PATCH` | `/api/account/members/:userId` | body `ChangeRoleDto`; path `userId` | `AccountController.changeRole` |
+| `PUT` | `/api/account/members/:userId/cap` | body `SetMemberCapDto`; path `userId` | `AccountController.setMemberCap` |
 | `PATCH` | `/api/account/members/:userId/visibility-default` | body `WorkVisibilityDto`; path `userId` | `AccountController.setVisibilityDefault` |
 | `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
 | `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
@@ -183,6 +184,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/account/pools/:id/move-in` | body `ConfirmPoolMoveDto`; path `id` | `AccountController.movePoolIn` |
 | `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |
 | `PUT` | `/api/account/push-as-me` | body `PushAsMeAnswerDto` | `AccountController.answerPushAsMe` |
+| `PUT` | `/api/account/seats` | body `SetTeamSeatsDto` | `AccountController.setSeats` |
+| `PUT` | `/api/account/spend-cap` | body `SetSpendCapDto` | `AccountController.setSpendCap` |
+| `GET` | `/api/account/usage` | query `month` | `AccountController.usage` |
 | `GET` | `/api/account/visibility-default` | — | `AccountController.visibilityDefault` |
 | `PATCH` | `/api/account/work/:kind/:id/responsible` | body `HandOverDto`; path `id`, `kind` | `AccountController.handOver` |
 | `PATCH` | `/api/account/work/:kind/:id/visibility` | body `WorkVisibilityDto`; path `id`, `kind` | `AccountController.setWorkVisibility` |
@@ -856,6 +860,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
+| `GET` | `/api/admin/teams` | — | `AdminController.listTeams` |
+| `PATCH` | `/api/admin/teams/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setTeamDriveQuota` |
+| `PATCH` | `/api/admin/teams/:id/seats` | body `SetAdminTeamSeatsDto`; path `id` | `AdminController.setTeamSeats` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |
 | `DELETE` | `/api/admin/users/:id` | path `id` | `AdminController.deleteUser` |
