@@ -92,7 +92,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1030** |
+| **Total** | **1031** |
 
 ## Public routes
 
