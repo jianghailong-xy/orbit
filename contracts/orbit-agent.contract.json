@@ -117,7 +117,7 @@
     },
     "parity": {
       "note": "Since 1.1.0 the operation catalogue (src/runner-go/operation_catalog.go) is the single declaration; these are its current declared gaps, each with a reason in the catalogue row.",
-      "mcpOnlyTools": ["ask_owner", "bg_kill", "bg_list", "bg_output", "bg_run", "criterion_check_report", "criterion_check_start", "criterion_confirm", "criterion_confirmation_withdraw", "integration_abandon", "integration_observe", "integration_retry", "open_item_hand_over", "open_item_resolve", "permission_prompt", "request_owner_action", "schedule_wakeup", "withdraw_owner_request"],
+      "mcpOnlyTools": ["ask_owner", "bg_kill", "bg_list", "bg_output", "bg_run", "criterion_check_report", "criterion_check_start", "criterion_confirm", "criterion_confirmation_withdraw", "integration_abandon", "integration_observe", "integration_retry", "open_item_resolve", "permission_prompt", "request_owner_action", "schedule_wakeup", "withdraw_owner_request"],
       "cliOnlyCapabilities": ["session_import", "wiki_import", "wiki_verify"],
       "cliOnlyAccountCommands": ["api", "login", "logout", "whoami"],
       "invariants": ["authorization", "approval", "attribution", "identity and ids", "output", "failure"]

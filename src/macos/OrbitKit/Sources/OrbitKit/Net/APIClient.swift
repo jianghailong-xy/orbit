@@ -1384,19 +1384,9 @@ public final class APIClient: @unchecked Sendable {
         try await post("projects/\(projectID)/open-items/\(itemID)/answer", body: req)
     }
 
-    /// Send an escalated item back to the conversation that should have had it (§4.7, mock 5).
+    /// Mark a silent landing as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
     ///
-    /// The owner's own credential and no acting session, like the answer door beside it: the item
-    /// came to the owner because nobody acted on it, and handing it back is the owner's press — the
-    /// door refuses a session, and nothing is retried by it.
-    public func returnOpenItemToCoordinator(projectID: String,
-                                            itemID: String) async throws -> OpenItemReturned {
-        try await postEmpty("projects/\(projectID)/open-items/\(itemID)/return-to-coordinator")
-    }
-
-    /// Mark an exception as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
-    ///
-    /// The owner's own credential and no acting session, like the two doors beside it. The reason is
+    /// The owner's own credential and no acting session, like the answer door beside it. The reason is
     /// required by the door and is the whole of what the record gains: nothing on the line could
     /// verify the ending for itself — work that landed by hand leaves no receipt behind — so the row
     /// keeps who closed it and why.

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import type {
   CoordinatorFuseUsage,
   CoordinatorWakeups,
+  OpenItemAction,
   OpenItemFacts,
   ProjectOpenItemRow,
   ProjectOpenItemsView,
@@ -16,6 +17,7 @@ import {
   CoordinatorProgressRows,
   ItemAsCard,
   ACTION_CONSEQUENCES,
+  BRANCH_UNCHANGED_LINE,
   FIXING_TAG,
   PROMOTION_RETRY_CONSEQUENCE,
   RERUN_CHECK_ACTION_LABEL,
@@ -215,52 +217,22 @@ const QUESTION = item({
   },
 });
 
+/** A landing whose runner stopped reporting, two hours after it started: escalated to the owner. */
 const ESCALATED = item({
   itemId: 'Pamt8Lq7mr2MGZV41pKTo',
-  kind: 'TASK_FAILED',
-  title: 'Task failed: 有存活 Monitor 的 warm engine 不回收（带硬上限）',
+  kind: 'LANDING_LEASE_EXPIRED',
+  title: 'No word from the runner: 有存活 Monitor 的 warm engine 不回收（带硬上限）',
+  detailLine: 'No report from runner workstation-gpu since 2026-09-13 11:20 UTC.',
   assignee: 'OWNER',
   assigneeReason: 'ESCALATED',
   waitingSince: at(2 * HOUR + 6 * MINUTE),
-  escalateAt: at(6 * MINUTE),
+  escalateAt: null,
   escalatedAt: at(6 * MINUTE),
   delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-  // What the server lists for an escalated task item (§4.7): the way back to the coordinator that
-  // should have had it, the run, and stopping the task — and no `RETRY`, because the work is the
-  // coordinator's to run again, not the owner's.
-  actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK'],
-});
-
-/** A failed check of the merge into main that escalated to the owner: about the candidate, not a
- *  task. What the server lists for one while the project has a coordinator conversation to ask: the
- *  way back to it, and the merge card the row leads to. */
-const ESCALATED_MERGE_CHECK = item({
-  itemId: '5xQwJrT2mNcV8bLpZ0aYkE',
-  kind: 'INTEGRATION_CHECK_FAILED',
-  title: 'Checks failed on the combined tree: merging the project branch into main',
-  detailLine: '',
-  assignee: 'OWNER',
-  assigneeReason: 'ESCALATED',
-  waitingSince: at(2 * HOUR + 6 * MINUTE),
-  escalateAt: at(6 * MINUTE),
-  escalatedAt: at(6 * MINUTE),
-  taskId: null,
-  sessionId: null,
-  promotionId: '3fFMHLbE7JTsr3vHFOzIDM',
-  delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-  actions: ['ASK_COORDINATOR_AGAIN', 'REVIEW'],
-  facts: facts({
-    targetRef: 'main',
-    check: {
-      name: 'MERGE_CHECK',
-      command: 'npm test',
-      expectedExitCode: 0,
-      exitCode: 1,
-      timedOut: false,
-      durationMs: 4 * MINUTE + 2 * 1000,
-      outputTail: 'FAIL src/web/src/components/ProjectsPage.test.tsx',
-    },
-  }),
+  actions: ['ABANDON'],
+  primaryAction: 'ABANDON',
+  integrationJobId: 'job-escalated',
+  facts: null,
 });
 
 const PAUSED = item({
@@ -382,18 +354,6 @@ describe('ProjectOpenItems — the project page’s Open items card', () => {
     // this card and which is where what would land and what the checks came to are said (§7.5).
     expect(html).toContain('Review');
     expect(html).toContain('href="#promotion-3fFMHLbE7JTsr3vHFOzIDM"');
-  });
-
-  it('leads an escalated merge-into-main failure to the merge card too, leaving the hand-back to its card', () => {
-    const html = paint(
-      { needsYou: [ESCALATED_MERGE_CHECK], withCoordinator: [] },
-      () => <ProjectOpenItems projectId={PROJECT_ID} now={NOW} />,
-    );
-
-    // A row is a way in (§7.2 V5): the hand-back writes, so it is the card's press, not the row's.
-    expect(html).toContain('Checks failed on the combined tree: merging the project branch into main');
-    expect(html).toContain('href="#promotion-3fFMHLbE7JTsr3vHFOzIDM"');
-    expect(html).not.toContain('Ask the coordinator again');
   });
 
   it('renders the pause card first', () => {
@@ -623,14 +583,13 @@ describe('exceptionCardRows — where each exception lands in a conversation', (
     exceptionCardRows(items, EVENTS).map(({ anchor }) => anchor);
 
   it('anchors an escalated item where it became the owner’s, not where its wait started', () => {
-    // ESCALATED opened 2h6m ago (09:54) and the clock handed it over 6m ago (11:54). The second is
+    // ESCALATED's wait started 2h6m ago (09:54) and it became the owner's 6m ago (11:54). The second is
     // the moment: the first would draw the card two hours early, at the top of a conversation it
     // had not been escalated in yet.
     expect(anchors({ needsYou: [ESCALATED], withCoordinator: [] })).toEqual([3]);
   });
 
   it('falls back to when the item opened, for one that was never the coordinator’s', () => {
-    // A project with no coordinator lands the item on the owner with no escalation instant.
     const landed = { ...ESCALATED, escalatedAt: null, waitingSince: at(28 * MINUTE) };
     expect(anchors({ needsYou: [landed], withCoordinator: [] })).toEqual([2]);
   });
@@ -691,7 +650,7 @@ describe('ExceptionCards — the same items in the coordinator’s conversation'
     expect(html).toContain('#edit-check');
   });
 
-  it('draws a card for each exception with its owner, waiting time and escalation', () => {
+  it('draws a card for each exception with its owner and waiting time', () => {
     const html = paint(
       { needsYou: [], withCoordinator: [CONFLICT, CHECK_FAILED, item()] },
       () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
@@ -709,67 +668,11 @@ describe('ExceptionCards — the same items in the coordinator’s conversation'
     expect(html).toContain('attempt 2 of 3 in this chain');
 
     // The footer every exception card carries (§7.5).
-    expect(html).toContain('Owner: coordinator · waiting 18m · goes to the owner in 1h 42m');
-    expect(html).toContain('Owner: coordinator · waiting 1h 58m · goes to the owner in 2m');
+    expect(html).toContain('Owner: coordinator · waiting 18m<');
+    expect(html).toContain('Owner: coordinator · waiting 1h 58m<');
 
     // It says the platform filed it, in the mark the other Orbit-filed cards use.
     expect(html.match(/FROM ORBIT/g) ?? []).toHaveLength(3);
-  });
-
-  it('says an escalated item is now yours, and why', () => {
-    const html = paint(
-      { needsYou: [ESCALATED], withCoordinator: [] },
-      () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
-    );
-
-    // The owner exception card (board owner-exception-who-fixes, D3 = A): the heading carries no
-    // number, the one clock is the total wait, and there is no footer.
-    expect(html).toContain('Now yours — the coordinator didn’t get to it');
-    expect(html).toContain('有存活 Monitor 的 warm engine 不回收（带硬上限）');
-    expect(html).toContain('<span class="project-open-item-clock">waiting 2h 6m</span>');
-    expect(html).toContain('Reachable. It had this for 2h and didn’t get to it.');
-    expect(html).not.toContain('Owner: you');
-    expect(html).not.toContain('goes to the owner');
-  });
-
-  it('says an escalated item\u2019s coordinator can\u2019t take messages when the server read it unreachable, and keeps the heading otherwise', () => {
-    // 2026-11-15: "no one acted on this" over doors and a chat that could not reach the coordinator.
-    const unreachable = paint(
-      {
-        needsYou: [{ ...ESCALATED, coordinatorUnreachable: true, actions: ['OPEN_TASK_SESSION', 'CANCEL_TASK'] }],
-        withCoordinator: [],
-      },
-      () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
-    );
-    expect(unreachable).toContain('Now yours — the coordinator can’t take messages');
-    expect(unreachable).not.toContain('no one acted on this');
-
-    const reachable = paint(
-      { needsYou: [{ ...ESCALATED, coordinatorUnreachable: false }], withCoordinator: [] },
-      () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
-    );
-    expect(reachable).toContain('Now yours — the coordinator didn’t get to it');
-    expect(reachable).not.toContain('can’t take messages');
-  });
-
-  it('gives each other way an item became yours its own heading', () => {
-    // The heading is the live reading (board owner-exception-who-fixes part 6): an ended
-    // conversation is one Ask again is no longer drawn for.
-    const ended = {
-      ...ESCALATED,
-      assigneeReason: 'COORDINATOR_ENDED' as const,
-      actions: ['OPEN_TASK_SESSION', 'CANCEL_TASK'] as ProjectOpenItemRow['actions'],
-    };
-    const chain = { ...ESCALATED, assigneeReason: 'CHAIN_LIMIT' as const };
-    const handed = { ...ESCALATED, assigneeReason: 'HANDED_OVER' as const };
-    const draw = (row: ProjectOpenItemRow) =>
-      paint({ needsYou: [row], withCoordinator: [] }, () => (
-        <ExceptionCards projectId={PROJECT_ID} now={NOW} />
-      ));
-
-    expect(draw(ended)).toContain('Now yours — the coordinator conversation ended');
-    expect(draw(chain)).toContain('Now yours — the 3rd failure in this chain');
-    expect(draw(handed)).toContain('Now yours — the coordinator handed it over');
   });
 
   it('draws the pause card and nothing else when only the fuse is open', () => {
@@ -826,19 +729,6 @@ describe('the exception card’s fact block', () => {
       'Landings on hold', 'Upstream', 'Project tip', 'Combined baseline', 'Landing check', 'View held tasks',
       'upstream-sha', 'target-sha', 'baseline-sha', 'make fast', 'Landings resume automatically when this open item is resolved.']) expect(html).toContain(text);
     expect(html).not.toContain('class="project-open-item-next"');
-    expect(html.match(/href="\/tasks\//g)).toHaveLength(2);
-  });
-
-  it('draws the same baseline card once the item escalated to the owner, not the who-fixes card', () => {
-    const html = card(item({ kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED',
-      escalatedAt: at(6 * MINUTE), detailLine: '', requiredAction: '', actions: [], facts: facts({ targetRef: 'refs/heads/project/payments' }),
-      baseline: { upstreamSha: 'upstream-sha', targetSha: 'target-sha', mergeTreeSha: 'baseline-sha',
-        check: { name: 'LANDING_CHECK', command: 'make fast', exitCode: 1, expectedExitCode: 0, timedOut: false, durationMs: 1 } },
-      heldTaskIds: ['34OEE9DwfWYjo3aRFuBgo', '34WvwUS8YMXfOfWbMqVuu'] }));
-    for (const text of ['Baseline checks failing on project/payments', 'The project branch with the latest main fails its checks without this task.',
-      'Landings on hold', 'Upstream', 'Project tip', 'Combined baseline', 'Landing check', 'View held tasks',
-      'upstream-sha', 'target-sha', 'baseline-sha', 'make fast', 'Landings resume automatically when this open item is resolved.']) expect(html).toContain(text);
-    expect(html).not.toContain('is-who-fixes');
     expect(html.match(/href="\/tasks\//g)).toHaveLength(2);
   });
 
@@ -944,32 +834,25 @@ describe('the exception card’s fact block', () => {
     expect(html).not.toContain(`Checks failed on the combined tree: ${TASK}`);
     expect(html).toContain(`<span class="criteria-decision-k">Task</span><span class="criteria-decision-v">${TASK}</span>`);
 
-    // The same where the item has become the owner's: an escalation heading, then the task.
-    const escalated = card({
-      ...CHECK_FAILED,
-      assignee: 'OWNER',
-      assigneeReason: 'ESCALATED',
-      waitingSince: at(2 * HOUR + 6 * MINUTE),
-      escalateAt: at(6 * MINUTE),
-      escalatedAt: at(6 * MINUTE),
-    });
-    // The owner exception card names it on its subline instead (board owner-exception-who-fixes ②).
-    expect(escalated).toContain('Now yours — the coordinator can’t take messages');
-    expect(escalated).not.toContain(`Checks failed on the combined tree: ${TASK}`);
-    expect(escalated).toContain(`<p class="project-open-item-subline">Checks failed · ${TASK}</p>`);
     expect(card(CONFLICT)).not.toContain('Merge conflict: runner 托管作业支持「事件发生时叫醒会话」');
   });
 
-  it('says in the footer when an item becomes the owner’s, and when it did', () => {
-    // While the coordinator has it, the footer says when it stops being the coordinator's (§7.5).
-    expect(card(CONFLICT)).toContain('Owner: coordinator · waiting 18m · goes to the owner in 1h 42m');
-    // And once the clock has made it the owner's, the same sentence in the past tense: how long the
-    // coordinator had it before the wait ran out. That is what the escalation heading above it is
-    // about, and the footer was the one line that did not say it.
-    // The owner exception card has no footer (D3 = A): one clock at the top right, and how long the
-    // coordinator had it moves into Details.
-    expect(card(ESCALATED)).toContain('<span class="project-open-item-clock">waiting 2h 6m</span>');
-    expect(card(ESCALATED)).not.toContain('project-open-item-foot');
+  it('says in the Branch row what is true for the job the check failed in', () => {
+    const failed = (branchLine?: string) => card({
+      ...CHECK_FAILED,
+      facts: { ...CHECK_FAILED.facts!, ...(branchLine === undefined ? {} : { branchLine }) },
+    });
+    const row = (line: string) =>
+      `<span class="criteria-decision-k">Branch</span><span class="criteria-decision-v">${line}</span>`;
+    // The server's sentence, by the job: a promotion never claims a task passed on its own branch.
+    const PROJECT_LINE = 'unchanged — the project branch did not move, and nothing reached main';
+    expect(failed(PROJECT_LINE)).toContain(row(PROJECT_LINE));
+    expect(failed(PROJECT_LINE)).not.toContain('passed on its own branch');
+    // A server older than `branchLine` leaves the task-branch sentence, and an item that does not say
+    // its branch is unchanged draws no row.
+    expect(failed()).toContain(row(BRANCH_UNCHANGED_LINE));
+    expect(card({ ...CHECK_FAILED, facts: { ...CHECK_FAILED.facts!, branchUnchanged: false } }))
+      .not.toContain('<span class="criteria-decision-k">Branch</span>');
   });
 
   it('draws what it can when the payload carries none of it, rather than throwing', () => {
@@ -1009,40 +892,25 @@ describe('the exception cards’ presses', () => {
     expect(html).toContain('Cancel task');
   });
 
-  it('sends an escalated item back to its coordinator rather than retrying its work', () => {
-    const html = card(ESCALATED);
-
-    expect(html).toContain('Ask the coordinator again');
-    // The task session is "Fix it myself" on the owner exception card (board ② 2).
-    expect(html).toContain('Fix it myself');
-    expect(html).toContain('Cancel task');
-    // The work is the coordinator's to run again (§4.7) — the owner's press is to ask, which is
-    // why the server lists no RETRY on an item it escalated.
-    expect(html).not.toContain('Retry');
-  });
-
-  it('sends an escalated merge-into-main failure back to its coordinator, beside the merge card', () => {
-    const html = card(ESCALATED_MERGE_CHECK);
-
-    expect(html).toContain('Now yours — the coordinator didn’t get to it');
-    expect(html).toContain('Ask the coordinator again');
-    expect(html).toContain('href="#promotion-3fFMHLbE7JTsr3vHFOzIDM"');
-    // About the candidate and no task: nothing here runs, opens or stops one.
-    expect(html).not.toContain('Retry');
-    expect(html).not.toContain('Open task session');
-    expect(html).not.toContain('Cancel task');
-  });
-
-  it('leaves a merge approval to its own card, with no way back to the coordinator', () => {
-    // The merge card is the owner's to decide, and drawn by `ProjectPromotionCard`: the exception
-    // cards draw nothing for it, beside an escalated failure of the same candidate that they do draw.
-    const html = paint(
-      { needsYou: [PROMOTION, ESCALATED_MERGE_CHECK], withCoordinator: [] },
-      () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
-    );
-
-    expect(html).not.toContain('Approve merge to main');
-    expect(html.match(/Ask the coordinator again/g) ?? []).toHaveLength(1);
+  it('offers neither the hand-back nor the hand-close on an exception, whoever an older server says has it', () => {
+    for (const kind of [
+      'TASK_FAILED', 'INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR',
+      'DELIVERY_REVIEW', 'LANDING_UNOBSERVED',
+    ] as const) {
+      for (const assignee of ['COORDINATOR', 'OWNER'] as const) {
+        const html = card(item({
+          kind,
+          assignee,
+          assigneeReason: assignee === 'OWNER' ? 'HANDED_OVER' : 'DEFAULT',
+          primaryAction: 'ASK_COORDINATOR_AGAIN' as OpenItemAction,
+          actions: ['ASK_COORDINATOR_AGAIN' as OpenItemAction, 'OPEN_TASK_SESSION', 'CANCEL_TASK'],
+        }));
+        expect(html, kind).toContain('Open task session');
+        expect(html, kind).not.toContain('Ask the coordinator again');
+        expect(html, kind).not.toContain('Mark as handled');
+        expect(html, kind).not.toContain('Now yours');
+      }
+    }
   });
 
   it('leaves out a press this row carries no target for', () => {
@@ -1088,25 +956,6 @@ function actionRow(html: string): { label: string; weight: Weight }[] {
   });
 }
 
-/** The owner exception card's presses, by the group it draws them in (board
- *  owner-exception-who-fixes ②): the coordinator row, the You row, and "Already settled?". */
-function whoFixesPresses(html: string): Record<'coordinator' | 'you' | 'settled', { label: string; weight: Weight }[]> {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const read = (el: Element | null) =>
-    Array.from(el?.querySelectorAll<HTMLElement>('button, a') ?? []).map((press) => {
-      const variant = press.className.match(/orbit-button-(primary|default|link)\b/)?.[1];
-      const weight: Weight = press.tagName === 'A' || variant === 'link'
-        ? 'link'
-        : variant === 'primary' ? 'primary' : 'secondary';
-      return { label: press.textContent?.trim() ?? '', weight };
-    });
-  return {
-    coordinator: read(doc.querySelector('[data-who="coordinator"]')),
-    you: read(doc.querySelector('[data-who="you"]')),
-    settled: read(doc.querySelector('.project-open-item-settled')),
-  };
-}
-
 /**
  * The action row's three weights (mock 7, 方案 B): four equal buttons became the press this kind of
  * exception is asking for, the other way to take the same step, and — behind both — the two doors
@@ -1126,30 +975,6 @@ describe('the exception card’s action row', () => {
       () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
     );
   }
-
-  it('draws an escalated card as who fixes it — the coordinator, you — and the two endings apart', () => {
-    // Board owner-exception-who-fixes ②: the way back to the coordinator leads its row, the way onto
-    // the run is "Fix it myself" in the owner's row, and both endings are links under "Already
-    // settled?".
-    expect(whoFixesPresses(card(ESCALATED))).toEqual({
-      coordinator: [{ label: 'Ask the coordinator again', weight: 'primary' }],
-      you: [{ label: 'Fix it myself', weight: 'secondary' }],
-      settled: [
-        { label: 'Mark as handled', weight: 'link' },
-        { label: 'Cancel task', weight: 'link' },
-      ],
-    });
-  });
-
-  it('leads an escalated merge-into-main failure with the way back to the coordinator', () => {
-    // No task to open or stop: the press is the hand-back, the merge card is the owner's way in, and
-    // the owner's own "handled" is the ending.
-    expect(whoFixesPresses(card(ESCALATED_MERGE_CHECK))).toEqual({
-      coordinator: [{ label: 'Ask the coordinator again', weight: 'primary' }],
-      you: [{ label: 'Review', weight: 'link' }],
-      settled: [{ label: 'Mark as handled', weight: 'link' }],
-    });
-  });
 
   it('leads a conflict with the way onto the branch, and draws no Retry under it', () => {
     // Rule 1 of the mock: a conflict wants the branch fixed, so the way onto it leads. The heavier
@@ -1200,7 +1025,7 @@ describe('the exception card’s action row', () => {
     const check = card(item({
       kind: 'INTEGRATION_CHECK_FAILED',
       promotionId: '34Y7UuNN81bhgBOdQTtcp',
-      actions: ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW'],
+      actions: ['RETRY', 'REVIEW'],
     }));
     expect(check).toContain(PROMOTION_RETRY_CONSEQUENCE);
   });
@@ -1242,10 +1067,9 @@ describe('the exception card’s action row', () => {
     expect(apiMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([]);
   });
 
-  it('draws no ending on a card that is neither the owner’s nor one of the three exceptions', () => {
-    // The negative control. An integration error is not one of the three kinds the mock gives a next
-    // step to, and the coordinator has it rather than the owner: the row is therefore the doors the
-    // server listed in the server's own order, and the ending only the owner may make is not drawn.
+  it('keeps the server’s order on a kind with no next step of its own', () => {
+    // An integration error is not one of the kinds the mock gives a next step to: the row is the doors
+    // the server listed, in the server's own order.
     const error = item({
       itemId: '5bQpWm2rT8vXkAeNcJ4ZhL',
       kind: 'INTEGRATION_ERROR',
@@ -1262,35 +1086,28 @@ describe('the exception card’s action row', () => {
       { label: 'Cancel task', weight: 'link' },
     ]);
     expect(html).not.toContain('Mark as handled');
-
-    // And it is the ASSIGNEE that withholds it, not the kind: the same item once it is the owner's
-    // carries the ending, which is what makes the absence above about who has it.
-    expect(card({ ...error, assignee: 'OWNER' })).toContain('Mark as handled');
   });
 });
 
 describe('T10 required actions and current-candidate doors', () => {
   it('puts requiredAction first, follows primaryAction, and explains every door', () => {
     const row = item({
-      assignee: 'OWNER',
-      assigneeReason: 'ESCALATED',
-      requiredAction: 'Nothing on the project branch reaches main until this check passes — re-run it or ask the coordinator to fix it.',
-      primaryAction: 'ASK_COORDINATOR_AGAIN',
-      actions: ['OPEN_TASK_SESSION', 'ASK_COORDINATOR_AGAIN'],
-      handledBy: [{ taskId: '34Y7Utvsd47A14DjMzIzD', title: 'repair the combined tree', state: 'OPEN' }],
+      requiredAction: 'Nothing on the project branch reaches main until this check passes — re-run it or fix it.',
+      primaryAction: 'OPEN_TASK_SESSION',
+      actions: ['RETRY', 'OPEN_TASK_SESSION'],
+      handledBy: [{ taskId: '34Y7Utvsd47A14DjMzIzD', title: 'repair the combined tree', state: 'DONE' }],
     });
     const html = paint(
-      { needsYou: [row], withCoordinator: [] },
+      { needsYou: [], withCoordinator: [row] },
       () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
     );
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     const body = parsed.querySelector('.project-open-item-body')!;
-    // The owner exception card (board owner-exception-who-fixes ②) says what to do as "Who fixes
-    // it?" rather than as the server's sentence, and still says the coordinator is fixing it.
-    expect(body.querySelector('.project-open-item-required-action')).toBeNull();
+    expect(body.firstElementChild?.querySelector('.project-open-item-required-action')?.textContent)
+      .toBe(row.requiredAction);
     expect(body.querySelector('.project-open-item-handled-by')?.textContent).toContain('repair the combined tree');
-    expect(body.querySelector('[data-who="coordinator"] .orbit-button-primary')?.textContent).toContain('Ask the coordinator again');
-    expect(body.querySelectorAll('.project-open-item-consequence').length).toBeGreaterThanOrEqual(2);
+    expect(body.querySelector('.orbit-button-primary')?.textContent).toContain('Open task session');
+    expect(body.querySelectorAll('.project-open-item-consequence')).toHaveLength(2);
     expect(ACTION_CONSEQUENCES.MARK_HANDLED).toContain('reason');
   });
 
@@ -1363,35 +1180,27 @@ describe('T10 required actions and current-candidate doors', () => {
     ]);
   });
 
-  it('draws the owner’s re-check on a candidate with no task to run', () => {
+  it('draws the re-check on a candidate with no task to run', () => {
     // The shape the incident opened: the combined-tree check failed on a merge, so the item carries
     // a candidate and no task at all (promotion_id 有、task_id 空). The server still lists RETRY —
-    // the owner's promotion door (`open-item-doors.ts` integration-retry-promotion) — and the card
+    // the promotion door (`open-item-doors.ts` integration-retry-promotion) — and the card
     // must draw it rather than a press that needs a task the row does not have.
     const row = item({
-      assignee: 'OWNER',
-      assigneeReason: 'ESCALATED',
+      kind: 'INTEGRATION_CHECK_FAILED',
       taskId: null,
       sessionId: null,
       promotionId: '34Y7UuNN81bhgBOdQTtcp',
-      actions: ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW'],
+      actions: ['RETRY', 'REVIEW'],
       requiredAction: 'Nothing on the project branch reaches main until this check passes.',
     });
     const html = paint(
-      { needsYou: [row], withCoordinator: [] },
+      { needsYou: [], withCoordinator: [row] },
       () => <ExceptionCards projectId={PROJECT_ID} now={NOW} />,
     );
-    expect(whoFixesPresses(html)).toEqual({
-      coordinator: [
-        { label: 'Ask the coordinator again', weight: 'primary' },
-        { label: 'or Chat about this first', weight: 'link' },
-      ],
-      you: [
-        { label: RERUN_CHECK_ACTION_LABEL, weight: 'secondary' },
-        { label: 'Review', weight: 'link' },
-      ],
-      settled: [{ label: 'Mark as handled', weight: 'link' }],
-    });
+    expect(actionRow(html)).toEqual([
+      { label: RERUN_CHECK_ACTION_LABEL, weight: 'primary' },
+      { label: 'Review', weight: 'link' },
+    ]);
     // The re-check states its own consequence, not the landing rerun's.
     expect(html).toContain(PROMOTION_RETRY_CONSEQUENCE);
   });
@@ -1647,33 +1456,13 @@ describe('the exception cards’ presses, through their doors', () => {
     );
   });
 
-  it('hands an escalated item back through the project’s own door', async () => {
-    await press({ needsYou: [ESCALATED], withCoordinator: [] }, 'Ask the coordinator again');
-
-    expect(apiMock).toHaveBeenCalledWith(
-      `/projects/${PROJECT_ID}/open-items/${ESCALATED.itemId}/return-to-coordinator`,
-      { method: 'POST', body: {} },
-    );
-  });
-
-  it('hands an escalated merge-into-main failure back through the same door, by the item', async () => {
-    await press({ needsYou: [PROMOTION, ESCALATED_MERGE_CHECK], withCoordinator: [] }, 'Ask the coordinator again');
-
-    expect(apiMock).toHaveBeenCalledWith(
-      `/projects/${PROJECT_ID}/open-items/${ESCALATED_MERGE_CHECK.itemId}/return-to-coordinator`,
-      { method: 'POST', body: {} },
-    );
-    // Only the item was handed back: nothing was written about the merge it is about.
-    expect(apiMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
-  });
 });
 
 /**
- * §4.7's "标记已处理", pressed by the owner on an exception nobody else can end: work that landed by
- * hand leaves the platform no fact to read, so the item says "this did not land" and goes on saying
- * it until a person closes it with the reason they know and the platform does not.
+ * §4.7's "标记已处理", pressed by the owner on a landing whose runner stopped reporting: work that
+ * landed by hand leaves the platform no fact to read, so the item goes on asking until a person closes it with the reason they know and the platform does not.
  */
-describe('an owner marking an exception handled', () => {
+describe('an owner marking a silent landing handled', () => {
   const PRESS = 'Mark as handled';
 
   async function click(target: HTMLElement): Promise<void> {
@@ -1819,10 +1608,8 @@ describe('the X-E5 card — a landing whose runner stopped reporting', () => {
 
   it('says how long the claim has been silent, and leads with Abandon', () => {
     const html = draw(XE5);
-    // Not ESCALATED's "no one acted on this for 2m": X-E5 is escalated at birth, and the fact it
-    // is about is the silence, counted from the last report.
+    // The fact it is about is the silence, counted from the last report.
     expect(html).toContain('Now yours — no report from the runner for 27m');
-    expect(html).not.toContain('no one acted on this');
     expect(html).toContain('The runner stopped reporting; abandon this landing, or wait for the runner to come back.');
     const row = actionRow(html);
     expect(row[0]).toEqual({ label: 'Abandon', weight: 'primary' });
@@ -1876,9 +1663,8 @@ describe('the X-E5 card — a landing whose runner stopped reporting', () => {
     expect(draw(XE5)).toContain('Only if you dealt with it yourself. Your reason goes on the record.');
   });
 
-  it('says the wait alone in the footer — the item never waited for anybody', () => {
+  it('says the wait alone in the footer', () => {
     expect(draw(XE5)).toContain('Owner: you · waiting 2m<');
-    expect(draw(XE5)).not.toContain('came to the owner at');
   });
 
   it('keeps the older item’s sentence and no invented rows', () => {

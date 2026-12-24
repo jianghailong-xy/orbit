@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 636 |
+| `user` | 635 |
 | `admin` | 50 |
 | `runner` | 292 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1030** |
+| **Total** | **1029** |
 
 ## Public routes
 
@@ -400,7 +400,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/answer` | body `AnswerOpenItemDto`; path `id`, `itemId` | `ProjectsController.answerOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `ProjectsController.resolveOpenItem` |
-| `POST` | `/api/projects/:id/open-items/:itemId/return-to-coordinator` | path `id`, `itemId` | `ProjectsController.returnOpenItemToCoordinator` |
 | `GET` | `/api/projects/:id/panorama` | path `id` | `ProjectsController.panorama` |
 | `GET` | `/api/projects/:id/panorama/blocking` | path `id`; query `limit` | `ProjectsController.panoramaBlocking` |
 | `GET` | `/api/projects/:id/panorama/ready` | path `id`; query `limit` | `ProjectsController.panoramaReady` |
@@ -959,7 +958,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result` | body `Object`; path `candidateId`, `id`, `stepId` | `RunnerProjectsController.reportLandingVerifierResult` |
 | `POST` | `/api/runner/projects/:id/landings/candidates` | body `Object`; path `id` | `RunnerProjectsController.submitLandingCandidate` |
-| `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | body `HandOverOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
+| `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.resolveOpenItem` |
 | `POST` | `/api/runner/projects/:id/owner-questions` | body `AskOwnerDto`; path `id` | `RunnerProjectsController.askOwner` |
 | `POST` | `/api/runner/projects/:id/promotions/:promotionId/integration/retry` | body `RetryIntegrationDto`; path `id`, `promotionId` | `RunnerProjectsController.retryPromotionCheck` |
