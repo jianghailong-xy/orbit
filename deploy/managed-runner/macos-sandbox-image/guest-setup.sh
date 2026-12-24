@@ -43,6 +43,7 @@ import os, sys
 key, word = bytes.fromhex("7d895223d2bcddeaa3b91f"), sys.argv[1].encode() + b"\0"
 word += bytes(-len(word) % 12)
 fd = os.open("/etc/kcpassword", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.fchmod(fd, 0o600) # the base's is there already, and anyone may read it
 os.write(fd, bytes(c ^ key[i % len(key)] for i, c in enumerate(word)))
 PY
 defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser orbit
@@ -56,8 +57,9 @@ install -o root -g wheel -m 440 sudoers /etc/sudoers.d/orbit-mac-agent
 plutil -replace WorkingDirectory -string /Users/orbit /Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist
 
 log "software update and Spotlight off"
-softwareupdate --schedule off
-for key in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall; do
+# macOS 26 ignores `softwareupdate --schedule off` and drops AutomaticCheckEnabled, so the service that checks goes too.
+launchctl disable system/com.apple.softwareupdated
+for key in AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall; do
   defaults write /Library/Preferences/com.apple.SoftwareUpdate "$key" -bool false
 done
 defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false

@@ -97,11 +97,11 @@ case $1 in
     cp "$recipe"/{image.lock,guest-setup.sh,guest-finish.sh} "$recipe/../../../src/vm-init/cmd/orbit-mac-agent/org.orbit.mac-agent.plist" "$dir/payload/orbit-image/"
     cp "$3" "$dir/payload/orbit-image/orbit-mac-agent"
     running=$vm
-    packer build -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" \
+    packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" \
       -var "brew_remove=$(locked brew-remove | cut -d' ' -f2-)" "$recipe/macos26-dev.pkr.hcl" >&2
     log "first login of orbit"
     boot "$vm"
-    for _ in $(seq 120); do tart exec "$vm" test -e /var/db/orbit-image/finished && break; sleep 1; done
+    for _ in $(seq 120); do tart exec "$vm" /bin/sh -c 'ls /var/db/orbit-image' | grep -qE 'finished|failed' && break; sleep 1; done
     tart exec "$vm" test -e /var/db/orbit-image/finished || { tart exec "$vm" tail -20 /var/db/orbit-image/finish.log >&2; exit 1; }
     halt
     log "second boot, as every later one"
