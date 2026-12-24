@@ -106,7 +106,6 @@
         "mcp__orbit__landing_submit_candidate",
         "mcp__orbit__merge_receipt",
         "mcp__orbit__merge_receipts",
-        "mcp__orbit__open_item_hand_over",
         "mcp__orbit__open_item_resolve",
         "mcp__orbit__policy_gate_amend_plan",
         "mcp__orbit__policy_gate_record_verdict",

@@ -46,7 +46,7 @@ import {
 } from '../RunnerEngines';
 import { EngineKeysFooter } from '../EngineKeysFooter';
 import { useRunnerTokenRotation } from '../RunnerTokenRotation';
-import type { Runner } from '../TasksSidePanel';
+import type { Runner, RunnerQueuedHoldReason } from '../TasksSidePanel';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -99,6 +99,14 @@ import {
   RUNNER_MAX_CONCURRENT_DECREASE,
   RUNNER_MAX_CONCURRENT_INCREASE,
   RUNNER_EDIT,
+  RUNNER_HOLD_AT_CAPACITY,
+  RUNNER_HOLD_CHECKOUT_BUSY,
+  RUNNER_HOLD_DISK_LOW,
+  RUNNER_HOLD_LIMIT_HELD,
+  RUNNER_HOLD_MEMORY_LOW,
+  RUNNER_HOLD_STOPPING,
+  RUNNER_HOLD_UPDATING,
+  RUNNER_LANDING_JOBS,
   RUNNER_NEEDS_ATTENTION,
   RUNNER_OFFLINE,
   RUNNER_UPDATE_NOW,
@@ -123,6 +131,7 @@ import {
   runnerOfflineLastSeen,
   runnerRunningOf,
   runnerRunningNow,
+  runnerQueuedCount,
   runnerMaxBelowRunning,
   runnerVersionUpdatingTo,
   runnerWorkspaceRunning,
@@ -205,12 +214,22 @@ const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
  *
  * What was RunnerDetailPage's machine half; the rules and copy are runnerAttention's and runnerCopy's.
  */
+const HOLD_REASON_COPY: Record<RunnerQueuedHoldReason, string> = {
+  runner_memory_low: RUNNER_HOLD_MEMORY_LOW,
+  disk_below_floor: RUNNER_HOLD_DISK_LOW,
+  runner_updating: RUNNER_HOLD_UPDATING,
+  runner_stopping: RUNNER_HOLD_STOPPING,
+  checkout_busy: RUNNER_HOLD_CHECKOUT_BUSY,
+  limit_held: RUNNER_HOLD_LIMIT_HELD,
+  runner_at_capacity: RUNNER_HOLD_AT_CAPACITY,
+};
+
 /**
  * How often the machine page re-reads the runners: every 4 s while an engine install or an account
  * removal on this machine is in flight, as the old engine card list did, since its progress lives on
- * the runner row; every 15 s otherwise. A finished install (not an update) still counts: the row waits
- * for the probe that retires it. So does a removal the machine reported done while it still reports
- * the account.
+ * the runner row; every 5 s while the runner is online with active or queued work; every 15 s
+ * otherwise. A finished install (not an update) still counts: the row waits for the probe that
+ * retires it. So does a removal the machine reported done while it still reports the account.
  */
 export function machinePagePollMs(runners: Runner[] | undefined, runnerId: string | null): number {
   const r = runners?.find((one) => one.id === runnerId);
@@ -223,7 +242,16 @@ export function machinePagePollMs(runners: Runner[] | undefined, runnerId: strin
       (r.accountRemove?.status === 'done' && !!r.online &&
         !!r.engines?.some((e) => e.engine === r.accountRemove?.engine &&
           e.accounts?.some((a) => a.id === r.accountRemove?.account))));
-  return inFlight ? 4_000 : 15_000;
+  if (inFlight) return 4_000;
+  const activeWork =
+    !!r &&
+    !!r.online &&
+    (Boolean(r.hasActiveWork) ||
+      (r.activeSessions ?? 0) > 0 ||
+      (r.queuedSessions ?? 0) > 0 ||
+      (r.integrationJobs?.running ?? 0) > 0 ||
+      (r.integrationJobs?.queued ?? 0) > 0);
+  return activeWork ? 5_000 : 15_000;
 }
 
 /** The lines of an update run that need the person reading it: the failures, and an install Orbit
@@ -451,12 +479,34 @@ export function MachineSettingsPage() {
   // Max Concurrent's use: how many of its slots are taken now — online only, as the head's count; amber when all are.
   const running =
     runner.online && typeof runner.maxConcurrent === 'number' && runner.maxConcurrent > 0
-      ? {
-          active: runner.activeSessions ?? 0,
-          max: runner.maxConcurrent,
-          percent: Math.min(100, Math.round(((runner.activeSessions ?? 0) / runner.maxConcurrent) * 100)),
-          full: (runner.activeSessions ?? 0) >= runner.maxConcurrent,
-        }
+      ? (() => {
+          const active = runner.activeSessions ?? 0;
+          const max = runner.maxConcurrent;
+          const queued = runner.queuedSessions ?? 0;
+          const percent = Math.min(100, Math.max(0, Math.round((active / max) * 100)));
+          const queuedPercent =
+            queued > 0 ? Math.min(100 - percent, Math.max(0, Math.round((queued / max) * 100))) : 0;
+          const full = active >= max;
+          const holdReason =
+            queued > 0 && active < max && runner.queuedHoldReason
+              ? (HOLD_REASON_COPY[runner.queuedHoldReason] ?? null)
+              : null;
+          return { active, max, queued, percent, queuedPercent, full, holdReason };
+        })()
+      : null;
+  const landingJobs =
+    runner.online &&
+    runner.integrationJobs &&
+    runner.integrationJobs.running + runner.integrationJobs.queued > 0
+      ? (() => {
+          const { running: active, queued, maxConcurrent: max } = runner.integrationJobs!;
+          const percent = max > 0 ? Math.min(100, Math.max(0, Math.round((active / max) * 100))) : 0;
+          const queuedPercent =
+            queued > 0 && active < max && max > 0
+              ? Math.min(100 - percent, Math.max(0, Math.round((queued / max) * 100)))
+              : 0;
+          return { active, queued, max, percent, queuedPercent, full: active >= max };
+        })()
       : null;
   // A managed runner's memory ceiling: the stepper stops there, as the server would lower anything above it.
   const maxCeiling = runner.maxConcurrentCeiling ?? undefined;
@@ -841,7 +891,13 @@ export function MachineSettingsPage() {
 
       {/* Orbit Cloud's own Update card (docs/managed-runner-update-now-design.md): its image is behind. */}
       {managed && (
-        <ManagedUpdateCard managed={managed} machine={shownName} runnerId={runnerId ?? ""} idle={(runner.activeSessions ?? 0) === 0} onChange={refreshOutcome} />
+        <ManagedUpdateCard
+          managed={managed}
+          machine={shownName}
+          runnerId={runnerId ?? ""}
+          idle={runner.hasActiveWork != null ? !runner.hasActiveWork : (runner.activeSessions ?? 0) === 0}
+          onChange={refreshOutcome}
+        />
       )}
 
       {/* Held back from a newer beta by the account's Beta updates (docs/runner-beta-updates-design.md): that line, in the
@@ -1053,8 +1109,11 @@ export function MachineSettingsPage() {
             <CapacityMeter
               title={RUNNER_MAX_CONCURRENT}
               value={running ? runnerRunningOf(running.active, running.max) : String(runner.maxConcurrent ?? '—')}
+              queuedLabel={running && running.queued > 0 ? runnerQueuedCount(running.queued) : null}
               percent={running?.percent}
+              queuedPercent={running?.queuedPercent}
               warn={running?.full}
+              holdNote={running?.holdReason}
               action={
                 <Button
                   ref={maxButton}
@@ -1068,6 +1127,16 @@ export function MachineSettingsPage() {
                 </Button>
               }
             />
+            {landingJobs && (
+              <CapacityMeter
+                title={RUNNER_LANDING_JOBS}
+                value={runnerRunningOf(landingJobs.active, landingJobs.max)}
+                queuedLabel={landingJobs.queued > 0 ? runnerQueuedCount(landingJobs.queued) : null}
+                percent={landingJobs.percent}
+                queuedPercent={landingJobs.queuedPercent}
+                warn={landingJobs.full}
+              />
+            )}
             <SettingsRow
               title={RUNNER_KEEP_FREE}
               control={
@@ -1259,6 +1328,12 @@ export function MachineSettingsPage() {
             <>
               {RUNNER_LINE_SEPARATOR}
               <span className="machine-max-concurrent-now">{runnerRunningNow(running.active)}</span>
+              {running.queued > 0 && (
+                <>
+                  {RUNNER_LINE_SEPARATOR}
+                  <span className="machine-max-concurrent-queued">{runnerQueuedCount(running.queued)}</span>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1304,30 +1379,54 @@ export function MachineSettingsPage() {
 }
 
 /** A Capacity reading: its name, how much is used of how much (`3 of 16 running`) and an action on one
- *  line, and a bar of the share across the row under them — amber when warn. No bar without a share. */
+ *  line, and a bar of the share across the row under them — amber when warn, with an optional
+ *  35%-opacity amber queued segment and a single-line hold explanation beneath. No bar without a share. */
 function CapacityMeter({
   title,
   value,
+  queuedLabel,
   percent,
+  queuedPercent,
   warn,
+  holdNote,
   action,
 }: {
   title: string;
   value: string;
+  queuedLabel?: string | null;
   percent?: number;
+  queuedPercent?: number;
   warn?: boolean;
+  holdNote?: string | null;
   action?: ReactNode;
 }) {
   return (
     <div className="settings-row machine-meter">
       <div className="machine-meter-line">
         <div className="settings-row-title">{title}</div>
-        <div className="machine-meter-value">{value}</div>
+        <div className="machine-meter-value">
+          {value}
+          {queuedLabel && (
+            <>
+              {RUNNER_LINE_SEPARATOR}
+              <span className="machine-meter-queued-count">{queuedLabel}</span>
+            </>
+          )}
+        </div>
         {action}
       </div>
       {percent != null && (
         <div className={`rd-disk-bar machine-meter-bar${warn ? ' warn' : ''}`}>
           <span style={{ width: `${percent}%` }} />
+          {queuedPercent != null && queuedPercent > 0 && (
+            <span className="machine-meter-queued" style={{ width: `${queuedPercent}%` }} />
+          )}
+        </div>
+      )}
+      {holdNote && (
+        <div className="machine-meter-hold">
+          <span className="machine-meter-hold-dot" aria-hidden="true" />
+          <span>{holdNote}</span>
         </div>
       )}
     </div>

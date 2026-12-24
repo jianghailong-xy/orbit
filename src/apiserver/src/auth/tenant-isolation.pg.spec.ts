@@ -427,7 +427,7 @@ test('tenant isolation: every route that names something by path refuses another
     const teamLists = new Set([
       'GET /sessions', 'GET /sessions/compact', 'GET /sessions/listing',
       'GET /tasks', 'GET /tasks/page', 'GET /tasks/active', 'GET /tasks/labels',
-      'GET /projects', 'GET /projects/sidebar', 'GET /schedules', 'GET /schedules/drafts',
+      'GET /projects', 'GET /projects/sidebar', 'GET /schedules', 'GET /schedules/runs', 'GET /schedules/drafts',
       'GET /schedule-requests', 'GET /owner-requests',
     ]);
     const mineBadges = new Set(['GET /accounts', 'GET /sessions/counts', 'GET /tasks/counts']);

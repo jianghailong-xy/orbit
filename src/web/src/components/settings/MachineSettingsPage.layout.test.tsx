@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { MACHINE_RESOURCES_CAPABILITY, type RunnerResourcesAnswer, type RunnerTeamsAnswer } from '@orbit/shared';
+import { MACHINE_RESOURCES_CAPABILITY, MANAGED_RUNNER_CONTRACT_VERSION, type RunnerResourcesAnswer, type RunnerTeamsAnswer } from '@orbit/shared';
 import type { Runner } from '../TasksSidePanel';
 import type { RunnerAttentionInput } from '../../lib/runnerAttention';
 import cases from '../../lib/runnerAttention.cases.json';
@@ -77,6 +77,8 @@ let resourcesAnswer: RunnerResourcesAnswer | null = null;
 /** What GET /runners/:id/teams answers: its person is in no team unless a case puts them in one. */
 const NO_TEAMS: RunnerTeamsAnswer = { teams: [], card: { files: '', own: '', open: '', openHint: '', takeBack: '' } };
 let teamsAnswer = NO_TEAMS;
+/** What GET /managed-runner answers when a test wants a managed runner update card. */
+let managedAnswer: Record<string, unknown> | null = null;
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -132,6 +134,7 @@ afterEach(() => {
   published = null;
   resourcesAnswer = null;
   teamsAnswer = NO_TEAMS;
+  managedAnswer = null;
   document.body.innerHTML = '';
 });
 
@@ -154,6 +157,9 @@ async function mount(m: Machine, counts: Array<{ workspaceId: string; running: n
     if (path === '/runners') return [m.runner];
     if (path === `/runners/${RUNNER_ID}/resources`) return resourcesAnswer ?? { at: null, latest: null, samples: [] };
     if (path === `/runners/${RUNNER_ID}/teams`) return teamsAnswer;
+    if (path === '/auth/capabilities')
+      return managedAnswer ? { managedRunners: { enabled: true, contractVersion: MANAGED_RUNNER_CONTRACT_VERSION } } : {};
+    if (path === '/managed-runner') return managedAnswer ?? { enabled: false, managementState: 'READY', usable: true, runnerId: null, update: null };
     if (path === '/workspaces') return m.workspaces;
     if (path === '/sessions/counts') {
       return counts.map((count) => ({ ...count, active: count.running, needsYou: 0 }));
@@ -499,6 +505,127 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('.machine-meter-value', capacityRow('Max Concurrent')))).toBe('12 of 12 running');
     expect($('.machine-meter-bar', capacityRow('Max Concurrent')).className).toContain('warn');
     expect($<HTMLElement>('.machine-meter-bar > span', capacityRow('Max Concurrent')).style.width).toBe('100%');
+  });
+
+  it('shows queued sessions, memory hold reason, and saturated Landing Jobs in the incident state', async () => {
+    await mount(
+      machine('real wikova', {
+        maxConcurrent: 8,
+        activeSessions: 0,
+        queuedSessions: 4,
+        queuedHoldReason: 'runner_memory_low',
+        integrationJobs: { running: 2, queued: 2, maxConcurrent: 2 },
+        hasActiveWork: true,
+      }),
+    );
+    const maxRow = capacityRow('Max Concurrent');
+    expect(text($('.machine-meter-value', maxRow))).toBe('0 of 8 running · 4 queued');
+    expect(text($('.machine-meter-queued-count', maxRow))).toBe('4 queued');
+    expect($('.machine-meter-bar', maxRow).className).not.toContain('warn');
+    expect($<HTMLElement>('.machine-meter-bar > span', maxRow).style.width).toBe('0%');
+    expect($<HTMLElement>('.machine-meter-bar > span.machine-meter-queued', maxRow).style.width).toBe('50%');
+    expect(text($('.machine-meter-hold', maxRow))).toBe('Waiting for memory — low free RAM on this runner.');
+
+    const jobsRow = capacityRow('Landing Jobs');
+    expect(text($('.machine-meter-value', jobsRow))).toBe('2 of 2 running · 2 queued');
+    expect($('.machine-meter-bar', jobsRow).className).toContain('warn');
+    expect($<HTMLElement>('.machine-meter-bar > span', jobsRow).style.width).toBe('100%');
+    expect(jobsRow.querySelector('.machine-meter-queued')).toBeNull();
+    expect(jobsRow.querySelector('button')).toBeNull();
+    expect(capacityRow('Keep Free').previousElementSibling).toBe(jobsRow);
+  });
+
+  it('omits hold reason at full capacity (N >= M) and shows non-saturated Landing Jobs in blue', async () => {
+    await mount(
+      machine('real wikova', {
+        maxConcurrent: 8,
+        activeSessions: 8,
+        queuedSessions: 3,
+        queuedHoldReason: 'runner_at_capacity',
+        integrationJobs: { running: 1, queued: 0, maxConcurrent: 2 },
+      }),
+    );
+    const maxRow = capacityRow('Max Concurrent');
+    expect(text($('.machine-meter-value', maxRow))).toBe('8 of 8 running · 3 queued');
+    expect($('.machine-meter-bar', maxRow).className).toContain('warn');
+    expect($<HTMLElement>('.machine-meter-bar > span', maxRow).style.width).toBe('100%');
+    expect(maxRow.querySelector('.machine-meter-queued')).toBeNull();
+    expect(maxRow.querySelector('.machine-meter-hold')).toBeNull();
+
+    const jobsRow = capacityRow('Landing Jobs');
+    expect(text($('.machine-meter-value', jobsRow))).toBe('1 of 2 running');
+    expect($('.machine-meter-bar', jobsRow).className).not.toContain('warn');
+    expect($<HTMLElement>('.machine-meter-bar > span', jobsRow).style.width).toBe('50%');
+  });
+
+  it('shows two-segment bar + disk hold and hides Landing Jobs when 0 running and 0 queued', async () => {
+    await mount(
+      machine('real wikova', {
+        maxConcurrent: 8,
+        activeSessions: 2,
+        queuedSessions: 3,
+        queuedHoldReason: 'disk_below_floor',
+        integrationJobs: { running: 0, queued: 0, maxConcurrent: 2 },
+      }),
+    );
+    const maxRow = capacityRow('Max Concurrent');
+    expect(text($('.machine-meter-value', maxRow))).toBe('2 of 8 running · 3 queued');
+    expect($<HTMLElement>('.machine-meter-bar > span', maxRow).style.width).toBe('25%');
+    expect($<HTMLElement>('.machine-meter-bar > span.machine-meter-queued', maxRow).style.width).toBe('38%');
+    expect(text($('.machine-meter-hold', maxRow))).toBe('Waiting for disk space — below Keep Free.');
+    expect($$('.machine-section-capacity .settings-row-title').map(text)).toEqual(['Max Concurrent', 'Keep Free']);
+  });
+
+  it('appends queued count to Max Concurrent edit dialog caption while keeping warning tied to draft < active', async () => {
+    await mount(
+      machine('real wikova', {
+        maxConcurrent: 8,
+        activeSessions: 2,
+        queuedSessions: 4,
+      }),
+    );
+    await click($('.machine-max-edit'));
+    expect(text($('.machine-max-concurrent-caption'))).toBe('sessions at once · 2 running · 4 queued');
+    expect(text($('.machine-max-concurrent-queued'))).toBe('4 queued');
+    // At draft === active (2), no below-running warning even with 4 queued.
+    const field = () => $<HTMLInputElement>('.rd-max-concurrent input');
+    await typeNumber(field(), '2', 'blur');
+    expect(document.querySelector('.machine-max-concurrent-hint')).toBeNull();
+    // Lowering below active (1 < 2) triggers the warning tied to active (2).
+    await typeNumber(field(), '1', 'blur');
+    expect(text($('.machine-max-concurrent-hint'))).toBe(
+      'The 2 running now carry on; new ones wait until fewer than 1 are running.',
+    );
+  });
+
+  it('treats ManagedUpdateCard as non-idle when hasActiveWork is true even if activeSessions is 0', async () => {
+    managedAnswer = {
+      enabled: true,
+      contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
+      managementState: 'READY',
+      usable: true,
+      runnerId: RUNNER_ID,
+      actions: { canWake: false, canRetry: false, canEnsure: false },
+      update: {
+        phase: 'available',
+        running: { version: '0.1.0', build: '100' },
+        current: { version: '0.2.0', build: '200' },
+      },
+    };
+    const { sent } = await mount(
+      machine('real wikova', {
+        managed: true,
+        activeSessions: 0,
+        queuedSessions: 2,
+        hasActiveWork: true,
+      }),
+    );
+    await click($('[data-testid="managed-update-card"] .runner-update-now-button'));
+    expect(sent).toContainEqual({
+      method: 'POST',
+      path: '/managed-runner/update-now',
+      body: { interruptTurns: false },
+    });
   });
 
   it('has no Extra sessions on demand row: Keep Free follows Max Concurrent', async () => {

@@ -1091,8 +1091,37 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+.machine-meter-queued-count,
+.machine-max-concurrent-queued {
+  color: var(--warning-solid);
+}
 .machine-meter-bar.rd-disk-bar {
+  display: flex;
   margin-top: 10px;
+}
+.machine-meter-bar.rd-disk-bar > span {
+  flex: none;
+  border-radius: 0;
+}
+.machine-meter-bar.rd-disk-bar > span.machine-meter-queued {
+  background: rgba(250, 140, 22, 0.35);
+  background: color-mix(in srgb, var(--warning-solid) 35%, transparent);
+}
+.machine-meter-hold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning-solid);
+}
+.machine-meter-hold-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning-solid);
+  flex: none;
 }
 /* Edit ends where the bar under it does. */
 .orbit-button.machine-max-edit {
