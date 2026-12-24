@@ -2924,7 +2924,7 @@ export class ProjectOpenItemService {
   }
 
   /**
-   * The account owner's LAND_TASK stop (`POST /projects/:id/tasks/:taskId/integration/stop`, J-T8).
+   * The account owner's stop of a task's LAND_TASK or STAGE_TASK (`POST /projects/:id/tasks/:taskId/integration/stop`, J-T8).
    *
    * WHAT IT DOES. A QUEUED generation ends `CANCELLED` here and now: it was never claimed, nothing
    * can have pushed, and a queued row with a stop request is never claimed. A RUNNING generation
@@ -2936,8 +2936,8 @@ export class ProjectOpenItemService {
    * be collected, and it would hold its serial key for ever.
    *
    * WHAT IT REFUSES. A generation past the push boundary (J-T4) is not stopped at all: the merge
-   * may already have happened, and only the runner's result can say so. With no queued or running
-   * LAND_TASK there is nothing to stop. The door is the owner's alone — a coordinator stops its
+   * may already have happened, and only the runner's result can say so. With no landing of the
+   * task queued or running there is nothing to stop. The door is the owner's alone — a coordinator stops its
    * work by reopening the task, which is J-T8's other trigger.
    *
    * THE DONE BEHIND A STOPPED GENERATION (J-T8, revision 24). A task reopened and written DONE
@@ -2974,10 +2974,12 @@ export class ProjectOpenItemService {
       if (!task || task.projectId !== projectId) {
         throw new NotFoundException('task not found in this project');
       }
-      // J3 allows at most one in-flight LAND_TASK per task; the newest is the one that would be
+      // A task has at most one LAND_TASK or STAGE_TASK in flight; the newest is the one that would be
       // stopped, and a task with none has nothing for this door.
       const landing = await tx.projectIntegrationJob.findFirst({
-        where: { projectId, taskId, kind: 'LAND_TASK', state: { in: [...IN_FLIGHT_JOB_STATES] } },
+        where: {
+          projectId, taskId, kind: { in: ['LAND_TASK', 'STAGE_TASK'] }, state: { in: [...IN_FLIGHT_JOB_STATES] },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true, state: true, phase: true, progressProtocol: true,
