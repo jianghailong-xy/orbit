@@ -1915,8 +1915,10 @@ private struct SharedLinksSettingsPage: View {
             SwiftUI.ShareLink(item: url) {
                 Label(SharePanelCopy.shareLink, systemImage: "square.and.arrow.up")
             }
-            Button { sharing = link } label: {
-                Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+            if SharedLinksList.opens(link) {
+                Button { sharing = link } label: {
+                    Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+                }
             }
         }
         if SharedLinksList.canTurnOff(link) {
