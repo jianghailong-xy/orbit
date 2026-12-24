@@ -12062,6 +12062,7 @@ enum ManagedSandboxKind {
   LINUX
   ANDROID
   WINDOWS
+  MACOS
 
   @@map("managed_sandbox_kind")
 }
@@ -12214,6 +12215,9 @@ model ManagedSandbox {
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
   windowsProfile        String?                    @map("windows_profile")
+  macosProfile          String?                    @map("macos_profile")
+  /// The Mac host channel its machine is on (docs/macos-sandbox-plan.md §4): null until one is chosen, and in the queue.
+  macHost               String?                    @map("mac_host")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
