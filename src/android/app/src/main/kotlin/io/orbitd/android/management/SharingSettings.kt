@@ -48,7 +48,7 @@ internal fun sharingPath(kind: String, id: String): String = when (kind) {
 
 /** The kinds of link Shared links draws, named in its read: a server lists only the kinds a client names (and SESSION, TASK and
  * PROJECT when it names none), so a kind added later never reaches a build that cannot draw it (iOS `APIClient.shareLinks`). */
-internal val sharingKinds = listOf("SESSION", "TASK", "PROJECT", "WIKI")
+internal val sharingKinds = listOf("SESSION", "TASK", "PROJECT", "WIKI", "PREVIEW")
 
 /** `GET share-links?kind=…`: every link this account has made, of each kind in [sharingKinds] — what Settings' row counts and its
  * page lists. */
@@ -128,7 +128,7 @@ internal object ShareCopy {
         lastViewedAt ?: return "Viewed $times"
         return "Viewed $times · last ${ago(lastViewedAt, nowMs) ?: "unknown"}"
     }
-    fun kindWord(kind: String) = when (kind) { "SESSION" -> "Session"; "TASK" -> "Task"; "PROJECT" -> "Project"; "WIKI" -> "Wiki"; else -> kind }
+    fun kindWord(kind: String) = when (kind) { "SESSION" -> "Session"; "TASK" -> "Task"; "PROJECT" -> "Project"; "WIKI" -> "Wiki"; "PREVIEW" -> "Preview"; else -> kind }
     private val taskStatus = mapOf("DONE" to "Done", "IN_PROGRESS" to "In progress", "OPEN" to "Open", "FAILED" to "Failed", "CANCELLED" to "Cancelled")
     private val projectStatus = mapOf("OPEN" to "Open", "DONE" to "Completed", "CANCELLED" to "Cancelled")
     /** SharedLinksList.whereLine: where the shared thing stands, or why the link stopped. A wiki has no status: "Wiki". */
@@ -141,15 +141,17 @@ internal object ShareCopy {
                 val word = if (link.str("stateReason") == "EXPIRED") "Expired" else "Turned off"
                 "$kind · " + (shortDate(link.str("revokedAt") ?: link.str("expiresAt"))?.let { "$word $it" } ?: word)
             }
-            else -> if (link.text("kind") == "WIKI") kind else "$kind · " + when (link.text("kind")) {
-                "TASK" -> root.text("status").let { taskStatus[it] ?: it }
-                "PROJECT" -> root.text("status").let { projectStatus[it] ?: it }
+            else -> when (link.text("kind")) {
+                "PREVIEW" -> root.int("port")?.let { "$kind · Port $it" } ?: kind
+                "WIKI" -> kind
+                "TASK" -> "$kind · " + root.text("status").let { taskStatus[it] ?: it }
+                "PROJECT" -> "$kind · " + root.text("status").let { projectStatus[it] ?: it }
                 else -> {
                     val lifecycle = when (root.str("lifecycleState")?.uppercase()) {
                         "COMPLETED", "ARCHIVED" -> "Completed"; "TRASH" -> "Trash"; "OPEN" -> "Open"
                         else -> if (root.str("completedAt") == null) "Open" else "Completed"
                     }
-                    if (lifecycle == "Completed") shortDate(root.str("completedAt"))?.let { "$lifecycle $it" } ?: lifecycle else lifecycle
+                    "$kind · " + if (lifecycle == "Completed") shortDate(root.str("completedAt"))?.let { "$lifecycle $it" } ?: lifecycle else lifecycle
                 }
             }
         }
@@ -237,11 +239,13 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                         HorizontalDivider()
                         val title = link.obj("root")?.str("title") ?: ShareCopy.kindWord(link.text("kind"))
                         val active = link.text("state") == "ACTIVE"
-                        val url = if (active) sharingPublicUrl(api.handle.account.server, link.text("token")) else null
+                        val opens = active && link.text("kind") != "PREVIEW"
+                        val url = if (active) (if (link.text("kind") == "PREVIEW") link.obj("root")?.str("url") else null)
+                            ?: sharingPublicUrl(api.handle.account.server, link.text("token")) else null
                         fun copy() { url?.let { copyText(context, "Public link", it); notice.show("Link copied") } }
                         fun settings() { open(OrbitRoute(Destination.SETTINGS, "share", recordId = "${link.text("kind")}:${link.obj("root")?.str("id")}")) }
                         var menu by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth().then(if (active) Modifier.clickable { settings() } else Modifier).padding(vertical = 4.dp),
+                        Row(Modifier.fillMaxWidth().then(if (opens) Modifier.clickable { settings() } else Modifier).padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(title, maxLines = 2)
@@ -260,13 +264,13 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                                             menu = false
                                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
                                         })
-                                        DropdownMenuItem(text = { Text("Settings…") }, onClick = { menu = false; settings() })
+                                        if (opens) DropdownMenuItem(text = { Text("Settings…") }, onClick = { menu = false; settings() })
                                         OrbitMenuDivider()
                                     }
                                     DropdownMenuItem(text = { Text("Turn off…", color = Ink.red) }, onClick = { menu = false; turnOff = link })
                                 }
                             }
-                            if (active) Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = Ink.muted)
+                            if (opens) Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = Ink.muted)
                         }
                     } }
                 }
