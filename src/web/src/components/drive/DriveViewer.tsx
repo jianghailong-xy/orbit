@@ -43,12 +43,6 @@ export function viewerOriginOf(element: Element | null): ViewerOrigin {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-/**
- * A file the viewer can show: a picture, video, Markdown, PDF, web page, or text or code (board drive-file-viewer 01 ②).
- * A session's file cards open these in place and any other file on the Drive page, where the viewer opens it too.
- */
-export const isViewableDriveEntry = (entry: DriveEntry) => entry.kind === 'FILE' && hasPreview(entry.name);
-
 /** Which bytes a picture is: a new version or a rewrite reads it again. */
 const pictureKey = (file: DriveEntry) => `${file.id}:${file.currentVersionId}:${file.seq}`;
 
