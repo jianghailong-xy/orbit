@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from './idCodec';
 import {
   availableCount,
@@ -185,6 +185,10 @@ describe("a member's status", () => {
 });
 
 describe("the window an account's gauge draws", () => {
+  // The windows below reset ahead of NOW, which is behind the real clock.
+  beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }));
+  afterEach(() => vi.useRealTimers());
+
   it('is the one closest to its limit: a weekly limit at 97% stops it before a 5-hour window at 6%', () => {
     const lin = member(1, { state: 'AVAILABLE', planUsage: codex(6, 97), next: true });
     expect(memberQuota(lin)).toMatchObject({ label: 'Weekly limit', percent: 97, nearLimit: true });
@@ -206,6 +210,17 @@ describe("the window an account's gauge draws", () => {
     });
     expect(memberQuota(member(1, { state: 'RUNNING', planUsage: codex(50, 50) }))?.label).toBe('5h limit');
     expect(memberQuota(member(2, { state: 'AVAILABLE', planUsage: fiveHour(30) }))?.key).toBe('fiveHour');
+  });
+
+  it('passes over a window whose reset has passed since the last reading', () => {
+    const planUsage = {
+      ...codex(96, 41),
+      primary: { utilization: 96, windowDurationMins: 300, resetsAt: at(HOUR) },
+      secondary: { utilization: 41, windowDurationMins: 10_080, resetsAt: at(48 * HOUR) },
+    };
+    const busy = member(1, { state: 'AVAILABLE', planUsage });
+    expect(memberQuota(busy, NOW)).toMatchObject({ label: '5h limit', percent: 96 });
+    expect(memberQuota(busy, NOW + 2 * HOUR)).toMatchObject({ label: 'Weekly limit', percent: 41 });
   });
 
   it('is, for a spent account, still the window that stopped it', () => {

@@ -246,6 +246,56 @@ func (t *Tart) Delete(_ context.Context, name string) error {
 	return os.RemoveAll(dir)
 }
 
+// List is the names of every bundle in Tart's home, whoever made it.
+func (t *Tart) List() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(t.home, "vms"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // Tart makes the directory with its first VM
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names, err
+}
+
+// HasState reports whether the bundle has a saved state in it.
+func (t *Tart) HasState(name string) bool {
+	dir, err := t.dir(name)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, stateFile))
+	return err == nil
+}
+
+// Pull fetches an image by its digest, sha256:<64 hex>, and makes the bundle name of it. Tart keeps what it fetched in
+// its cache, whose blocks the bundle shares.
+func (t *Tart) Pull(ctx context.Context, repository, digest, name string, insecure bool) error {
+	if _, err := t.dir(name); err != nil {
+		return err
+	}
+	args := []string{"clone", repository + "@" + digest, name}
+	if insecure {
+		args = append(args, "--insecure")
+	}
+	cmd := t.command(ctx, t.bin, args...)
+	cmd.Env = append(cmd.Env, "TART_NO_AUTO_PRUNE=1") // or it makes room by deleting other images
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("tart clone: %w: %s", err, lastLine(out))
+	}
+	// Tart files what it fetched under the digest it computed. When a registry answered with something else, the digest
+	// that was asked for is only a link to that.
+	fi, err := os.Lstat(filepath.Join(t.home, "cache", "OCIs", repository, digest))
+	if err == nil && !fi.IsDir() {
+		err = fmt.Errorf("the registry's image is not %s", digest)
+	}
+	if err != nil {
+		_ = t.Delete(ctx, name)
+	}
+	return err
+}
+
 func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio) (int, error) {
 	if _, err := t.dir(name); err != nil {
 		return 0, err

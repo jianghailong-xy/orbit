@@ -202,9 +202,9 @@ public enum ProviderPools {
     /// The gauge a member's row shows (web's `memberQuota`): the window that stopped a spent member,
     /// else the one closest to its limit — a 5-hour window at 6% says nothing of a weekly one at 97%,
     /// which stops the account first. A tie goes to the first of them, the 5-hour window. Nil when it
-    /// reports no quota.
-    public static func memberQuota(_ member: PoolMember) -> PlanUsageRow? {
-        guard let rows = member.planUsage?.rows, !rows.isEmpty else { return nil }
+    /// reports no quota. A window past its reset at `now` reads fresh (`currentRows`).
+    public static func memberQuota(_ member: PoolMember, now: Date = Date()) -> PlanUsageRow? {
+        guard let rows = member.planUsage?.currentRows(at: now), !rows.isEmpty else { return nil }
         if member.state == .spent, let binding = rows.first(where: { $0.window.utilization >= 100 }) {
             return binding
         }
@@ -218,9 +218,9 @@ public enum ProviderPools {
     /// next session starts on (`memberQuota`), by its short name — "Weekly 97%" — in the warning tone at
     /// 90% or more; for a key with no cap, that it has none to fill; for an account that reports no
     /// quota, that it reports none. Nil with no account to start on — `headline` says when or why.
-    public static func headGauge(_ pool: ProviderPool) -> PoolStatus? {
+    public static func headGauge(_ pool: ProviderPool, now: Date = Date()) -> PoolStatus? {
         guard let next = pool.members.first(where: \.next) else { return nil }
-        guard let quota = memberQuota(next) else {
+        guard let quota = memberQuota(next, now: now) else {
             return PoolStatus(label: next.key != nil ? noLimit : CodexLoginPool.noQuota, tone: .neutral)
         }
         return PoolStatus(label: quotaReading(quota), tone: quota.nearLimit ? .warning : .neutral)

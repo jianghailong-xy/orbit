@@ -32,6 +32,7 @@ import {
   START_ADD_LANDING_POLICY,
   START_LANDING_POLICY_COPY,
 } from '../lib/landingPolicy';
+import { useClampHides } from '../lib/useClampHides';
 import './LandingPolicy.css';
 import { api } from '../api';
 import { acceptanceConfirmationKey, acceptanceConfirmationQuery } from '../lib/acceptanceConfirmation';
@@ -191,10 +192,6 @@ export interface StartSettingsDraft {
 /** The most tasks a project may run at once, as the door bounds it (`MAX_PROJECT_CONCURRENT_TASKS`). */
 export const START_MAX_CONCURRENT_TASKS = 100;
 
-/** The escalation window a project has when the read does not say (`project.exception_escalation_seconds`'s
- *  default). */
-const DEFAULT_ESCALATION_SECONDS = 7_200;
-
 /** The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
  *  `automatic`, from a coordinator that still sends one, is not read. */
 export function startDraftOf(
@@ -303,42 +300,15 @@ export interface StartPlanView {
   startsNow: string[];
 }
 
-/** What the project read says about who runs it: whether it has a coordinator, and how long a
- *  problem waits on one before it reaches the owner. */
+/** What the project read says about who runs it: whether it has a coordinator. */
 export interface StartProjectFacts {
   hasCoordinator: boolean;
-  escalationSeconds: number;
 }
 
 // The project page's task graph, behind the same kind of boundary the project page draws it
 // through: React Flow and dagre load when a start card has a plan to draw, never with the page.
 const LazyStartPlanGraph = lazy(() => import('./StartPlanGraph'));
 const LazyStartTaskGraph = lazy(async () => ({ default: (await import('./StartPlanGraph')).StartTaskGraph }));
-
-/**
- * Whether a line clamp under `box` is hiding text right now — `box` itself, or each element under it
- * that `selector` names — measured after layout and again whenever the box changes size, which
- * opening or closing the clamp does too. A toggle for text that already shows in full would open
- * nothing, so the card draws More and "Read all" only while this says something is cut (or once
- * they are open). `content` re-measures when the words change without the box changing size.
- */
-function useClampHides(box: RefObject<HTMLElement | null>, selector: string | null, content: string): boolean {
-  const [hides, setHides] = useState(false);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return undefined;
-    const measure = () => {
-      const texts = selector ? [...element.querySelectorAll<HTMLElement>(selector)] : [element];
-      setHides(texts.some((text) => text.scrollHeight > text.clientHeight + 1));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [box, selector, content]);
-  return hides;
-}
 
 export function StartProjectCard({
   ref,
@@ -448,7 +418,6 @@ export function StartProjectCard({
   const comesToYou = startComesToYou({
     line: draft.line,
     ownerConfirmed: plan.ownerConfirmed,
-    escalationSeconds: facts.escalationSeconds,
     main,
     deliveryMode: agentPushes ? 'AGENT_PUSH' : 'PLATFORM',
   });
@@ -1015,13 +984,12 @@ export function startPlanView(
 
 /** What the project read says about who runs it, as the card reads it. */
 export function startProjectFacts(
-  document: { coordinatorSessionId?: string | null; exceptionEscalationSeconds?: number } | null,
+  document: { coordinatorSessionId?: string | null } | null,
   asked: boolean,
 ): StartProjectFacts {
   return {
     // A coordinator asked, so there is one; otherwise the project read says.
     hasCoordinator: asked || Boolean(document?.coordinatorSessionId),
-    escalationSeconds: document?.exceptionEscalationSeconds ?? DEFAULT_ESCALATION_SECONDS,
   };
 }
 
@@ -1290,11 +1258,10 @@ function planHasDependencies(graph: Pick<ProjectDependencyGraphResponse, 'marks'
 }
 
 /** The project document, as the start card reads it: the confirmation card's, plus who runs the
- *  project and how long a problem waits on its coordinator. */
+ *  project. */
 interface StartProjectDocument extends ConfirmationProjectDocument {
   maxConcurrentTasks?: number;
   coordinatorSessionId?: string | null;
-  exceptionEscalationSeconds?: number;
 }
 
 /**

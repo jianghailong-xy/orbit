@@ -1462,17 +1462,9 @@ func (s *bgJobService) patchSubagent(runID string, report subagentReport, usage 
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
-		err := s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
-		if err == nil {
-			return
-		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of SubAgent", runID+":", err)
-			return
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	_ = reportRunEnd("SubAgent "+runID, func() error {
+		return s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
+	})
 }
 
 // subagentBackground is the call's background, or the definition's is_background when the call leaves it out.

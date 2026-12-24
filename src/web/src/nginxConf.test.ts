@@ -260,13 +260,15 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
       writeFileSync(join(dir, 'index.html'), shell);
       mkdirSync(join(dir, 'kept'));
       writeFileSync(join(dir, 'kept/home.html'), shell);
+      writeFileSync(join(dir, 'kept/robots.txt'), 'User-agent: *\nAllow: /\n');
       const script = readFileSync(new URL('../homepage.sh', import.meta.url), 'utf8')
         .replace('/usr/share/nginx/html', dir)
-        .replace('/usr/share/orbit', join(dir, 'kept'));
+        .replaceAll('/usr/share/orbit', join(dir, 'kept'));
       const env = { PATH: process.env.PATH, ...(setting ? { ORBIT_HOMEPAGE: setting } : {}) };
       // Twice: a restarted container runs it again over its own result.
       for (let i = 0; i < 2; i += 1) execFileSync('sh', ['-c', script], { env });
       expect(existsSync(join(dir, 'home.html'))).toBe(on);
+      expect(existsSync(join(dir, 'robots.txt'))).toBe(on);
       const marked = (name: string) => readFileSync(join(dir, name), 'utf8').includes('<html lang="en" data-homepage="on">');
       expect(marked('index.html')).toBe(on);
       if (on) expect(marked('home.html')).toBe(true);
@@ -278,14 +280,14 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
   it('is left out of the web root by the image, which runs homepage.sh as it starts', () => {
     const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
     expect(dockerfile).toContain('COPY src/web/homepage.sh /docker-entrypoint.d/40-homepage.sh');
-    expect(dockerfile).toContain('mv /usr/share/nginx/html/home.html /usr/share/orbit/home.html');
+    expect(dockerfile).toContain('mv /usr/share/nginx/html/home.html /usr/share/nginx/html/robots.txt /usr/share/orbit/');
   });
 
-  it('serves robots.txt per host, sitemap.xml, llms.txt, and og-image.png without SPA fallback', () => {
-    expect(conf).toMatch(/map \$host \$robots_file \{\s*orbitd\.io\s+\/robots\.txt;\s*default\s+\/robots-private\.txt;\s*\}/);
+  it('serves robots.txt where the deployment put it there and robots-private.txt otherwise, sitemap.xml, llms.txt, and og-image.png without SPA fallback', () => {
+    expect(conf).not.toContain('orbitd.io');
     const robots = locationDirectives('= /robots.txt');
     expect(robots).toContain('default_type "text/plain; charset=utf-8"');
-    expect(robots).toContain('try_files $robots_file =404');
+    expect(robots).toContain('try_files /robots.txt /robots-private.txt =404');
     expect(locationDirectives('= /robots-private.txt')).toEqual(['return 404']);
 
     const sitemap = locationDirectives('= /sitemap.xml');

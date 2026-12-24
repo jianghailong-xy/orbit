@@ -267,7 +267,7 @@ describe('a Settings row changed from a conversation', () => {
     me = { ...me, changedByGuide: { recaps: { askId: 'ask1', at: new Date(NOW - 2 * 60_000).toISOString(), from: true } } };
     await visit('/settings/general');
     const line = row('recaps')!.querySelector('.settings-row-changed')!;
-    expect(words(line)).toBe('Turned off from the guide · 2m ago · Undo');
+    expect(words(line)).toBe('Turned off from the assistant · 2m ago · Undo');
     expect(line.querySelector('a')!.getAttribute('href')).toBe('/help/questions/ask1');
     await click([...line.querySelectorAll('button')].find((b) => b.textContent === 'Undo'));
     expect(writes).toEqual([{ path: '/users/me/preferences', method: 'PATCH', body: { recaps: true } }]);

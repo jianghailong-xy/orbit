@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { IntegrationAbandonAftermath } from '../runner-api/integration-abandon-aftermath';
 import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
@@ -40,6 +41,8 @@ export class ProjectIntegrationRetryController {
     // Provided by ProjectsModule for the abandon door. Optional so the hand-built specs that
     // exercise the retry routes with the item service alone keep constructing this controller.
     @Optional() private readonly integrationJobs?: IntegrationJobRelay,
+    /** What follows the abandon's commit. `@Optional()` for the same specs: absent, only its items are delivered. */
+    @Optional() private readonly abandonAftermath?: IntegrationAbandonAftermath,
   ) {}
 
   /** Rerun the next LAND_TASK generation for a failed task landing. */
@@ -140,7 +143,8 @@ export class ProjectIntegrationRetryController {
       const applied = await this.integrationJobs.abandon({
         jobId, projectId, ownerId: user.userId, by: 'owner',
       });
-      if (applied.after) await this.openItems.deliverForItems(applied.after.openItemIds);
+      if (this.abandonAftermath) await this.abandonAftermath.deliver(applied);
+      else if (applied.after) await this.openItems.deliverForItems(applied.after.openItemIds);
       return applied.abandoned;
     } catch (error) {
       throw integrationAbandonHttpError(error);

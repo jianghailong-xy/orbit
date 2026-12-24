@@ -141,7 +141,8 @@ private struct RunnerEngineContent: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $pausing) { line in
-            AccountPauseSheet(name: line.name, scope: Self.pauseScope) { minutes in
+            AccountPauseSheet(name: line.name, scope: Self.pauseScope,
+                              windows: RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: Date())) { minutes in
                 await pause(line, minutes: minutes)
             }
         }
@@ -433,7 +434,7 @@ private struct RunnerEngineContent: View {
         let unknown = line.auth == "unknown"
         // No reading is shown for a check that got no answer: the snapshot beside it may be older
         // than the account's last sign-out (web's QuotaCell).
-        let windows = unknown ? [] : RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)
+        let windows = unknown ? [] : RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: now)
         let alone = (runner.engines?.first(where: { $0.engine == engine })?.accounts?.count ?? 0) < 2
         // A Cursor CLI account a turn met Cursor's limit on is spent until its usage resets, which no
         // reading says (web's "Spent · resets …").
@@ -481,7 +482,7 @@ private struct RunnerEngineContent: View {
             }
             if !windows.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(windows) { row in
+                    ForEach(PlanUsageDisplayGroup.headed(windows, provider: engine)) { row in
                         RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now))
                     }
                 }
@@ -558,7 +559,7 @@ private struct RunnerEngineContent: View {
                 RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,
                                  onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })
             } else if Self.pressesOnRow && canPause && (line.auth == "yes" || AccountPause.isPaused(line.pausedUntil, now: now)) {
-                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: Self.pauseScope,
+                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: Self.pauseScope, windows: windows,
                                      signedInAction: regionBlocked ? nil : { signingIn = line.id },
                                      signInDisabled: offline || removal?.pending == true) { minutes in
                     await runners.pauseAccount(runner.id, engine: login, account: line.id, durationMinutes: minutes)

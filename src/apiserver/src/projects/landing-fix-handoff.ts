@@ -1,4 +1,3 @@
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
@@ -9,8 +8,10 @@ import {
 import {
   candidateHoldingRef,
   candidatePrepareSerialKey,
+  nextNonCleanCatchUpCount,
 } from './landing-candidate';
 import { LIVE_CANDIDATE_STATES } from './in-flight-job-states';
+import { runnersToWakeForJob } from './integration-job-runners';
 import { openCandidateLanding } from './landing-session';
 import { LANDING_WORK_SESSION_SELECT, landingWorkSession } from './landing-source-branch';
 import {
@@ -364,7 +365,7 @@ export async function freezeVerifierEvidenceFilesInTx(
   const orderedIds: string[] = [];
   for (const step of stepReceipts) {
     if (step.kind !== 'AGENT_CHECK') continue;
-    if (step.status === 'PASSED' || step.status === 'REUSED') continue;
+    if (step.status === 'PASSED' || step.status === 'REUSED' || step.status === 'FAST_CARRIED') continue;
     for (const rawId of step.evidenceFileIds) {
       const uuid = tryNormalizeUuid(rawId);
       if (!uuid || stepByFileId.has(uuid)) continue;
@@ -943,7 +944,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
   candidateId: string;
   landingId: string;
   prepareJobId: string;
-  wakeRunnerId: string | null;
+  wakeRunnerIds: string[];
   replayed: boolean;
 } | null> {
   const nextCandidateId = deterministicW7ReentryCandidateId(input.stageJobId);
@@ -960,7 +961,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
       candidateId: existing.id,
       landingId: existing.landingId,
       prepareJobId: existingJob?.id ?? '',
-      wakeRunnerId: null,
+      wakeRunnerIds: [],
       replayed: true,
     };
   }
@@ -974,6 +975,12 @@ export async function createNextCandidateGenerationAfterStageInTx(
         sourceTaskIds: true,
         sourceCommits: true,
         policyRevision: true,
+        state: true,
+        gateVerdict: true,
+        needsOwnerReason: true,
+        catchUpFromId: true,
+        fastCarried: true,
+        nonCleanCatchUpCount: true,
       },
     }),
     tx.projectCodebase.findUnique({
@@ -1062,6 +1069,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
       state: 'PREPARING',
       catchUpFromId: null,
       catchUpAttempt: 0,
+      nonCleanCatchUpCount: nextNonCleanCatchUpCount(prior),
     },
     select: { id: true },
   });
@@ -1091,7 +1099,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
     candidateId: nextCandidateId,
     landingId: openedLanding.id,
     prepareJobId,
-    wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
+    wakeRunnerIds: await runnersToWakeForJob(tx, prepareJobId),
     replayed: false,
   };
 }

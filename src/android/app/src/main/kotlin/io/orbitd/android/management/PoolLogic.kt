@@ -66,7 +66,8 @@ internal object CodexLogins {
         val plan = login.str("plan")?.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }?.let { "ChatGPT $it" } ?: "ChatGPT"
         return "${contributor?.let { "$it · " }.orEmpty()}$plan · ${login.text("fingerprint")}"
     }
-    fun windows(login: JsonObject) = login.obj("usage")?.let(::usageRows).orEmpty()
+    /** Each window the account reports, as it stands at [nowMs] (currentUsageRows). */
+    fun windows(login: JsonObject, nowMs: Long) = login.obj("usage")?.let { currentUsageRows(it, nowMs) }.orEmpty()
     fun resets(row: UsageRow, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()) =
         row.window.str("resetsAt")?.let { ProviderPools.formatResetTime(it, nowMs, zone) }?.let { "resets $it" }
     fun showsNext(member: PoolMember, pool: Pool) = member.next && pool.members.size > 1
@@ -304,14 +305,15 @@ internal object ProviderPools {
         "DISABLED" -> PoolStatus("Disabled", "neutral")
         else -> PoolStatus("No quota reported", "neutral")
     }
-    fun memberQuota(member: PoolMember): UsageRow? {
-        val rows = member.planUsage?.let(::usageRows).orEmpty().ifEmpty { return null }
+    /** The window that stopped a spent member, else its tightest; one past its reset at [nowMs] reads fresh (currentUsageRows). */
+    fun memberQuota(member: PoolMember, nowMs: Long): UsageRow? {
+        val rows = member.planUsage?.let { currentUsageRows(it, nowMs) }.orEmpty().ifEmpty { return null }
         if (member.state == "SPENT") rows.firstOrNull { it.utilization >= 100 }?.let { return it }
         return rows.reduce { tightest, row -> if (row.utilization > tightest.utilization) row else tightest }
     }
-    fun headGauge(pool: Pool): PoolStatus? {
+    fun headGauge(pool: Pool, nowMs: Long): PoolStatus? {
         val next = pool.members.firstOrNull { it.next } ?: return null
-        val quota = memberQuota(next) ?: return PoolStatus(if (next.key != null) noLimit else CodexLogins.noQuota, "neutral")
+        val quota = memberQuota(next, nowMs) ?: return PoolStatus(if (next.key != null) noLimit else CodexLogins.noQuota, "neutral")
         return PoolStatus(quotaReading(quota), if (quota.nearLimit) "warning" else "neutral")
     }
     fun compactWindowLabel(label: String): String {
@@ -342,7 +344,7 @@ internal object ProviderPools {
         return "${CodexPoolView.justMe} · ${availability(pool, nowMs)}"
     }
     fun codexPoolValue(pool: Pool, nowMs: Long): PoolStatus? =
-        if (readByMember(pool)) null else headGauge(pool) ?: PoolStatus(headline(pool, nowMs), "neutral")
+        if (readByMember(pool)) null else headGauge(pool, nowMs) ?: PoolStatus(headline(pool, nowMs), "neutral")
 }
 
 /** CodexPoolPage: what a Codex pool's page says and offers, for its owner or for one of its people. */

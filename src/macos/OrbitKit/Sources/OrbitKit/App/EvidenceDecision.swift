@@ -854,6 +854,20 @@ public enum EvidenceDecisions {
     /// `DECISION_RECEIPT_NOTE`).
     public static let receiptNoteLabel = "Note"
 
+    // The Mac's receipt, in web's compact form (`DECISION_RECEIPT_*`).
+    public static let receiptConfirmed = "Confirmed done"
+    public static let receiptSentBack = "Sent back"
+    public static let receiptOpen = "Claim & gaps"
+    public static let receiptHide = "Hide"
+    public static let receiptLoading = "Reading…"
+    public static let receiptUnread = "This version of the evidence could not be read back just now."
+    public static let receiptProvenance = "ORBIT"
+
+    /// Which version, and whether the owner or a run of the session answered it.
+    public static func receiptMeta(_ decided: RecordedEvidenceDecision) -> String {
+        "· rev \(decided.evidenceRevision) · \(decided.recordedByAgent ? "by agent" : "by you")"
+    }
+
     /// The label over a receipt's note: a send-back's reason, or a confirm's note.
     public static func noteLabel(_ decided: RecordedEvidenceDecision) -> String {
         decided.decision == .confirm ? receiptNoteLabel : receiptReasonLabel

@@ -207,7 +207,7 @@ export class OwnerSandboxController {
   @Get('usage')
   async usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage & { kinds: ManagedSandboxKind[] }> {
     if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
-    return { ...(await this.control.usage(this.caller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds() };
+    return { ...(await this.control.usage(this.caller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds(user.userId) };
   }
 
   @Get(':id/history')
