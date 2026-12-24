@@ -5745,6 +5745,22 @@ final class AppModel {
         #endif
     }
 
+    /// A drive link inside prose, a list or a table, where it is not drawn as a card (`DriveLinkCard`), and whether
+    /// `url` was one. The link does not say whether it names a file or a folder, so the entry is read first; a phone
+    /// whose reader has moved on by the time it answers is left where it is.
+    func openDriveLink(_ url: URL, overConsole: Bool = false) -> Bool {
+        guard let id = DriveLogic.linkedEntryID(url.absoluteString), let drive else { return false }
+        let from = nav
+        Task {
+            let entry = await drive.entry(id)
+            guard nav == from else { return }
+            guard let entry else { return showToast("Couldn't open that in Drive", tone: .error) }
+            guard entry.trashedAt == nil else { return showToast(DriveLogic.cardGone(trashed: true), tone: .error) }
+            openDriveEntry(entry, overConsole: overConsole)
+        }
+        return true
+    }
+
     /// A drive folder a conversation names — a reply's link, a sync card's Open folder — by the rule above. The phone
     /// and the iPad show the folder on the stack; `DriveModel.open(folder:)` moves only the Mac's list.
     func openDriveFolder(_ id: String, name: String, overConsole: Bool = false) {

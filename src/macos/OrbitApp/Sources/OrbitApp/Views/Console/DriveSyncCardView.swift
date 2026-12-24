@@ -72,10 +72,14 @@ struct DriveSyncCardView: View {
         HStack(spacing: 8) {
             icon(DriveSyncCard.icon(sync))
             Text(DriveSyncCard.title(sync)).font(.orbitLabel.weight(.semibold)).lineLimit(1)
-            Text(sync.destPath)
-                .font(.system(.caption, design: .monospaced)).foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+            Button { openFolder(sync) } label: {
+                Text(sync.destPath)
+                    .font(.system(.caption, design: .monospaced)).foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(sync.destEntryId != nil)
             if sync.running {
                 Text(DriveSyncCard.background)
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.accentColor)

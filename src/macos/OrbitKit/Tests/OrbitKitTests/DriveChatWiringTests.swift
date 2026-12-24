@@ -63,6 +63,18 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertFalse(card.contains("selectedSection"), "the card leaves the way there to the app model")
     }
 
+    /// A drive link left in prose, a list or a table is not a card, so the text's own link handlers and the app's link
+    /// door must open it; and the path on an open sync card is a button, as it looks.
+    func testADriveLinkInTextAndTheSyncCardsPathOpen() throws {
+        let text = code(try source("Views/Console/SelectableText.swift"))
+        XCTAssertTrue(text.contains("_ = self.app?.openDriveLink(url, overConsole: self.opensOverConsole)"), "iOS")
+        XCTAssertTrue(text.contains("if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }"), "Mac")
+        let door = code(try source("OrbitLinkCards.swift"))
+        XCTAssertTrue(door.contains("if openDriveLink(url, overConsole: overConsole) { return true }"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        assertOrder(card, ["Button { openFolder(sync) } label: {", "Text(sync.destPath)"], "the path chip")
+    }
+
     // MARK: one chat, the Wiki's, docked on Drive
 
     /// The Drive chat is the Wiki chat's model with another origin, not a copy: its own instance on the app model,
