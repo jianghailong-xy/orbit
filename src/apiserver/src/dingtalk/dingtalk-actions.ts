@@ -48,6 +48,8 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkOutboxService',
   'DingTalkOwnerService',
   'DingTalkRouter',
+  // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
+  'StreamHandlers',
 ] as const;
 
 /**

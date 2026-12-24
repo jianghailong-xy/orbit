@@ -1,5 +1,4 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { orbitUrl } from '../push/feishu-transport';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
@@ -171,25 +170,20 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
 
   /** The reply is in the chat, or may be. An answer that came after the lease ran out still says more than UNKNOWN does. */
   private async posted(row: ClaimedRow, status: 'SENT' | 'UNKNOWN', messageKey: string | null, error: string | null): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.$executeRaw`
-        UPDATE "dingtalk_message" SET "message_key" = ${messageKey}, "posted_at" = COALESCE("posted_at", now()) WHERE "id" = ${row.id}::uuid`,
-      this.settling(row, status, error, new Date()),
-    ]);
+    await this.prisma.$executeRaw`
+      WITH message AS (
+        UPDATE "dingtalk_message" SET "message_key" = ${messageKey}, "posted_at" = COALESCE("posted_at", now()) WHERE "id" = ${row.id}::uuid
+      )
+      UPDATE "dingtalk_outbox" SET "status" = ${status}, "last_error" = ${error}, "due_at" = now(), "updated_at" = now()
+      WHERE "id" = ${row.id}::uuid AND "status" IN ('SENDING', 'UNKNOWN')`;
   }
 
-  /** The reply is not in the chat: the router must not count it as posted. */
+  /** The reply is not in the chat, so the router must not count it as posted. */
   private async unsent(row: ClaimedRow, status: 'FAILED' | 'GAVE_UP', error: string, until?: Date): Promise<void> {
     const dueAt = until ?? new Date(Date.now() + backoffMs(row.attempts, this.timing.outboxRetryCapMs, this.timing));
-    await this.prisma.$transaction([
-      this.prisma.dingTalkMessage.deleteMany({ where: { id: row.id } }),
-      this.settling(row, status, error, dueAt),
-    ]);
-  }
-
-  private settling(row: ClaimedRow, status: string, error: string | null, dueAt: Date): Prisma.PrismaPromise<number> {
-    return this.prisma.$executeRaw`
-      UPDATE "dingtalk_outbox" SET "status" = ${status}, "last_error" = ${error}, "due_at" = ${dueAt}, "updated_at" = now()
+    await this.prisma.$executeRaw`
+      WITH message AS (DELETE FROM "dingtalk_message" WHERE "id" = ${row.id}::uuid)
+      UPDATE "dingtalk_outbox" SET "status" = ${status}, "last_error" = ${error}, "due_at" = ${dueAt}::timestamptz, "updated_at" = now()
       WHERE "id" = ${row.id}::uuid AND "status" IN ('SENDING', 'UNKNOWN')`;
   }
 

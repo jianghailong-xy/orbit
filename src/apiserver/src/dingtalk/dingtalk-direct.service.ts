@@ -25,9 +25,9 @@ export const DINGTALK_DIRECT_REPLIES = {
   /** Rule 6. */
   whichSession:
     "I can't tell which session this is for, so nothing was sent. Quote the message you're answering, or use /new followed by your message to start a new session.",
-  noWorkspace: 'You have no agent in Orbit to start a session with. Create one there first, then send your message again.',
+  noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
-    'Choose where new sessions start in Orbit (Settings → Integrations → DingTalk), then send your message again.',
+    'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
   notStarted: (why: string) => `The session was not started: ${why}.`,
   notSent: (why: string) => `Your message was not sent: ${why}.`,
 } as const;

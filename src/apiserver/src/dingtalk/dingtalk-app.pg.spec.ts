@@ -3,7 +3,7 @@
  * `scripts/run-pg-spec.sh` migrates from empty, the production apiserver (`build/main.js`), and the fake DingTalk it is
  * pointed at (test-support/fake-dingtalk.ts). What it is held to:
  *
- *   (1) 2412 made the five tables it describes and wrote no row; the switch is off with none, and a save is then refused
+ *   (1) 2412 made the tables it describes and wrote no row; the switch is off with none, and a save is then refused
  *       403 before DingTalk is asked;
  *   (2) credentials DingTalk will not trade are refused 400 with DingTalk's own code and message and save nothing; so is
  *       a DingTalk that cannot be asked; what Orbit can refuse by itself asks DingTalk nothing;
@@ -45,7 +45,11 @@ const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY = `dingtalk-app-${randomUUID()}`;
 const RUN = randomUUID().slice(0, 8);
 const MIGRATION = readFileSync(path.resolve(__dirname, '../../prisma/migrations/2412_dingtalk_app/migration.sql'), 'utf8');
-const TABLES = ['dingtalk_app', 'dingtalk_call_limit', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link'];
+const TABLES = [
+  'dingtalk_app', 'dingtalk_call_limit', 'dingtalk_connect_code', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link',
+  // 2440's, with dingtalk_connect_code.
+  'dingtalk_message', 'dingtalk_outbox', 'dingtalk_thread',
+];
 const ROUTE = '/api/integrations/dingtalk';
 
 const X = { clientId: `ding-x-${RUN}`, clientSecret: `secret-x-${randomUUID()}` };
@@ -55,8 +59,8 @@ const WRONG = `wrong-secret-${randomUUID()}`;
 const SECRETS = [X.clientSecret, X_ROTATED, Y.clientSecret, WRONG];
 
 const APP_KEYS = [
-  'clientId', 'connection', 'createdAt', 'enabled', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
-  'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'updatedAt',
+  'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'nextAttemptAt',
+  'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'undelivered', 'updatedAt',
 ];
 
 test('DingTalk apps: saved only once DingTalk trades the credentials, one account per Client ID, the secret never answered', {
@@ -125,6 +129,7 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     );
     assert.deepEqual(unique.rows.map((r) => r.indexname), [
       'dingtalk_app_client_id_key', 'dingtalk_app_owner_id_key', 'dingtalk_inbound_event_app_id_msg_id_key',
+      'dingtalk_message_app_id_message_key_key', 'dingtalk_outbox_turn_id_key',
     ]);
 
     server = await startApiserver(url, jwtSecret, { [DINGTALK_TEST_API_ENV]: fakeUrl, NODE_ENV: 'test' });
@@ -223,7 +228,6 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal(nobody.status, 409, nobody.text);
     assert.equal(nobody.json.code, DINGTALK_NO_OWNER);
     assert.equal(fake.requestsTo(SEND_TO_USERS_PATH).length, 0);
-    // Binding is step S2's; with an owner in the row, the button's route sends.
     await sql.query(`UPDATE dingtalk_app SET owner_staff_id = 'staff-2' WHERE owner_id = $1`, [a.id]);
     const sent = await ask('POST', `${ROUTE}/test`, a.bearer);
     assert.equal(sent.status, 200, sent.text);
