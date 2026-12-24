@@ -18,8 +18,7 @@ import {
 import type { StandardSetConfirmationStanding } from '../lib/acceptanceConfirmation';
 import { ACCEPTANCE_PLAN_CHANGE_PREFIX } from './AcceptanceConfirmationCard';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
-import { IT_IS_YOURS, SEE_THE_EXCEPTION } from './ProjectPromotionCard';
-import { CHAT_FIRST_LINK } from './ProjectProgressStatus';
+import { RESOLVING, SEE_THE_EXCEPTION } from './ProjectPromotionCard';
 import { ENTER_HINT, SHORTCUT_HINT } from './CardHotkey';
 import { MOBILE_QUERY } from '../lib/useMediaQuery';
 
@@ -109,12 +108,12 @@ const COORDINATOR = {
 
 const CHAT: OpenItemChat = { sessionId: COORDINATOR_PUBLIC, stage: 'WITH_OWNER', refusal: null };
 
-/** Task-scoped: a task's third failure, which the clock handed to the owner. */
+/** Task-scoped, the owner's: a landing whose runner stopped reporting. */
 const TASK_ROW: ProjectOpenItemRow = {
   itemId: TASK_ITEM,
-  kind: 'TASK_FAILED',
-  title: 'Task failed: P5.1 实现游戏 Route Handlers',
-  detailLine: 'the acceptance command exited 1 where 0 was declared',
+  kind: 'LANDING_LEASE_EXPIRED',
+  title: 'No word from the runner: P5.1 实现游戏 Route Handlers',
+  detailLine: 'No report from runner workstation-gpu since 2026-09-11 02:55 UTC.',
   assignee: 'OWNER',
   assigneeReason: 'ESCALATED',
   waitingSince: '2026-09-11T01:00:00.000Z',
@@ -125,7 +124,8 @@ const TASK_ROW: ProjectOpenItemRow = {
   promotionId: null,
   fuseEpisodeId: null,
   delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-  actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK'],
+  actions: ['ABANDON'],
+  integrationJobId: '34ZSilentJob000000001',
   question: null,
   facts: null,
   handling: null,
@@ -133,18 +133,27 @@ const TASK_ROW: ProjectOpenItemRow = {
   chat: CHAT,
 };
 
-/** Promotion-scoped: the merge of the project branch into main its MERGE_CHECK blocked. */
+/** Promotion-scoped, the owner's: the same silence, about the merge of the project branch into main. */
 const PROMOTION_ROW: ProjectOpenItemRow = {
   ...TASK_ROW,
   itemId: PROMOTION_ITEM,
+  title: 'No word from the runner: Merge check for main',
+  taskId: null,
+  promotionId: PROMOTION_ID,
+};
+
+/** The exception the blocked merge's MERGE_CHECK opened: the coordinator's. */
+const MERGE_CHECK_ROW: ProjectOpenItemRow = {
+  ...PROMOTION_ROW,
   kind: 'INTEGRATION_CHECK_FAILED',
   title: 'Checks failed on the combined tree: merging the project branch into main',
   detailLine: 'MERGE_CHECK exited 1 on the combined tree; main did not move',
-  taskId: null,
-  promotionId: PROMOTION_ID,
-  // What the server lists for an escalated merge failure while there is a coordinator to ask: the
-  // way back to it, and the merge card (§4.7).
-  actions: ['ASK_COORDINATOR_AGAIN', 'REVIEW'],
+  assignee: 'COORDINATOR',
+  assigneeReason: 'DEFAULT',
+  escalatedAt: null,
+  delivery: { state: 'DELIVERED', sessionId: COORDINATOR_PUBLIC, at: '2026-09-11T01:00:00.000Z' },
+  actions: ['REVIEW'],
+  chat: { ...CHAT, stage: 'WITH_COORDINATOR' },
 };
 
 const BLOCKED: ProjectPromotionView = {
@@ -468,11 +477,10 @@ async function blockedCard(): Promise<() => Element | null> {
   return card;
 }
 
-/** The card's chat press: "Chat about this", or on the owner exception card "or Chat about this
- *  first" beside Ask again (board owner-exception-who-fixes, D2 = A). */
+/** The card's chat press. */
 function chatPressOn(card: Element): HTMLButtonElement {
   const press = [...card.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => [CHAT_ABOUT_THIS, CHAT_FIRST_LINK].includes(button.textContent?.trim() ?? ''));
+    .find((button) => button.textContent?.trim() === CHAT_ABOUT_THIS);
   if (!press) throw new Error('no Chat about this on the card');
   return press;
 }
@@ -508,19 +516,20 @@ describe('Chat about this in the coordinator conversation', { timeout: 60_000 },
     expect(content).toContain(`About the exception in “${PROJECT_TITLE}”:`);
     expect(content).toContain(TASK_ROW.title);
     expect(content).toContain(TASK_ROW.detailLine);
-    expect(content).toContain('Where it stands: the owner’s now — no one acted on it for 2h');
+    expect(content).toContain('Where it stands: waiting on the owner for');
     expect(content).toContain(`project ${PROJECT_PUBLIC} · open item ${TASK_ITEM} · task ${TASK_ID}`);
     expect(String(content).endsWith('\n\nwhat would it take to land this today?')).toBe(true);
     expect(doorsPressed(), 'the chat pressed a door').toEqual([]);
     expect(armedBar(), 'the bar stayed armed after the send').toBeNull();
   });
 
-  it.each(WIDTHS)('promotion-scoped, “It is yours · waiting” ($width): the blocked merge card offers the chat beside its press, and the send carries the candidate', async (width) => {
+  it.each(WIDTHS)('promotion-scoped, “Coordinator is resolving it” ($width): the blocked merge card offers the chat beside its press, and the send carries the candidate', async (width) => {
     narrow = width.narrow;
+    openItems = { needsYou: [], withCoordinator: [MERGE_CHECK_ROW], settled: [] };
     await mount(`/sessions/${COORDINATOR_PUBLIC}`);
     const card = await blockedCard();
     const waiting = [...card()!.querySelectorAll<HTMLButtonElement>('button')]
-      .find((button) => button.textContent?.startsWith(IT_IS_YOURS));
+      .find((button) => button.textContent?.includes(RESOLVING));
     expect(waiting?.disabled, 'the merge became pressable').toBe(true);
     expect(chatPressOn(card()!).disabled).toBe(false);
 
@@ -541,8 +550,8 @@ describe('Chat about this in the coordinator conversation', { timeout: 60_000 },
     const content = String(sendTurnMock.mock.calls[0]![1]);
     expect(content).toContain(`About the merge of project/merge-seal into main in “${PROJECT_TITLE}”`);
     expect(content).toContain('Why: checks failed on the combined tree: npm test · exit 1');
-    expect(content).toContain(`Exception: ${PROMOTION_ROW.title}`);
-    expect(content).toContain('Where it stands: the owner’s now — no one acted on it for 2h');
+    expect(content).toContain(`Exception: ${MERGE_CHECK_ROW.title}`);
+    expect(content).toContain('Where it stands: waiting on the coordinator for');
     expect(content).toContain(`promotion ${PROMOTION_ID} · open item ${PROMOTION_ITEM}`);
     expect(doorsPressed(), 'the chat pressed a door').toEqual([]);
   });
@@ -573,7 +582,7 @@ describe('the blocked merge card’s way to where its handling is shown', { time
 
 it('shows only owner exception cards in the coordinator conversation', async () => {
   const coordinatorRow: ProjectOpenItemRow = {
-    ...TASK_ROW, itemId: 'coordinator-open', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT', escalatedAt: null,
+    ...TASK_ROW, itemId: 'coordinator-open', kind: 'TASK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT', escalatedAt: null,
   };
   const outcome: NonNullable<ProjectOpenItemRow['outcome']> = {
     state: 'RESOLVED', resolution: 'HANDLED', resolvedAt: TASK_ROW.waitingSince,
@@ -598,22 +607,22 @@ it('shows only owner exception cards in the coordinator conversation', async () 
 });
 
 describe('what the send carries is read at the send', { timeout: 60_000 }, () => {
-  it('handed back to the coordinator after the press: says where the item stands now', async () => {
+  it('handled after the press: says where the item stands now', async () => {
     await armOnTheTaskCard();
-    // "Ask the coordinator again", pressed on the card — or anywhere else — before the sentence goes.
+    // "Mark as handled", pressed on the card — or anywhere else — before the sentence goes.
     await itemsMove({
       needsYou: [PROMOTION_ROW],
-      withCoordinator: [{
+      withCoordinator: [],
+      settled: [{
         ...TASK_ROW,
-        assignee: 'COORDINATOR',
-        assigneeReason: 'DEFAULT',
-        waitingSince: new Date(Date.now() - 60_000).toISOString(),
-        escalateAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
-        escalatedAt: null,
-        actions: ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK'],
-        chat: { ...CHAT, stage: 'WITH_COORDINATOR' },
+        actions: [],
+        outcome: {
+          state: 'RESOLVED', resolution: 'HANDLED', resolvedAt: new Date(Date.now() - 60_000).toISOString(),
+          resolvedBy: 'USER', resolvedBySessionId: null, resolvedByUserId: 'user-owner',
+          note: 'The runner is gone.', jobId: null, supersededByItemId: null,
+        },
+        chat: { ...CHAT, stage: 'HANDLED' },
       }],
-      settled: [],
     });
     expect(armedBar(), 'the chat stays armed while its item moves').toBe(
       `${EXCEPTION_CHAT_PREFIX}${TASK_ROW.title}`,
@@ -621,8 +630,8 @@ describe('what the send carries is read at the send', { timeout: 60_000 }, () =>
 
     await typeAndSend('can you take it from here?');
     const content = String(sendTurnMock.mock.calls[0]![1]);
-    expect(content).toContain('Where it stands: waiting on the coordinator for');
-    expect(content).not.toContain('the owner’s now');
+    expect(content).toContain('Where it stands: handled by the owner');
+    expect(content).not.toContain('waiting on the owner');
     expect(content).not.toContain(CHAT_FACTS_AS_ARMED);
     expect(content.endsWith('\n\ncan you take it from here?')).toBe(true);
     expect(doorsPressed()).toEqual([]);
@@ -635,7 +644,7 @@ describe('what the send carries is read at the send', { timeout: 60_000 }, () =>
     await typeAndSend('what happened to it?');
     const content = String(sendTurnMock.mock.calls[0]![1]);
     expect(content.startsWith(`${CHAT_FACTS_AS_ARMED}\n\nAbout the exception in “${PROJECT_TITLE}”:`)).toBe(true);
-    expect(content).toContain('Where it stands: the owner’s now — no one acted on it for 2h');
+    expect(content).toContain('Where it stands: waiting on the owner for');
     expect(content.endsWith('\n\nwhat happened to it?')).toBe(true);
   });
 
@@ -724,7 +733,7 @@ describe('arriving before the project’s items are read', { timeout: 60_000 }, 
 
   it('an item that has moved on: the intent goes, it says so once, and the merge card’s own press arms for the merge alone', async () => {
     const said = await infoSaid();
-    openItems = { needsYou: [PROMOTION_ROW], withCoordinator: [], settled: [] };
+    openItems = { needsYou: [], withCoordinator: [MERGE_CHECK_ROW], settled: [] };
     await arriveBeforeTheItems(`item=${TASK_ITEM}`);
     expect(said().filter((content) => content === CHAT_SUBJECT_GONE)).toHaveLength(1);
     expect(armedBar(), 'the gone item armed the composer').toBeNull();

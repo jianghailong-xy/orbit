@@ -2294,5 +2294,9 @@
   "guestMessagesToday": "{count, plural, one {今日 # 条消息} other {今日 # 条消息}}",
   "guestConsequenceRuns": "他们可以向此会话发送消息。代理会使用你的账号在 {runner} 上以“{mode}”模式运行",
   "guestConsequenceWontAsk": "{runs} — 执行前不会询问。",
-  "guestConsequenceOwnerOnly": "{runs}。审批和代理的提问仍只会发送给你。"
+  "guestConsequenceOwnerOnly": "{runs}。审批和代理的提问仍只会发送给你。",
+  "runnerResourcesIoPressureBoth": "I/O 压力 {full}% 满载 · {some}% 部分",
+  "runnerResourcesIoPressureFull": "I/O 压力 {full}% 满载",
+  "runnerResourcesIoPressureSome": "I/O 压力 {some}% 部分",
+  "runnerResourcesDiskIoHeavy": "磁盘 I/O 负载过高——启动可能会变慢。"
 }

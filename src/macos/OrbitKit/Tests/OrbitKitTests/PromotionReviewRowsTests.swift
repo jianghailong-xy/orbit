@@ -69,12 +69,9 @@ final class PromotionReviewRowsTests: XCTestCase {
     }
 
     func testWhyItCannotMergeAndWhatComesNext() {
-        let item = ProjectOpenItemRow(itemId: "i", kind: .integrationConflict, title: "Conflict", waitingSince: ago(60),
-                                      assignee: .coordinator)
-        let rows = PromotionReviewRows.rows(view(.blocked, conflicts: ["a.ts", "b.ts"]), item: item, now: now)
+        let rows = PromotionReviewRows.rows(view(.blocked, conflicts: ["a.ts", "b.ts"]), now: now)
         XCTAssertEqual(value(rows, "Why"), "2 files conflict with main after syncing: a.ts, b.ts")
-        XCTAssertEqual(value(rows, "Then"), "checks re-run and this card comes back as “Merge project/launch into main?”"
-                           + " · goes to you when it runs out of time")
+        XCTAssertEqual(value(rows, "Then"), "checks re-run and this card comes back as “Merge project/launch into main?”")
         let failed = IntegrationCheckResult(name: "t", command: "npm test", exitCode: 1, durationMs: 84_000)
         XCTAssertEqual(value(PromotionReviewRows.rows(view(.blocked, checks: [failed]), now: now), "Why"),
                        "Checks failed on the combined tree · npm test · 1m 24s")
@@ -91,7 +88,7 @@ final class PromotionReviewRowsTests: XCTestCase {
         for key in [P.promoteNoCheck, P.promoteChecksPassed, P.promoteBlockersOpen, P.promoteBlockersDecidedToo,
                     P.promoteTestedTree, P.promoteAsMergeCommit, P.promoteFastForward, P.promoteStatusMovedBy,
                     P.mergeStatusRechecking, P.promoteStoppedOnError, P.promoteChecksFailed, P.promoteTreeNotBuilt,
-                    P.promoteThen, P.promoteGoesToYouAfter, P.promoteGoesToYouLate, P.promoteKeepsGoing] {
+                    P.promoteThen, P.promoteKeepsGoing] {
             XCTAssertTrue(web.contains("'\(key)'"), "web no longer references \(key)")
             XCTAssertFalse(zh.t(key, ["count": .number(1), "sha": .text("abc"), "branch": .text("main"),
                                       "source": .text("b"), "span": .text("1m")]).isEmpty, "missing zh-Hans for \(key)")

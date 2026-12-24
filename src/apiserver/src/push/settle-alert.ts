@@ -1,4 +1,4 @@
-import type { UiLanguage } from '@orbit/shared';
+import { sessionFailureAlert, type SessionFailureCopyInput, type UiLanguage } from '@orbit/shared';
 import {
   isReleased,
   releaseFinishedTheWork,
@@ -13,7 +13,8 @@ export interface SettleInput extends SessionReleaseFacts {
   retryAt: Date | null;
   completedAt: Date | null;
   deletedAt: Date | null;
-  error?: string | null;
+  /** Why it failed (common/session-failure-copy.ts). */
+  failure?: SessionFailureCopyInput | null;
   /** The rolling recap (Session.recapText), when one has been written — see the body rule below. */
   recapText?: string | null;
 }
@@ -26,13 +27,9 @@ export interface SettleAlert {
   body: string;
 }
 
-/** Longest error excerpt worth carrying — a lock-screen line, not a stack trace. */
-const MAX_ERROR_CHARS = 120;
-
 /**
  * Longest body a notification carries, in characters — the same limit `agent-alert.ts` applies.
- * Both bodies are prose a model wrote, so both are sized by what a lock-screen line holds;
- * `MAX_ERROR_CHARS` above is a different thing, an excerpt of a machine's error text.
+ * Both bodies are prose a model wrote, so both are sized by what a lock-screen line holds.
  */
 const MAX_BODY_CHARS = 200;
 
@@ -51,7 +48,9 @@ const MAX_BODY_CHARS = 200;
  * When the session has a recap it is the body: "Finished" says only that the wait is over, while
  * the recap says what the wait was for. The two events above still decide *whether* to announce,
  * so a recap never turns a deliberate end into an interruption — only what it says once one is
- * already going to.
+ * already going to. A failure without one says its class in the failure card's words (sessionFailureCopy), never the
+ * raw error: an engine may have filled that with the agent's own sentence. A project rule that stopped the run on
+ * purpose (POLICY_GATE) is a wait rather than a failure, so it announces nothing.
  */
 export function settleAlert(s: SettleInput, locale: UiLanguage = 'en'): SettleAlert | null {
   // A retry the server has already armed is a failure it intends to undo by itself
@@ -79,9 +78,9 @@ export function settleAlert(s: SettleInput, locale: UiLanguage = 'en'): SettleAl
           // stopped the run, or cancelled its task), or an engine that exited by itself.
           null;
   if (!kind) return null;
-  const recap = recapBody(s.recapText);
   const { t } = serverTranslator(locale);
-  return { kind, body: recap ?? (kind === 'finished' ? t('server.pushSettleFinished') : failureLine(s.error, locale)) };
+  const line = kind === 'finished' ? t('server.pushSettleFinished') : sessionFailureAlert(s.failure ?? { reason: null }, t);
+  return line === null ? null : { kind, body: recapBody(s.recapText) ?? line };
 }
 
 /**
@@ -98,19 +97,6 @@ function recapBody(recapText: string | null | undefined): string | null {
   if (!text) return null;
   if (text.length <= MAX_BODY_CHARS) return text;
   return `${text.slice(0, MAX_BODY_CHARS - 1).trimEnd()}…`;
-}
-
-/** One readable line out of a run's error text — the first thing that says something. */
-function failureLine(error: string | null | undefined, locale: UiLanguage = 'en'): string {
-  const { t } = serverTranslator(locale);
-  const line = (error ?? '')
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  if (!line) return t('server.pushSettleFailed');
-  const excerpt =
-    line.length > MAX_ERROR_CHARS ? `${line.slice(0, MAX_ERROR_CHARS - 1).trimEnd()}…` : line;
-  return t('server.pushSettleFailedWithError', { excerpt });
 }
 
 /** The session fields `ownerStarted` reads. */

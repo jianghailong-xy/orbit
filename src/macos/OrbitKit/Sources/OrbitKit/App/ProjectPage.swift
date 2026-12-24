@@ -1153,27 +1153,19 @@ public enum ProjectPage {
         l10n.t(row.assignee == .coordinator ? P.projectCoordinator : P.projectWhoYou)
     }
 
-    /// How long an item has waited, and — while it is the coordinator's — when it becomes yours.
+    /// How long an item has waited, or when it escalated to the owner.
     public static func waitingLabel(_ row: ProjectOpenItemRow, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let since = RelativeTime.parse(row.waitingSince) ?? now
         let waited = l10n.spanWords(RelativeTime.span(now.timeIntervalSince(since)))
-        if row.assignee == .coordinator {
-            guard let escalateAt = row.escalateAt.flatMap(RelativeTime.parse) else {
-                return l10n.t(P.projectWaited, ["span": .text(waited)])
-            }
-            let left = escalateAt.timeIntervalSince(now)
-            return left > 0
-                ? l10n.t(P.projectGoesToYouIn, ["span": .text(waited), "left": .text(l10n.spanWords(RelativeTime.span(left)))])
-                : l10n.t(P.projectDueToYou, ["span": .text(waited)])
-        }
-        if let escalatedAt = row.escalatedAt, let ago = RelativeTime.ago(escalatedAt, now: now).map(l10n.agoWords) {
+        if row.assignee == .owner, let escalatedAt = row.escalatedAt,
+           let ago = RelativeTime.ago(escalatedAt, now: now).map(l10n.agoWords) {
             return l10n.t(P.projectEscalatedAgo, ["ago": .text(ago)])
         }
         return l10n.t(P.projectWaited, ["span": .text(waited)])
     }
 
-    /// The presses a row may lead with, in the web's words. The write actions (Retry, Cancel task,
-    /// Ask the coordinator again) live on the item's card in the coordinator conversation.
+    /// The presses a row may lead with, in the web's words. The write actions (Retry, Cancel task)
+    /// live on the item's card in the coordinator conversation.
     public static func actionLabel(_ action: ProjectOpenItemAction, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch action {
         case .review: return l10n.t(P.projectActionReview)
@@ -1207,7 +1199,7 @@ public enum ProjectPage {
         case .landedWithoutConfirmation: return .landedWithoutConfirmation
         case .unknown: return .unknown
         case .integrationConflict, .integrationCheckFailed, .integrationError, .taskFailed,
-             .deliveryReview, .landingLeaseExpired, .landingUnobserved:
+             .checkUnavailable, .deliveryReview, .landingLeaseExpired, .landingUnobserved:
             return .escalated
         }
     }

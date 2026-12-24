@@ -106,6 +106,7 @@ import { copyText } from '../lib/clipboard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
+import { FailureCardFrame, FailureCardShownCtx, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
 import { BatchGraph } from './BatchGraph';
 import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
@@ -2985,8 +2986,15 @@ export function QueuedUserTurn({
 //
 // `queued` is the queue's own line for a turn still waiting to be delivered (QueuedUserTurn): the
 // turn is drawn by this same dispatch, with that line in the slot each card keeps for it.
+/** Whether an error line is the failure the session's card says: the stored error is the line's words, whole or clipped. */
+const sameFailure = (line: string, error: string): boolean => {
+  const said = line.trim();
+  return said !== '' && (error.includes(said) || said.includes(error.trim()));
+};
+
 function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?: ReactNode }) {
   const { t } = useLocale();
+  const carded = useContext(FailureCardShownCtx);
   const authHelp = useContext(AuthErrorCtx);
   const withdrawal = useContext(SteerWithdrawCtx);
   switch (node.kind) {
@@ -3426,6 +3434,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       return row;
     }
     case 'error': {
+      if (carded && node.seq > carded.after && sameFailure(node.message, carded.error)) return null;
       const dsh = authHelp?.runtime === 'dsh' ? dshRepair(node.message) : null;
       if (dsh && authHelp) return <DshRepairCard repair={dsh} help={authHelp} seq={node.seq} />;
       const repair = antigravityRepair(node.message);
@@ -3479,8 +3488,10 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
     case 'freeModel':
       return <FreeModelCard node={node} />;
     case 'authError':
+      if (carded && !node.settled) return null;
       return <AuthErrorCard message={node.message} seq={node.seq} ts={node.ts} settled={node.settled} />;
     case 'autoRetry':
+      if (carded && !node.stale) return null;
       return (
         <AutoRetryCard
           afterUserMsg={node.afterUserMsg}
@@ -3951,7 +3962,7 @@ function formatDay(iso: string, language: UiLanguage): string {
 }
 
 /** "6:20 PM" today, "Wed, Aug 6, 1:00 PM" beyond it — a bare time on another day misleads. */
-function formatClock(at: Date, language: UiLanguage): string {
+export function formatClock(at: Date, language: UiLanguage = 'en'): string {
   const locales = dateLocales(language);
   const time = at.toLocaleTimeString(locales, { hour: 'numeric', minute: '2-digit' });
   const sameDay = at.toDateString() === new Date().toDateString();
@@ -3963,7 +3974,7 @@ function formatClock(at: Date, language: UiLanguage): string {
 /** "in 27 sec" / "in 11 min" / "in 2 hr" / "in 2 days" — the felt distance, next to the absolute
  *  time. Seconds matter: a provider-error retry is 30 seconds out, and rounding that up to
  *  "in 1 min" reads as a countdown that isn't moving. */
-function formatCountdown(ms: number, t: TranslateFn): string {
+export function formatCountdown(ms: number, t: TranslateFn = englishT): string {
   if (ms < 60_000) return t('sessions.transcriptInSeconds', { count: String(Math.max(1, Math.ceil(ms / 1000))) });
   const min = Math.ceil(ms / 60_000);
   if (min < 60) return t('sessions.transcriptInMinutes', { count: String(min) });
@@ -4002,8 +4013,9 @@ function cursorAnswer(cursor: CursorQuotaHelp, answer: string, t: TranslateFn, l
  * need to plan around), while a provider error leads with the error itself, since "which one"
  * is the only thing they can act on if it keeps happening.
  */
-function AutoRetryCard({
+export function AutoRetryCard({
   afterUserMsg,
+  failure,
   message,
   seq,
   stale,
@@ -4012,6 +4024,8 @@ function AutoRetryCard({
   variant,
 }: {
   afterUserMsg?: boolean;
+  /** The session failed for the provider's limit or outage: the class's card, with this card's switch and retry. */
+  failure?: { facts: FailureCardFacts; presses: FailureCardPresses };
   message: string;
   seq?: number;
   stale?: boolean;
@@ -4109,6 +4123,25 @@ function AutoRetryCard({
       <div className="chat-quota-last">{help.retryText}</div>
     </>
   );
+
+  if (failure) {
+    const { facts, presses } = failure;
+    const on = armed || firing;
+    const toggle = armed ? help?.onCancelAuto : () => {
+      const at = rearmAt();
+      if (at) help?.onArmAuto?.(at);
+    };
+    const autoRetry = on || canArm ? { on, onToggle: firing ? undefined : toggle } : null;
+    return (
+      <FailureCardFrame
+        // Nothing to switch on (no moment to retry at, or the attempts are spent): the retry is the reader's.
+        facts={autoRetry ? facts : { ...facts, copy: { ...facts.copy, actions: ['TRY_AGAIN', facts.copy.actions[1]] } }}
+        presses={presses}
+        autoRetry={autoRetry}
+        instead={takenOver ? <TaskRunHandoffNotice className="chat-quota-handoff" conflict={takenOver} /> : null}
+      />
+    );
+  }
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>

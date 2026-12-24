@@ -328,7 +328,7 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertEqual(noRepo.why, "this runner couldn’t clone this workspace’s repository")
         XCTAssertEqual(noRepo.lines, [])
 
-        for hold in [QueuedClone.cloning, QueuedDiskLow.reason, QueuedMemoryLow.reason,
+        for hold in [QueuedClone.cloning, QueuedDiskLow.reason, "runner_disk_busy", QueuedMemoryLow.reason,
                      SessionHoldReason.accountPaused.rawValue] {
             XCTAssertNil(SessionRunStart.card(
                 error: "runner offline", sourceState: nil, sourceRefusalCode: nil, sourceRefusalDetail: nil,

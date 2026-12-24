@@ -203,11 +203,10 @@ final class LandingCopyParityTests: XCTestCase {
         assertSays(web, "const round = lease.round != null ? landingRoundClause(lease.round, lease.jobKind, t) : null;",
                    in: Self.progressStatus)
         // The item is escalated at birth: the footer says the wait alone.
-        assertSays(web, "if (row.kind === 'LANDING_LEASE_EXPIRED') return t('projects.projectOwnerYou', { waited });",
+        assertSays(web, "return row.assignee === 'OWNER' ? t('projects.projectOwnerYou', { waited })",
                    in: Self.progressStatus)
         // The hand-close door is the same kind's (web `HAND_CLOSABLE_KINDS`).
         assertSays(web, "'LANDING_LEASE_EXPIRED',", in: Self.progressStatus)
-        assertSays(web, "'DELIVERY_REVIEW',", in: Self.progressStatus)
 
         let merge = try source(Self.projectMerge)
         for (name, word) in [("CANCELLING_THE_MERGE", PromotionCards.cancellingTheMerge),

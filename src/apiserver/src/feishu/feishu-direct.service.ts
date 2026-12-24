@@ -10,7 +10,7 @@ import { orbitUrl } from '../push/feishu-transport';
 import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
-import { SessionsService } from '../sessions/sessions.service';
+import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -44,7 +44,7 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     help: t('server.feishuDirectHelp'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
-    started: (title: string, workspace: string) => t('server.feishuDirectStarted', { title, workspace }),
+    started: (title: string) => t('server.feishuDirectStarted', { title }),
     notStarted: (reason: string) => t('server.feishuDirectNotStarted', { reason }),
     notSent: (reason: string) => t('server.feishuDirectNotSent', { reason }),
     workspaceGone: t('server.feishuDirectWorkspaceGone'),
@@ -151,7 +151,7 @@ export function refusalWords(error: HttpException, locale: UiLanguage = 'en'): s
  *     what the App would be told, and the bot answers it. The chain is registered for S, and spoken in now.
  *   - A new message opens a session in the app's default workspace through `SessionsService.create`, with no
  *     permission mode, so the account's default applies (as for a PAT, docs/personal-access-token-design.md §5.1).
- *     The bot answers the message with `Started · <title> · <workspace>`, and the message's chain is S's. Without a
+ *     The bot answers the message with `Started · <title>`, and the message's chain is S's. Without a
  *     default workspace it answers with a card to choose one, and the click writes `defaultWorkspaceId` and puts the
  *     message back in the inbox, which then starts it as any new message. A refusal
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
@@ -336,7 +336,7 @@ export class FeishuDirectService {
     const sender: ExternalTurnSender = { source: 'FEISHU', id: openId, name: await this.userName(app, openId) };
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
-      await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
+      await this.sendOrRevive(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
@@ -357,6 +357,20 @@ export class FeishuDirectService {
       return;
     }
     this.logger.log(`feishu app ${app.appId}: someone else's reply went to session ${sessionId} as a turn`);
+  }
+
+  /** A turn of the session, which revives it when it has ended, as a message from the App does. One in Trash is refused. */
+  private async sendOrRevive(
+    ownerId: string, sessionId: string, turn: { clientTurnId: string; content: string; attachmentIds: string[] },
+    opts: NonNullable<Parameters<SessionsService['resume']>[3]>,
+  ): Promise<void> {
+    try {
+      // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
+      await this.sessions.createTurn(ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+    } catch (error) {
+      if (!(error instanceof SessionNotSendable)) throw error;
+      await this.sessions.resume(ownerId, sessionId, turn, opts);
+    }
   }
 
   /** The name Feishu gives for `openId`, read each handling; a replay's turn keeps the one it was written with. */
@@ -421,7 +435,8 @@ export class FeishuDirectService {
       const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
       const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
-      await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
+      const turn = { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds };
+      await this.sendOrRevive(app.ownerId, sessionId, turn, {
         ...(quotedMessage ? { quotedMessage } : {}),
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
         senderClient: { client: 'feishu' },
@@ -486,7 +501,7 @@ export class FeishuDirectService {
   private async start(app: FeishuDirectApp, actor: FeishuActor, eventId: string, message: DirectMessage, text: string, locale: UiLanguage): Promise<void> {
     const replies = feishuDirectReplies(locale);
     const workspace = app.defaultWorkspaceId
-      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } })
       : null;
     if (!workspace) {
       await this.offerWorkspaces(app, eventId, message, locale);
@@ -523,7 +538,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, replies.started(opened.title, workspace.name));
+    await this.receipt(app, message, replies.started(opened.title));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */

@@ -208,8 +208,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         let table = try section(web, from: "const KIND_LABEL_KEY", to: "\n};", Self.webCard)
         let pairs = try zip(captures(table, "(?m)^  (\\w+):"),
                             captures(table, "(?m)^  \\w+: '([^']*)',")).map { ($0, $1) }
-        guard pairs.count == 7 else {
-            throw ParityError.notDeclared(what: "the seven kind label keys", file: Self.webCard)
+        guard pairs.count == 8 else {
+            throw ParityError.notDeclared(what: "the eight kind label keys", file: Self.webCard)
         }
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
@@ -262,6 +262,7 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
             OrbitL10n.Sessions.openItemHowReapedApiError,
             OrbitL10n.Sessions.openItemHowLostOffline,
             OrbitL10n.Sessions.openItemHowLostRuntime,
+            OrbitL10n.Sessions.openItemHowLostCheckout,
             OrbitL10n.Sessions.openItemHowReportedFailed,
             OrbitL10n.Sessions.openItemHowTaskFailed,
             OrbitL10n.Sessions.openItemConflictBranch,

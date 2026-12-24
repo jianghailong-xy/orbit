@@ -76,30 +76,20 @@ final class LandingObservationTests: XCTestCase {
     }
 
     /// A finished task of an AGENT_PUSH project whose commit the observation did not find on main.
-    private func unobserved(assignee: String = "COORDINATOR", reason: String = "DEFAULT",
-                            escalatedAt: String = "null",
-                            actions: String = #"["OPEN_COORDINATOR","OPEN_TASK_SESSION","OBSERVE","CANCEL_TASK"]"#,
-                            primary: String = "OPEN_TASK_SESSION", handling: String = "null") throws -> ProjectOpenItemRow {
+    private func unobserved(handling: String = "null") throws -> ProjectOpenItemRow {
         try row("""
         {"itemId":"4pLUnobserved00000001","kind":"LANDING_UNOBSERVED",
          "title":"Not on main yet: Ship the delivery mode picker",
          "detailLine":"Its commit was not found on the line · delivered 9f1c2ab7e4d0",
-         "assignee":"\(assignee)","assigneeReason":"\(reason)",
-         "waitingSince":"2026-10-29T02:35:00.000Z","escalateAt":null,"escalatedAt":\(escalatedAt),
+         "assignee":"COORDINATOR","assigneeReason":"DEFAULT",
+         "waitingSince":"2026-10-29T02:35:00.000Z","escalateAt":null,"escalatedAt":null,
          "taskId":"34npDeliveryPicker001","sessionId":"1TtDeliveryPickerRun1",
          "promotionId":null,"fuseEpisodeId":null,
          "delivery":{"state":"DELIVERED","sessionId":"34nkUBJx4xYwNbGqVojH7","at":"2026-10-29T02:36:00.000Z"},
-         "actions":\(actions),
+         "actions":["OPEN_COORDINATOR","OPEN_TASK_SESSION","OBSERVE","CANCEL_TASK"],
          "requiredAction":"This task’s work is not on main yet — record the commit that carries it, or send the task back to push it.",
-         "primaryAction":"\(primary)","question":null,"facts":null,"handling":\(handling),"outcome":null}
+         "primaryAction":"OPEN_TASK_SESSION","question":null,"facts":null,"handling":\(handling),"outcome":null}
         """)
-    }
-
-    /// The same item, handed to the owner by the coordinator: the owner's projection of the cell.
-    private func handedOver(handling: String = "null") throws -> ProjectOpenItemRow {
-        try unobserved(assignee: "OWNER", reason: "HANDED_OVER", escalatedAt: #""2026-10-29T02:55:00.000Z""#,
-                       actions: #"["ASK_COORDINATOR_AGAIN","OPEN_TASK_SESSION","OBSERVE","CANCEL_TASK"]"#,
-                       primary: "ASK_COORDINATOR_AGAIN", handling: handling)
     }
 
     /// The owner pressed Observe again, and the observation it queued has not run yet (§10.8, H1).
@@ -133,7 +123,7 @@ final class LandingObservationTests: XCTestCase {
     private func observeFailing() throws -> ProjectOpenItemRow {
         try row("""
         {"itemId":"4pIEObserve0000000001","kind":"INTEGRATION_ERROR","title":"Integration error: observing main",
-         "detailLine":"","assignee":"OWNER","assigneeReason":"NO_COORDINATOR",
+         "detailLine":"","assignee":"COORDINATOR","assigneeReason":"DEFAULT",
          "waitingSince":"2026-10-29T02:35:00.000Z","escalateAt":null,"escalatedAt":null,
          "taskId":null,"sessionId":null,"promotionId":null,"fuseEpisodeId":null,
          "delivery":{"state":"NOT_REQUIRED","sessionId":null,"at":null},
@@ -157,9 +147,9 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(landed.actions, [.accept, .openTaskSession])
         XCTAssertEqual(landed.primaryAction, .accept)
 
-        let observing = try handedOver(handling: handling())
+        let observing = try unobserved(handling: handling())
         XCTAssertEqual(observing.kind, .landingUnobserved)
-        XCTAssertEqual(observing.actions, [.askCoordinatorAgain, .openTaskSession, .observe, .cancelTask])
+        XCTAssertEqual(observing.actions, [.openCoordinator, .openTaskSession, .observe, .cancelTask])
         XCTAssertEqual(observing.handling, OpenItemHandling(reason: "I pushed the rebased commit to main by hand",
                                                             startedAt: "2026-10-29T02:56:00.000Z",
                                                             jobKind: "OBSERVE_LANDING", generation: 3,
@@ -174,7 +164,7 @@ final class LandingObservationTests: XCTestCase {
     /// Accept is what it asks for (`open_item_resolve` refuses it).
     func testWorkThatLandedWithoutTheOwnerIsAcceptedOnItsOwnCard() throws {
         let landed = try landed()
-        XCTAssertNil(ExceptionCards.heading(landed, now: now), "never escalated, so no escalation heading")
+        XCTAssertNil(ExceptionCards.heading(landed, now: now), "its title is its heading")
         XCTAssertEqual(ExceptionCards.headingLine(landed, now: now),
                        "Reached main without your confirmation: Fix the login redirect")
         XCTAssertNil(ExceptionCards.subject(landed, now: now), "the title is said once")
@@ -222,27 +212,23 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.cards(items).map(\.itemId), [landed.itemId, backfill.itemId])
     }
 
-    /// LANDING_UNOBSERVED handed to the owner keeps its title as its first line under the heading
-    /// that says how it became theirs, then the server's line about what was seen; its doors are the
-    /// server's, Observe again among them, the hand-back leading.
-    func testWorkNotSeenOnTheLineKeepsItsTitleUnderTheHandOver() throws {
-        let row = try handedOver()
-        XCTAssertEqual(ExceptionCards.headingLine(row, now: now), "Now yours — the coordinator handed it over")
-        XCTAssertEqual(ExceptionCards.subject(row, now: now), "Not on main yet: Ship the delivery mode picker")
+    /// LANDING_UNOBSERVED is the coordinator's: its own title heads it, over the server's line about
+    /// what was seen; its doors are the server's, Observe again among them.
+    func testWorkNotSeenOnTheLineKeepsItsTitleAndTheServersDoors() throws {
+        let row = try unobserved()
+        XCTAssertEqual(ExceptionCards.headingLine(row, now: now), "Not on main yet: Ship the delivery mode picker")
+        XCTAssertNil(ExceptionCards.subject(row, now: now), "the title is said once")
         XCTAssertEqual(ExceptionCards.facts(row),
                        .detailLine("Its commit was not found on the line · delivered 9f1c2ab7e4d0"))
         XCTAssertEqual(doors(row).map { [$0[0], $0[1]] }, [
-            ["Ask the coordinator again", "primary"],
-            ["Open task session", "secondary"],
+            ["Open task session", "primary"],
+            ["Open coordinator", "secondary"],
             ["Observe again", "link"],
             ["Cancel task", "link"],
         ])
         XCTAssertEqual(ExceptionCards.actionConsequence(row, .observe),
                        "An observation of the line is queued with your reason.")
         XCTAssertFalse(ExceptionCards.markable(row), "it ends with a fact about the task, never by hand")
-        XCTAssertEqual(ExceptionCards.ownerLine(row, now: now),
-                       "Owner: you · waiting 25m · came to the owner at 20m")
-        XCTAssertEqual(ExceptionCards.cards(ProjectOpenItemsView(needsYou: [row])).map(\.itemId), [row.itemId])
 
         // The item a project's failing observations open: Observe again is its one, leading door.
         XCTAssertEqual(doors(try observeFailing()), [
@@ -254,14 +240,14 @@ final class LandingObservationTests: XCTestCase {
     /// landing, and never with a generation, which for an observation is only the project's count of
     /// looks — with the reason it was asked for under it.
     func testAnObservationInFlightIsSaidInItsOwnWords() throws {
-        let queued = try handedOver(handling: handling())
+        let queued = try unobserved(handling: handling())
         XCTAssertEqual(ExceptionCards.handlingLine(queued, queued.handling!, now: now),
                        "Observing main… — queued · asked 4m ago")
         XCTAssertEqual(ExceptionCards.handlingRows(queued, now: now).map { [$0.label, $0.value] }, [
             ["Handling", "Observing main… — queued · asked 4m ago"],
             ["Reason", "I pushed the rebased commit to main by hand"],
         ])
-        let running = try handedOver(handling: handling(state: "RUNNING"))
+        let running = try unobserved(handling: handling(state: "RUNNING"))
         XCTAssertEqual(ExceptionCards.handlingLine(running, running.handling!, now: now),
                        "Observing main… — running · asked 4m ago")
         XCTAssertEqual(ExceptionCards.handlingLine(running, running.handling!, now: now, main: "feature/v1.1.1"),
@@ -272,14 +258,14 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertFalse(said.contains("generation 3"))
 
         // A rerun is still said as one: a task's landing, or a candidate's check of the merge into main.
-        let rerun = try handedOver(handling: handling(kind: "LAND_TASK"))
+        let rerun = try unobserved(handling: handling(kind: "LAND_TASK"))
         XCTAssertEqual(ExceptionCards.handlingLine(rerun, rerun.handling!, now: now),
                        "the rerun of the landing — generation 3 is queued · asked 4m ago")
-        let recheck = try handedOver(handling: handling(kind: "CHECK_PROMOTION", state: "RUNNING", generation: 2))
+        let recheck = try unobserved(handling: handling(kind: "CHECK_PROMOTION", state: "RUNNING", generation: 2))
         XCTAssertEqual(ExceptionCards.handlingLine(recheck, recheck.handling!, now: now, main: "master"),
                        "the re-check of the merge into master — generation 2 is running · asked 4m ago")
         // Nobody handling it: no rows at all.
-        XCTAssertEqual(ExceptionCards.handlingRows(try handedOver(), now: now), [])
+        XCTAssertEqual(ExceptionCards.handlingRows(try unobserved(), now: now), [])
     }
 
     /// Observe again asks for the reason the door requires: trimmed, and a blank one is no press.
@@ -299,13 +285,11 @@ final class LandingObservationTests: XCTestCase {
                       "Observe again is the project's door, which needs nothing from the row")
     }
 
-    /// Chat about this on work that landed without the owner tells the coordinator what it is — not
-    /// that nobody acted on it, which is what an escalation says.
+    /// Chat about this on work that landed without the owner tells the coordinator what it is.
     func testChatAboutWorkThatLandedSaysWhatItIs() throws {
         let context = ExceptionCards.chatContext(projectTitle: "Payments", row: try landed(), isPause: false, now: now)
         XCTAssertTrue(context.hasPrefix("About the work in “Payments” that reached main without the owner's "
                                             + "confirmation — waiting on the owner for 2h:"), context)
-        XCTAssertFalse(context.contains("no one acted on it"))
         XCTAssertTrue(context.contains("Reached main without your confirmation: Fix the login redirect"))
         XCTAssertTrue(context.contains("4pULanded000000000001"), "the address the coordinator acts on")
     }
@@ -315,7 +299,7 @@ final class LandingObservationTests: XCTestCase {
     func testTheProjectPageRowLandsOnTheCard() throws {
         let landed = try landed()
         XCTAssertEqual(ProjectPage.ownerItemKind(landed), .landedWithoutConfirmation)
-        XCTAssertEqual(ProjectPage.ownerItemKind(try handedOver()), .escalated)
+        XCTAssertEqual(ProjectPage.ownerItemKind(try unobserved()), .escalated)
         XCTAssertEqual(ProjectPage.primaryAction(landed), .openTaskSession)
         XCTAssertNil(ProjectPage.actionLabel(.accept))
         XCTAssertNil(ProjectPage.actionLabel(.observe))
@@ -397,7 +381,7 @@ final class LandingObservationTests: XCTestCase {
                        en.t(P.projectRerunMerge, ["branch": "main"]))
         XCTAssertEqual(ExceptionCards.rerunOf(item, jobKind: "LAND_TASK", main: "main"), en.t(P.projectRerunLanding))
         XCTAssertEqual(zh.t(P.projectRerunMerge, ["branch": "main"]), "重新检查合并到 main")
-        assertSays(web, "if (action === 'ASK_COORDINATOR_AGAIN' || action === 'ACCEPT' || action === 'OBSERVE') "
+        assertSays(web, "if (action === 'ACCEPT' || action === 'OBSERVE') "
                        + "return row.itemId;", "the two doors need nothing from the row but the row")
         // An item the owner has from birth wears the owner's amber, as this client's card always does.
         assertSays(web, "tone={row.assignee === 'OWNER' ? 'owner' : 'coordinator'}", "the owner's amber")
@@ -494,11 +478,11 @@ final class LandingObservationTests: XCTestCase {
 
         let merges = { (mode: DeliveryMode) in
             StartProject.comesToYou(line: .main, ownerConfirmed: [],
-                                    escalationSeconds: 7_200, main: "main", deliveryMode: mode).map(\.text)
+                                    main: "main", deliveryMode: mode).map(\.text)
         }
         XCTAssertTrue(merges(.platform).contains("Each merge into main"))
         XCTAssertFalse(merges(.agentPush).contains("Each merge into main"), "nobody is asked to merge it")
-        XCTAssertEqual(merges(.agentPush), ["Any change to the criteria", "Problems it can’t resolve within 2 h"])
+        XCTAssertEqual(merges(.agentPush), ["Any change to the criteria"])
 
         // Off a main line the agent cannot push: the menu goes back to Orbit's, and the line under it
         // says why.

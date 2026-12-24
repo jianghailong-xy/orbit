@@ -2300,6 +2300,10 @@ object Settings {
     const val guestConsequenceRuns = "settings.guestConsequenceRuns"
     const val guestConsequenceWontAsk = "settings.guestConsequenceWontAsk"
     const val guestConsequenceOwnerOnly = "settings.guestConsequenceOwnerOnly"
+    const val runnerResourcesIoPressureBoth = "settings.runnerResourcesIoPressureBoth"
+    const val runnerResourcesIoPressureFull = "settings.runnerResourcesIoPressureFull"
+    const val runnerResourcesIoPressureSome = "settings.runnerResourcesIoPressureSome"
+    const val runnerResourcesDiskIoHeavy = "settings.runnerResourcesDiskIoHeavy"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -4665,9 +4669,13 @@ private fun putSettingsEn22(m: MutableMap<String, List<Node>>) {
     m["settings.guestConsequenceRuns"] = listOf(Node.Text("They can send messages to this session. The agent runs them on "), Node.Arg("runner"), Node.Text(" as "), Node.Arg("mode"), Node.Text(", using your accounts"))
     m["settings.guestConsequenceWontAsk"] = listOf(Node.Arg("runs"), Node.Text(" — it won’t ask before acting."))
     m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text(". Approvals and the agent’s questions still come only to you."))
+    m["settings.runnerResourcesIoPressureBoth"] = listOf(Node.Text("I/O pressure "), Node.Arg("full"), Node.Text("% full · "), Node.Arg("some"), Node.Text("% some"))
+    m["settings.runnerResourcesIoPressureFull"] = listOf(Node.Text("I/O pressure "), Node.Arg("full"), Node.Text("% full"))
+    m["settings.runnerResourcesIoPressureSome"] = listOf(Node.Text("I/O pressure "), Node.Arg("some"), Node.Text("% some"))
+    m["settings.runnerResourcesDiskIoHeavy"] = listOf(Node.Text("Disk I/O is heavily loaded — starts may be slow."))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2296) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2300) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7056,9 +7064,13 @@ private fun putSettingsZhHans22(m: MutableMap<String, List<Node>>) {
     m["settings.guestConsequenceRuns"] = listOf(Node.Text("他们可以向此会话发送消息。代理会使用你的账号在 "), Node.Arg("runner"), Node.Text(" 上以“"), Node.Arg("mode"), Node.Text("”模式运行"))
     m["settings.guestConsequenceWontAsk"] = listOf(Node.Arg("runs"), Node.Text(" — 执行前不会询问。"))
     m["settings.guestConsequenceOwnerOnly"] = listOf(Node.Arg("runs"), Node.Text("。审批和代理的提问仍只会发送给你。"))
+    m["settings.runnerResourcesIoPressureBoth"] = listOf(Node.Text("I/O 压力 "), Node.Arg("full"), Node.Text("% 满载 · "), Node.Arg("some"), Node.Text("% 部分"))
+    m["settings.runnerResourcesIoPressureFull"] = listOf(Node.Text("I/O 压力 "), Node.Arg("full"), Node.Text("% 满载"))
+    m["settings.runnerResourcesIoPressureSome"] = listOf(Node.Text("I/O 压力 "), Node.Arg("some"), Node.Text("% 部分"))
+    m["settings.runnerResourcesDiskIoHeavy"] = listOf(Node.Text("磁盘 I/O 负载过高——启动可能会变慢。"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2296) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2300) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

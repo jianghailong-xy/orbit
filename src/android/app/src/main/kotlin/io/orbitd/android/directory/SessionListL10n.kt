@@ -21,6 +21,14 @@ internal fun SessionMark.localizedWord(l10n: OrbitL10n): String = l10n.t(when (t
     SessionMark.ON_HOLD -> Sessions.displayOnHold
     SessionMark.ACCOUNT_PAUSED -> Sessions.displayAccountPaused
     SessionMark.RUNNER_UNREACHABLE -> Sessions.displayRunnerUnreachable
+    SessionMark.ORBIT_ERROR -> Sessions.failureMarkOrbitError
+    SessionMark.LIMIT_REACHED -> Sessions.failureMarkLimitReached
+    SessionMark.PROVIDER_UNAVAILABLE -> Sessions.failureMarkProviderUnavailable
+    SessionMark.SIGN_IN_NEEDED -> Sessions.failureMarkSignInNeeded
+    SessionMark.SETUP_NEEDED -> Sessions.failureMarkSetupNeeded
+    SessionMark.MESSAGE_REFUSED -> Sessions.failureMarkMessageRefused
+    SessionMark.CHECK_FAILED -> Sessions.failureMarkCheckFailed
+    SessionMark.WAITING_FOR_PREREQUISITE -> Sessions.failureMarkWaitingForPrerequisite
 })
 
 internal fun SessionRowIcon.localizedTip(l10n: OrbitL10n): String = l10n.t(when (this) {

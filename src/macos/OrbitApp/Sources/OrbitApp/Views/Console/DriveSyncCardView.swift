@@ -14,6 +14,7 @@ struct DriveSyncCardView: View {
     let syncID: String
     @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
+    @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var open = true
     @State private var allFailed = false
 
@@ -72,10 +73,14 @@ struct DriveSyncCardView: View {
         HStack(spacing: 8) {
             icon(DriveSyncCard.icon(sync))
             Text(DriveSyncCard.title(sync, l10n: l10n)).font(.orbitLabel.weight(.semibold)).lineLimit(1)
-            Text(sync.destPath)
-                .font(.system(.caption, design: .monospaced)).foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+            Button { openFolder(sync) } label: {
+                Text(sync.destPath)
+                    .font(.system(.caption, design: .monospaced)).foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(sync.destEntryId != nil)
             if sync.running {
                 Text(DriveSyncCard.background(l10n))
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.accentColor)
@@ -165,11 +170,10 @@ struct DriveSyncCardView: View {
             .disabled(sync.destEntryId == nil)
     }
 
-    /// The destination in Drive, from wherever the conversation is.
+    /// The destination in Drive; in a phone's conversation its page is pushed over it, so back returns here.
     private func openFolder(_ sync: DriveSync) {
-        guard let id = sync.destEntryId, let drive else { return }
-        drive.open(folder: id)
-        app.selectedSection = .drive
+        guard let id = sync.destEntryId else { return }
+        app.openDriveFolder(id, name: DriveLogic.folderLabel(sync.destPath), overConsole: overConsole)
     }
 }
 

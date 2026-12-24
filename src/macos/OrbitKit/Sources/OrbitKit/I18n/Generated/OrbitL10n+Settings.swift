@@ -2297,10 +2297,14 @@ extension OrbitL10n {
         public static let guestConsequenceRuns = "settings.guestConsequenceRuns"
         public static let guestConsequenceWontAsk = "settings.guestConsequenceWontAsk"
         public static let guestConsequenceOwnerOnly = "settings.guestConsequenceOwnerOnly"
+        public static let runnerResourcesIoPressureBoth = "settings.runnerResourcesIoPressureBoth"
+        public static let runnerResourcesIoPressureFull = "settings.runnerResourcesIoPressureFull"
+        public static let runnerResourcesIoPressureSome = "settings.runnerResourcesIoPressureSome"
+        public static let runnerResourcesDiskIoHeavy = "settings.runnerResourcesDiskIoHeavy"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2296)
+        var m = [String: [Node]](minimumCapacity: 2300)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4690,10 +4694,14 @@ extension OrbitL10n {
         m["settings.guestConsequenceRuns"] = [.text("They can send messages to this session. The agent runs them on "), .arg("runner"), .text(" as "), .arg("mode"), .text(", using your accounts")]
         m["settings.guestConsequenceWontAsk"] = [.arg("runs"), .text(" — it won’t ask before acting.")]
         m["settings.guestConsequenceOwnerOnly"] = [.arg("runs"), .text(". Approvals and the agent’s questions still come only to you.")]
+        m["settings.runnerResourcesIoPressureBoth"] = [.text("I/O pressure "), .arg("full"), .text("% full · "), .arg("some"), .text("% some")]
+        m["settings.runnerResourcesIoPressureFull"] = [.text("I/O pressure "), .arg("full"), .text("% full")]
+        m["settings.runnerResourcesIoPressureSome"] = [.text("I/O pressure "), .arg("some"), .text("% some")]
+        m["settings.runnerResourcesDiskIoHeavy"] = [.text("Disk I/O is heavily loaded — starts may be slow.")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2296)
+        var m = [String: [Node]](minimumCapacity: 2300)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7083,5 +7091,9 @@ extension OrbitL10n {
         m["settings.guestConsequenceRuns"] = [.text("他们可以向此会话发送消息。代理会使用你的账号在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式运行")]
         m["settings.guestConsequenceWontAsk"] = [.arg("runs"), .text(" — 执行前不会询问。")]
         m["settings.guestConsequenceOwnerOnly"] = [.arg("runs"), .text("。审批和代理的提问仍只会发送给你。")]
+        m["settings.runnerResourcesIoPressureBoth"] = [.text("I/O 压力 "), .arg("full"), .text("% 满载 · "), .arg("some"), .text("% 部分")]
+        m["settings.runnerResourcesIoPressureFull"] = [.text("I/O 压力 "), .arg("full"), .text("% 满载")]
+        m["settings.runnerResourcesIoPressureSome"] = [.text("I/O 压力 "), .arg("some"), .text("% 部分")]
+        m["settings.runnerResourcesDiskIoHeavy"] = [.text("磁盘 I/O 负载过高——启动可能会变慢。")]
     }
 }

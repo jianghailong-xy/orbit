@@ -515,10 +515,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId }, body: { text: 'the census' } }),
     nested: ['itemId'],
   },
-  'POST /projects/:id/open-items/:itemId/return-to-coordinator': {
-    request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId } }),
-    nested: ['itemId'],
-  },
   'POST /projects/:id/open-items/:itemId/resolve': {
     request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId }, body: { note: 'the census' } }),
     nested: ['itemId'],

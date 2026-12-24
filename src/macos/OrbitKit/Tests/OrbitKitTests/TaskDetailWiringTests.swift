@@ -82,7 +82,7 @@ final class TaskDetailWiringTests: XCTestCase {
         // The phone has not followed yet. Now, the brief (inside Done means) and Runs with are drawn from
         // the pieces the task run sidebar's compact arrangement shares (docs/task-run-sidebar-design.md).
         let order = try positions([
-            "showVerifierCard &&", "{nowSection}", "{latestEvidence && (", ">{t('projects.taskDoneMeans')}<", "{doneMeansDetail}",
+            "showVerifierCard &&", "{blockedCheck ?? nowSection}", "{latestEvidence && (", ">{t('projects.taskDoneMeans')}<", "{doneMeansDetail}",
             ">{t('projects.taskInPlan')}<", "{runsWithSection}", "<TaskInputs ", "<TaskAttributionNotice ", "<TaskFollowedBy ",
             ">{t('projects.taskActivity')}<",
         ], in: body)

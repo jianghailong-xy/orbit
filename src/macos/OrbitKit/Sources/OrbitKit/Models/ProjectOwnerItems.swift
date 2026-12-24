@@ -2,7 +2,7 @@ import Foundation
 
 /// The owner cards a project draws in its coordinator's conversation: the merge waiting to be
 /// confirmed (`GET /projects/:id/promotions/current`, contract §3.6), the question the coordinator
-/// put to its owner, and the exceptions that became the owner's without anybody asking
+/// put to its owner, and the open items that are the owner's
 /// (`GET /projects/:id/open-items`, §4.8 / §5.2 / §7.5).
 ///
 /// Mirrors `@orbit/shared`'s `project-progress.ts`, the one declaration both clients read (§7.0),
@@ -16,6 +16,9 @@ public enum ProjectOpenItemKind: String, Codable, Sendable {
     case integrationCheckFailed = "INTEGRATION_CHECK_FAILED"
     case integrationError = "INTEGRATION_ERROR"
     case taskFailed = "TASK_FAILED"
+    /// The task's check could not run at all (the check-only recovery's kind): the command or the
+    /// machine gave out before anything was compared.
+    case checkUnavailable = "CHECK_UNAVAILABLE"
     case promotionApproval = "PROMOTION_APPROVAL"
     case coordinatorQuestion = "COORDINATOR_QUESTION"
     case fusePaused = "FUSE_PAUSED"
@@ -23,8 +26,7 @@ public enum ProjectOpenItemKind: String, Codable, Sendable {
     case deliveryReview = "DELIVERY_REVIEW"
     /// §4.6 X-E5: a landing attempt whose runner stopped reporting, escalated at birth.
     case landingLeaseExpired = "LANDING_LEASE_EXPIRED"
-    /// §10.7: a finished task's work not seen on its line — the coordinator's first, the owner's
-    /// once it escalates or is handed over.
+    /// §10.7: a finished task's work not seen on its line — the coordinator's.
     case landingUnobserved = "LANDING_UNOBSERVED"
     /// §10.7: work that reached main without the owner's confirmation — the owner's from birth.
     case landedWithoutConfirmation = "LANDED_WITHOUT_CONFIRMATION"
@@ -104,16 +106,6 @@ public enum ProjectOpenItemAssigneeReason: String, Codable, Sendable {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = ProjectOpenItemAssigneeReason(rawValue: raw) ?? .unknown
     }
-
-    /// The five ways an item BECAME somebody's (`OPEN_ITEM_ESCALATION_REASONS` on the server), which
-    /// is exactly the set `ownerItemKind` folds into `ESCALATED` — so an item the needs-you banner
-    /// named as an escalation is one this card has a heading for.
-    public var isEscalation: Bool {
-        switch self {
-        case .noCoordinator, .coordinatorEnded, .chainLimit, .escalated, .handedOver: return true
-        case .defaultReason, .unknown: return false
-        }
-    }
 }
 
 /// One press an item offers. The server lists only doors that exist today, and the client draws
@@ -124,7 +116,6 @@ public enum ProjectOpenItemAction: String, Codable, Sendable {
     case openTaskSession = "OPEN_TASK_SESSION"
     case retry = "RETRY"
     case cancelTask = "CANCEL_TASK"
-    case askCoordinatorAgain = "ASK_COORDINATOR_AGAIN"
     case resume = "RESUME"
     case answer = "ANSWER"
     /// The way into the landing session this item is about (§2.9 LS6) — a reading door.
@@ -315,13 +306,13 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     public let detailLine: String
     public let waitingSince: String
     public let assignee: ProjectOpenItemAssignee
-    /// Read by the card's heading, which is the owner's one sentence about how the item got here.
+    /// How the item got to whoever has it.
     public let assigneeReason: ProjectOpenItemAssigneeReason
     /// When it stops being the coordinator's: the deadline frozen at creation, moved on while the
     /// coordinator conversation is still carrying it (§4.6); null once it is the owner's.
     public let escalateAt: String?
-    /// When the clock handed it to the owner. Part of the escalated card's heading, which says how
-    /// long the coordinator had it before that.
+    /// When it escalated to the owner. X-E5's heading counts the
+    /// claim's silence up to it.
     public let escalatedAt: String?
     /// The task the item is about; nil for the kinds that are about something else.
     public let taskId: String?
@@ -381,15 +372,6 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     public let handling: OpenItemHandling?
     /// How its handling ended, on a row of `ProjectOpenItemsView.settled`; nil on every open one.
     public let outcome: OpenItemOutcome?
-    /// Whether the project's coordinator can be neither asked again nor messaged right now, as the
-    /// server read it with the list. An escalated card's heading says so instead of "no one acted on
-    /// this" (`ExceptionCards.heading`). False from a server that predates it.
-    public let coordinatorUnreachable: Bool
-    /// The coordinator's own words when it handed the item to the owner on purpose — what the
-    /// owner exception card's coordinator row draws under `ExceptionCards.handoverNoteCaption`
-    /// (`shownHandoverNote`).
-    /// Nil for every other item, and from a server that predates it.
-    public let handoverNote: String?
     /// "Chat about this": where the item's handling stands, and whether a message about it can reach
     /// the project's coordinator conversation. Nil from a server that predates it.
     public let chat: Chat?
@@ -440,7 +422,6 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
                 landingApproval: OpenItemLandingApproval? = nil,
                 startRequest: ProjectStartRequest? = nil, doneRequest: DoneRequest? = nil,
                 facts: OpenItemFacts? = nil, handling: OpenItemHandling? = nil,
-                coordinatorUnreachable: Bool = false, handoverNote: String? = nil,
                 chat: Chat? = nil, translation: OwnerCardTranslation? = nil,
                 baseline: OpenItemBaseline? = nil, heldTaskIds: [String] = [],
                 workSession: OpenItemWorkSession? = nil, outcome: OpenItemOutcome? = nil) {
@@ -473,8 +454,6 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         self.handling = handling
         self.baseline = baseline
         self.heldTaskIds = heldTaskIds
-        self.coordinatorUnreachable = coordinatorUnreachable
-        self.handoverNote = handoverNote
         self.chat = chat
         self.translation = translation
         self.workSession = workSession
@@ -519,8 +498,6 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         baseline = try c.decodeIfPresent(OpenItemBaseline.self, forKey: .baseline)
         heldTaskIds = try c.decodeIfPresent([String].self, forKey: .heldTaskIds) ?? []
         handling = (try? c.decodeIfPresent(OpenItemHandling.self, forKey: .handling)) ?? nil
-        coordinatorUnreachable = (try? c.decodeIfPresent(Bool.self, forKey: .coordinatorUnreachable)) ?? false
-        handoverNote = (try? c.decodeIfPresent(String.self, forKey: .handoverNote)) ?? nil
         chat = (try? c.decodeIfPresent(Chat.self, forKey: .chat)) ?? nil
         translation = (try? c.decodeIfPresent(OwnerCardTranslation.self, forKey: .translation)) ?? nil
         workSession = (try? c.decodeIfPresent(OpenItemWorkSession.self, forKey: .workSession)) ?? nil
@@ -845,25 +822,6 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         recordAsDone = (try? c.decodeIfPresent(RecordAsDoneEscalation.self, forKey: .recordAsDone)) ?? nil
         awaitingLandingCandidate = (try? c.decodeIfPresent(ProjectLandingCandidate.self,
                                                            forKey: .awaitingLandingCandidate)) ?? nil
-    }
-}
-
-/// `POST /projects/:id/open-items/:itemId/return-to-coordinator` — the item is the coordinator's
-/// again, with the project's clock for it restarted (§4.7, mock 5).
-public struct OpenItemReturned: Codable, Equatable, Sendable {
-    public let itemId: String
-    public let assignee: ProjectOpenItemAssignee
-    /// The wait starts over, which is the whole of what "ask again" gives the coordinator.
-    public let waitingSince: String
-    /// When it comes back to the owner if nobody acts on it this time.
-    public let escalateAt: String?
-
-    public init(itemId: String, assignee: ProjectOpenItemAssignee = .coordinator,
-                waitingSince: String, escalateAt: String? = nil) {
-        self.itemId = itemId
-        self.assignee = assignee
-        self.waitingSince = waitingSince
-        self.escalateAt = escalateAt
     }
 }
 

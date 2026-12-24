@@ -62,7 +62,7 @@ def task(identifier, title, project=None, status='OPEN', labels=None):
 def reset():
     old_journal = state.get('journal', [])
     generation = state.get('generation', 0) + 1
-    state.update(case='normal', pending=True, denied=False, mode='', assignment=None, final=None,
+    state.update(case='normal', pending=True, denied=False, mode='', final=None,
                  denyTasks=False, denyProjects=False, readError=False, generation=generation, journal=old_journal,
                  runTriggers={}, mutations=0, streamDown=False, eventStorm=False, delays={}, dropNext={}, manyJobs=False, createdTasks=False, pageLimit=None)
     state.update(shares={}, watches=[], attachments={})
@@ -431,7 +431,7 @@ class Handler(cards.Handler):
         if path == '/__control':
             with LOCK:
                 if body.get('reset'): reset()
-                for key in ('case', 'mode', 'pending', 'denied', 'denyTasks', 'denyProjects', 'readError', 'assignment', 'streamDown', 'eventStorm', 'delays', 'dropNext', 'manyJobs', 'createdTasks', 'pageLimit'):
+                for key in ('case', 'mode', 'pending', 'denied', 'denyTasks', 'denyProjects', 'readError', 'streamDown', 'eventStorm', 'delays', 'dropNext', 'manyJobs', 'createdTasks', 'pageLimit'):
                     if key in body: state[key] = body[key]
                 if 'case' in body: state['pending'] = body.get('pending', True)
                 if 'task' in body:

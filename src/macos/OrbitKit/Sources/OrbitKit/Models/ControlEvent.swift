@@ -218,6 +218,8 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
     /// The session's failure reason. Doubly optional for `retryAt`'s reason: `nil` is an older
     /// control plane that omits the key, `.some(nil)` clears it, and `.some(value)` updates it.
     public let error: String??
+    /// That failure's class (`Session.failureReason`), which moves with `error`. Doubly optional for the same reason.
+    public let failureReason: SessionFailureReason??
     /// Completed engine turns, matching the list row; nil from an older control plane.
     public let numTurns: Int?
     /// The PENDING gate computed by `queuedReasonSql`. Doubly optional for `retryAt`'s reason:
@@ -333,6 +335,9 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
             : nil
         error = values.contains(.error)
             ? .some(try? values.decodeIfPresent(String.self, forKey: .error))
+            : nil
+        failureReason = values.contains(.failureReason)
+            ? .some(try? values.decodeIfPresent(SessionFailureReason.self, forKey: .failureReason))
             : nil
         numTurns = try? values.decodeIfPresent(Int.self, forKey: .numTurns)
         queuedReason = values.contains(.queuedReason)

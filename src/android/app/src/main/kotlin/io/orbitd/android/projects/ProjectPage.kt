@@ -670,15 +670,8 @@ object ProjectPage {
     fun waitingLabel(row: JsonObject, now: Instant, l10n: OrbitL10n = en): String {
         val since = row.text("waitingSince")?.let(ProjectTime::parse) ?: now
         val waited = ProjectTime.span(seconds(since, now), l10n)
-        val waiting = l10n.t(Projects.projectWaited, mapOf("span" to waited))
-        if (row.text("assignee") == "COORDINATOR") {
-            val escalateAt = row.text("escalateAt")?.let(ProjectTime::parse) ?: return waiting
-            val left = seconds(now, escalateAt)
-            return if (left > 0) l10n.t(Projects.projectGoesToYouIn, mapOf("span" to waited, "left" to ProjectTime.span(left, l10n)))
-                else l10n.t(Projects.projectDueToYou, mapOf("span" to waited))
-        }
         row.text("escalatedAt")?.let { at -> ProjectTime.ago(at, now, l10n)?.let { return l10n.t(Projects.projectEscalatedAgo, mapOf("ago" to it)) } }
-        return waiting
+        return l10n.t(Projects.projectWaited, mapOf("span" to waited))
     }
     fun actionLabel(action: String, l10n: OrbitL10n = en) = when (action) {
         "REVIEW" -> Projects.projectActionReview; "ANSWER" -> Projects.projectActionAnswer; "RESUME" -> Projects.projectActionResume
@@ -1077,8 +1070,6 @@ object ProjectPage {
  * `StartProject` (StartProject.swift, ProjectRunSettings.swift) with `CriteriaDecision.swift`'s seal words. */
 object StartProjectCopy : StartProjectWords(OrbitL10n(UiLanguage.EN)) {
     const val maxConcurrentTasks = 100
-    /** The escalation window a project has when the read does not say. */
-    const val defaultEscalationSeconds = 7_200
     /** The project branch as the first option names it, without `refs/heads/`: the one the request names, else the server's default
      * ([defaultProjectBranchName], a full ref), else `project/<id>` for a server that sends neither. */
     fun branch(projectBranchName: String?, defaultProjectBranchName: String?, projectId: String) =

@@ -322,19 +322,6 @@ export function startTasksYouConfirm(count: number, t: TranslateFn = englishT): 
   return t('projects.startTasksYouConfirm', { count: String(count) });
 }
 
-/** "Problems it can’t resolve within 2 h": what reaches the owner, after the project's escalation
- *  window. */
-export function startProblemsUnresolved(within: string, t: TranslateFn = englishT): string {
-  return t('projects.startProblemsUnresolved', { within });
-}
-
-/** An escalation window as the list says it: "30 min", "2 h". */
-export function startWithin(seconds: number, t: TranslateFn = englishT): string {
-  return seconds < 3600
-    ? t('projects.startWithinMinutes', { count: String(Math.max(1, Math.round(seconds / 60))) })
-    : t('projects.startWithinHours', { count: String(Math.round(seconds / 3600)) });
-}
-
 /** One line of the list: what comes to the owner, and a few words after it. */
 export interface StartComesToYouItem {
   text: string;
@@ -354,7 +341,6 @@ export function startComesToYou(input: {
   line: ProjectStartSettings['line'] | null;
   /** The plan's OWNER_CONFIRMED tasks, by the order line's label and their title. */
   ownerConfirmed: ReadonlyArray<{ label: string; title: string }>;
-  escalationSeconds: number;
   /** The project's main branch, as the list names it. */
   main?: string;
   /** How its work reaches main (§10.5 O-L1); absent is PLATFORM. */
@@ -372,7 +358,6 @@ export function startComesToYou(input: {
     ...confirms,
     ...merges,
     { text: t('projects.startCriteriaChanges'), detail: null },
-    { text: startProblemsUnresolved(startWithin(input.escalationSeconds, t), t), detail: null },
   ];
 }
 

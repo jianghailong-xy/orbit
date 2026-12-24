@@ -661,6 +661,12 @@ extension SelectableText {
                                                 overPage: self.opensOverPage)
                 }
             }
+            if DriveLogic.linkedEntryID(url.absoluteString) != nil {
+                return UIAction(title: "Open") { [weak self] _ in
+                    guard let self else { return }
+                    _ = self.app?.openDriveLink(url, overConsole: self.opensOverConsole)
+                }
+            }
             if let id = AttachmentLink.attachmentID(url) {
                 let label = Self.linkLabel(in: textView, range: textItem.range)
                 return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptDownload)) { [weak self] _ in
@@ -2570,6 +2576,7 @@ extension SelectableText {
                 app.openFromConversation(route, overConsole: opensOverConsole, overPage: opensOverPage)
                 return true
             }
+            if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }
             if let app, app.orbitRef(for: url) != nil || app.enrollLinkCode(in: url) != nil {
                 _ = app.openOrbitLink(url, overConsole: opensOverConsole, overPage: opensOverPage)
                 return true

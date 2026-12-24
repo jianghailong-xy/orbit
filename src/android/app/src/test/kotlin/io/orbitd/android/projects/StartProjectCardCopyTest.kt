@@ -94,10 +94,8 @@ class StartProjectCardCopyTest {
         // …in the reader's language too.
         assertEquals(zh.t(Projects.startProjectTitle), StartProjectWords(zh).title)
         assertEquals(zh.t(Projects.startRowAsked), StartProjectWords(zh).rowAsked)
-        // The door's bound and the escalation window a read that does not say has.
+        // The door's bound.
         assertTrue(start.contains("static let maxConcurrentTasks = ${StartProjectCopy.maxConcurrentTasks}\n"))
-        assertTrue(start.contains("static let defaultEscalationSeconds = 7_200\n"))
-        assertEquals(7_200, StartProjectCopy.defaultEscalationSeconds)
     }
 
     /** The review's words of docs/design/start-card-system.md that the web declared first: the one-column plan preview's foot and the
@@ -123,7 +121,7 @@ class StartProjectCardCopyTest {
         assertEquals(en.t(Projects.startRunAutomaticOnNoLine), RunSettings.automaticSays(null, true))
         assertTrue(words.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
         assertEquals(RunSettings.automaticSays(null, true), RunSettings.automaticSays(null, false, "trunk"))
-        assertTrue(StartProjectCopy.comesToYou(null, emptyList(), 7200, "trunk").none { it.text.contains("trunk") })
+        assertTrue(StartProjectCopy.comesToYou(null, emptyList(), "trunk").none { it.text.contains("trunk") })
         val card = File(root, "src/web/src/components/StartProjectCard.tsx").readText()
         listOf("line: settings.line ?? null,", "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {", "{draft.line === null ? (",
@@ -173,16 +171,8 @@ class StartProjectCardCopyTest {
     /** What still comes to the owner, in the keys both ends build each line from. */
     @Test fun whatComesToTheOwnerIsSaidInTheSwiftsWords() {
         assertSentence(start, Projects.startTasksYouConfirm, StartProjectCopy.tasksYouConfirm(count), mapOf("count" to n), "the tasks the owner confirms, counted")
-        assertSentence(start, Projects.startProblemsUnresolved, StartProjectCopy.problemsUnresolved("WITHIN"), mapOf("within" to "WITHIN"),
-            "what reaches the owner after the escalation window")
         assertTrue("a task the owner confirms drifted", start.contains("ComesToYouItem(text: \"\\(\$0.label) · \\(\$0.title)\", detail: words.youConfirm)"))
-        assertEquals("LABEL · TITLE", StartProjectCopy.comesToYou("PROJECT_BRANCH", listOf(StartProjectCopy.NamedTask("LABEL", "TITLE")), 7_200).first().text)
-        assertTrue(start.contains("OrbitL10n.Projects.startWithinMinutes"))
-        assertTrue(start.contains("[\"count\": .number(max(1, Int((Double(seconds) / 60).rounded())))]"))
-        assertTrue(start.contains("OrbitL10n.Projects.startWithinHours, [\"count\": .number(Int((Double(seconds) / 3600).rounded()))]"))
-        assertEquals("2 h", StartProjectCopy.within(7_200))
-        assertEquals("1 min", StartProjectCopy.within(1))
-        assertEquals(zh.t(Projects.startWithinHours, mapOf("count" to "2")), StartProjectWords(zh).within(7_200))
+        assertEquals("LABEL · TITLE", StartProjectCopy.comesToYou("PROJECT_BRANCH", listOf(StartProjectCopy.NamedTask("LABEL", "TITLE"))).first().text)
     }
 
     /** The plan's own words: a level of several tasks, the names a list is joined with, and the rule that reads a label. */

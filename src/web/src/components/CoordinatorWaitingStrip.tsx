@@ -20,6 +20,7 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
 /** What each kind of waiting item is called. An item of any other kind is an exception. */
 const KIND_LABELS = {
   TASK_FAILED: 'projects.projectItemTaskFailed',
+  CHECK_UNAVAILABLE: 'projects.projectItemCheckUnavailable',
   INTEGRATION_CONFLICT: 'projects.projectBlockerMergeConflict',
   INTEGRATION_CHECK_FAILED: 'projects.landingFixCheckFailed',
   INTEGRATION_ERROR: 'projects.landingTaskError',

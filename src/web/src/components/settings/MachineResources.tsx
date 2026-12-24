@@ -25,7 +25,19 @@ const GAP_MS = 90_000;
 export const MACHINE_RESOURCES_POLL_MS = 30_000;
 /** Memory and disk from here on are drawn amber. CPU is not: an agent at work fills it. */
 const FULL_PERCENT = 90;
+/** Linux PSI I/O full avg60 above this threshold warns on the Disk tile and holds new sessions. */
+const DISK_PRESSURE_WARN_PERCENT = 60;
 const MIB = 1024 * 1024;
+
+/** `I/O pressure 22% full · 27% some`, omitting either absent average. */
+function ioPressureDetail(full: number | null, some: number | null, t: TranslateFn = englishT): string {
+  if (full === null && some === null) return '';
+  if (full !== null && some !== null) {
+    return t('settings.runnerResourcesIoPressureBoth', { full: String(Math.round(full)), some: String(Math.round(some)) });
+  }
+  if (full !== null) return t('settings.runnerResourcesIoPressureFull', { full: String(Math.round(full)) });
+  return t('settings.runnerResourcesIoPressureSome', { some: String(Math.round(some!)) });
+}
 
 /** `8 cores · load 3.0`, either part left out when the machine gave none. */
 function cpuDetail(cores: number | null, load1: number | null, t: TranslateFn = englishT): string {
@@ -141,6 +153,13 @@ export function MachineResources({
         }
       : workspaceDisk;
   const diskWarn = !!disk && (disk.usedPercent >= FULL_PERCENT || (reserveMb !== null && disk.freeBytes < reserveMb * MIB));
+  const ioFull = latest?.ioPressureFullAvg60 ?? null;
+  const ioSome = latest?.ioPressureSomeAvg60 ?? null;
+  const ioText = ioPressureDetail(ioFull, ioSome, t);
+  const ioWarn = ioFull !== null && ioFull > DISK_PRESSURE_WARN_PERCENT;
+  const diskBaseDetail = disk
+    ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes), t)} · ${runnerDiskFree(formatDiskGb(disk.freeBytes), t)}`
+    : '';
 
   const noReading = reports ? t('settings.runnerResourcesNoReading') : '';
   const tiles: Tile[] = [
@@ -168,10 +187,9 @@ export function MachineResources({
       key: 'disk',
       label: t('settings.runnerDisk'),
       percent: disk?.usedPercent ?? null,
-      detail: disk
-        ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes), t)} · ${runnerDiskFree(formatDiskGb(disk.freeBytes), t)}`
-        : noReading,
-      warn: diskWarn,
+      detail: [diskBaseDetail, ioText].filter(Boolean).join(' · ') || noReading,
+      warn: diskWarn || ioWarn,
+      note: ioWarn && online ? t('settings.runnerResourcesDiskIoHeavy') : undefined,
       pick: (s) => s.disk,
     },
   ];

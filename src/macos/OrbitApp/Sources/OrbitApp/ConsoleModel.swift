@@ -249,6 +249,12 @@ final class ConsoleModel {
     @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Why this session's last turn failed, as the server classed it — adopted by name like
+    /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
+    /// from an older control plane, which reads as unclassified.
+    private(set) var sessionFailureReason: SessionFailureReason?
+    /// The end the row records, if anybody asked for one: such a failure is ended, not failed.
+    private(set) var sessionEndReason: String?
     private(set) var sessionNumTurns: Int?
     private(set) var sessionQueuedReason: String?
     private(set) var sessionSourceRef: String?
@@ -407,6 +413,146 @@ final class ConsoleModel {
             await refreshRunner()
             if ClaudeRegion.checkAnswered(checkedAt: runnerRegion?.checkedAt, askedAt: askedAt) { return }
         }
+    }
+
+    // MARK: - the failure card (docs/mocks/session-failure-cards)
+
+    /// Whether this console draws the failure card for the session's failed run: the run failed and
+    /// nobody asked for its end. With the server's class it is the ONE card for that failure (the
+    /// golden table's `oneCard`): the run-start card and the transcript's own error line or retry
+    /// card for the same failure give way. An older control plane sends no class, so a failure an
+    /// earlier card already reads out of the error's text (a never-started run, an engine repair, a
+    /// quota, an outage or a sign-in) keeps that card, and any other draws "This run failed".
+    var failureCardStands: Bool {
+        guard !isDraft, sessionStatus == .failed, (sessionEndReason ?? "").isEmpty else { return false }
+        if sessionFailureReason != nil { return true }
+        if runStart != nil || queuedDshRepair != nil || queuedAntigravityRepair != nil || state.hasOpenFailureCard { return false }
+        return !EngineErrors.isUsageLimitErrorText(sessionError)
+            && !EngineErrors.isRetryableApiErrorText(sessionError)
+            && !EngineAuth.isAuthErrorText(sessionError)
+    }
+
+    /// Whether the agent had done anything since the last message, so the card offers Continue
+    /// rather than Try again (web `failureWorkRan`). A window with neither says the engine did.
+    var failureWorkRan: Bool {
+        // A message lost before its echo is the last one, and nothing ran after it.
+        if undeliveredRetryBubble != nil { return false }
+        for item in state.items.reversed() {
+            switch item {
+            case .toolCall, .thinking: return true
+            // An engine that reports its failure as its own reply has not answered with it.
+            case .assistant(let bubble) where bubble.text != sessionError: return true
+            case .user: return false
+            default: continue
+            }
+        }
+        return conversationStarted
+    }
+
+    /// The input `SessionFailureCopy.card` renders this failure from, on the view's clock — web's
+    /// `SessionFailureCard` facts: who and where its sentences name, and whether a retry is armed.
+    func failureCardInput(now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionFailureCopy.CardInput {
+        let retryAt = armedRetryAt
+        let apiKey = !ProviderEngines.isEngine(outageProvider)
+        let label = apiKey ? ProviderEngines.configuredRow(outageProvider, configuredProviders)?.label : nil
+        var resets: String?
+        if SessionFailureCopy.knownClass(sessionFailureReason?.class) == .providerLimit,
+           let at = EngineErrors.parseQuotaResetAt(sessionError, now: now) ?? retryAt {
+            resets = Self.resetsWhen(at, now: now, l10n: l10n)
+        }
+        return SessionFailureCopy.CardInput(
+            reason: sessionFailureReason,
+            error: sessionError?.trimmingCharacters(in: .whitespacesAndNewlines),
+            provider: SessionFailureCopy.providerName(outageProvider, label: label, l10n: l10n),
+            engine: ProviderEngines.cliName(engine),
+            machine: runnerName,
+            // The default is the machine's own sign-in, so the machine is its name (web parity).
+            account: apiKey ? nil : runnerName,
+            retrying: retryAt.map { $0.timeIntervalSince(now) > 0
+                ? l10n.spanWords(AutoRetryLogic.countdownText(seconds: $0.timeIntervalSince(now)))
+                : l10n.t(OrbitL10n.Sessions.failureRetryingNow) },
+            workRan: failureWorkRan,
+            limit: SessionFailureCopy.limitName(sessionError, l10n: l10n),
+            resets: resets,
+            apiKey: apiKey,
+            branch: sessionSourceRefusalDetail?.ref)
+    }
+
+    /// `at 6:20 PM` today, `on Wed, Aug 6, 1:00 PM` beyond it (web `resetsWhen`).
+    static func resetsWhen(_ at: Date, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let isZh = l10n.language == .zhHans
+        if Calendar.current.isDate(at, inSameDayAs: now) {
+            let formatted = (isZh ? Self.failureClockZh : Self.failureClock).string(from: at)
+            return l10n.t(OrbitL10n.Sessions.failureResetsAt, ["time": .text(formatted)])
+        }
+        let formatted = (isZh ? Self.failureDayAndClockZh : Self.failureDayAndClock).string(from: at)
+        return l10n.t(OrbitL10n.Sessions.failureResetsOn, ["time": .text(formatted)])
+    }
+
+    private static let failureClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    private static let failureClockZh: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_Hans")
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let failureDayAndClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE, MMM d, h:mm a"
+        return f
+    }()
+
+    private static let failureDayAndClockZh: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_Hans")
+        f.setLocalizedDateFormatFromTemplate("EEEMMMdjm")
+        return f
+    }()
+
+    /// The card's Continue: the platform's own sentence in the reader's name, through the same send
+    /// as anything typed (`AutoRetryLogic.continueMessage`).
+    func continueAfterFailure() async {
+        guard !sending, !retryInFlight else { return }
+        retryInFlight = true
+        defer { retryInFlight = false }
+        sendingAutoRetry = true
+        defer { sendingAutoRetry = false }
+        await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+    }
+
+    /// The card's Edit message: the failed message back in the composer, where changing it and
+    /// sending it is the fix (web `restoreUndelivered`).
+    func editFailedMessage() {
+        let words = retryMessageText
+        guard !words.isEmpty else { return }
+        composerText = words
+    }
+
+    /// The task check's own turn (a shell turn), whose bubble and output the card's View check
+    /// output scrolls to (web `checkOutputTurnId`). Nil when the failure's last message wasn't a
+    /// shell turn.
+    var failureCheckRowID: String? {
+        for item in state.items.reversed() {
+            if case .user(let bubble) = item { return bubble.shell ? bubble.id : nil }
+        }
+        return nil
+    }
+
+    /// The POLICY_GATE card's prerequisite: the task whose work the line this run starts from
+    /// lacks — the task's own first prerequisite (web `prerequisiteId`). Nil when the run names no
+    /// task or the task names none.
+    func failurePrerequisiteID() async -> String? {
+        guard let taskID else { return nil }
+        return try? await api.task(taskID).dependsOn?.first?.dependsOnTask?.id
     }
 
     /// "Start it again" for a refused run: SR34's recovery, which is a NEW run on the task — a
@@ -3158,7 +3304,7 @@ final class ConsoleModel {
     private var syncedConfig: (model: String, permissionMode: String, effort: String,
                                fastMode: Bool)?
 
-    private func adoptRunnerSnapshot(_ runner: Runner) {
+    func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
         runnerActiveSessions = runner.activeSessions
         runnerMaxConcurrent = runner.maxConcurrent
@@ -3489,6 +3635,13 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
+        if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
+        // A row that names no task says nothing (a session's task never changes over its life),
+        // so a payload that leaves it out is not taken as its end.
+        if let task = session.taskId, taskID != task { taskID = task }
+        // The runner the failure card's presses open (`Open the runner`, `Open Machines & models`).
+        if let runner = session.assignedRunnerId, runnerID != runner { runnerID = runner }
         if let turns = session.numTurns, sessionNumTurns != turns { sessionNumTurns = turns }
         if let ref = session.sourceRef, sessionSourceRef != ref { sessionSourceRef = ref }
         if sessionEngineStartedAt != session.engineStartedAt { sessionEngineStartedAt = session.engineStartedAt }
@@ -6476,9 +6629,6 @@ final class ConsoleModel {
     /// read is not OPEN either — and `ProjectCriteriaDocument.taskCount` is where a document that
     /// did not say the count is read as none.
     private(set) var projectTaskCount = 0
-    /// How long a problem waits on this project's coordinator before it reaches the owner, off the
-    /// same read — what the start card's list of what still comes to the owner says.
-    private(set) var projectEscalationSeconds = StartProject.defaultEscalationSeconds
     /// The coordinator's request the start card in this conversation is drawn for — kept while the
     /// card is on screen, so a request that stops standing leaves its card stale in place rather
     /// than blank (web's `delivered`), and let go of once the project is started.
@@ -6902,7 +7052,6 @@ final class ConsoleModel {
             projectStatus = document.status
             projectStarted = document.started
             projectTaskCount = document.taskCount
-            projectEscalationSeconds = document.exceptionEscalationSeconds ?? projectEscalationSeconds
             projectDone = document.doneSubject
             // A read asked for after a press here, and still not DONE: the project was reopened, so
             // the press's own record no longer makes the card a receipt (`ProjectDone.recorded`).
@@ -8221,7 +8370,6 @@ final class ConsoleModel {
         let asked = StartedHere(projectTitle: projectTitle, askedAt: row.waitingSince, request: request,
                                 criteria: projectCriteria.sorted { $0.ordinal < $1.ordinal },
                                 plan: StartProject.planView(graph: projectGraph, fallbackCount: projectTaskCount),
-                                escalationSeconds: projectEscalationSeconds,
                                 branches: startIntegration?.branches,
                                 lastMainBranch: startIntegration?.lastMainBranch,
                                 draft: draft, graph: projectGraph)
@@ -8506,62 +8654,6 @@ final class ConsoleModel {
     /// so it wasn't sent"), then Retry and Send as written.
     var answersRefusedUntranslated: [String: [SessionTranslation.FootPart]] = [:]
 
-    /// Ask the coordinator again (§4.7, mock 5): the item goes back to the conversation that
-    /// should have had it, with the project's clock for it restarted. Nothing is retried and
-    /// nothing ends here — what the coordinator does about it is the coordinator's.
-    ///
-    /// The receipt is handed back rather than kept: the card that made the press is the one that
-    /// shows what was sent and where it went, exactly as the question card does. A refusal leaves
-    /// the card standing and says which refusal it met.
-    func returnEscalatedItem(_ row: ProjectOpenItemRow) async -> OpenItemReturned? {
-        guard let projectID else { return nil }
-        do {
-            let receipt = try await api.returnOpenItemToCoordinator(projectID: projectID,
-                                                                    itemID: row.itemId)
-            // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = cardWords.returned
-            await refreshRulerQuestions(force: true)
-            return receipt
-        } catch {
-            statusMessage = "\(cardWords.notReturned) — \(APIClient.failureReason(error))."
-            return nil
-        }
-    }
-
-    /// The project's coordinator status, for the owner exception card's coordinator row (board
-    /// owner-exception-who-fixes part 6) — the same read the project page's coordinator card makes.
-    /// Nil for a session that coordinates no project, and for a read that did not come back: the
-    /// card then reads the cause off the row alone (`ExceptionCards.readCoordinatorCause`).
-    func readCoordinatorStatus() async -> ProjectCoordinatorStatus? {
-        guard let projectID else { return nil }
-        return try? await api.projectCoordinatorStatus(projectID)
-    }
-
-    /// The two facts of the coordinator's workspace a LIVE status does not carry — whether it is
-    /// enabled, and the runner it is bound to — off the workspace itself.
-    func readCoordinatorWorkspace(_ workspaceID: String) async -> CoordinatorWorkspaceFacts? {
-        guard let agent = try? await api.agent(workspaceID) else { return nil }
-        return CoordinatorWorkspaceFacts(enabled: agent.enabled, runnerId: agent.runnerId)
-    }
-
-    /// Start a new coordinator from the owner exception card — the project page's replace, without
-    /// leaving the card (D1 = A): the item list is read again, and once the new coordinator can be
-    /// asked the card turns into the reachable one in place. A workspace named opens it there
-    /// (Change workspace…'s Start a new one there). Returns the refusal to say, nil when it was taken.
-    func replaceProjectCoordinator(inWorkspace workspaceID: String? = nil) async -> String? {
-        guard let projectID else { return nil }
-        do {
-            _ = try await api.replaceProjectCoordinator(projectID, workspaceID: workspaceID)
-            await refreshRulerQuestions(force: true)
-            return nil
-        } catch {
-            let refused = l10n.t(OrbitL10n.Projects.projectReplaceFailed,
-                                 ["reason": .text(APIClient.failureReason(error))]) + "."
-            statusMessage = refused
-            return refused
-        }
-    }
-
     /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
     func startReplacementCoordinator() async -> String? {
         guard let projectID else { return nil }
@@ -8597,7 +8689,7 @@ final class ConsoleModel {
         }
     }
 
-    /// Mark an exception as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
+    /// Mark a silent landing as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
     /// The owner's ending for an item nobody has to act on any more — and the reason is the whole of
     /// what the record gains, because nothing on the line could verify the ending for itself.
     ///
@@ -8886,7 +8978,6 @@ final class ConsoleModel {
         let request: ProjectStartRequest
         let criteria: [ProjectCriteriaDocument.Item]
         let plan: StartPlanView
-        let escalationSeconds: Int
         let branches: ProjectBranchCandidates?
         let lastMainBranch: ProjectLastMainBranch?
         let draft: StartSettingsDraft

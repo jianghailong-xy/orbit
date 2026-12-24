@@ -27,12 +27,20 @@ extension SessionDisplayState {
 extension SessionMark {
     public func localizedWord(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .needsYou:          return l10n.t(OrbitL10n.Common.needsYou)
-        case .failed:            return l10n.t(OrbitL10n.Sessions.displayFailed)
-        case .retrying:          return l10n.t(OrbitL10n.Sessions.displayRetrying)
-        case .onHold:            return l10n.t(OrbitL10n.Sessions.displayOnHold)
-        case .accountPaused:     return l10n.t(OrbitL10n.Sessions.displayAccountPaused)
-        case .runnerUnreachable: return l10n.t(OrbitL10n.Sessions.displayRunnerUnreachable)
+        case .needsYou:               return l10n.t(OrbitL10n.Common.needsYou)
+        case .failed:                 return l10n.t(OrbitL10n.Sessions.displayFailed)
+        case .orbitError:             return l10n.t(OrbitL10n.Sessions.failureMarkOrbitError)
+        case .limitReached:           return l10n.t(OrbitL10n.Sessions.failureMarkLimitReached)
+        case .providerUnavailable:    return l10n.t(OrbitL10n.Sessions.failureMarkProviderUnavailable)
+        case .signInNeeded:           return l10n.t(OrbitL10n.Sessions.failureMarkSignInNeeded)
+        case .setupNeeded:            return l10n.t(OrbitL10n.Sessions.failureMarkSetupNeeded)
+        case .messageRefused:         return l10n.t(OrbitL10n.Sessions.failureMarkMessageRefused)
+        case .checkFailed:            return l10n.t(OrbitL10n.Sessions.failureMarkCheckFailed)
+        case .waitingForPrerequisite: return l10n.t(OrbitL10n.Sessions.failureMarkWaitingForPrerequisite)
+        case .retrying:               return l10n.t(OrbitL10n.Sessions.displayRetrying)
+        case .onHold:                 return l10n.t(OrbitL10n.Sessions.displayOnHold)
+        case .accountPaused:          return l10n.t(OrbitL10n.Sessions.displayAccountPaused)
+        case .runnerUnreachable:      return l10n.t(OrbitL10n.Sessions.displayRunnerUnreachable)
         }
     }
 }

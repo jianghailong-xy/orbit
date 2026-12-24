@@ -36,14 +36,14 @@ public enum PromotionReviewRows {
     private typealias P = OrbitL10n.Projects
     private typealias S = OrbitL10n.Sessions
 
-    public static func rows(_ view: ProjectPromotionView, item: ProjectOpenItemRow? = nil,
+    public static func rows(_ view: ProjectPromotionView,
                             landings: [ProjectLandTask] = [], criteriaMet: (met: Int, total: Int)? = nil,
                             blockers: [ProjectBlocker] = [], now: Date = Date(),
                             l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
         switch PromotionCards.stage(view) {
         case .askingYou: return ready(view, criteriaMet: criteriaMet, blockers: blockers, now: now, l10n: l10n)
         case .merging: return merging(view, now: now, l10n: l10n)
-        case .blocked: return blocked(view, item: item, landings: landings, now: now, l10n: l10n)
+        case .blocked: return blocked(view, landings: landings, l10n: l10n)
         case .merged: return merged(view, now: now, l10n: l10n)
         case .none: return []
         }
@@ -133,8 +133,7 @@ public enum PromotionReviewRows {
 
     // MARK: D — it cannot merge yet
 
-    private static func blocked(_ view: ProjectPromotionView, item: ProjectOpenItemRow?,
-                                landings: [ProjectLandTask], now: Date, l10n: OrbitL10n) -> [Row] {
+    private static func blocked(_ view: ProjectPromotionView, landings: [ProjectLandTask], l10n: OrbitL10n) -> [Row] {
         let source = PromotionCards.shortRef(view.sourceRef)
         let into = RunSettings.mainBranchName(view.upstreamRef)
         let failed = view.checks.filter { !$0.passed }
@@ -159,13 +158,7 @@ public enum PromotionReviewRows {
         if let inFront = PromotionCards.blockedByLine(view, landings: landings, l10n: l10n) {
             rows.append(Row(PromotionCards.Words(l10n).blockedByLabel, [Run(inFront)]))
         }
-        var then = l10n.t(P.promoteThen, ["source": .text(source), "branch": .text(into)])
-        let left = item?.escalateAt.flatMap(RelativeTime.parse).map { $0.timeIntervalSince(now) }
-        if let left, left > 0 {
-            then += " · " + l10n.t(P.promoteGoesToYouAfter, ["span": .text(l10n.spanWords(RelativeTime.span(left)))])
-        } else if item?.assignee == .coordinator {
-            then += " · " + l10n.t(P.promoteGoesToYouLate)
-        }
+        let then = l10n.t(P.promoteThen, ["source": .text(source), "branch": .text(into)])
         rows.append(Row(l10n.t(P.promoteThenLabel), [Run(then)]))
         return rows
     }

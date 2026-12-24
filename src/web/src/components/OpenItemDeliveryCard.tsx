@@ -33,6 +33,7 @@ const KIND_LABEL_KEY: Partial<Record<OpenItemKind, PlainMessageKey>> = {
   INTEGRATION_CHECK_FAILED: 'sessions.openItemKindCheckFailed',
   INTEGRATION_ERROR: 'sessions.openItemKindIntegrationError',
   TASK_FAILED: 'sessions.openItemKindTaskFailed',
+  CHECK_UNAVAILABLE: 'sessions.openItemKindCheckUnavailable',
   PROMOTION_APPROVAL: 'sessions.openItemKindPromotionApproval',
   COORDINATOR_QUESTION: 'sessions.openItemKindCoordinatorQuestion',
   FUSE_PAUSED: 'sessions.openItemKindFusePaused',
@@ -52,6 +53,7 @@ function howKey(how: string | null): PlainMessageKey {
     case 'REAPED_API_ERROR': return 'sessions.openItemHowReapedApiError';
     case 'ATTEMPT_LOST_RUNNER_OFFLINE': return 'sessions.openItemHowLostOffline';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED': return 'sessions.openItemHowLostRuntime';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED': return 'sessions.openItemHowLostCheckout';
     case 'REPORTED_FAILED': return 'sessions.openItemHowReportedFailed';
     default: return 'sessions.openItemHowTaskFailed';
   }

@@ -39,7 +39,7 @@ BUNDLE_ID = 'io.orbitd.android.debug'
 def reset():
     with cards.LOCK:
         cards.state.clear()
-        cards.state.update(case='a1', pending=True, denied=False, mode='', assignment=None,
+        cards.state.update(case='a1', pending=True, denied=False, mode='',
                            journal=[], final=None, push={'registerCount': 0, 'unregisterCount': 0})
 
 

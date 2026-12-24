@@ -2,7 +2,6 @@ import type { OwnerItemKind, OwnerItemPushKind, UiLanguage } from '@orbit/shared
 import { OWNER_ITEM_PUSH_KINDS } from '@orbit/shared';
 import { serverTranslator } from '../common/server-locale';
 import { CoordinatorQuestion, ownerItemKind } from '../projects/project-open-item';
-import { coordinatorHealthAlertTitle, deadMansSwitchOf } from '../projects/coordinator-health';
 import { FusePausedPayload, fusePausedWhy } from '../projects/project-fuse';
 
 /** The item as the push reads it — the row's own columns, plus what a promotion adds. */
@@ -19,9 +18,6 @@ export interface OwnerItemAlertInput {
   projectTitle: string | null;
   /** The candidate a `PROMOTION_APPROVAL` is about; null for every other kind. */
   promotion: { sourceRef: string; upstreamRef: string; taskCount: number } | null;
-  /** Whether the project's coordinator can be neither asked again nor messaged as the push is sent
-   *  (`coordinatorUnreachable`, the project page's own reading). Absent reads as false. */
-  coordinatorUnreachable?: boolean;
 }
 
 /** What an owner item says on a lock screen, or null for "this is nobody's phone's business". */
@@ -114,36 +110,15 @@ function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput, locale: UiLan
   }
 }
 
-/** §7.5's heading for an item that BECAME the owner's, one per way it happened. The same five
- *  sentences `escalationHeading` draws on the project page (`ProjectProgressStatus.tsx`). */
+/**
+ * §4.6 X-E5's heading: how long the claim has been silent, counted from the last report the runner made
+ * (the lease it outlived plus X-E5's fifteen minutes). It is the one ESCALATED item an owner is told
+ * about: every other exception stays with the coordinator.
+ */
 function escalationTitle(item: OwnerItemAlertInput, locale: UiLanguage): string {
-  const { t } = serverTranslator(locale);
-  // §4.6 X-E5's item is escalated at birth, so `waitedBeforeEscalation` would only ever say `1s`.
-  // Its heading says what the item is about instead: how long the claim has been silent, counted
-  // from the last report the runner made (the lease it outlived plus X-E5's fifteen minutes).
-  if (item.kind === 'LANDING_LEASE_EXPIRED') {
-    return t('server.pushOwnerItemEscalatedLeaseExpired', { minutes: String(silentMinutes(item)) });
-  }
-  switch (item.assigneeReason) {
-    case 'COORDINATOR_ENDED':
-      return t('server.pushOwnerItemEscalatedCoordinatorEnded');
-    case 'CHAIN_LIMIT':
-      return t('server.pushOwnerItemEscalatedChainLimit');
-    case 'HANDED_OVER':
-      return t('server.pushOwnerItemEscalatedHandedOver');
-    case 'NO_COORDINATOR':
-      return t('server.pushOwnerItemEscalatedNoCoordinator');
-    default: {
-      // G3 Platform Dead-Man's Switch (§8.2): explicitly name the coordinator health reason that
-      // triggered escalation (crashed/failed, ended, deleted, runner offline >15m, or idle).
-      const dms = deadMansSwitchOf(item.payload);
-      if (dms) return coordinatorHealthAlertTitle(dms, locale);
-      // Legacy fallback: with no coordinator to ask or message, "no one acted" would point at
-      // somebody who cannot.
-      if (item.coordinatorUnreachable) return t('server.pushOwnerItemEscalatedUnreachable');
-      return t('server.pushOwnerItemEscalatedNoOneActed', { span: waitedBeforeEscalation(item, locale) });
-    }
-  }
+  return serverTranslator(locale).t('server.pushOwnerItemEscalatedLeaseExpired', {
+    minutes: String(silentMinutes(item)),
+  });
 }
 
 /**
@@ -162,41 +137,7 @@ function silentMinutes(item: OwnerItemAlertInput): number {
   return Math.max(1, Math.floor(silentMs / MINUTE));
 }
 
-const SECOND = 1_000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/**
- * How long the coordinator had it before the clock took it away, read off the two instants rather
- * than off the project's window — a window changed afterwards cannot make this sentence lie.
- * Web's `waitedBeforeEscalation`, including its answer for an item with no escalation moment.
- */
-function waitedBeforeEscalation(item: OwnerItemAlertInput, locale: UiLanguage): string {
-  if (item.escalatedAt == null) return serverTranslator(locale).t('server.pushOwnerItemWaitedAWhile');
-  return formatSpan(item.escalatedAt.getTime() - item.waitingSince.getTime(), locale);
-}
-
-/** A span short enough for a lock screen: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d".
- *  The web's `formatSpan` (`src/web/src/lib/watches.ts`), so the banner and the card agree. */
-function formatSpan(ms: number, locale: UiLanguage): string {
-  const { t } = serverTranslator(locale);
-  const abs = Math.max(0, ms);
-  if (abs < MINUTE) return t('server.pushSpanSeconds', { count: String(Math.max(1, Math.floor(abs / SECOND))) });
-  if (abs < HOUR) return t('server.pushSpanMinutes', { count: String(Math.floor(abs / MINUTE)) });
-  if (abs < DAY) {
-    const h = Math.floor(abs / HOUR);
-    const m = Math.floor((abs % HOUR) / MINUTE);
-    return h < 6 && m > 0
-      ? t('server.pushSpanHoursMinutes', { hours: String(h), minutes: String(m) })
-      : t('server.pushSpanHours', { count: String(h) });
-  }
-  const d = Math.floor(abs / DAY);
-  const h = Math.floor((abs % DAY) / HOUR);
-  return d < 3 && h > 0
-    ? t('server.pushSpanDaysHours', { days: String(d), hours: String(h) })
-    : t('server.pushSpanDays', { count: String(d) });
-}
+const MINUTE = 60_000;
 
 /** Which project this is about, on the end of every body: a phone shows alerts from every project
  *  at once, and four of these read identically without it. */

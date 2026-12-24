@@ -394,7 +394,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
     func testThePressDrawsTheRecordFromWhatItSentBeforeTheReadComesBack() throws {
         let console = try repoSource(Self.consolePath)
         let press = try section(console, from: "func answerQuestion(_ row: ProjectOpenItemRow,",
-                                to: "/// Ask the coordinator again")
+                                to: "/// Start a new coordinator from an ended or failed")
         let adopted = try XCTUnwrap(press.range(of: "adoptQuestionRecord(CoordinatorQuestions.answeredHere("))
         let reread = try XCTUnwrap(press.range(of: "await refreshRulerQuestions(force: true)"))
         XCTAssertLessThan(adopted.lowerBound, reread.lowerBound,
@@ -416,7 +416,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(questionCard.contains("if let record = console.questionRecord(itemID) {"),
                       "a sheet left open on the question shows the record once it has ended")
         let view = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
-                               to: "/// The exception that became the owner's without anybody asking")
+                               to: "/// The owner's open items — a landing whose runner stopped reporting")
         for line in ["CoordinatorQuestions.lead(record.question, l10n: l10n)", "CoordinatorQuestions.answerLine(record)",
                      "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record, l10n: l10n)",
                      "CoordinatorQuestions.withdrewLine(record, l10n: l10n)", "CoordinatorQuestions.withdrawReasonLine(record)",

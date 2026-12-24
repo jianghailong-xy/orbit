@@ -1,48 +1,5 @@
 {
-  "source": "Merge exceptionAssignmentChanges into snapshot.standing.openItems.needsYou[x1] of interaction-cards.fixture.json to form complete ProjectOpenItemRow values; waitingSince is public, assignedAt is not. Preview matches src/apiserver/src/runner-api/approval-create-preview.spec.ts PREVIEW. Questions follow owner-confirmation-review-contract Q2.",
-  "exceptionAssignmentChanges": [
-    {
-      "assignee": "OWNER",
-      "assigneeReason": "ESCALATED",
-      "waitingSince": "2026-10-04T00:00:00.000Z",
-      "escalateAt": null,
-      "escalatedAt": "2026-10-04T00:01:00.000Z"
-    },
-    {
-      "assignee": "COORDINATOR",
-      "assigneeReason": "DEFAULT",
-      "waitingSince": "2026-10-04T00:05:00.000Z",
-      "escalateAt": "2026-10-04T00:10:00.000Z",
-      "escalatedAt": null,
-      "actions": [
-        "OPEN_COORDINATOR"
-      ]
-    },
-    {
-      "assignee": "OWNER",
-      "assigneeReason": "ESCALATED",
-      "waitingSince": "2026-10-04T00:05:00.000Z",
-      "escalateAt": null,
-      "escalatedAt": "2026-10-04T00:10:00.000Z"
-    },
-    {
-      "assignee": "COORDINATOR",
-      "assigneeReason": "DEFAULT",
-      "waitingSince": "2026-10-04T00:15:00.000Z",
-      "escalateAt": "2026-10-04T00:20:00.000Z",
-      "escalatedAt": null,
-      "actions": [
-        "OPEN_COORDINATOR"
-      ]
-    },
-    {
-      "assignee": "OWNER",
-      "assigneeReason": "ESCALATED",
-      "waitingSince": "2026-10-04T00:15:00.000Z",
-      "escalateAt": null,
-      "escalatedAt": "2026-10-04T00:20:00.000Z"
-    }
-  ],
+  "source": "Preview matches src/apiserver/src/runner-api/approval-create-preview.spec.ts PREVIEW. Questions follow owner-confirmation-review-contract Q2.",
   "reviewQuestions": [
     {
       "key": "n1",

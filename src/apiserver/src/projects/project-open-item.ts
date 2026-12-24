@@ -88,6 +88,7 @@ export const OPEN_ITEM_KINDS = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'PROMOTION_APPROVAL',
   'COORDINATOR_QUESTION',
   'FUSE_PAUSED',
@@ -106,8 +107,8 @@ export const OPEN_ITEM_ASSIGNEES = ['COORDINATOR', 'OWNER'] as const;
 export type OpenItemAssignee = (typeof OPEN_ITEM_ASSIGNEES)[number];
 
 /** Why it has that assignee — the difference between "this is the ordinary route" and every way an
- *  item ends up with a person: nobody coordinates this project, the conversation ended, the chain
- *  hit its limit, it waited too long, or somebody handed it over. */
+ *  item ended up with a person. New exceptions are `DEFAULT`; the others are read on older rows, which
+ *  the tick returns to the coordinator (`reclaimOwnerHeld`). */
 export const OPEN_ITEM_ASSIGNEE_REASONS = [
   'DEFAULT',
   'NO_COORDINATOR',
@@ -136,25 +137,18 @@ export const OPEN_ITEM_ESCALATION_REASONS: ReadonlyArray<OpenItemAssigneeReason>
 
 /**
  * Exception kinds that belong to the project's coordinator by default (same rule as
- * `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09): always opened for `COORDINATOR`, never
- * auto-escalated to `OWNER` on a clock or unavailable coordinator; only an explicit coordinator
- * `open_item_hand_over` (`HANDED_OVER`) hands one to the owner.
+ * `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09): always opened for `COORDINATOR` and never the
+ * owner's. What only the owner can decide or do about one is asked of them with `ask_owner` or
+ * `request_owner_action`, and the item stays the coordinator's.
  */
 export const COORDINATOR_EXCEPTION_KINDS: ReadonlyArray<OpenItemKind> = [
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'INTEGRATION_CONFLICT',
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'DELIVERY_REVIEW',
   'LANDING_UNOBSERVED',
-];
-
-/** Retired automatic escalation reasons reclaimed back to `COORDINATOR / DEFAULT` by the backstop. */
-export const AUTO_ESCALATED_REASONS: ReadonlyArray<OpenItemAssigneeReason> = [
-  'ESCALATED',
-  'NO_COORDINATOR',
-  'COORDINATOR_ENDED',
-  'CHAIN_LIMIT',
 ];
 
 /**
@@ -231,9 +225,6 @@ export interface OpenItemActionsSource {
   taskId: string | null;
   promotionId: string | null;
   fuseEpisodeId: string | null;
-  /** Whether this project has a coordinator conversation left to ask again (§4.8) — the one press
-   *  that turns on a fact outside the row. */
-  askable: boolean;
   /** Optional matrix dimensions carried by newer integration payloads. */
   sourceJob?: string | null;
   failureClass?: string | null;
@@ -312,7 +303,6 @@ export interface OpenItemDecisionRow {
   taskId?: string | null;
   promotionId?: string | null;
   fuseEpisodeId?: string | null;
-  askable?: boolean;
   sourceJob?: string | null;
   failureClass?: string | null;
   phase?: string | null;
@@ -322,9 +312,7 @@ export interface OpenItemDecisionRow {
   status?: string | null;
   handledBy?: ReadonlyArray<{ taskId?: string; title?: string; state?: string }>;
   handled_by?: ReadonlyArray<{ taskId?: string; title?: string; state?: string }>;
-  handoverNote?: string | null;
   /** Accept the database spelling too: fixtures and raw reads sometimes use snake case. */
-  handover_note?: string | null;
   source_job?: string | null;
   failure_class?: string | null;
   /** Revision 42 (W9): the item is in its task's own work session's hands (`inWorkSessionHands`). */
@@ -341,7 +329,6 @@ function doorInputForRow(row: OpenItemDecisionRow): OpenItemDoorInput {
     taskId: row.taskId ?? null,
     promotionId: row.promotionId ?? null,
     fuseEpisodeId: row.fuseEpisodeId ?? null,
-    askable: row.askable ?? true,
     sourceJob: row.sourceJob ?? row.source_job,
     failureClass: row.failureClass ?? row.failure_class,
     phase: row.phase,
@@ -380,6 +367,7 @@ export function ownerItemNeed(kind: OpenItemKind | string): string {
     case 'INTEGRATION_CHECK_FAILED': return 'Checks failed';
     case 'INTEGRATION_ERROR': return 'Integration error';
     case 'TASK_FAILED': return 'Task failed';
+    case 'CHECK_UNAVAILABLE': return 'The check could not run';
     case 'PROMOTION_APPROVAL': return 'Approve merge to main';
     case 'COORDINATOR_QUESTION': return 'Question from coordinator';
     case 'FUSE_PAUSED': return 'Paused';
@@ -399,12 +387,11 @@ export const openItemNeed = ownerItemNeed;
 
 function primaryActionPreference(row: OpenItemDecisionRow): OpenItemAction[] {
   const sourceJob = sourceJobForOpenItem(doorInputForRow(row));
-  const owner = row.assignee === 'OWNER';
   // §10.8: what this item asks the owner for is the Accept.
+  if (row.kind === 'CHECK_UNAVAILABLE') return ['RERUN_CHECK', 'EDIT_CHECK'];
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION') return ['ACCEPT'];
   // Undecided evidence asks the owner to read it: the Review opens the revision.
   if (row.kind === 'EVIDENCE_UNDECIDED') return ['REVIEW'];
-  if (owner) return ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'RETRY', 'REVIEW', 'ANSWER', 'RESUME'];
   if (row.kind === 'TASK_FAILED') return ['RETRY', 'OPEN_TASK_SESSION', 'OPEN_COORDINATOR', 'CANCEL_TASK'];
   if (row.kind === 'COORDINATOR_QUESTION') return ['ANSWER'];
   if (row.kind === 'FUSE_PAUSED') return ['RESUME'];
@@ -449,8 +436,8 @@ function ownerOrCoordinator(row: OpenItemDecisionRow): string {
  * One sentence explaining the next decision for an open item.
  *
  * The dimensions are read through the same door matrix as `openItemActions`; the prose therefore
- * cannot describe a retry, hand-back, or review that this particular cell does not hold.  Status
- * and hand-off facts are handled first because they change the question from "what failed?" to
+ * cannot describe a retry or review that this particular cell does not hold.  Status is handled
+ * first because it changes the question from "what failed?" to
  * "what is already in motion?".
  */
 export function openItemRequiredAction(row: OpenItemDecisionRow): string {
@@ -461,39 +448,16 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
   if (hasFix(row)) {
     return 'A repair task is linked to this item — inspect its result, then use the available door if the item still needs a decision.';
   }
-  const handover = (row.handoverNote ?? row.handover_note ?? '').trim();
-  if (handover) {
-    return `The coordinator handed this item over with this note: “${handover}” — follow it, then use the available door.`;
-  }
-
   const input = doorInputForRow(row);
   const sourceJob = sourceJobForOpenItem(input);
   const failureClass = failureClassForOpenItem(input);
   const actor = ownerOrCoordinator(row);
   const main = row.mainBranch ?? 'main';
   // §10.5 O-L8: a TASK_BRANCH candidate's failure is about that task's branch, and a MAIN line has no
-  // other. Only the owner's cell can ask the coordinator, so the coordinator's own next door is the fix.
+  // other.
   const taskBranch = taskBranchSourceOf(row.payload);
   const subject = taskBranch ? 'This task’s branch' : 'The project branch';
-  // The owner's sentence names the coordinator only while this row's own projection holds the press
-  // that asks it (`ASK_COORDINATOR_AGAIN`): with no conversation to ask, the card draws no such door,
-  // and a sentence offering it would promise a way out the card does not have. The same projection
-  // the doors are drawn from, so the two cannot disagree.
-  const ownerCannotAsk = row.assignee === 'OWNER'
-    && !openItemActionsFromDoors(input).includes('ASK_COORDINATOR_AGAIN');
-  const orAsk = (clause: string): string => (ownerCannotAsk ? '' : ` or ${clause}`);
-  const orFix = taskBranch && row.assignee !== 'OWNER' ? ' or file a fix task' : orAsk('ask the coordinator to fix it');
-
-  // A check that timed out did not fail on merit, so it falls through to its own sentence below,
-  // the owner's as much as the coordinator's.
-  // This is the copy approved in the project effect and is intentionally byte-for-byte stable:
-  // the three clients render this field, they do not translate it. Its main is the project's main
-  // branch by name, so a project on main reads every sentence as it always did.
-  if (row.assignee === 'OWNER' && row.kind === 'INTEGRATION_CHECK_FAILED'
-      && (sourceJob === 'CHECK_PROMOTION' || sourceJob === 'LAND_PROMOTION')
-      && failureClass !== 'CONFLICT' && failureClass !== 'CHECK_TIMED_OUT') {
-    return `Nothing on ${taskBranch ? 'this task’s branch' : 'the project branch'} reaches ${main} until this check passes — re-run it${orAsk('ask the coordinator to fix it')}.`;
-  }
+  const orFix = taskBranch ? ' or file a fix task' : ' or ask the coordinator to fix it';
 
   if (row.kind === 'COORDINATOR_QUESTION') {
     return row.assignee === 'OWNER'
@@ -506,6 +470,7 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
   if (row.kind === 'PROMOTION_APPROVAL') {
     return `${actor} must decide whether this promotion reaches ${main} — review it, then approve, decline, or cancel it.`;
   }
+  if (row.kind === 'CHECK_UNAVAILABLE') return 'Fix the environment or edit the check, then run the check again.';
   if (row.kind === 'TASK_FAILED') {
     return `${actor} must get this task past its failure — retry it, file a repair task, or close it.`;
   }
@@ -545,10 +510,9 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
   if (sourceJob === 'CHECK_PROMOTION' || sourceJob === 'LAND_PROMOTION') {
     if (failureClass === 'CONFLICT') {
       if (taskBranch) {
-        return `This task’s branch cannot reach ${main} until this conflict is repaired — file a task that puts its work on ${main}`
-          + `${row.assignee === 'OWNER' && !ownerCannotAsk ? ', or ask the coordinator to do it' : ''}.`;
+        return `This task’s branch cannot reach ${main} until this conflict is repaired — file a task that puts its work on ${main}.`;
       }
-      return `The project branch cannot reach ${main} until this promotion conflict is repaired — create a sync task${orAsk('ask the coordinator to fix it')}.`;
+      return `The project branch cannot reach ${main} until this promotion conflict is repaired — create a sync task or ask the coordinator to fix it.`;
     }
     if (failureClass === 'CHECK_TIMED_OUT') {
       return `${subject} cannot reach ${main} until this check finishes — re-run it with a reason${orFix}.`;
@@ -561,16 +525,16 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
     return `${subject} cannot reach ${main} until this integration is repaired — re-run it${orFix}.`;
   }
   if (failureClass === 'CONFLICT') {
-    return `This task cannot reach the project branch until its merge conflict is repaired — fix the task branch${orAsk('ask the coordinator to do it')}.`;
+    return `This task cannot reach the project branch until its merge conflict is repaired — fix the task branch or ask the coordinator to do it.`;
   }
   if (failureClass === 'CHECK_FAILED' || failureClass === 'CHECK_TIMED_OUT') {
-    return `This task cannot reach the project branch until its landing check passes — re-run it${orAsk('ask the coordinator to fix it')}.`;
+    return `This task cannot reach the project branch until its landing check passes — re-run it or ask the coordinator to fix it.`;
   }
   if (failureClass === 'ERROR') {
     if (filled((row.payload as IntegrationItemPayload | null | undefined)?.errorCode) === 'CHECK_KILLED') {
-      return `The landing check was killed (likely out of memory) and automatic retries are exhausted — free memory on the runner or retry it${orAsk('ask the coordinator to fix it')}.`;
+      return `The landing check was killed (likely out of memory) and automatic retries are exhausted — free memory on the runner or retry it or ask the coordinator to fix it.`;
     }
-    return `This task cannot reach the project branch until the integration error is repaired — retry it${orAsk('ask the coordinator to fix it')}.`;
+    return `This task cannot reach the project branch until the integration error is repaired — retry it or ask the coordinator to fix it.`;
   }
   return `${actor} must use the available door to move this exception forward.`;
 }
@@ -587,6 +551,7 @@ export const TASK_FAILURE_HOWS = [
   'REAPED_API_ERROR',
   'ATTEMPT_LOST_RUNNER_OFFLINE',
   'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
+  'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
   'REPORTED_FAILED',
 ] as const;
 export type TaskFailureHow = (typeof TASK_FAILURE_HOWS)[number];
@@ -889,27 +854,19 @@ export function sessionHasEnded(session: SessionEnding): boolean {
   return Boolean(session.cancelRequestedAt) || releasedSessionHasEnded(session);
 }
 
-/** Read whether the chat can send now and whether Ask again can queue on this conversation. */
+/** The project's coordinator conversation and whether it can be handed a message now, or null when it has none. */
 export async function readCoordinatorReach(
   sessions: { receiveBlockedReasonFor(ownerId: string, sessionId: string): Promise<string | null> },
   ownerId: string,
-  project: { coordinatorSessionId: string | null; coordinatorSession: (SessionEnding & { retryAt?: Date | null }) | null },
-): Promise<{ askable: boolean; coordinator: { sessionId: string; receiving: boolean } | null }> {
+  project: { coordinatorSessionId: string | null },
+): Promise<{ sessionId: string; receiving: boolean } | null> {
   const blocked = project.coordinatorSessionId
     ? await sessions.receiveBlockedReasonFor(ownerId, project.coordinatorSessionId)
     : null;
   const coordinator = project.coordinatorSessionId && blocked !== 'SESSION_GONE'
     ? { sessionId: project.coordinatorSessionId, receiving: blocked == null }
     : null;
-  const session = project.coordinatorSession;
-  const askable = coordinator != null && session != null && !conversationIsOver(session)
-    && (coordinator.receiving || conversationIsDown(session) || session.retryAt != null);
-  return { askable, coordinator };
-}
-
-/** Whether neither of the owner's coordinator actions is available. */
-export function coordinatorUnreachable(reach: { askable: boolean; coordinator: { receiving: boolean } | null }): boolean {
-  return !reach.askable && !reach.coordinator?.receiving;
+  return coordinator;
 }
 
 /**
@@ -923,9 +880,8 @@ export function coordinatorUnreachable(reach: { askable: boolean; coordinator: {
  * for is a different question. Handing every item opened during an outage straight to the owner
  * made them the coordinator's errand-runner for something it recovers from on the next retry
  * (2026-10-02: a merge conflict opened while the coordinator sat FAILED on 429s went to the owner,
- * who had to revive the coordinator and then press "Ask the coordinator again"). So an item stays
- * the coordinator's while it is down, is delivered when its next turn ends (§4.4 X-D4 3), and goes
- * to the owner by the clock if it is not back within the window (§4.6 X-E1).
+ * who had to revive the coordinator and then send it back). So an item stays the coordinator's
+ * while it is down, and is delivered when its next turn ends (§4.4 X-D4 3).
  *
  * `cancelRequestedAt` is not read: a failed turn and the reaper both write it beside FAILED, to have
  * the runner tear the process down, and neither is anybody ending the conversation.
@@ -975,7 +931,7 @@ export const INTEGRATION_ITEM_KINDS: readonly OpenItemKind[] = [
 ];
 
 /** The current assignment starts its window only when its ITEM turn reaches the engine.
- * waiting_since moves on "Ask the coordinator again", so an older delivery cannot start it. */
+ * waiting_since moves when an item returns to the coordinator, so an older delivery cannot start it. */
 export function openItemDeliveredAt(alias: string): Prisma.Sql {
   const item = Prisma.raw(`"${alias}"`);
   return Prisma.sql`(
@@ -1083,7 +1039,7 @@ export function openItemVisible(alias: string): Prisma.Sql {
  *  - anything else — a question, a pause, a request — while it is open: what answers those is a
  *    person, or a fact this predicate has no row for.
  *
- * Parameter-free, like `escalatesAt`: it splices into a statement without moving that statement's
+ * Parameter-free: it splices into a statement without moving that statement's
  * placeholders, and its text is the text `scripts/project-liveness-audit.sql` spells, which has no
  * TypeScript to call.
  */
@@ -1129,6 +1085,12 @@ export function openItemOwed(alias: string): Prisma.Sql {
         SELECT 1 FROM "task" owed_task
          WHERE owed_task."id" = ${item}."task_id"
            AND owed_task."status" = 'DONE'
+           AND owed_task."superseded_by_task_id" IS NULL)
+      WHEN ${item}."kind" = 'CHECK_UNAVAILABLE' THEN EXISTS (
+        SELECT 1 FROM "task" owed_task
+         WHERE owed_task."id" = ${item}."task_id"
+           AND owed_task."status" IN ('OPEN', 'IN_PROGRESS')
+           AND owed_task."completion_criterion" = 'EXECUTABLE'
            AND owed_task."superseded_by_task_id" IS NULL)
       WHEN ${item}."task_id" IS NOT NULL AND ${item}."kind" = 'TASK_FAILED' THEN EXISTS (
         SELECT 1 FROM "task" owed_task
@@ -1416,12 +1378,6 @@ export interface IntegrationFailure {
   dedupeKey: string;
   payload: Record<string, unknown>;
   /**
-   * The account owner's hold on the failure this one repeats, when the coordinator's rerun failed
-   * again after the item it was handling had reached the owner (§4.7 H4): the new item stays theirs,
-   * with the reason and the wait it already had, rather than going back to the coordinator.
-   */
-  heldByOwner?: OwnerHeldItem | null;
-  /**
    * Revision 42 (§12.5 W5): the task's own work session this failure is handed to first, when W4 holds
    * (`landingFixWorkSession`). The item is opened in its hands: `work_session_id` and
    * `work_session_offered_at` written, no `escalate_at`, and no coordinator delivery (X-D4) until it is
@@ -1586,13 +1542,6 @@ export async function handBackLandingFixesOfSession(
   for (const item of items) await handBackLandingFix(tx, { itemId: item.id, reason });
 }
 
-/** An item the account owner holds, as the item that repeats its failure inherits it (§4.7 H4). */
-export interface OwnerHeldItem {
-  assigneeReason: OpenItemAssigneeReason;
-  waitingSince: Date;
-  escalatedAt: Date | null;
-}
-
 /**
  * Open the item for an integration that did not land, in the transaction that wrote the job's
  * terminal state (§2.6, §4.2).
@@ -1616,13 +1565,8 @@ export async function recordIntegrationFailure(
   if (!project) return null;
 
   const now = new Date();
-  // §4.7 H4: a rerun's failure stays with the owner only when the coordinator explicitly handed it
-  // over (`HANDED_OVER`); otherwise coordinator exception items stay with `COORDINATOR / DEFAULT`.
-  const held = failure.heldByOwner?.assigneeReason === 'HANDED_OVER' ? failure.heldByOwner : null;
   const workSessionId = failure.workSessionId ?? null;
   const exhausted = workSessionId ? null : failure.roundsExhausted ?? null;
-  const [holder, holderBecause]: [OpenItemAssignee, OpenItemAssigneeReason] =
-    held ? ['OWNER', held.assigneeReason] : ['COORDINATOR', 'DEFAULT'];
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: failure.projectId,
@@ -1631,8 +1575,8 @@ export async function recordIntegrationFailure(
         : failure.state === 'CHECK_FAILED' ? 'INTEGRATION_CHECK_FAILED'
           : 'INTEGRATION_ERROR') satisfies OpenItemKind,
       state: 'OPEN' satisfies OpenItemState,
-      assignee: holder,
-      assigneeReason: holderBecause,
+      assignee: 'COORDINATOR' satisfies OpenItemAssignee,
+      assigneeReason: 'DEFAULT' satisfies OpenItemAssigneeReason,
       taskId: failure.taskId,
       sessionId: failure.sessionId,
       integrationJobId: failure.jobId,
@@ -1640,11 +1584,9 @@ export async function recordIntegrationFailure(
       dedupeKey: failure.dedupeKey,
       title: failure.title,
       payload: (exhausted ? { ...failure.payload, workSession: exhausted } : failure.payload) as unknown as Prisma.InputJsonValue,
-      // The owner's wait goes on rather than starting over: it is the same failure, and the card that
-      // says how long they have had it would otherwise reset on every rerun.
-      waitingSince: held?.waitingSince ?? now,
+      waitingSince: now,
       assignedAt: now,
-      escalatedAt: held?.escalatedAt ?? null,
+      escalatedAt: null,
       escalateAt: null,
       // W8: handed back the moment it opens, when the work session's rounds are used up.
       workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
@@ -1698,7 +1640,7 @@ export async function recordIntegrationFailure(
     itemId: created.id,
     projectId: failure.projectId,
     taskId: failure.taskId,
-    assignee: holder,
+    assignee: 'COORDINATOR',
   };
 }
 
@@ -2267,9 +2209,7 @@ export async function markOpenItemsHandling(
  * Every column of the ending is a fact somebody can check: the coordinator or owner (`resolved_by`),
  * the conversation or account that asked for the rerun, the reason it gave, and the job that answered
  * it — beside the task or the candidate the item was always about. Only the items still the
- * coordinator's, plus an item explicitly handled by its owner, are closed as HANDLED. One the clock
- * handed to the account owner while a coordinator rerun ran is left to the owner (§4.6), and a task
- * landing answers it as LANDED by the platform instead.
+ * coordinator's, plus an item explicitly handled by its owner, are closed as HANDLED.
  *
  * Returns the items it closed.
  */
@@ -2301,38 +2241,11 @@ export async function resolveHandledItems(
 }
 
 /**
- * The account owner's hold on an item a rerun was handling — one the clock handed to them while the
- * rerun ran — as the item about the rerun's own failure inherits it (§4.7 H4); or null when every
- * item it was handling is still the coordinator's.
- */
-export async function ownerHoldOnHandledItems(
-  tx: Prisma.TransactionClient,
-  jobId: string,
-): Promise<OwnerHeldItem | null> {
-  const held = await tx.projectOpenItem.findFirst({
-    where: { handlingJobId: jobId, state: 'OPEN', assignee: 'OWNER' },
-    orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }],
-    select: { assigneeReason: true, waitingSince: true, escalatedAt: true },
-  });
-  return held
-    ? {
-        assigneeReason: held.assigneeReason as OpenItemAssigneeReason,
-        waitingSince: held.waitingSince,
-        escalatedAt: held.escalatedAt,
-      }
-    : null;
-}
-
-/**
  * §4.7 H3: the coordinator's rerun failed again. The items it was handling are SUPERSEDED / RETRIED by
  * the item this failure just opened — in the transaction that wrote the job's terminal state and
  * opened that item — and never merely closed: the failure is real, and the new item is where it stands
  * in front of somebody. `superseded_by_item_id` is the thread from one to the other, written now
  * because a closed item is never rewritten (`project_open_item_terminal_guard`).
- *
- * Whoever holds them: an item the clock handed to the owner while the rerun ran is superseded as well,
- * by an item that stays theirs (`heldByOwner`), so the owner is never left holding a card about a
- * failure that has since happened again.
  */
 export async function supersedeHandledItems(
   tx: Prisma.TransactionClient,
@@ -2832,26 +2745,14 @@ function composed(...parts: Array<string | null>): string {
 }
 
 /**
- * What an integration item says about the owner (§4.6 and §4.7, revision 13): once the coordinator
- * has taken it up it stays the coordinator's — no clock hands it over — so what the owner has to
- * decide is ASKED, and the item is handed over only when the owner has to act on it themselves.
- *
- * Each half is written only where this cell holds that door: a cell with no ask-owner door says
- * nothing about asking, and one with no hand-over door says nothing about handing over.
+ * What an integration item says about the owner (§4.6 and §4.7): the item stays the coordinator's, so
+ * what the owner has to decide or do in person is ASKED of them. Written only where this cell holds
+ * the ask-owner door.
  */
-function askOwnerFirst(
-  projectId: string,
-  itemId: string,
-  doors: Pick<OpenItemDoorMessageNames, 'askOwnerMcp' | 'handOverMcp'>,
-): string | null {
-  const ask = doors.askOwnerMcp == null ? null
-    : `If handling it runs into a trade-off only the account owner can decide (skipping or changing the merge check, for example), ask with ${doors.askOwnerMcp}`
-      + ' (with a recommended option and your reason): the item stays with you, and the answer comes back to this session as a turn; '
-      + 'once you have taken it up, the platform does not hand it to the account owner because time ran out.';
-  const handOver = doors.handOverMcp == null ? null
-    : `Only what the account owner must handle in person (their device, account or keys) is handed to them, with ${doors.handOverMcp}`
-      + ` (projectId: ${projectId}, itemId: ${itemId}, note: why).`;
-  return composed(ask, handOver) || null;
+function askOwnerFirst(doors: Pick<OpenItemDoorMessageNames, 'askOwnerMcp'>): string | null {
+  return doors.askOwnerMcp == null ? null
+    : `If handling it needs the account owner — a trade-off only they can decide (skipping or changing the merge check, for example), or something only they can do (their device, account or keys) — ask with ${doors.askOwnerMcp}`
+      + ' (with a recommended option and your reason) or request_owner_action: the item stays with you, and the answer comes back to this session as a turn.';
 }
 
 /**
@@ -2875,7 +2776,7 @@ function landingNextStep(
   const rework = `send the task back for rework with ${doors.taskReopenMcp}, or cancel it (${doors.taskUpdateMcp} to CANCELLED)`;
   const repair = `if you judge it a code or delivery problem, file a fix task with ${doors.taskCreateMcp} and attach it to this item with fixesOpenItemId: ${itemId}`
     + '; that is repair work, not a rewrite of a task that is already DONE.';
-  const handOver = askOwnerFirst(projectId, itemId, doors);
+  const askOwner = askOwnerFirst(doors);
   if (payload.phase === 'MAIN_SYNC') return read + mainSyncNextStep(payload, doors);
   if (payload.failureClass === 'CONFLICT' || (payload.files?.length ?? 0) > 0) {
     // No rerun is offered in a conflict's cell, so this sentence names none: the landing rerun is
@@ -2883,7 +2784,7 @@ function landingNextStep(
     return read + lines(
       'Only a branch that changed can resolve a conflict: rerunning the landing as it stands would conflict again. '
         + `Instead, ${rework}; ${repair}`,
-      handOver,
+      askOwner,
     );
   }
   // The rerun paragraph is written only where the cell really holds that door — the classes that
@@ -2899,7 +2800,7 @@ function landingNextStep(
   return read + lines(
     'First work out whose red it is. If the delivery itself is the problem, ' + `${rework}; ${repair}`,
     rerun,
-    handOver,
+    askOwner,
   );
 }
 
@@ -3014,7 +2915,7 @@ function promotionNextStep(
           + `attach it to this item with fixesOpenItemId: ${itemId}. `
           + 'Once that task lands, the platform opens a new candidate for the new branch tip and checks it again, '
           + 'and closes this candidate and this item with it.',
-      askOwnerFirst(projectId, itemId, doors),
+      askOwnerFirst(doors),
     );
   }
   const candidate = promotionId ? uuidToBase62(promotionId) : 'this candidate’s id';
@@ -3042,7 +2943,7 @@ function promotionNextStep(
         + ` and attach it to this item with fixesOpenItemId: ${itemId}; once it lands, the platform opens a new candidate.`,
     rerun,
     tradeOff,
-    askOwnerFirst(projectId, itemId, doors),
+    askOwnerFirst(doors),
   );
 }
 
@@ -3245,8 +3146,8 @@ function needsOwnerCandidateMessage(
     + '<branch> now." so the owner sees which option merges; no other option may say "merges tree", or the '
     + 'question is refused.\n\n'
     + 'You cannot approve or decline this candidate yourself; both stay the account owner\'s. If you neither ask '
-    + 'the owner nor replace the candidate within this project\'s exceptionEscalationSeconds — or if you close or '
-    + `hand over this item without doing either — the candidate goes to the account owner's approval card as it is.\n\n${notice}`;
+    + 'the owner nor replace the candidate within this project\'s exceptionEscalationSeconds — or if you close '
+    + `this item without doing either — the candidate goes to the account owner's approval card as it is.\n\n${notice}`;
 }
 
 /** What each hand-back reason says happened (§12.4 `work_session_return_reason`). */
@@ -3367,7 +3268,7 @@ function landedFixPreface(item: OpenItemMessageSource): string | null {
 /**
  * §10.6 O-J4: the project's observation failed three times in a row. It names only the doors the
  * item's cell holds (`openItemDoorMessageNames`): the observation that ends it (`integration_observe`,
- * §10.8), a fix task, the question to the owner and the hand-over — no hand-close, which the cell does
+ * §10.8), a fix task and the question to the owner — no hand-close, which the cell does
  * not hold — and says what closes it without anybody: the next observation that succeeds.
  */
 function observationFailureMessage(
@@ -3384,10 +3285,7 @@ function observationFailureMessage(
   const fix = doorNames.taskCreateMcp == null ? null
     : `If the repository needs work before it can be fetched, file it with ${doorNames.taskCreateMcp}.`;
   const ask = doorNames.askOwnerMcp == null ? null
-    : `If the account owner has to decide something first, ask with ${doorNames.askOwnerMcp}; the item stays with you.`;
-  const handOver = doorNames.handOverMcp == null ? null
-    : `If only the account owner can give a runner access (their account or keys), hand the item to them with ${doorNames.handOverMcp} `
-      + `(projectId: ${projectId}, itemId: ${uuidToBase62(item.id)}, note: why).`;
+    : `If the account owner has to decide something first, or only they can give a runner access (their account or keys), ask with ${doorNames.askOwnerMcp}; the item stays with you.`;
   return `From Orbit · exception item: ${item.title}\n\n`
     + `The observation that looks for project ${projectId}'s finished work on its integration line `
     + `${failures == null ? 'keeps failing' : `has failed ${failures} times in a row`}:\n`
@@ -3397,7 +3295,7 @@ function observationFailureMessage(
     + 'integration-observe/v1 has a checkout of this repository it can fetch from. The platform looks again at the '
     + 'next fact that may have moved the line — a work session’s turn, a recorded receipt — and closes this item '
     + 'by itself when an observation succeeds.\n'
-    + [observe, fix, ask, handOver].filter((line): line is string => line !== null).join('\n')
+    + [observe, fix, ask].filter((line): line is string => line !== null).join('\n')
     + `\n\n${notice}`;
 }
 
@@ -3449,7 +3347,7 @@ function lineSyncMessage(
     + `The conflict is between the project branch and ${upstream}. No task's work caused it, and no task needs reopening or rework: `
     + 'every DONE task stays as it was judged. The landings queued on this line wait until the project branch has absorbed '
     + `${upstream}. Then they go ahead by themselves, in order.\n\n`
-    + lines(create, close, askOwnerFirst(projectId, itemId, doors))
+    + lines(create, close, askOwnerFirst(doors))
     + `\n\n${notice}`;
 }
 
@@ -3576,6 +3474,11 @@ function openItemBody(item: OpenItemMessageSource): string {
   if (item.kind === LANDING_UNOBSERVED_KIND && item.taskId) {
     return landingUnobservedMessage(item, projectId, payload, notice, doorNames);
   }
+  if (item.kind === 'CHECK_UNAVAILABLE' && item.taskId) {
+    const why = (item.payload as { message?: string })?.message ?? 'The check could not run.';
+    return `${item.title} (task ${uuidToBase62(item.taskId)}). ${why} The task is still pending. `
+      + 'Fix the environment or edit the check with task_update, then run the check again.\n\n' + notice;
+  }
   if (item.kind !== 'TASK_FAILED' || !item.taskId) {
     return `From Orbit · exception item: ${item.title}\n\n`
       + `Project ${projectId} has an exception for you to handle. Item id: ${uuidToBase62(item.id)}.\n\n`
@@ -3680,7 +3583,7 @@ function landingUnobservedMessage(
     + `while the work is not on the line.${doors.taskGetMcp == null ? '' : ` Read the task first (${doors.taskGetMcp}, taskId: ${taskId}).`} `
     + 'Then choose one:\n'
     + `${answers.map((answer) => `- ${answer}`).join('\n')}\n`
-    + `${askOwnerFirst(projectId, uuidToBase62(item.id), doors) ?? ''}\n\n`
+    + `${askOwnerFirst(doors) ?? ''}\n\n`
     + notice;
 }
 
@@ -3822,7 +3725,6 @@ export async function readOpenItemDeliveryCard(
       projectId: true,
       assignee: true,
       state: true,
-      handoverNote: true,
       promotionId: true,
       fuseEpisodeId: true,
     },
@@ -3880,18 +3782,13 @@ export async function readOpenItemDeliveryCard(
           limit: payload.chain?.limit ?? TASK_FAILURE_CHAIN_LIMIT,
         }
       : null,
-    // The same derivation the project's list draws its presses from. `askable` is asked of a
-    // project this read does not load: the one press that turns on it is offered only to an item
-    // that has ALREADY been handed to its owner, and this card is recorded for a delivery to the
-    // coordinator — a row that moved after the delivery reads with one press too few rather than
-    // one nobody can make.
+    // The same derivation the project's list draws its presses from.
     actions: openItemActions({
       kind: item.kind,
       assignee: item.assignee,
       taskId: item.taskId,
       promotionId: item.promotionId,
       fuseEpisodeId: item.fuseEpisodeId,
-      askable: false,
       payload: item.payload,
     }),
     requiredAction: openItemRequiredAction({
@@ -3900,10 +3797,8 @@ export async function readOpenItemDeliveryCard(
       taskId: item.taskId,
       promotionId: item.promotionId,
       fuseEpisodeId: item.fuseEpisodeId,
-      askable: false,
       payload: item.payload,
       state: item.state,
-      handoverNote: item.handoverNote,
       mainBranch: mainBranchOf(codebase),
     }),
     primaryAction: primaryAction({
@@ -3912,10 +3807,8 @@ export async function readOpenItemDeliveryCard(
       taskId: item.taskId,
       promotionId: item.promotionId,
       fuseEpisodeId: item.fuseEpisodeId,
-      askable: false,
       payload: item.payload,
       state: item.state,
-      handoverNote: item.handoverNote,
     }),
     landing: {
       receipts: receipts.length,
@@ -3943,6 +3836,8 @@ function howInWords(how: string | undefined): string {
       return 'the runner executing it lost contact, so this run was taken back and the task returned to waiting to start';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
       return 'the run session’s runtime never came up, so this run was taken back and the task returned to waiting to start';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED':
+      return 'the runner did not finish preparing the checkout in time, so the engine never started; this run was taken back and the task returned to waiting to start';
     case 'REPORTED_FAILED':
       return 'somebody set it to FAILED';
     default:

@@ -2294,5 +2294,9 @@
   "guestMessagesToday": "{count, plural, one {# message today} other {# messages today}}",
   "guestConsequenceRuns": "They can send messages to this session. The agent runs them on {runner} as {mode}, using your accounts",
   "guestConsequenceWontAsk": "{runs} — it won’t ask before acting.",
-  "guestConsequenceOwnerOnly": "{runs}. Approvals and the agent’s questions still come only to you."
+  "guestConsequenceOwnerOnly": "{runs}. Approvals and the agent’s questions still come only to you.",
+  "runnerResourcesIoPressureBoth": "I/O pressure {full}% full · {some}% some",
+  "runnerResourcesIoPressureFull": "I/O pressure {full}% full",
+  "runnerResourcesIoPressureSome": "I/O pressure {some}% some",
+  "runnerResourcesDiskIoHeavy": "Disk I/O is heavily loaded — starts may be slow."
 }

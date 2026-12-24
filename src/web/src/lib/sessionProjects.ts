@@ -233,6 +233,7 @@ const COORDINATOR_LEAD_KEYS = {
   INTEGRATION_CHECK_FAILED: 'sessions.projectLeadChecksFailed',
   INTEGRATION_ERROR: 'sessions.projectLeadIntegrationError',
   TASK_FAILED: 'sessions.projectLeadTaskFailed',
+  CHECK_UNAVAILABLE: 'sessions.projectLeadCheckUnavailable',
   DELIVERY_REVIEW: 'sessions.projectLeadDeliveryReview',
   LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',
 } as const satisfies Record<CoordinatorLeadKind, string>;

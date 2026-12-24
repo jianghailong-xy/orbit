@@ -16,7 +16,7 @@ import java.io.File
 import java.time.Instant
 
 /** R29-12: the words Android draws for revision 29 of the integration line contract (§10.5, §10.7–§10.9, §7.1 V2, §7.6 V12/V13) — the
- * delivery mode, the two items with Accept and Observe again, the handling line, the task row, the fifth owner item and its push — are
+ * delivery mode, the item with Accept, the handling line, the task row, the fifth owner item and its push — are
  * the browser's (R29-10), held to the web source the way MainBranchCopyTest holds the main branch's: every constant is the web's
  * literal, and every sentence that names a branch, rendered here with a sentinel put back as the web's interpolation, is one string or
  * template literal there. They are held to the web rather than the Swift because OrbitKit gains them in its own task (R29-11). A
@@ -89,25 +89,15 @@ class LandingObservationCopyTest {
         assertTrue(start.contains("? [{ text: startEachMergeInto(input.main, t), detail: null }]"))
     }
 
-    /** §10.8's two doors on a card, what each says it does, Observe again's reason, and what a refusal of each says. */
-    @Test fun theItemsDoorsAreTheWebs() {
+    /** §10.8's Accept on a card, what it says it does, and what its refusal says. */
+    @Test fun acceptsWordsAreTheWebs() {
         val row = buildJsonObject { }
-        // The labels and what each press does are the web's key tables; the dialog's words its `englishT` declarations.
         assertTrue(status.contains("ACCEPT: 'projects.projectActionAccept',"))
-        assertTrue(status.contains("OBSERVE: 'projects.projectActionObserve',"))
         assertTrue(status.contains("ACCEPT: 'projects.projectWhyAccept',"))
-        assertTrue(status.contains("OBSERVE: 'projects.projectWhyObserve',"))
         assertEquals(en.t("projects.projectActionAccept"), ExceptionCards.accept)
-        assertEquals(en.t("projects.projectActionObserve"), ExceptionCards.observeAgain)
         assertEquals(en.t("projects.projectWhyAccept"), ExceptionCards.actionConsequence(row, "ACCEPT"))
-        assertEquals(en.t("projects.projectWhyObserve"), ExceptionCards.actionConsequence(row, "OBSERVE"))
-        assertDeclaresKey(status, "OBSERVE_MODAL_TITLE", "projects.projectObserveTitle", ExceptionCards.observeTitle)
-        assertDeclaresKey(status, "OBSERVE_MODAL_BODY", "projects.projectObserveBody", ExceptionCards.observeBody)
-        assertDeclaresKey(status, "OBSERVE_REASON_LABEL", "projects.projectObserveReason", ExceptionCards.observeReason)
-        assertTrue("the field stops where the door does", status.contains("maxLength={${ExceptionCards.observeReasonMaxLength}}"))
-        assertDeclaresKey(status, "OBSERVE_FAILED", "projects.projectObserveFailed", ExceptionCards.notObserved)
         assertDeclaresKey(status, "ACCEPT_FAILED", "projects.projectAcceptFailed", ExceptionCards.notAccepted)
-        assertTrue("projects.projectObserveTitle reads the same in Simplified Chinese", zh.t("projects.projectObserveTitle") != ExceptionCards.observeTitle)
+        assertTrue("projects.projectActionAccept reads the same in Simplified Chinese", zh.t("projects.projectActionAccept") != ExceptionCards.accept)
     }
 
     /** What a card from birth is headed by, and the handling line (§4.7 H1, §10.8): the observation's own words and the rerun's, in

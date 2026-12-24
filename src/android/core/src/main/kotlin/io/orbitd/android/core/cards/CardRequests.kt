@@ -94,27 +94,13 @@ object CardRequests {
                     if (input.sendAsWritten) put("sendAsWritten", true)
                 })
             }
-            CardVerb.RETURN_COORDINATOR -> request(projectPath("open-items", card.objectId, "return-to-coordinator"))
             CardVerb.RESUME -> request(projectPath("fuse", required("fuseEpisodeId"), "resume"))
             CardVerb.MARK_HANDLED -> request(projectPath("open-items", card.objectId, "resolve"), buildJsonObject { put("note", note(2000)) })
-            // RETRY's three doors (A08-17, `open-item-doors.ts`): a failed task runs again through Run now's door; an integration
-            // item queues its task's landing again, and one that names a merge candidate re-runs that candidate's check — both with
-            // the item's own sentence as the reason the door requires.
-            CardVerb.RETRY_TASK -> request(listOf("tasks", required("taskId"), "execute"), buildJsonObject {
-                put("triggerId", requireNotNull(input.triggerId).also { require(it.isNotBlank()) })
-            })
-            CardVerb.RETRY_INTEGRATION -> request(projectPath("tasks", required("taskId"), "integration", "retry"),
-                buildJsonObject { put("reason", ExceptionCards.retryReason(row)) })
-            CardVerb.RERUN_CHECK -> request(projectPath("promotions", required("promotionId"), "integration", "retry"),
-                buildJsonObject { put("reason", ExceptionCards.retryReason(row)) })
-            CardVerb.CANCEL_TASK -> request(listOf("tasks", required("taskId")), buildJsonObject { put("status", "CANCELLED") }, HttpMethod.PATCH)
             // J-T10's owner end of a timed-out attempt (§4.6 X-E5): the one job the item names, through the same door the landing
             // page's menu presses. It ends it, and nothing is queued again.
             CardVerb.ABANDON -> request(projectPath("integration", "jobs", required("integrationJobId"), "abandon"))
-            // §10.8: Accept answers the item itself and takes no body. Observe again queues a look at the project's line — or joins the
-            // one already queued — with the reason the door requires, and closes nothing by itself.
+            // §10.8: Accept answers the item itself and takes no body.
             CardVerb.ACCEPT -> request(projectPath("open-items", card.objectId, "accept"))
-            CardVerb.OBSERVE -> request(projectPath("integration", "observe"), buildJsonObject { put("reason", note(ExceptionCards.observeReasonMaxLength)) })
             // The task panel's own Reopen task (`TaskReopen`): back to Open, both retirement fields cleared in the one request.
             CardVerb.REOPEN_TASK -> request(listOf("tasks", card.objectId), buildJsonObject {
                 put("status", "OPEN"); put("supersededByTaskId", JsonNull); put("terminalReason", JsonNull)
