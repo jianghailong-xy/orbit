@@ -11,7 +11,7 @@
  *       cannot run over its limit, and the create succeeds all the same;
  *   (4) an opening held for its translation gets the pass when it is released;
  *   (5) a Scheduled page chat opened in the app is a person's too: first in line, and over the limit;
- *   (6) the claim's turn check is answered by conversation_turn_person_waiting_idx (migration 2442).
+ *   (6) the claim's turn check is answered by conversation_turn_person_waiting_idx (migration 2443).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/person-first-claim.pg.spec.ts
  *

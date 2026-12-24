@@ -165,7 +165,7 @@ export function overCapacityPassPendingSql(alias: string): Prisma.Sql {
  * app, Feishu or DingTalk (`sender_client`, never set for a token, the CLI or another session), or it has never run and a person
  * opened it there (`opening_sender_client`: its opening has no turn until the claim lays one down). The claim gives such
  * a session the next free slot before a task's, a schedule's or another session's work. The turn arm is answered by
- * conversation_turn_person_waiting_idx (migration 2442), whose predicate is this one word for word: change both or neither.
+ * conversation_turn_person_waiting_idx (migration 2443), whose predicate is this one word for word: change both or neither.
  */
 export function personWaitingSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);

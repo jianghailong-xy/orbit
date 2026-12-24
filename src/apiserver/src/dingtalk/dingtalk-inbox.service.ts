@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
+import { DingTalkPool } from './dingtalk-pool';
 import { readInbound } from './dingtalk-protocol';
 import { DingTalkRouter } from './dingtalk-router';
 import { dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
@@ -9,8 +10,8 @@ import { dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 /** Claims of one inbox row before it is given up on: the first and four retries. */
 export const DINGTALK_INBOX_MAX_ATTEMPTS = 5;
 
-/** Rows one claim takes. */
-const CLAIM_BATCH = 20;
+/** Rows this process routes at once. */
+const AT_ONCE = 20;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
@@ -28,7 +29,7 @@ interface ClaimedRow {
  *
  * `record` is what a connection awaits before it acknowledges a message: it inserts the message under its
  * `(app_id, data.msgId)` key. A redelivery, on this connection or on the one the next leader opened, finds the row and is
- * acknowledged without being processed again. Then a worker on any apiserver claims the row (`drain`: FOR UPDATE SKIP
+ * acknowledged without being processed again. Then a worker on any apiserver claims the row (`claim`: FOR UPDATE SKIP
  * LOCKED, a lease, the attempt counted), routes it (DingTalkRouter) and stamps `processed_at`; a failure keeps its error
  * and waits for a later claim, up to DINGTALK_INBOX_MAX_ATTEMPTS. A message stored by a leader that then died is
  * therefore processed by whoever is left.
@@ -43,9 +44,10 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
   private readonly timing: DingTalkTiming = dingtalkTiming();
   private readonly processId: string;
   private pollTimer?: ReturnType<typeof setInterval>;
-  private draining?: Promise<void>;
-  private again = false;
-  private stopped = false;
+  private readonly pool = new DingTalkPool<ClaimedRow>(
+    AT_ONCE, (limit) => this.claim(limit), (row) => this.process(row),
+    (error) => this.logger.warn(`the inbox worker failed and tries again: ${messageOf(error)}`),
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -56,14 +58,13 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
   }
 
   onApplicationBootstrap(): void {
-    this.pollTimer = setInterval(() => this.kick(), this.timing.inboxPollMs);
+    this.pollTimer = setInterval(() => this.pool.kick(), this.timing.inboxPollMs);
     this.pollTimer.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.stopped = true;
     clearInterval(this.pollTimer);
-    await this.draining;
+    await this.pool.stop();
   }
 
   /**
@@ -89,35 +90,12 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
           "robot_code" = COALESCE(${robotCode}::text, "robot_code"),
           "quota_exceeded_at" = CASE WHEN ${overQuota}::boolean THEN now() END
       WHERE "id" = ${app.id}::uuid`;
-    if (inserted > 0) this.kick();
+    if (inserted > 0) this.pool.kick();
   }
 
-  /** Wake the worker: drain now, or once more right after the drain in flight. */
-  kick(): void {
-    if (this.stopped) return;
-    if (this.draining) {
-      this.again = true;
-      return;
-    }
-    this.draining = this.drainLoop().finally(() => {
-      this.draining = undefined;
-    });
-  }
-
-  private async drainLoop(): Promise<void> {
-    do {
-      this.again = false;
-      try {
-        while (!this.stopped && (await this.drain()) > 0);
-      } catch (error) {
-        this.logger.warn(`the inbox worker failed and tries again: ${messageOf(error)}`);
-      }
-    } while (this.again && !this.stopped);
-  }
-
-  /** Claim up to a batch of due rows (unprocessed, attempts left, no live lease) and process them; how many it claimed. */
-  async drain(): Promise<number> {
-    const claimed = await this.prisma.$queryRaw<ClaimedRow[]>`
+  /** Claim up to `limit` due rows: unprocessed, attempts left, no live lease, and first of their chat. */
+  private async claim(limit: number): Promise<ClaimedRow[]> {
+    return this.prisma.$queryRaw<ClaimedRow[]>`
       UPDATE "dingtalk_inbound_event" AS e
       SET "attempts" = e."attempts" + 1,
           "lease_until" = now() + ${this.timing.inboxLeaseMs}::int * interval '1 millisecond'
@@ -133,15 +111,12 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
               AND (p."received_at", p."id") < (d."received_at", d."id")
           )
         ORDER BY d."received_at", d."id"
-        LIMIT ${CLAIM_BATCH}
+        LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       ) AS due
       WHERE e."id" = due."id"
       RETURNING e."id", e."app_id" AS "appId", e."msg_id" AS "msgId", e."payload",
         e."received_at" AS "receivedAt", e."attempts"`;
-    // Together: each is of another chat, and one that waits on DingTalk holds up no other.
-    await Promise.all(claimed.map((row) => this.process(row)));
-    return claimed.length;
   }
 
   /** Route one claimed row and settle it: processed, or failed with its error and a wait before the next claim. */

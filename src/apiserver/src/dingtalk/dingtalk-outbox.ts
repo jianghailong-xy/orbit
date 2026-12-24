@@ -4,13 +4,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { orbitUrl } from '../push/feishu-transport';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { DingTalkPool } from './dingtalk-pool';
 import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 
 /** Sends of one reply that DingTalk refuses before it is given up on. */
 export const DINGTALK_OUTBOX_MAX_ATTEMPTS = 12;
 
-/** Rows one claim takes. */
-const CLAIM_BATCH = 20;
+/** Replies this process sends at once. */
+const AT_ONCE = 20;
 
 /** The most of a reply that is sent. DingTalk refuses a message over its limit whole, and the rest is in Orbit. */
 const MAX_REPLY_BYTES = 15_000;
@@ -59,8 +60,10 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
   private readonly logger = new Logger(DingTalkOutboxService.name);
   private readonly timing: DingTalkTiming = dingtalkTiming();
   private pollTimer?: ReturnType<typeof setInterval>;
-  private draining?: Promise<void>;
-  private stopped = false;
+  private readonly pool = new DingTalkPool<ClaimedRow>(
+    AT_ONCE, (limit) => this.claim(limit), (row) => this.send(row),
+    (error) => this.logger.warn(`the outbox worker failed and tries again: ${messageOf(error)}`),
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -69,29 +72,13 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
   ) {}
 
   onApplicationBootstrap(): void {
-    this.pollTimer = setInterval(() => this.kick(), this.timing.outboxPollMs);
+    this.pollTimer = setInterval(() => this.pool.kick(), this.timing.outboxPollMs);
     this.pollTimer.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.stopped = true;
     clearInterval(this.pollTimer);
-    await this.draining;
-  }
-
-  /** Drain now, unless a drain is in flight; the next poll picks up whatever came after it. */
-  private kick(): void {
-    if (this.stopped || this.draining) return;
-    this.draining = (async () => {
-      try {
-        await this.settleAbandoned();
-        while (!this.stopped && (await this.drain()) > 0);
-      } catch (error) {
-        this.logger.warn(`the outbox worker failed and tries again: ${messageOf(error)}`);
-      }
-    })().finally(() => {
-      this.draining = undefined;
-    });
+    await this.pool.stop();
   }
 
   /** Rows a worker died with: the request may have gone out, so they are not sent again. */
@@ -107,9 +94,10 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     if (count > 0) this.logger.warn(`${count} DingTalk replies were being sent when a worker stopped; whether they arrived is not known`);
   }
 
-  /** Claim up to a batch of due rows and send them, each of another session. Returns how many it claimed. */
-  private async drain(): Promise<number> {
-    const claimed = await this.prisma.$queryRaw<ClaimedRow[]>`
+  /** Claim up to `limit` due rows, each the first of its session's still to go. */
+  private async claim(limit: number): Promise<ClaimedRow[]> {
+    await this.settleAbandoned();
+    return this.prisma.$queryRaw<ClaimedRow[]>`
       UPDATE "dingtalk_outbox" AS o
       SET "status" = 'SENDING',
           "attempts" = o."attempts" + 1,
@@ -125,14 +113,12 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
               AND (p."created_at", p."id") < (d."created_at", d."id")
           )
         ORDER BY d."due_at", d."id"
-        LIMIT ${CLAIM_BATCH}
+        LIMIT ${limit}
         FOR UPDATE OF d SKIP LOCKED
       ) AS due
       WHERE o."id" = due."id"
       RETURNING o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
                 o."staff_id" AS "staffId", o."text", o."attempts"`;
-    await Promise.all(claimed.map((row) => this.send(row)));
-    return claimed.length;
   }
 
   private async send(row: ClaimedRow): Promise<void> {

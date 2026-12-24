@@ -47,6 +47,7 @@ import { DINGTALK_INBOX_MAX_ATTEMPTS, DingTalkInboxService } from './dingtalk-in
 import type { DingTalkAppService } from './dingtalk-app.service';
 import { DingTalkClient } from './dingtalk-client';
 import { DEPLOYMENT_CALLS_PER_SECOND, DingTalkLimiter } from './dingtalk-limiter';
+import type { DingTalkOutboxService } from './dingtalk-outbox';
 import { DingTalkLinkService } from './dingtalk-link.service';
 import { DINGTALK_TEST_API_ENV, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
 import type { DingTalkInbound, DingTalkRouter } from './dingtalk-router';
@@ -77,7 +78,7 @@ const count = (text: string, needle: string) => text.split(needle).length - 1;
 
 /** A message to the bot as the documentation shows one; the ids are made up. */
 const message = (msgId: string, over: Record<string, unknown> = {}) => ({
-  conversationId: 'cid-1', msgId, senderNick: 'Someone', senderStaffId: 'staff-1', conversationType: '1', msgtype: 'text',
+  conversationId: 'cid-1', msgId, senderNick: 'Someone', senderStaffId: 'staff-2', conversationType: '1', msgtype: 'text',
   robotCode: 'robot-code-1', text: { content: WORDS }, sessionWebhook: 'https://example.invalid/hook', createAt: 1, ...over,
 });
 /** What arrives over quota: no text (§1, F2). */
@@ -179,12 +180,21 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     } as unknown as DingTalkRouter;
     const [one, two] = [0, 1].map(() => new DingTalkInboxService(db as unknown as PrismaService, router));
     // record() wakes a worker of its own; the drains below are this spec's.
-    (one as unknown as { stopped: boolean }).stopped = true;
-    for (const id of ['retry', 'hopeless', 'retry']) await one.record(app, message(id));
+    const inside = (inbox: DingTalkInboxService) => inbox as unknown as {
+      pool: { stop(): Promise<void> }; claim(limit: number): Promise<unknown[]>; process(row: unknown): Promise<void>;
+    };
+    await inside(one).pool.stop();
+    const drain = async (worker: DingTalkInboxService) => {
+      const rows = await inside(worker).claim(20);
+      await Promise.all(rows.map((row) => inside(worker).process(row)));
+      return rows.length;
+    };
+    // Each in a chat of its own: a chat's messages are claimed one after the other.
+    for (const id of ['retry', 'hopeless', 'retry']) await one.record(app, message(id, { conversationId: id }));
     await one.record(app, { text: { content: 'no msgId' } });
     assert.equal(await db.dingTalkInboundEvent.count({ where: { appId: app.id } }), 2);
     for (let claim = 1; claim <= DINGTALK_INBOX_MAX_ATTEMPTS + 1; claim++) {
-      await one.drain();
+      await drain(one);
       await sleep(TIMING.inboxPollMs * 2 ** (claim - 1) + 50);
     }
     const [retried] = await inbox(app, 'retry');
@@ -194,8 +204,8 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
 
     taken.length = 0;
     const many = Array.from({ length: 40 }, (_, i) => `many-${i}`);
-    for (const id of many) await one.record(app, message(id));
-    await Promise.all([one, two].map(async (worker) => { while ((await worker.drain()) > 0); }));
+    for (const id of many) await one.record(app, message(id, { conversationId: id }));
+    await Promise.all([one, two].map(async (worker) => { while ((await drain(worker)) > 0); }));
     assert.deepEqual([...taken].sort(), [...many].sort());
 
     const old = new Date(Date.now() - 8 * 24 * 60 * 60_000);
@@ -216,7 +226,7 @@ test('DingTalk connections: the leader holds each app’s one, and each message 
     const limiter = new DingTalkLimiter(prisma);
     const links = new DingTalkLinkService(
       prisma, { allowed: async () => true } as unknown as DingTalkAppService, new DingTalkClient(prisma, limiter),
-      new DingTalkInboxService(prisma, {} as DingTalkRouter), limiter,
+      new DingTalkInboxService(prisma, {} as DingTalkRouter), { purge: async () => 0 } as unknown as DingTalkOutboxService, limiter,
       { leads: () => true, processId: randomUUID() } as unknown as ControlPlaneLeader,
     );
     const inside = links as unknown as { timing: { turnMs: number }; nextTurn: number };

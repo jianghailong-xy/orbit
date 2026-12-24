@@ -46,6 +46,8 @@ export interface FakeAnswer {
   contentType?: string;
   body: string;
 }
+/** Where the fake takes what a sessionWebhook is posted. */
+const WEBHOOK_PATH = '/robot/sendBySession/';
 const json = (status: number, body: unknown): FakeAnswer => ({ status, body: JSON.stringify(body) });
 
 /** The token API's refusal of credentials, as `obtain-the-access-token-of-an-internal-app` lists it. */
@@ -87,8 +89,12 @@ export class FakeDingTalk {
    * dropped; or the connection ends as soon as it is open.
    */
   readonly failing = new Map<string, 'no answer' | '503' | 'handshake' | 'ends'>();
-  /** Sends answered with these before DingTalk takes one, in order. */
-  readonly nextSends: FakeAnswer[] = [];
+  /** Sends answered with these before DingTalk takes one, in order; `null` is a request that is never answered. */
+  readonly nextSends: (FakeAnswer | null)[] = [];
+  /** The same for answers posted to a sessionWebhook. */
+  readonly nextWebhooks: (FakeAnswer | null)[] = [];
+  /** This many requests for a token get no answer: the connection is cut. */
+  failTokens = 0;
   /** Beside the processQueryKey of a send DingTalk took. */
   sendLists: { invalidStaffIdList?: string[]; flowControlledStaffIdList?: string[] } = {};
 
@@ -116,6 +122,16 @@ export class FakeDingTalk {
     this.wss.close();
     this.server.closeAllConnections();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  /** A sessionWebhook as a message carries it; `chat` is any name that is safe in a URL. */
+  webhook(chat: string): string {
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}${WEBHOOK_PATH}${chat}`;
+  }
+
+  /** What was said back in a chat, through its sessionWebhook. */
+  answersIn(chat: string): string[] {
+    return this.requestsTo(`${WEBHOOK_PATH}${chat}`).map((r) => (r.body.text as { content: string }).content);
   }
 
   requestsTo(path: string, clientId?: string): FakeRequest[] {
@@ -172,16 +188,17 @@ export class FakeDingTalk {
     };
     this.requests.push(request);
     const failing = request.path === OPEN_CONNECTION_PATH ? this.failing.get(String(request.body.clientId)) : undefined;
-    if (failing === 'no answer') {
+    if (failing === 'no answer' || (request.path === TOKEN_PATH && this.failTokens > 0 && this.failTokens-- > 0)) {
       req.socket.destroy();
       return;
     }
     const answer = this.everything ?? (failing === '503' ? json(503, { code: 'ServiceUnavailable', message: 'try later' }) : this.answer(request));
+    if (answer === null) return;
     res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json' });
     res.end(answer.body);
   }
 
-  private answer({ path, token, body }: FakeRequest): FakeAnswer {
+  private answer({ path, token, body }: FakeRequest): FakeAnswer | null {
     const known = (id: unknown, secret: unknown) => typeof id === 'string' && this.secrets.has(id) && this.secrets.get(id) === secret;
     const issue = () => {
       const value = randomBytes(16).toString('hex');
@@ -202,7 +219,12 @@ export class FakeDingTalk {
     }
     if (path === SEND_TO_USERS_PATH) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
-      return this.nextSends.shift() ?? json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+      if (this.nextSends.length > 0) return this.nextSends.shift()!;
+      return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+    }
+    if (path.startsWith(WEBHOOK_PATH)) {
+      // No id comes back (docs/design/dingtalk-bot.md §7.1, answer 2).
+      return this.nextWebhooks.length > 0 ? this.nextWebhooks.shift()! : json(200, { errcode: 0, errmsg: 'ok' });
     }
     return json(404, { code: 'NotFound', message: path });
   }
