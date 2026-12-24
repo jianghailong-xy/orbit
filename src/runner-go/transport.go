@@ -132,6 +132,7 @@ func init() {
 		integrationPullRequestCapabilityV1,
 		landingStepSandboxCapabilityV1,
 		landingStepSandboxMountCapabilityV1,
+		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
@@ -1322,6 +1323,13 @@ func (t *Transport) integrationJobOutput(ctx context.Context, jobID string, b In
 	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/output", b, &out, 15*time.Second)
 }
 
+// integrationJobFastCarryAttest has the control plane record the candidate a LAND_CANDIDATE carried onto its moved
+// target (landing_fast_carry.go). Asked again with the same carry it answers the same, and a 409 is a refusal: the claim
+// moved on, or the candidate may not be carried any more.
+func (t *Transport) integrationJobFastCarryAttest(ctx context.Context, jobID string, b IntegrationFastCarryAttestRequest) error {
+	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/fast-carry-attest", b, nil, 15*time.Second)
+}
+
 // integrationJobRelease hands a claimed job back (contract §2.2 J-T11): released, it is queued for the
 // next heartbeat that asks for work. A 409 is a claim that had already moved on or a job already
 // written down; a 200 that did not release says what the job ended as instead.
@@ -1895,6 +1903,22 @@ type backgroundWakeReceipt struct {
 func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWakeReceipt, error) {
 	var receipt backgroundWakeReceipt
 	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/background-wake", wake, &receipt, 15*time.Second)
+	return receipt, err
+}
+
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
 	return receipt, err
 }
 
@@ -2527,23 +2551,6 @@ func (t *Transport) resolveOpenItem(sessionID, id, itemID, note string) (json.Ra
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST",
 		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/resolve",
-		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-// handOverOpenItem deliberately gives one of the project's coordinator items to the account
-// owner, retaining the explanation on the item.  The session header is the authority: the server
-// checks it against the project's coordinator pointer and performs the assignment CAS.
-func (t *Transport) handOverOpenItem(sessionID, id, itemID, note string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	if err := validatePathSegmentID(itemID); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST",
-		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/hand-over",
 		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }

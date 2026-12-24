@@ -62,10 +62,10 @@ class DeliveryModeTest {
     /** O-L2: an agent that pushes its own work to main asks nobody to merge it — no merge comes to the owner, and the sentence under
      * the start card opens with says who pushes instead. */
     @Test fun noMergeIntoMainComesToYouWhereTheAgentPushes() {
-        assertEquals(listOf("Any change to the criteria", "Problems it can’t resolve within 2 h"),
-            StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "main", "AGENT_PUSH").map { it.text })
+        assertEquals(listOf("Any change to the criteria"),
+            StartProjectCopy.comesToYou("MAIN", emptyList(), "main", "AGENT_PUSH").map { it.text })
         assertEquals("Orbit's way keeps the merge", "Each merge into master",
-            StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "master", "PLATFORM").first().text)
+            StartProjectCopy.comesToYou("MAIN", emptyList(), "master", "PLATFORM").first().text)
         assertEquals("The coordinator decides when each task is done. The agent pushes each task’s work to master itself.",
             RunSettings.automaticSaysAgentPush("master"))
         assertEquals("The coordinator decides when each task is done. The agent pushes each task’s work to main itself.", RunSettings.automaticSaysAgentPush())

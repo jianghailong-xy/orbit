@@ -22,6 +22,9 @@ changes); its required changes are in this version. Mockup: `docs/mocks/wiki-pag
   When a docked chat folds the column away, today's search line shows instead. The two never show together.
 - Web on a phone: the wiki home keeps its box. Reading pages, Activity and Review, which have none, get a search icon in their
   top row.
+- iPhone, iPad and Android: the search line their wiki home has. Results replace the home's cards beneath it.
+- Mac: its home has no search line and its ⌘K lists sessions only, so its directory column gets the web's box, which opens a
+  search panel over the wiki on screen.
 - All-wikis page: keeps "Search all wikis".
 - ⌘K stays sessions-only (owner's decision).
 
@@ -59,7 +62,7 @@ changes); its required changes are in this version. Mockup: `docs/mocks/wiki-pag
 listbox and option roles, and the result count, the empty state and the error are announced.
 
 ## 3. API
-- `GET /wiki/search` gains `docs: { searched, total, hits }` beside `hits`, only when asked for with `include=docs`. `limit` stays the
+- `GET /wiki/search` gains `docs: { searched, total, words, hits }` beside `hits`, only when asked for with `include=docs`. `limit` stays the
   entries' own. An answer without `include=docs` is unchanged, so older apps keep working.
 - Matching runs in SQL (section to document to space), not by loading a space's sentences into memory. There is no trigram index:
   the review asked for one, but the words may be split between titles and sentences, so every section has to be looked at, and
@@ -75,7 +78,8 @@ listbox and option roles, and the result count, the empty state and the error ar
    comment in `WikiPage.tsx`. `SessionSearch.wiki.test.tsx` pins the unscoped opening and changes.
 2. Server: document results, the contract and `wiki-search.pg.spec.ts`.
 3. Web: the Documents group.
-4. iOS, macOS, Android: document rows and the error state in the search their wiki home already has. No new screen.
+4. iOS, Android: document rows and the error state in the search their wiki home already has. macOS: the column's box and the
+   panel. (This step first said the Mac's home had a search; its desktop layout does not.)
 
 ## 5. Not in this version
 Semantic search, filters, a full results page, recently opened documents, a link to the wiki chat from no results, search from a

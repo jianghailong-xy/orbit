@@ -261,7 +261,7 @@ struct OwnerRequestCard: View {
         if request.kind == .browserSignIn {
             whyLine
         } else {
-            MarkdownView(source: request.why).font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+            MarkdownView(source: request.why, ink: .aside).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         #else

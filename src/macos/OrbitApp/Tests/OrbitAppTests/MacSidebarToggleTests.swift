@@ -229,5 +229,97 @@ final class MacSidebarToggleTests: XCTestCase {
               + "windowedReopened=\(reopenedWindowed) "
               + "fsOpen=\(openFS) fsRail=\(railFS) fsSettings=\(settingsFS)")
     }
+
+    /// The traffic lights hold their spot on every frame while the sidebar folds and unfolds, not only once it settles.
+    func testTrafficLightsStayPutWhileSidebarToggles() async throws {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+
+        let defaults = UserDefaults.standard
+        let savedSidebar = defaults.object(forKey: "shell.sidebarVisible")
+        defaults.set(true, forKey: "shell.sidebarVisible")
+        defer {
+            if let savedSidebar { defaults.set(savedSidebar, forKey: "shell.sidebarVisible") }
+            else { defaults.removeObject(forKey: "shell.sidebarVisible") }
+        }
+
+        let stub = try ShotsStubServer(routes: [
+            "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"}]"#.utf8),
+            "/api/sessions": Data("[]".utf8),
+        ])
+        let url = try await stub.start()
+        defer { stub.stop() }
+
+        let app = AppModel()
+        app.configureForShots(url)
+        app.selectedSection = .agents
+        app.selectedAgentID = "ws1"
+
+        let controller = NSHostingController(rootView: MainView().environment(app).frame(minWidth: 820, minHeight: 520))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        window.setContentSize(NSSize(width: 1100, height: 720))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        try await pump(1.0)
+
+        var phase = "settled"
+        var phaseStart = Date()
+        var samples = 0
+        var strays: [String] = []
+        func check(_ source: String, _ frames: [CGRect]) {
+            samples += 1
+            let held = frames.count == 3 && zip(frames, [20, 40, 60] as [CGFloat]).allSatisfy {
+                abs($0.midX - $1) <= 0.5 && abs($0.midY - MacChromeLayout.horizonCenterY) <= 0.5
+            }
+            if !held {
+                let ms = Int(Date().timeIntervalSince(phaseStart) * 1000)
+                strays.append("\(phase) +\(ms)ms \(source): \(frames.map { "(\($0.midX), \($0.midY))" }.joined(separator: " "))")
+            }
+        }
+
+        // Ordered after Core Animation's commit, so it sees what each pass of the run loop has just drawn.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { _, _ in
+            MainActor.assumeIsolated {
+                check("drawn", windowBarLights(in: window))
+                check("on screen", self.presentedLights(in: window))
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+
+        for round in 1...2 {
+            for expanded in [false, true] {
+                phase = "\(expanded ? "expand" : "collapse") \(round)"
+                phaseStart = Date()
+                NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil)
+                while Date().timeIntervalSince(phaseStart) < 0.8 {
+                    check("sampled", windowBarLights(in: window))
+                    try await Task.sleep(nanoseconds: 8_000_000)
+                }
+                XCTAssertEqual(defaults.bool(forKey: "shell.sidebarVisible"), expanded, phase)
+            }
+        }
+        XCTAssertGreaterThan(samples, 200)
+        XCTAssertTrue(strays.isEmpty, "\(strays.count) of \(samples) samples strayed:\n\(strays.prefix(20).joined(separator: "\n"))")
+    }
+
+    /// The lights' top-down window frames as Core Animation is showing them, which differ from the views' while animating.
+    private func presentedLights(in window: NSWindow) -> [CGRect] {
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { type in
+            guard let root = window.contentView?.superview, let rootLayer = root.layer?.presentation(),
+                  let layer = window.standardWindowButton(type)?.layer?.presentation() else { return nil }
+            let r = layer.convert(layer.bounds, to: rootLayer)
+            return CGRect(x: r.minX, y: rootLayer.contentsAreFlipped() ? r.minY : rootLayer.bounds.height - r.maxY,
+                          width: r.width, height: r.height)
+        }
+    }
 }
 #endif

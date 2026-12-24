@@ -1,7 +1,6 @@
 import type { OwnerItemKind, OwnerItemPushKind } from '@orbit/shared';
 import { OWNER_ITEM_PUSH_KINDS } from '@orbit/shared';
 import { CoordinatorQuestion, ownerItemKind } from '../projects/project-open-item';
-import { coordinatorHealthAlertTitle, deadMansSwitchOf } from '../projects/coordinator-health';
 import { FusePausedPayload, fusePausedWhy } from '../projects/project-fuse';
 
 /** The item as the push reads it — the row's own columns, plus what a promotion adds. */
@@ -18,9 +17,6 @@ export interface OwnerItemAlertInput {
   projectTitle: string | null;
   /** The candidate a `PROMOTION_APPROVAL` is about; null for every other kind. */
   promotion: { sourceRef: string; upstreamRef: string; taskCount: number } | null;
-  /** Whether the project's coordinator can be neither asked again nor messaged as the push is sent
-   *  (`coordinatorUnreachable`, the project page's own reading). Absent reads as false. */
-  coordinatorUnreachable?: boolean;
 }
 
 /** What an owner item says on a lock screen, or null for "this is nobody's phone's business". */
@@ -108,35 +104,13 @@ function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput): string {
   }
 }
 
-/** §7.5's heading for an item that BECAME the owner's, one per way it happened. The same five
- *  sentences `escalationHeading` draws on the project page (`ProjectProgressStatus.tsx`). */
+/**
+ * §4.6 X-E5's heading: how long the claim has been silent, counted from the last report the runner made
+ * (the lease it outlived plus X-E5's fifteen minutes). It is the one ESCALATED item an owner is told
+ * about: every other exception stays with the coordinator.
+ */
 function escalationTitle(item: OwnerItemAlertInput): string {
-  // §4.6 X-E5's item is escalated at birth, so `waitedBeforeEscalation` would only ever say `1s`.
-  // Its heading says what the item is about instead: how long the claim has been silent, counted
-  // from the last report the runner made (the lease it outlived plus X-E5's fifteen minutes).
-  if (item.kind === 'LANDING_LEASE_EXPIRED') {
-    return `Now yours — no report from the runner for ${silentMinutes(item)}m`;
-  }
-  switch (item.assigneeReason) {
-    case 'COORDINATOR_ENDED':
-      return 'Now yours — the coordinator conversation ended';
-    case 'CHAIN_LIMIT':
-      return 'Now yours — the 3rd failure in this chain';
-    case 'HANDED_OVER':
-      return 'Now yours — the coordinator handed it over';
-    case 'NO_COORDINATOR':
-      return 'Now yours — this project has no coordinator';
-    default: {
-      // G3 Platform Dead-Man's Switch (§8.2): explicitly name the coordinator health reason that
-      // triggered escalation (crashed/failed, ended, deleted, runner offline >15m, or idle).
-      const dms = deadMansSwitchOf(item.payload);
-      if (dms) return coordinatorHealthAlertTitle(dms);
-      // Legacy fallback: with no coordinator to ask or message, "no one acted" would point at
-      // somebody who cannot.
-      if (item.coordinatorUnreachable) return ESCALATED_UNREACHABLE_TITLE;
-      return `Now yours — no one acted on this for ${waitedBeforeEscalation(item)}`;
-    }
-  }
+  return `Now yours — no report from the runner for ${silentMinutes(item)}m`;
 }
 
 /**
@@ -155,9 +129,6 @@ function silentMinutes(item: OwnerItemAlertInput): number {
   return Math.max(1, Math.floor(silentMs / MINUTE));
 }
 
-/** An escalated item's heading while its coordinator cannot be reached — the project page's
- *  `escalationHeading` for the same row. */
-const ESCALATED_UNREACHABLE_TITLE = 'Now yours — the coordinator can’t take messages';
 /** The heading the question card carries (`CoordinatorQuestionCard.COORDINATOR_QUESTION_HEADING`). */
 const COORDINATOR_QUESTION_TITLE = 'The coordinator has a question';
 /** The title the pause card was opened with (`project-fuse.FUSE_PAUSED_TITLE`). */
@@ -165,36 +136,7 @@ const FUSE_PAUSED_TITLE = 'The coordinator paused itself';
 /** The kind word every client draws for this item (§7.6 V12/V13, §10.7), as the push's title. */
 const LANDED_WITHOUT_CONFIRMATION_TITLE = 'Landed without your confirmation';
 
-const SECOND = 1_000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/**
- * How long the coordinator had it before the clock took it away, read off the two instants rather
- * than off the project's window — a window changed afterwards cannot make this sentence lie.
- * Web's `waitedBeforeEscalation`, including its answer for an item with no escalation moment.
- */
-function waitedBeforeEscalation(item: OwnerItemAlertInput): string {
-  if (item.escalatedAt == null) return 'a while';
-  return formatSpan(item.escalatedAt.getTime() - item.waitingSince.getTime());
-}
-
-/** A span short enough for a lock screen: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d".
- *  The web's `formatSpan` (`src/web/src/lib/watches.ts`), so the banner and the card agree. */
-function formatSpan(ms: number): string {
-  const abs = Math.max(0, ms);
-  if (abs < MINUTE) return `${Math.max(1, Math.floor(abs / SECOND))}s`;
-  if (abs < HOUR) return `${Math.floor(abs / MINUTE)}m`;
-  if (abs < DAY) {
-    const h = Math.floor(abs / HOUR);
-    const m = Math.floor((abs % HOUR) / MINUTE);
-    return h < 6 && m > 0 ? `${h}h ${m}m` : `${h}h`;
-  }
-  const d = Math.floor(abs / DAY);
-  const h = Math.floor((abs % DAY) / HOUR);
-  return d < 3 && h > 0 ? `${d}d ${h}h` : `${d}d`;
-}
+const MINUTE = 60_000;
 
 /** Which project this is about, on the end of every body: a phone shows alerts from every project
  *  at once, and four of these read identically without it. */

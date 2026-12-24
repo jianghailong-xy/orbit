@@ -153,6 +153,7 @@ export function settledSentenceKind(
         case 'PLANNING':
         case 'VERIFYING':
         case 'JUDGING':
+        case 'QUEUED_TO_LAND':
         case 'LANDING':
         case 'PULL_REQUEST':
           return 'RUNNING';

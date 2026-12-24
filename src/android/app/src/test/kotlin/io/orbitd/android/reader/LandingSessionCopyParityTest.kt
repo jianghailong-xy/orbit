@@ -209,7 +209,24 @@ class LandingSessionCopyParityTest {
             "JUDGE" to LandingCandidateCopy.stageJudge,
             "LAND" to LandingCandidateCopy.stageLand,
             "APPROVE" to LandingCandidateCopy.stageApprove,
+            "FAST_CARRIED_BADGE" to LandingCandidateCopy.badgeFastCarried,
+            "QUEUED_TO_LAND" to LandingCandidateCopy.queuedToLand,
         ).forEach { (key, value) -> assertThreeClientParity(web, swift, key, value) }
+
+        assertTrue(
+            "Web landingPolicy.ts drifted on FAST_CARRIED_RATIONALE",
+            web.contains("FAST_CARRIED_RATIONALE: \"${LandingCandidateCopy.fastCarriedRationale}\","),
+        )
+        assertTrue(
+            "Swift LandingPolicyCopy.swift drifted on FAST_CARRIED_RATIONALE",
+            swift.contains("\"${LandingCandidateCopy.fastCarriedRationale}\""),
+        )
+        assertEquals("Queued to land (#2)", LandingCandidateCopy.queuedToLandPos(2))
+        assertEquals("Queued to land (#1 · priority)", LandingCandidateCopy.queuedToLandPos(1, priority = true))
+        assertEquals("Approved · Queued (#3)", LandingCandidateCopy.approvedQueuedPos(3))
+        assertEquals("Fast-carried onto main · rebased 1111111 → 2222222", LandingCandidateCopy.fastCarriedOnto("main", "1111111", "2222222"))
+        assertEquals("Carried from verified receipt on 1111111", LandingCandidateCopy.fastCarriedStepDetail("1111111"))
+        assertEquals("Owner approval carried · patch unchanged (abcdef12)", LandingCandidateCopy.approvalCarried("abcdef12"))
 
         assertEquals("Merge into main", LandingCandidateCopy.mergeInto("main"))
         assertEquals("Landing into main · 3 tasks batched", LandingCandidateCopy.landingInto("main", 3, true))

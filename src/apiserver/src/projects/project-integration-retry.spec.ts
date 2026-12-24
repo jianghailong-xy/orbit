@@ -17,7 +17,6 @@ import {
   INTEGRATION_RETRY_NOT_APPLICABLE,
   INTEGRATION_RETRY_OWNER_ONLY,
   INTEGRATION_RETRY_OWNER_BLOCKER,
-  INTEGRATION_RETRY_OWNER_ITEM,
   IntegrationRetryFacts,
   PromotionRetryFacts,
   decideIntegrationRetry,
@@ -102,52 +101,22 @@ test('a red, a timed-out or an errored landing of a DONE task is rerun, handling
   });
 });
 
-test('the owner door reruns only the owner\'s item and attributes the decision to the user', () => {
-  const decision = decideIntegrationRetry(facts({
-    requester: 'OWNER',
-    openItems: [{ id: 'owner-item', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-  }));
-  assert.deepEqual(decision, {
-    ok: true,
-    retryOfJobId: 'job-1',
-    failureClass: 'CHECK_FAILED',
-    handle: ['owner-item'],
-  });
-
-  const coordinatorItem = decideIntegrationRetry(facts({
-    requester: 'OWNER',
-    openItems: [{ id: 'coordinator-item', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }],
-  }));
-  assert.equal(coordinatorItem.ok, false);
-  if (!coordinatorItem.ok) {
-    assert.equal(coordinatorItem.status, 403);
-    assert.equal(coordinatorItem.body.code, INTEGRATION_RETRY_OWNER_ONLY);
+test('the owner door reruns no failure: it is the coordinator\'s, whoever an older item says holds it', () => {
+  for (const assignee of ['COORDINATOR', 'OWNER']) {
+    const refused = refusalOf(facts({
+      requester: 'OWNER',
+      openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee, assigneeReason: 'DEFAULT' }],
+    }));
+    assert.equal(refused.status, 403, assignee);
+    assert.equal(refused.code, INTEGRATION_RETRY_OWNER_ONLY, assignee);
+    assert.match(refused.message, /with the project's coordinator/);
   }
 });
 
-test('a failure opened with no coordinator is the owner\'s; with none open, the coordinator may retry', () => {
-  const ownersFromBirth = refusalOf(facts({
-    openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'NO_COORDINATOR' }],
-  }));
-  assert.equal(ownersFromBirth.status, 409);
-  assert.equal(ownersFromBirth.code, INTEGRATION_RETRY_OWNER_ITEM);
-  assert.match(ownersFromBirth.message, /the project had no coordinator conversation/);
-
+test('the coordinator may retry with no item open; an owner blocker open on the task refuses it', () => {
   // Every project is Automatic (docs/all-projects-automatic-design.md §2.5 item 7): with no item
   // and no blocker of the owner's on it, a failed landing is the coordinator's to retry.
   assert.equal(decideIntegrationRetry(facts({ openItems: [] })).ok, true);
-});
-
-test('escalated to the owner, or an owner blocker open on the task: refused', () => {
-  const escalated = refusalOf(facts({
-    openItems: [
-      { id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' },
-    ],
-  }));
-  assert.equal(escalated.status, 409);
-  assert.equal(escalated.code, INTEGRATION_RETRY_OWNER_ITEM);
-  assert.match(escalated.message, /ESCALATED/);
-  assert.match(escalated.message, /Ask the coordinator again/);
 
   const blocked = refusalOf(facts({ ownerBlockers: [{ id: 'b-1', kind: 'AWAITING_USER_APPROVAL' }] }));
   assert.equal(blocked.status, 409);
@@ -492,38 +461,12 @@ test('a blocked candidate whose check was red, timed out or errored is checked a
     { ok: true, retryOfJobId: 'check-1', failureClass: 'CHECK_FAILED', handle: [] });
 });
 
-test('a candidate that is the owner\'s — escalated, or theirs from birth with no coordinator — is refused', () => {
-  const escalated = candidateRefusal(candidate({
-    openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-  }));
-  assert.equal(escalated.status, 409);
-  assert.equal(escalated.code, INTEGRATION_RETRY_OWNER_ITEM);
-  assert.match(escalated.message, /blocked merge into main is the account owner's/);
-  assert.match(escalated.message, /Ask the coordinator again/);
-
-  const ownersFromBirth = candidateRefusal(candidate({
-    openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'NO_COORDINATOR' }],
-  }));
-  assert.equal(ownersFromBirth.code, INTEGRATION_RETRY_OWNER_ITEM);
-});
-
-test('the owner\'s item about a blocked merge offers "Ask the coordinator again" while there is a conversation to ask; the merge card never does', () => {
+test('a blocked merge is the coordinator\'s to check again; the merge card offers the owner Review', () => {
   const about = { taskId: null, promotionId: CANDIDATE, fuseEpisodeId: null };
   for (const kind of ['INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR']) {
-    assert.deepEqual(openItemActions({ ...about, kind, assignee: 'OWNER', askable: true }),
-      ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW'], kind);
-    assert.deepEqual(openItemActions({ ...about, kind, assignee: 'OWNER', askable: false }),
-      ['RETRY', 'REVIEW'], `${kind}, with no conversation to ask`);
-    assert.deepEqual(openItemActions({ ...about, kind, assignee: 'COORDINATOR', askable: true }),
-      ['RETRY', 'REVIEW'], `${kind}, already the coordinator's`);
+    assert.deepEqual(openItemActions({ ...about, kind, assignee: 'COORDINATOR' }), ['RETRY', 'REVIEW'], kind);
   }
-  // Deciding the merge is the owner's, on its own card: there is nothing to hand back.
-  assert.deepEqual(openItemActions({ ...about, kind: 'PROMOTION_APPROVAL', assignee: 'OWNER', askable: true }),
-    ['REVIEW']);
-  // A task's escalated item is what it was.
-  assert.deepEqual(openItemActions({
-    kind: 'TASK_FAILED', assignee: 'OWNER', taskId: TASK, promotionId: null, fuseEpisodeId: null, askable: true,
-  }), ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK']);
+  assert.deepEqual(openItemActions({ ...about, kind: 'PROMOTION_APPROVAL', assignee: 'OWNER' }), ['REVIEW']);
 });
 
 test('a candidate in flight, waiting on the owner\'s merge, ended, never checked or conflicted is refused, each saying why', () => {
@@ -604,8 +547,8 @@ test('a timed-out check is not a licence to touch a candidate whose merge is in 
     assert.match(refused.message, /abandon door \(J-T10\)/);
   }
   // The owner may press a timed-out check with no item of theirs — nothing has opened one yet —
-  // exactly as for a timed-out landing; their press of an ordinary blocked candidate still
-  // requires an item to be theirs, and a healthy RUNNING check is in flight for everybody.
+  // exactly as for a timed-out landing; their press of an ordinary blocked candidate is refused,
+  // and a healthy RUNNING check is in flight for everybody.
   const ownerNoItem = candidate({
     promotionState: 'CHECKING',
     requester: 'OWNER',
@@ -710,13 +653,13 @@ test('§10.5 O-L8: an out-of-date runner\'s item adds one sentence after the err
   const row = { kind: 'INTEGRATION_ERROR', assignee: 'COORDINATOR', taskId: null, promotionId: CANDIDATE, fuseEpisodeId: null };
   assert.equal(openItemDoorMessageNames({ ...row, payload: outdated.payload }).retryMcp, 'integration_retry');
 
-  for (const assignee of ['COORDINATOR', 'OWNER']) {
-    const today = { ...row, assignee, askable: true, payload: missing.payload };
+  {
+    const today = { ...row, payload: missing.payload };
     const named = { ...today, payload: outdated.payload };
     assert.equal(openItemRequiredAction(named), 'Update runner DeskMac, then run this check again.');
     assert.equal(openItemRequiredAction(today),
       'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.');
-    assert.deepEqual(openItemActions(named), openItemActions(today), `the ${assignee.toLowerCase()}'s presses do not move`);
+    assert.deepEqual(openItemActions(named), openItemActions(today), 'the coordinator\'s presses do not move');
     assert.ok(openItemActions(named).includes('RETRY'), 'and they include the rerun the sentence asks for');
     // What is already in motion still comes first.
     assert.equal(openItemRequiredAction({ ...named, state: 'RESOLVED' }), 'This item is already settled — no action is required.');
@@ -768,17 +711,4 @@ test('around the handling door, the owner-only acts stay the owner\'s', () => {
   assert.equal(COORDINATOR_AUTHORITY.EDIT_ACCEPTANCE_CRITERIA, 'HUMAN_ONLY');
   assert.equal(COORDINATOR_AUTHORITY.CONFIRM_ACCEPTANCE_CRITERIA, 'HUMAN_ONLY');
   assert.equal(refuseHumanOnlyAction('JUDGMENT', 'EDIT_ACCEPTANCE_CRITERIA')?.code, 'ACCEPTANCE_CRITERIA_HUMAN_ONLY');
-  // And the items the door hands the coordinator are only ever its own: one the owner holds refuses it.
-  for (const decide of [
-    () => decideIntegrationRetry(facts({
-      openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-    })),
-    () => decidePromotionRetry(candidate({
-      openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-    })),
-  ]) {
-    const decision = decide();
-    assert.equal(decision.ok, false);
-    if (!decision.ok) assert.equal(decision.body.code, INTEGRATION_RETRY_OWNER_ITEM);
-  }
 });

@@ -180,7 +180,7 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
 
         let console = code(try source(Self.console))
         let press = try slice(console, from: "func answerQuestion(_ row: ProjectOpenItemRow,",
-                              to: "func returnEscalatedItem(")
+                              to: "func startReplacementCoordinator(")
         let door = try XCTUnwrap(press.range(of: "try await api.answerOpenItem("),
                                  "the door that takes the answer")
         let mark = try XCTUnwrap(press.range(of: "questionsAnsweredHere.insert(row.itemId)"),

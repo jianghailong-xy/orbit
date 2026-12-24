@@ -1381,18 +1381,13 @@ func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
+	return reportRunEnd("remote SubAgent "+runID, func() error {
 		err := t.do(nil, "PATCH", "/runner/subagent-runs/"+url.PathEscape(runID), body, nil, 15*time.Second)
-		if err == nil || isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
-			return true
+		if isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
+			return nil
 		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of remote SubAgent", runID+":", err)
-			return false
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
-	return false
+		return err
+	}) == nil
 }
 
 // ── The relay ────────────────────────────────────────────────────────────────────────────────────────────

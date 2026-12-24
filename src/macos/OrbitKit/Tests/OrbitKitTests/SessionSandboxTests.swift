@@ -209,6 +209,41 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertEqual(SessionSandbox(id: "a", state: "STOPPING", kind: "LINUX").stateLine(now: now), "Stopping")
     }
 
+    /// macOS sandboxes as a real apiserver answered them (macos-sandbox-clients.pg.spec.ts → sandboxMacosPayloads.json), in
+    /// the words of the owner's board (docs/mocks/macos-sandbox).
+    func testMacosRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Usage: Decodable { let asOf: String }
+            let session: [SessionSandbox]
+            let usage: Usage
+        }
+        struct Capture: Decodable { let sessionId: String; let runningAndQueued, resettingAndStopping, locked: Scene }
+        let capture = try JSONDecoder().decode(Capture.self, from: captureData("sandboxMacosPayloads"))
+        let now = try XCTUnwrap(RelativeTime.parse(capture.runningAndQueued.usage.asOf))
+        let rows = SessionSandbox.ordered(capture.runningAndQueued.session, for: capture.sessionId)
+        XCTAssertEqual(rows.map { $0.stateLine(now: now) }, [
+            "Queued", "Running", "Stopped: stopped by you · Files deleted 45m ago",
+            "Stopped: its time ran out · Files deleted 1h ago", "Stopped · Files deleted 2h ago",
+        ])
+        for row in rows {
+            XCTAssertEqual(row.machineLabel, "macOS · macos26-dev")
+            XCTAssertNil(row.diskLine)
+            XCTAssertNil(row.failureLine)
+        }
+        XCTAssertTrue(try XCTUnwrap(rows[0].timeLine(now: now)).hasPrefix("Waiting for room · position 2 · since "))
+        XCTAssertTrue(try XCTUnwrap(rows[1].timeLine(now: now)).hasSuffix("1h 15m left"))
+        XCTAssertEqual(rows[1].stopMessage, "Stopping this macOS sandbox deletes its files and installed programs.")
+
+        let later = SessionSandbox.ordered(capture.resettingAndStopping.session, for: capture.sessionId)
+        XCTAssertEqual(later.prefix(2).map { $0.stateLine(now: now) }, ["Resetting", "Stopping"])
+
+        // The one new line of the board (Q2): why it failed, for macOS alone.
+        let failed = try XCTUnwrap(capture.locked.session.first { $0.state == "FAILED" })
+        XCTAssertEqual(failed.stateLine(now: now), "Failed")
+        XCTAssertEqual(failed.failureLine, "The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again")
+        XCTAssertNil(SessionSandbox(id: "a", state: "FAILED", kind: "WINDOWS", failure: failed.failure).failureLine)
+    }
+
     /// A payload from before kinds is Linux: its name and image, its disk, the 30-day promise, "Deleted". The capture's
     /// rows say LINUX; dropping the field gives what an apiserver from before kinds answered.
     func testKindlessPayloadStillReadsAsLinux() throws {

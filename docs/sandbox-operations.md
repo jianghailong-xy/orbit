@@ -859,7 +859,75 @@ On `.3`, deleting anything needs the owner's approval of the exact list first.
    webhooks and the quota in place.
 4. Then retire the image pins and free their disk (above). The migrations and the kind-aware sweeps stay.
 
+## macOS sandboxes
+
+macOS sandboxes run one curated profile, `macos26-dev`, as Tart VMs on a Mac. They have no Pod: the apiserver reaches each
+Mac through its host channel, installed as its [README](../deploy/managed-runner/mac-channel/README.md) says. They
+are ephemeral, with no wake, and take nothing of the namespace's quota. The profile's `sandbox.macos` section turns
+them on independently of Linux, Android and Windows. The design is [macos-sandbox-plan.md](macos-sandbox-plan.md).
+
+**Licensing.** Only the account that `ownerAccountId` names can create one ([plan §1](macos-sandbox-plan.md)). Every other account,
+an administrator's too, is answered `403 MACOS_OWNER_ONLY`.
+
+### Profile configuration (`sandbox.macos`)
+
+```json
+"macos": {
+  "enabled": true,
+  "ownerAccountId": "<the owner's account id>",
+  "hosts": [
+    { "name": "mac-mini-1", "url": "http://10.66.0.5:7400", "tokenSecret": "/run/secrets/orbit-mac-mini-1.token" }
+  ],
+  "profiles": {
+    "macos26-dev": { "image": "10.66.0.3:30500/orbit-macos-macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
+  },
+  "canary": { "intervalSeconds": 600, "deadlineSeconds": 180 }
+}
+```
+
+- `hosts[].name` is the `instanceId` of the Mac's channel. A sandbox's row keeps it, so never give one Mac's name to another.
+- `hosts[].url` may be plain HTTP only to a private IPv4 address.
+- `hosts[].tokenSecret` is the path, in the apiserver's container, of a file with the channel's `tokenFile` value. Only its
+  owner may read it (mode 0600), and it is read again for every request.
+- `guestCpus` and `guestMemoryMiB` say what the Mac's channel gives a guest. The channel decides; these are what Orbit shows and meters.
+- One channel serves one deployment: a machine has only its name, so another deployment's sweep would delete it as an orphan.
+
+How many machines run at once is the channel's `maxMachines`. With no free slot, a sandbox waits in the queue. Check the file
+with `parseManagedRunnerProfile` ([before switching on](#before-switching-on)), then recreate the apiserver. An invalid
+section turns off macOS alone.
+
+### Readiness, refusals and reasons
+
+Every minute the apiserver asks each Mac how it is. At startup and every `canary.intervalSeconds` it makes a canary machine there:
+the channel proves the guest's network before it calls it ready, and the apiserver then checks the guest agent and its clock.
+The canary needs a free slot. On a Mac that is already proven, it gives way to waiting sandboxes.
+`docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows both.
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `MACOS_SANDBOX_DISABLED` (403) | `sandbox.macos` is absent or `enabled: false` | Add the section, or set `enabled: true`, and recreate the apiserver |
+| `MACOS_OWNER_ONLY` (403) | The account is not `ownerAccountId` | Nothing for the operator |
+| `MACOS_PROFILE_INVALID` (503) | `sandbox.macos` failed parsing | Fix the field the message names, and recreate the apiserver |
+| `MACOS_PROFILE_UNKNOWN`, `MACOS_PROFILE_FIXED` (400) | Another profile, or an image or a size, was asked for | Nothing for the operator |
+| `CONSOLE_LOCKED` (503) | Every Mac's console is locked | Unlock the Mac, then create the sandbox again |
+| `MACOS_HOST_UNAVAILABLE` (503) | Every Mac is out of reach or has not baked the image | The message says which. Bake the image if that is what it names |
+| `MACOS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, or a breach came later | Read the canary's reason in the log |
+| `MACOS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
+| `SANDBOX_MACOS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a macOS sandbox | Nothing for the operator |
+
+A sandbox already accepted fails when every Mac is locked at its turn; one accepted while a Mac still has a slot waits in the
+queue when that Mac is full. A Mac that does not answer for five minutes has lost
+its machines: their sandboxes are `LOST`, and the sweep deletes what is still there ten minutes after the Mac is back.
+
+### Turning off macOS sandboxes
+
+Stop the running macOS sandboxes first. Then set `sandbox.macos.enabled` to `false` and recreate the apiserver. Once it is off
+the apiserver no longer reaches the Macs, so a machine still running stays until its channel is restarted, which deletes it.
+
 ## Not verified here
+
+Nothing under [macOS sandboxes](#macos-sandboxes) was run against a real Mac: the apiserver's side was tested against a fake channel.
+
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
 files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried. That a 4-core

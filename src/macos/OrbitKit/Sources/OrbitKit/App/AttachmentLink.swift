@@ -221,14 +221,11 @@ public enum AttachmentLink {
         return leaf.isEmpty ? "file" : leaf.removingPercentEncoding ?? leaf
     }
 
-    /// A file name to save a downloaded attachment under. The API serves attachment bytes without a
-    /// name, so the id carries the identity and the extension comes from the bytes — without it the
-    /// share sheet offers no "Save Image" and Files writes an extension-less blob.
-    public static func suggestedFileName(id: String, data: Data) -> String {
-        let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        let base = "orbit-" + (safe.isEmpty ? "attachment" : safe)
-        guard let ext = fileExtension(sniffing: data) else { return base }
-        return base + "." + ext
+    /// `name` as a file to save: when it has no extension (a link's own words, "English PDF"), the one
+    /// the bytes identify is added, so the saved copy still opens.
+    public static func fileName(_ name: String, sniffing data: Data) -> String {
+        guard !FilePreviewLogic.hasFileExtension(name), let ext = fileExtension(sniffing: data) else { return name }
+        return name + "." + ext
     }
 
     /// The extension `data`'s magic bytes identify, for the formats an agent actually emits (an

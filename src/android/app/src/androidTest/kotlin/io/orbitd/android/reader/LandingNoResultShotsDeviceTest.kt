@@ -89,7 +89,8 @@ class LandingNoResultShotsDeviceTest {
             drawRect(24f, 84f, 220f, 104f, Paint().apply { this.color = 0xFFCBD2DC.toInt() })
             drawRect(24f, 120f, 260f, 140f, Paint().apply { this.color = 0xFFCBD2DC.toInt() })
         }
-        return LandingEvidencePicture(bitmap.asImageBitmap(), "sync-settings-320pt.png")
+        val png = java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return LandingEvidencePicture(bitmap.asImageBitmap(), "sync-settings-320pt.png", "image/png", png)
     }
 
     /** Only the copy check's two screenshots are stored pictures; the Mac check's files are text notes. */
