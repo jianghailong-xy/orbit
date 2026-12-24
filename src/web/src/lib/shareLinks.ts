@@ -42,8 +42,8 @@ export const countOf = (n: number, noun: string): string => `${n} ${noun}${n ===
  */
 export function includeChips(link: Pick<ShareLink, 'kind' | 'include'> & { root?: { port?: number } }): { label: string; warn?: true }[] {
   const on = (layer: keyof ShareLink['include'], fallback: boolean) => link.include[layer] ?? fallback;
-  if (link.kind === 'PREVIEW') {
-    return [{ label: link.root?.port ? `Port ${link.root.port}` : 'Live preview' }];
+  if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') {
+    return [{ label: link.root?.port ? `Port ${link.root.port}` : link.kind === 'SERVICE' ? 'Hosted service' : 'Live preview' }];
   }
   if (link.kind === 'SESSION') {
     return [{ label: 'Messages' }, ...(on('toolOutput', true) ? [{ label: 'Tool output' }] : [])];
