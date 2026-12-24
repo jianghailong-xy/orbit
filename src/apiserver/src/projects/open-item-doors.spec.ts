@@ -20,6 +20,7 @@ import {
   type OpenItemDoorInput,
 } from './open-item-doors';
 import {
+  COORDINATOR_EXCEPTION_KINDS,
   OPEN_ITEM_KINDS,
   openItemMessage,
   openItemRequiredAction,
@@ -135,7 +136,7 @@ test('the door census explicitly registers every OpenItemKind, including newly a
   assert.deepEqual([...KNOWN_GAPS], [], 'the complete matrix has no white-listed gaps');
 });
 
-test('conflicts name their branch-changing repair doors, and owner landings have a retry door', () => {
+test('conflicts name their branch-changing repair doors, and failed landings have a retry door', () => {
   const promotionConflicts = OPEN_ITEM_DOOR_TABLE.filter((cell) =>
     (cell.sourceJob === 'CHECK_PROMOTION' || cell.sourceJob === 'LAND_PROMOTION')
     && cell.todoType.startsWith('INTEGRATION_')
@@ -152,7 +153,7 @@ test('conflicts name their branch-changing repair doors, and owner landings have
     cell.todoType === 'INTEGRATION_CONFLICT'
     && cell.sourceJob === 'CHECK_PROMOTION'
     && cell.failureClass === 'CONFLICT');
-  assert.equal(promotionMergeConflicts.length, 2, 'one sync-task door for each assignee');
+  assert.equal(promotionMergeConflicts.length, 1, 'one cell, the coordinator\'s');
   assert.ok(promotionMergeConflicts.every((cell) =>
     cell.doors.some((door) => door.id === 'task-create-sync' && door.holder === cell.assignee)));
 
@@ -173,19 +174,14 @@ test('conflicts name their branch-changing repair doors, and owner landings have
     return cell.doors.some((door) => door.name === 'task_reopen' && door.resolving);
   }));
 
-  const ownerLanding = OPEN_ITEM_DOOR_TABLE.filter((cell) =>
-    (cell.sourceJob === 'LAND_TASK' || cell.sourceJob === 'MAIN_SYNC')
-    && cell.assignee === 'OWNER' && cell.todoType.startsWith('INTEGRATION_')
-    && cell.failureClass !== 'CONFLICT');
-  assert.ok(ownerLanding.length > 0);
-  assert.ok(ownerLanding.every((cell) => cell.doors.some((door) =>
-    door.name === 'integration_retry' && door.kind === 'ROUTE' && door.resolving)));
-
-  const handover = OPEN_ITEM_DOOR_TABLE.flatMap((cell) => cell.doors)
-    .filter((door) => door.name === 'open_item_hand_over');
-  assert.ok(handover.length > 0, 'the implemented handover capability must remain named in the table');
-  assert.ok(handover.every((door) => door.implemented && !door.resolving));
-  assert.equal((KNOWN_GAPS as readonly string[]).includes('HANDOVER_DOOR'), false);
+  // An exception is the coordinator's: no cell gives one to the owner, and no door hands one over.
+  const exceptions = OPEN_ITEM_DOOR_TABLE.filter((cell) =>
+    (COORDINATOR_EXCEPTION_KINDS as readonly string[]).includes(cell.todoType));
+  assert.ok(exceptions.length > 0);
+  assert.deepEqual([...new Set(exceptions.map((cell) => cell.assignee))], ['COORDINATOR']);
+  for (const retired of ['open_item_hand_over', 'return-to-coordinator']) {
+    assert.equal(OPEN_ITEM_DOOR_TABLE.some((cell) => cell.doors.some((door) => door.name === retired)), false, retired);
+  }
 });
 
 const TASK_ID = '0198f0e2-1c4a-7b31-9a5e-0d2f3c4b5a6d';
@@ -234,7 +230,6 @@ function sampleFor(cell: OpenItemDoorCell) {
     taskId: task ? TASK_ID : null,
     promotionId: promotionSource || cell.todoType === 'PROMOTION_APPROVAL' ? PROMOTION_ID : null,
     fuseEpisodeId: cell.todoType === 'FUSE_PAUSED' ? EPISODE_ID : null,
-    askable: true,
     sourceJob: cell.sourceJob,
     failureClass: cell.failureClass,
     phase: (cell.sourceJob === 'MAIN_SYNC' || cell.sourceJob === 'LINE_SYNC') ? 'MAIN_SYNC' : null,
@@ -262,11 +257,9 @@ function tableToolNames(): string[] {
 }
 
 test('an unavailable check offers rerunning just the check and editing its declaration', () => {
-  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-    const row = { kind: 'CHECK_UNAVAILABLE', assignee, taskId: 'task' } as const;
-    assert.deepEqual(openItemActionsFromDoors(row), ['RERUN_CHECK', 'EDIT_CHECK']);
-    assert.equal(primaryAction(row), 'RERUN_CHECK');
-  }
+  const row = { kind: 'CHECK_UNAVAILABLE', assignee: 'COORDINATOR', taskId: 'task' } as const;
+  assert.deepEqual(openItemActionsFromDoors(row), ['RERUN_CHECK', 'EDIT_CHECK']);
+  assert.equal(primaryAction(row), 'RERUN_CHECK');
 });
 
 test('no conflict cell holds the rerun its own decision refuses, and none projects RETRY', () => {
@@ -275,14 +268,13 @@ test('no conflict cell holds the rerun its own decision refuses, and none projec
   const conflicts = OPEN_ITEM_DOOR_TABLE.filter((cell) =>
     cell.todoType.startsWith('INTEGRATION_') && cell.failureClass === 'CONFLICT');
   assert.ok(conflicts.length > 0);
-  // Both kinds of conflict are in the census — a task landing's, and a promotion's — with both
-  // assignees of each.
+  // Both kinds of conflict are in the census — a task landing's, and a promotion's — and the
+  // coordinator holds them all.
   for (const agree of [
     () => conflicts.some((cell) => cell.sourceJob === 'LAND_TASK' || cell.sourceJob === 'MAIN_SYNC'),
     () => conflicts.some((cell) => cell.sourceJob === 'CHECK_PROMOTION' || cell.sourceJob === 'LAND_PROMOTION'),
-    () => conflicts.some((cell) => cell.assignee === 'COORDINATOR'),
-    () => conflicts.some((cell) => cell.assignee === 'OWNER'),
-  ]) assert.ok(agree(), 'the conflict census lost a source or an assignee');
+    () => conflicts.every((cell) => cell.assignee === 'COORDINATOR'),
+  ]) assert.ok(agree(), 'the conflict census lost a source, or gave a conflict to the owner');
 
   for (const cell of conflicts) {
     const where = `${cell.todoType}/${cell.sourceJob}/CONFLICT/${cell.assignee}`;
@@ -389,15 +381,10 @@ test('open-item assignment paths never offer a door to somebody who does not hol
   const openItemSource = readFileSync(path.join(SRC, 'projects/project-open-item.ts'), 'utf8');
   const serviceSource = readFileSync(path.join(SRC, 'projects/project-open-item.service.ts'), 'utf8');
 
-  // The production assignment paths: opening a row, deliberate coordinator hand-over, and
-  // owner-to-coordinator return. The source census keeps this test honest when one of those paths
-  // is moved to another declaration.
+  // The production assignment paths open a row for either holder. The source census keeps this test
+  // honest when one of them is moved to another declaration.
   assert.match(openItemSource, /assignee:\s*'COORDINATOR'/);
   assert.match(openItemSource, /assignee:\s*'OWNER'/);
-  assert.match(serviceSource, /handOver/);
-  assert.match(serviceSource, /assignee['"]?\s*[:=]\s*['"]OWNER['"]/);
-  assert.match(serviceSource, /assignee['"]?\s*[:=]\s*['"]COORDINATOR['"]/);
-  assert.match(serviceSource, /HANDED_OVER/);
 
   for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
     const cells = OPEN_ITEM_DOOR_TABLE.filter((cell) => cell.assignee === assignee);
@@ -410,13 +397,12 @@ test('open-item assignment paths never offer a door to somebody who does not hol
   // Check the actual action projection for each delivery holder.  The old public behavior is kept,
   // but every returned action must be backed by a door held by that same person.
   const samples = [
-    { kind: 'FUSE_PAUSED', assignee: 'OWNER', taskId: null, promotionId: null, fuseEpisodeId: 'episode', askable: false },
-    { kind: 'COORDINATOR_QUESTION', assignee: 'OWNER', taskId: null, promotionId: null, fuseEpisodeId: null, askable: false },
-    { kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null, askable: true },
-    { kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', taskId: 'task', promotionId: null, fuseEpisodeId: null, askable: true },
-    { kind: 'TASK_FAILED', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null, askable: false },
-    { kind: 'DELIVERY_REVIEW', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null, askable: false },
-    { kind: 'PROMOTION_APPROVAL', assignee: 'OWNER', taskId: null, promotionId: 'promotion', fuseEpisodeId: null, askable: false },
+    { kind: 'FUSE_PAUSED', assignee: 'OWNER', taskId: null, promotionId: null, fuseEpisodeId: 'episode' },
+    { kind: 'COORDINATOR_QUESTION', assignee: 'OWNER', taskId: null, promotionId: null, fuseEpisodeId: null },
+    { kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null },
+    { kind: 'TASK_FAILED', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null },
+    { kind: 'DELIVERY_REVIEW', assignee: 'COORDINATOR', taskId: 'task', promotionId: null, fuseEpisodeId: null },
+    { kind: 'PROMOTION_APPROVAL', assignee: 'OWNER', taskId: null, promotionId: 'promotion', fuseEpisodeId: null },
   ] as const;
   for (const sample of samples) {
     const actions = openItemActionsFromDoors(sample);
@@ -448,7 +434,6 @@ function rowForCell(cell: OpenItemDoorCell): OpenItemDoorInput {
     taskId: taskKind ? 'task' : null,
     promotionId: promotionSource || cell.todoType === 'PROMOTION_APPROVAL' ? 'promotion' : null,
     fuseEpisodeId: cell.todoType === 'FUSE_PAUSED' ? 'episode' : null,
-    askable: true,
     sourceJob: cell.sourceJob,
     failureClass: cell.failureClass,
     payload: { jobKind: cell.sourceJob, failureClass: cell.failureClass },
@@ -486,14 +471,11 @@ test('every action a cell projects is a door its holder can really call', () => 
 });
 
 /**
- * The cell this census was widened for. A failed task's RETRY is the run-again step, and each
- * holder's run-again door is their own: the coordinator calls `task_start`, and the owner presses
- * their own route — the one Run now presses — because an agent's tool is not a door a person
- * holds. Both clients send this cell's RETRY through that door; before this, both sent it to the
- * integration retry, which refuses every task that is not DONE (J-T1b, by design), so the press
- * failed every time it was made.
+ * The cell this census was widened for. A failed task's RETRY is the run-again step, and the
+ * coordinator's run-again door is `task_start` — not the integration retry, which refuses every task
+ * that is not DONE (J-T1b, by design).
  */
-test('a failed task’s RETRY is the run-again door its holder owns', () => {
+test('a failed task’s RETRY is the coordinator’s run-again door', () => {
   const routes = allRouteMetadata();
   const names = mcpNamesFromSources();
   const canExecute = executableByRegistry(routes, names);
@@ -507,16 +489,8 @@ test('a failed task’s RETRY is the run-again door its holder owns', () => {
       `${where}: no door this holder can call carries RETRY — the lead press would be refused`);
   }
 
-  const ownerRetries = OPEN_ITEM_DOOR_TABLE
-    .filter((cell) => cell.todoType === 'TASK_FAILED' && cell.assignee === 'OWNER')
-    .flatMap((cell) => cell.doors)
-    .filter((door) => door.action === 'RETRY' && door.kind === 'ROUTE');
-  assert.ok(ownerRetries.length > 0, 'the owner holds a ROUTE door for this cell’s RETRY');
-  assert.ok(ownerRetries.every((door) => door.route === '/tasks/:id/execute'),
-    'the owner’s run-again door is their own route, not a runner one');
-
-  const coordinatorRetries = OPEN_ITEM_DOOR_TABLE
-    .filter((cell) => cell.todoType === 'TASK_FAILED' && cell.assignee === 'COORDINATOR')
+  assert.deepEqual([...new Set(cells.map((cell) => cell.assignee))], ['COORDINATOR']);
+  const coordinatorRetries = cells
     .flatMap((cell) => cell.doors)
     .filter((door) => door.action === 'RETRY' && door.kind === 'MCP');
   assert.ok(coordinatorRetries.some((door) => door.mcp === 'task_start' && canExecute(door)),
@@ -530,7 +504,7 @@ function withLandingSession(row: ReturnType<typeof sampleFor>) {
   return { ...row, payload: { ...row.payload, landingSessionId: LANDING_SESSION_ID } };
 }
 
-test('OPEN_LANDING is the last action of every integration cell that names a landing session, for both holders', () => {
+test('OPEN_LANDING is the last action of every integration cell that names a landing session', () => {
   const routes = allRouteMetadata();
   const names = mcpNamesFromSources();
   const canExecute = executableByRegistry(routes, names);
@@ -539,8 +513,8 @@ test('OPEN_LANDING is the last action of every integration cell that names a lan
   const cells = OPEN_ITEM_DOOR_TABLE.filter((cell) => cell.todoType.startsWith('INTEGRATION_')
     && (cell.sourceJob as string) !== 'OBSERVE_LANDING');
   assert.ok(cells.length > 0);
-  assert.deepEqual([...new Set(cells.map((cell) => cell.assignee))].sort(), ['COORDINATOR', 'OWNER'],
-    'both holders of an integration cell must be in the census');
+  assert.deepEqual([...new Set(cells.map((cell) => cell.assignee))], ['COORDINATOR'],
+    'an integration cell is the coordinator\'s');
 
   for (const cell of cells) {
     const where = `${cell.todoType}/${cell.sourceJob}/${cell.failureClass}/${cell.assignee}`;
@@ -562,14 +536,9 @@ test('OPEN_LANDING is the last action of every integration cell that names a lan
     assert.deepEqual([...door.outcomes], []);
     assert.equal(door.resolving, false);
     assert.equal(door.implemented, true);
-    if (cell.assignee === 'COORDINATOR') {
-      assert.equal(door.kind, 'MCP', `${where}: the coordinator opens it with the tool`);
-      assert.equal(door.mcp, 'session_get');
-      assert.equal(door.route, '/runner/sessions/:id');
-    } else {
-      assert.equal(door.kind, 'ROUTE', `${where}: the owner opens it on their own route`);
-      assert.equal(door.route, '/sessions/:id');
-    }
+    assert.equal(door.kind, 'MCP', `${where}: the coordinator opens it with the tool`);
+    assert.equal(door.mcp, 'session_get');
+    assert.equal(door.route, '/runner/sessions/:id');
     assert.ok(canExecute(door), `${where}: no registry dispatches this landing door`);
     // The door is the last one the cell lists, which is where the card appends it.
     assert.equal(doorsForOpenItem(row).at(-1), door, `${where}: OPEN_LANDING is not the cell's last door`);
@@ -635,10 +604,6 @@ test('X-E5’s cell leads with ABANDON and appends OPEN_LANDING when the landing
   assert.equal(landing.resolving, false);
   assert.ok(canExecute(landing));
 
-  // The doors the cell must NOT carry: it is never delivered to a coordinator, so asking one
-  // again and handing it over are not presses it has (the door refuses them, X-D7).
-  assert.equal(cell.doors.some((door) => door.name === 'return-to-coordinator'), false);
-  assert.equal(cell.doors.some((door) => door.name === 'open_item_hand_over'), false);
   assert.ok(cell.doors.some((door) => door.name === 'open_item_resolve'),
     'the owner may still close it by hand');
 });
@@ -718,22 +683,20 @@ test('the landing session, round and moved commits move no delivery text', () =>
 /**
  * §10.7 / §10.8: revision 29's two kinds and their cells.
  *
- * `LANDING_UNOBSERVED` is the coordinator's first (Automatic with a live conversation), the owner's
- * otherwise, so it has a cell for each holder; its endings are facts — a landing receipt the
- * coordinator can name with `merge_receipt`, the task sent back with `task_reopen`, cancelled,
- * replaced, or declared codeless — and it is handed to the owner with `open_item_hand_over`. It has
- * no hand-close: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR).
+ * `LANDING_UNOBSERVED` is the coordinator's; its endings are facts — a landing receipt the coordinator
+ * can name with `merge_receipt`, the task sent back with `task_reopen`, cancelled, replaced, or
+ * declared codeless. It has no hand-close: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR).
  *
  * `LANDED_WITHOUT_CONFIRMATION` is the owner's from birth: one cell, OWNER, whose resolving door is
- * the owner's own Accept route. Never delivered to a coordinator, so it has neither a hand-over nor
- * a way back to one, and no hand-close either.
+ * the owner's own Accept route. Never delivered to a coordinator, so it has no
+ * hand-close either.
  */
-test('§10.7 §10.8: LANDING_UNOBSERVED has a cell for each holder, with the doors that end it and none that close it by hand', () => {
+test('§10.7 §10.8: LANDING_UNOBSERVED is the coordinator\'s, with the doors that end it and none that close it by hand', () => {
   const routes = allRouteMetadata();
   const names = mcpNamesFromSources();
   const canExecute = executableByRegistry(routes, names);
   const cells = OPEN_ITEM_DOOR_TABLE.filter((cell) => (cell.todoType as string) === 'LANDING_UNOBSERVED');
-  assert.deepEqual(cells.map((cell) => cell.assignee).sort(), ['COORDINATOR', 'OWNER']);
+  assert.deepEqual(cells.map((cell) => cell.assignee), ['COORDINATOR']);
   for (const cell of cells) {
     const where = `LANDING_UNOBSERVED/${cell.assignee}`;
     assert.equal(cell.sourceJob, 'DIRECT', `${where}: it is about a task's work, not a kind of job`);
@@ -741,8 +704,7 @@ test('§10.7 §10.8: LANDING_UNOBSERVED has a cell for each holder, with the doo
     assert.equal(cellForOpenItem(rowForCell(cell)), cell);
     const receipt = cell.doors.find((door) => door.name === 'merge_receipt' && door.implemented);
     assert.ok(receipt, `${where}: no merge_receipt door`);
-    assert.equal(receipt.kind, cell.assignee === 'OWNER' ? 'ROUTE' : 'MCP',
-      `${where}: the coordinator records it with the tool, the owner on their own route`);
+    assert.equal(receipt.kind, 'MCP', `${where}: the coordinator records it with the tool`);
     assert.deepEqual([...receipt.outcomes], ['LANDED']);
     assert.equal(receipt.resolving, true);
     assert.ok(canExecute(receipt), `${where}: no registry dispatches merge_receipt`);
@@ -754,28 +716,20 @@ test('§10.7 §10.8: LANDING_UNOBSERVED has a cell for each holder, with the doo
       `${where}: cancelling the task does not end it`);
     assert.ok(cell.doors.some((door) => door.outcomes.includes('SUCCESSOR_FILED') && door.resolving),
       `${where}: replacing the task does not end it`);
-    assert.ok(cell.doors.some((door) => door.name === 'open_item_hand_over' && door.implemented),
-      `${where}: the hand-over is not in this cell's allow-list (§10.8)`);
     assert.equal(cell.doors.some((door) => door.name === 'open_item_resolve'), false,
       `${where}: the hand-close is a door this item refuses`);
     assert.equal(cell.doors.some((door) => door.mcp === 'integration_retry'), false,
       `${where}: there is no landing to rerun`);
     assert.equal(openItemActionsFromDoors(sampleFor(cell)).includes('OPEN_LANDING'), false);
     // §10.8's "look again": an observation that sees the delivered commit lands the task (O-R1),
-    // which ends the item LANDED. The coordinator asks with the tool, the owner on their own route,
-    // and the card projects it as OBSERVE.
+    // which ends the item LANDED. The coordinator asks with the tool, and the card
+    // projects it as OBSERVE.
     const observe = cell.doors.find((door) => door.name === 'integration_observe' && door.implemented);
     assert.ok(observe, `${where}: no integration_observe door (§10.8)`);
     assert.equal(observe.holder, cell.assignee);
-    if (cell.assignee === 'COORDINATOR') {
-      assert.equal(observe.kind, 'MCP', `${where}: the coordinator looks again with the tool`);
-      assert.equal(observe.mcp, 'integration_observe');
-      assert.equal(observe.route, '/runner/projects/:id/integration/observe');
-    } else {
-      assert.equal(observe.kind, 'ROUTE', `${where}: the owner looks again on their own route`);
-      assert.equal(observe.mcp, undefined);
-      assert.equal(observe.route, '/projects/:id/integration/observe');
-    }
+    assert.equal(observe.kind, 'MCP', `${where}: the coordinator looks again with the tool`);
+    assert.equal(observe.mcp, 'integration_observe');
+    assert.equal(observe.route, '/runner/projects/:id/integration/observe');
     assert.deepEqual([...observe.outcomes], ['LANDED']);
     assert.equal(observe.resolving, true);
     assert.equal(observe.action, 'OBSERVE');
@@ -790,13 +744,11 @@ test('§10.7 §10.8: LANDING_UNOBSERVED has a cell for each holder, with the doo
   });
   assert.match(told, /\bintegration_observe\b/, 'the message does not name the look-again door');
   // The required action names only what the cell holds, and never the hand-close.
-  for (const assignee of ['COORDINATOR', 'OWNER'] as const) {
-    const sentence = openItemRequiredAction({
-      kind: 'LANDING_UNOBSERVED', assignee, taskId: TASK_ID, payload: landingPayload('LANDING_UNOBSERVED'),
-      state: 'OPEN', mainBranch: 'main',
-    });
-    assert.match(sentence, /not on main yet/i, `${assignee}: the next step does not say where the work is missing`);
-  }
+  const sentence = openItemRequiredAction({
+    kind: 'LANDING_UNOBSERVED', assignee: 'COORDINATOR', taskId: TASK_ID, payload: landingPayload('LANDING_UNOBSERVED'),
+    state: 'OPEN', mainBranch: 'main',
+  });
+  assert.match(sentence, /not on main yet/i, 'the next step does not say where the work is missing');
 });
 
 test('§10.7 §10.8: LANDED_WITHOUT_CONFIRMATION has one cell, the owner\'s, led by Accept — its one resolving door', () => {
@@ -820,9 +772,7 @@ test('§10.7 §10.8: LANDED_WITHOUT_CONFIRMATION has one cell, the owner\'s, led
   assert.ok(canExecute(accept), 'no controller answers the Accept route');
   assert.deepEqual(cell!.doors.filter((door) => door.resolving).map((door) => door.id), [accept.id],
     'Accept is the only door that ends it');
-  for (const name of ['open_item_resolve', 'open_item_hand_over', 'return-to-coordinator']) {
-    assert.equal(cell!.doors.some((door) => door.name === name), false, `the cell holds ${name}`);
-  }
+  assert.equal(cell!.doors.some((door) => door.name === 'open_item_resolve'), false, 'the cell holds a hand-close');
   const row = sampleFor(cell!);
   assert.deepEqual(openItemActionsFromDoors(row), ['ACCEPT', 'OPEN_TASK_SESSION']);
   assert.equal(primaryAction({ ...row, state: 'OPEN' }), 'ACCEPT');
@@ -837,12 +787,11 @@ test('§10.7 §10.8: LANDED_WITHOUT_CONFIRMATION has one cell, the owner\'s, led
  * §10.6 O-J4 · §10.8: the item a project's failing observations open, `IE:observe:<projectId>` — an
  * INTEGRATION_ERROR from an OBSERVE_LANDING, about the project's line rather than one task. Its one
  * resolving door is `integration_observe`: the next observation that succeeds ends it JOB_MOVED_ON.
- * It carries the hand-over (in the allow-list, which is what lets `open_item_hand_over` accept it),
- * the fix task every integration cell offers and, for the coordinator, `ask_owner`. No hand-close:
+ * It carries the fix task every integration cell offers and `ask_owner`. No hand-close:
  * while it is open it is what keeps the tasks waiting to be observed in front of somebody (O5). No
  * landing door: an observation opens no landing session (A-Q23).
  */
-test('§10.6 O-J4 §10.8: IE:observe has a cell for each holder whose one resolving door is integration_observe, and its message names it', () => {
+test('§10.6 O-J4 §10.8: IE:observe is the coordinator\'s, whose one resolving door is integration_observe, and its message names it', () => {
   const routes = allRouteMetadata();
   const names = mcpNamesFromSources();
   const canExecute = executableByRegistry(routes, names);
@@ -851,59 +800,49 @@ test('§10.6 O-J4 §10.8: IE:observe has a cell for each holder whose one resolv
     jobKind: 'OBSERVE_LANDING', phase: 'FETCH', targetRef: 'refs/heads/main', errorCode: 'FETCH_FAILED',
     errorDetail: { message: 'could not read from remote repository' }, failureClass: 'ERROR', failures: 3, generation: 3,
   };
-  const row = { kind: 'INTEGRATION_ERROR', taskId: null, promotionId: null, fuseEpisodeId: null, askable: true, payload };
+  const row = { kind: 'INTEGRATION_ERROR', taskId: null, promotionId: null, fuseEpisodeId: null, payload };
 
   const cells = OPEN_ITEM_DOOR_TABLE.filter((cell) => (cell.sourceJob as string) === 'OBSERVE_LANDING');
   assert.deepEqual(cells.map((cell) => `${cell.todoType}/${cell.failureClass}/${cell.assignee}`).sort(),
-    ['INTEGRATION_ERROR/ERROR/COORDINATOR', 'INTEGRATION_ERROR/ERROR/OWNER'],
-    'an observation fails one way, and the item it opens has a cell for each holder');
+    ['INTEGRATION_ERROR/ERROR/COORDINATOR'], 'an observation fails one way, and its item is the coordinator\'s');
 
-  for (const assignee of ['COORDINATOR', 'OWNER'] as const) {
-    const where = `IE:observe/${assignee}`;
-    const cell = cellForOpenItem({ ...row, assignee });
-    assert.ok(cell, `${where}: the item has no cell`);
-    assert.equal(cell.todoType, 'INTEGRATION_ERROR');
-    assert.equal(cell.sourceJob as string, 'OBSERVE_LANDING');
-    assert.equal(cell.failureClass, 'ERROR');
-    assert.equal(cell.assignee, assignee);
-    assert.deepEqual(knownGapsForCell(cell), []);
+  const assignee = 'COORDINATOR';
+  const where = `IE:observe/${assignee}`;
+  const cell = cellForOpenItem({ ...row, assignee });
+  assert.ok(cell, `${where}: the item has no cell`);
+  assert.equal(cell.todoType, 'INTEGRATION_ERROR');
+  assert.equal(cell.sourceJob as string, 'OBSERVE_LANDING');
+  assert.equal(cell.failureClass, 'ERROR');
+  assert.equal(cell.assignee, assignee);
+  assert.deepEqual(knownGapsForCell(cell), []);
 
-    const observe = cell.doors.find((door) => door.name === 'integration_observe' && door.implemented);
-    assert.ok(observe, `${where}: no integration_observe door`);
-    if (assignee === 'COORDINATOR') {
-      assert.equal(observe.kind, 'MCP');
-      assert.equal(observe.mcp, 'integration_observe');
-      assert.equal(observe.route, '/runner/projects/:id/integration/observe');
-    } else {
-      assert.equal(observe.kind, 'ROUTE');
-      assert.equal(observe.route, '/projects/:id/integration/observe');
-    }
-    assert.deepEqual([...observe.outcomes], ['JOB_MOVED_ON']);
-    assert.ok(canExecute(observe), `${where}: no registry dispatches integration_observe`);
-    assert.deepEqual(cell.doors.filter((door) => door.implemented && door.resolving).map((door) => door.id), [observe.id],
-      `${where}: the observation that succeeds is the one door that ends it`);
+  const observe = cell.doors.find((door) => door.name === 'integration_observe' && door.implemented);
+  assert.ok(observe, `${where}: no integration_observe door`);
+  assert.equal(observe.kind, 'MCP');
+  assert.equal(observe.mcp, 'integration_observe');
+  assert.equal(observe.route, '/runner/projects/:id/integration/observe');
+  assert.deepEqual([...observe.outcomes], ['JOB_MOVED_ON']);
+  assert.ok(canExecute(observe), `${where}: no registry dispatches integration_observe`);
+  assert.deepEqual(cell.doors.filter((door) => door.implemented && door.resolving).map((door) => door.id), [observe.id],
+    `${where}: the observation that succeeds is the one door that ends it`);
 
-    assert.ok(cell.doors.some((door) => door.name === 'open_item_hand_over' && door.implemented),
-      `${where}: the hand-over is not in this cell's allow-list`);
-    assert.ok(cell.doors.some((door) => door.id === 'task-create-fix'), `${where}: no fix-task door`);
-    assert.equal(cell.doors.some((door) => door.mcp === 'ask_owner'), assignee === 'COORDINATOR',
-      `${where}: ask_owner is the coordinator's door`);
-    for (const absent of ['open_item_resolve', 'integration_retry', 'task_reopen']) {
-      assert.equal(cell.doors.some((door) => door.name === absent), false, `${where}: the cell holds ${absent}`);
-    }
-    const withSession = { ...row, assignee, payload: { ...payload, landingSessionId: LANDING_SESSION_ID } };
-    assert.equal(doorsForOpenItem(withSession).some((door) => door.action === 'OPEN_LANDING'), false,
-      `${where}: an observation has no landing session to open`);
-    // The card's one press is the observation, and it leads.
-    assert.equal(observe.action as string, 'OBSERVE');
-    assert.deepEqual(openItemActionsFromDoors({ ...row, assignee }), ['OBSERVE']);
-    assert.equal(primaryAction({ ...row, assignee, state: 'OPEN' }) as string, 'OBSERVE');
-
-    const sentence = openItemRequiredAction({ ...row, assignee, state: 'OPEN', mainBranch: 'main' });
-    assert.equal(sentence,
-      'Finished work is not recorded as landed until an observation of main succeeds — let a runner reach the repository, then look again.',
-      `${where}: the next step is not the observation's`);
+  assert.ok(cell.doors.some((door) => door.id === 'task-create-fix'), `${where}: no fix-task door`);
+  assert.ok(cell.doors.some((door) => door.mcp === 'ask_owner'), `${where}: no ask_owner door`);
+  for (const absent of ['open_item_resolve', 'integration_retry', 'task_reopen']) {
+    assert.equal(cell.doors.some((door) => door.name === absent), false, `${where}: the cell holds ${absent}`);
   }
+  const withSession = { ...row, assignee, payload: { ...payload, landingSessionId: LANDING_SESSION_ID } };
+  assert.equal(doorsForOpenItem(withSession).some((door) => door.action === 'OPEN_LANDING'), false,
+    `${where}: an observation has no landing session to open`);
+  // The card's one press is the observation, and it leads.
+  assert.equal(observe.action as string, 'OBSERVE');
+  assert.deepEqual(openItemActionsFromDoors({ ...row, assignee }), ['OBSERVE']);
+  assert.equal(primaryAction({ ...row, assignee, state: 'OPEN' }) as string, 'OBSERVE');
+
+  const sentence = openItemRequiredAction({ ...row, assignee, state: 'OPEN', mainBranch: 'main' });
+  assert.equal(sentence,
+    'Finished work is not recorded as landed until an observation of main succeeds — let a runner reach the repository, then look again.',
+    `${where}: the next step is not the observation's`);
 
   // The coordinator's message names the door that ends it, and none the cell does not hold.
   const item: OpenItemMessageSource = {
@@ -912,7 +851,7 @@ test('§10.6 O-J4 §10.8: IE:observe has a cell for each holder whose one resolv
   };
   const message = openItemMessage(item);
   assert.match(message, /\bintegration_observe\b/, 'the message does not name integration_observe');
-  assert.match(message, /\bopen_item_hand_over\b/, 'the message does not name the hand-over the cell holds');
+  assert.match(message, /\bask_owner\b/, 'the message does not name the way to ask the owner');
   assert.doesNotMatch(message, /\bopen_item_resolve\b/);
   assert.doesNotMatch(message, /\bnull\b/, 'the message wrote a door the cell does not hold as null');
   // Re-keyed once a fix task attached to it landed (§4.4 X-D4 5): the preface's next step is the
@@ -975,8 +914,10 @@ test('W9: an item in its task\'s own work session\'s hands has only the owner\'s
       // The same row handed back is its ordinary cell again (W9: "the door table applies as it is").
       const back = { ...row, workSession: false };
       assert.notEqual(cellForOpenItem(back), cell);
-      assert.ok(doorsForOpenItem(back).some((door) => door.mcp === 'open_item_resolve'),
-        `${where} handed back lost its ordinary doors`);
+      if (assignee === 'COORDINATOR') {
+        assert.ok(doorsForOpenItem(back).some((door) => door.mcp === 'open_item_resolve'),
+          `${where} handed back lost its ordinary doors`);
+      }
     }
   }
 });

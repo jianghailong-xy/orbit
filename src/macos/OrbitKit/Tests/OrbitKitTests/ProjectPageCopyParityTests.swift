@@ -160,8 +160,7 @@ final class ProjectPageCopyParityTests: XCTestCase {
         // Start… is counted in nothing.
         assertSays(web, "...(startRequest ? [startRequest] : []),", in: Self.progress)
         assertSays(web, "{ownStart ? <OwnStartRowView onStart={ownStart} /> : null}", in: Self.progress)
-        for phrase in ["`waiting ${waited}`", "`${waited} · goes to you in ${formatSpan(left)}`",
-                       "`${waited} · due to come to you`", "`escalated ${ago(row.escalatedAt, now)}`",
+        for phrase in ["`waiting ${formatSpan(waitedMs(row, now))}`", "`escalated ${ago(row.escalatedAt, now)}`",
                        "OWNER: 'You', COORDINATOR: 'Coordinator'",
                        "DELIVERED: 'delivered'", "QUEUED: 'queued'", "RETURNED: 'returned'", "NONE: 'none yet'",
                        "`last ${ago(wakeups.at, now)}`", "`${fuse.selfStartedToday} · no limit`",

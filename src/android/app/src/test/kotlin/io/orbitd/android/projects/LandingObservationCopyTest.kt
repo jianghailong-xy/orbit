@@ -16,7 +16,7 @@ import java.io.File
 import java.time.Instant
 
 /** R29-12: the words Android draws for revision 29 of the integration line contract (§10.5, §10.7–§10.9, §7.1 V2, §7.6 V12/V13) — the
- * delivery mode, the two items with Accept and Observe again, the handling line, the task row, the fifth owner item and its push — are
+ * delivery mode, the item with Accept, the handling line, the task row, the fifth owner item and its push — are
  * the browser's (R29-10), held to the web source the way MainBranchCopyTest holds the main branch's: every constant is the web's
  * literal, and every sentence that names a branch, rendered here with a sentinel put back as the web's interpolation, is one string or
  * template literal there. They are held to the web rather than the Swift because OrbitKit gains them in its own task (R29-11). A
@@ -69,18 +69,10 @@ class LandingObservationCopyTest {
         assertTrue(start.contains("? [{ text: startEachMergeInto(input.main), detail: null }]"))
     }
 
-    /** §10.8's two doors on a card, what each says it does, Observe again's reason, and what a refusal of each says. */
-    @Test fun theItemsDoorsAreTheWebs() {
-        val row = buildJsonObject { }
+    /** §10.8's Accept on a card, what it says it does, and what its refusal says. */
+    @Test fun acceptsWordsAreTheWebs() {
         assertTrue(status.contains("ACCEPT: '${ExceptionCards.accept}',"))
-        assertTrue(status.contains("OBSERVE: '${ExceptionCards.observeAgain}',"))
-        assertTrue(status.contains("ACCEPT: '${ExceptionCards.actionConsequence(row, "ACCEPT")}',"))
-        assertTrue(status.contains("OBSERVE: '${ExceptionCards.actionConsequence(row, "OBSERVE")}',"))
-        assertDeclares(status, "OBSERVE_MODAL_TITLE", ExceptionCards.observeTitle)
-        assertTrue(status.contains("export const OBSERVE_MODAL_BODY =\n  '${ExceptionCards.observeBody}';"))
-        assertDeclares(status, "OBSERVE_REASON_LABEL", ExceptionCards.observeReason)
-        assertTrue("the field stops where the door does", status.contains("maxLength={${ExceptionCards.observeReasonMaxLength}}"))
-        assertDeclares(status, "OBSERVE_FAILED", ExceptionCards.notObserved)
+        assertTrue(status.contains("ACCEPT: '${ExceptionCards.actionConsequence(buildJsonObject { }, "ACCEPT")}',"))
         assertDeclares(status, "ACCEPT_FAILED", ExceptionCards.notAccepted)
     }
 
