@@ -317,6 +317,9 @@ func TestSandboxExecReattachesAfterACutAndA1011(t *testing.T) {
 		switch n {
 		case 0:
 			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-2", "offset": 0})
+			// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+			// Windows a reset discards the output the client has not read yet.
+			_, _, _ = c.Read(r.Context())
 			_ = c.CloseNow() // the TCP connection goes, no close frame
 		case 1:
 			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-2", "offset": 0})
@@ -396,6 +399,9 @@ func TestSandboxExecGivesUpAfterTenMinutesAsLost(t *testing.T) {
 				if n == 0 {
 					c := relayAccept(t, w, r)
 					relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-3", "offset": 0})
+					// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+					// Windows a reset discards the output the client has not read yet.
+					_, _, _ = c.Read(r.Context())
 					_ = c.CloseNow()
 					return
 				}
@@ -419,7 +425,7 @@ func TestSandboxExecGivesUpAfterTenMinutesAsLost(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			if len(attempts) < 30 {
-				t.Errorf("%d reattach attempts in 10 minutes", len(attempts))
+				t.Fatalf("%d reattach attempts in 10 minutes", len(attempts))
 			}
 			if lastTry := attempts[len(attempts)-1]; lastTry > sandboxReattachWindow || lastTry < sandboxReattachWindow-15*time.Second {
 				t.Errorf("the last attempt was at %s, want just under %s", lastTry, sandboxReattachWindow)
@@ -589,6 +595,9 @@ func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 				if n == 0 {
 					c := relayAccept(t, w, r)
 					relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-5", "offset": 0})
+					// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+					// Windows a reset discards the output the client has not read yet.
+					_, _, _ = c.Read(r.Context())
 					_ = c.CloseNow()
 					return
 				}
