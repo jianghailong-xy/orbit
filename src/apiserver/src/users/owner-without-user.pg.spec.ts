@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import type { Condition } from '@prisma/client';
 import { Client } from 'pg';
 
+import { TEAM_DRIVE_BYTES_PER_SEAT } from '../accounts/allowances';
 import { sha256 } from '../common/crypto.util';
 import { ConditionsService } from '../conditions/conditions.service';
 import { recordManagedDemand, sleepingRunnersWithDemand } from '../managed-runners/managed-runner-work';
@@ -51,7 +52,11 @@ test("what reads an owner's user answers for a team, which has none", { skip: !U
   const guests = new SessionGuestsService(prisma, { guestQueuedMessages: async () => [], getSharedTranscript: async () => ({}) } as never, {} as never);
   const driveAtQuota = async () => (await readCapacityGauges(db, { pools: null, sandboxes: false, accountQuotaBytes: 1_000 })).drive.accountsAt100;
 
-  for (const { who, ownerId, name } of [{ who: 'a person', ownerId: person.id, name: 'Ada' }, { who: 'a team', ownerId: team.id, name: 'The team' }]) {
+  // The team has no seats set and no member, so it has the one seat every team has at least.
+  for (const { who, ownerId, name, quota } of [
+    { who: 'a person', ownerId: person.id, name: 'Ada', quota: 1_000 },
+    { who: 'a team', ownerId: team.id, name: 'The team', quota: TEAM_DRIVE_BYTES_PER_SEAT },
+  ]) {
     const machine = (label: string, more = {}) => db.runner.create({ data: { ownerId, name: label, tokenHash: sha256(randomUUID()), ...more } });
     const runner = await machine('linked');
     // An Orbit Cloud machine that sleeps, with work waiting: its models are to be read again.
@@ -66,8 +71,10 @@ test("what reads an owner's user answers for a team, which has none", { skip: !U
     await db.workspaceMachine.create({ data: { workspaceId: workspace.id, runnerId: cloud.id, ownerId, position: 0, workDir: '/project' } });
     const session = await db.session.create({ data: { ownerId, creatorId: person.id, workspaceId: workspace.id, title: 'Shared', prompt: 'x' } });
     await db.sessionGuest.create({ data: { sessionId: session.id, ownerId, userId: guest.id } });
+    // One byte short of its quota it is not counted.
+    await db.driveUsage.create({ data: { ownerId, driveBytes: quota - 1 } });
     const atQuota = await driveAtQuota();
-    await db.driveUsage.create({ data: { ownerId, driveBytes: 1_000 } });
+    await db.driveUsage.update({ where: { ownerId }, data: { driveBytes: quota } });
 
     const credential = runnerLinkCredential(runner.tokenHash);
     // Main commit 7708b7223f removed escalation when a project has no coordinator.
