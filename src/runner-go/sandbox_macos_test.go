@@ -64,6 +64,10 @@ func lookBash(t *testing.T) string {
 func TestMacosSandboxJobScriptRunsInBash(t *testing.T) {
 	bash := lookBash(t)
 	work := t.TempDir()
+	// The working directory is told by a file in it, not by `pwd`: Git Bash spells a Windows directory its own way.
+	if err := os.WriteFile(filepath.Join(work, "marker"), []byte("in the work directory\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	scriptAt := func(command string) string {
 		return strings.ReplaceAll(macosJobScript(command), macosWorkDir, work)
 	}
@@ -72,7 +76,7 @@ func TestMacosSandboxJobScriptRunsInBash(t *testing.T) {
 		code               int
 	}{
 		{"output", `printf '%s\n' "it's quoted"`, "it's quoted", 0},
-		{"pwd", "pwd", work, 0},
+		{"work directory", "cat ./marker", "in the work directory", 0},
 		{"exit", "echo before; exit 7", "before", 7},
 		{"failed", "false", "", 1},
 	} {
@@ -156,7 +160,7 @@ func TestMacosSandboxSeedPlacement(t *testing.T) {
 	staging, work := filepath.Join(root, "orbit-seed"), filepath.Join(root, "work")
 	untarForTest(t, material.writeStaging, staging)
 	place := func() (int, string) {
-		out, err := exec.Command("sh", "-c", macosSeedScriptAt(t, staging, work)).CombinedOutput()
+		out, err := exec.Command("sh", "-c", macosSeedScriptAt(t, filepath.ToSlash(staging), filepath.ToSlash(work))).CombinedOutput()
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.ExitCode(), string(out)
