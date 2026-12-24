@@ -191,6 +191,8 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
+      // A sandbox waiting on its own team's or member's allowance does not hold back other accounts in the cluster queue.
+      allowanceHold: null,
       ...(needsKvm(ask) ? { kind: { not: 'MACOS' }, NOT: { kind: ask.kind === 'ANDROID' ? 'WINDOWS' : 'ANDROID', queueCause: 'BEHIND' } }
         : { kind: ask.kind === 'MACOS' ? 'MACOS' : 'LINUX' }),
       ...(room === 'volume'

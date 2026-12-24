@@ -15,7 +15,7 @@ import { DriveUploadsService } from './drive-uploads.service';
 import { DriveUsageStore } from './drive-usage.service';
 import { FilesService, type DriveUsage } from '../files/files.service';
 import { DriveActivity } from './drive-activity';
-import { DriveService } from './drive.service';
+import { DriveService, ownerWriter } from './drive.service';
 import { DriveDownloadLinks } from './drive-download-links';
 import { DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { DriveEnabledGuard } from './drive-switch';
@@ -126,24 +126,34 @@ export class DriveController {
 
   @DRIVE_PAT()
   @Post('folders')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   createFolder(@CurrentUser() user: AuthUser, @Body() dto: CreateDriveFolderDto) {
-    return this.drive.createFolder(user.ownerId, { parentId: dto.parentId ?? null, name: dto.name, onClash: 'SUFFIX' });
+    return this.drive.createFolder(user.ownerId, {
+      parentId: dto.parentId ?? null,
+      name: dto.name,
+      writer: ownerWriter(user.actorId),
+      onClash: 'SUFFIX',
+    });
   }
 
   @DRIVE_PAT()
   @Patch('entries/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateDriveEntryDto) {
-    return this.drive.rename(user.ownerId, id, { name: dto.name, parentId: dto.parentId, replace: false });
+    return this.drive.rename(user.ownerId, id, {
+      name: dto.name,
+      parentId: dto.parentId,
+      writer: ownerWriter(user.actorId),
+      replace: false,
+    });
   }
 
   /** Move to Trash; answers the group, which the web's undo restores. */
   @DRIVE_PAT()
   @Delete('entries/:id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   moveToTrash(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.moveToTrash(user.ownerId, id);
+    return this.drive.moveToTrash(user.ownerId, id, { writer: ownerWriter(user.actorId) });
   }
 
   @DRIVE_PAT()
@@ -156,9 +166,9 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('versions/:id/restore')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restoreVersion(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: RestoreDriveVersionDto) {
-    return this.drive.restoreVersion(user.ownerId, id, dto.as);
+    return this.drive.restoreVersion(user.ownerId, id, dto.as, ownerWriter(user.actorId));
   }
 
   @DRIVE_PAT()
@@ -191,22 +201,22 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('trash/groups/:id/restore')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restoreGroup(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.restoreGroup(user.ownerId, id);
+    return this.drive.restoreGroup(user.ownerId, id, ownerWriter(user.actorId));
   }
 
   /** Restore one item of a group, and what hangs under it, leaving the rest in Trash (board frame 6, rule 3). */
   @DRIVE_PAT()
   @Post('trash/groups/:id/items/:entryId/restore')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   restoreItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('entryId', PublicIdPipe) entryId: string,
   ) {
-    return this.drive.restoreItem(user.ownerId, id, entryId);
+    return this.drive.restoreItem(user.ownerId, id, entryId, ownerWriter(user.actorId));
   }
 
   /** Delete a group for good. */
@@ -249,10 +259,15 @@ export class DriveController {
   /** Open a resumable upload: answers the staging id and the chunk size every chunk but the last must have. */
   @DRIVE_PAT()
   @Post('uploads')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   openUpload(@CurrentUser() user: AuthUser, @Body() dto: OpenDriveUploadDto) {
     return this.uploads.open(user.ownerId, {
-      parentId: dto.parentId ?? null, name: dto.name, size: dto.size, relativePath: dto.relativePath, dropRootId: dto.dropRootId ?? null,
+      parentId: dto.parentId ?? null,
+      name: dto.name,
+      size: dto.size,
+      relativePath: dto.relativePath,
+      dropRootId: dto.dropRootId ?? null,
+      actorId: user.actorId,
     });
   }
 
@@ -290,9 +305,9 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('uploads/:id/complete')
   @HttpCode(HttpStatus.OK)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   completeUpload(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.uploads.complete(user.ownerId, id);
+    return this.uploads.complete(user.ownerId, id, user.actorId);
   }
 
   @DRIVE_PAT()

@@ -133,6 +133,7 @@ interface Said {
   machine?: string; engine?: string; action?: string; account?: string;
   card?: string; projectId?: string; runner?: string; keys?: string[]; fields?: string[];
   passedOn?: Array<{ to: string; count: number }>;
+  seats?: number | null; previousSeats?: number | null; spendCapCents?: number | null; sandboxCoreHoursCap?: number | null;
 }
 
 interface Names {
@@ -202,6 +203,15 @@ const TYPES = {
   'team.role_changed': ['MEMBERS', (said, { person }) => `made ${person(said.userId)} ${role(said.to)}, who was ${role(said.from)}`],
   'team.member_removed': ['MEMBERS', (said, names) => `removed ${names.person(said.userId)} from the team${passed(said, names)}`],
   'team.left': ['MEMBERS', (said, names) => `${said.closed ? 'closed their Orbit account and left' : 'left'} the team${passed(said, names)}`],
+  'team.seats_changed': ['MEMBERS', (said) => (said.seats == null
+    ? 'cleared the seat limit'
+    : `set the team's seats to ${said.seats}${said.previousSeats != null ? ` (was ${said.previousSeats})` : ''}`)],
+  'team.spend_cap_changed': ['MEMBERS', (said) => (said.spendCapCents == null
+    ? 'turned off the spend cap'
+    : `set the spend cap to $${(said.spendCapCents / 100).toFixed(2)}`)],
+  'team.member_cap_changed': ['MEMBERS', (said, { person }) => (said.sandboxCoreHoursCap == null
+    ? `cleared the sandbox core-hours cap for ${person(said.userId)}`
+    : `set the sandbox core-hours cap for ${person(said.userId)} to ${said.sandboxCoreHoursCap} core-hours`)],
   'team.runner_token_created': ['RUNNERS', (said) => `made an enrollment token${said.name ? ` called “${said.name}”` : ''}, which registers a runner`],
   'team.runner_registered': ['RUNNERS', (said) => `registered the ${runner(said)}${said.replaced ? ' again' : ''}`],
   'team.runner_updated': ['RUNNERS', (said) => `changed the ${runner(said)}${list(said.fields)}`],

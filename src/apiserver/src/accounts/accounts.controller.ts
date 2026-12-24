@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -61,6 +61,38 @@ export class AccountController {
   @Reads('ownerId')
   members(@CurrentUser() user: AuthUser) {
     return this.accounts.members(user.ownerId);
+  }
+
+  /** Computed pooled allowances, spend cap and per-member usage totals for an OWNER (docs/team-design.md §8.1). */
+  @Get('usage')
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  usage(@CurrentUser() user: AuthUser, @Query('month') month?: string) {
+    return this.accounts.usage(user.ownerId, user.actorId, month);
+  }
+
+  /** Set the team's paid seats (OWNER only, docs/team-design.md §8.1). */
+  @Put('seats')
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  setSeats(@CurrentUser() user: AuthUser, @Body() dto: SetTeamSeatsDto) {
+    return this.accounts.setSeats(user.ownerId, user.actorId, dto.seats);
+  }
+
+  /** Set the account's monthly overage spend cap in USD (OWNER only, docs/team-design.md §8.1). */
+  @Put('spend-cap')
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  setSpendCap(@CurrentUser() user: AuthUser, @Body() dto: SetSpendCapDto) {
+    return this.accounts.setSpendCap(user.ownerId, user.actorId, dto.spendCapUsd);
+  }
+
+  /** Set or clear an optional monthly sandbox core-hours cap for one team member (OWNER only, docs/team-design.md §8.1). */
+  @Put('members/:userId/cap')
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  setMemberCap(@CurrentUser() user: AuthUser, @Param('userId', PublicIdPipe) userId: string, @Body() dto: SetMemberCapDto) {
+    return this.accounts.setMemberCap(user.ownerId, user.actorId, userId, dto.sandboxCoreHoursCap);
   }
 
   /** What changed in the team and who changed it, newest first, a page at a time (docs/team-design.md §8). */

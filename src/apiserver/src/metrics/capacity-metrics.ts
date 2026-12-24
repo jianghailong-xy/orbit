@@ -374,7 +374,12 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
           LEFT JOIN "user" u ON u.id = ac.id
          CROSS JOIN LATERAL (
            SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
-                       ELSE COALESCE(ac.drive_quota_bytes, ${defaultQuotaBytes ?? null}::bigint) END AS quota) q
+                       WHEN ac.drive_quota_bytes IS NOT NULL THEN ac.drive_quota_bytes
+                       WHEN ac.kind = 'TEAM' THEN GREATEST(COALESCE(ac.seats, (
+                         SELECT count(*)::int FROM account_member am
+                          WHERE am.account_id = ac.id AND am.removed_at IS NULL AND am.role <> 'VIEWER'
+                       )), 1)::bigint * (1024::bigint * 1024 * 1024 * 1024)
+                       ELSE ${defaultQuotaBytes ?? null}::bigint END AS quota) q
          WHERE u.closed_at IS NULL AND q.quota > 0
       ) a`);
   return { accountsAt80: Number(row?.at_80 ?? 0), accountsAt100: Number(row?.at_100 ?? 0), maxUsageRatio: Number(row?.max_ratio ?? 0) };

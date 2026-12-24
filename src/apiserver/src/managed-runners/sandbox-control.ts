@@ -11,6 +11,7 @@ import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSand
 import { PermissionMode, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
+import { askerOf, personOfProject, SESSION_ASKER } from '../auth/work-people';
 import { seenAmong, visibleUnderSql } from '../auth/work-places';
 import { seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
@@ -149,6 +150,8 @@ export class SandboxExtendDto {
 /** Who is asking: the account, and for the runner's door the runner and the session header it carried. */
 export interface SandboxCaller {
   accountId: string;
+  /** The person whose request started or woke the sandbox at the owner's web door. */
+  actorId?: string | null;
   /** The calling runner; null at the owner's web door. */
   runnerId: string | null;
   /** `X-Orbit-Session-Id`, unread. Only the runner's door has one. */
@@ -344,6 +347,10 @@ export class SandboxControl {
     permissionMode: string | null;
     actualPermissionMode: string | null;
     openedBy: string;
+    creatorId: string | null;
+    requestedById: string | null;
+    responsibleId: string | null;
+    turns: Array<{ sentById: string | null }>;
   } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
@@ -361,10 +368,31 @@ export class SandboxControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true, creatorId: true, ...SESSION_ASKER },
     });
     if (!session) throw refused();
     return session;
+  }
+
+  private async resolveRunActorId(
+    caller: SandboxCaller,
+    session: Awaited<ReturnType<SandboxControl['callingSession']>>,
+  ): Promise<string | null> {
+    if (caller.actorId) return caller.actorId;
+    if (session) {
+      const fromSession = askerOf(session) ?? session.creatorId;
+      if (fromSession) return fromSession;
+    }
+    if (caller.runnerId) {
+      const runner = await this.prisma.runner.findUnique({
+        where: { id: caller.runnerId },
+        select: { ownerId: true, managedRunner: { select: { assignedToId: true } } },
+      });
+      if (runner && runner.ownerId !== caller.accountId) return runner.ownerId;
+      if (runner?.managedRunner?.assignedToId) return runner.managedRunner.assignedToId;
+    }
+    const account = await this.prisma.account.findUnique({ where: { id: caller.accountId }, select: { kind: true } });
+    return account?.kind === 'PERSONAL' ? caller.accountId : null;
   }
 
   private refuseInMode(session: { permissionMode: string | null; actualPermissionMode: string | null } | null, doing: 'create' | 'wake'): void {
@@ -400,10 +428,12 @@ export class SandboxControl {
       });
       landingStepId = step?.id ?? null;
     }
+    const runActorId = await this.resolveRunActorId(caller, session);
     const row = await lifecycle.create({
       ...(dto.kind && { kind: dto.kind }),
       ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
+      runActorId,
       purpose,
       landingStepId,
       createdBySessionId: session?.id ?? null,
@@ -472,8 +502,18 @@ export class SandboxControl {
   }): Promise<ManagedSandbox> {
     const lifecycle = this.lifecycle();
     await this.refuseIneligible(input.accountId);
+    const step = await this.prisma.projectLandingPlanStep.findFirst({
+      where: { id: input.stepId, ownerId: input.accountId },
+      select: { candidateId: true },
+    });
+    const candidate = step
+      ? await this.prisma.projectLandingCandidate.findUnique({ where: { id: step.candidateId }, select: { projectId: true } })
+      : null;
+    const runActorId = (candidate ? await personOfProject(this.prisma, candidate.projectId) : undefined)
+      ?? await this.resolveRunActorId({ accountId: input.accountId, runnerId: input.runnerId }, null);
     return lifecycle.create({
       accountId: input.accountId,
+      runActorId,
       createdBySessionId: null,
       runsForSessionId: null,
       createdByRunnerId: input.runnerId,
@@ -536,8 +576,10 @@ export class SandboxControl {
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
     this.refuseInMode(session, 'wake');
     await this.refuseIneligible(caller.accountId);
+    const runActorId = await this.resolveRunActorId(caller, session);
     const row = await lifecycle.wake({
       accountId: caller.accountId,
+      runActorId,
       sandboxId,
       runsForSessionId: session?.id ?? null,
       cpuMillis: toMillis(dto.cpu),

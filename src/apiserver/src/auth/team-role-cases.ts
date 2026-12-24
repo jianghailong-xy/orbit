@@ -9,8 +9,13 @@ import type { AccountRole } from '@prisma/client';
  * production apiserver: 403 TEAM_ROLE_REQUIRED, and nothing written.
  */
 export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, readonly string[]>> = {
-  /** None: only an OWNER touches an OWNER, which depends on the member and is AccountsService's (accounts/accounts.service.ts). */
-  OWNER: [],
+  /** Seats, spend cap, per-member caps and per-member usage view: an OWNER's alone (docs/team-design.md §8.1). */
+  OWNER: [
+    'GET /account/usage',
+    'PUT /account/seats',
+    'PUT /account/spend-cap',
+    'PUT /account/members/:userId/cap',
+  ],
   /** Runners, providers, pools, agents, secrets, integrations and members. */
   ADMIN: [
     'GET /owner-requests/account-settings',
@@ -526,6 +531,8 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PATCH /admin/providers/:id',
       'PUT /admin/sandboxes',
       'PUT /admin/sign-in/google',
+      'PATCH /admin/teams/:id/drive-quota',
+      'PATCH /admin/teams/:id/seats',
       'POST /admin/users',
       'DELETE /admin/users/:id',
       'DELETE /admin/users/:id/access-tokens/:tokenId',

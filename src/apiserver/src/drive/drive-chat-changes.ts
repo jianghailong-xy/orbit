@@ -21,7 +21,7 @@ import {
   drivePathSegments,
   drivePathsOf,
   DriveService,
-  OWNER_WRITER,
+  ownerWriter,
   suffixedName,
   type DriveEntryRow,
   type DriveWriter,
@@ -231,7 +231,7 @@ export class DriveChatChanges {
       if (change.state !== 'DONE') continue;
       const outcome = blocked.has(change.entryId)
         ? { undone: false as const, reason: `${quoted(change.afterName)} was left as it is: a later change to it could not be undone.` }
-        : await this.undoOne(ownerId, change, expected);
+        : await this.undoOne(ownerId, change, expected, actorId);
       if (outcome.undone) {
         const now = await this.prisma.driveEntry.findFirst({ where: { id: change.entryId, ownerId }, select: { seq: true } });
         expected.set(change.entryId, now?.seq ?? null);
@@ -264,7 +264,7 @@ export class DriveChatChanges {
         ? 'These changes are being applied already.'
         : 'Only changes waiting for Apply can be applied; these were made already.', { status: group.status });
     }
-    const writer: DriveWriter = { ...OWNER_WRITER, changeGroupId: groupId };
+    const writer: DriveWriter = { ...ownerWriter(actorId), changeGroupId: groupId };
     for (;;) {
       const next = await this.prisma.driveChatHeldChange.findFirst({ where: { groupId, state: 'PENDING' }, orderBy: { ord: 'asc' } });
       if (!next) {
@@ -332,7 +332,7 @@ export class DriveChatChanges {
     const question = await this.prisma.driveChatQuestion.findFirstOrThrow({ where: { id: questionId } });
     let outcome: { entryId: string; path: string; name: string };
     try {
-      outcome = await this.answerOne(ownerId, question, choice);
+      outcome = await this.answerOne(ownerId, question, choice, actorId);
     } catch (error) {
       if (!(error instanceof HttpException) || error.getStatus() >= 500) {
         await this.prisma.driveChatQuestion.update({ where: { id: questionId }, data: { status: 'OPEN', choice: null, updatedAt: new Date() } });
@@ -387,7 +387,9 @@ export class DriveChatChanges {
     ownerId: string,
     change: ChangeRow,
     expected: Map<string, bigint | null>,
+    actorId: string,
   ): Promise<{ undone: true } | { undone: false; reason: string }> {
+    const writer = ownerWriter(actorId);
     const name = quoted(change.afterName);
     const skip = (reason: string) => ({ undone: false as const, reason });
     const entry = await this.prisma.driveEntry.findFirst({ where: { id: change.entryId, ownerId } });
@@ -395,7 +397,7 @@ export class DriveChatChanges {
       if (!entry || !entry.trashedAt || entry.trashGroupId !== change.trashGroupId) {
         return skip(`${name} is no longer in Trash, so it was left as it is.`);
       }
-      await this.drive.restoreItem(ownerId, change.trashGroupId!, change.entryId, OWNER_WRITER);
+      await this.drive.restoreItem(ownerId, change.trashGroupId!, change.entryId, writer);
       return { undone: true };
     }
     if (!entry) return skip(`${name} is gone, so it was left as it is.`);
@@ -408,17 +410,17 @@ export class DriveChatChanges {
         case 'MOVE':
         case 'RENAME':
           await this.drive.rename(ownerId, entry.id, {
-            name: change.beforeName!, parentId: change.beforeParentId!, writer: OWNER_WRITER, replace: false, ifSeq,
+            name: change.beforeName!, parentId: change.beforeParentId!, writer, replace: false, ifSeq,
           });
           return { undone: true };
         case 'NEW_FOLDER': {
-          const removed = await this.drive.removeEmptyFolder(ownerId, entry.id, ifSeq);
+          const removed = await this.drive.removeEmptyFolder(ownerId, entry.id, ifSeq, writer);
           // Removed outright, or, holding items in Trash, moved to Trash with them.
           if (removed === 'NOT_EMPTY') return skip(`${name} is not empty any more, so it was kept.`);
           return removed === 'CHANGED' ? changedSince() : { undone: true };
         }
         case 'NEW_FILE':
-          await this.drive.moveToTrash(ownerId, entry.id, { writer: OWNER_WRITER, ifSeq });
+          await this.drive.moveToTrash(ownerId, entry.id, { writer, ifSeq });
           return { undone: true };
         case 'EDIT': {
           if (!change.replacedVersionId) return skip(`${name} was added to in place, so there is no earlier version to go back to.`);
@@ -427,7 +429,7 @@ export class DriveChatChanges {
           });
           if (!version?.replacedAt) return skip(`The earlier version of ${name} is gone, so it was left as it is.`);
           if (entry.currentVersionId !== change.versionId) return changedSince();
-          await this.drive.restoreVersion(ownerId, change.replacedVersionId, 'CURRENT', OWNER_WRITER, { ifSeq });
+          await this.drive.restoreVersion(ownerId, change.replacedVersionId, 'CURRENT', writer, { ifSeq });
           return { undone: true };
         }
         default:
@@ -464,7 +466,8 @@ export class DriveChatChanges {
   }
 
   /** The owner's answer made: the incoming file moved under a free numbered name, or onto the file there. */
-  private async answerOne(ownerId: string, question: QuestionRow, choice: 'KEEP_BOTH' | 'REPLACE') {
+  private async answerOne(ownerId: string, question: QuestionRow, choice: 'KEEP_BOTH' | 'REPLACE', actorId: string) {
+    const writer = ownerWriter(actorId);
     const source = await this.prisma.driveEntry.findFirst({ where: { id: question.sourceEntryId, ownerId } });
     if (!source || source.trashedAt) {
       throw refusal(HttpStatus.CONFLICT, 'DRIVE_ENTRY_NOT_FOUND', 'the file being moved is gone or in Trash now.');
@@ -472,13 +475,13 @@ export class DriveChatChanges {
     let view;
     if (choice === 'REPLACE') {
       view = await this.drive.rename(ownerId, source.id, {
-        name: question.destName, parentId: question.destParentId, writer: OWNER_WRITER, replace: true,
+        name: question.destName, parentId: question.destParentId, writer, replace: true,
       });
     } else {
       for (let attempt = 1; ; attempt += 1) {
         const name = await this.freeName(ownerId, question.destParentId, question.destName);
         try {
-          view = await this.drive.rename(ownerId, source.id, { name, parentId: question.destParentId, writer: OWNER_WRITER, replace: false });
+          view = await this.drive.rename(ownerId, source.id, { name, parentId: question.destParentId, writer, replace: false });
           break;
         } catch (error) {
           // Another write took the name between the look and the move: look again.

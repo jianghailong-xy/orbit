@@ -54,8 +54,8 @@ export class SandboxAdminController {
   @Get('usage/:userId')
   @ReadsNeither()
   async accountUsage(@Param('userId', PublicIdPipe) userId: string): Promise<SandboxUsage> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
-    if (!user) throw new NotFoundException('user not found');
+    const account = await this.prisma.account.findUnique({ where: { id: userId }, select: { id: true } });
+    if (!account) throw new NotFoundException('user not found');
     return this.control.usage({ accountId: userId, runnerId: null });
   }
 }

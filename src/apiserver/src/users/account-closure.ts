@@ -123,7 +123,10 @@ export class AccountClosure {
         passed.push({ accountId, received, leaver: held[0].name });
         await recordForTeam(tx, accountId, userId, 'team.left', { closed: true, passedOn: passedOn(received) });
       }
-      await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
+      await tx.accountMember.updateMany({
+        where: { userId, accountId: { not: userId }, removedAt: null },
+        data: { removedAt: closedAt, sandboxCoreHoursCap: null, ...PUSH_AS_ME_UNANSWERED },
+      });
       await giveBackMachine(tx, userId);
       await signOutLeaver(tx, userId);
       // The handover above keeps the tokens a team's running sessions spend on, as another member's.
