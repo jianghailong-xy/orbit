@@ -381,6 +381,19 @@ async function landingTitle(
 
 // ── settlement (LS3) ──────────────────────────────────────────────────────────────────────────────
 
+/** Who hears, after the commit, that a landing settled: one listener per database handle. */
+const settledListeners = new WeakMap<object, (landingId: string) => void>();
+
+/**
+ * Hear of every landing settled through `db`, once its settlement committed. For the pull request door, which closes
+ * what the landing left open on GitHub (docs/design/protected-branch-landing.md §4.8). Registered rather than injected:
+ * landings settle in services the door's own module depends on. The settlement does not wait for the listener, which may
+ * be reading the very pull request whose landing it is.
+ */
+export function onLandingSettled(db: LandingDb, listener: (landingId: string) => void): void {
+  settledListeners.set(db, listener);
+}
+
 /**
  * Settle one subject under its own row lock, re-checking the fact first (LS3).
  *
@@ -396,7 +409,7 @@ async function settleLanding(
   settledAs: LandingSettledAs,
   stillHolds: (tx: Prisma.TransactionClient, landing: LandingLockedRow) => Promise<boolean>,
 ): Promise<boolean> {
-  return withTransactionRetry(db, async (tx) => {
+  const settled = await withTransactionRetry(db, async (tx) => {
     const current = await tx.projectLanding.findUnique({
       where: { id: landingId },
       select: { id: true, sessionId: true, settledAt: true },
@@ -459,6 +472,8 @@ async function settleLanding(
     }
     return true;
   }, loggedRetry(logger, 'landingSession.settle'));
+  if (settled) settledListeners.get(db)?.(landingId);
+  return settled;
 }
 
 interface LandingLockedRow {

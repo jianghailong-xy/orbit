@@ -3484,6 +3484,7 @@ final class AppModel {
     /// retains the pre-capability behavior.
     var canCompleteCurrentSession: Bool {
         guard let id = currentSessionID else { return false }
+        if finishedProject(coordinatedBy: id) != nil { return true }
         return session(id: id)?.capabilities?.canComplete ?? true
     }
 
@@ -3550,9 +3551,14 @@ final class AppModel {
         }
     }
 
-    /// ⌘D: complete the open session. The server also ends any live run.
+    /// ⌘D: complete the open session. The server also ends any live run. A finished project's
+    /// coordinator stands for the project's row, so it completes as that row's menu does.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
+        if let project = finishedProject(coordinatedBy: id) {
+            completeProjectSessions(project)
+            return
+        }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
@@ -3630,6 +3636,15 @@ final class AppModel {
     /// The Agents list's sessions in on-screen order, published by the three-column list
     /// (`AgentPanes.leaveOrder`); empty in the compact shape.
     @ObservationIgnored var listedSessionOrder = SessionLeaveOrder()
+
+    /// The project rows of that list whose menu offers Complete. Observed: ⌘D's menu item is enabled by it.
+    var listedFinishedProjects: [SessionProjectRow] = []
+
+    /// The finished project whose listed row the session stands for, as its coordinator. The row can
+    /// still be in Open after the coordinator itself is completed, while other members are open.
+    private func finishedProject(coordinatedBy id: String) -> SessionProjectRow? {
+        listedFinishedProjects.first { $0.coordinator?.id == id }
+    }
 
     /// A session leaving the list (completed or moved to Trash) while its console is open opens the
     /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
@@ -3912,9 +3927,9 @@ final class AppModel {
                           detail: Self.toastDetail(error), tone: .error)
                 return
             }
-            for id in members {
+            for id in Set(members + [row.coordinator?.id].compactMap { $0 }) {
                 sessionDetails.remove(id)
-                dropIfOpen(id)
+                leaveIfOpen(id)
             }
             await reloadSessionLists()
         }

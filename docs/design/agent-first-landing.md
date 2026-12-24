@@ -378,6 +378,7 @@ To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer
 
 1. When `LANDING` (or `PULL_REQUEST` J-T17) observes `upstreamRef` moved from `oldBaseSha` to `newBaseSha`:
    - The standing candidate transitions terminally to **`SUPERSEDED`** (releasing J1 immediately and keeping its receipts 100% immutable), and in the same transaction creates a **child `ProjectLandingCandidate`** (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`). The child keeps the parent's place in the landing queue ([Parallel Multi-Project Landing](parallel-landing-queue.md) §1.1).
+   - An open pull request goes to the child in that same transaction: its row moves to the child's landing, and the child pushes to the branch it is already on, so reviewers keep one pull request across cycles.
 2. `prepare_candidate` rebases/merges onto `newBaseSha` → pushes `candidateCommitSha'` to `refs/heads/orbit/candidate/<childId>`.
 3. In `PLANNING`, the Policy Agent receives the parent's green receipts and — for every step being considered for `REUSED` — the **full transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha`** (preventing drift from one cycle to the next).
 4. The child executes its Delta Inspection Plan (`VERIFYING`) and **always** passes through Policy Agent `JUDGING` (D2) before `LANDING`.
@@ -388,7 +389,7 @@ To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer
 
 Following `docs/design/protected-branch-landing.md`:
 - `land_tree` attempts direct push first (unless `hardGuardrails` sets `requireGithubPr: true` or the landing subject already has an open Orbit PR).
-- On `GH006`/`GH013` refusal (or `requireGithubPr: true`), the runner pushes `candidateCommitSha` to `refs/heads/orbit/land/<landingId>` and transitions the candidate to **`PULL_REQUEST`** (releasing the J1 lock while GitHub CI/reviews wait).
+- On `GH006`/`GH013` refusal (or `requireGithubPr: true`), the runner pushes `candidateCommitSha` to `refs/heads/orbit/land/<landingId>` (a catch-up's child: to the branch of the pull request it took over, §7.4) and transitions the candidate to **`PULL_REQUEST`** (releasing the J1 lock while GitHub CI/reviews wait).
 - GitHub webhooks + slow re-read drive `PULL_REQUEST` → `LANDED` (J-T15, preserving §4.4's recorded post-merge J2 exception), `FAILED` (failing required GitHub check → routed back to author/coordinator), or `SUPERSEDED` (base moved → Smart Catch-Up).
 - This guarantees GitHub PRs and reviewer notifications are **never** created before Policy Agent `JUDGING` and owner `ASK_OWNER` approval.
 

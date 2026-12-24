@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
@@ -322,10 +323,14 @@ class InlineLandingCardViewTest {
             )
         }
 
-    private fun picture() = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    private fun picture(name: String): LandingEvidencePicture {
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val png = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return LandingEvidencePicture(bitmap.asImageBitmap(), name, "image/png", png)
+    }
 
     /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
-    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { LandingEvidencePicture(picture(), "$it.png") }
+    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { picture("$it.png") }
 
     private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
         compose.runOnUiThread {
@@ -401,7 +406,7 @@ class InlineLandingCardViewTest {
         // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
         show(candidate, hasCoordinator = true) { id ->
             asked += id
-            if (id.startsWith("shot")) LandingEvidencePicture(picture(), if (id == "shot-1") "menu-bar.png" else "") else null
+            if (id.startsWith("shot")) picture(if (id == "shot-1") "menu-bar.png" else "") else null
         }
         val tag = "inline-landing:cand-ui-1:evidence"
         compose.onNodeWithTag(tag).assertExists()
@@ -419,6 +424,15 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:preview").assertExists()
         compose.onNodeWithTag("$tag:preview:position").assertTextEquals("1 / 2")
         compose.onNodeWithTag("$tag:preview:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        // Tapping the picture opens the viewer that zooms, on that picture; closing it leaves the preview open.
+        compose.onNodeWithTag("$tag:preview:image:0").assertHasClickAction().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("menu-bar.png") and hasAnyAncestor(hasTestTag("image-viewer"))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("image-viewer").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("image-viewer").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:preview").assertExists()
         compose.onNodeWithTag("$tag:preview:done").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:preview").assertDoesNotExist()

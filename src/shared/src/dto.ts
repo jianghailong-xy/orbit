@@ -5854,12 +5854,12 @@ export interface UpstreamMovedCommitsEnriched {
 }
 
 export interface UpstreamMovedCommitEnriched extends UpstreamMovedCommit {
-  /** True when no LANDED LAND_PROMOTION on the job's serial key landed this commit, so it arrived
-   *  from outside the landing queue. */
+  /** True when no LANDED LAND_PROMOTION or LAND_CANDIDATE on the job's serial key landed this commit,
+   *  so it arrived from outside the landing queue. */
   outsideQueue: boolean;
-  /** The landing that put it there, when one did: the promotion job and its candidate for this
-   *  account, or only the reason for another account's — never its ids or titles. */
-  landedBy?: { jobId: string; promotionId: string } | { reason: 'ANOTHER_ACCOUNT' };
+  /** The landing that put it there, when one did: the job and its promotion or landing candidate for
+   *  this account, or only the reason for another account's — never its ids or titles. */
+  landedBy?: { jobId: string; promotionId: string } | { jobId: string; candidateId: string | null } | { reason: 'ANOTHER_ACCOUNT' };
 }
 
 /** Control plane → runner: whether the result was taken, and what it derived. */
@@ -5914,8 +5914,8 @@ export type SandboxPurgeReason =
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
-  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
-  /** An Android or Windows machine's curated profile (`api36-phone`, `win11-dev`, …); null for Linux. */
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+  /** An Android, Windows or macOS machine's curated profile (`api36-phone`, `win11-dev`, `macos26-dev`, …); null for Linux. */
   profile?: string | null;
   id: string;
   state: SandboxState;
@@ -6016,7 +6016,7 @@ export interface SandboxUsageView {
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
-  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS'>;
+  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS'>;
 }
 
 /**

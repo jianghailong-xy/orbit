@@ -57,6 +57,7 @@ import { CreateRequestReceipts, readRequestId, REQUEST_ID_HEADER } from './creat
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { IntegrationAbandonAftermath } from './integration-abandon-aftermath';
 import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
@@ -134,6 +135,8 @@ export class RunnerProjectsController {
     @Optional() private readonly policyGate?: PolicyGateService,
     /** Agent-First Landing Phase 1 (§6.4, §7.2): LANDING_VERIFIER step result endpoint. */
     @Optional() private readonly landingCandidates?: LandingCandidateService,
+    /** What follows the abandon's commit. `@Optional()` for the hand-built specs: absent, only its items are delivered. */
+    @Optional() private readonly abandonAftermath?: IntegrationAbandonAftermath,
   ) {}
 
   /**
@@ -858,7 +861,9 @@ export class RunnerProjectsController {
         sessionId: sessionId?.trim(),
         reason,
       });
-      if (applied.after && this.openItems) {
+      if (this.abandonAftermath) {
+        await this.abandonAftermath.deliver(applied);
+      } else if (applied.after && this.openItems) {
         await this.openItems.deliverForItems(applied.after.openItemIds);
       }
       return applied.abandoned;

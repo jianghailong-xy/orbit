@@ -45,7 +45,7 @@ export const followUpHelpAsk = (id: string, content: string) =>
 export const collectGuideChecks = (askId: string, body: GuideCheckCollectBody) =>
   api<GuideCheck>(`/help/ask/${askId}/checks`, { method: 'POST', body });
 
-/** POST /api/help/ask/:id/checks/:checkId/send: Send to the guide; answers with the Ask, working. */
+/** POST /api/help/ask/:id/checks/:checkId/send: Send to the assistant; answers with the Ask, working. */
 export const sendGuideChecks = (askId: string, checkId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/checks/${checkId}/send`, { method: 'POST' });
 

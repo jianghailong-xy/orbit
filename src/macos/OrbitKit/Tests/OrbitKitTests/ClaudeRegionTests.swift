@@ -383,7 +383,7 @@ final class ClaudeRegionTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "claude", now: now), [])
         XCTAssertNil(RunnerPageFormat.engineNextAccount(runner, engine: "claude", now: now))
         XCTAssertFalse(RunnerPageFormat.marksNext(runner, engine: "claude", account: "default", now: now))
-        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default", now: now), [])
         // No Claude sign-in starts there, so no account is added or signed in again.
         XCTAssertFalse(RunnerPageFormat.canSignIn(runner, engine: "claude"))
         XCTAssertFalse(RunnerPageFormat.canAddAccount(runner, engine: "claude"))
@@ -413,7 +413,7 @@ final class ClaudeRegionTests: XCTestCase {
             XCTAssertEqual(RunnerPageFormat.engineStatus(claude, runner: runner)?.text, "Signed out")
             XCTAssertTrue(RunnerPageFormat.canSignIn(runner, engine: "claude"))
             XCTAssertTrue(RunnerPageFormat.canAddAccount(runner, engine: "claude"))
-            XCTAssertFalse(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default").isEmpty)
+            XCTAssertFalse(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default", now: now).isEmpty)
         }
     }
 

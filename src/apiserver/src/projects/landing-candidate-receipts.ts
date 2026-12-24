@@ -40,6 +40,8 @@ export interface WriteCandidateLandedReceiptsInput {
   recoveryHeld?: ReadonlySet<string>;
   pullRequest?: MergeReceiptPullRequest;
   pushedAs?: MergeReceiptPushedAs;
+  /** J12: written by a later landing that found this job's unknown push on the target. */
+  recoveredUnknownPush?: boolean;
 }
 
 export interface WrittenCandidateReceipts {
@@ -294,6 +296,7 @@ export async function writeCandidateLandedReceiptsInTx(
         : {}),
       ...(input.pullRequest ? { pullRequest: input.pullRequest } : {}),
       ...(input.pushedAs ? { pushedAs: input.pushedAs } : {}),
+      ...(input.recoveredUnknownPush ? { recoveredUnknownPush: true } : {}),
     });
     receiptIds.push(...written);
     if (liveTasks.has(entry.taskId)) landedTaskIds.push(entry.taskId);
