@@ -4105,6 +4105,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
       '2354_landing_candidate_queued_by',
+      // 2355 adds the candidate state QUEUED_TO_LAND with its queue columns, CHECKs and index, counts it as active in
+      // the 2274 index and in project_codebase_integration_lock() (2235's body, one state added), adds the nullable
+      // `project_integration_job.claimed_work_dir`, and moves the candidates queued already into the new state. No
+      // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
+      // DONE fence.
+      '2355_landing_candidate_queued_to_land',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
@@ -4119,6 +4125,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2378_feishu_quoted_message',
+      // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
+      // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2380_landing_candidate_fast_carry',
+      // 2381 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2381_landing_candidate_durable_approval',
       // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
       // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never

@@ -201,6 +201,33 @@ export function inlineLandingCopy(t: TranslateFn = englishT) {
     AGENT_BADGE: t('projects.landingCardAgentBadge'),
     GITHUB_BADGE: t('projects.landingCardGithubBadge'),
     REUSED_BADGE: t('projects.landingCardReusedBadge'),
+    FAST_CARRIED_BADGE: t('projects.landingCardFastCarriedBadge'),
+    QUEUED_TO_LAND: t('projects.landingCardQueuedToLand'),
+    QUEUED_TO_LAND_POS: (pos?: number | null, priority?: boolean): string =>
+      pos != null && pos > 0
+        ? t(priority ? 'projects.landingCardQueuedToLandPriorityPos' : 'projects.landingCardQueuedToLandPos', { position: String(pos) })
+        : t('projects.landingCardQueuedToLand'),
+    APPROVED_QUEUED_POS: (pos?: number | null): string =>
+      pos != null && pos > 0
+        ? t('projects.landingCardApprovedQueuedPos', { position: String(pos) })
+        : t('projects.landingCardApprovedQueued'),
+    QUEUED_WAITING_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+      t('projects.landingCardQueuedWaitingSubtitle', { branch }),
+    APPROVED_QUEUED_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+      t('projects.landingCardApprovedQueuedSubtitle', { branch }),
+    QUEUED_PRIORITY_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+      t('projects.landingCardQueuedPrioritySubtitle', { branch }),
+    FAST_CARRIED_ONTO: (branch: string = DEFAULT_MAIN_BRANCH, fromBase7?: string | null, toBase7?: string | null): string =>
+      fromBase7 && toBase7
+        ? t('projects.landingCardFastCarriedOntoRebased', { branch, from: fromBase7, to: toBase7 })
+        : t('projects.landingCardFastCarriedOnto', { branch }),
+    FAST_CARRIED_RATIONALE: t('projects.landingCardFastCarriedRationale'),
+    FAST_CARRIED_STEP_DETAIL: (origBase7: string): string =>
+      t('projects.landingCardFastCarriedStepDetail', { sha: origBase7 }),
+    APPROVAL_CARRIED: (digest8?: string | null): string =>
+      digest8
+        ? t('projects.landingCardApprovalCarriedDigest', { digest: digest8 })
+        : t('projects.landingCardApprovalCarried'),
     SANDBOX_BADGE: t('projects.landingCardSandboxBadge'),
     SANDBOX_CPU: (cpu: number): string => t('projects.landingCardSandboxCpu', { count: String(cpu) }),
     SANDBOX_TITLE_DEFAULT: t('projects.landingCardSandboxTitleDefault'),
@@ -387,6 +414,11 @@ export function activeCandidateStageSummary(
       break;
     case 'JUDGING':
       stage = t('projects.landingStateReviewingResults');
+      break;
+    case 'QUEUED_TO_LAND':
+      stage = candidate.queuePosition != null && candidate.queuePosition > 0
+        ? t('projects.landingCardQueuedToLandPos', { position: String(candidate.queuePosition) })
+        : t('projects.landingCardQueuedToLand');
       break;
     case 'LANDING':
       stage = t('projects.landingStateLanding');
@@ -662,7 +694,8 @@ export function candidateStagePills(candidate: ProjectLandingCandidateDto, t: Tr
   const stages = inlineLandingCopy(t).STAGES;
   const steps = currentPlanSteps(candidate);
   const totalSteps = steps.length;
-  const doneSteps = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'PREEXISTING').length;
+  const doneSteps = steps.filter((s) =>
+    s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED' || s.status === 'PREEXISTING').length;
   const verifyLabel = totalSteps > 0
     ? `${stages.VERIFY} ${doneSteps}/${totalSteps}`
     : stages.VERIFY;
@@ -723,6 +756,14 @@ export function candidateStagePills(candidate: ProjectLandingCandidateDto, t: Tr
         candidate.approvalQueued
           ? { key: 'land', label: stages.LAND, state: 'pending' }
           : { key: 'land', label: stages.APPROVE, state: 'awaiting' },
+      ];
+    case 'QUEUED_TO_LAND':
+      return [
+        { key: 'prepare', label: stages.PREPARE, state: 'done' },
+        { key: 'plan', label: stages.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'done' },
+        { key: 'land', label: stages.LAND, state: 'pending' },
       ];
     case 'LANDING':
     case 'PULL_REQUEST':
@@ -1021,12 +1062,15 @@ export function activeLandingsPollInterval(
 /** What the approve door answers (`LandingCandidateService.approveCandidate`): a receipt, not the candidate. */
 export interface ApproveLandingCandidateReceipt {
   candidateId: string;
-  state: 'LANDING' | 'AWAITING_OWNER';
+  state: 'LANDING' | 'QUEUED_TO_LAND' | 'AWAITING_OWNER';
   landJobId: string | null;
   candidateTreeSha: string;
   policyRevision: number;
   /** Set when another landing holds the line (J1): the approval is recorded and lands when it frees. */
   approvalQueued?: true;
+  queuedToLandAt?: string | null;
+  queuePosition?: number | null;
+  queueLength?: number | null;
 }
 
 export function approveLandingCandidate(

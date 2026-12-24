@@ -270,6 +270,43 @@ public enum InlineLandingCopy {
         public var autoRoutedSuffix: String { w(PK.landingCardAutoRoutedTail) }
         public var readOnlyVerifierLive: String { w(PK.landingCardVerifierLive) }
         public var reusedFromPrior: String { w(PK.landingCardReusedFromPrior) }
+        public var fastCarriedBadge: String { w(PK.landingCardFastCarriedBadge) }
+        public var queuedToLand: String { w(PK.landingCardQueuedToLand) }
+        public var fastCarriedRationale: String { w(PK.landingCardFastCarriedRationale) }
+        public func queuedToLandPos(_ pos: Int?, priority: Bool = false) -> String {
+            guard let pos, pos > 0 else { return queuedToLand }
+            return l10n.t(priority ? PK.landingCardQueuedToLandPriorityPos : PK.landingCardQueuedToLandPos,
+                          ["position": .number(pos)])
+        }
+        public func approvedQueuedPos(_ pos: Int?) -> String {
+            guard let pos, pos > 0 else { return w(PK.landingCardApprovedQueued) }
+            return l10n.t(PK.landingCardApprovedQueuedPos, ["position": .number(pos)])
+        }
+        public func queuedWaitingSubtitle(_ branch: String) -> String {
+            l10n.t(PK.landingCardQueuedWaitingSubtitle, ["branch": .text(branch)])
+        }
+        public func approvedQueuedSubtitle(_ branch: String) -> String {
+            l10n.t(PK.landingCardApprovedQueuedSubtitle, ["branch": .text(branch)])
+        }
+        public func queuedPrioritySubtitle(_ branch: String) -> String {
+            l10n.t(PK.landingCardQueuedPrioritySubtitle, ["branch": .text(branch)])
+        }
+        public func fastCarriedOnto(_ branch: String, fromBase7: String? = nil, toBase7: String? = nil) -> String {
+            if let fromBase7, let toBase7, !fromBase7.isEmpty, !toBase7.isEmpty {
+                return l10n.t(PK.landingCardFastCarriedOntoRebased,
+                              ["branch": .text(branch), "from": .text(fromBase7), "to": .text(toBase7)])
+            }
+            return l10n.t(PK.landingCardFastCarriedOnto, ["branch": .text(branch)])
+        }
+        public func fastCarriedStepDetail(_ origBase7: String) -> String {
+            l10n.t(PK.landingCardFastCarriedStepDetail, ["sha": .text(origBase7)])
+        }
+        public func approvalCarried(_ digest8: String? = nil) -> String {
+            if let digest8, !digest8.isEmpty {
+                return l10n.t(PK.landingCardApprovalCarriedDigest, ["digest": .text(digest8)])
+            }
+            return w(PK.landingCardApprovalCarried)
+        }
         public var hardGuardrailBadge: String { w(PK.landingCardGuardrailBadge) }
         public var mergedIntoPrefix: String { w(PK.landingPageMergedInto) }
 
@@ -442,6 +479,21 @@ public enum InlineLandingCopy {
     public static var autoRoutedSuffix: String { en.autoRoutedSuffix }
     public static var readOnlyVerifierLive: String { en.readOnlyVerifierLive }
     public static var reusedFromPrior: String { en.reusedFromPrior }
+    public static var fastCarriedBadge: String { en.fastCarriedBadge }
+    public static var queuedToLand: String { en.queuedToLand }
+    public static var fastCarriedRationale: String { en.fastCarriedRationale }
+    public static func queuedToLandPos(_ pos: Int?, priority: Bool = false) -> String {
+        en.queuedToLandPos(pos, priority: priority)
+    }
+    public static func approvedQueuedPos(_ pos: Int?) -> String { en.approvedQueuedPos(pos) }
+    public static func queuedWaitingSubtitle(_ branch: String) -> String { en.queuedWaitingSubtitle(branch) }
+    public static func approvedQueuedSubtitle(_ branch: String) -> String { en.approvedQueuedSubtitle(branch) }
+    public static func queuedPrioritySubtitle(_ branch: String) -> String { en.queuedPrioritySubtitle(branch) }
+    public static func fastCarriedOnto(_ branch: String, fromBase7: String? = nil, toBase7: String? = nil) -> String {
+        en.fastCarriedOnto(branch, fromBase7: fromBase7, toBase7: toBase7)
+    }
+    public static func fastCarriedStepDetail(_ origBase7: String) -> String { en.fastCarriedStepDetail(origBase7) }
+    public static func approvalCarried(_ digest8: String? = nil) -> String { en.approvalCarried(digest8) }
     public static var hardGuardrailBadge: String { en.hardGuardrailBadge }
     public static var mergedIntoPrefix: String { en.mergedIntoPrefix }
     /// The coordinator's tool, by its own name.
@@ -569,6 +621,10 @@ public enum InlineLandingCopy {
         case .judging: return timed(PK.landingStateJudging)
         case .awaitingOwner:
             return candidate.approvalQueued ? OwnerReviewLandingCopy.Words(l10n).approved : words.awaitingYourApproval
+        case .queuedToLand:
+            if candidate.queuedBy == "OWNER" { return words.approvedQueuedPos(candidate.queuePosition) }
+            let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
+            return words.queuedToLandPos(candidate.queuePosition, priority: priority)
         case .landing: return timed(PK.landingStateLanding)
         case .pullRequest: return l10n.t(PK.landingStatePullRequestTitle)
         case .landed:
@@ -672,6 +728,14 @@ public enum InlineLandingCopy {
                     ? pill("land", stageLand, .pending)
                     : pill("land", stageApprove, .awaitingOwner),
             ]
+        case .queuedToLand:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageLand, .pending),
+            ]
         case .landing, .pullRequest:
             return [
                 pill("prepare", stagePrepare, .done),
@@ -750,6 +814,10 @@ public enum InlineLandingCopy {
             let summary = settledSummaryLine(for: candidate, l10n: l10n)
             if !summary.isEmpty { return .plain(summary) }
             return candidate.candidateTreeSha.map { .verified(words.verifiedEqualsLanded($0)) } ?? .plain(words.gatePassed)
+        case .queuedToLand:
+            if candidate.queuedBy == "OWNER" { return .plain(words.approvedQueuedSubtitle(branch)) }
+            let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
+            return .plain(priority ? words.queuedPrioritySubtitle(branch) : words.queuedWaitingSubtitle(branch))
         case .awaitingOwner:
             return OwnerReviewLanding.treeSeal(candidate, l10n: l10n).map { .verified($0) } ?? .plain(words.awaitingYourApproval)
         case .failed, .conflict:
@@ -777,6 +845,9 @@ public enum InlineLandingCopy {
         let agentCount = steps.filter { $0.kind == .agentCheck }.count
         let screenshots = steps.flatMap(\.evidenceFileIds).count
         var parts: [String] = []
+        if candidate.fastCarried {
+            parts.append(Words(l10n).fastCarriedOnto(shortBranch(candidate.upstreamRef)))
+        }
         if shellCount > 0 { parts.append(l10n.t(PK.landingCardShellDone, ["count": .number(shellCount)])) }
         if agentCount > 0 {
             parts.append(screenshots > 0

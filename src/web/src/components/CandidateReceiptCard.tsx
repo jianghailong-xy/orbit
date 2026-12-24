@@ -74,6 +74,7 @@ const STATE_WORDS = {
   PLANNING: 'projects.landingStatePlanning',
   VERIFYING: 'projects.landingStateVerifying',
   JUDGING: 'projects.landingStateJudging',
+  QUEUED_TO_LAND: 'projects.landingCardQueuedToLand',
   LANDING: 'projects.landingStateLanding',
   PULL_REQUEST: 'projects.landingStatePullRequest',
   FAILED: 'projects.landingStateFailed',
@@ -215,6 +216,7 @@ function StepStatusGlyph({ status }: { status: ProjectLandingPlanStepDto['status
   switch (status) {
     case 'PASSED':
     case 'REUSED':
+    case 'FAST_CARRIED':
       return <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label={t('projects.landingCardStepPassed')} />;
     case 'FAILED':
       return <CloseCircleFilled className="candidate-step-glyph is-failed" aria-label={t('projects.landingCardStepFailed')} />;
@@ -280,7 +282,11 @@ function candidateEvidenceItems(
 }
 
 function stepSummaryLine(step: ProjectLandingPlanStepDto, t: TranslateFn): { text: string; mono: boolean; error: boolean } | null {
+  const COPY = inlineLandingCopy(t);
   const REVIEW = ownerReviewLandingCopy(t);
+  if (step.status === 'FAST_CARRIED' && step.originalReceiptBaseSha) {
+    return { text: COPY.FAST_CARRIED_STEP_DETAIL(shortSha(step.originalReceiptBaseSha) ?? step.originalReceiptBaseSha.slice(0, 7)), mono: false, error: false };
+  }
   if (step.status === 'PREEXISTING') {
     return { text: REVIEW.FAILS_SAME_ON_MAIN(step.baseline?.baseSha7 ?? null, step.baseline?.summary?.trim() || step.summary?.trim() || null), mono: false, error: false };
   }
@@ -622,6 +628,9 @@ export function CandidateReceiptCard({
   }, [candidate.state, variant]);
 
   const isAwaiting = candidate.state === 'AWAITING_OWNER';
+  const isQueuedToLand = candidate.state === 'QUEUED_TO_LAND';
+  const isOwnerQueued = isQueuedToLand && candidate.queuedBy === 'OWNER';
+  const isPriorityQueued = isQueuedToLand && (candidate.catchUpAttempt > 0 || Boolean(candidate.catchUpFromId));
   const approvalQueued = isAwaiting && candidate.approvalQueued === true;
   const isDeclined = candidate.state === 'DECLINED';
   const movedOn = staleCard || isLandingMovedOn(candidate);
@@ -693,6 +702,14 @@ export function CandidateReceiptCard({
         ...candidate,
         state: receipt.state,
         approvalQueued: receipt.approvalQueued === true,
+        ...(receipt.state === 'QUEUED_TO_LAND'
+          ? {
+              queuedBy: 'OWNER',
+              queuedToLandAt: receipt.queuedToLandAt ?? candidate.queuedToLandAt ?? null,
+              queuePosition: receipt.queuePosition ?? candidate.queuePosition ?? null,
+              queueLength: receipt.queueLength ?? candidate.queueLength ?? null,
+            }
+          : {}),
       });
       invalidate();
     },
@@ -738,7 +755,19 @@ export function CandidateReceiptCard({
   const taskCount = Math.max(1, candidate.sourceTaskIds.length || candidate.sourceCommits.length);
   const treeSha7 = shortSha(candidate.candidateTreeSha);
   const baseSha7 = shortSha(candidate.baseSha);
+  const fromBaseSha7 = shortSha(candidate.fastCarryFromBaseSha);
   const landedSha7 = shortSha(candidate.landedSha);
+  const patchDigest8 = candidate.candidatePatchDigest ? candidate.candidatePatchDigest.slice(0, 8) : null;
+  const fastCarriedLabel = candidate.fastCarried ? COPY.FAST_CARRIED_ONTO(branch, fromBaseSha7, baseSha7) : null;
+  const approvalCarriedLabel = candidate.approvalCarried ? COPY.APPROVAL_CARRIED(patchDigest8) : null;
+  const queuePillText = isOwnerQueued
+    ? COPY.APPROVED_QUEUED_POS(candidate.queuePosition)
+    : COPY.QUEUED_TO_LAND_POS(candidate.queuePosition, isPriorityQueued);
+  const queueSubtitle = isOwnerQueued
+    ? COPY.APPROVED_QUEUED_SUBTITLE(branch)
+    : isPriorityQueued
+      ? COPY.QUEUED_PRIORITY_SUBTITLE(branch)
+      : COPY.QUEUED_WAITING_SUBTITLE(branch);
   const duration = candidateDurationLabel(candidate, now, t);
   const steps = currentPlanSteps(candidate);
   const shellCount = steps.filter((s) => s.kind === 'SHELL').length;
@@ -791,6 +820,7 @@ export function CandidateReceiptCard({
 
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
   const settledSummary = isLanded ? [
+    candidate.fastCarried ? COPY.FAST_CARRIED_ONTO(branch) : null,
     shellCount > 0 ? t('projects.landingCardShellDone', { count: String(shellCount) }) : null,
     agentCount > 0
       ? evidenceItems.length > 0
@@ -888,6 +918,9 @@ export function CandidateReceiptCard({
             {step.status === 'REUSED' ? (
               <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
             ) : null}
+            {step.status === 'FAST_CARRIED' ? (
+              <span className="candidate-fast-carried-badge" data-fast-carried-step="true">{COPY.FAST_CARRIED_BADGE}</span>
+            ) : null}
             {preexisting ? (
               <span className="candidate-on-main-badge" data-on-main="true">{REVIEW.ON_MAIN_BADGE}</span>
             ) : null}
@@ -925,9 +958,9 @@ export function CandidateReceiptCard({
 
   // Q4: every passed shell check folds into one row; "Show" lists them again.
   const shellSteps = steps.filter((s) => s.kind === 'SHELL');
-  const passedShell = shellSteps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED');
+  const passedShell = shellSteps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED');
   const foldShell = folded && passedShell.length >= 2
-    && shellSteps.every((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'PREEXISTING');
+    && shellSteps.every((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED' || s.status === 'PREEXISTING');
   const shellSeconds = passedShell.reduce((sum, s) => {
     const start = s.startedAt ? Date.parse(s.startedAt) : NaN;
     const end = s.finishedAt ? Date.parse(s.finishedAt) : NaN;
@@ -1204,21 +1237,25 @@ export function CandidateReceiptCard({
   const stateWord = candidate.state in STATE_WORDS ? t(STATE_WORDS[candidate.state as keyof typeof STATE_WORDS]) : candidate.state;
   const pillText = isLanded
     ? COPY.GATE_PASSED
-    : approvalQueued
-      ? REVIEW.APPROVED
-      : isAwaiting
-        ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
-        : isFailed
-          ? (candidate.failureCode ?? stateWord)
-          : waitingLabel ?? `${stateWord}${duration ? ` · ${duration}` : ''}`;
+    : isQueuedToLand
+      ? queuePillText
+      : approvalQueued
+        ? REVIEW.APPROVED
+        : isAwaiting
+          ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
+          : isFailed
+            ? (candidate.failureCode ?? stateWord)
+            : waitingLabel ?? `${stateWord}${duration ? ` · ${duration}` : ''}`;
 
-  const pillClass = isLanded || approvalQueued
+  const pillClass = isLanded || approvalQueued || isOwnerQueued
     ? 'is-landed'
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
-      : isFailed
-        ? 'is-failed'
-        : 'is-running';
+    : isQueuedToLand
+      ? 'is-queued'
+      : isAwaiting
+        ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
+        : isFailed
+          ? 'is-failed'
+          : 'is-running';
 
   // ── A landing a newer one took over (superseded or re-gated): one line and a link, no buttons ──
   if (movedOn) {
@@ -1286,6 +1323,7 @@ export function CandidateReceiptCard({
     );
     const pill = isDeclined
       ? { text: REVIEW.DECLINED, cls: 'is-declined' }
+      : isQueuedToLand ? { text: queuePillText, cls: isOwnerQueued ? 'is-landed' : 'is-queued' }
       : approvalQueued ? { text: REVIEW.APPROVED, cls: 'is-landed' }
       : agentsFixing ? { text: REVIEW.AGENTS_FIXING, cls: 'is-agents-fixing' }
       : mode !== null
@@ -1312,6 +1350,8 @@ export function CandidateReceiptCard({
         : <span className="candidate-tree-seal">{treeSeal}</span>;
     } else if (isLanded) {
       line = settledSummary || (treeSha7 ? `✓ ${COPY.VERIFIED_EQUALS_LANDED(treeSha7, treeSha7)}` : null);
+    } else if (isQueuedToLand) {
+      line = queueSubtitle;
     } else if (isAwaiting) {
       line = <span className="candidate-tree-seal">{treeSeal ?? COPY.AWAITING_APPROVAL}</span>;
     } else if (isFailed) {
@@ -1385,15 +1425,24 @@ export function CandidateReceiptCard({
             </div>
             {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
           </div>
-          <span className={`candidate-status-pill ${pill.cls}`}>{pill.text}</span>
+          <span className={`candidate-status-pill ${pill.cls}`} data-queue-position={isQueuedToLand ? (candidate.queuePosition ?? undefined) : undefined}>{pill.text}</span>
         </div>
         {pills ? stageStrip(pills) : null}
         {errorAlert}
         <div className="candidate-receipt-foot">
           <span className="candidate-compact-line">
-            {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
+            {fastCarriedLabel ? (
+              <span className="candidate-fast-carried-badge" data-fast-carried="true">
+                {fastCarriedLabel}
+              </span>
+            ) : candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
               <span className="candidate-reused-badge" data-smart-catchup="true">
                 {`⚡ ${t('projects.landingCardCatchUpAttempt', { attempt: String(Math.max(1, candidate.catchUpAttempt)) })}`}
+              </span>
+            ) : null}
+            {approvalCarriedLabel ? (
+              <span className="candidate-approval-carried-chip" data-approval-carried="true">
+                {approvalCarriedLabel}
               </span>
             ) : null}
             {line}
@@ -1670,12 +1719,17 @@ export function CandidateReceiptCard({
             ].filter(Boolean).join(' · ')}
           </div>
         </div>
-        <span className={`candidate-status-pill ${pillClass}`}>{pillText}</span>
+        <span className={`candidate-status-pill ${pillClass}`} data-queue-position={isQueuedToLand ? (candidate.queuePosition ?? undefined) : undefined}>{pillText}</span>
       </div>
 
       {stageStrip(candidateStagePills(candidate, t))}
 
-      {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
+      {fastCarriedLabel ? (
+        <div className="candidate-fast-carried-banner" data-fast-carried="true">
+          <strong>{fastCarriedLabel}</strong>
+          {` — ${COPY.FAST_CARRIED_RATIONALE}`}
+        </div>
+      ) : candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
         <div className="candidate-catchup-banner" data-smart-catchup="true">
           <strong>{`⚡ ${t('projects.landingCardCatchUpLead')} `}</strong>
           {[
@@ -1686,6 +1740,18 @@ export function CandidateReceiptCard({
               base: baseSha7 ?? t('projects.landingCardCatchUpNewTip'), tree: treeSha7 ?? '', count: reusedSteps.length,
             }),
           ].join(' ')}
+        </div>
+      ) : null}
+
+      {isQueuedToLand ? (
+        <div className="candidate-queue-banner" data-queued-to-land="true" data-queue-position={candidate.queuePosition ?? undefined}>
+          {queueSubtitle}
+        </div>
+      ) : null}
+
+      {approvalCarriedLabel ? (
+        <div className="candidate-approval-carried-chip" data-approval-carried="true">
+          {approvalCarriedLabel}
         </div>
       ) : null}
 

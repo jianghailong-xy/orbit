@@ -917,6 +917,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/heartbeat` | body `Object` | `RunnerApiController.heartbeat` |
 | `GET` | `/api/runner/help-ask/:read` | path `read` | `RunnerHelpAskController.read` |
 | `POST` | `/api/runner/install-result` | body `Object` | `RunnerApiController.installResult` |
+| `POST` | `/api/runner/integration-jobs/:jobId/fast-carry-attest` | body `Object`; path `jobId` | `RunnerApiController.integrationJobFastCarryAttest` |
 | `POST` | `/api/runner/integration-jobs/:jobId/output` | body `Object`; path `jobId` | `RunnerApiController.integrationJobOutput` |
 | `POST` | `/api/runner/integration-jobs/:jobId/progress` | body `Object`; path `jobId` | `RunnerApiController.integrationJobProgress` |
 | `POST` | `/api/runner/integration-jobs/:jobId/release` | body `Object`; path `jobId` | `RunnerApiController.integrationJobRelease` |

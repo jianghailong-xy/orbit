@@ -594,6 +594,10 @@ internal object ActiveCandidateLineCopy {
     fun landing(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidateLanding)
     val awaitingPr: String get() = awaitingPr(en)
     fun awaitingPr(l10n: OrbitL10n) = l10n.t(Sessions.projectAwaitingPr)
+    val queued: String get() = queued(en)
+    fun queued(l10n: OrbitL10n) = l10n.t(Sessions.projectStateQueued)
+    fun queuedPosition(position: Int, l10n: OrbitL10n = en) =
+        l10n.t(Sessions.projectStateQueuedPosition, mapOf("position" to position.toString()))
     fun mergeTo(branch: String, l10n: OrbitL10n = en) = l10n.t(Sessions.projectMergeTo, mapOf("branch" to branch))
     fun verifyingProgress(completed: Int, total: Int, l10n: OrbitL10n = en) =
         l10n.t(Sessions.projectCandidateVerifyingCount, mapOf("done" to completed, "total" to total))
@@ -634,6 +638,14 @@ internal object ActiveCandidateLineCopy {
             LandingCandidateStates.JUDGING -> SessionLine(
                 listOfNotNull(mergeCheck(l10n), reviewingResults(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.QUEUED_TO_LAND -> SessionLine(
+                listOfNotNull(
+                    mergeTo(branch, l10n),
+                    candidate.queuePosition?.takeIf { it > 0 }?.let { queuedPosition(it, l10n) } ?: queued(l10n),
+                    elapsed,
+                ).joinToString(" · "),
+                SessionLine.Tone.QUEUED,
             )
             LandingCandidateStates.LANDING -> SessionLine(
                 listOfNotNull(mergeTo(branch, l10n), landing(l10n), elapsed).joinToString(" · "),

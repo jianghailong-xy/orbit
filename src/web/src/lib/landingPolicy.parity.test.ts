@@ -95,6 +95,14 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     );
     expect(INLINE_LANDING_COPY.ALL_CHECKS_VERIFIED(3, '8a4f2c1')).toBe('All 3 checks verified on tree 8a4f2c1');
     expect(INLINE_LANDING_COPY.NOTHING_PUSHED('main')).toBe('nothing pushed to main');
+    expect(INLINE_LANDING_COPY.QUEUED_TO_LAND_POS(2)).toBe('Queued to land (#2)');
+    expect(INLINE_LANDING_COPY.QUEUED_TO_LAND_POS(1, true)).toBe('Queued to land (#1 · priority)');
+    expect(INLINE_LANDING_COPY.APPROVED_QUEUED_POS(3)).toBe('Approved · Queued (#3)');
+    expect(INLINE_LANDING_COPY.FAST_CARRIED_ONTO('main', '1111111', '2222222')).toBe(
+      'Fast-carried onto main · rebased 1111111 → 2222222',
+    );
+    expect(INLINE_LANDING_COPY.FAST_CARRIED_STEP_DETAIL('1111111')).toBe('Carried from verified receipt on 1111111');
+    expect(INLINE_LANDING_COPY.APPROVAL_CARRIED('abcdef12')).toBe('Owner approval carried · patch unchanged (abcdef12)');
   });
 
   it('locks the shared no-result and decision keys across Web, OrbitKit, and Android', () => {
@@ -136,6 +144,19 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
       expect([...words.values()].some((word) => /[\u4e00-\u9fff]/.test(word)), name).toBe(true);
     }
     expect(landingPolicySettingsCopy(zh).INTO_BRANCH('main')).toBe(zh('projects.landingIntoBranch', { branch: 'main' }));
+    const zhInline = inlineLandingCopy(zh);
+    expect(zhInline.QUEUED_TO_LAND_POS(2)).toBe(zh('projects.landingCardQueuedToLandPos', { position: '2' }));
+    expect(zhInline.QUEUED_TO_LAND_POS(1, true)).toBe(zh('projects.landingCardQueuedToLandPriorityPos', { position: '1' }));
+    expect(zhInline.APPROVED_QUEUED_POS(3)).toBe(zh('projects.landingCardApprovedQueuedPos', { position: '3' }));
+    expect(zhInline.FAST_CARRIED_ONTO('main', '1111111', '2222222')).toBe(
+      zh('projects.landingCardFastCarriedOntoRebased', { branch: 'main', from: '1111111', to: '2222222' }),
+    );
+    expect(zhInline.FAST_CARRIED_STEP_DETAIL('1111111')).toBe(
+      zh('projects.landingCardFastCarriedStepDetail', { sha: '1111111' }),
+    );
+    expect(zhInline.APPROVAL_CARRIED('abcdef12')).toBe(
+      zh('projects.landingCardApprovalCarriedDigest', { digest: 'abcdef12' }),
+    );
   });
 
   it('prunes dead v1 landing-check UI files and copy constants across Web, Apple, and Android', () => {

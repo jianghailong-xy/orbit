@@ -3120,6 +3120,7 @@ object Sessions {
     const val failureGenericNoReason = "sessions.failureGenericNoReason"
     const val failureAlertPrefix = "sessions.failureAlertPrefix"
     const val failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
+    const val projectStateQueuedPosition = "sessions.projectStateQueuedPosition"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6332,9 +6333,10 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureGenericNoReason"] = listOf(Node.Text("No reason was recorded."))
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("Failed · "), Node.Arg("title"))
     m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("Couldn't start it again — "), Node.Arg("reason"), Node.Text("."))
+    m["sessions.projectStateQueuedPosition"] = listOf(Node.Text("queued (#"), Node.Arg("position"), Node.Text(")"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3116) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3117) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9579,9 +9581,10 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureGenericNoReason"] = listOf(Node.Text("未记录原因。"))
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("失败 · "), Node.Arg("title"))
     m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("无法重新启动——"), Node.Arg("reason"), Node.Text("。"))
+    m["sessions.projectStateQueuedPosition"] = listOf(Node.Text("排队中（#"), Node.Arg("position"), Node.Text("）"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3116) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3117) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

@@ -3114,5 +3114,6 @@
   "failureGenericTitle": "本次运行失败",
   "failureGenericNoReason": "未记录原因。",
   "failureAlertPrefix": "失败 · {title}",
-  "failureCouldNotStartAgain": "无法重新启动——{reason}。"
+  "failureCouldNotStartAgain": "无法重新启动——{reason}。",
+  "projectStateQueuedPosition": "排队中（#{position}）"
 }

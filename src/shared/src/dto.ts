@@ -5659,6 +5659,9 @@ export interface IntegrationJobCommand {
   baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
+  /** LAND_CANDIDATE: may be carried onto a target that moved. Handed only to a runner that declared
+   *  LANDING_FAST_CARRY_CAPABILITY, and absent when the candidate has to be checked again on any move. */
+  fastCarry?: LandingFastCarryOffer;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5835,6 +5838,8 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE READY: canonical SHA-256 over sorted per-file normalized unified diff of base..candidate (2377). */
+  candidatePatchDigest?: string | null;
   /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
    *  the job, deleted now or already absent. */
   retiredCandidateRefsDeleted?: string[];
@@ -6270,6 +6275,64 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
 
+/**
+ * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
+ * declares this (docs/design/parallel-landing-queue.md §3.9).
+ */
+export const LANDING_FAST_CARRY_CAPABILITY = 'landing-fast-carry/v1';
+
+/** What a `LAND_CANDIDATE` needs to carry its candidate onto a target that moved. */
+export interface LandingFastCarryOffer {
+  /** The target commit the candidate was checked on. `.orbit/landing-scopes.json` is read from it and nowhere else. */
+  baseSha: string;
+  /** The holding ref for the candidate a carry makes. */
+  candidateRef: string;
+}
+
+/**
+ * Why a carried candidate needed no new checks, in terms anybody with the repository can work out again from the
+ * request's commits. A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+ */
+export interface LandingFastCarryRunnerProof {
+  /** `.orbit/landing-scopes.json` as it was at `fromBaseSha`. */
+  scopesBlobSha: string;
+  candidateScopes: string[];
+  candidateFilesChanged: number;
+  /** One digest for both: the change is the same on the old base and on the new one. */
+  candidateDeltaDigest: string;
+  upstreamScopes: string[];
+  upstreamFilesChanged: number;
+  upstreamDeltaDigest: string;
+  /** The first 200 paths the target changed; the count and the digest cover all of them. */
+  upstreamPaths: string[];
+}
+
+/**
+ * What `POST /runner/integration-jobs/:jobId/fast-carry-attest` is sent: a carried candidate, for the server to
+ * record as what this job lands before anything reaches the target.
+ */
+export interface LandingFastCarryAttestRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** The target commit the candidate was checked on, and the one it was carried onto. */
+  fromBaseSha: string;
+  toBaseSha: string;
+  /** The candidate that was checked, and what it became. */
+  fromCandidateCommitSha: string;
+  fromCandidateTreeSha: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of toBaseSha..candidateCommitSha (2377). */
+  candidatePatchDigest?: string;
+  proof: LandingFastCarryRunnerProof;
+}
+
+/** Its answer: the recorded candidate. Asked again with the same carry, it answers the same. */
+export interface LandingFastCarryAttestResponse {
+  candidateId: string;
+  candidateRef: string;
+}
+
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {
   leaseOwner: string;
@@ -6335,6 +6398,11 @@ export interface InspectionPlan {
   requiresOwnerReview?: {
     reason: string;
   };
+  /**
+   * Every move of the target can change what this plan proves, so this candidate is never fast-carried. It can only
+   * widen what `.orbit/landing-scopes.json` says (docs/design/parallel-landing-queue.md §3.9).
+   */
+  scopeWidenedToAll?: boolean;
 }
 
 /** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
@@ -6407,6 +6475,8 @@ export interface ProjectLandingPlanDto {
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
+  /** POLICY_GATE for a reviewer-authored plan, FAST_CARRY_ATTESTED for the platform's copy on a fast-carried candidate (2376). */
+  origin?: 'POLICY_GATE' | 'FAST_CARRY_ATTESTED';
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
 }
@@ -6504,13 +6574,32 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while the owner's approval waits for the serial line to free (2307). */
+  /**
+   * True while the owner's approval waits for the serial line to free. Kept alongside
+   * `state: 'QUEUED_TO_LAND'` and `queuedBy: 'OWNER'` for rolling-deploy compatibility.
+   */
   approvalQueued?: boolean;
   /**
-   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
-   * line to free (2354). Absent otherwise.
+   * True when a PASS (or inherited durable approval) waits for the serial line to free.
+   * Kept alongside `state: 'QUEUED_TO_LAND'` for rolling-deploy compatibility.
    */
   landingQueued?: true;
+  /** Timestamp when this candidate first entered `QUEUED_TO_LAND` (preserved across Smart Catch-Up). */
+  queuedToLandAt?: string | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`, derived at read time. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates currently sharing `serialKey`, derived at read time. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base with 0 extra LLM turns (2376). */
+  fastCarried?: boolean;
+  /** The base SHA the parent candidate was verified on before fast-carry; `baseSha` is the carried target tip. */
+  fastCarryFromBaseSha?: string | null;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of `baseSha..candidateCommitSha` (2377). */
+  candidatePatchDigest?: string | null;
+  /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
+  approvalCarried?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

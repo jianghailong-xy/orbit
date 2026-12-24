@@ -4923,5 +4923,20 @@
   "taskAcceptanceEndBudget": "The check reached its time limit. Raise the limit or shorten the command.",
   "taskAcceptanceEndToolMissing": "The shell could not find a required program. Install it or edit the command.",
   "taskRoundProblem": "{problem} · {time}",
-  "taskRoundProblemOn": "{problem} · {time} on <0>{sha}</0>"
+  "taskRoundProblemOn": "{problem} · {time} on <0>{sha}</0>",
+  "landingCardFastCarriedBadge": "Fast-carried",
+  "landingCardQueuedToLand": "Queued to land",
+  "landingCardQueuedToLandPos": "Queued to land (#{position})",
+  "landingCardQueuedToLandPriorityPos": "Queued to land (#{position} · priority)",
+  "landingCardApprovedQueued": "Approved · Queued",
+  "landingCardApprovedQueuedPos": "Approved · Queued (#{position})",
+  "landingCardQueuedWaitingSubtitle": "Waiting for another landing on {branch} to finish.",
+  "landingCardApprovedQueuedSubtitle": "Approved — waiting for another landing on {branch} to finish.",
+  "landingCardQueuedPrioritySubtitle": "Caught up with {branch} — next in line to land.",
+  "landingCardFastCarriedOnto": "Fast-carried onto {branch}",
+  "landingCardFastCarriedOntoRebased": "Fast-carried onto {branch} · rebased {from} → {to}",
+  "landingCardFastCarriedRationale": "Upstream changes were disjoint from this candidate's scope; 0 extra checks needed.",
+  "landingCardFastCarriedStepDetail": "Carried from verified receipt on {sha}",
+  "landingCardApprovalCarried": "Owner approval carried · patch unchanged",
+  "landingCardApprovalCarriedDigest": "Owner approval carried · patch unchanged ({digest})"
 }

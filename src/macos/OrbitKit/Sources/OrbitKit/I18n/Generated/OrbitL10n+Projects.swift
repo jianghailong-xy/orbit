@@ -4926,10 +4926,25 @@ extension OrbitL10n {
         public static let taskAcceptanceEndToolMissing = "projects.taskAcceptanceEndToolMissing"
         public static let taskRoundProblem = "projects.taskRoundProblem"
         public static let taskRoundProblemOn = "projects.taskRoundProblemOn"
+        public static let landingCardFastCarriedBadge = "projects.landingCardFastCarriedBadge"
+        public static let landingCardQueuedToLand = "projects.landingCardQueuedToLand"
+        public static let landingCardQueuedToLandPos = "projects.landingCardQueuedToLandPos"
+        public static let landingCardQueuedToLandPriorityPos = "projects.landingCardQueuedToLandPriorityPos"
+        public static let landingCardApprovedQueued = "projects.landingCardApprovedQueued"
+        public static let landingCardApprovedQueuedPos = "projects.landingCardApprovedQueuedPos"
+        public static let landingCardQueuedWaitingSubtitle = "projects.landingCardQueuedWaitingSubtitle"
+        public static let landingCardApprovedQueuedSubtitle = "projects.landingCardApprovedQueuedSubtitle"
+        public static let landingCardQueuedPrioritySubtitle = "projects.landingCardQueuedPrioritySubtitle"
+        public static let landingCardFastCarriedOnto = "projects.landingCardFastCarriedOnto"
+        public static let landingCardFastCarriedOntoRebased = "projects.landingCardFastCarriedOntoRebased"
+        public static let landingCardFastCarriedRationale = "projects.landingCardFastCarriedRationale"
+        public static let landingCardFastCarriedStepDetail = "projects.landingCardFastCarriedStepDetail"
+        public static let landingCardApprovalCarried = "projects.landingCardApprovalCarried"
+        public static let landingCardApprovalCarriedDigest = "projects.landingCardApprovalCarriedDigest"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4925)
+        var m = [String: [Node]](minimumCapacity: 4940)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10056,10 +10071,25 @@ extension OrbitL10n {
         m["projects.taskAcceptanceEndToolMissing"] = [.text("The shell could not find a required program. Install it or edit the command.")]
         m["projects.taskRoundProblem"] = [.arg("problem"), .text(" · "), .arg("time")]
         m["projects.taskRoundProblemOn"] = [.arg("problem"), .text(" · "), .arg("time"), .text(" on "), .tag(0, [.arg("sha")])]
+        m["projects.landingCardFastCarriedBadge"] = [.text("Fast-carried")]
+        m["projects.landingCardQueuedToLand"] = [.text("Queued to land")]
+        m["projects.landingCardQueuedToLandPos"] = [.text("Queued to land (#"), .arg("position"), .text(")")]
+        m["projects.landingCardQueuedToLandPriorityPos"] = [.text("Queued to land (#"), .arg("position"), .text(" · priority)")]
+        m["projects.landingCardApprovedQueued"] = [.text("Approved · Queued")]
+        m["projects.landingCardApprovedQueuedPos"] = [.text("Approved · Queued (#"), .arg("position"), .text(")")]
+        m["projects.landingCardQueuedWaitingSubtitle"] = [.text("Waiting for another landing on "), .arg("branch"), .text(" to finish.")]
+        m["projects.landingCardApprovedQueuedSubtitle"] = [.text("Approved — waiting for another landing on "), .arg("branch"), .text(" to finish.")]
+        m["projects.landingCardQueuedPrioritySubtitle"] = [.text("Caught up with "), .arg("branch"), .text(" — next in line to land.")]
+        m["projects.landingCardFastCarriedOnto"] = [.text("Fast-carried onto "), .arg("branch")]
+        m["projects.landingCardFastCarriedOntoRebased"] = [.text("Fast-carried onto "), .arg("branch"), .text(" · rebased "), .arg("from"), .text(" → "), .arg("to")]
+        m["projects.landingCardFastCarriedRationale"] = [.text("Upstream changes were disjoint from this candidate's scope; 0 extra checks needed.")]
+        m["projects.landingCardFastCarriedStepDetail"] = [.text("Carried from verified receipt on "), .arg("sha")]
+        m["projects.landingCardApprovalCarried"] = [.text("Owner approval carried · patch unchanged")]
+        m["projects.landingCardApprovalCarriedDigest"] = [.text("Owner approval carried · patch unchanged ("), .arg("digest"), .text(")")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4925)
+        var m = [String: [Node]](minimumCapacity: 4940)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15186,5 +15216,20 @@ extension OrbitL10n {
         m["projects.taskAcceptanceEndToolMissing"] = [.text("Shell 找不到所需的程序。请安装该程序或编辑命令。")]
         m["projects.taskRoundProblem"] = [.arg("problem"), .text(" · "), .arg("time")]
         m["projects.taskRoundProblemOn"] = [.arg("problem"), .text(" · "), .arg("time"), .text("，基于 "), .tag(0, [.arg("sha")])]
+        m["projects.landingCardFastCarriedBadge"] = [.text("快速结转")]
+        m["projects.landingCardQueuedToLand"] = [.text("排队等待合入")]
+        m["projects.landingCardQueuedToLandPos"] = [.text("排队等待合入（#"), .arg("position"), .text("）")]
+        m["projects.landingCardQueuedToLandPriorityPos"] = [.text("排队等待合入（#"), .arg("position"), .text(" · 优先）")]
+        m["projects.landingCardApprovedQueued"] = [.text("已批准 · 排队中")]
+        m["projects.landingCardApprovedQueuedPos"] = [.text("已批准 · 排队中（#"), .arg("position"), .text("）")]
+        m["projects.landingCardQueuedWaitingSubtitle"] = [.text("正在等待 "), .arg("branch"), .text(" 上的另一项合入完成。")]
+        m["projects.landingCardApprovedQueuedSubtitle"] = [.text("已批准——正在等待 "), .arg("branch"), .text(" 上的另一项合入完成。")]
+        m["projects.landingCardQueuedPrioritySubtitle"] = [.text("已追赶上 "), .arg("branch"), .text("——排在下一个合入。")]
+        m["projects.landingCardFastCarriedOnto"] = [.text("已快速结转到 "), .arg("branch")]
+        m["projects.landingCardFastCarriedOntoRebased"] = [.text("已快速结转到 "), .arg("branch"), .text(" · 已变基 "), .arg("from"), .text(" → "), .arg("to")]
+        m["projects.landingCardFastCarriedRationale"] = [.text("上游更改与此候选版本的范围互不重叠；无需额外检查。")]
+        m["projects.landingCardFastCarriedStepDetail"] = [.text("结转自 "), .arg("sha"), .text(" 上已验证的记录")]
+        m["projects.landingCardApprovalCarried"] = [.text("已沿用所有者批准 · 补丁未变")]
+        m["projects.landingCardApprovalCarriedDigest"] = [.text("已沿用所有者批准 · 补丁未变（"), .arg("digest"), .text("）")]
     }
 }

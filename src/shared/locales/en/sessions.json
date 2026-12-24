@@ -3114,5 +3114,6 @@
   "failureGenericTitle": "This run failed",
   "failureGenericNoReason": "No reason was recorded.",
   "failureAlertPrefix": "Failed · {title}",
-  "failureCouldNotStartAgain": "Couldn't start it again — {reason}."
+  "failureCouldNotStartAgain": "Couldn't start it again — {reason}.",
+  "projectStateQueuedPosition": "queued (#{position})"
 }
