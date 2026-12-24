@@ -95,7 +95,9 @@ type Ending =
   // CHANGE's Apply: the owner's door that writes the runner setting and settles the card.
   | { to: 'apply'; body: { maxConcurrent: number } }
   // GIT_IDENTITY's Save and continue: the owner's door that saves the identity to the repository and resumes the writes.
-  | { to: 'git-identity'; body: { name: string; email: string } };
+  | { to: 'git-identity'; body: { name: string; email: string } }
+  // PUBLIC_PREVIEW's Confirm: the only server door that grants public access.
+  | { to: 'confirm-public-preview'; body: Record<string, never> };
 
 /**
  * A request's agent-written words as the card draws them: translated while it is shown translated
@@ -134,6 +136,7 @@ function primaryLabel(kind: AgentRequestKind, t: TranslateFn): string {
     case 'BROWSER_SIGN_IN': return t('sessions.ownerRequestOpenBrowser');
     case 'CHANGE': return t('sessions.ownerRequestApply');
     case 'GIT_IDENTITY': return t('sessions.ownerRequestSaveAndContinue');
+    case 'PUBLIC_PREVIEW': return t('sessions.ownerRequestMakePublic');
   }
 }
 
@@ -743,6 +746,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
       end.mutate({ to: 'git-identity', body: { name: gitName.trim(), email: gitEmail.trim() } });
       return;
     }
+    if (request.kind === 'PUBLIC_PREVIEW') {
+      end.mutate({ to: 'confirm-public-preview', body: {} });
+      return;
+    }
     const body = request.kind === 'DECISION'
       ? { ...(chosenOption !== null ? { option: chosenOption } : {}), ...(trimmed ? { text: trimmed } : {}) }
       : {};
@@ -1036,6 +1043,7 @@ function outcomeLine(request: OwnerRequest, runner: string, t: TranslateFn): str
       ? t('sessions.ownerRequestWikiCreatedNamed', { name: request.answer.name })
       : t('sessions.ownerRequestWikiCreated');
   }
+  if (request.kind === 'PUBLIC_PREVIEW') return t('sessions.ownerRequestPublicPreviewApproved');
   if (request.kind === 'GIT_IDENTITY') {
     return request.answer?.name && request.answer.email
       ? gitIdentityCopy(t).saved(request.answer.name, request.answer.email)

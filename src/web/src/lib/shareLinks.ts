@@ -57,10 +57,19 @@ export const countOf = (n: number, noun: string): string => `${n} ${noun}${n ===
  * chips to notice: they can carry command output and file contents.
  */
 export function includeChips(
-  link: Pick<ShareLink, 'kind' | 'include'>,
+  link: Pick<ShareLink, 'kind' | 'include'> & { root?: { port?: number } },
   t: Translator['t'] = englishTranslator.t,
 ): { label: string; warn?: true }[] {
   const on = (layer: keyof ShareLink['include'], fallback: boolean) => link.include[layer] ?? fallback;
+  if (link.kind === 'PREVIEW') {
+    return [
+      {
+        label: link.root?.port
+          ? t('settings.shareLayerPreviewPort', { port: String(link.root.port) })
+          : t('settings.shareLayerLivePreview'),
+      },
+    ];
+  }
   if (link.kind === 'SESSION') {
     return [
       { label: t('settings.shareLayerMessages') },

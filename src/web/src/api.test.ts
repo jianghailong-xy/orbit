@@ -110,7 +110,7 @@ describe('public links', () => {
     await listShareLinks();
 
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
-    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI');
+    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW');
   });
 
   it('a wiki space’s link lives under its space', async () => {

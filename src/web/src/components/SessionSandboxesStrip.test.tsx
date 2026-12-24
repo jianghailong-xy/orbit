@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import previewPayloads from '../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
 import macosPayloads from '../test/sandboxMacosPayloads.json';
@@ -23,9 +24,14 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   listSandboxes: vi.fn(),
   stopSandbox: vi.fn(),
+  exposeSandbox: vi.fn(),
+  unexposeSandbox: vi.fn(),
+  grantPreview: vi.fn(),
 }));
+vi.mock('../lib/clipboard', () => ({ copyText: vi.fn(async () => true) }));
 vi.mock('../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { listSandboxes, stopSandbox } = await import('../api');
+const { listSandboxes, stopSandbox, exposeSandbox, unexposeSandbox, grantPreview } = await import('../api');
+const { copyText } = await import('../lib/clipboard');
 
 const captured = payloads as unknown as {
   sessions: Record<string, string>;
@@ -597,5 +603,52 @@ describe('a payload from an apiserver before kinds', () => {
     expect(container.textContent).not.toMatch(/Windows|Android|Files deleted/);
     await act(async () => first.querySelector('button')!.click());
     expect(document.body.querySelector('.orbit-popconfirm')!.textContent).toContain('Its disk is kept for 30 days');
+  });
+});
+
+describe('sandbox preview rows (captured apiserver payloads)', () => {
+  it('renders owner and public previews with Open, Copy URL, Make public/private, and Remove', async () => {
+    const previewSession = previewPayloads.sessionId;
+    const previewSandbox = previewPayloads.sessionList[0] as unknown as SandboxView;
+    vi.mocked(listSandboxes).mockResolvedValue([previewSandbox]);
+    vi.mocked(grantPreview).mockResolvedValue(previewPayloads.grant);
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposePublic as never);
+    vi.mocked(unexposeSandbox).mockResolvedValue(previewPayloads.unexposeReply as never);
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+    await mount(previewSession);
+    await open();
+
+    const previewRows = [...container.querySelectorAll<HTMLElement>('.sandbox-preview-row')];
+    expect(previewRows).toHaveLength(2);
+    expect(previewRows[0].querySelector('.sandbox-preview-port')?.textContent).toBe(':3000');
+    expect(previewRows[0].querySelector('.sandbox-preview-chip')?.textContent).toBe('Only you');
+    expect(previewRows[1].querySelector('.sandbox-preview-port')?.textContent).toBe(':8080');
+    expect(previewRows[1].querySelector('.sandbox-preview-chip')?.textContent).toMatch(/^Public until /);
+
+    const btn = (row: HTMLElement, label: string) =>
+      [...row.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
+
+    await act(async () => btn(previewRows[0], 'Open').click());
+    await settle();
+    expect(grantPreview).toHaveBeenCalledWith(new URL(previewPayloads.exposeOwner.preview.url).host);
+    expect(openSpy).toHaveBeenCalledWith(previewPayloads.grant.authorizationUrl, '_blank', 'noopener,noreferrer');
+
+    await act(async () => btn(previewRows[0], 'Copy URL').click());
+    await settle();
+    expect(copyText).toHaveBeenCalledWith(previewPayloads.exposeOwner.preview.url);
+
+    await act(async () => btn(previewRows[0], 'Make public').click());
+    await settle();
+    expect(exposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 3000, visibility: 'public' });
+
+    await act(async () => btn(previewRows[1], 'Make private').click());
+    await settle();
+    expect(exposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 8080, visibility: 'owner' });
+
+    await act(async () => btn(previewRows[0], 'Remove').click());
+    await settle();
+    expect(unexposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 3000 });
+    openSpy.mockRestore();
   });
 });

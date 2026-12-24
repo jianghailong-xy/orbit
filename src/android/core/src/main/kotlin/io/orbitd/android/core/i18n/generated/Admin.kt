@@ -51,6 +51,21 @@ object Admin {
     const val sandboxesCoresDecimal = "admin.sandboxesCoresDecimal"
     const val sandboxesLargestUnlimitedDesc = "admin.sandboxesLargestUnlimitedDesc"
     const val sandboxesLargestLimitedDesc = "admin.sandboxesLargestLimitedDesc"
+    const val sandboxesPublicPreviewsSavedOn = "admin.sandboxesPublicPreviewsSavedOn"
+    const val sandboxesPublicPreviewsSavedOff = "admin.sandboxesPublicPreviewsSavedOff"
+    const val sandboxesSettingsSaved = "admin.sandboxesSettingsSaved"
+    const val sandboxesPreviewRevoked = "admin.sandboxesPreviewRevoked"
+    const val sandboxesPreviewRevokeError = "admin.sandboxesPreviewRevokeError"
+    const val sandboxesPublicPreviewsLabel = "admin.sandboxesPublicPreviewsLabel"
+    const val sandboxesPublicPreviewsDesc = "admin.sandboxesPublicPreviewsDesc"
+    const val sandboxesActivePublicRoutes = "admin.sandboxesActivePublicRoutes"
+    const val sandboxesActivePublicRoutesLoadError = "admin.sandboxesActivePublicRoutesLoadError"
+    const val sandboxesActivePublicRoutesEmpty = "admin.sandboxesActivePublicRoutesEmpty"
+    const val sandboxesColHost = "admin.sandboxesColHost"
+    const val sandboxesColPort = "admin.sandboxesColPort"
+    const val sandboxesColOwner = "admin.sandboxesColOwner"
+    const val sandboxesColPublicUntil = "admin.sandboxesColPublicUntil"
+    const val sandboxesRevoke = "admin.sandboxesRevoke"
     const val sandboxUsageMenu = "admin.sandboxUsageMenu"
     const val sandboxUsageTitle = "admin.sandboxUsageTitle"
     const val sandboxUsageLoadError = "admin.sandboxUsageLoadError"
@@ -586,6 +601,21 @@ private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
     m["admin.sandboxesCoresDecimal"] = listOf(Node.Arg("cores"), Node.Text(" cores"))
     m["admin.sandboxesLargestUnlimitedDesc"] = listOf(Node.Text("No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. Memory follows CPU at "), Node.Arg("memoryGiB"), Node.Text(" GiB per core, and disk at "), Node.Arg("diskGiB"), Node.Text(" GiB per core."))
     m["admin.sandboxesLargestLimitedDesc"] = listOf(Node.Text("The most CPU one sandbox may ask for, in steps of 0.5. Memory follows CPU at "), Node.Arg("memoryGiB"), Node.Text(" GiB per core, and disk at "), Node.Arg("diskGiB"), Node.Text(" GiB per core, so a sandbox of "), Node.Arg("cores"), Node.Text(" has "), Node.Arg("memoryTotal"), Node.Text(" GiB of memory and a "), Node.Arg("diskTotal"), Node.Text(" GiB disk. Leave it empty for no limit."))
+    m["admin.sandboxesPublicPreviewsSavedOn"] = listOf(Node.Text("Public previews turned on"))
+    m["admin.sandboxesPublicPreviewsSavedOff"] = listOf(Node.Text("Public previews turned off"))
+    m["admin.sandboxesSettingsSaved"] = listOf(Node.Text("Sandbox settings saved"))
+    m["admin.sandboxesPreviewRevoked"] = listOf(Node.Text("Public preview revoked"))
+    m["admin.sandboxesPreviewRevokeError"] = listOf(Node.Text("Couldn't revoke the preview"))
+    m["admin.sandboxesPublicPreviewsLabel"] = listOf(Node.Text("Public previews"))
+    m["admin.sandboxesPublicPreviewsDesc"] = listOf(Node.Text("Allow account owners to approve public preview URLs for their sandboxes. Off by default; turning it off disables public access immediately."))
+    m["admin.sandboxesActivePublicRoutes"] = listOf(Node.Text("Active public routes"))
+    m["admin.sandboxesActivePublicRoutesLoadError"] = listOf(Node.Text("Couldn’t load active public routes: "), Node.Arg("error"))
+    m["admin.sandboxesActivePublicRoutesEmpty"] = listOf(Node.Text("No active public routes."))
+    m["admin.sandboxesColHost"] = listOf(Node.Text("Host"))
+    m["admin.sandboxesColPort"] = listOf(Node.Text("Port"))
+    m["admin.sandboxesColOwner"] = listOf(Node.Text("Owner"))
+    m["admin.sandboxesColPublicUntil"] = listOf(Node.Text("Public until"))
+    m["admin.sandboxesRevoke"] = listOf(Node.Text("Revoke"))
     m["admin.sandboxUsageMenu"] = listOf(Node.Text("Sandbox usage…"))
     m["admin.sandboxUsageTitle"] = listOf(Node.Text("Sandbox usage"))
     m["admin.sandboxUsageLoadError"] = listOf(Node.Text("Couldn’t load the sandbox usage: "), Node.Arg("error"))
@@ -624,6 +654,9 @@ private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
     m["admin.signInOpenSignupWarning"] = listOf(Node.Text("Any Google account can create an account on this server: its first sign-in opens a member account with no password."))
     m["admin.signInIncompleteWarning"] = listOf(Node.Text("Google sign-in stays off until both the client ID and the client secret are saved."))
     m["admin.signInSecretUnreadableWarning"] = listOf(Node.Text("The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save."))
+}
+
+private fun putAdminEn1(m: MutableMap<String, List<Node>>) {
     m["admin.copy"] = listOf(Node.Text("Copy"))
     m["admin.emailDesc"] = listOf(Node.Text("Email this server sends, through Resend."))
     m["admin.emailLoadError"] = listOf(Node.Text("Couldn’t load the email settings: "), Node.Arg("error"))
@@ -639,9 +672,6 @@ private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
     m["admin.emailTestFailed"] = listOf(Node.Text("Couldn't send the test email: "), Node.Arg("error"))
     m["admin.emailTestFailedStatus"] = listOf(Node.Text("Couldn't send the test email: Resend answered "), Node.Arg("status"), Node.Text(" — "), Node.Arg("error"))
     m["admin.emailEnableLabel"] = listOf(Node.Text("Send email from this deployment"))
-}
-
-private fun putAdminEn1(m: MutableMap<String, List<Node>>) {
     m["admin.emailEnableDesc"] = listOf(Node.Text("Nothing is sent while this is off."))
     m["admin.emailResendKeyLabel"] = listOf(Node.Text("Resend API key"))
     m["admin.emailResendKeyDesc"] = listOf(Node.Text("A key with sending access is enough. It is never shown again; leave this empty to keep it. "), Node.Tag(0, listOf(Node.Text("Create a key in Resend"))))
@@ -727,6 +757,9 @@ private fun putAdminEn1(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersColOrder"] = listOf(Node.Text("Order"))
     m["admin.modelTiersColModel"] = listOf(Node.Text("Model"))
     m["admin.modelTiersColIds"] = listOf(Node.Text("IDs"))
+}
+
+private fun putAdminEn2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersColMeasured"] = listOf(Node.Text("Measured"))
     m["admin.modelTiersColAddedBy"] = listOf(Node.Text("Added by"))
     m["admin.modelTiersEmptyModels"] = listOf(Node.Text("No models yet. Routing has no table to pick from."))
@@ -742,9 +775,6 @@ private fun putAdminEn1(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersUnlockNamed"] = listOf(Node.Text("Unlock "), Node.Arg("name"))
     m["admin.modelTiersLockNamed"] = listOf(Node.Text("Lock "), Node.Arg("name"))
     m["admin.modelTiersHistoryNamed"] = listOf(Node.Text("History of "), Node.Arg("name"))
-}
-
-private fun putAdminEn2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersHistory"] = listOf(Node.Text("History"))
     m["admin.modelTiersMoreFor"] = listOf(Node.Text("More for "), Node.Arg("name"))
     m["admin.modelTiersStandingsOf"] = listOf(Node.Text("Standings of "), Node.Arg("name"))
@@ -830,6 +860,9 @@ private fun putAdminEn2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersMarkRemoved"] = listOf(Node.Text("removed by performance"))
     m["admin.modelTiersMarkRemovedCounts"] = listOf(Node.Text("removed by performance, "), Node.Arg("passes"), Node.Text(" of "), Node.Arg("runs"))
     m["admin.modelTiersLockedNoActor"] = listOf(Node.Text("Orbit neither tries nor moves it."))
+}
+
+private fun putAdminEn3(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLockedByJustNow"] = listOf(Node.Text("Locked by "), Node.Arg("who"), Node.Text(" just now. Orbit neither tries nor moves it."))
     m["admin.modelTiersLockedByOn"] = listOf(Node.Text("Locked by "), Node.Arg("who"), Node.Text(" on "), Node.Arg("date"), Node.Text(". Orbit neither tries nor moves it."))
     m["admin.modelTiersYouLower"] = listOf(Node.Text("you"))
@@ -845,9 +878,6 @@ private fun putAdminEn2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLineNotExplored"] = listOf(Node.Text("Tier "), Node.Arg("size"), Node.Text(": "), Node.Arg("runsADay"), Node.Text("; not explored below "), Node.Arg("min"))
     m["admin.modelTiersLineExplored"] = listOf(Node.Text("Tier "), Node.Arg("size"), Node.Text(": "), Node.Arg("runsADay"), Node.Text("; explored"))
     m["admin.modelTiersLineExplorationOff"] = listOf(Node.Text("Tier "), Node.Arg("size"), Node.Text(": "), Node.Arg("runsADay"), Node.Text("; exploration is off"))
-}
-
-private fun putAdminEn3(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLineTrialsOff"] = listOf(Node.Text("Tier trials is off"))
     m["admin.modelTiersLineTrialsOffActive"] = listOf(Node.Text("Tier trials is off: no new trial runs"))
     m["admin.modelTiersLineTrying"] = listOf(Node.Text("Trying "), Node.Arg("models"), Node.Text(" at "), Node.Arg("size"))
@@ -933,6 +963,9 @@ private fun putAdminEn3(m: MutableMap<String, List<Node>>) {
     m["admin.usersAddUser"] = listOf(Node.Text("Add user"))
     m["admin.usersSearchPlaceholder"] = listOf(Node.Text("Search name or email"))
     m["admin.usersSearchAria"] = listOf(Node.Text("Search users"))
+}
+
+private fun putAdminEn4(m: MutableMap<String, List<Node>>) {
     m["admin.usersNoMatches"] = listOf(Node.Text("No users match “"), Node.Arg("query"), Node.Text("”"))
     m["admin.usersAccountCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 account")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts")))))
     m["admin.usersAdminCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 administrator")), "other" to listOf(Node.Arg("count"), Node.Text(" administrators")))))
@@ -948,9 +981,6 @@ private fun putAdminEn3(m: MutableMap<String, List<Node>>) {
     m["admin.usersSignInPending"] = listOf(Node.Text("Google · pending"))
     m["admin.usersSignInPassword"] = listOf(Node.Text("Password"))
     m["admin.usersStatusDisabledOn"] = listOf(Node.Text("Disabled on "), Node.Arg("date"))
-}
-
-private fun putAdminEn4(m: MutableMap<String, List<Node>>) {
     m["admin.usersStatusDisabled"] = listOf(Node.Text("Disabled"))
     m["admin.usersStatusActive"] = listOf(Node.Text("Active"))
     m["admin.usersWelcomeEmailFailed"] = listOf(Node.Text("Welcome email failed"))
@@ -1036,6 +1066,9 @@ private fun putAdminEn4(m: MutableMap<String, List<Node>>) {
     m["admin.driveQuotaUses"] = listOf(Node.Text("Uses "), Node.Tag(0, listOf(Node.Arg("used"))), Node.Text(" of Drive: files, their older versions and Trash."))
     m["admin.driveQuotaDefaultChoice"] = listOf(Node.Text("Instance default · "), Node.Arg("limit"))
     m["admin.driveQuotaDefaultHint"] = listOf(Node.Text("Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it."))
+}
+
+private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.driveQuotaCustomChoice"] = listOf(Node.Text("Custom"))
     m["admin.driveQuotaSizeAria"] = listOf(Node.Text("Quota size"))
     m["admin.driveQuotaUnitAria"] = listOf(Node.Text("Unit"))
@@ -1051,9 +1084,6 @@ private fun putAdminEn4(m: MutableMap<String, List<Node>>) {
     m["admin.cloudRunnerCpuAria"] = listOf(Node.Text("CPU (cores)"))
     m["admin.cloudRunnerCoresUnit"] = listOf(Node.Text("cores"))
     m["admin.cloudRunnerMemoryAria"] = listOf(Node.Text("Memory (GiB)"))
-}
-
-private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.cloudRunnerRangeHint"] = listOf(Node.Text("From "), Node.Arg("min"), Node.Text(" to "), Node.Arg("max"), Node.Text("."))
     m["admin.cloudRunnerRestartNote"] = listOf(Node.Text("A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped."))
     m["admin.cloudRunnerNoneWarning"] = listOf(Node.Text("This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then."))
@@ -1088,7 +1118,7 @@ private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.mobileStrongPasswordHint"] = listOf(Node.Text("A strong password is generated and shown once after creating."))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(532) {
+internal val adminEn: Map<String, List<Node>> = buildMap(547) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -1145,6 +1175,21 @@ private fun putAdminZhHans0(m: MutableMap<String, List<Node>>) {
     m["admin.sandboxesCoresDecimal"] = listOf(Node.Arg("cores"), Node.Text(" 核"))
     m["admin.sandboxesLargestUnlimitedDesc"] = listOf(Node.Text("无限制：沙箱可按集群配额余量申请任意 CPU。内存按每核 "), Node.Arg("memoryGiB"), Node.Text(" GiB 配比，磁盘按每核 "), Node.Arg("diskGiB"), Node.Text(" GiB 配比。"))
     m["admin.sandboxesLargestLimitedDesc"] = listOf(Node.Text("单个沙箱可申请的最高 CPU 核数，步长为 0.5。内存按每核 "), Node.Arg("memoryGiB"), Node.Text(" GiB、磁盘按每核 "), Node.Arg("diskGiB"), Node.Text(" GiB 配比，因此 "), Node.Arg("cores"), Node.Text(" 沙箱拥有 "), Node.Arg("memoryTotal"), Node.Text(" GiB 内存和 "), Node.Arg("diskTotal"), Node.Text(" GiB 磁盘。留空表示无限制。"))
+    m["admin.sandboxesPublicPreviewsSavedOn"] = listOf(Node.Text("已开启公开预览"))
+    m["admin.sandboxesPublicPreviewsSavedOff"] = listOf(Node.Text("已关闭公开预览"))
+    m["admin.sandboxesSettingsSaved"] = listOf(Node.Text("沙箱设置已保存"))
+    m["admin.sandboxesPreviewRevoked"] = listOf(Node.Text("已撤销公开预览"))
+    m["admin.sandboxesPreviewRevokeError"] = listOf(Node.Text("无法撤销该预览"))
+    m["admin.sandboxesPublicPreviewsLabel"] = listOf(Node.Text("公开预览"))
+    m["admin.sandboxesPublicPreviewsDesc"] = listOf(Node.Text("允许账号所有者为其沙箱批准公开预览链接。默认关闭；关闭后将立即停止公开访问。"))
+    m["admin.sandboxesActivePublicRoutes"] = listOf(Node.Text("当前公开路由"))
+    m["admin.sandboxesActivePublicRoutesLoadError"] = listOf(Node.Text("无法加载当前公开路由："), Node.Arg("error"))
+    m["admin.sandboxesActivePublicRoutesEmpty"] = listOf(Node.Text("当前没有公开路由。"))
+    m["admin.sandboxesColHost"] = listOf(Node.Text("主机"))
+    m["admin.sandboxesColPort"] = listOf(Node.Text("端口"))
+    m["admin.sandboxesColOwner"] = listOf(Node.Text("所有者"))
+    m["admin.sandboxesColPublicUntil"] = listOf(Node.Text("公开截止时间"))
+    m["admin.sandboxesRevoke"] = listOf(Node.Text("撤销"))
     m["admin.sandboxUsageMenu"] = listOf(Node.Text("沙箱用量…"))
     m["admin.sandboxUsageTitle"] = listOf(Node.Text("沙箱用量"))
     m["admin.sandboxUsageLoadError"] = listOf(Node.Text("无法加载沙箱用量："), Node.Arg("error"))
@@ -1183,6 +1228,9 @@ private fun putAdminZhHans0(m: MutableMap<String, List<Node>>) {
     m["admin.signInOpenSignupWarning"] = listOf(Node.Text("任何 Google 账号都可以在此服务器上创建账号：首次登录将创建一个无密码的成员账号。"))
     m["admin.signInIncompleteWarning"] = listOf(Node.Text("同时保存客户端 ID 和客户端密钥后，Google 登录才会开启。"))
     m["admin.signInSecretUnreadableWarning"] = listOf(Node.Text("已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。"))
+}
+
+private fun putAdminZhHans1(m: MutableMap<String, List<Node>>) {
     m["admin.copy"] = listOf(Node.Text("复制"))
     m["admin.emailDesc"] = listOf(Node.Text("此服务器通过 Resend 发送的邮件。"))
     m["admin.emailLoadError"] = listOf(Node.Text("无法加载邮件设置："), Node.Arg("error"))
@@ -1198,9 +1246,6 @@ private fun putAdminZhHans0(m: MutableMap<String, List<Node>>) {
     m["admin.emailTestFailed"] = listOf(Node.Text("无法发送测试邮件："), Node.Arg("error"))
     m["admin.emailTestFailedStatus"] = listOf(Node.Text("无法发送测试邮件：Resend 返回 "), Node.Arg("status"), Node.Text(" — "), Node.Arg("error"))
     m["admin.emailEnableLabel"] = listOf(Node.Text("从此部署发送邮件"))
-}
-
-private fun putAdminZhHans1(m: MutableMap<String, List<Node>>) {
     m["admin.emailEnableDesc"] = listOf(Node.Text("关闭时不会发送任何邮件。"))
     m["admin.emailResendKeyLabel"] = listOf(Node.Text("Resend API 密钥"))
     m["admin.emailResendKeyDesc"] = listOf(Node.Text("具有发信权限的密钥即可。保存后不会再次显示；留空可保留原密钥。"), Node.Tag(0, listOf(Node.Text("前往 Resend 创建密钥"))))
@@ -1286,6 +1331,9 @@ private fun putAdminZhHans1(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersColOrder"] = listOf(Node.Text("排序"))
     m["admin.modelTiersColModel"] = listOf(Node.Text("模型"))
     m["admin.modelTiersColIds"] = listOf(Node.Text("模型 ID"))
+}
+
+private fun putAdminZhHans2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersColMeasured"] = listOf(Node.Text("评测日期"))
     m["admin.modelTiersColAddedBy"] = listOf(Node.Text("添加来源"))
     m["admin.modelTiersEmptyModels"] = listOf(Node.Text("暂无模型。路由当前没有可选的分级表。"))
@@ -1301,9 +1349,6 @@ private fun putAdminZhHans1(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersUnlockNamed"] = listOf(Node.Text("解锁 "), Node.Arg("name"))
     m["admin.modelTiersLockNamed"] = listOf(Node.Text("锁定 "), Node.Arg("name"))
     m["admin.modelTiersHistoryNamed"] = listOf(Node.Arg("name"), Node.Text(" 的变更记录"))
-}
-
-private fun putAdminZhHans2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersHistory"] = listOf(Node.Text("历史记录"))
     m["admin.modelTiersMoreFor"] = listOf(Node.Arg("name"), Node.Text(" 的更多操作"))
     m["admin.modelTiersStandingsOf"] = listOf(Node.Arg("name"), Node.Text(" 的评估详情"))
@@ -1389,6 +1434,9 @@ private fun putAdminZhHans2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersMarkRemoved"] = listOf(Node.Text("按表现移除"))
     m["admin.modelTiersMarkRemovedCounts"] = listOf(Node.Text("按表现移除，"), Node.Arg("passes"), Node.Text(" / "), Node.Arg("runs"))
     m["admin.modelTiersLockedNoActor"] = listOf(Node.Text("Orbit 不会对其进行试用或调档。"))
+}
+
+private fun putAdminZhHans3(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLockedByJustNow"] = listOf(Node.Text("刚刚由 "), Node.Arg("who"), Node.Text(" 锁定。Orbit 不会对其进行试用或调档。"))
     m["admin.modelTiersLockedByOn"] = listOf(Node.Text("于 "), Node.Arg("date"), Node.Text(" 由 "), Node.Arg("who"), Node.Text(" 锁定。Orbit 不会对其进行试用或调档。"))
     m["admin.modelTiersYouLower"] = listOf(Node.Text("你"))
@@ -1404,9 +1452,6 @@ private fun putAdminZhHans2(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLineNotExplored"] = listOf(Node.Arg("size"), Node.Text(" 档："), Node.Arg("runsADay"), Node.Text("；低于 "), Node.Arg("min"), Node.Text(" 次不开启探索"))
     m["admin.modelTiersLineExplored"] = listOf(Node.Arg("size"), Node.Text(" 档："), Node.Arg("runsADay"), Node.Text("；已开启探索"))
     m["admin.modelTiersLineExplorationOff"] = listOf(Node.Arg("size"), Node.Text(" 档："), Node.Arg("runsADay"), Node.Text("；同档探索已关闭"))
-}
-
-private fun putAdminZhHans3(m: MutableMap<String, List<Node>>) {
     m["admin.modelTiersLineTrialsOff"] = listOf(Node.Text("升档试用已关闭"))
     m["admin.modelTiersLineTrialsOffActive"] = listOf(Node.Text("升档试用已关闭：不再分配新的试用运行"))
     m["admin.modelTiersLineTrying"] = listOf(Node.Text("正在 "), Node.Arg("size"), Node.Text(" 档试用 "), Node.Arg("models"))
@@ -1492,6 +1537,9 @@ private fun putAdminZhHans3(m: MutableMap<String, List<Node>>) {
     m["admin.usersAddUser"] = listOf(Node.Text("添加用户"))
     m["admin.usersSearchPlaceholder"] = listOf(Node.Text("搜索姓名或邮箱"))
     m["admin.usersSearchAria"] = listOf(Node.Text("搜索用户"))
+}
+
+private fun putAdminZhHans4(m: MutableMap<String, List<Node>>) {
     m["admin.usersNoMatches"] = listOf(Node.Text("没有匹配“"), Node.Arg("query"), Node.Text("”的用户"))
     m["admin.usersAccountCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号")))))
     m["admin.usersAdminCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 位管理员")), "other" to listOf(Node.Arg("count"), Node.Text(" 位管理员")))))
@@ -1507,9 +1555,6 @@ private fun putAdminZhHans3(m: MutableMap<String, List<Node>>) {
     m["admin.usersSignInPending"] = listOf(Node.Text("Google · 待绑定"))
     m["admin.usersSignInPassword"] = listOf(Node.Text("密码"))
     m["admin.usersStatusDisabledOn"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 禁用"))
-}
-
-private fun putAdminZhHans4(m: MutableMap<String, List<Node>>) {
     m["admin.usersStatusDisabled"] = listOf(Node.Text("已禁用"))
     m["admin.usersStatusActive"] = listOf(Node.Text("正常"))
     m["admin.usersWelcomeEmailFailed"] = listOf(Node.Text("欢迎邮件发送失败"))
@@ -1595,6 +1640,9 @@ private fun putAdminZhHans4(m: MutableMap<String, List<Node>>) {
     m["admin.driveQuotaUses"] = listOf(Node.Text("已使用 "), Node.Tag(0, listOf(Node.Arg("used"))), Node.Text(" 网盘空间（包含文件、历史版本及回收站）。"))
     m["admin.driveQuotaDefaultChoice"] = listOf(Node.Text("实例默认 · "), Node.Arg("limit"))
     m["admin.driveQuotaDefaultHint"] = listOf(Node.Text("跟随 ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES 及其后续变更。"))
+}
+
+private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.driveQuotaCustomChoice"] = listOf(Node.Text("自定义"))
     m["admin.driveQuotaSizeAria"] = listOf(Node.Text("配额大小"))
     m["admin.driveQuotaUnitAria"] = listOf(Node.Text("单位"))
@@ -1610,9 +1658,6 @@ private fun putAdminZhHans4(m: MutableMap<String, List<Node>>) {
     m["admin.cloudRunnerCpuAria"] = listOf(Node.Text("CPU（核数）"))
     m["admin.cloudRunnerCoresUnit"] = listOf(Node.Text("核"))
     m["admin.cloudRunnerMemoryAria"] = listOf(Node.Text("内存（GiB）"))
-}
-
-private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.cloudRunnerRangeHint"] = listOf(Node.Text("范围："), Node.Arg("min"), Node.Text(" 至 "), Node.Arg("max"), Node.Text("。"))
     m["admin.cloudRunnerRestartNote"] = listOf(Node.Text("修改规格后，将在该账号运行中的会话结束后重启云执行器，不会中断正在执行的轮次。"))
     m["admin.cloudRunnerNoneWarning"] = listOf(Node.Text("此账号尚未拥有云执行器。首次使用 Orbit Cloud 时会自动创建，届时即可调整规格。"))
@@ -1647,7 +1692,7 @@ private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.mobileStrongPasswordHint"] = listOf(Node.Text("创建后将生成并仅显示一次高强度密码。"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(532) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(547) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

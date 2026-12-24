@@ -2,14 +2,16 @@ import { STRIPS_KEEP_MS } from '../lib/useStripsHeld';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
-import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
-import { ApiError, listSandboxes, stopSandbox } from '../api';
+import { backgroundRow, type BackgroundRowInput, type SandboxPreviewView, type SandboxView } from '@orbit/shared';
+import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox } from '../api';
 import { cardAgo } from '../lib/cardAgo';
+import { copyText } from '../lib/clipboard';
 import { useLocale } from '../lib/locale';
 import {
   accountDiskLine,
   ephemeralStopCopy,
   failureReason,
+  formatPublicUntil,
   historyTime,
   machineDetail,
   machineLabel,
@@ -261,6 +263,96 @@ function SandboxRow({
           {facts}
         </div>
       )}
+      {(row.previews?.length ?? 0) > 0 && (
+        <div className="sandbox-previews">
+          {row.previews!.map((preview) => (
+            <SandboxPreviewRow key={preview.id} sandboxId={row.id} preview={preview} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview: SandboxPreviewView }) {
+  const { t, resolved: locale } = useLocale();
+  const toast = useToast();
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: [QUERY_KEY] });
+    void client.invalidateQueries({ queryKey: ['share-links'] });
+  };
+  const openPreview = useMutation({
+    mutationFn: () => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: (visibility: 'owner' | 'public') => exposeSandbox(sandboxId, { port: preview.port, visibility }),
+    onSuccess: (_data, visibility) => {
+      refresh();
+      toast.success(
+        visibility === 'public' ? t('settings.sandboxesPreviewNowPublic') : t('settings.sandboxesPreviewNowPrivate'),
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: () => unexposeSandbox(sandboxId, { port: preview.port }),
+    onSuccess: () => {
+      refresh();
+      toast.success(t('settings.sandboxesPreviewRemoved'));
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+  const chip = isPublic
+    ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
+    : t('settings.sandboxesPreviewOnlyYou');
+  const canOpen = preview.state !== 'STOPPED' && preview.state !== 'REVOKED';
+  return (
+    <div className="sandbox-preview-row" data-preview-id={preview.id} data-preview-port={preview.port}>
+      <span className="sandbox-preview-port">:{preview.port}</span>
+      <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+      <div className="sandbox-preview-actions">
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={!canOpen || openPreview.isPending}
+          onClick={() => openPreview.mutate()}
+        >
+          {t('settings.sandboxesPreviewOpen')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          onClick={() =>
+            void copyText(preview.url).then((ok) =>
+              ok ? toast.success(t('settings.sandboxesPreviewUrlCopied')) : toast.error(t('settings.sandboxesPreviewCopyUrlFailed')),
+            )
+          }
+        >
+          {t('settings.sandboxesPreviewCopyUrl')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={toggleVisibility.isPending || preview.state === 'REVOKED'}
+          onClick={() => toggleVisibility.mutate(isPublic ? 'owner' : 'public')}
+        >
+          {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link chat-job-stop-btn"
+          disabled={removePreview.isPending}
+          onClick={() => removePreview.mutate()}
+        >
+          {t('settings.sandboxesPreviewRemove')}
+        </button>
+      </div>
     </div>
   );
 }

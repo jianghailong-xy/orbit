@@ -477,6 +477,7 @@ func orbitTopLevelCommands(t *testing.T) []string {
 func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	// On the Orbit Cloud runner, the one place browser_request_sign_in is offered and pre-approved.
 	t.Setenv(envManagedRunnerGeneration, "3")
+	t.Setenv(envPreview, "on")
 	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, true), "\n")
 	catalogWords := map[string]bool{}
 	for _, op := range operationCatalog().Ops {
@@ -548,10 +549,15 @@ func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
 			control = append(control, cli.words)
 		}
 	}
-	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unmount, sandbox wake" {
+	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox expose, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unexpose, sandbox unmount, sandbox wake" {
 		t.Fatalf("unexpected sandbox control commands: %q", control)
 	}
 	for _, on := range []bool{true, false} {
+		if on {
+			t.Setenv(envPreview, "on")
+		} else {
+			t.Setenv(envPreview, "off")
+		}
 		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, on), "\n")
 		for _, words := range control {
 			if !strings.HasPrefix(words, "sandbox ") {

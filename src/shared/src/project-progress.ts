@@ -2273,7 +2273,7 @@ export type SessionWaitingKind =
  * that asked for them and on the target project's coordinator (`taskMoves`). A group is one
  * session's moves from one project into another; the row counts groups but says the moves.
  */
-export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE';
+export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE' | 'PUBLIC_PREVIEW';
 
 /** One open owner request on the session that asked it, oldest first. */
 export interface SessionOwnerRequest<Instant = string> {
@@ -2308,6 +2308,7 @@ const OWNER_REQUEST_ROW_KEYS = {
   CONFIRM: 'sessions.lineConfirmForYou',
   // An agent asking for a wiki (4424f65ed): the card's own action, "Create wiki".
   WIKI_CREATE: 'sessions.lineCreateWiki',
+  PUBLIC_PREVIEW: 'sessions.linePublicPreview',
 } as const satisfies Readonly<Record<SessionOwnerRequestKind, string>>;
 
 /** {@link OWNER_REQUEST_ROW_KEYS} in English. */
@@ -2317,6 +2318,7 @@ export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, s
   MANUAL_STEP: englishT(OWNER_REQUEST_ROW_KEYS.MANUAL_STEP),
   CONFIRM: englishT(OWNER_REQUEST_ROW_KEYS.CONFIRM),
   WIKI_CREATE: englishT(OWNER_REQUEST_ROW_KEYS.WIKI_CREATE),
+  PUBLIC_PREVIEW: englishT(OWNER_REQUEST_ROW_KEYS.PUBLIC_PREVIEW),
 };
 
 /** The row's word for `moves` waiting task moves. */

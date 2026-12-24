@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountSandboxView } from '@orbit/shared';
-import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
+import type { AccountSandboxView, SandboxPreviewView } from '@orbit/shared';
+import { exposeSandbox, grantPreview, listAccountSandboxesPage, sandboxUsage, stopSandbox, unexposeSandbox } from '../../api';
+import { copyText } from '../../lib/clipboard';
 import { AppLink } from '../../components/AppLink';
 import { SandboxOsIcon } from '../../components/SandboxOsIcon';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
@@ -18,6 +19,7 @@ import {
   deletedLine,
   ephemeralStopCopy,
   failureLine,
+  formatPublicUntil,
   groupRank,
   historyResources,
   isEphemeral,
@@ -96,17 +98,21 @@ function MachineLead({ row }: { row: AccountSandboxView }) {
  */
 export function SandboxesSettingsPage() {
   const { t, resolved: locale } = useLocale();
-  const { prefs, save } = usePreferences();
+  const { me, prefs, save } = usePreferences();
   const client = useQueryClient();
   const toast = useToast();
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
+  const previewsSwitchRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [askingPreviews, setAskingPreviews] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [monthsBack, setMonthsBack] = useState(0);
   const enabled = prefs.sandboxesEnabled ?? true;
+  const previewsAvailable = me?.previewsAvailable === true;
+  const previewsEnabled = prefs.previewsEnabled ?? true;
 
   const activeList = useQuery({
     queryKey: [QUERY_KEY, 'account', 'active'],
@@ -263,6 +269,23 @@ export function SandboxesSettingsPage() {
             </div>
           }
         />
+        {previewsAvailable && (
+          <SettingsRow
+            anchor={S.previewsEnabled.anchor}
+            title={t('settings.sandboxesEnablePreviewsTitle')}
+            description={t('settings.previewsDescription')}
+            control={
+              <div ref={previewsSwitchRef}>
+                <Switch
+                  aria-label={t('settings.sandboxesEnablePreviewsTitle')}
+                  checked={previewsEnabled}
+                  onCheckedChange={(on) => (on ? save.mutate({ previewsEnabled: true }) : setAskingPreviews(true))}
+                  loading={save.isPending}
+                />
+              </div>
+            }
+          />
+        )}
       </SettingsCard>
 
       <SettingsCard>
@@ -358,6 +381,32 @@ export function SandboxesSettingsPage() {
         align="end"
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
+
+      {previewsAvailable && (
+        <Popconfirm
+          anchor={previewsSwitchRef}
+          open={askingPreviews}
+          onOpenChange={setAskingPreviews}
+          title={t('settings.sandboxesTurnOffPreviewsTitle')}
+          description={t('settings.sandboxesTurnOffPreviewsDesc')}
+          confirmText={t('settings.sandboxesTurnOffConfirm')}
+          danger
+          side="bottom"
+          align="end"
+          onConfirm={() => save.mutateAsync({ previewsEnabled: false }).then(refresh)}
+        />
+      )}
+
+      {previewsAvailable && (
+        <ActivePreviewsSection
+          rows={activeRows}
+          loaded={activeList.isFetched}
+          onRefresh={() => {
+            void refresh();
+            void client.invalidateQueries({ queryKey: ['share-links'] });
+          }}
+        />
+      )}
 
       <SettingsSection title={t('settings.sandboxesHistory')}>
         <SettingsCard>
@@ -569,5 +618,131 @@ function SandboxRow({
         <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours, t, locale)}</span>
       </div>
     </div>
+  );
+}
+
+function ActivePreviewsSection({
+  rows,
+  loaded,
+  onRefresh,
+}: {
+  rows: AccountSandboxView[];
+  loaded: boolean;
+  onRefresh: () => void;
+}) {
+  const { t, resolved: locale } = useLocale();
+  const toast = useToast();
+  const items = rows.flatMap((row) =>
+    (row.previews ?? [])
+      .filter((preview) => preview.state !== 'REVOKED')
+      .map((preview) => ({ row, preview })),
+  );
+  const openPreview = useMutation({
+    mutationFn: (preview: SandboxPreviewView) => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: ({ sandboxId, port, visibility }: { sandboxId: string; port: number; visibility: 'owner' | 'public' }) =>
+      exposeSandbox(sandboxId, { port, visibility }),
+    onSuccess: (_data, vars) => {
+      onRefresh();
+      toast.success(
+        vars.visibility === 'public' ? t('settings.sandboxesPreviewNowPublic') : t('settings.sandboxesPreviewNowPrivate'),
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: ({ sandboxId, port }: { sandboxId: string; port: number }) => unexposeSandbox(sandboxId, { port }),
+    onSuccess: () => {
+      onRefresh();
+      toast.success(t('settings.sandboxesPreviewRemoved'));
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  return (
+    <SettingsSection title={t('settings.sandboxesActivePreviews')}>
+      <SettingsCard>
+        {items.length === 0 ? (
+          <div className="settings-row settings-empty">
+            {loaded ? t('settings.sandboxesEmptyPreviews') : t('settings.sandboxesLoading')}
+          </div>
+        ) : (
+          items.map(({ row, preview }) => {
+            const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+            const chip = isPublic
+              ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
+              : t('settings.sandboxesPreviewOnlyYou');
+            const title = purposeLine(row) ?? machineLabel(row, t);
+            const canOpen = preview.state !== 'STOPPED';
+            const stateLabel =
+              preview.state === 'LIVE'
+                ? t('settings.sandboxesPreviewStateLive')
+                : preview.state === 'STARTING'
+                  ? t('settings.sandboxesPreviewStateStarting')
+                  : t('settings.sandboxesPreviewStateStopped');
+            return (
+              <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
+                <div className="settings-row-main">
+                  <div className="settings-row-title">
+                    {title} · {t('settings.sandboxesPreviewPort', { port: String(preview.port) })}{' '}
+                    <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+                  </div>
+                  <div className="settings-row-description">
+                    {preview.url} · {stateLabel}
+                  </div>
+                </div>
+                <div className="settings-row-control sandbox-preview-actions">
+                  <Button
+                    size="small"
+                    disabled={!canOpen || openPreview.isPending}
+                    onClick={() => openPreview.mutate(preview)}
+                  >
+                    {t('settings.sandboxesPreviewOpen')}
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      void copyText(preview.url).then((ok) =>
+                        ok
+                          ? toast.success(t('settings.sandboxesPreviewUrlCopied'))
+                          : toast.error(t('settings.sandboxesPreviewCopyUrlFailed')),
+                      )
+                    }
+                  >
+                    {t('settings.sandboxesPreviewCopyUrl')}
+                  </Button>
+                  <Button
+                    size="small"
+                    disabled={toggleVisibility.isPending}
+                    onClick={() =>
+                      toggleVisibility.mutate({
+                        sandboxId: row.id,
+                        port: preview.port,
+                        visibility: isPublic ? 'owner' : 'public',
+                      })
+                    }
+                  >
+                    {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    disabled={removePreview.isPending}
+                    onClick={() => removePreview.mutate({ sandboxId: row.id, port: preview.port })}
+                  >
+                    {t('settings.sandboxesPreviewRemove')}
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

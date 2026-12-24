@@ -21,6 +21,7 @@ import { outsideThePoolGateway } from './providers/pool-gateway.controller';
 import { listenForMetricsScrapes } from './metrics/metrics-listener';
 import { listenForRunnerLinkCalls } from './runner-api/runner-link-call';
 import { GITHUB_WEBHOOK_PATH, type RawBodyRequest } from './github/github-webhook';
+import { PREVIEW_PREFIX_EXCLUSIONS } from './preview/preview.controller';
 
 declare global {
   interface BigInt {
@@ -77,7 +78,7 @@ async function bootstrap() {
     next();
   });
 
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', { exclude: PREVIEW_PREFIX_EXCLUSIONS });
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }),
   );

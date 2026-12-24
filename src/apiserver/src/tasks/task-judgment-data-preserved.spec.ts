@@ -4145,7 +4145,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
       '2420_managed_sandbox_kind_macos',
-      '2421_managed_sandbox_macos_profile'],
+      '2421_managed_sandbox_macos_profile',
+      // 2422 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2422_managed_sandbox_route',
+      // 2423 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
+      '2423_managed_sandbox_route_peer_key',
+      // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2424_public_preview_controls'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

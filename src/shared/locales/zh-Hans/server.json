@@ -110,6 +110,7 @@
   "pushOwnerRequestProjectReopen": "重新打开项目？",
   "pushOwnerRequestGitIdentity": "需要 Git 名称和邮箱",
   "pushOwnerRequestLandingPolicyChange": "合入策略变更",
+  "pushOwnerRequestPublicPreview": "公开预览审批",
   "pushAccountHealthUnclassified": "{product} 在此账号上连续 {count} 次启动运行失败。Orbit 正在使用你的其他账号。",
   "pushAccountHealthClassified": "{product} 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。",
   "pushAccountHealthClassifiedWithSaid": "{product} 无法在此账号上运行：“{said}”。Orbit 正在使用你的其他账号，并会不定期重试此账号。",

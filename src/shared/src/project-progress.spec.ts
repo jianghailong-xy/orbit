@@ -118,7 +118,7 @@ describe('a waiting row’s word', () => {
     expect(ownerRequestRowWord(row, zh)).not.toBe('Key needed');
     expect(OWNER_REQUEST_ROW_WORDS).toEqual({
       DECISION: 'Decision for you', SECRET: 'Key needed', MANUAL_STEP: 'Steps for you',
-      CONFIRM: 'Confirm for you', WIKI_CREATE: 'Create wiki',
+      CONFIRM: 'Confirm for you', WIKI_CREATE: 'Create wiki', PUBLIC_PREVIEW: 'Public preview',
     });
   });
 

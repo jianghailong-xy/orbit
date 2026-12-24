@@ -4227,6 +4227,11 @@ export interface ClaimedSession {
    *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
    *  absent, they are not there at all. */
   sandboxEnabled?: boolean;
+  /** Present, and true, only while sandbox previews are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on,
+   *  managed-runner-preview-gate.ts). Injected as ORBIT_PREVIEW=on so `orbit mcp` and the CLI offer the preview tools;
+   *  absent, they are not there at all. */
+  previewEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4784,6 +4789,8 @@ export interface ReclaimSession {
   browserEnabled?: boolean;
   /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
   sandboxEnabled?: boolean;
+  /** Sandbox previews switched on, cf. ClaimedSession.previewEnabled. */
+  previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
@@ -5975,6 +5982,18 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+}
+
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
@@ -6009,6 +6028,8 @@ export interface SandboxView {
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
   message?: string;
+  /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
+  previews?: SandboxPreviewView[];
 }
 
 /**
@@ -6113,11 +6134,25 @@ export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
+  /** Whether owners may make a preview public. Off until an administrator turns it on. */
+  publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+/** `PUT /api/admin/sandboxes`'s body: the CPU limit, the public-preview switch, or both. */
 export interface SandboxAdminChange {
-  largestCpu: number | null;
+  largestCpu?: number | null;
+  publicPreviews?: boolean;
+}
+
+/** One active public preview route as Admin → Sandboxes lists it (`GET /admin/sandboxes/previews`). */
+export interface AdminPublicPreviewView {
+  id: string;
+  sandboxId: string;
+  host: string;
+  port: number;
+  publicUntil: string;
+  userId: string;
+  ownerEmail: string;
 }
 
 /**

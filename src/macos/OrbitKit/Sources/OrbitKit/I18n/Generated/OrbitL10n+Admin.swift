@@ -48,6 +48,21 @@ extension OrbitL10n {
         public static let sandboxesCoresDecimal = "admin.sandboxesCoresDecimal"
         public static let sandboxesLargestUnlimitedDesc = "admin.sandboxesLargestUnlimitedDesc"
         public static let sandboxesLargestLimitedDesc = "admin.sandboxesLargestLimitedDesc"
+        public static let sandboxesPublicPreviewsSavedOn = "admin.sandboxesPublicPreviewsSavedOn"
+        public static let sandboxesPublicPreviewsSavedOff = "admin.sandboxesPublicPreviewsSavedOff"
+        public static let sandboxesSettingsSaved = "admin.sandboxesSettingsSaved"
+        public static let sandboxesPreviewRevoked = "admin.sandboxesPreviewRevoked"
+        public static let sandboxesPreviewRevokeError = "admin.sandboxesPreviewRevokeError"
+        public static let sandboxesPublicPreviewsLabel = "admin.sandboxesPublicPreviewsLabel"
+        public static let sandboxesPublicPreviewsDesc = "admin.sandboxesPublicPreviewsDesc"
+        public static let sandboxesActivePublicRoutes = "admin.sandboxesActivePublicRoutes"
+        public static let sandboxesActivePublicRoutesLoadError = "admin.sandboxesActivePublicRoutesLoadError"
+        public static let sandboxesActivePublicRoutesEmpty = "admin.sandboxesActivePublicRoutesEmpty"
+        public static let sandboxesColHost = "admin.sandboxesColHost"
+        public static let sandboxesColPort = "admin.sandboxesColPort"
+        public static let sandboxesColOwner = "admin.sandboxesColOwner"
+        public static let sandboxesColPublicUntil = "admin.sandboxesColPublicUntil"
+        public static let sandboxesRevoke = "admin.sandboxesRevoke"
         public static let sandboxUsageMenu = "admin.sandboxUsageMenu"
         public static let sandboxUsageTitle = "admin.sandboxUsageTitle"
         public static let sandboxUsageLoadError = "admin.sandboxUsageLoadError"
@@ -536,7 +551,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 532)
+        var m = [String: [Node]](minimumCapacity: 547)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -594,6 +609,21 @@ extension OrbitL10n {
         m["admin.sandboxesCoresDecimal"] = [.arg("cores"), .text(" cores")]
         m["admin.sandboxesLargestUnlimitedDesc"] = [.text("No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. Memory follows CPU at "), .arg("memoryGiB"), .text(" GiB per core, and disk at "), .arg("diskGiB"), .text(" GiB per core.")]
         m["admin.sandboxesLargestLimitedDesc"] = [.text("The most CPU one sandbox may ask for, in steps of 0.5. Memory follows CPU at "), .arg("memoryGiB"), .text(" GiB per core, and disk at "), .arg("diskGiB"), .text(" GiB per core, so a sandbox of "), .arg("cores"), .text(" has "), .arg("memoryTotal"), .text(" GiB of memory and a "), .arg("diskTotal"), .text(" GiB disk. Leave it empty for no limit.")]
+        m["admin.sandboxesPublicPreviewsSavedOn"] = [.text("Public previews turned on")]
+        m["admin.sandboxesPublicPreviewsSavedOff"] = [.text("Public previews turned off")]
+        m["admin.sandboxesSettingsSaved"] = [.text("Sandbox settings saved")]
+        m["admin.sandboxesPreviewRevoked"] = [.text("Public preview revoked")]
+        m["admin.sandboxesPreviewRevokeError"] = [.text("Couldn't revoke the preview")]
+        m["admin.sandboxesPublicPreviewsLabel"] = [.text("Public previews")]
+        m["admin.sandboxesPublicPreviewsDesc"] = [.text("Allow account owners to approve public preview URLs for their sandboxes. Off by default; turning it off disables public access immediately.")]
+        m["admin.sandboxesActivePublicRoutes"] = [.text("Active public routes")]
+        m["admin.sandboxesActivePublicRoutesLoadError"] = [.text("Couldn’t load active public routes: "), .arg("error")]
+        m["admin.sandboxesActivePublicRoutesEmpty"] = [.text("No active public routes.")]
+        m["admin.sandboxesColHost"] = [.text("Host")]
+        m["admin.sandboxesColPort"] = [.text("Port")]
+        m["admin.sandboxesColOwner"] = [.text("Owner")]
+        m["admin.sandboxesColPublicUntil"] = [.text("Public until")]
+        m["admin.sandboxesRevoke"] = [.text("Revoke")]
         m["admin.sandboxUsageMenu"] = [.text("Sandbox usage…")]
         m["admin.sandboxUsageTitle"] = [.text("Sandbox usage")]
         m["admin.sandboxUsageLoadError"] = [.text("Couldn’t load the sandbox usage: "), .arg("error")]
@@ -632,6 +662,9 @@ extension OrbitL10n {
         m["admin.signInOpenSignupWarning"] = [.text("Any Google account can create an account on this server: its first sign-in opens a member account with no password.")]
         m["admin.signInIncompleteWarning"] = [.text("Google sign-in stays off until both the client ID and the client secret are saved.")]
         m["admin.signInSecretUnreadableWarning"] = [.text("The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save.")]
+    }
+
+    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.copy"] = [.text("Copy")]
         m["admin.emailDesc"] = [.text("Email this server sends, through Resend.")]
         m["admin.emailLoadError"] = [.text("Couldn’t load the email settings: "), .arg("error")]
@@ -647,9 +680,6 @@ extension OrbitL10n {
         m["admin.emailTestFailed"] = [.text("Couldn't send the test email: "), .arg("error")]
         m["admin.emailTestFailedStatus"] = [.text("Couldn't send the test email: Resend answered "), .arg("status"), .text(" — "), .arg("error")]
         m["admin.emailEnableLabel"] = [.text("Send email from this deployment")]
-    }
-
-    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.emailEnableDesc"] = [.text("Nothing is sent while this is off.")]
         m["admin.emailResendKeyLabel"] = [.text("Resend API key")]
         m["admin.emailResendKeyDesc"] = [.text("A key with sending access is enough. It is never shown again; leave this empty to keep it. "), .tag(0, [.text("Create a key in Resend")])]
@@ -735,6 +765,9 @@ extension OrbitL10n {
         m["admin.modelTiersColOrder"] = [.text("Order")]
         m["admin.modelTiersColModel"] = [.text("Model")]
         m["admin.modelTiersColIds"] = [.text("IDs")]
+    }
+
+    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersColMeasured"] = [.text("Measured")]
         m["admin.modelTiersColAddedBy"] = [.text("Added by")]
         m["admin.modelTiersEmptyModels"] = [.text("No models yet. Routing has no table to pick from.")]
@@ -750,9 +783,6 @@ extension OrbitL10n {
         m["admin.modelTiersUnlockNamed"] = [.text("Unlock "), .arg("name")]
         m["admin.modelTiersLockNamed"] = [.text("Lock "), .arg("name")]
         m["admin.modelTiersHistoryNamed"] = [.text("History of "), .arg("name")]
-    }
-
-    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersHistory"] = [.text("History")]
         m["admin.modelTiersMoreFor"] = [.text("More for "), .arg("name")]
         m["admin.modelTiersStandingsOf"] = [.text("Standings of "), .arg("name")]
@@ -838,6 +868,9 @@ extension OrbitL10n {
         m["admin.modelTiersMarkRemoved"] = [.text("removed by performance")]
         m["admin.modelTiersMarkRemovedCounts"] = [.text("removed by performance, "), .arg("passes"), .text(" of "), .arg("runs")]
         m["admin.modelTiersLockedNoActor"] = [.text("Orbit neither tries nor moves it.")]
+    }
+
+    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersLockedByJustNow"] = [.text("Locked by "), .arg("who"), .text(" just now. Orbit neither tries nor moves it.")]
         m["admin.modelTiersLockedByOn"] = [.text("Locked by "), .arg("who"), .text(" on "), .arg("date"), .text(". Orbit neither tries nor moves it.")]
         m["admin.modelTiersYouLower"] = [.text("you")]
@@ -853,9 +886,6 @@ extension OrbitL10n {
         m["admin.modelTiersLineNotExplored"] = [.text("Tier "), .arg("size"), .text(": "), .arg("runsADay"), .text("; not explored below "), .arg("min")]
         m["admin.modelTiersLineExplored"] = [.text("Tier "), .arg("size"), .text(": "), .arg("runsADay"), .text("; explored")]
         m["admin.modelTiersLineExplorationOff"] = [.text("Tier "), .arg("size"), .text(": "), .arg("runsADay"), .text("; exploration is off")]
-    }
-
-    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersLineTrialsOff"] = [.text("Tier trials is off")]
         m["admin.modelTiersLineTrialsOffActive"] = [.text("Tier trials is off: no new trial runs")]
         m["admin.modelTiersLineTrying"] = [.text("Trying "), .arg("models"), .text(" at "), .arg("size")]
@@ -941,6 +971,9 @@ extension OrbitL10n {
         m["admin.usersAddUser"] = [.text("Add user")]
         m["admin.usersSearchPlaceholder"] = [.text("Search name or email")]
         m["admin.usersSearchAria"] = [.text("Search users")]
+    }
+
+    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.usersNoMatches"] = [.text("No users match “"), .arg("query"), .text("”")]
         m["admin.usersAccountCount"] = [.plural("count", ["one": [.text("1 account")], "other": [.arg("count"), .text(" accounts")]])]
         m["admin.usersAdminCount"] = [.plural("count", ["one": [.text("1 administrator")], "other": [.arg("count"), .text(" administrators")]])]
@@ -956,9 +989,6 @@ extension OrbitL10n {
         m["admin.usersSignInPending"] = [.text("Google · pending")]
         m["admin.usersSignInPassword"] = [.text("Password")]
         m["admin.usersStatusDisabledOn"] = [.text("Disabled on "), .arg("date")]
-    }
-
-    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.usersStatusDisabled"] = [.text("Disabled")]
         m["admin.usersStatusActive"] = [.text("Active")]
         m["admin.usersWelcomeEmailFailed"] = [.text("Welcome email failed")]
@@ -1044,6 +1074,9 @@ extension OrbitL10n {
         m["admin.driveQuotaUses"] = [.text("Uses "), .tag(0, [.arg("used")]), .text(" of Drive: files, their older versions and Trash.")]
         m["admin.driveQuotaDefaultChoice"] = [.text("Instance default · "), .arg("limit")]
         m["admin.driveQuotaDefaultHint"] = [.text("Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it.")]
+    }
+
+    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.driveQuotaCustomChoice"] = [.text("Custom")]
         m["admin.driveQuotaSizeAria"] = [.text("Quota size")]
         m["admin.driveQuotaUnitAria"] = [.text("Unit")]
@@ -1059,9 +1092,6 @@ extension OrbitL10n {
         m["admin.cloudRunnerCpuAria"] = [.text("CPU (cores)")]
         m["admin.cloudRunnerCoresUnit"] = [.text("cores")]
         m["admin.cloudRunnerMemoryAria"] = [.text("Memory (GiB)")]
-    }
-
-    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.cloudRunnerRangeHint"] = [.text("From "), .arg("min"), .text(" to "), .arg("max"), .text(".")]
         m["admin.cloudRunnerRestartNote"] = [.text("A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped.")]
         m["admin.cloudRunnerNoneWarning"] = [.text("This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then.")]
@@ -1097,7 +1127,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 532)
+        var m = [String: [Node]](minimumCapacity: 547)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1155,6 +1185,21 @@ extension OrbitL10n {
         m["admin.sandboxesCoresDecimal"] = [.arg("cores"), .text(" 核")]
         m["admin.sandboxesLargestUnlimitedDesc"] = [.text("无限制：沙箱可按集群配额余量申请任意 CPU。内存按每核 "), .arg("memoryGiB"), .text(" GiB 配比，磁盘按每核 "), .arg("diskGiB"), .text(" GiB 配比。")]
         m["admin.sandboxesLargestLimitedDesc"] = [.text("单个沙箱可申请的最高 CPU 核数，步长为 0.5。内存按每核 "), .arg("memoryGiB"), .text(" GiB、磁盘按每核 "), .arg("diskGiB"), .text(" GiB 配比，因此 "), .arg("cores"), .text(" 沙箱拥有 "), .arg("memoryTotal"), .text(" GiB 内存和 "), .arg("diskTotal"), .text(" GiB 磁盘。留空表示无限制。")]
+        m["admin.sandboxesPublicPreviewsSavedOn"] = [.text("已开启公开预览")]
+        m["admin.sandboxesPublicPreviewsSavedOff"] = [.text("已关闭公开预览")]
+        m["admin.sandboxesSettingsSaved"] = [.text("沙箱设置已保存")]
+        m["admin.sandboxesPreviewRevoked"] = [.text("已撤销公开预览")]
+        m["admin.sandboxesPreviewRevokeError"] = [.text("无法撤销该预览")]
+        m["admin.sandboxesPublicPreviewsLabel"] = [.text("公开预览")]
+        m["admin.sandboxesPublicPreviewsDesc"] = [.text("允许账号所有者为其沙箱批准公开预览链接。默认关闭；关闭后将立即停止公开访问。")]
+        m["admin.sandboxesActivePublicRoutes"] = [.text("当前公开路由")]
+        m["admin.sandboxesActivePublicRoutesLoadError"] = [.text("无法加载当前公开路由："), .arg("error")]
+        m["admin.sandboxesActivePublicRoutesEmpty"] = [.text("当前没有公开路由。")]
+        m["admin.sandboxesColHost"] = [.text("主机")]
+        m["admin.sandboxesColPort"] = [.text("端口")]
+        m["admin.sandboxesColOwner"] = [.text("所有者")]
+        m["admin.sandboxesColPublicUntil"] = [.text("公开截止时间")]
+        m["admin.sandboxesRevoke"] = [.text("撤销")]
         m["admin.sandboxUsageMenu"] = [.text("沙箱用量…")]
         m["admin.sandboxUsageTitle"] = [.text("沙箱用量")]
         m["admin.sandboxUsageLoadError"] = [.text("无法加载沙箱用量："), .arg("error")]
@@ -1193,6 +1238,9 @@ extension OrbitL10n {
         m["admin.signInOpenSignupWarning"] = [.text("任何 Google 账号都可以在此服务器上创建账号：首次登录将创建一个无密码的成员账号。")]
         m["admin.signInIncompleteWarning"] = [.text("同时保存客户端 ID 和客户端密钥后，Google 登录才会开启。")]
         m["admin.signInSecretUnreadableWarning"] = [.text("已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。")]
+    }
+
+    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.copy"] = [.text("复制")]
         m["admin.emailDesc"] = [.text("此服务器通过 Resend 发送的邮件。")]
         m["admin.emailLoadError"] = [.text("无法加载邮件设置："), .arg("error")]
@@ -1208,9 +1256,6 @@ extension OrbitL10n {
         m["admin.emailTestFailed"] = [.text("无法发送测试邮件："), .arg("error")]
         m["admin.emailTestFailedStatus"] = [.text("无法发送测试邮件：Resend 返回 "), .arg("status"), .text(" — "), .arg("error")]
         m["admin.emailEnableLabel"] = [.text("从此部署发送邮件")]
-    }
-
-    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.emailEnableDesc"] = [.text("关闭时不会发送任何邮件。")]
         m["admin.emailResendKeyLabel"] = [.text("Resend API 密钥")]
         m["admin.emailResendKeyDesc"] = [.text("具有发信权限的密钥即可。保存后不会再次显示；留空可保留原密钥。"), .tag(0, [.text("前往 Resend 创建密钥")])]
@@ -1296,6 +1341,9 @@ extension OrbitL10n {
         m["admin.modelTiersColOrder"] = [.text("排序")]
         m["admin.modelTiersColModel"] = [.text("模型")]
         m["admin.modelTiersColIds"] = [.text("模型 ID")]
+    }
+
+    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersColMeasured"] = [.text("评测日期")]
         m["admin.modelTiersColAddedBy"] = [.text("添加来源")]
         m["admin.modelTiersEmptyModels"] = [.text("暂无模型。路由当前没有可选的分级表。")]
@@ -1311,9 +1359,6 @@ extension OrbitL10n {
         m["admin.modelTiersUnlockNamed"] = [.text("解锁 "), .arg("name")]
         m["admin.modelTiersLockNamed"] = [.text("锁定 "), .arg("name")]
         m["admin.modelTiersHistoryNamed"] = [.arg("name"), .text(" 的变更记录")]
-    }
-
-    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersHistory"] = [.text("历史记录")]
         m["admin.modelTiersMoreFor"] = [.arg("name"), .text(" 的更多操作")]
         m["admin.modelTiersStandingsOf"] = [.arg("name"), .text(" 的评估详情")]
@@ -1399,6 +1444,9 @@ extension OrbitL10n {
         m["admin.modelTiersMarkRemoved"] = [.text("按表现移除")]
         m["admin.modelTiersMarkRemovedCounts"] = [.text("按表现移除，"), .arg("passes"), .text(" / "), .arg("runs")]
         m["admin.modelTiersLockedNoActor"] = [.text("Orbit 不会对其进行试用或调档。")]
+    }
+
+    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersLockedByJustNow"] = [.text("刚刚由 "), .arg("who"), .text(" 锁定。Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersLockedByOn"] = [.text("于 "), .arg("date"), .text(" 由 "), .arg("who"), .text(" 锁定。Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersYouLower"] = [.text("你")]
@@ -1414,9 +1462,6 @@ extension OrbitL10n {
         m["admin.modelTiersLineNotExplored"] = [.arg("size"), .text(" 档："), .arg("runsADay"), .text("；低于 "), .arg("min"), .text(" 次不开启探索")]
         m["admin.modelTiersLineExplored"] = [.arg("size"), .text(" 档："), .arg("runsADay"), .text("；已开启探索")]
         m["admin.modelTiersLineExplorationOff"] = [.arg("size"), .text(" 档："), .arg("runsADay"), .text("；同档探索已关闭")]
-    }
-
-    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersLineTrialsOff"] = [.text("升档试用已关闭")]
         m["admin.modelTiersLineTrialsOffActive"] = [.text("升档试用已关闭：不再分配新的试用运行")]
         m["admin.modelTiersLineTrying"] = [.text("正在 "), .arg("size"), .text(" 档试用 "), .arg("models")]
@@ -1502,6 +1547,9 @@ extension OrbitL10n {
         m["admin.usersAddUser"] = [.text("添加用户")]
         m["admin.usersSearchPlaceholder"] = [.text("搜索姓名或邮箱")]
         m["admin.usersSearchAria"] = [.text("搜索用户")]
+    }
+
+    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.usersNoMatches"] = [.text("没有匹配“"), .arg("query"), .text("”的用户")]
         m["admin.usersAccountCount"] = [.plural("count", ["one": [.text("1 个账号")], "other": [.arg("count"), .text(" 个账号")]])]
         m["admin.usersAdminCount"] = [.plural("count", ["one": [.text("1 位管理员")], "other": [.arg("count"), .text(" 位管理员")]])]
@@ -1517,9 +1565,6 @@ extension OrbitL10n {
         m["admin.usersSignInPending"] = [.text("Google · 待绑定")]
         m["admin.usersSignInPassword"] = [.text("密码")]
         m["admin.usersStatusDisabledOn"] = [.text("已于 "), .arg("date"), .text(" 禁用")]
-    }
-
-    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.usersStatusDisabled"] = [.text("已禁用")]
         m["admin.usersStatusActive"] = [.text("正常")]
         m["admin.usersWelcomeEmailFailed"] = [.text("欢迎邮件发送失败")]
@@ -1605,6 +1650,9 @@ extension OrbitL10n {
         m["admin.driveQuotaUses"] = [.text("已使用 "), .tag(0, [.arg("used")]), .text(" 网盘空间（包含文件、历史版本及回收站）。")]
         m["admin.driveQuotaDefaultChoice"] = [.text("实例默认 · "), .arg("limit")]
         m["admin.driveQuotaDefaultHint"] = [.text("跟随 ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES 及其后续变更。")]
+    }
+
+    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.driveQuotaCustomChoice"] = [.text("自定义")]
         m["admin.driveQuotaSizeAria"] = [.text("配额大小")]
         m["admin.driveQuotaUnitAria"] = [.text("单位")]
@@ -1620,9 +1668,6 @@ extension OrbitL10n {
         m["admin.cloudRunnerCpuAria"] = [.text("CPU（核数）")]
         m["admin.cloudRunnerCoresUnit"] = [.text("核")]
         m["admin.cloudRunnerMemoryAria"] = [.text("内存（GiB）")]
-    }
-
-    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.cloudRunnerRangeHint"] = [.text("范围："), .arg("min"), .text(" 至 "), .arg("max"), .text("。")]
         m["admin.cloudRunnerRestartNote"] = [.text("修改规格后，将在该账号运行中的会话结束后重启云执行器，不会中断正在执行的轮次。")]
         m["admin.cloudRunnerNoneWarning"] = [.text("此账号尚未拥有云执行器。首次使用 Orbit Cloud 时会自动创建，届时即可调整规格。")]

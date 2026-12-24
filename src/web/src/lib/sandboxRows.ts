@@ -435,6 +435,16 @@ export function deletedLine(
   return t('settings.sandboxesStateDeleted');
 }
 
+/** Formats a preview's public expiry timestamp for the "Public until …" chip. */
+export function formatPublicUntil(iso: string, localeArg: UiLanguage = 'en'): string {
+  return formatUiDate(new Date(iso), resolveLocale(localeArg), {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 /** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
 export function accountDiskLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string | null {
   const t = resolveT(tArg);

@@ -1696,6 +1696,7 @@ const OWNER_REQUEST_ROW_KEYS = {
   MANUAL_STEP: 'sessions.lineStepsForYou',
   CONFIRM: 'sessions.lineConfirmForYou',
   WIKI_CREATE: 'sessions.lineCreateWiki',
+  PUBLIC_PREVIEW: 'sessions.linePublicPreview',
 } as const satisfies Record<SessionOwnerRequestKind, string>;
 
 // `watching` is this session as an observer — what its row says about the live watches that will

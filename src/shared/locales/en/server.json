@@ -110,6 +110,7 @@
   "pushOwnerRequestProjectReopen": "Reopen project?",
   "pushOwnerRequestGitIdentity": "Git name and email needed",
   "pushOwnerRequestLandingPolicyChange": "Landing policy change",
+  "pushOwnerRequestPublicPreview": "Public preview approval",
   "pushAccountHealthUnclassified": "{product} failed to start {count} runs on this account. Orbit is using your other accounts.",
   "pushAccountHealthClassified": "{product} can't run on this account. Orbit is using your other accounts and tries this one again from time to time.",
   "pushAccountHealthClassifiedWithSaid": "{product} can't run on this account: \"{said}\". Orbit is using your other accounts and tries this one again from time to time.",
