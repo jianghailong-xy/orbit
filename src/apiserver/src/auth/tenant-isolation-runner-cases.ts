@@ -261,6 +261,7 @@ const LEASE = '11111111-1111-4111-8111-111111111111';
 /** The key the platform files the turn that hands `of`'s open item to its coordinator under (project-open-item.ts). */
 const openItemTurnKey = (of: RunnerTenant) => `open-item:v1:${of.runner.coordinatorItemId}:1`;
 const SHA = 'a'.repeat(40);
+const SHA256 = 'a'.repeat(64);
 
 // ── The paths ────────────────────────────────────────────────────────────────────────────────────
 
@@ -308,6 +309,34 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   'POST /runner/integration-jobs/:jobId/sandbox': {
     as: RUNNER,
     request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
+  },
+  // A carried landing candidate (parallel-landing-queue.md §3.9), fenced on the claim as progress is: A's own claim is no
+  // LAND_CANDIDATE, so A is answered that the job took no such record, and never one.
+  'POST /runner/integration-jobs/:jobId/fast-carry-attest': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { jobId: of.runner.integrationJobId },
+      body: {
+        claimGeneration: '1',
+        leaseOwner: of.runner.leaseOwner,
+        fromBaseSha: SHA,
+        toBaseSha: SHA,
+        fromCandidateCommitSha: SHA,
+        fromCandidateTreeSha: SHA,
+        candidateCommitSha: SHA,
+        candidateTreeSha: SHA,
+        proof: {
+          scopesBlobSha: SHA,
+          candidateScopes: ['web'],
+          candidateFilesChanged: 1,
+          candidateDeltaDigest: SHA256,
+          upstreamScopes: ['runner-go'],
+          upstreamFilesChanged: 1,
+          upstreamDeltaDigest: SHA256,
+          upstreamPaths: ['src/runner-go/main.go'],
+        },
+      },
+    }),
   },
   // With the claim's own lease owner and generation: a machine that learned them is still not A's.
   'POST /runner/integration-jobs/:jobId/result': {

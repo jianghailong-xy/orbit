@@ -75,6 +75,19 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(card, ["Button { openFolder(sync) } label: {", "Text(sync.destPath)"], "the path chip")
     }
 
+    /// A transfer card's files and its folder open on iOS too, over a phone's conversation; they were text there.
+    func testATransferCardsFilesAndFolderOpenOnIOS() throws {
+        let console = code(try source("Views/Console/ConsoleView.swift"))
+        let file = try slice(console, from: "private var showInDrive:", to: "\n    }")
+        assertOrder(file, ["#if os(macOS)", "app.revealDocument($0)", "#else",
+                           "app.openDriveEntry(id: $0, overConsole: opensPagesOverConsole)"], "showInDrive")
+        XCTAssertTrue(console.contains("app.openDriveFolder(ofFile: $0, name: $1, overConsole: opensPagesOverConsole)"))
+        assertOrder(console, ["DriveTransferCardView(", "showInDrive: showInDrive,", "openFolder: openTransferFolder)"], "the row")
+        let card = code(try source("Views/Console/DriveTransferViews.swift"))
+        XCTAssertTrue(card.contains("Button { showInDrive(entry) } label: { rowBody(file).contentShape(Rectangle()) }"))
+        XCTAssertTrue(card.contains("Button { openFolder(folderEntry, DriveLogic.folderLabel(summary.folder)) } label: {"))
+    }
+
     // MARK: one chat, the Wiki's, docked on Drive
 
     /// The Drive chat is the Wiki chat's model with another origin, not a copy: its own instance on the app model,

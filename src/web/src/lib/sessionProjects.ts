@@ -384,6 +384,15 @@ export function sessionProjectLandingLine(
           text: [t('sessions.projectMergeCheck'), t('sessions.projectCandidateReviewing'), elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
+      case 'QUEUED_TO_LAND': {
+        const queuedLabel = candidate.queuePosition != null && candidate.queuePosition > 0
+          ? t('sessions.projectStateQueuedPosition', { position: String(candidate.queuePosition) })
+          : t('sessions.projectStateQueued');
+        return {
+          text: [t('sessions.projectMergeTo', { branch }), queuedLabel, elapsed].filter(Boolean).join(' · '),
+          tone: 'queued',
+        };
+      }
       case 'LANDING':
         return {
           text: [t('sessions.projectMergeTo', { branch }), t('sessions.projectCandidateLanding'), elapsed].filter(Boolean).join(' · '),

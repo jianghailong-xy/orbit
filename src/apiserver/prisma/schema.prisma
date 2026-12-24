@@ -3965,9 +3965,9 @@ model Attachment {
   blob      FileBlob?         @relation(fields: [sha256], references: [sha256], onDelete: Restrict)
   /// Columns of the retention rules (§2.8), folder bundles (§2.2) and FILE evidence (§2.4), created by
   /// 0462 for the tasks that build those. NULL: the row follows its session or task, as every attachment
-  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row can expire,
-  /// `expiresAt` when, NULL while evidence holds it; `expiredAt` is its tombstone; `pinnedAt` keeps it past
-  /// `expiresAt` for as long as it is set.
+  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row is an agent's file,
+  /// `expiresAt` when evidence stops keeping its session in Trash, NULL while evidence holds it; `expiredAt` is
+  /// its tombstone; `pinnedAt` keeps its session in Trash for as long as it is set.
   retention String?
   expiresAt DateTime?         @map("expires_at")
   expiredAt DateTime?         @map("expired_at")
@@ -4908,6 +4908,9 @@ model ProjectIntegrationJob {
   claimLeaseOwner   String?   @map("claim_lease_owner")
   claimGeneration   BigInt    @default(0) @map("claim_generation")
   claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(3)
+  /// The checkout the current claim runs in, written by the claim (2355): a PREPARE_CANDIDATE or LAND_CANDIDATE on a
+  /// REMOTE codebase may run on another of the owner's runners than its source session's. NULL on an older claim.
+  claimedWorkDir    String?   @map("claimed_work_dir")
   heartbeatAt       DateTime? @map("heartbeat_at") @db.Timestamptz(3)
   /// A stop somebody asked of this claim (J-T8). A QUEUED row never carries one — the transaction
   /// that asks ends it CANCELLED on the spot (`project_integration_job_queued_cancel_chk`, 0433),
@@ -5025,8 +5028,10 @@ model ProjectIntegrationJob {
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT
-  /// only, never updated — so J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
+  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT, and
+  /// changed at most once, while the attempt is RUNNING: a LAND_CANDIDATE whose candidate is fast-carried
+  /// moves to the carried candidate's landing (2376, `attestFastCarry`). Never on a terminal row, so
+  /// J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
   /// RELATION, for 0423/0424's reason: a landing row is never deleted while its attempts outlive it,
   /// and a foreign key would turn that into a cascade or a refused delete.
   landingId String? @map("landing_id") @db.Uuid
@@ -5224,7 +5229,8 @@ model ProjectLandingCandidate {
   landingId          String    @map("landing_id") @db.Uuid
   /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
   /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
-  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274/2355);
+  /// `project_landing_candidate_queue_fifo_idx` (WHERE state = 'QUEUED_TO_LAND', 2355) orders each key's queue.
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")
@@ -5236,12 +5242,14 @@ model ProjectLandingCandidate {
   candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
   /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
   candidateRef       String?   @map("candidate_ref")
-  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | QUEUED_TO_LAND | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
   state              String
   failureCode        String?   @map("failure_code")
   /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
   catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
   catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Catch-up cycles in a row that went wrong (2355); green ones do not count. Ends at MAX_NON_CLEAN_CATCH_UPS.
+  nonCleanCatchUpCount Int     @default(0) @map("non_clean_catch_up_count")
   /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
   policySessionId    String?   @map("policy_session_id") @db.Uuid
   policyRetryCount   Int       @default(0) @map("policy_retry_count")
@@ -5265,10 +5273,32 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval, or a PASS that needs none, recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
+  /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
+  queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
+  queuedBy           String?   @map("queued_by")
+  /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
-  /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The platform carried `catchUpFromId`'s checked change onto a target that had moved without touching what
+  /// it depends on (2376, `attestFastCarry`); no policy agent looked at this candidate. The two below are set
+  /// with it and only with it (`project_landing_candidate_fast_carry_chk`).
+  fastCarried        Boolean   @default(false) @map("fast_carried")
+  /// The target commit the candidate it came from was built on; `baseSha` is the one it was carried to.
+  fastCarryFromBaseSha String? @map("fast_carry_from_base_sha") @db.Char(40)
+  /// What decided it (`FastCarryProof`): the tree the checks ran on, the scopes file, both changes' digests.
+  fastCarryProof     Json?     @map("fast_carry_proof")
+  /// Canonical SHA-256 over sorted per-file `(path, oldMode, newMode, status, normalizedUnifiedPatch)` of base..candidate (2377).
+  candidatePatchDigest     String?   @map("candidate_patch_digest") @db.Char(64)
+  /// Durable owner `/approve` binding persisted on interactive approval (2377); never set for PROMPT_INJECTION.
+  approvedPatchDigest      String?   @map("approved_patch_digest") @db.Char(64)
+  approvedPolicyRevision   Int?      @map("approved_policy_revision")
+  approvedRiskLevel        String?   @map("approved_risk_level")
+  approvedAt               DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId         String?   @map("approved_by_user_id") @db.Uuid
+  approvedGateVerdict      String?   @map("approved_gate_verdict")
+  approvedNeedsOwnerReason String?   @map("approved_needs_owner_reason")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5293,7 +5323,8 @@ model ProjectLandingCandidateRefCleanup {
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
-/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+/// (docs/design/agent-first-landing.md §10.1, migration 2230), or the platform's copy of one for a
+/// fast-carried candidate (2376).
 model ProjectLandingPlan {
   id                 String   @id @default(uuid(7)) @db.Uuid
   candidateId        String   @unique @map("candidate_id") @db.Uuid
@@ -5311,6 +5342,10 @@ model ProjectLandingPlan {
   revision           Int      @default(1)
   /// One entry per amendment: { round, reason, replaced[{ stepId, byStepId, why }], at } (2307).
   amendments         Json     @default("[]")
+  /// POLICY_GATE | FAST_CARRY_ATTESTED (2376)
+  origin             String   @default("POLICY_GATE")
+  /// The reviewer said any move of the target can change what this plan proves: never fast-carried (2376).
+  scopeWidenedToAll  Boolean  @default(false) @map("scope_widened_to_all")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("project_landing_plan")
@@ -5333,7 +5368,7 @@ model ProjectLandingPlanStep {
   spec                   Json
   fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
   /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
-  /// | PREEXISTING | AMENDED (2307)
+  /// | PREEXISTING | AMENDED (2307) | FAST_CARRIED (2376)
   status                 String    @default("PENDING")
   /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
   integrationJobId       String?   @map("integration_job_id") @db.Uuid

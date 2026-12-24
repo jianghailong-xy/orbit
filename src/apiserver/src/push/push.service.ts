@@ -1268,14 +1268,11 @@ export class PushService {
           gateSummary: true,
           sourceTaskIds: true,
           ownerReviewHolder: true,
-          ownerApprovalQueuedAt: true,
         },
       });
       if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
       // Held by its coordinator (NEEDS_OWNER, coordinator first): the owner is told when it surfaces.
       if (candidate.ownerReviewHolder === 'COORDINATOR') return;
-      // Already approved by the owner and waiting for the serial line to free.
-      if (candidate.ownerApprovalQueuedAt !== null) return;
       const project = await this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId: candidate.ownerId },
         select: { title: true, coordinatorSessionId: true },

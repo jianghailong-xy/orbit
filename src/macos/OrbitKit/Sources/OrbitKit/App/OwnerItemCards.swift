@@ -578,11 +578,12 @@ public enum PromotionCards {
         return l10n.t(P.promoteCriteriaMet, ["met": .text(String(met)), "total": .text(String(total))])
     }
 
-    /// `exactly the tested tree 58f3a47 · as a merge commit` — what M-S3 promises.
+    /// `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises. The tree is the one
+    /// the checks ran on, not the branch's own commit, and is left out when the server names none.
     public static func landsLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let sha = String(view.sourceSha.prefix(7))
         let how = l10n.t(view.landsAs == "FAST_FORWARD" ? P.mergeLandsFastForward : P.promoteAsMergeCommit)
-        return "\(l10n.t(P.promoteTestedTree, ["sha": .text(sha)])) · \(how)"
+        guard let tree = view.landsTreeSha else { return how }
+        return "\(l10n.t(P.promoteTestedTree, ["sha": .text(String(tree.prefix(7)))])) · \(how)"
     }
 
     /// B's status row: the upstream moved after the check, so the combined tree is being checked

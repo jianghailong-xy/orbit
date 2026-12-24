@@ -226,8 +226,16 @@ struct LandingCandidateReceiptView: View {
             if showStageStrip {
                 LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate, l10n: l10n))
             }
-            if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
+            if candidate.fastCarried {
+                fastCarriedBanner
+            } else if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
                 smartCatchUpBanner
+            }
+            if candidate.state == .queuedToLand {
+                queuedToLandBanner
+            }
+            if candidate.approvalCarried {
+                approvalCarriedChip
             }
             if let plan = candidate.plan {
                 policyAgentTurn1Box(plan)
@@ -463,8 +471,16 @@ struct LandingCandidateReceiptView: View {
             if showStageStrip {
                 LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate, l10n: l10n), compact: true)
             }
-            if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
+            if candidate.fastCarried {
+                fastCarriedBanner
+            } else if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
                 smartCatchUpBanner
+            }
+            if candidate.state == .queuedToLand {
+                queuedToLandBanner
+            }
+            if candidate.approvalCarried {
+                approvalCarriedChip
             }
             if !steps.isEmpty || candidate.pullRequest != nil {
                 compactStepListBox
@@ -728,6 +744,7 @@ struct LandingCandidateReceiptView: View {
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
                     if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
                     if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: false)
                     if step.fromHardGuardrail {
@@ -965,6 +982,8 @@ struct LandingCandidateReceiptView: View {
             Image(systemName: "xmark").font(.orbitSubtext.weight(.bold)).foregroundStyle(.red)
         case .awaitingOwner:
             Image(systemName: "diamond.fill").font(.orbitMeta).foregroundStyle(.purple)
+        case .queuedToLand:
+            Image(systemName: "clock").font(.orbitMeta.weight(.semibold)).foregroundStyle(candidate.queuedBy == "OWNER" ? .green : .blue)
         case .declined, .cancelled, .superseded:
             Image(systemName: "minus.circle").font(.orbitSubtext).foregroundStyle(.secondary)
         default:
@@ -1011,6 +1030,7 @@ struct LandingCandidateReceiptView: View {
         if isBlocked { return .red }
         if candidate.quiet && !chatCard { return .orange }
         if candidate.state == .awaitingOwner { return isHighRisk ? .orange : .purple }
+        if candidate.state == .queuedToLand { return candidate.queuedBy == "OWNER" ? .green : .blue }
         return .accentColor
     }
 
@@ -1036,6 +1056,51 @@ struct LandingCandidateReceiptView: View {
             }
         }
         return parts.joined(separator: " · ")
+    }
+
+    private var fastCarriedBanner: some View {
+        let from7 = candidate.fastCarryFromBaseSha.map(InlineLandingCopy.shortSha)
+        let to7 = candidate.baseSha.map(InlineLandingCopy.shortSha)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(inline.fastCarriedOnto(branch, fromBase7: from7, toBase7: to7))
+                .font(.orbitLabel.weight(.semibold))
+                .foregroundStyle(.green)
+            Text(inline.fastCarriedRationale)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.green.opacity(0.24), lineWidth: 1))
+        .accessibilityIdentifier("landing-fast-carried-banner")
+    }
+
+    private var queuedToLandBanner: some View {
+        let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
+        let subtitle = candidate.queuedBy == "OWNER"
+            ? inline.approvedQueuedSubtitle(branch)
+            : (priority ? inline.queuedPrioritySubtitle(branch) : inline.queuedWaitingSubtitle(branch))
+        return Text(subtitle)
+            .font(.orbitLabel)
+            .foregroundStyle(.secondary)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.blue.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.blue.opacity(0.22), lineWidth: 1))
+            .accessibilityIdentifier("landing-queued-banner")
+    }
+
+    private var approvalCarriedChip: some View {
+        let digest8 = candidate.candidatePatchDigest.map { String($0.prefix(8)) }
+        return Text(inline.approvalCarried(digest8))
+            .font(.orbitMicroLabel.weight(.semibold))
+            .foregroundStyle(.green)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.green.opacity(0.10), in: Capsule())
+            .accessibilityIdentifier("landing-approval-carried-chip")
     }
 
     private var smartCatchUpBanner: some View {
@@ -1184,6 +1249,7 @@ struct LandingCandidateReceiptView: View {
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
                     if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
@@ -1231,6 +1297,9 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func stepSubtitle(_ step: ProjectLandingPlanStep) -> String? {
+        if step.status == .fastCarried, let base = step.originalReceiptBaseSha, !base.isEmpty {
+            return inline.fastCarriedStepDetail(InlineLandingCopy.shortSha(base))
+        }
         if let summary = step.summary, !summary.isEmpty { return summary }
         if step.status == .reused { return inline.reusedFromPrior }
         if step.kind == .agentCheck && step.status == .running {
@@ -1756,6 +1825,7 @@ struct LandingCandidateAuditSheet: View {
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
                     if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
                     if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
@@ -1894,7 +1964,7 @@ private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?, 
             .accessibilityLabel(inline.needsADecision)
     } else {
         switch step.status {
-        case .passed, .reused:
+        case .passed, .reused, .fastCarried:
             Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
         case .preexisting:
             // Fails the same way on main: slate, not red; it does not count against the change (board frame V).
@@ -1910,6 +1980,16 @@ private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?, 
             Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
         }
     }
+}
+
+private func fastCarriedStepCapsule(_ l10n: OrbitL10n) -> some View {
+    Text(InlineLandingCopy.Words(l10n).fastCarriedBadge)
+        .font(.orbitMicroLabel.weight(.semibold))
+        .foregroundStyle(.green)
+        .padding(.horizontal, 5).padding(.vertical, 1.5)
+        .background(Color.green.opacity(0.14), in: Capsule())
+        .fixedSize()
+        .accessibilityIdentifier("landing-step-fast-carried")
 }
 
 /// The "On main" badge on a step that fails the same way on main.

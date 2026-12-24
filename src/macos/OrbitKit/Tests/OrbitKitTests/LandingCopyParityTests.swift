@@ -406,6 +406,9 @@ final class LandingCopyParityTests: XCTestCase {
             ("AGENT_BADGE", { I($0).badgeAgent }),
             ("GITHUB_BADGE", { I($0).badgeGithub }),
             ("REUSED_BADGE", { I($0).badgeReused }),
+            ("FAST_CARRIED_BADGE", { I($0).fastCarriedBadge }),
+            ("QUEUED_TO_LAND", { I($0).queuedToLand }),
+            ("FAST_CARRIED_RATIONALE", { I($0).fastCarriedRationale }),
             ("VERIFIER_LIVE", { I($0).readOnlyVerifierLive }),
             ("PREPARE", { I($0).stagePrepare }),
             ("PLAN", { I($0).stagePlan }),
@@ -418,9 +421,36 @@ final class LandingCopyParityTests: XCTestCase {
         for key in ["landingCardMergeInto", "landingCardLandingIntoBatched", "landingCardLandingInto",
                     "landingCardLandedIntoSha", "landingCardReadyToMerge", "landingCardReadyForApproval",
                     "landingCardQuietFor", "landingCardVerifiedTree", "landingCardVerifiedEqualsLanded",
-                    "landingCardAllChecksVerified", "landingCardNothingPushed"] {
+                    "landingCardAllChecksVerified", "landingCardNothingPushed",
+                    "landingCardQueuedToLandPriorityPos", "landingCardQueuedToLandPos",
+                    "landingCardApprovedQueuedPos", "landingCardApprovedQueued",
+                    "landingCardQueuedWaitingSubtitle", "landingCardApprovedQueuedSubtitle",
+                    "landingCardQueuedPrioritySubtitle", "landingCardFastCarriedOntoRebased",
+                    "landingCardFastCarriedOnto", "landingCardFastCarriedStepDetail",
+                    "landingCardApprovalCarriedDigest", "landingCardApprovalCarried"] {
             assertSays(table, "'projects.\(key)'", in: Self.landingPolicy)
         }
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(2), "Queued to land (#2)")
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(1, priority: true), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.approvedQueuedPos(3), "Approved · Queued (#3)")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedOnto("main", fromBase7: "1111111", toBase7: "2222222"),
+                       "Fast-carried onto main · rebased 1111111 → 2222222")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedStepDetail("1111111"), "Carried from verified receipt on 1111111")
+        XCTAssertEqual(InlineLandingCopy.approvalCarried("abcdef12"), "Owner approval carried · patch unchanged (abcdef12)")
+        let zhQueue = I(Self.zh)
+        XCTAssertEqual(zhQueue.queuedToLandPos(2),
+                       Self.zh.t(OrbitL10n.Projects.landingCardQueuedToLandPos, ["position": .number(2)]))
+        XCTAssertEqual(zhQueue.queuedToLandPos(1, priority: true),
+                       Self.zh.t(OrbitL10n.Projects.landingCardQueuedToLandPriorityPos, ["position": .number(1)]))
+        XCTAssertEqual(zhQueue.approvedQueuedPos(3),
+                       Self.zh.t(OrbitL10n.Projects.landingCardApprovedQueuedPos, ["position": .number(3)]))
+        XCTAssertEqual(zhQueue.fastCarriedOnto("main", fromBase7: "1111111", toBase7: "2222222"),
+                       Self.zh.t(OrbitL10n.Projects.landingCardFastCarriedOntoRebased,
+                                 ["branch": .text("main"), "from": .text("1111111"), "to": .text("2222222")]))
+        XCTAssertEqual(zhQueue.fastCarriedStepDetail("1111111"),
+                       Self.zh.t(OrbitL10n.Projects.landingCardFastCarriedStepDetail, ["sha": .text("1111111")]))
+        XCTAssertEqual(zhQueue.approvalCarried("abcdef12"),
+                       Self.zh.t(OrbitL10n.Projects.landingCardApprovalCarriedDigest, ["digest": .text("abcdef12")]))
         XCTAssertEqual(InlineLandingCopy.mergeInto("main"), "Merge into main")
         XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 3, batched: true), "Landing into main · 3 tasks batched")
         XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 1, batched: false), "Landing into main · 1 task")

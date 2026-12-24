@@ -28,6 +28,18 @@ export const EVIDENCE_FILE_DOWNLOAD_FAILED = englishT('projects.evidenceFileDown
 /** What the area says while the list is read, and when it could not be. */
 export const EVIDENCE_FILES_LOADING = englishT('projects.evidenceReading');
 export const EVIDENCE_FILES_UNREAD = englishT('projects.evidenceFilesUnread');
+/** The pin and the date below are drawn nowhere here: no file expires. The native clients still hold these words against an
+ *  older server, and their parity tests read them from this file. */
+export const EVIDENCE_FILE_PIN = englishT('projects.evidenceFilePin');
+export const EVIDENCE_FILE_UNPIN = englishT('projects.evidenceFileUnpin');
+/** What a pinned file says of how long it stays, where one with a date says when it expires. */
+export const EVIDENCE_FILE_PINNED = englishT('projects.evidenceFilePinned');
+/** What a press that did not go through says. */
+export const EVIDENCE_FILE_PIN_FAILED = englishT('projects.evidenceFilePinFailed');
+export const EVIDENCE_FILE_UNPIN_FAILED = englishT('projects.evidenceFileUnpinFailed');
+/** The two lists a test report opens into. */
+export const EVIDENCE_REPORT_FAILED = englishT('projects.evidenceReportFailed');
+export const EVIDENCE_REPORT_SKIPPED = englishT('projects.evidenceReportSkipped');
 /** How many thumbnails the card draws before it counts the rest. */
 export const EVIDENCE_FILES_SHOWN = 4;
 /** How many failed cases the card names; the page names the rest. */
@@ -81,16 +93,7 @@ export interface EvidenceFile {
   /** When its bytes expired. */
   expiredAt: string | null;
   gone: boolean;
-  /** When it expires, while nothing holds it. Null while evidence does, and on a file that never expires. */
-  expiresAt?: string | null;
-  /** When it was pinned, which keeps it past `expiresAt`. */
-  pinnedAt?: string | null;
-  /** Whether it can be pinned: what `file_upload` kept, while its bytes remain. A server older than this field offers no pin. */
-  pinnable?: boolean;
 }
-
-/** What a press of the pin answers, either way: the three dates it may have moved. */
-export type EvidenceFilePinAnswer = Pick<EvidenceFile, 'expiresAt' | 'expiredAt' | 'pinnedAt'>;
 
 /** A read of a file whose bytes have gone (410), and when they expired. A server older than the date says only that they went. */
 export class ExpiredAttachmentError extends Error {
@@ -191,31 +194,9 @@ export function evidenceExpiryDate(at: string, now: Date = new Date(), language:
   return date.toLocaleDateString(language === 'en' ? 'en-US' : language, { month: 'short', day: 'numeric', ...year });
 }
 
-/** Whether the server offers this file a pin. */
-export function evidenceFileCanPin(file: Pick<EvidenceFile, 'pinnable'>): boolean {
-  return file.pinnable === true;
-}
-
-/** Whether this file is pinned. */
-export function evidenceFileIsPinned(file: Pick<EvidenceFile, 'pinnedAt'>): boolean {
-  return file.pinnedAt != null;
-}
-
 /** `Expires Dec 2`. */
 export const evidenceFileExpires = (at: string, now?: Date, t: TranslateFn = englishT, language: UiLanguage = 'en'): string =>
   t('projects.evidenceFileExpires', { date: evidenceExpiryDate(at, now, language) });
-
-/** How long a file with its bytes stays: `Pinned`, `Expires Dec 2`, or nothing where evidence holds it or it never expires. */
-export function evidenceFileKeep(
-  file: Pick<EvidenceFile, 'gone' | 'expiredAt' | 'expiresAt' | 'pinnedAt'>,
-  now?: Date,
-  t: TranslateFn = englishT,
-  language: UiLanguage = 'en',
-): string | null {
-  if (evidenceFileIsGone(file)) return null;
-  if (evidenceFileIsPinned(file)) return t('projects.evidenceFilePinned');
-  return file.expiresAt ? evidenceFileExpires(file.expiresAt, now, t, language) : null;
-}
 
 /** `Expired Dec 2`, on one line, or `Expired` from a server that does not say when. */
 export function evidenceFileExpiredLine(
@@ -227,11 +208,6 @@ export function evidenceFileExpiredLine(
   return at === null
     ? t('projects.evidenceFileExpired')
     : t('projects.evidenceFileExpiredOn', { date: evidenceExpiryDate(at, now, language) });
-}
-
-/** The file after a press of its pin, with what the server answered. */
-export function evidenceFileWithPin(file: EvidenceFile, answer: EvidenceFilePinAnswer): EvidenceFile {
-  return { ...file, expiresAt: answer.expiresAt, expiredAt: answer.expiredAt, pinnedAt: answer.pinnedAt };
 }
 
 /** Whether every file has lost its bytes. Only the last page can say so of the whole list. */

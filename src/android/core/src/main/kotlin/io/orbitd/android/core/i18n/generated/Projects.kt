@@ -4929,6 +4929,21 @@ object Projects {
     const val taskAcceptanceEndToolMissing = "projects.taskAcceptanceEndToolMissing"
     const val taskRoundProblem = "projects.taskRoundProblem"
     const val taskRoundProblemOn = "projects.taskRoundProblemOn"
+    const val landingCardFastCarriedBadge = "projects.landingCardFastCarriedBadge"
+    const val landingCardQueuedToLand = "projects.landingCardQueuedToLand"
+    const val landingCardQueuedToLandPos = "projects.landingCardQueuedToLandPos"
+    const val landingCardQueuedToLandPriorityPos = "projects.landingCardQueuedToLandPriorityPos"
+    const val landingCardApprovedQueued = "projects.landingCardApprovedQueued"
+    const val landingCardApprovedQueuedPos = "projects.landingCardApprovedQueuedPos"
+    const val landingCardQueuedWaitingSubtitle = "projects.landingCardQueuedWaitingSubtitle"
+    const val landingCardApprovedQueuedSubtitle = "projects.landingCardApprovedQueuedSubtitle"
+    const val landingCardQueuedPrioritySubtitle = "projects.landingCardQueuedPrioritySubtitle"
+    const val landingCardFastCarriedOnto = "projects.landingCardFastCarriedOnto"
+    const val landingCardFastCarriedOntoRebased = "projects.landingCardFastCarriedOntoRebased"
+    const val landingCardFastCarriedRationale = "projects.landingCardFastCarriedRationale"
+    const val landingCardFastCarriedStepDetail = "projects.landingCardFastCarriedStepDetail"
+    const val landingCardApprovalCarried = "projects.landingCardApprovalCarried"
+    const val landingCardApprovalCarriedDigest = "projects.landingCardApprovalCarriedDigest"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10004,9 +10019,24 @@ private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndToolMissing"] = listOf(Node.Text("The shell could not find a required program. Install it or edit the command."))
     m["projects.taskRoundProblem"] = listOf(Node.Arg("problem"), Node.Text(" · "), Node.Arg("time"))
     m["projects.taskRoundProblemOn"] = listOf(Node.Arg("problem"), Node.Text(" · "), Node.Arg("time"), Node.Text(" on "), Node.Tag(0, listOf(Node.Arg("sha"))))
+    m["projects.landingCardFastCarriedBadge"] = listOf(Node.Text("Fast-carried"))
+    m["projects.landingCardQueuedToLand"] = listOf(Node.Text("Queued to land"))
+    m["projects.landingCardQueuedToLandPos"] = listOf(Node.Text("Queued to land (#"), Node.Arg("position"), Node.Text(")"))
+    m["projects.landingCardQueuedToLandPriorityPos"] = listOf(Node.Text("Queued to land (#"), Node.Arg("position"), Node.Text(" · priority)"))
+    m["projects.landingCardApprovedQueued"] = listOf(Node.Text("Approved · Queued"))
+    m["projects.landingCardApprovedQueuedPos"] = listOf(Node.Text("Approved · Queued (#"), Node.Arg("position"), Node.Text(")"))
+    m["projects.landingCardQueuedWaitingSubtitle"] = listOf(Node.Text("Waiting for another landing on "), Node.Arg("branch"), Node.Text(" to finish."))
+    m["projects.landingCardApprovedQueuedSubtitle"] = listOf(Node.Text("Approved — waiting for another landing on "), Node.Arg("branch"), Node.Text(" to finish."))
+    m["projects.landingCardQueuedPrioritySubtitle"] = listOf(Node.Text("Caught up with "), Node.Arg("branch"), Node.Text(" — next in line to land."))
+    m["projects.landingCardFastCarriedOnto"] = listOf(Node.Text("Fast-carried onto "), Node.Arg("branch"))
+    m["projects.landingCardFastCarriedOntoRebased"] = listOf(Node.Text("Fast-carried onto "), Node.Arg("branch"), Node.Text(" · rebased "), Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["projects.landingCardFastCarriedRationale"] = listOf(Node.Text("Upstream changes were disjoint from this candidate's scope; 0 extra checks needed."))
+    m["projects.landingCardFastCarriedStepDetail"] = listOf(Node.Text("Carried from verified receipt on "), Node.Arg("sha"))
+    m["projects.landingCardApprovalCarried"] = listOf(Node.Text("Owner approval carried · patch unchanged"))
+    m["projects.landingCardApprovalCarriedDigest"] = listOf(Node.Text("Owner approval carried · patch unchanged ("), Node.Arg("digest"), Node.Text(")"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(4925) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(4940) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15132,9 +15162,24 @@ private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndToolMissing"] = listOf(Node.Text("Shell 找不到所需的程序。请安装该程序或编辑命令。"))
     m["projects.taskRoundProblem"] = listOf(Node.Arg("problem"), Node.Text(" · "), Node.Arg("time"))
     m["projects.taskRoundProblemOn"] = listOf(Node.Arg("problem"), Node.Text(" · "), Node.Arg("time"), Node.Text("，基于 "), Node.Tag(0, listOf(Node.Arg("sha"))))
+    m["projects.landingCardFastCarriedBadge"] = listOf(Node.Text("快速结转"))
+    m["projects.landingCardQueuedToLand"] = listOf(Node.Text("排队等待合入"))
+    m["projects.landingCardQueuedToLandPos"] = listOf(Node.Text("排队等待合入（#"), Node.Arg("position"), Node.Text("）"))
+    m["projects.landingCardQueuedToLandPriorityPos"] = listOf(Node.Text("排队等待合入（#"), Node.Arg("position"), Node.Text(" · 优先）"))
+    m["projects.landingCardApprovedQueued"] = listOf(Node.Text("已批准 · 排队中"))
+    m["projects.landingCardApprovedQueuedPos"] = listOf(Node.Text("已批准 · 排队中（#"), Node.Arg("position"), Node.Text("）"))
+    m["projects.landingCardQueuedWaitingSubtitle"] = listOf(Node.Text("正在等待 "), Node.Arg("branch"), Node.Text(" 上的另一项合入完成。"))
+    m["projects.landingCardApprovedQueuedSubtitle"] = listOf(Node.Text("已批准——正在等待 "), Node.Arg("branch"), Node.Text(" 上的另一项合入完成。"))
+    m["projects.landingCardQueuedPrioritySubtitle"] = listOf(Node.Text("已追赶上 "), Node.Arg("branch"), Node.Text("——排在下一个合入。"))
+    m["projects.landingCardFastCarriedOnto"] = listOf(Node.Text("已快速结转到 "), Node.Arg("branch"))
+    m["projects.landingCardFastCarriedOntoRebased"] = listOf(Node.Text("已快速结转到 "), Node.Arg("branch"), Node.Text(" · 已变基 "), Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["projects.landingCardFastCarriedRationale"] = listOf(Node.Text("上游更改与此候选版本的范围互不重叠；无需额外检查。"))
+    m["projects.landingCardFastCarriedStepDetail"] = listOf(Node.Text("结转自 "), Node.Arg("sha"), Node.Text(" 上已验证的记录"))
+    m["projects.landingCardApprovalCarried"] = listOf(Node.Text("已沿用所有者批准 · 补丁未变"))
+    m["projects.landingCardApprovalCarriedDigest"] = listOf(Node.Text("已沿用所有者批准 · 补丁未变（"), Node.Arg("digest"), Node.Text("）"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(4925) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(4940) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

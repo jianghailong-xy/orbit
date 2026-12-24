@@ -4923,5 +4923,20 @@
   "taskAcceptanceEndBudget": "检查已达到时间限制。请提高时限或缩短命令。",
   "taskAcceptanceEndToolMissing": "Shell 找不到所需的程序。请安装该程序或编辑命令。",
   "taskRoundProblem": "{problem} · {time}",
-  "taskRoundProblemOn": "{problem} · {time}，基于 <0>{sha}</0>"
+  "taskRoundProblemOn": "{problem} · {time}，基于 <0>{sha}</0>",
+  "landingCardFastCarriedBadge": "快速结转",
+  "landingCardQueuedToLand": "排队等待合入",
+  "landingCardQueuedToLandPos": "排队等待合入（#{position}）",
+  "landingCardQueuedToLandPriorityPos": "排队等待合入（#{position} · 优先）",
+  "landingCardApprovedQueued": "已批准 · 排队中",
+  "landingCardApprovedQueuedPos": "已批准 · 排队中（#{position}）",
+  "landingCardQueuedWaitingSubtitle": "正在等待 {branch} 上的另一项合入完成。",
+  "landingCardApprovedQueuedSubtitle": "已批准——正在等待 {branch} 上的另一项合入完成。",
+  "landingCardQueuedPrioritySubtitle": "已追赶上 {branch}——排在下一个合入。",
+  "landingCardFastCarriedOnto": "已快速结转到 {branch}",
+  "landingCardFastCarriedOntoRebased": "已快速结转到 {branch} · 已变基 {from} → {to}",
+  "landingCardFastCarriedRationale": "上游更改与此候选版本的范围互不重叠；无需额外检查。",
+  "landingCardFastCarriedStepDetail": "结转自 {sha} 上已验证的记录",
+  "landingCardApprovalCarried": "已沿用所有者批准 · 补丁未变",
+  "landingCardApprovalCarriedDigest": "已沿用所有者批准 · 补丁未变（{digest}）"
 }

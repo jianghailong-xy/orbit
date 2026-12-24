@@ -3117,10 +3117,11 @@ extension OrbitL10n {
         public static let failureGenericNoReason = "sessions.failureGenericNoReason"
         public static let failureAlertPrefix = "sessions.failureAlertPrefix"
         public static let failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
+        public static let projectStateQueuedPosition = "sessions.projectStateQueuedPosition"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3116)
+        var m = [String: [Node]](minimumCapacity: 3117)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6366,10 +6367,11 @@ extension OrbitL10n {
         m["sessions.failureGenericNoReason"] = [.text("No reason was recorded.")]
         m["sessions.failureAlertPrefix"] = [.text("Failed · "), .arg("title")]
         m["sessions.failureCouldNotStartAgain"] = [.text("Couldn't start it again — "), .arg("reason"), .text(".")]
+        m["sessions.projectStateQueuedPosition"] = [.text("queued (#"), .arg("position"), .text(")")]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3116)
+        var m = [String: [Node]](minimumCapacity: 3117)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9615,5 +9617,6 @@ extension OrbitL10n {
         m["sessions.failureGenericNoReason"] = [.text("未记录原因。")]
         m["sessions.failureAlertPrefix"] = [.text("失败 · "), .arg("title")]
         m["sessions.failureCouldNotStartAgain"] = [.text("无法重新启动——"), .arg("reason"), .text("。")]
+        m["sessions.projectStateQueuedPosition"] = [.text("排队中（#"), .arg("position"), .text("）")]
     }
 }

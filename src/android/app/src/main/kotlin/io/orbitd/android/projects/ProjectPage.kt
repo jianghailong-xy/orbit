@@ -264,6 +264,9 @@ object ProjectPage {
                 ?.let { l10n.t(Projects.landingStateVerifyingCount, mapOf("done" to it.completed, "total" to it.total)) }
                 ?: l10n.t(Projects.landingStateVerifying)
             LandingCandidateStates.JUDGING -> l10n.t(Projects.landingStateReviewingResults)
+            LandingCandidateStates.QUEUED_TO_LAND -> candidate.queuePosition?.takeIf { it > 0 }
+                ?.let { l10n.t(Projects.landingCardQueuedToLandPos, mapOf("position" to it.toString())) }
+                ?: l10n.t(Projects.landingCardQueuedToLand)
             LandingCandidateStates.LANDING -> l10n.t(Projects.landingStateLanding)
             LandingCandidateStates.PULL_REQUEST -> l10n.t(Projects.landingStateAwaitingPr)
             else -> return null

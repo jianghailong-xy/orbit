@@ -271,7 +271,8 @@ final class OwnerItemCardsTests: XCTestCase {
     private func candidate(_ state: PromotionState,
                            conflicts: [String] = [],
                            merged: ProjectPromotionView.Merged? = nil,
-                           execution: ProjectPromotionView.Execution? = nil) -> ProjectPromotionView {
+                           execution: ProjectPromotionView.Execution? = nil,
+                           tree: String? = "5e5bfca0000") -> ProjectPromotionView {
         ProjectPromotionView(
             promotionId: "pr-1", state: state,
             sourceRef: "refs/heads/project/bg-jobs", sourceSha: "58f3a4711d0c",
@@ -282,7 +283,8 @@ final class OwnerItemCardsTests: XCTestCase {
                                             expectedExitCode: 0, exitCode: 0, timedOut: false,
                                             durationMs: 372_000)],
             conflicts: conflicts, landsAs: "MERGE_COMMIT",
-            askedAt: "2026-09-13T10:00:00Z", recheckedAt: nil, merged: merged, execution: execution)
+            askedAt: "2026-09-13T10:00:00Z", recheckedAt: nil, merged: merged, execution: execution,
+            landsTreeSha: tree)
     }
 
     /// Four states, four cards — and the two that are neither: a candidate still being checked is
@@ -323,7 +325,9 @@ final class OwnerItemCardsTests: XCTestCase {
                        "3 of 6 met on this branch — merging does not close the project")
         XCTAssertNil(PromotionCards.criteriaLine(met: 0, of: 0),
                      "criteria nobody has read are not reported as none met")
-        XCTAssertEqual(PromotionCards.landsLine(ready), "exactly the tested tree 58f3a47 · as a merge commit")
+        XCTAssertEqual(PromotionCards.landsLine(ready), "exactly the tested tree 5e5bfca · as a merge commit",
+                       "the tree the checks ran on, not the branch's own commit")
+        XCTAssertEqual(PromotionCards.landsLine(candidate(.ready, tree: nil)), "as a merge commit")
         let now = RelativeTime.parse("2026-09-13T12:10:00Z")!
         XCTAssertEqual(PromotionCards.askedLine(ready, now: now), "asked 2h 10m ago")
     }

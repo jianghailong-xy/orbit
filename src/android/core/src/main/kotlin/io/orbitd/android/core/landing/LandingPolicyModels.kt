@@ -34,6 +34,7 @@ object LandingCandidateStates {
     const val VERIFYING = "VERIFYING"
     const val JUDGING = "JUDGING"
     const val AWAITING_OWNER = "AWAITING_OWNER"
+    const val QUEUED_TO_LAND = "QUEUED_TO_LAND"
     const val LANDING = "LANDING"
     const val PULL_REQUEST = "PULL_REQUEST"
     const val LANDED = "LANDED"
@@ -44,7 +45,7 @@ object LandingCandidateStates {
     const val SUPERSEDED = "SUPERSEDED"
 
     val terminal = setOf(LANDED, CONFLICT, FAILED, DECLINED, CANCELLED, SUPERSEDED)
-    val inFlight = setOf(PREPARING, PLANNING, VERIFYING, JUDGING, LANDING, PULL_REQUEST)
+    val inFlight = setOf(PREPARING, PLANNING, VERIFYING, JUDGING, QUEUED_TO_LAND, LANDING, PULL_REQUEST)
     val live = inFlight + AWAITING_OWNER
 }
 
@@ -67,6 +68,7 @@ object LandingPlanStepStatuses {
     const val INCONCLUSIVE = "INCONCLUSIVE"
     const val NEEDS_OWNER = "NEEDS_OWNER"
     const val REUSED = "REUSED"
+    const val FAST_CARRIED = "FAST_CARRIED"
     const val SKIPPED_UPSTREAM_FAIL = "SKIPPED_UPSTREAM_FAIL"
     const val CANCELLED = "CANCELLED"
     /** Fails the same way on main (the baseline view matched): does not count against the change. */
@@ -260,7 +262,9 @@ data class ProjectLandingPlanStep(
 ) {
     val isShell: Boolean get() = kind == LandingPlanStepKinds.SHELL
     val isAgentCheck: Boolean get() = kind == LandingPlanStepKinds.AGENT_CHECK
-    val isPassed: Boolean get() = status == LandingPlanStepStatuses.PASSED || status == LandingPlanStepStatuses.REUSED
+    val isPassed: Boolean get() = status == LandingPlanStepStatuses.PASSED ||
+        status == LandingPlanStepStatuses.REUSED || status == LandingPlanStepStatuses.FAST_CARRIED
+    val isFastCarried: Boolean get() = status == LandingPlanStepStatuses.FAST_CARRIED
     val isFailed: Boolean get() = status == LandingPlanStepStatuses.FAILED || status == LandingPlanStepStatuses.INCONCLUSIVE
     val isRunning: Boolean get() = status == LandingPlanStepStatuses.RUNNING
     val isPreexisting: Boolean get() = status == LandingPlanStepStatuses.PREEXISTING
@@ -381,6 +385,14 @@ data class ProjectLandingCandidate(
     val planAmendCount: Int? = null,
     /** True while an owner approval waits for the serial line to free. */
     val approvalQueued: Boolean = false,
+    val queuedToLandAt: String? = null,
+    val queuePosition: Int? = null,
+    val queueLength: Int? = null,
+    val queuedBy: String? = null,
+    val fastCarried: Boolean = false,
+    val fastCarryFromBaseSha: String? = null,
+    val candidatePatchDigest: String? = null,
+    val approvalCarried: Boolean = false,
 ) {
     /**
      * Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed. An approval already
@@ -412,6 +424,7 @@ data class ProjectLandingCandidate(
     val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
+    val isQueuedToLand: Boolean get() = state == LandingCandidateStates.QUEUED_TO_LAND
     val isWaitingForOwnerApproval: Boolean get() = isAwaitingOwner && reviewHolder != LandingReviewHolders.COORDINATOR
     /** Whether the conversation's capsule counts it and a press scrolls to its card, as an approval's does (OrbitKit
      * `OwnerReviewLanding.waitsOnOwner`): waiting for the owner with a button to press — not once their approval is queued. */
@@ -511,6 +524,10 @@ data class ProjectListActiveCandidate(
     val stepProgress: ActiveCandidateStepProgress? = null,
     val quiet: Boolean = false,
     val quietSeconds: Int? = null,
+    val queuePosition: Int? = null,
+    val queueLength: Int? = null,
+    val queuedBy: String? = null,
+    val fastCarried: Boolean = false,
 ) {
     val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
@@ -864,6 +881,9 @@ open class LandingCandidateWords(val l10n: OrbitL10n) {
     val badgeAgent get() = t(Projects.landingCardAgentBadge)
     val badgeGithub get() = t(Projects.landingCardGithubBadge)
     val badgeReused get() = t(Projects.landingCardReusedBadge)
+    val badgeFastCarried get() = t(Projects.landingCardFastCarriedBadge)
+    val queuedToLand get() = t(Projects.landingCardQueuedToLand)
+    val fastCarriedRationale get() = t(Projects.landingCardFastCarriedRationale)
     val badgeSandbox get() = t(Projects.landingCardSandboxBadge)
     val sandboxTitleDefault get() = t(Projects.landingCardSandboxTitleDefault)
     val badgeQuiet get() = t(Projects.landingCardQuietBadge)
@@ -944,12 +964,33 @@ open class LandingCandidateWords(val l10n: OrbitL10n) {
     fun catchUpBanner(attempt: Int, branch: String) =
         t(Projects.landingCardCatchUpBanner, mapOf("branch" to branch, "attempt" to attempt.toString()))
 
+    fun queuedToLandPos(pos: Int?, priority: Boolean = false): String =
+        if (pos != null && pos > 0) {
+            t(if (priority) Projects.landingCardQueuedToLandPriorityPos else Projects.landingCardQueuedToLandPos,
+                mapOf("position" to pos.toString()))
+        } else queuedToLand
+    fun approvedQueuedPos(pos: Int?): String =
+        if (pos != null && pos > 0) t(Projects.landingCardApprovedQueuedPos, mapOf("position" to pos.toString()))
+        else t(Projects.landingCardApprovedQueued)
+    fun queuedWaitingSubtitle(branch: String) = t(Projects.landingCardQueuedWaitingSubtitle, mapOf("branch" to branch))
+    fun approvedQueuedSubtitle(branch: String) = t(Projects.landingCardApprovedQueuedSubtitle, mapOf("branch" to branch))
+    fun queuedPrioritySubtitle(branch: String) = t(Projects.landingCardQueuedPrioritySubtitle, mapOf("branch" to branch))
+    fun fastCarriedOnto(branch: String, fromBase7: String? = null, toBase7: String? = null): String =
+        if (!fromBase7.isNullOrBlank() && !toBase7.isNullOrBlank()) {
+            t(Projects.landingCardFastCarriedOntoRebased, mapOf("branch" to branch, "from" to fromBase7, "to" to toBase7))
+        } else t(Projects.landingCardFastCarriedOnto, mapOf("branch" to branch))
+    fun fastCarriedStepDetail(origBase7: String) = t(Projects.landingCardFastCarriedStepDetail, mapOf("sha" to origBase7))
+    fun approvalCarried(digest8: String? = null): String =
+        if (!digest8.isNullOrBlank()) t(Projects.landingCardApprovalCarriedDigest, mapOf("digest" to digest8))
+        else t(Projects.landingCardApprovalCarried)
+
     fun statePill(state: String): String = when (state) {
         LandingCandidateStates.PREPARING -> t(Projects.landingStatePreparing)
         LandingCandidateStates.PLANNING -> t(Projects.landingStatePlanning)
         LandingCandidateStates.VERIFYING -> t(Projects.landingStateVerifying)
         LandingCandidateStates.JUDGING -> t(Projects.landingStateJudging)
         LandingCandidateStates.AWAITING_OWNER -> awaitingYourApproval
+        LandingCandidateStates.QUEUED_TO_LAND -> queuedToLand
         LandingCandidateStates.LANDING -> t(Projects.landingStateLanding)
         LandingCandidateStates.PULL_REQUEST -> t(Projects.landingStatePullRequest)
         LandingCandidateStates.LANDED -> gatePassed

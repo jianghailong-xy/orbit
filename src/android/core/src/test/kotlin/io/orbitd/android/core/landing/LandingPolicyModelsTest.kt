@@ -282,9 +282,18 @@ class LandingPolicyModelsTest {
         assertEquals(zh.t(Projects.landingCardLandingInto, mapOf("branch" to "main", "count" to 1)), card.landingInto("main", 1))
         assertEquals(zh.t(Projects.landingCardLandedIntoBranchSha, mapOf("branch" to "main", "sha" to "abc1234")), card.landedInto("main", "abc1234", 0))
         assertEquals(zh.t(Projects.landingStateVerifying), card.statePill(LandingCandidateStates.VERIFYING))
+        assertEquals(zh.t(Projects.landingCardQueuedToLand), card.statePill(LandingCandidateStates.QUEUED_TO_LAND))
+        assertEquals(zh.t(Projects.landingCardQueuedToLandPos, mapOf("position" to "2")), card.queuedToLandPos(2))
+        assertEquals(zh.t(Projects.landingCardQueuedToLandPriorityPos, mapOf("position" to "1")), card.queuedToLandPos(1, priority = true))
+        assertEquals(zh.t(Projects.landingCardApprovedQueuedPos, mapOf("position" to "2")), card.approvedQueuedPos(2))
+        assertEquals(zh.t(Projects.landingCardFastCarriedOntoRebased, mapOf("branch" to "main", "from" to "1111111", "to" to "2222222")),
+            card.fastCarriedOnto("main", "1111111", "2222222"))
+        assertEquals(zh.t(Projects.landingCardFastCarriedStepDetail, mapOf("sha" to "1111111")), card.fastCarriedStepDetail("1111111"))
+        assertEquals(zh.t(Projects.landingCardApprovalCarriedDigest, mapOf("digest" to "abcdef01")), card.approvalCarried("abcdef01"))
         assertEquals("landing_submit_candidate", card.toolLabel)
         for ((english, chinese) in listOf(LandingPolicyCopy.sectionTitle to policy.sectionTitle, LandingOwnerReviewCopy.declineTitle to review.declineTitle,
-                LandingCandidateCopy.gatePassed to card.gatePassed, LandingCandidateCopy.landedInto("main", null, 0) to card.landedInto("main", null, 0))) {
+                LandingCandidateCopy.gatePassed to card.gatePassed, LandingCandidateCopy.landedInto("main", null, 0) to card.landedInto("main", null, 0),
+                LandingCandidateCopy.fastCarriedRationale to card.fastCarriedRationale)) {
             assertNotEquals(english, chinese)
         }
         // The English objects: what the English UI drew before.
@@ -299,5 +308,35 @@ class LandingPolicyModelsTest {
             LandingCandidateCopy.catchUpBanner(2, "main"))
         assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
         assertEquals("2 CPU", LandingCandidateCopy.sandboxCpu(2.0))
+    }
+
+    @Test fun queuedToLandAndFastCarriedDecodeAndFormat() {
+        val raw = """{
+            "id":"cand-q2","projectId":"proj-1","upstreamRef":"refs/heads/main","state":"QUEUED_TO_LAND",
+            "queuedToLandAt":"2026-12-22T12:00:00.000Z","queuePosition":2,"queueLength":3,"queuedBy":"OWNER",
+            "fastCarried":true,"fastCarryFromBaseSha":"1111111222222233333333444444445555555566",
+            "candidatePatchDigest":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            "approvalCarried":true,"createdAt":"2026-12-22T12:00:00.000Z",
+            "plan":{
+                "id":"p1","candidateId":"cand-q2","riskLevel":"LOW","rationale":"disjoint",
+                "steps":[{"id":"s1","planId":"p1","candidateId":"cand-q2","stageIndex":0,"kind":"SHELL","name":"Unit tests","status":"FAST_CARRIED","originalReceiptBaseSha":"1111111222222233333333444444445555555566"}]
+            }
+        }"""
+        val c = ProjectLandingCandidate.decode(Json.parseToJsonElement(raw).jsonObject)!!
+        assertTrue(c.isQueuedToLand)
+        assertTrue(c.fastCarried)
+        assertTrue(c.approvalCarried)
+        assertEquals(2, c.queuePosition)
+        assertEquals(3, c.queueLength)
+        assertEquals("OWNER", c.queuedBy)
+        assertTrue(c.plan!!.steps.single().isFastCarried)
+        assertTrue(c.plan!!.steps.single().isPassed)
+        assertFalse(c.waitsOnOwner)
+        assertEquals("Queued to land (#2)", LandingCandidateCopy.queuedToLandPos(2))
+        assertEquals("Queued to land (#1 · priority)", LandingCandidateCopy.queuedToLandPos(1, priority = true))
+        assertEquals("Approved · Queued (#2)", LandingCandidateCopy.approvedQueuedPos(2))
+        assertEquals("Fast-carried onto main · rebased 1111111 → 2222222", LandingCandidateCopy.fastCarriedOnto("main", "1111111", "2222222"))
+        assertEquals("Carried from verified receipt on 1111111", LandingCandidateCopy.fastCarriedStepDetail("1111111"))
+        assertEquals("Owner approval carried · patch unchanged (abcdef01)", LandingCandidateCopy.approvalCarried("abcdef01"))
     }
 }
