@@ -18,6 +18,9 @@
  *      lands only while its tree, steps, policy revision and authority still match, and is never the owner's
  *      to act on. Only the owner's own press lands as an owner approval, and the DTO tells the two apart.
  *   7. The deploy-time reconcile pass is idempotent.
+ *   8. A recorded verdict ends its POLICY_GATE session once, through the real SessionsService.end and only after the
+ *      candidate moved, and changes nothing about where the candidate goes; a refused verdict and a gate that is still
+ *      PLANNING, VERIFYING or JUDGING end nothing, and endSettledGateSessions ends what the verdict's own end missed.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-routing.pg.spec.ts
  */
@@ -43,7 +46,9 @@ import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
-import type { SessionsService } from '../sessions/sessions.service';
+import type { QueueService } from '../queue/queue.service';
+import type { RealtimeService } from '../realtime/realtime.service';
+import { SessionsService } from '../sessions/sessions.service';
 import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { CoordinatorDeliveryService } from './coordinator-delivery.service';
@@ -1150,5 +1155,141 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       assert.ok(!second.failed.includes(id) && !second.regated.includes(id), 'idempotent');
     }
     assert.equal((await fixItemsOf(p.projectId, stuck.candidateId)).length, 1, 'still one fix item');
+  });
+
+  // ── 8. The gate session's own end ──────────────────────────────────────────────────────────────
+  /** `sessions` with the real `end`; each call is recorded with the candidate as it stood, read from outside the call. */
+  const ends: Array<{ sessionId: string; candidateState: string | undefined }> = [];
+  const failEnd: { once: boolean } = { once: false };
+  const quietRealtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
+  const realSessions = new SessionsService(db, {} as QueueService, quietRealtime);
+  const endingSessions = {
+    ...sessions,
+    async end(owner: string, sessionId: string) {
+      const named = await prisma.projectLandingCandidate.findFirst({
+        where: { policySessionId: sessionId }, select: { state: true },
+      });
+      ends.push({ sessionId, candidateState: named?.state });
+      if (failEnd.once) {
+        failEnd.once = false;
+        throw new Error('the database went away');
+      }
+      return realSessions.end(owner, sessionId);
+    },
+  } as unknown as SessionsService;
+  const endingGate = new PolicyGateService(db, verifiers, endingSessions, openItems, undefined, push);
+  const verdictOf = (p: Fixture, c: { candidateId: string; policySessionId: string }, rawVerdict: Record<string, unknown>) =>
+    endingGate.recordVerdict({
+      ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: c.policySessionId, rawVerdict,
+    });
+  /** The gate as it calls the tool: started, and inside its turn. */
+  const inTurn = (sessionId: string) => prisma.session.update({
+    where: { id: sessionId }, data: { startedAt: new Date(), turnState: 'IN_FLIGHT', numTurns: 1 },
+  });
+  const atRest = (sessionId: string) => prisma.session.update({
+    where: { id: sessionId }, data: { startedAt: new Date(), turnState: null, numTurns: 1 },
+  });
+  const endingOf = (sessionId: string) => prisma.session.findUniqueOrThrow({
+    where: { id: sessionId }, select: { endReason: true, cancelRequestedAt: true, completedAt: true, deletedAt: true },
+  });
+  const endTurnsOf = (sessionId: string) => prisma.conversationTurn.count({ where: { sessionId, kind: 'end' } });
+  const endsOf = (sessionId: string) => ends.filter((call) => call.sessionId === sessionId);
+
+  await t.test('8a. PASS, FAIL and NEEDS_OWNER each end the gate session once, after the candidate moved, with no retry', async () => {
+    const cases = [
+      { label: 'end-pass-auto', authority: 'AUTOMATIC', steps: PASSED, verdict: { verdict: 'PASS', summary: 'Green.' }, state: 'LANDING' },
+      { label: 'end-pass-ask', authority: 'ASK_OWNER', steps: PASSED, verdict: { verdict: 'PASS', summary: 'Green.' }, state: 'AWAITING_OWNER' },
+      { label: 'end-fail', authority: 'ASK_OWNER', steps: INCOMPLETE, verdict: { verdict: 'FAIL', summary: 'Red.' }, state: 'FAILED' },
+      { label: 'end-owner', authority: 'ASK_OWNER', steps: COMPLETE,
+        verdict: { verdict: 'NEEDS_OWNER', summary: GATE_SUMMARY, needsOwnerReason: 'PROMPT_INJECTION' }, state: 'AWAITING_OWNER' },
+      { label: 'end-coordinator', authority: 'ASK_OWNER', steps: COMPLETE,
+        verdict: { verdict: 'NEEDS_OWNER', summary: GATE_SUMMARY, needsOwnerReason: 'OWNER_JUDGMENT' }, state: 'AWAITING_OWNER' },
+    ] as const;
+    for (const c of cases) {
+      const p = await makeProject(c.label, c.authority);
+      const gate = await judgingCandidate(p, c.steps);
+      await inTurn(gate.policySessionId);
+
+      const result = await verdictOf(p, gate, c.verdict);
+      assert.equal(result.candidateState, c.state, c.label);
+      assert.deepEqual(endsOf(gate.policySessionId), [{ sessionId: gate.policySessionId, candidateState: c.state }],
+        `${c.label}: ended once, with the candidate already ${c.state}`);
+      const session = await endingOf(gate.policySessionId);
+      assert.equal(session.endReason, 'ended', c.label);
+      assert.ok(session.cancelRequestedAt, c.label);
+      assert.equal(session.completedAt, null, `${c.label}: ended, not filed`);
+      assert.equal(await endTurnsOf(gate.policySessionId), 1, `${c.label}: one end for the runner`);
+
+      // Its turn is cut off by that end, and its process then finalizes: neither is a gate that failed to answer.
+      for (const reason of ['NO_TOOL_CALL', 'CRASH', 'REAP'] as const) {
+        assert.deepEqual(await endingGate.handlePolicyGateSessionEnded(gate.policySessionId, reason), { handled: false }, c.label);
+      }
+      const row = await rowOf(gate.candidateId);
+      assert.equal(row.state, c.state, `${c.label}: the end changes nothing about the candidate`);
+      assert.equal(row.policyRetryCount, 0, c.label);
+      assert.equal(row.policySessionId, gate.policySessionId, `${c.label}: no session took its place`);
+
+      // Where the candidate goes is what it was before the gate ended its session.
+      const landJobs = await landJobsOf(gate.landingId);
+      assert.equal(landJobs.length, c.state === 'LANDING' ? 1 : 0, c.label);
+      if (c.state === 'LANDING') assert.equal(landJobs[0]!.state, 'QUEUED');
+      assert.equal((await ownerApprovalCards(p.projectId, gate.candidateId)).length,
+        ['end-pass-ask', 'end-owner'].includes(c.label) ? 1 : 0, `${c.label}: the owner's card`);
+      assert.equal(notified.includes(gate.candidateId), ['end-pass-ask', 'end-owner'].includes(c.label), `${c.label}: the owner's push`);
+      assert.equal(row.ownerReviewHolder, { 'end-owner': 'OWNER', 'end-coordinator': 'COORDINATOR' }[c.label as string] ?? null, c.label);
+      const landing = await prisma.projectLanding.findUniqueOrThrow({ where: { id: gate.landingId } });
+      assert.equal(landing.settledAt !== null, c.state === 'FAILED', `${c.label}: only a FAILED landing is settled`);
+    }
+  });
+
+  await t.test('8b. a refused verdict ends nothing, and a verdict stands when its end fails', async () => {
+    const red = await makeProject('end-refused');
+    const refused = await judgingCandidate(red, INCOMPLETE);
+    await inTurn(refused.policySessionId);
+    await rejectsWithCode(verdictOf(red, refused, { verdict: 'PASS', summary: 'Forced.' }), 'GATE_VERDICT_PASS_REFUSED');
+    assert.deepEqual(endsOf(refused.policySessionId), []);
+    assert.equal((await endingOf(refused.policySessionId)).cancelRequestedAt, null, 'still judging');
+
+    const p = await makeProject('end-fails');
+    const c = await judgingCandidate(p, PASSED);
+    await inTurn(c.policySessionId);
+    failEnd.once = true;
+    assert.equal((await verdictOf(p, c, { verdict: 'PASS', summary: 'Green.' })).candidateState, 'AWAITING_OWNER');
+    assert.equal((await rowOf(c.candidateId)).gateVerdict, 'PASS');
+    assert.equal((await endingOf(c.policySessionId)).cancelRequestedAt, null, 'the end was lost');
+
+    // The backstop leaves it alone inside its turn, and ends it once it rests.
+    await endingGate.endSettledGateSessions();
+    assert.equal((await endingOf(c.policySessionId)).cancelRequestedAt, null);
+    await atRest(c.policySessionId);
+    await endingGate.endSettledGateSessions();
+    assert.equal((await endingOf(c.policySessionId)).endReason, 'ended');
+    assert.equal(await endTurnsOf(c.policySessionId), 1);
+    await endingGate.endSettledGateSessions();
+    assert.equal(await endTurnsOf(c.policySessionId), 1, 'and only once');
+  });
+
+  await t.test('8c. the backstop ends a replaced gate, and never one a PLANNING, VERIFYING or JUDGING candidate names', async () => {
+    const p = await makeProject('end-backstop');
+    const live: string[] = [];
+    for (const state of ['PLANNING', 'VERIFYING', 'JUDGING']) {
+      const sessionId = await makeSession(`gate ${state}`, 'POLICY_GATE');
+      await atRest(sessionId);
+      await seedCandidate(p, { state, policySessionId: sessionId, steps: COMPLETE, serialKey: `${p.serialKey}-${state}` });
+      live.push(sessionId);
+    }
+    const replaced = await makeSession('gate a retry replaced', 'POLICY_GATE');
+    await atRest(replaced);
+    const queued = await makeSession('gate not started', 'POLICY_GATE');
+    await prisma.session.update({ where: { id: queued }, data: { turnState: 'QUEUED' } });
+    const person = await makeSession('a conversation at rest', 'PERSON');
+    await atRest(person);
+
+    await endingGate.endSettledGateSessions();
+    assert.equal((await endingOf(replaced)).endReason, 'ended');
+    for (const sessionId of [...live, queued, person]) {
+      assert.equal((await endingOf(sessionId)).cancelRequestedAt, null);
+      assert.deepEqual(endsOf(sessionId), []);
+    }
   });
 });
