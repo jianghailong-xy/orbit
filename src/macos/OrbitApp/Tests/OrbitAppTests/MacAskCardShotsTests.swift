@@ -91,26 +91,25 @@ final class MacAskCardShotsTests: XCTestCase {
         let conflictFacts = OpenItemFacts(task: task, targetRef: "refs/heads/project/launch", targetSha: "9f8b79ae0797",
                                           files: ["src/login.ts", "src/session.ts"], nothingLanded: true)
         func row(_ id: String, _ kind: ProjectOpenItemKind, _ title: String, facts: OpenItemFacts? = nil,
-                 reason: ProjectOpenItemAssigneeReason = .chainLimit, episode: String? = nil,
+                 episode: String? = nil,
                  actions: [ProjectOpenItemAction], required: String, primary: ProjectOpenItemAction? = nil,
                  handledBy: [OpenItemFixTask]? = nil, handling: OpenItemHandling? = nil,
                  chat: ProjectOpenItemRow.Chat? = .init(sessionId: "S1"), outcome: OpenItemOutcome? = nil) -> ProjectOpenItemRow {
             ProjectOpenItemRow(itemId: id, kind: kind, title: title, waitingSince: Self.ago(10_800),
-                               assigneeReason: reason, escalatedAt: reason == .escalated ? Self.ago(3_600) : nil,
                                taskId: task.id, sessionId: "489fc485-949c-533a-9b56-7712a68762ef",
                                fuseEpisodeId: episode, integrationJobId: "job-1", actions: actions,
                                requiredAction: required, primaryAction: primary, handledBy: handledBy,
                                facts: facts, handling: handling, chat: chat, outcome: outcome)
         }
-        let doors: [ProjectOpenItemAction] = [.retry, .askCoordinatorAgain, .openTaskSession, .cancelTask]
+        let doors: [ProjectOpenItemAction] = [.retry, .openTaskSession, .cancelTask]
         let failed = "Task check failed: Fix the login redirect", conflict = "Merge conflict: Fix the login redirect"
         let open: [(name: String, row: ProjectOpenItemRow)] = [
             ("conflict", row("i1", .integrationConflict, conflict, facts: conflictFacts, actions: doors,
                              required: "Resolve the conflict in the task’s branch, then run the landing again.", primary: .retry)),
             ("check-failed", row("i2", .integrationCheckFailed, failed, facts: checkFacts, actions: doors,
                                  required: "Fix what the check found, then run it again.", primary: .retry)),
-            ("who-fixes", row("i3", .integrationCheckFailed, failed, facts: checkFacts, reason: .escalated, actions: doors,
-                              required: "Fix what the check found, then run it again.", primary: .askCoordinatorAgain)),
+            ("silent-landing", row("i3", .landingLeaseExpired, "A landing stopped reporting", actions: [.abandon],
+                                   required: "End the attempt, or mark it handled if you dealt with it.", primary: .abandon)),
             ("handling", row("i4", .integrationCheckFailed, failed, facts: checkFacts,
                              actions: [.openTaskSession, .cancelTask], required: "Wait for the rerun.",
                              handling: OpenItemHandling(reason: "The runner was out of disk.", startedAt: Self.ago(240),
@@ -129,7 +128,7 @@ final class MacAskCardShotsTests: XCTestCase {
                             required: "Resolve the conflict in the task’s branch.",
                             chat: .init(refusal: "NO_COORDINATOR"))),
         ]
-        let pause = row("i7", .fusePaused, "The coordinator paused itself", reason: .defaultReason, episode: "e1",
+        let pause = row("i7", .fusePaused, "The coordinator paused itself", episode: "e1",
                         actions: [.resume], required: "Read what it did, then resume it.", primary: .resume)
         let settled = [
             row("i8", .integrationCheckFailed, failed, facts: checkFacts, actions: [], required: "Fix what the check found, then run it again.",

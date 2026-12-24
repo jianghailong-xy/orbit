@@ -9,7 +9,6 @@ import { isLockNotAvailable } from '../tasks/task-supersession';
 import { DEFAULT_CHECK_TIMEOUT_SECONDS, INTEGRATION_PROGRESS_V2_PROTOCOL } from './project-integration-job';
 import { LANDED_RESULTS } from './project-criterion-landing';
 import {
-  AUTO_ESCALATED_REASONS,
   COORDINATOR_EXCEPTION_KINDS,
   INTEGRATION_ITEM_KINDS,
   LANDED_WITHOUT_CONFIRMATION_KIND,
@@ -17,24 +16,10 @@ import {
   LANDING_UNOBSERVED_KIND,
   openItemOwed,
 } from './project-open-item';
-import { type CoordinatorHealthReason } from './coordinator-health';
 import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedEnding } from './evidence-undecided';
 
-/**
- * How often the G3 Platform Dead-Man's Switch checks open coordinator items (§8.2, R6).
- * Not how long anything waits: liveness is evaluated against the coordinator's health predicate
- * and the platform/account liveness window (`coordinatorLivenessWindowSeconds`, default 2 hours).
- */
+/** How often the timer runs. */
 const TICK_MS = 60_000;
-
-/** One item this tick handed over, naming the coordinator health reason that triggered it. */
-export interface EscalatedOpenItem {
-  itemId: string;
-  projectId: string;
-  ownerId: string;
-  healthReason: CoordinatorHealthReason;
-  healthDetail: string;
-}
 
 /** One `LANDING_LEASE_EXPIRED` item the tick opened (§4.6 X-E5), for the same reason. */
 export interface OpenedLeaseItem {
@@ -150,7 +135,7 @@ export interface ReconciledOpenItem {
   createdAt: Date;
 }
 
-/** One auto-escalated coordinator exception item reclaimed back to COORDINATOR by `reconcile`. */
+/** One owner-held coordinator exception item reclaimed back to COORDINATOR by `reconcile`. */
 export interface ReclaimedOpenItem {
   itemId: string;
   projectId: string;
@@ -160,45 +145,10 @@ export interface ReclaimedOpenItem {
 }
 
 /**
- * Coordinator exception items stay with the coordinator and no longer escalate to the owner on a
- * clock (same rule as `EVIDENCE_UNDECIDED`, owner ruling 2026-12-09). Returns SQL NULL so every
- * reader (`ProjectOpenItemService.list`, `readProjectListAttention`) agrees there is no deadline.
- */
-export function escalatesAt(_alias: string): Prisma.Sql {
-  return Prisma.sql`NULL::timestamptz`;
-}
-
-/**
- * The one clock this platform adds (`docs/project-integration-line-contract.md` §4.6 X-E1).
- *
- * WHAT IT IS FOR. An exception item has an assignee, and the project's coordinator conversation can
-   * be one of them. Once that conversation has taken the item up it keeps it, and asks the owner
-   * itself when it needs them (§4.6 revision 13). The clock is for the coordinator that cannot ask —
-   * one that never took the item, or is down, ended or replaced. For those, a
-   * concrete fix or handling job is evidence that somebody is acting on the item, so an in-flight
-   * operation keeps it with that actor; once the operation ends, the item moves to the owner only
-   * after a full frozen window with no item-specific progress. Generic chat is intentionally not a
-   * clock reset (§4.7 H4).
- *
- * WHY A CLOCK IS ALLOWED HERE AND NOWHERE ELSE. Every other input in this system is routed on a
- * COMMITTED FACT — evidence revised, a receipt written, a turn ended — and elapsed time is not one:
- * a timer that starts agent work invents work nobody asked for, which is exactly the loop the
- * completion-input contract took out. This clock is the exception because what it produces is not
- * agent work. It writes the item's assignee and nothing else; a person then reads it in their own
- * open items. No turn, no session, no wake row, no delivery — the assertions in
- * `exception-escalation.pg.spec.ts` count all four across the whole database, before and after.
- * Reading a conversation's turns to decide WHEN changes none of that: they are read, never written.
- *
- * WHAT MAKES IT SAFE TO RUN ANYWHERE. The statement is its own compare-and-set: it selects only
- * items that are still OPEN, still the coordinator's and already due, and the same UPDATE takes them
- * out of that selection. Two apiservers ticking at the same moment escalate each item once between
- * them, and a tick that runs every minute for an hour after an item came due escalates it on the
- * first one and reports nothing on the other fifty-nine.
- *
- * THE BACKSTOP RIDES THE SAME TICK. Before the sweep, `reconcile` closes the items nobody owes any
- * more (`openItemOwed`) — the ones an edge that should have closed them missed — so what the clock
- * hands to a person is only what somebody still owes. That is not a second clock (§8.3): it is this
- * tick, and it writes an item's ending and nothing an agent would run either.
+ * The open items' one timer (`docs/project-integration-line-contract.md` §4.2, §4.6 X-E5): it closes
+ * items nobody owes any more, returns exceptions to their coordinator, and opens the owner's card about
+ * a landing whose runner went silent. It writes items and nothing an agent would run; every statement
+ * is its own compare-and-set, so any number of apiservers may tick at once.
  */
 @Injectable()
 export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleDestroy {
@@ -230,22 +180,17 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
    * One tick. Three writes, each with its own failure:
    *  1. the backstop (`reconcile`), closing items nobody owes any more (including retired
    *     `EVIDENCE_UNDECIDED` rows);
-   *  2. reclaiming any still-owed coordinator exception item left on `OWNER` by legacy automatic
-   *     escalation (`ESCALATED`, `NO_COORDINATOR`, `COORDINATOR_ENDED`, `CHAIN_LIMIT`) back to
-   *     `COORDINATOR / DEFAULT` (same rolling-deploy safety as `EVIDENCE_UNDECIDED`: cleans up
-   *     existing cards and any an older replica opens mid-roll, leaving explicit `HANDED_OVER`
-   *     alone);
+   *  2. returning any still-owed coordinator exception item found on `OWNER` to its coordinator;
    *  3. X-E5's lease alarm (`openLeaseExpiredItems`), for a silent landing runner.
    *
-   * Nothing here escalates coordinator exception items to the owner (`sweep()` is retired and
-   * returns `[]`): by default, coordinator exception items stay with the coordinator, waiting
-   * until a coordinator is available while existing coordinator-abnormal signals notify the owner.
+   * Nothing here hands an exception to the owner: it stays with the coordinator, waiting until one is
+   * available while the coordinator-unavailable signals notify the owner.
    */
   async tick(): Promise<void> {
     await this.reconcile()
       .catch((e) => this.logger.error(`reconcile failed: ${(e as Error).message}`))
-      .then(() => this.reclaimAutoEscalated())
-      .catch((e) => this.logger.error(`reclaim auto-escalated items failed: ${(e as Error).message}`))
+      .then(() => this.reclaimOwnerHeld())
+      .catch((e) => this.logger.error(`reclaim owner-held items failed: ${(e as Error).message}`))
       .then(() => this.openLeaseExpiredItems())
       .then((opened) => {
         for (const item of opened) void this.push?.notifyOwnerItem(item.itemId);
@@ -258,22 +203,13 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
   }
 
   /**
-   * Retired: coordinator exception items stay with the coordinator by default and never escalate
-   * to the owner on a clock or coordinator-health sweep (owner ruling 2026-12-09). Kept as a
-   * no-op so callers and specs referencing `sweep()` observe zero escalations.
+   * Backstop companion to `reconcile`: returns any OPEN, still-owed coordinator exception item that is
+   * on `OWNER` — from the retired escalation, or handed over by the retired `open_item_hand_over` — to
+   * `COORDINATOR / DEFAULT`, and recounts each owner's badge. It also takes back what an older replica
+   * hands over during a rolling deploy. Owner-from-birth kinds are untouched. The coordinator is told by
+   * the ordinary delivery sweep (`deliverToIdleCoordinators`).
    */
-  async sweep(): Promise<EscalatedOpenItem[]> {
-    return [];
-  }
-
-  /**
-   * Backstop companion to `reconcile`: returns any OPEN, still-owed coordinator exception item
-   * that is on `OWNER` due to retired automatic escalation (`ESCALATED`, `NO_COORDINATOR`,
-   * `COORDINATOR_ENDED`, `CHAIN_LIMIT`) back to `COORDINATOR / DEFAULT` with `escalated_at` and
-   * `escalate_at` cleared, stripping `payload.deadMansSwitch`, and recounts each owner's badge.
-   * Deliberate coordinator hand-overs (`HANDED_OVER`) and owner-from-birth kinds are untouched.
-   */
-  async reclaimAutoEscalated(): Promise<ReclaimedOpenItem[]> {
+  async reclaimOwnerHeld(): Promise<ReclaimedOpenItem[]> {
     const reclaimed = await this.prisma.$queryRaw<ReclaimedOpenItem[]>(Prisma.sql`
       UPDATE "project_open_item" item
          SET "assignee" = 'COORDINATOR',
@@ -289,7 +225,6 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
            WHERE candidate."state" = 'OPEN'
              AND candidate."assignee" = 'OWNER'
              AND candidate."kind" IN (${Prisma.join(COORDINATOR_EXCEPTION_KINDS)})
-             AND candidate."assignee_reason" IN (${Prisma.join(AUTO_ESCALATED_REASONS)})
              AND ${openItemOwed('candidate')}
         ) legacy
        WHERE item."id" = legacy."id"
@@ -301,7 +236,7 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
                 item."kind",
                 legacy."previousReason"`);
     for (const item of reclaimed) {
-      this.logger.warn(`reclaimed auto-escalated ${item.kind} ${item.itemId} of project ${item.projectId} `
+      this.logger.warn(`reclaimed owner-held ${item.kind} ${item.itemId} of project ${item.projectId} `
         + `(${item.previousReason}) back to COORDINATOR`);
     }
     for (const ownerId of new Set(reclaimed.map((item) => item.ownerId))) {

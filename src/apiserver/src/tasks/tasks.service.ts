@@ -5030,15 +5030,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         message: 'The fixing task and exception item must belong to the same project',
       });
     }
-    if (item.assignee === 'OWNER') {
-      if (actingSessionId) {
-        throw new ForbiddenException({
-          code: 'FIXES_OPEN_ITEM_WRITER_REFUSED',
-          message: 'An OWNER-assigned item must be fixed by the owner, not a coordinating session',
-        });
-      }
-      return;
-    }
     if (item.assignee !== 'COORDINATOR') {
       throw new ForbiddenException({
         code: 'FIXES_OPEN_ITEM_ASSIGNEE_INVALID',

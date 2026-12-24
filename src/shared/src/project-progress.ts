@@ -1127,7 +1127,6 @@ export type OpenItemAction =
   | 'OPEN_TASK_SESSION'
   | 'RETRY'
   | 'CANCEL_TASK'
-  | 'ASK_COORDINATOR_AGAIN'
   | 'RESUME'
   | 'ANSWER'
   | 'OPEN_LANDING'
@@ -1447,8 +1446,6 @@ export interface ProjectOpenItemRow<Instant = string> {
   handling?: OpenItemHandling<Instant> | null;
   /** How it ended — only on a row of `settled`, and null on every open one. */
   outcome?: OpenItemOutcome<Instant> | null;
-  /** The coordinator's explanation when it deliberately handed the item to the owner. */
-  handoverNote?: string | null;
   /** "Chat about this": where the item's handling stands, and whether a message about it can reach
    *  the project's coordinator conversation. Absent from a server that predates it. */
   chat?: OpenItemChat | null;
@@ -1456,42 +1453,6 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  still holds it or handed it back; null for an item never offered to one, and absent from a
    *  server that predates it. */
   workSession?: OpenItemWorkSession<Instant> | null;
-  /** Whether the project's coordinator can be neither asked again nor messaged right now, as the
-   *  server read it with the list. An escalated item's heading says so ("the coordinator can’t take
-   *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
-   *  server that predates it, which reads as false. */
-  coordinatorUnreachable?: boolean;
-  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
-   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
-   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
-   *  window. */
-  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
-  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
-  coordinatorHealthReason?: CoordinatorHealthReason | null;
-  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
-  coordinatorHealthDetail?: string | null;
-}
-
-/**
- * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
- * (Agent-First Landing §8.2, R6).
- */
-export const COORDINATOR_HEALTH_REASONS = [
-  'NO_COORDINATOR',
-  'COORDINATOR_SESSION_DELETED',
-  'COORDINATOR_SESSION_FAILED',
-  'COORDINATOR_SESSION_ENDED',
-  'COORDINATOR_RUNNER_OFFLINE',
-  'COORDINATOR_IDLE_NO_ACTIVITY',
-] as const;
-export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
-
-/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
-export interface DeadMansSwitchEscalation<Instant = string> {
-  reason: CoordinatorHealthReason;
-  detail: string;
-  livenessWindowSeconds: number;
-  triggeredAt: Instant;
 }
 
 /**
@@ -2272,10 +2233,6 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
-  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
-  coordinatorHealthReason?: CoordinatorHealthReason;
-  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
-  coordinatorHealthDetail?: string;
 }
 
 /**

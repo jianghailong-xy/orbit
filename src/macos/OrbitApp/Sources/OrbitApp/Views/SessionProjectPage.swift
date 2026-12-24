@@ -1570,8 +1570,8 @@ private struct ProjectMergeCardView: View {
         }
     }
 
-    /// D: why it cannot merge, and who has it — the coordinator, until the clock hands it over. Once
-    /// the project's items have been read and none holds it, nobody does, and there is no press to
+    /// D: why it cannot merge, and who has it — the coordinator. Once the
+    /// project's items have been read and none holds it, nobody does, and there is no press to
     /// draw (`PromotionCards.holder`).
     @ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {
         let holder = PromotionCards.holder(of: view.promotionId, in: merge.openItems)
@@ -1713,8 +1713,6 @@ private struct RequestedStartProjectSheet: View {
                                                  satisfied: $0.satisfied)
                 },
                 plan: StartProject.planView(graph: store.graph, fallbackCount: document.taskCount),
-                escalationSeconds: document.integration?.escalationSeconds
-                    ?? StartProject.defaultEscalationSeconds,
                 draft: draft,
                 standing: pressed ? .live : StartProject.standing(itemID: row.itemId, request: request,
                                                                   openItems: store.openItems,
